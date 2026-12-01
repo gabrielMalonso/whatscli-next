@@ -64,7 +64,7 @@ test('inbound frames keep only envelope tags and allowlisted technical attribute
       level: 'frame',
       dir: 'in',
       tag: 'ib',
-      children: 'offline_preview(count=120,message=80,receipt=40,t=1700000000)',
+      children: 'offline_preview(count=120,message=80,receipt=40)',
     },
   ]);
   assert.equal(leaks(records), null);
@@ -94,13 +94,7 @@ test('outbound trace strings are parsed to the same envelope without content', (
       tag: 'ib',
       children: 'offline_batch(count=100)',
     },
-    {
-      level: 'frame',
-      dir: 'out',
-      tag: 'message',
-      type: 'text',
-      children: 'enc(type=pkmsg)',
-    },
+    { level: 'frame', dir: 'out', tag: 'message', type: 'text' },
   ]);
   assert.equal(leaks(records), null);
   assert.equal(shapeFromXml('not xml'), undefined);
@@ -108,14 +102,138 @@ test('outbound trace strings are parsed to the same envelope without content', (
 
 test('the census is bounded and reports reaching its limit once', () => {
   const records: FrameRecord[] = [];
-  const census = frameCensus((r) => records.push(r), 2);
+  let exhausted = 0;
+  const census = frameCensus(
+    (r) => records.push(r),
+    2,
+    () => exhausted++,
+  );
   for (let i = 0; i < 5; i++) census.inbound(preview);
-  assert.equal(records.length, 3);
-  assert.deepEqual(records[2], {
+  assert.equal(records.length, 2, 'the marker counts within the limit');
+  assert.equal(exhausted, 1);
+  assert.deepEqual(records[1], {
     level: 'frame',
     event: 'census-limit-reached',
     limit: 2,
   });
+});
+
+test('digits, IDs and unknown ib attributes never pass the field shapes', () => {
+  const records: FrameRecord[] = [];
+  const census = frameCensus((r) => records.push(r));
+  census.inbound({
+    tag: 'notification',
+    attrs: {
+      type: '12025550101',
+      class: 'FICTIONAL_ID',
+      code: '12025550101',
+      offline: '0',
+    },
+    content: [{ tag: 'user12025550101', attrs: { type: 'abc123' } }],
+  });
+  census.inbound({
+    tag: 'ib',
+    attrs: {},
+    content: [
+      {
+        tag: 'dirty',
+        attrs: { id: '12025550101', t: '1700000000', jid: pn, count: '7' },
+      },
+    ],
+  });
+  assert.deepEqual(records, [
+    {
+      level: 'frame',
+      dir: 'in',
+      tag: 'notification',
+      offline: '0',
+      children: 'unknown',
+    },
+    { level: 'frame', dir: 'in', tag: 'ib', children: 'dirty(count=7)' },
+  ]);
+  assert.equal(leaks(records), null);
+});
+
+test('lowercase names and unknown tags never pass the vocabularies', () => {
+  const records: FrameRecord[] = [];
+  const census = frameCensus((r) => records.push(r));
+  census.inbound({
+    tag: 'maria',
+    attrs: { type: 'maria', class: 'silva', xmlns: 'joana' },
+    content: [{ tag: 'paciente', attrs: { type: 'consulta' } }],
+  });
+  assert.deepEqual(records, [
+    { level: 'frame', dir: 'in', tag: 'unknown', children: 'unknown' },
+  ]);
+});
+
+test('a quote in a copied ID cannot forge or override ack attributes', () => {
+  const records: FrameRecord[] = [];
+  const census = frameCensus((r) => records.push(r));
+  census.outbound(
+    binaryNodeToString({
+      tag: 'ack',
+      attrs: { id: "x' class='status", to: pn, class: 'message' },
+    }),
+  );
+  census.outbound(
+    binaryNodeToString({
+      tag: 'ack',
+      attrs: { id: "x' type='secretword", to: pn, class: 'status' },
+    }),
+  );
+  census.outbound(
+    binaryNodeToString({
+      tag: 'ack',
+      attrs: { id: "x' count='123456", to: pn, class: 'status' },
+    }),
+  );
+  census.outbound(
+    binaryNodeToString({
+      tag: 'receipt',
+      attrs: { id: "x' code='123' offline='9", to: pn, type: 'read' },
+    }),
+  );
+  assert.deepEqual(records, [
+    { level: 'frame', dir: 'out', tag: 'ack' },
+    { level: 'frame', dir: 'out', tag: 'ack', class: 'status' },
+    { level: 'frame', dir: 'out', tag: 'ack', class: 'status' },
+    { level: 'frame', dir: 'out', tag: 'receipt', type: 'read' },
+  ]);
+  assert.equal(JSON.stringify(records).includes('123'), false);
+  assert.equal(JSON.stringify(records).includes('secretword'), false);
+});
+
+test('content cannot forge outbound attributes or children', () => {
+  const records: FrameRecord[] = [];
+  const census = frameCensus((r) => records.push(r));
+  const forged = "\n\t\t<secretword class='secretword' count='12025550101'/>";
+  census.outbound(
+    binaryNodeToString({
+      tag: 'presence',
+      attrs: { name: 'x' + forged, type: 'available' },
+    }),
+  );
+  census.outbound(
+    binaryNodeToString({
+      tag: 'iq',
+      attrs: { xmlns: 'status', type: 'set' },
+      content: [{ tag: 'status', attrs: {}, content: 'hello' + forged }],
+    }),
+  );
+  census.outbound(
+    binaryNodeToString({
+      tag: 'message',
+      attrs: { id: 'a', type: 'text' },
+      content: 'y' + forged,
+    }),
+  );
+  assert.deepEqual(records, [
+    { level: 'frame', dir: 'out', tag: 'presence' },
+    { level: 'frame', dir: 'out', tag: 'iq', type: 'set', xmlns: 'status' },
+    { level: 'frame', dir: 'out', tag: 'message', type: 'text' },
+  ]);
+  assert.equal(JSON.stringify(records).includes('secretword'), false);
 });
 
 test('the runtime feeds socket frames and the SDK send trace to the census only when enabled', async () => {
@@ -170,5 +288,34 @@ test('the runtime feeds socket frames and the SDK send trace to the census only 
     } finally {
       await runtime.close();
     }
+  }
+});
+
+test('an exhausted census returns the SDK logger to warn', async () => {
+  let config: { logger: { level: string } } | undefined;
+  const ws = Object.assign(new EventEmitter(), { isClosed: false });
+  const ev = new EventEmitter();
+  const runtime = createRuntime(
+    { dataDir: temporary(), connect: true, frameCensus: () => {} },
+    ((options: { logger: { level: string } }) => {
+      config = options;
+      return {
+        ev,
+        ws,
+        end: async () => {
+          ws.isClosed = true;
+          ws.emit('close');
+          ev.emit('connection.update', { connection: 'close' });
+        },
+      } as unknown as WASocket;
+    }) as never,
+  );
+  try {
+    runtime.start();
+    assert.equal(config!.logger.level, 'trace');
+    for (let i = 0; i < 3000; i++) ws.emit('frame', preview);
+    assert.equal(config!.logger.level, 'warn');
+  } finally {
+    await runtime.close();
   }
 });
