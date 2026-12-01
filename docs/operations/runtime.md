@@ -93,15 +93,24 @@ Automatic retries do not reset credentials or request new pairing.
 
 These codes stop automatic retries:
 
-| Code | Reported reason        |
-| ---- | ---------------------- |
-| 401  | `logged-out`           |
-| 403  | `forbidden`            |
-| 411  | `multidevice-mismatch` |
-| 440  | `session-replaced`     |
-| 500  | `bad-session`          |
+| Code | Reported reason           |
+| ---- | ------------------------- |
+| 401  | `logged-out`              |
+| 403  | `forbidden`               |
+| 411  | `multidevice-mismatch`    |
+| 440  | `session-replaced`        |
+| 500  | `bad-session`             |
+| 405  | `client-version-rejected` |
 
 Unknown or missing codes report `unknown-disconnect` and stop retries. The runtime does not assume an unknown disconnect is transient.
+
+### Announced WhatsApp Web version
+
+WhatsApp refuses a client whose announced WhatsApp Web version is below its current minimum, with code 405, before it checks the linked device. A 405 therefore does not mean the account was unlinked. The SDK's bundled version goes stale whenever WhatsApp raises that minimum.
+
+The daemon looks up the current version from `https://web.whatsapp.com/sw.js` (10-second bound) before its first connection, and again during the backoff before each automatic retry. If a lookup fails, the last live version is kept; with none, the bundled constant is used. The lifecycle log records each change as a `wa-version` event, and `status` reports `waVersion` with `source` `live` or `bundled` (`null` when the runtime does not look it up, as in offline mode).
+
+After a 405, the runtime enters intervention with reason `client-version-rejected` and looks the version up again. Only when WhatsApp now advertises a different version does it schedule one automatic retry with it. A 405 for the version WhatsApp currently advertises stays in intervention.
 
 ## Reconnect explicitly
 
