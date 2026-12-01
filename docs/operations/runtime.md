@@ -159,6 +159,10 @@ Each interruption replaces the previous observation. This is not an interval led
 
 A null observation means this version recorded no interruption, including for a fresh, offline, or upgraded directory.
 
+### Contact statuses
+
+WhatsApp can deliver contacts' statuses (stories) as top-level `<status>` stanzas. The pinned rc14 SDK has no handler for them, so the runtime acks each one with class `status`. It does not decode, store, or expose them. Without the ack, production accounts saw the server hold the offline queue after the first batch, so no later message or send ack arrived. [Baileys #2858](https://github.com/WhiskeySockets/Baileys/issues/2858) also reports the server ending the stream about 50 minutes later.
+
 ### What continuity does not establish
 
 Network startup records interruption risk before creating a socket. Even an abrupt exit therefore leaves evidence for a later offline restart.
