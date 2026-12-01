@@ -68,6 +68,7 @@ import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
 import { frameCensus } from './frame-census.js';
 import {
+  awaitedReply,
   demandedAckClass,
   handlesTag,
   OFFLINE_SYNC_STALL_MS,
@@ -196,7 +197,12 @@ export function createRuntime(
   let offlinePending: number | null = null;
   let offlineSyncStalled = false;
   let cancelOfflineWatch: (() => void) | undefined;
+  // Each lifecycle line is written once per process; status and issue history keep counting.
+  const loggedSignals = new Set<string>();
   const logSignal = (record: Record<string, LogValue>): void => {
+    const key = `${String(record.signal)}:${String(record.tag ?? record.class ?? '')}`;
+    if (loggedSignals.has(key)) return;
+    loggedSignals.add(key);
     try {
       options.lifecycle?.({
         level: 'lifecycle',
@@ -217,7 +223,7 @@ export function createRuntime(
     seen.set(key, count);
     // Record and log the first occurrence per process; later ones only count.
     if (count > 1) return;
-    issue(code);
+    issue(code, true);
     logSignal(record);
   };
   /**
@@ -225,13 +231,16 @@ export function createRuntime(
    * the end of offline delivery within OFFLINE_SYNC_STALL_MS. Delivery that never ends
    * holds every later message and send ack behind it.
    */
-  function armOfflineWatch(current: WASocket): void {
+  function armOfflineWatch(current: WASocket, token: object): void {
     if (
       cancelOfflineWatch ||
+      offlineSyncStalled ||
       offlinePending === null ||
+      offlinePending <= 0 ||
       connection !== 'open' ||
       receivedPendingNotifications ||
-      socket !== current
+      socket !== current ||
+      owner !== token
     )
       return;
     cancelOfflineWatch = clock.schedule(() => {
@@ -239,12 +248,15 @@ export function createRuntime(
       if (
         stopped ||
         socket !== current ||
+        owner !== token ||
         connection !== 'open' ||
-        receivedPendingNotifications
+        receivedPendingNotifications ||
+        offlinePending === null ||
+        offlinePending <= 0
       )
         return;
       offlineSyncStalled = true;
-      issue('offline-sync-stalled');
+      issue('offline-sync-stalled', true);
       logSignal({
         signal: 'offline-sync-stalled',
         pending: offlinePending,
@@ -371,7 +383,8 @@ export function createRuntime(
   const issueLog = readIssueLog(store.get<unknown>('probe', 'issue-log'));
   // Codes observed by this runtime process; nothing here is ever cleared by elapsed time.
   const sessionIssues = new Set<string>();
-  const issue = (name: string): void => {
+  /** `bestEffort` is for diagnostic-only observations: a persistence failure must not end the runtime. */
+  const issue = (name: string, bestEffort = false): void => {
     const now = clock.now();
     const previous = issueLog.get(name);
     issueLog.set(
@@ -390,7 +403,7 @@ export function createRuntime(
         store.event('diagnostic', { issue: name });
       });
     } catch {
-      fatal();
+      if (!bestEffort) fatal();
     }
   };
   /** Conservative: active means current state or an observation by this process, never inferred recovery. */
@@ -784,10 +797,12 @@ export function createRuntime(
       // Computed once per tag per socket, after every handler for this socket is registered.
       const handled = new Map<string, boolean>();
       current.ws.on('frame', (frame: unknown) => {
-        if (stopped || socket !== current) return;
+        if (stopped || socket !== current || owner !== token) return;
         if (!frame || typeof frame !== 'object') return;
         const tag = (frame as BinaryNode).tag;
         if (typeof tag !== 'string') return;
+        // A reply to one of our queries is consumed by its TAG:<id> waiter.
+        if (awaitedReply(current.ws, frame as BinaryNode)) return;
         let known = handled.get(tag);
         if (known === undefined) {
           known = handlesTag(current.ws, tag);
@@ -802,12 +817,17 @@ export function createRuntime(
         }
       });
       current.ws.on('CB:ib,,offline_preview', (node: BinaryNode) => {
-        if (stopped || socket !== current) return;
+        if (stopped || socket !== current || owner !== token) return;
         offlinePending = offlinePreviewCount(node);
-        armOfflineWatch(current);
+        // A later preview announcing nothing (or unreadable) withdraws a pending watch.
+        if (offlinePending === null || offlinePending <= 0) {
+          cancelOfflineWatch?.();
+          cancelOfflineWatch = undefined;
+        }
+        armOfflineWatch(current, token);
       });
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
-        if (stopped || socket !== current) return;
+        if (stopped || socket !== current || owner !== token) return;
         const ackClass = demandedAckClass(node);
         if (ackClass)
           countSignal(demandedAcks, ackClass, 'server-demanded-ack', {
@@ -992,7 +1012,7 @@ export function createRuntime(
           qr = undefined;
           attempts = 0;
           versionRetried = false;
-          armOfflineWatch(current);
+          armOfflineWatch(current, token);
           enterRecovery({
             state: 'open',
             reason: null,

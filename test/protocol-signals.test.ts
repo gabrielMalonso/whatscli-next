@@ -277,3 +277,64 @@ test('a stream error naming a missing ack is reported with its class', async () 
     await f.runtime.close();
   }
 });
+
+test('review regressions: zero backlog, revoked ownership, query replies and repeated stalls', async () => {
+  const f = fixture();
+  const preview = (count: string) =>
+    f.ws().emit('CB:ib,,offline_preview', {
+      tag: 'ib',
+      attrs: {},
+      content: [{ tag: 'offline_preview', attrs: { count } }],
+    });
+  try {
+    f.runtime.start();
+    f.ev().emit('connection.update', { connection: 'open' });
+    // S1: a preview announcing nothing pending arms nothing.
+    preview('0');
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
+    // S1: a positive preview followed by zero or an unreadable count withdraws the watch.
+    preview('5');
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
+    preview('0');
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
+    preview('5');
+    preview('not-a-number');
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
+    f.clock.fire(OFFLINE_SYNC_STALL_MS);
+    assert.equal((await f.status()).protocol.offlineSyncStalled, false);
+    // S5: a reply consumed by a TAG:<id> waiter is not an unhandled stanza.
+    f.ws().once('TAG:FICTIONAL_QUERY', () => {});
+    f.ws().emit('frame', { tag: 'mystery', attrs: { id: 'FICTIONAL_QUERY' } });
+    assert.deepEqual((await f.status()).protocol.unhandledStanzas, {});
+    // S3: an active stall is not rearmed by a repeated preview.
+    preview('5');
+    f.clock.fire(OFFLINE_SYNC_STALL_MS);
+    preview('5');
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
+    // S2: once the close revokes ownership, late frames of that socket are ignored.
+    f.ev().emit('connection.update', { connection: 'close' });
+    f.ws().emit('frame', { tag: 'mystery', attrs: {} });
+    preview('9');
+    const s = await f.status();
+    assert.deepEqual(s.protocol.unhandledStanzas, {});
+    assert.equal(s.protocol.offlinePending, 5);
+    assert.equal(s.protocol.offlineSyncStalled, false);
+    // S3: a later stall on a new socket counts in history but logs no second line.
+    await f.runtime.execute({ command: 'reconnect' });
+    f.ev().emit('connection.update', { connection: 'open' });
+    preview('5');
+    f.clock.fire(OFFLINE_SYNC_STALL_MS);
+    const again = await f.status();
+    assert.equal(again.protocol.offlineSyncStalled, true);
+    assert.equal(
+      again.issueHistory.find((i) => i.code === 'offline-sync-stalled')?.count,
+      2,
+    );
+    assert.equal(
+      f.signals().filter((r) => r.signal === 'offline-sync-stalled').length,
+      1,
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});

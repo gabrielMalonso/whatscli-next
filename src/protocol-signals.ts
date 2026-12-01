@@ -1,4 +1,4 @@
-import { DEF_CALLBACK_PREFIX } from 'baileys';
+import { DEF_CALLBACK_PREFIX, DEF_TAG_PREFIX } from 'baileys';
 import type { BinaryNode } from 'baileys';
 import { protocolTag, protocolValue } from './frame-census.js';
 
@@ -13,7 +13,9 @@ export const OFFLINE_SYNC_STALL_MS = 120_000;
 type Listeners = { eventNames(): (string | symbol)[] };
 
 /**
- * Whether any handler is registered for a root stanza tag. rc14 routes every stanza through
+ * Whether any root listener is registered for a stanza tag. This is a root-tag observation,
+ * narrower than rc14's full dispatch: a listener scoped to other attributes or another first
+ * child counts as handling the tag. rc14 routes every stanza through
  * `CB:<tag>` events, optionally narrowed by attributes or the first child; a tag with no such
  * event at all is one the SDK cannot process, ack or answer.
  */
@@ -26,6 +28,17 @@ export function handlesTag(ws: Listeners, tag: string): boolean {
         typeof name === 'string' &&
         (name === exact || name.startsWith(`${exact},`)),
     );
+}
+
+/** Whether a frame answers a query that is still waiting for it (rc14's `TAG:<id>` waiters). */
+export function awaitedReply(
+  ws: { listenerCount(name: string): number },
+  frame: BinaryNode,
+): boolean {
+  const id = frame.attrs?.id;
+  return (
+    typeof id === 'string' && ws.listenerCount(`${DEF_TAG_PREFIX}${id}`) > 0
+  );
 }
 
 /** The pending total the server announces in `<ib><offline_preview count=…>`. */
