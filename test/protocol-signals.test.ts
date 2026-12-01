@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { BinaryNode, WASocket } from 'baileys';
+import { issueOrigin } from '../src/health.js';
 import type { RecoveryClock } from '../src/health.js';
 import {
   demandedAckClass,
@@ -337,4 +338,87 @@ test('review regressions: zero backlog, revoked ownership, query replies and rep
   } finally {
     await f.runtime.close();
   }
+});
+
+test('issues carry a likely origin; a stop takes the origin of what stopped it', async () => {
+  const close = (f: ReturnType<typeof fixture>, statusCode: number) =>
+    f.ev().emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: {
+        error: Object.assign(new Error('PRIVATE'), { output: { statusCode } }),
+        date: new Date(),
+      },
+    });
+  const stopOrigin = (f: ReturnType<typeof fixture>) =>
+    (
+      f.runtime.snapshot().activeIssues as { code: string; origin: string }[]
+    ).find((i) => i.code === 'connection-stopped-review-required')?.origin;
+  const cases: [number, boolean, string][] = [
+    [405, false, 'whatsapp-change'],
+    [401, false, 'account'],
+    [500, false, 'unknown'],
+    // rc14 reports a stream error for a missing ack as bad-session (500).
+    [500, true, 'whatsapp-change'],
+  ];
+  for (const [code, demanded, origin] of cases) {
+    const f = fixture();
+    try {
+      f.runtime.start();
+      f.ev().emit('connection.update', { connection: 'open' });
+      if (demanded)
+        f.ws().emit('CB:stream:error', {
+          tag: 'stream:error',
+          attrs: {},
+          content: [{ tag: 'ack', attrs: { class: 'status' } }],
+        });
+      close(f, code);
+      assert.equal(stopOrigin(f), origin, `code ${code}`);
+      if (demanded)
+        assert.equal(
+          (
+            (await f.status()).issueHistory as unknown as {
+              code: string;
+              origin: string;
+            }[]
+          ).find((entry) => entry.code === 'server-demanded-ack')?.origin,
+          'whatsapp-change',
+        );
+    } finally {
+      await f.runtime.close();
+    }
+  }
+});
+
+test('a stall alone is session-sync; with an unhandled stanza on the socket it is a WhatsApp change', async () => {
+  const stallOrigin = async (unhandled: boolean) => {
+    const f = fixture();
+    try {
+      f.runtime.start();
+      f.ev().emit('connection.update', { connection: 'open' });
+      if (unhandled) f.ws().emit('frame', { tag: 'mystery', attrs: {} });
+      f.ws().emit('CB:ib,,offline_preview', {
+        tag: 'ib',
+        attrs: {},
+        content: [{ tag: 'offline_preview', attrs: { count: '7' } }],
+      });
+      f.clock.fire(OFFLINE_SYNC_STALL_MS);
+      return (
+        (await f.status()).issueHistory as unknown as {
+          code: string;
+          origin: string;
+        }[]
+      ).find((entry) => entry.code === 'offline-sync-stalled')?.origin;
+    } finally {
+      await f.runtime.close();
+    }
+  };
+  assert.equal(await stallOrigin(false), 'session-sync');
+  assert.equal(await stallOrigin(true), 'whatsapp-change');
+});
+
+test('origin lookup never resolves through the object prototype', () => {
+  for (const code of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
+    assert.equal(issueOrigin(code), 'unknown');
+  assert.equal(issueOrigin('logged-out'), 'account');
+  assert.equal(issueOrigin(null), 'unknown');
 });

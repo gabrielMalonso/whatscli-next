@@ -173,6 +173,20 @@ WhatsApp sometimes changes what it sends before the pinned SDK learns to handle 
 | `offline-sync-stalled` | `offline-sync-stalled` (active while it lasts) | The server announced a positive number of pending offline items (`offline_preview`), and offline delivery has not ended 2 minutes after the connection opened. Later messages and send acks wait behind it. `pending` is the total the server announced in `offline_preview`, or null. `offline-sync-completed` follows if delivery then ends. |
 | `server-demanded-ack`  | `server-demanded-ack`                          | The server ended the stream naming an ack it never received (`class`, such as `status`). `protocol.demandedAcks` counts each class.                                                                                                                                                                                                            |
 
+### Issue origin
+
+Every entry in `issueHistory` and `activeIssues` carries an `origin`, the likely source of the problem:
+
+| `origin`          | Issues and stop reasons                                                                                                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `whatsapp-change` | `client-version-rejected`, `unhandled-stanza`, `server-demanded-ack`, an `offline-sync-stalled` on a socket that also saw an unhandled stanza or a demanded ack, and a `bad-session` stop that followed a demanded ack on the same socket |
+| `account`         | `logged-out`, `forbidden`, `session-replaced`, `multidevice-mismatch`                                                                                                                                                                     |
+| `local`           | `socket-creation-failed`, `socket-end-failed`                                                                                                                                                                                             |
+| `session-sync`    | `app-state-sync-incomplete`, `initial-sync-timed-out`, `decryption-or-integrity-failure`, `history-completion-not-explicit`, and an `offline-sync-stalled` with no other protocol signal on the socket                                    |
+| `unknown`         | anything else, including `unknown-disconnect` and other `bad-session` stops                                                                                                                                                               |
+
+`connection-stopped-review-required` takes the origin of the reason that stopped the connection in this process. After a restart, before any new stop, it is `unknown`. An origin is a classification of the evidence, not proof. `whatsapp-change` means WhatsApp requires or sends something the pinned SDK does not handle. That may be a new change or a gap the SDK never covered; either way, check upstream before changing sessions or devices. The issue's `firstAt` is the first occurrence recorded locally by this data directory, when available (it can be null), not when WhatsApp's behaviour began. Transient disconnects retry automatically and never become issues, so they carry no origin.
+
 An `unhandled-stanza` followed by `offline-sync-stalled` is the shape of the `<status>` change: inspect it with the [stanza census](#stanza-census) and check upstream before changing sessions.
 
 ### What continuity does not establish
