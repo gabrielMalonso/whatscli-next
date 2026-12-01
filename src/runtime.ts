@@ -3,6 +3,7 @@ import makeWASocket, {
   ALL_WA_PATCH_NAMES,
   areJidsSameUser,
   assertMediaContent,
+  buildAckStanza,
   downloadMediaMessage,
   jidNormalizedUser,
   normalizeMessageContent,
@@ -13,6 +14,7 @@ import makeWASocket, {
 import { basename } from 'node:path';
 import type {
   AuthenticationCreds,
+  BinaryNode,
   BaileysEventMap,
   ChatUpdate,
   WAMessageKey,
@@ -655,6 +657,19 @@ export function createRuntime(
       return;
     }
     socket = current;
+    // WhatsApp now delivers contacts' statuses as top-level <status> stanzas, which rc14
+    // never acks (Baileys #2858). Unacked, they hold the offline queue after the first
+    // batch, so nothing else arrives, and the server ends the stream ~50 min later.
+    // Ack only; the status itself is neither decoded nor stored.
+    if (typeof current.ws?.on === 'function')
+      current.ws.on('CB:status', (node: BinaryNode) => {
+        if (stopped || socket !== current) return;
+        try {
+          void current.sendNode(buildAckStanza(node)).catch(() => undefined);
+        } catch {
+          /* A closing socket cannot ack; the server redelivers the status later. */
+        }
+      });
     armWatchdog(current, token);
     let closed!: () => void;
     socketClosed = new Promise<void>((resolve) => {
