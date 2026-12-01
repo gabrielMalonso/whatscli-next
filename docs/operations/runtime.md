@@ -185,6 +185,7 @@ A background `start` appends the daemon's stderr to the private `daemon.log` in 
 | ------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `startup`           | `pid`, `build` (fingerprint or null), `network`            | The process holds the writer lock for this data directory.                                                                                        |
 | `ready`             | `pid`                                                      | The control socket is listening and the runtime has started.                                                                                      |
+| `wa-version`        | `version`, `source` (`live` or `bundled`)                  | The WhatsApp Web version the runtime will announce changed.                                                                                       |
 | `connection`        | `state`, `recovery`, `reason`, `disconnectCode`, `attempt` | The SDK reported a connection state change, or the runtime timed out a stalled handshake (`reason: handshake-timeout`), with the recovery result. |
 | `signal`            | `signal` (`SIGINT` or `SIGTERM`)                           | A termination signal was received; shutdown follows.                                                                                              |
 | `shutdown-started`  | `reason` (`stop-command`, a signal, or `startup-failed`)   | Cleanup began.                                                                                                                                    |
@@ -201,6 +202,10 @@ tail -n 20 "$DATA_DIR/daemon.log"
 ```
 
 `daemon.log` has no rotation or size cap. Lifecycle lines contain no message content, SDK objects, credentials or JIDs.
+
+### Stanza census
+
+For diagnosing a session that connects but stops receiving, set `WHATSCLI_FRAME_CENSUS=1` in the daemon's environment (for a systemd unit, a drop-in with `Environment=`) and restart. The daemon then writes one `level: "frame"` line per inbound stanza and per stanza the SDK sends: `dir` (`in` or `out`), `tag`, the allowlisted attributes `type`, `class`, `xmlns`, `count`, `offline` and `code`, and `children`, the direct child tags with those attributes (plus numeric counters under `ib`, such as the `offline_preview` and `offline` counts). Content, JIDs, message IDs and keys are never written. The census stops after 3000 lines per process with one `census-limit-reached` line. It is off by default; remove the variable and restart to turn it off.
 
 ## Shutdown and upgrades
 

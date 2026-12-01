@@ -8,6 +8,7 @@ import { parseRequest, RequestError } from './protocol.js';
 import { dataDirectory, socketPath } from './paths.js';
 import { createRuntime } from './runtime.js';
 import { liveWaVersion } from './wa-version.js';
+import { FRAME_CENSUS_ENV } from './frame-census.js';
 import { CommandError, errorResponse, errorSummary } from './errors.js';
 import { obsAction, obsCode } from './observability.js';
 import { commandFields, wireFields } from './observability-context.js';
@@ -65,6 +66,9 @@ export async function runDaemon(
     lifecycle: writeDiagnostic,
     // Offline never reaches WhatsApp, including its version lookup.
     ...(options.offline ? {} : { resolveVersion: liveWaVersion }),
+    ...(process.env[FRAME_CENSUS_ENV] === '1'
+      ? { frameCensus: writeDiagnostic }
+      : {}),
   });
   // The writer lock is held: record which process and build own this data directory.
   writeDiagnostic({

@@ -66,6 +66,8 @@ import { isUnreadCount } from './output.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
+import { frameCensus } from './frame-census.js';
+import type { FrameSink } from './frame-census.js';
 
 import { object } from './protocol.js';
 import type { Command } from './protocol.js';
@@ -93,6 +95,8 @@ export type RuntimeOptions = {
    * Without it the SDK's bundled constant is used (offline runs, embedders and tests).
    */
   resolveVersion?: VersionResolver;
+  /** Temporary stanza-envelope census for diagnosing stalled sessions; off unless given. */
+  frameCensus?: FrameSink;
 };
 
 /** The one Baileys connection and the one database writer shared by both transports. */
@@ -353,7 +357,27 @@ export function createRuntime(
       }
     },
   });
-  const logger = pino({ level: 'warn' }, diagnostics);
+  const census = options.frameCensus && frameCensus(options.frameCensus);
+  const logger = pino(
+    {
+      // The census needs the SDK's `xml send` trace; every other sub-warn record is dropped.
+      level: census ? 'trace' : 'warn',
+      hooks: {
+        logMethod(args, method, level) {
+          if (level >= 40) return method.apply(this, args);
+          const first: unknown = args[0];
+          if (
+            census &&
+            first &&
+            typeof first === 'object' &&
+            (first as { msg?: unknown }).msg === 'xml send'
+          )
+            census.outbound((first as { xml?: unknown }).xml);
+        },
+      },
+    },
+    diagnostics,
+  );
   const sendPreparation = {
     pending: new Map<string, Promise<void>>(),
     async route(jid: string): Promise<SendRoute> {
@@ -657,6 +681,7 @@ export function createRuntime(
       return;
     }
     socket = current;
+    if (census) current.ws.on('frame', census.inbound);
     // WhatsApp now delivers contacts' statuses as top-level <status> stanzas, which rc14
     // never acks (Baileys #2858). Unacked, they hold the offline queue after the first
     // batch, so nothing else arrives, and the server ends the stream ~50 min later.
