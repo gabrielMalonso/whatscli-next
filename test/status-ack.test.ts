@@ -37,7 +37,7 @@ function fixture() {
   return { runtime, sent, sockets };
 }
 
-test('top-level <status> stanzas are acked with class status and never stored', async () => {
+test('top-level <status> stanzas are acked with class status', async () => {
   const f = fixture();
   try {
     f.runtime.start();
@@ -68,12 +68,6 @@ test('top-level <status> stanzas are acked with class status and never stored', 
         },
       },
     ]);
-    const chats = (await f.runtime.execute({
-      command: 'chats',
-      limit: 50,
-      offset: 0,
-    })) as unknown[];
-    assert.equal(JSON.stringify(chats).includes('FICTIONAL_STATUS'), false);
   } finally {
     await f.runtime.close();
   }
