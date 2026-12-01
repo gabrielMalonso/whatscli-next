@@ -209,7 +209,8 @@ function help(): Record<string, unknown> {
         contact: '--jid PN_OR_LID_JID',
         contacts:
           '--query TEXT [--limit 20] [--offset 0] (read-only lookup of observed labels and known phone numbers; never addressing or authorization)',
-        messages: '--jid JID [--limit 20] [--offset 0]',
+        messages:
+          '--jid JID [--limit 20] [--offset 0] | --jid JID --after MESSAGE_ID|none [--limit 20] (newest first by sender timestamp; with --after: messages after that one, oldest first, own messages included)',
         incoming:
           '--jid JID [--after MESSAGE_ID|none] [--limit 20] (read-only; incoming user messages stored after that one, oldest first)',
         search: '--query TEXT [--jid JID] [--limit 20] [--offset 0]',
@@ -642,6 +643,18 @@ async function execute(
       command = { command: action, phone: required(values.phone, 'phone') };
       break;
     case 'messages':
+      if (values.after !== undefined) {
+        only('jid', 'after', 'limit');
+        command = {
+          command: action,
+          jid: jid(),
+          limit: Number(values.limit ?? 20),
+          offset: 0,
+          afterId:
+            values.after === 'none' ? null : required(values.after, 'after'),
+        };
+        break;
+      }
       only('jid', 'limit', 'offset');
       command = {
         command: action,
@@ -881,6 +894,20 @@ async function execute(
       'PROTOCOL',
       'The daemon does not support chats --kind or --include; restart it with this build',
     );
+  if (
+    command.command === 'messages' &&
+    command.afterId !== undefined &&
+    ((response.ok === false &&
+      response.code === 'INVALID_ARGUMENT' &&
+      response.error === 'Unknown command') ||
+      (response.ok === true && !afterListing(response.data)))
+  )
+    // A daemon that predates --after rejects messages-after; never present a
+    // newest-first page as the messages after the named one.
+    throw new CommandError(
+      'PROTOCOL',
+      'The daemon does not support messages --after; restart it with this build',
+    );
   if (command.command === 'chats' && response.ok === true)
     // Defense in depth: every row must match the kinds and carry the included fields.
     checkChatsResponse(command, response.data);
@@ -901,6 +928,15 @@ async function execute(
     );
   }
   return response;
+}
+
+function afterListing(data: unknown): boolean {
+  return (
+    data !== null &&
+    typeof data === 'object' &&
+    Array.isArray((data as { messages?: unknown }).messages) &&
+    typeof (data as { truncated?: unknown }).truncated === 'boolean'
+  );
 }
 
 /** A daemon built before --kind/--include ignores them; never present its rows as filtered or enriched. */

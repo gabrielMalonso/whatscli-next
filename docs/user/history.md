@@ -10,6 +10,7 @@ node dist/src/cli.js chats --archived unknown --limit 50 --offset 0
 node dist/src/cli.js chats --unread true --archived not-true --kind direct --include contact,last-message --limit 20
 node dist/src/cli.js chat --jid '12025550101@s.whatsapp.net'
 node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20 --offset 0
+node dist/src/cli.js messages --jid '120363000000000001@g.us' --after 'FICTIONAL-MSG-001' --limit 20
 node dist/src/cli.js search --query 'example text' --jid '12025550101@s.whatsapp.net'
 ```
 
@@ -20,6 +21,28 @@ History is partial. An empty local result does not prove that WhatsApp has no co
 `messages` and `search` return the latest successfully observed edit of a stored message, retaining its original ID and send timestamp. Both legacy protocol edits and `secretEncryptedMessage` edits are supported. Encrypted edits require the original message's private message secret; missing originals/secrets or invalid authentication leave the stored text unchanged and journal `message-edit-unavailable`. The response's partial coverage still applies: unchanged text does not prove that no edit exists.
 
 On upgrade, the runtime recovers previously stored edit envelopes when the required original and secret are available. An edit received before its original is retried when that original arrives. Older edits and original-history replays cannot replace a newer applied edit; deleted content stays hidden. Successfully resolved edit envelopes stay private and do not consume `messages` or `search` pagination slots; only the original message with its current text is listed. Unresolved envelopes remain visible as unavailable content. The same filtering applies to existing history after upgrading. Reading history never fetches a current revision from the server.
+
+## Read messages after one
+
+`messages --after MESSAGE_ID` lists the messages of that exact chat after the named one, oldest first, including the account's own messages. Page with `--after` set to the last listed ID while `truncated` is `true`; `--offset` is not accepted with `--after`. `--after none` starts from the oldest stored message.
+
+```json
+{
+  "ok": true,
+  "data": {
+    "jid": "120363000000000001@g.us",
+    "after": "FICTIONAL-MSG-001",
+    "afterStored": true,
+    "messages": [{ "jid": "120363000000000001@g.us", "id": "FICTIONAL-MSG-002", "fromMe": true, "...": "..." }],
+    "truncated": false,
+    "coverage": "local"
+  }
+}
+```
+
+"After" is sender-timestamp order, the same order `messages` lists newest first, with ties broken by the stored message key, so the order does not change when receipts, edits or re-deliveries rewrite a row. It is not storage order: a message stored later with an earlier timestamp, such as history sync or a late delivery, sorts before the anchor and is not listed after it, and undated messages sort first. For incoming messages in the order they were stored, use [`incoming --after`](chat-state.md#read-what-arrived-after-a-message), which excludes own messages. `afterStored: false` means no message with that ID is stored in this chat, so the listing starts from the oldest. If several stored messages share the ID, the earliest one is the anchor.
+
+Rows are the same as in `messages`: reaction envelopes, unresolved edit envelopes and stubs are listed, resolved edit envelopes are not. A daemon that predates `--after` rejects it, and the CLI reports `PROTOCOL` instead of a newest-first page; restart the daemon with the current build.
 
 ## Group metadata
 
@@ -97,17 +120,39 @@ Pages reflect changing local state, not a snapshot or remote scan. Despite stabl
 
 ## Message fields
 
-| Field      | Contract                                                                                                                                                                                                                                                                                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quote`    | Null without quote evidence. Otherwise contains an available exact `reference` (`jid`, `id`, `participant`, `fromMe: null`), `source: embedded` or null, `state: available/unknown/deleted`, text, and content type. Missing identifiers remain null. The enclosing chat supplies the JID only when no explicit remote JID exists. |
-| `contacts` | Null without card content. Otherwise contains `source: shared-content`, `state: available/missing`, and `cards` with display name, vCard name, shared phones, and `state: available/incomplete/missing/malformed`.                                                                                                                 |
-| `deletion` | `status: deleted/unknown`, `source: messages.delete/revoke/chat-delete-boundary/null`, and local `observedAt` in milliseconds or null. Unknown with a null source means no deletion was observed, not that the message remains available remotely.                                                                                 |
+| Field         | Contract                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quote`       | Null without quote evidence. Otherwise contains an available exact `reference` (`jid`, `id`, `participant`, `fromMe: null`), `source: embedded` or null, `state: available/unknown/deleted`, text, and content type. Missing identifiers remain null. The enclosing chat supplies the JID only when no explicit remote JID exists.                                                    |
+| `contacts`    | Null without card content. Otherwise contains `source: shared-content`, `state: available/missing`, and `cards` with display name, vCard name, shared phones, and `state: available/incomplete/missing/malformed`.                                                                                                                                                                    |
+| `deletion`    | `status: deleted/unknown`, `source: messages.delete/revoke/chat-delete-boundary/null`, and local `observedAt` in milliseconds or null. Unknown with a null source means no deletion was observed, not that the message remains available remotely.                                                                                                                                    |
+| `participant` | The author recorded on the message: its key's participant, or, when the key has none, the message's own participant field, which is where group history sync puts it. Null when neither has one, as in 1:1 chats. Never taken from the chat, the key's alternate (`participantAlt`) addressing or a PN/LID mapping, so one person can appear as a LID in one row and a PN in another. |
+| `reactions`   | Each sender's current reaction, `[{emoji, fromMe, sender, timestamp}]`, oldest first, or `[]`. See [reactions](#reactions).                                                                                                                                                                                                                                                           |
 
 Quotes expose one level of received snapshot, not a fetch, verified author, or current original body. Missing quote text has no lookup fallback. Known deleted targets hide embedded text and type; incomplete references that may cross a deletion remain unknown with content hidden. Exact chats and authors remain separate. Raw context, thumbnails, URLs, nested quotes, and cryptographic fields are excluded.
 
 Shared cards expose supported plain vCard name and phone fields. Unsupported encodings or malformed content may remain incomplete. Phone-number spelling, including local numbers, is preserved; raw cards and extra fields are omitted. Shared numbers and `waid` never establish mappings, recipient verification, or permission to send. Use [recipient identity](identity.md) independently.
 
 Once a message's decoded content is stored, a later decryption-failure replay without new content for that exact identity preserves its content and original timestamp. The diagnostic event `message-content-unavailable` then includes `retainedContent: true`; the replay does not renew chat activity or invalidate read coverage. Identity evidence and status updates remain observable, while content-bearing updates follow the ordinary path. New unknown messages remain insufficient evidence. This rule does not restore previously degraded records or deleted bodies.
+
+## Reactions
+
+`messages`, `search` and `incoming` (and `messages --after`) list each sender's current reaction to a message:
+
+```json
+"reactions": [
+  { "emoji": "👍", "fromMe": false, "sender": "900000000000201@lid", "timestamp": 1700000010 },
+  { "emoji": "🎉", "fromMe": true, "sender": null, "timestamp": 1700000011 }
+]
+```
+
+The list combines reactions the SDK embedded in the stored message (history sync, and live reactions it buffered with their target) with reaction envelopes stored for that message in the same chat. For each sender it keeps the reaction with the latest sender time; when a time is missing, the one stored later wins. An empty reaction removes that sender's reaction, so the sender is not listed.
+
+- `emoji`: the reaction text. `null` for an encrypted reaction (`encReactionMessage`), whose content this runtime does not read; it still replaces that sender's earlier reaction.
+- `fromMe`: `true` for the account's own reaction from any device, `null` when the SDK recorded no direction.
+- `sender`: the reacting participant as recorded, or `null` when none was recorded. In a 1:1 chat a reaction with `fromMe: false` and `sender: null` is the other person's. Senders are compared by exact JID: a PN and a LID of the same person are listed separately, and a group reaction with no recorded sender is never merged with another.
+- `timestamp`: the sender's clock in seconds, or `null`.
+
+Reaction envelopes keep their own rows, as before: `messages` and `messages --after` list them with `contentType: "reactionMessage"` and `incoming` excludes them. A reaction is matched to its target by message ID in the exact chat; only when several stored messages of the chat share that ID must the target's direction and author match too. A message with deletion evidence (deleted, or withheld by a chat deletion boundary) lists no reactions, like its other content. Reactions to a message stored under another JID of the same person are not combined. Coverage is local: an empty list does not prove nobody reacted.
 
 ## Deletion and revocation
 

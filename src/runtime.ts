@@ -1345,11 +1345,26 @@ export function createRuntime(
       case 'incoming':
         linkPeer(command.jid);
         return store.incomingView(command.jid, command.afterId, command.limit);
-      case 'messages':
+      case 'messages': {
         linkPeer(command.jid);
-        return store
-          .messages(command.jid, command.limit, command.offset)
-          .map((message) => store.messageView(message));
+        if (command.afterId === undefined)
+          return store
+            .messages(command.jid, command.limit, command.offset)
+            .map((message) => store.messageView(message));
+        const { messages, truncated, afterStored } = store.messagesAfter(
+          command.jid,
+          command.afterId,
+          command.limit,
+        );
+        return {
+          jid: command.jid,
+          after: command.afterId,
+          afterStored,
+          messages: messages.map((message) => store.messageView(message)),
+          truncated,
+          coverage: 'local',
+        };
+      }
       case 'search':
         return store
           .search(command.query, command.limit, command.offset, command.jid)

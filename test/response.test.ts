@@ -136,6 +136,7 @@ function expandMessage(row: Record<string, unknown>): Record<string, unknown> {
     quote: null,
     contacts: null,
     media: null,
+    reactions: [],
     ...row,
   };
 }

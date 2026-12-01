@@ -1,5 +1,6 @@
 import { getContentType, normalizeMessageContent, toNumber } from 'baileys';
 import type { ChatUpdate, WAMessage, proto } from 'baileys';
+import { isLid, isPn } from './identity.js';
 
 export type Deletion = {
   status: 'deleted' | 'unknown';
@@ -11,6 +12,123 @@ export type QuoteReference = {
   id: string | null;
   participant: string | null;
 };
+/**
+ * The latest observed reaction of one sender. emoji is null for an encrypted
+ * reaction whose content this runtime does not read; timestamp is the sender's
+ * clock in seconds.
+ */
+export type Reaction = {
+  emoji: string | null;
+  fromMe: boolean | null;
+  sender: string | null;
+  timestamp: number | null;
+};
+
+/**
+ * The message's author as WhatsApp recorded it: the key's participant (an
+ * empty one is kept as stored) or, when the key has none (group history sync),
+ * the message's own participant field.
+ * Never the key's alternate addressing, the chat or a PN/LID mapping.
+ */
+export function messageParticipant(
+  message: Pick<WAMessage, 'key' | 'participant'>,
+): string | null {
+  return message.key.participant ?? (message.participant || null);
+}
+
+/** A sender clock in milliseconds; absent, malformed or nonpositive is unknown. */
+function millis(value: unknown): number | null {
+  const number =
+    value !== null && typeof value === 'object'
+      ? toNumber(value as Parameters<typeof toNumber>[0])
+      : Number(value ?? NaN);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
+type ReactionCandidate = {
+  /** Empty means a removal. */
+  emoji: string | null;
+  fromMe: boolean | null;
+  sender: string | null;
+  millis: number | null;
+};
+
+/**
+ * Each sender's latest reaction to `message`, from the reactions the SDK
+ * embedded in it (history sync, buffered live events) and from stored reaction
+ * envelopes that target it (`live`, in storage order). A later empty reaction
+ * removes the sender's earlier one. Senders are compared by exact JID: one
+ * person's PN and LID stay separate; an unattributed group reaction is never
+ * merged with another.
+ */
+export function latestReactions(
+  message: Pick<WAMessage, 'key' | 'reactions'>,
+  live: readonly WAMessage[] = [],
+): Reaction[] {
+  const candidates: ReactionCandidate[] = [];
+  for (const reaction of message.reactions ?? [])
+    candidates.push({
+      emoji: reaction.text ?? '',
+      fromMe: reaction.key?.fromMe ?? null,
+      sender: reaction.key?.participant || null,
+      millis: millis(reaction.senderTimestampMs),
+    });
+  for (const envelope of live) {
+    const content = normalizeMessageContent(envelope.message);
+    const sent = millis(envelope.messageTimestamp);
+    const base = {
+      fromMe: envelope.key.fromMe ?? null,
+      sender: messageParticipant(envelope) || null,
+    };
+    if (content?.reactionMessage)
+      candidates.push({
+        ...base,
+        emoji: content.reactionMessage.text ?? '',
+        millis:
+          millis(content.reactionMessage.senderTimestampMs) ??
+          (sent === null ? null : sent * 1000),
+      });
+    else if (content?.encReactionMessage)
+      candidates.push({
+        ...base,
+        emoji: null,
+        millis: sent === null ? null : sent * 1000,
+      });
+  }
+  const jid = message.key.remoteJid ?? '';
+  const direct = isPn(jid) || isLid(jid);
+  const latest = new Map<string, ReactionCandidate>();
+  candidates.forEach((candidate, index) => {
+    const sender = candidate.fromMe
+      ? 'self'
+      : candidate.sender !== null
+        ? `jid:${candidate.sender}`
+        : direct && candidate.fromMe === false
+          ? 'peer'
+          : `unattributed:${index}`;
+    const current = latest.get(sender);
+    if (
+      !current ||
+      current.millis === null ||
+      candidate.millis === null ||
+      candidate.millis >= current.millis
+    )
+      latest.set(sender, candidate);
+  });
+  return [...latest.values()]
+    .filter((candidate) => candidate.emoji !== '')
+    .sort(
+      (a, b) =>
+        (a.millis ?? Number.MAX_SAFE_INTEGER) -
+        (b.millis ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map(({ emoji, fromMe, sender, millis }) => ({
+      emoji,
+      fromMe,
+      sender,
+      timestamp: millis === null ? null : Math.floor(millis / 1000),
+    }));
+}
 
 /** Current top-level text/caption only; quotes, cards and SDK context are excluded. */
 export function messageText(content: proto.IMessage | undefined) {
@@ -143,6 +261,7 @@ export function messageOutput(
   message: WAMessage,
   options: {
     deletion?: Deletion;
+    reactions?: Reaction[];
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
@@ -166,7 +285,7 @@ export function messageOutput(
     jid: message.key.remoteJid ?? null,
     id: message.key.id ?? null,
     fromMe: message.key.fromMe ?? null,
-    participant: message.key.participant ?? null,
+    participant: messageParticipant(message),
     timestamp:
       message.messageTimestamp == null
         ? null
@@ -189,6 +308,7 @@ export function messageOutput(
           bytes: media.fileLength == null ? null : toNumber(media.fileLength),
         }
       : null,
+    reactions: options.reactions ?? [],
   };
 }
 
