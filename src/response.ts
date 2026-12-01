@@ -57,7 +57,10 @@ function compactMessage(value: unknown): unknown {
   for (const field of ['quote', 'contacts', 'media', 'stubType', 'status']) {
     if (message[field] === null) delete result[field];
   }
-  // Absent participant: the message key carried none (null or empty). Never inferred from the chat.
+  // Absent reactions: no sender has a current reaction.
+  if (Array.isArray(message.reactions) && message.reactions.length === 0)
+    delete result.reactions;
+  // Absent participant: neither the key nor the message carried one (null or empty). Never inferred from the chat.
   if (message.participant === null || message.participant === '')
     delete result.participant;
   // Absent deletion: no local deletion or boundary evidence. Any observed evidence stays complete.
@@ -212,11 +215,18 @@ export function formatResponse(
       data = compactChat(data);
       break;
     case 'messages':
-    case 'search':
+    case 'search': {
       // Same array type as full output; every row keeps its exact JID and original order.
-      if (Array.isArray(data))
+      if (Array.isArray(data)) {
         data = data.map((value) => compactMessage(value));
+        break;
+      }
+      // messages --after: the same listing envelope as incoming.
+      const listing = record(data);
+      if (listing && Array.isArray(listing.messages))
+        data = { ...listing, messages: listing.messages.map(compactMessage) };
       break;
+    }
     case 'incoming': {
       // Same row shape as messages and search: every row keeps its own jid.
       const listing = record(data);

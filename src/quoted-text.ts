@@ -2,6 +2,7 @@ import { getContentType, normalizeMessageContent } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import { contactJid, isLid, isPn } from './identity.js';
+import { messageParticipant } from './output.js';
 import type { QuoteSelector } from './protocol.js';
 import { receiptUserJid } from './send-route.js';
 import type { Store } from './store.js';
@@ -49,7 +50,8 @@ export function prepareQuote(
       'A quote in a group requires the exact stored participant',
     );
   const target = store.locateMessage({ jid, ...ref });
-  const participant = target.key.participant ?? null;
+  // Group history sync can carry the author only on the message, not its key.
+  const participant = messageParticipant(target);
   // Only direct chats can lack a separate author. Preserve the stored participant as evidence.
   const authorParticipant =
     (isPn(jid) || isLid(jid)) && participant === '' ? null : participant;

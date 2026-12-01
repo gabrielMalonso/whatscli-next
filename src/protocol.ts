@@ -54,7 +54,14 @@ export type Command =
   | { command: 'contact'; jid: string }
   | { command: 'contacts'; query: string; limit: number; offset: number }
   | { command: 'resolve'; phone: string }
-  | { command: 'messages'; jid: string; limit: number; offset: number }
+  | {
+      command: 'messages';
+      jid: string;
+      limit: number;
+      offset: number;
+      /** Present: messages after that ID (null: from the oldest), oldest first. */
+      afterId?: string | null;
+    }
   | { command: 'incoming'; jid: string; afterId: string | null; limit: number }
   | {
       command: 'search';
@@ -213,6 +220,8 @@ export function wireCommand(command: Command): Record<string, unknown> {
     (command.kinds !== undefined || command.include !== undefined)
   )
     return { ...command, command: 'filtered-chats' };
+  if (command.command === 'messages' && command.afterId !== undefined)
+    return { ...command, command: 'messages-after' };
   return command;
 }
 
@@ -308,12 +317,32 @@ export function parseCommand(value: Record<string, unknown>): Command {
         phone: internationalPhone(string(value.phone, 'phone')),
       };
     case 'messages':
+    case 'messages-after': {
+      // An older daemon would ignore afterId on messages; accept it only under
+      // messages-after, which such a daemon rejects.
+      const after = value.command === 'messages-after';
+      if (after !== (value.afterId !== undefined))
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          after
+            ? 'messages-after requires afterId'
+            : 'afterId requires messages-after',
+        );
+      if (after && value.offset !== undefined && value.offset !== 0)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'messages-after pages by afterId, not offset',
+        );
       return {
-        command: value.command,
+        command: 'messages',
         jid: recipientJid(string(value.jid, 'jid')),
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
+        ...(after
+          ? { afterId: messageSelector(value.afterId, 'afterId') }
+          : {}),
       };
+    }
     case 'search':
       return {
         command: value.command,

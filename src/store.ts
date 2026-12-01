@@ -30,7 +30,9 @@ import type {
 import {
   chatOutput,
   isUnreadCount,
+  latestReactions,
   messageOutput,
+  messageParticipant,
   messageText,
 } from './output.js';
 import type { Deletion, QuoteReference } from './output.js';
@@ -39,7 +41,7 @@ import type { IdentitySource, RecipientCheck } from './identity.js';
 import type { ChatFilters, ChatInclude, QuoteSelector } from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
-import { createSchema } from './store-schema.js';
+import { REACTION_TARGET, createSchema } from './store-schema.js';
 import { receiptUserJid } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { CommandError } from './errors.js';
@@ -943,6 +945,7 @@ export class Store {
       if (!isPersonMessage(decodeMessage(String(row.original)))) continue;
       const { id, fromMe, timestamp, contentType } = this.messageView(
         this.visibleMessage(decodeMessage(String(row.json))),
+        { reactions: false },
       );
       return { id, fromMe, timestamp, contentType };
     }
@@ -2415,6 +2418,52 @@ export class Store {
   }
 
   /**
+   * Messages in this exact chat after the named one, oldest first, bounded;
+   * from the oldest when it is null or not stored. Order is the sender
+   * timestamp (undated rows first), then the stored key, so it is stable
+   * across receipts and rewrites. A message stored later with an earlier
+   * timestamp (history sync, late delivery) sorts before the anchor and is
+   * not listed after it. The anchor is the first stored row with that ID.
+   * The same rows as messages(): own messages, reaction rows and unresolved
+   * edit envelopes are listed; resolved edit envelopes are not.
+   */
+  messagesAfter(
+    jid: string,
+    after: string | null,
+    limit: number,
+  ): { messages: WAMessage[]; truncated: boolean; afterStored: boolean } {
+    const anchor =
+      after === null
+        ? undefined
+        : this.statement(
+            'SELECT timestamp,id,from_me,participant FROM messages WHERE jid=? AND id=? ORDER BY timestamp,id,from_me,participant LIMIT 1',
+          ).get(jid, after);
+    const rows = this.statement(
+      `SELECT m.json FROM messages m WHERE m.jid=?
+      AND (m.timestamp,m.id,m.from_me,m.participant)>(?,?,?,?)
+      AND NOT EXISTS (
+        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
+        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
+        AND v.json='true'
+      ) ORDER BY m.timestamp,m.id,m.from_me,m.participant LIMIT ?`,
+    ).all(
+      jid,
+      anchor ? Number(anchor.timestamp) : -1,
+      anchor ? String(anchor.id) : '',
+      anchor ? Number(anchor.from_me) : 0,
+      anchor ? String(anchor.participant) : '',
+      limit + 1,
+    );
+    return {
+      messages: rows
+        .slice(0, limit)
+        .map((row) => this.visibleMessage(decodeMessage(String(row.json)))),
+      truncated: rows.length > limit,
+      afterStored: anchor !== undefined,
+    };
+  }
+
+  /**
    * Arrival positions are kept across rewrites (receipts, re-deliveries), but
    * a row whose visibility rises (content arrives for a placeholder, or an
    * excluded key now counts) moves to a fresh position, so it reads as newer
@@ -2731,7 +2780,11 @@ export class Store {
       args.push(Number(ref.fromMe));
     }
     if (ref.participant !== undefined) {
-      clauses.push("json_extract(json,'$.key.participant')=?");
+      // The same author as messageParticipant: group history sync can carry it
+      // only on the message, not in its key.
+      clauses.push(
+        "COALESCE(json_extract(json,'$.key.participant'),NULLIF(json_extract(json,'$.participant'),''))=?",
+      );
       args.push(ref.participant);
     }
     const rows = this.db
@@ -2758,11 +2811,55 @@ export class Store {
     return message;
   }
 
-  messageView(message: WAMessage) {
+  messageView(message: WAMessage, options: { reactions?: boolean } = {}) {
     const deletion = this.deletion(message.key);
     return messageOutput(message, {
       ...(deletion ? { deletion } : {}),
+      // Reactions follow the body: deletion evidence withholds them too.
+      ...(options.reactions === false || deletion
+        ? {}
+        : {
+            reactions: latestReactions(
+              message,
+              this.reactionEnvelopes(message),
+            ),
+          }),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
+    });
+  }
+
+  /**
+   * Stored reaction envelopes that target this message in its exact chat, in
+   * storage order. Message IDs identify the target; only when several stored
+   * messages of the chat share that ID must the target key's direction and
+   * author match too.
+   */
+  private reactionEnvelopes(message: WAMessage): WAMessage[] {
+    const { remoteJid: jid, id } = message.key;
+    if (!jid || !id) return [];
+    const envelopes = this.statement(
+      `SELECT json FROM messages WHERE jid=? AND ${REACTION_TARGET}=?
+      AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
+    )
+      .all(jid, id)
+      .map((row) => decodeMessage(String(row.json)));
+    if (!envelopes.length) return [];
+    const shared = Number(
+      this.statement(
+        'SELECT COUNT(*) AS n FROM messages WHERE jid=? AND id=?',
+      ).get(jid, id)?.n ?? 0,
+    );
+    if (shared <= 1) return envelopes;
+    const author = messageParticipant(message) ?? '';
+    return envelopes.filter((envelope) => {
+      const content = normalizeMessageContent(envelope.message);
+      const target =
+        content?.reactionMessage?.key ??
+        content?.encReactionMessage?.targetMessageKey;
+      return (
+        target?.fromMe === message.key.fromMe &&
+        (target?.participant || '') === author
+      );
     });
   }
 
@@ -3251,9 +3348,9 @@ export class Store {
       .filter(
         (message) =>
           ref.participant &&
-          (message.key.participant === ref.participant ||
+          (messageParticipant(message) === ref.participant ||
             (message.key.fromMe === false &&
-              !message.key.participant &&
+              !messageParticipant(message) &&
               ref.participant === ref.jid)),
       );
     return known.length === 1 &&

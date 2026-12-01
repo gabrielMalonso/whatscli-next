@@ -1,5 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+/**
+ * The target message ID of a stored reaction envelope (plain or encrypted).
+ * Malformed bodies index as NULL, so the index never blocks a write or an
+ * open. Queries must repeat this exact expression to use the partial index.
+ */
+export const REACTION_TARGET = `(CASE WHEN json_valid(json) THEN COALESCE(json_extract(json,'$.message.reactionMessage.key.id'),json_extract(json,'$.message.encReactionMessage.targetMessageKey.id')) END)`;
+
 /** Additive schema: SDK bodies and private audit stay outside the narrow search table. */
 export function createSchema(db: DatabaseSync): void {
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
@@ -39,5 +46,7 @@ export function createSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS message_text (
       message_rowid INTEGER PRIMARY KEY, jid TEXT NOT NULL, timestamp INTEGER NOT NULL, text TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS message_reaction_target ON messages(jid,${REACTION_TARGET})
+      WHERE ${REACTION_TARGET} IS NOT NULL;
   `);
 }
