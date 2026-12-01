@@ -18,6 +18,7 @@ import type { RecoveryClock } from '../src/health.js';
 import { createRuntime } from '../src/runtime.js';
 import { formatResponse } from '../src/response.js';
 import { encode, Store } from '../src/store.js';
+import type { VersionResolution, VersionResolver } from '../src/wa-version.js';
 import type { RequestRecord } from '../src/store.js';
 
 type SocketOptions = Parameters<
@@ -65,6 +66,7 @@ function fixture(
   directory = temporary(),
   factoryError?: unknown,
   lifecycle?: (record: Record<string, unknown>) => void,
+  resolveVersion?: VersionResolver,
 ) {
   const clock = new Clock();
   const sockets: {
@@ -81,7 +83,12 @@ function fixture(
   let sends = 0;
   let pairing = 0;
   const runtime = createRuntime(
-    { dataDir: directory, connect: true, ...(lifecycle ? { lifecycle } : {}) },
+    {
+      dataDir: directory,
+      connect: true,
+      ...(lifecycle ? { lifecycle } : {}),
+      ...(resolveVersion ? { resolveVersion } : {}),
+    },
     (config) => {
       creations++;
       assert.ok(
@@ -530,6 +537,7 @@ test('all rc14 terminal reasons and unknown errors stop retries with safe action
     [411, 'multidevice-mismatch'],
     [440, 'session-replaced'],
     [500, 'bad-session'],
+    [405, 'client-version-rejected'],
     [499, 'unknown-disconnect'],
     [undefined, 'unknown-disconnect'],
   ] as const;
@@ -588,6 +596,227 @@ test('all rc14 terminal reasons and unknown errors stop retries with safe action
       await f.runtime.close();
     }
   }
+});
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+const stale: VersionResolution = { version: [2, 3000, 1000], source: 'live' };
+const current: VersionResolution = { version: [2, 3000, 2000], source: 'live' };
+const bundled: VersionResolution = {
+  version: [2, 3000, 500],
+  source: 'bundled',
+};
+/** Answers lookups in order, repeating the last; counts calls. */
+const versions = (...answers: (VersionResolution | Error)[]) => {
+  const state = { calls: 0 };
+  const resolve: VersionResolver = async () => {
+    const answer = answers[Math.min(state.calls++, answers.length - 1)]!;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { state, resolve };
+};
+const announced = (f: ReturnType<typeof fixture>) => f.latest().config.version;
+
+test('startup announces the version looked up from WhatsApp Web and reports it', async () => {
+  const logs: Record<string, unknown>[] = [];
+  const lookup = versions(current);
+  const f = fixture(
+    temporary(),
+    undefined,
+    (r) => logs.push(r),
+    lookup.resolve,
+  );
+  try {
+    f.runtime.start();
+    assert.equal(
+      f.counts().creations,
+      0,
+      'no socket before the lookup settles',
+    );
+    assert.equal(f.runtime.snapshot().recovery.reason, 'startup');
+    await flush();
+    assert.equal(f.counts().creations, 1);
+    assert.deepEqual(announced(f), [2, 3000, 2000]);
+    assert.deepEqual(
+      (
+        (await f.runtime.execute({ command: 'status' })) as {
+          waVersion: unknown;
+        }
+      ).waVersion,
+      { version: '2.3000.2000', source: 'live' },
+    );
+    assert.ok(
+      logs.some(
+        (r) =>
+          r.event === 'wa-version' &&
+          r.version === '2.3000.2000' &&
+          r.source === 'live',
+      ),
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('without a resolver the SDK default version is used and status reports none', async () => {
+  const f = fixture();
+  try {
+    f.runtime.start();
+    assert.equal(f.counts().creations, 1);
+    assert.equal(announced(f), undefined);
+    assert.equal(
+      (
+        (await f.runtime.execute({ command: 'status' })) as {
+          waVersion: unknown;
+        }
+      ).waVersion,
+      null,
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('405 with a newer advertised version retries once with it; a repeated rejection stops', async () => {
+  const lookup = versions(stale, current);
+  const f = fixture(temporary(), undefined, undefined, lookup.resolve);
+  try {
+    f.runtime.start();
+    await flush();
+    assert.deepEqual(announced(f), [2, 3000, 1000]);
+    f.drop(405);
+    assert.equal(f.runtime.snapshot().recovery.state, 'intervention-required');
+    assert.equal(
+      f.runtime.snapshot().recovery.reason,
+      'client-version-rejected',
+    );
+    await flush();
+    const waiting = f.runtime.snapshot();
+    assert.equal(waiting.recovery.state, 'waiting-retry');
+    assert.equal(waiting.recovery.reason, 'client-version-rejected');
+    assert.equal(waiting.recovery.code, 405);
+    assert.ok(
+      !waiting.activeIssues.some(
+        (i) => i.code === 'connection-stopped-review-required',
+      ),
+    );
+    await f.clock.tick();
+    assert.equal(f.counts().creations, 2);
+    assert.deepEqual(announced(f), [2, 3000, 2000]);
+    f.drop(405);
+    await flush();
+    assert.equal(f.runtime.snapshot().recovery.state, 'intervention-required');
+    assert.equal(f.clock.retries().length, 0);
+    assert.equal(f.counts().creations, 2);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('405 when WhatsApp still advertises the rejected version stops without retrying', async () => {
+  const lookup = versions(current);
+  const f = fixture(temporary(), undefined, undefined, lookup.resolve);
+  try {
+    f.runtime.start();
+    await flush();
+    f.drop(405);
+    await flush();
+    assert.equal(lookup.state.calls, 2);
+    assert.equal(f.runtime.snapshot().recovery.state, 'intervention-required');
+    assert.equal(f.clock.retries().length, 0);
+    assert.equal(f.counts().creations, 1);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('a failed lookup keeps the last live version instead of the bundled constant', async () => {
+  const lookup = versions(current, bundled, new Error('PRIVATE_LOOKUP_ERROR'));
+  const f = fixture(temporary(), undefined, undefined, lookup.resolve);
+  try {
+    f.runtime.start();
+    await flush();
+    f.drop(428);
+    await flush();
+    await f.clock.tick();
+    assert.deepEqual(announced(f), [2, 3000, 2000]);
+    f.drop(428);
+    await flush();
+    await f.clock.tick();
+    assert.equal(lookup.state.calls, 3);
+    assert.deepEqual(announced(f), [2, 3000, 2000]);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('a failed first lookup still connects with the bundled version', async () => {
+  const f = fixture(
+    temporary(),
+    undefined,
+    undefined,
+    versions(bundled).resolve,
+  );
+  try {
+    f.runtime.start();
+    await flush();
+    assert.equal(f.counts().creations, 1);
+    assert.deepEqual(announced(f), [2, 3000, 500]);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('stop or an explicit reconnect during the startup lookup keeps precedence', async () => {
+  const pending = gate();
+  const slow: VersionResolver = async () => {
+    await pending.promise;
+    return current;
+  };
+  const stopped = fixture(temporary(), undefined, undefined, slow);
+  stopped.runtime.start();
+  await stopped.runtime.close();
+  pending.release();
+  await flush();
+  assert.equal(stopped.counts().creations, 0);
+
+  const gate2 = gate();
+  const f = fixture(temporary(), undefined, undefined, async () => {
+    await gate2.promise;
+    return current;
+  });
+  try {
+    f.runtime.start();
+    await f.runtime.execute({ command: 'reconnect' });
+    assert.equal(f.counts().creations, 1);
+    gate2.release();
+    await flush();
+    assert.equal(
+      f.counts().creations,
+      1,
+      'the lookup never opens a second socket',
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('stop during a 405 lookup does not schedule a retry', async () => {
+  const pending = gate();
+  let calls = 0;
+  const f = fixture(temporary(), undefined, undefined, async () => {
+    if (calls++ === 0) return stale;
+    await pending.promise;
+    return current;
+  });
+  f.runtime.start();
+  await flush();
+  f.drop(405);
+  await f.runtime.close();
+  pending.release();
+  await flush();
+  assert.equal(f.clock.retries().length, 0);
+  assert.equal(f.counts().creations, 1);
 });
 
 test('duplicates and stale socket events cannot reschedule, persist credentials or reopen after stop', async () => {

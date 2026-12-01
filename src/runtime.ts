@@ -21,6 +21,7 @@ import type {
 import { pino } from 'pino';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import {
+  CLIENT_VERSION_REJECTED,
   diagnosticIssue,
   disconnectReason,
   HANDSHAKE_TIMEOUT_MS,
@@ -61,6 +62,8 @@ import { decode, encode, Store } from './store.js';
 import type { PendingChatState, RequestRecord } from './store.js';
 import { isUnreadCount } from './output.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
+import { formatVersion, sameVersion } from './wa-version.js';
+import type { VersionResolution, VersionResolver } from './wa-version.js';
 
 import { object } from './protocol.js';
 import type { Command } from './protocol.js';
@@ -83,6 +86,11 @@ export type RuntimeOptions = {
   requireAllowedJid?: boolean;
   /** Daemon lifecycle log sink; safe scalar fields only. Embedders and tests default to silence. */
   lifecycle?: (record: Record<string, LogValue>) => void;
+  /**
+   * Looks up the WhatsApp Web version to announce before startup and each automatic retry.
+   * Without it the SDK's bundled constant is used (offline runs, embedders and tests).
+   */
+  resolveVersion?: VersionResolver;
 };
 
 /** The one Baileys connection and the one database writer shared by both transports. */
@@ -170,6 +178,43 @@ export function createRuntime(
     }
   };
   let qr: string | undefined;
+  let waVersion: VersionResolution | undefined;
+  let versionLookup: Promise<void> | undefined;
+  /**
+   * Refresh the announced version. A live answer always wins; a failed lookup keeps the last
+   * live version rather than regressing to the bundled constant. Concurrent calls share one lookup.
+   */
+  function refreshVersion(): Promise<void> {
+    const resolve = options.resolveVersion;
+    if (!resolve) return Promise.resolve();
+    versionLookup ??= (async () => {
+      try {
+        const next = await resolve();
+        if (stopped || (next.source !== 'live' && waVersion?.source === 'live'))
+          return;
+        const changed =
+          !sameVersion(next.version, waVersion?.version) ||
+          next.source !== waVersion?.source;
+        const [primary, secondary, revision] = next.version;
+        waVersion = {
+          version: [primary, secondary, revision],
+          source: next.source,
+        };
+        if (changed)
+          options.lifecycle?.({
+            level: 'lifecycle',
+            event: 'wa-version',
+            version: formatVersion(next.version),
+            source: next.source,
+          });
+      } catch {
+        /* Lookup and logging failures never block connecting; the SDK constant remains. */
+      } finally {
+        versionLookup = undefined;
+      }
+    })();
+    return versionLookup;
+  }
   // Response-only waits for locally observed acceptance of an already persisted send.
   // Each settles from committed store state after observed events, never by polling or resending.
   const ackWaiters = new Set<(interrupted: boolean) => void>();
@@ -397,6 +442,8 @@ export function createRuntime(
     delay: number,
   ): void {
     attempts++;
+    // Look up during the backoff so the retry announces a current version without delaying it.
+    void refreshVersion();
     enterRecovery({
       state: 'waiting-retry',
       reason,
@@ -488,6 +535,32 @@ export function createRuntime(
     });
     issue('connection-stopped-review-required');
   }
+  /**
+   * A 405 means WhatsApp refused the announced version. Look it up again and retry only when
+   * WhatsApp now advertises a different one, so a rejection of the current version still stops.
+   * Anything else that happens meanwhile (reconnect, stop, another close) keeps precedence.
+   */
+  function retryNewerVersion(
+    rejected: VersionResolution['version'] | undefined,
+  ): void {
+    if (!options.resolveVersion) return;
+    const stoppedAt = recovery;
+    void refreshVersion().then(() => {
+      if (
+        stopped ||
+        recovery !== stoppedAt ||
+        waVersion?.source !== 'live' ||
+        sameVersion(waVersion.version, rejected)
+      )
+        return;
+      scheduleRetry(
+        'client-version-rejected',
+        CLIENT_VERSION_REJECTED,
+        retryDelay(attempts),
+      );
+      logConnection(CLIENT_VERSION_REJECTED);
+    });
+  }
   function connected(): WASocket {
     if (stopped || !socket || connection !== 'open')
       throw new CommandError(
@@ -526,9 +599,11 @@ export function createRuntime(
     connection = 'connecting';
     const token = {};
     owner = token;
+    const announced = waVersion?.version;
     let current: WASocket;
     try {
       current = socketFactory({
+        ...(announced ? { version: announced } : {}),
         // rc14 mutates its creds object before emitting/handling updates. Isolate each
         // socket, and copy only updates from the current owner into durable auth state.
         auth: {
@@ -757,9 +832,10 @@ export function createRuntime(
           const code = disconnectCode(update.lastDisconnect?.error);
           const reason = disconnectReason(code);
           const delay = reconnectDelay(code, attempts);
-          if (delay === undefined || code === undefined)
+          if (delay === undefined || code === undefined) {
             intervention(reason, code ?? null);
-          else scheduleRetry(reason, code, delay);
+            if (code === CLIENT_VERSION_REJECTED) retryNewerVersion(announced);
+          } else scheduleRetry(reason, code, delay);
         }
       });
       if (admitted && update.connection)
@@ -967,6 +1043,12 @@ export function createRuntime(
           allowedJid: allowedJid ?? null,
           networkEnabled: options.connect,
           qrAvailable: qr !== undefined,
+          waVersion: waVersion
+            ? {
+                version: formatVersion(waVersion.version),
+                source: waVersion.source,
+              }
+            : null,
           issueHistory: [...issues].map((code) => ({
             ...issueDetail(code),
             active: issueActive(code),
@@ -1579,7 +1661,12 @@ export function createRuntime(
           attempt: 0,
           nextRetryAt: null,
         });
-        open();
+        if (!options.resolveVersion) open();
+        // Stop and an explicit reconnect during the lookup keep precedence; open() refuses a second socket.
+        else
+          void refreshVersion().then(() => {
+            if (!stopped && !replacing && recovery.reason === 'startup') open();
+          });
       }
     },
     snapshot() {

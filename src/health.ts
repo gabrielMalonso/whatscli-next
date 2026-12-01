@@ -10,6 +10,13 @@ export function diagnosticIssue(message: string): string | undefined {
   return undefined;
 }
 
+/**
+ * WhatsApp's `failure` stanza reason when the announced client version is below its current
+ * minimum (rc14 surfaces it as "Connection Failure"). It precedes authentication, so it says
+ * nothing about the linked device.
+ */
+export const CLIENT_VERSION_REJECTED = 405;
+
 export function reconnectDelay(
   code: number | undefined,
   attempts: number,
@@ -60,6 +67,8 @@ export function disconnectReason(code: number | undefined) {
       return 'session-replaced';
     case DisconnectReason.badSession:
       return 'bad-session';
+    case CLIENT_VERSION_REJECTED:
+      return 'client-version-rejected';
     default:
       return 'unknown-disconnect';
   }

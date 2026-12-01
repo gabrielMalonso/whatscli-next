@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { installConsoleDiagnostics } from './diagnostics.js';
 import { parseRequest, RequestError } from './protocol.js';
 import { createRuntime } from './runtime.js';
+import { liveWaVersion } from './wa-version.js';
 import { encode } from './store.js';
 import { errorResponse } from './errors.js';
 import { obsAction, obsCode } from './observability.js';
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
     dataDir: values['data-dir'],
     connect: values.connect,
     requireAllowedJid: true,
+    ...(values.connect ? { resolveVersion: liveWaVersion } : {}),
     ...(values['test-jid'] === undefined
       ? {}
       : { allowedJid: values['test-jid'] }),
