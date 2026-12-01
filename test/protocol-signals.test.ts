@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { BinaryNode, WASocket } from 'baileys';
+import { issueOrigin } from '../src/health.js';
 import type { RecoveryClock } from '../src/health.js';
 import {
   demandedAckClass,
@@ -386,4 +387,38 @@ test('issues carry a likely origin; a stop takes the origin of what stopped it',
       await f.runtime.close();
     }
   }
+});
+
+test('a stall alone is session-sync; with an unhandled stanza on the socket it is a WhatsApp change', async () => {
+  const stallOrigin = async (unhandled: boolean) => {
+    const f = fixture();
+    try {
+      f.runtime.start();
+      f.ev().emit('connection.update', { connection: 'open' });
+      if (unhandled) f.ws().emit('frame', { tag: 'mystery', attrs: {} });
+      f.ws().emit('CB:ib,,offline_preview', {
+        tag: 'ib',
+        attrs: {},
+        content: [{ tag: 'offline_preview', attrs: { count: '7' } }],
+      });
+      f.clock.fire(OFFLINE_SYNC_STALL_MS);
+      return (
+        (await f.status()).issueHistory as unknown as {
+          code: string;
+          origin: string;
+        }[]
+      ).find((entry) => entry.code === 'offline-sync-stalled')?.origin;
+    } finally {
+      await f.runtime.close();
+    }
+  };
+  assert.equal(await stallOrigin(false), 'session-sync');
+  assert.equal(await stallOrigin(true), 'whatsapp-change');
+});
+
+test('origin lookup never resolves through the object prototype', () => {
+  for (const code of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
+    assert.equal(issueOrigin(code), 'unknown');
+  assert.equal(issueOrigin('logged-out'), 'account');
+  assert.equal(issueOrigin(null), 'unknown');
 });

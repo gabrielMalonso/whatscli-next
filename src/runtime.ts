@@ -201,6 +201,8 @@ export function createRuntime(
   // Set when the server ends this socket's stream naming a missing ack; rc14 then reports
   // the close as bad-session (500), which is really a WhatsApp-side change (Baileys #2858).
   let demandedAckOnSocket = false;
+  let unhandledOnSocket = false;
+  let stallOrigin: IssueOrigin = 'session-sync';
   let interventionOrigin: IssueOrigin = 'unknown';
   let cancelOfflineWatch: (() => void) | undefined;
   // Each lifecycle line is written once per process; status and issue history keep counting.
@@ -262,6 +264,12 @@ export function createRuntime(
       )
         return;
       offlineSyncStalled = true;
+      // A stall alone is a missed local deadline; with an unhandled stanza or a demanded
+      // ack on the same socket it is the shape of a WhatsApp-side change.
+      stallOrigin =
+        unhandledOnSocket || demandedAckOnSocket
+          ? 'whatsapp-change'
+          : issueOrigin('offline-sync-stalled');
       issue('offline-sync-stalled', true);
       logSignal({
         signal: 'offline-sync-stalled',
@@ -427,7 +435,9 @@ export function createRuntime(
       origin:
         code === 'connection-stopped-review-required'
           ? interventionOrigin
-          : issueOrigin(code),
+          : code === 'offline-sync-stalled'
+            ? stallOrigin
+            : issueOrigin(code),
       count: logged?.count ?? null,
       firstAt: logged?.firstAt ?? null,
       lastAt: logged?.lastAt ?? null,
@@ -809,6 +819,7 @@ export function createRuntime(
       });
     offlinePending = null;
     demandedAckOnSocket = false;
+    unhandledOnSocket = false;
     if (typeof current.ws?.on === 'function') {
       // Computed once per tag per socket, after every handler for this socket is registered.
       const handled = new Map<string, boolean>();
@@ -825,6 +836,7 @@ export function createRuntime(
           handled.set(tag, known);
         }
         if (!known) {
+          unhandledOnSocket = true;
           const name = protocolTag(tag);
           countSignal(unhandledStanzas, name, 'unhandled-stanza', {
             signal: 'unhandled-stanza',
