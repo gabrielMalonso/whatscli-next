@@ -27,12 +27,14 @@ import {
   diagnosticIssue,
   disconnectReason,
   HANDSHAKE_TIMEOUT_MS,
+  issueOrigin,
   reconnectDelay,
   retryDelay,
 } from './health.js';
 import { sdkDiagnostic, writeDiagnostic } from './diagnostics.js';
 import type { LogValue } from './diagnostics.js';
 import type {
+  IssueOrigin,
   ReceiveInterruption,
   Recovery,
   RecoveryClock,
@@ -196,6 +198,10 @@ export function createRuntime(
   const demandedAcks = new Map<string, number>();
   let offlinePending: number | null = null;
   let offlineSyncStalled = false;
+  // Set when the server ends this socket's stream naming a missing ack; rc14 then reports
+  // the close as bad-session (500), which is really a WhatsApp-side change (Baileys #2858).
+  let demandedAckOnSocket = false;
+  let interventionOrigin: IssueOrigin = 'unknown';
   let cancelOfflineWatch: (() => void) | undefined;
   // Each lifecycle line is written once per process; status and issue history keep counting.
   const loggedSignals = new Set<string>();
@@ -417,6 +423,11 @@ export function createRuntime(
     const logged = issueLog.get(code);
     return {
       code,
+      // The review-required stop takes the origin of what stopped the connection.
+      origin:
+        code === 'connection-stopped-review-required'
+          ? interventionOrigin
+          : issueOrigin(code),
       count: logged?.count ?? null,
       firstAt: logged?.firstAt ?? null,
       lastAt: logged?.lastAt ?? null,
@@ -653,6 +664,10 @@ export function createRuntime(
   ): void {
     cancelRecoveryTimers();
     connection = 'close';
+    interventionOrigin =
+      reason === 'bad-session' && demandedAckOnSocket
+        ? 'whatsapp-change'
+        : issueOrigin(reason);
     enterRecovery({
       state: 'intervention-required',
       reason,
@@ -793,6 +808,7 @@ export function createRuntime(
         }
       });
     offlinePending = null;
+    demandedAckOnSocket = false;
     if (typeof current.ws?.on === 'function') {
       // Computed once per tag per socket, after every handler for this socket is registered.
       const handled = new Map<string, boolean>();
@@ -829,6 +845,7 @@ export function createRuntime(
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
         if (stopped || socket !== current || owner !== token) return;
         const ackClass = demandedAckClass(node);
+        if (ackClass) demandedAckOnSocket = true;
         if (ackClass)
           countSignal(demandedAcks, ackClass, 'server-demanded-ack', {
             signal: 'server-demanded-ack',

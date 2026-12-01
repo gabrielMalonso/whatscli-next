@@ -1621,6 +1621,7 @@ test('issues keep timed history across restarts while activity tracks current st
     assert.deepEqual(await status(first), [
       {
         code: 'initial-sync-timed-out',
+        origin: 'session-sync',
         count: null,
         firstAt: null,
         lastAt: null,
@@ -1636,12 +1637,15 @@ test('issues keep timed history across restarts while activity tracks current st
     await new Promise<void>((resolve) => setImmediate(resolve));
     const decryption = {
       code: 'decryption-or-integrity-failure',
+      origin: 'session-sync',
       count: 2,
       firstAt: t0 + 1000,
       lastAt: t0 + 2000,
     };
     const stopped = {
       code: 'connection-stopped-review-required',
+      // Takes the origin of what stopped it: a 401 is the account link.
+      origin: 'account',
       count: 1,
       firstAt: t0,
       lastAt: t0,
@@ -1685,6 +1689,7 @@ test('issues keep timed history across restarts while activity tracks current st
     assert.deepEqual(await status(second), [
       {
         code: 'initial-sync-timed-out',
+        origin: 'session-sync',
         count: null,
         firstAt: null,
         lastAt: null,
@@ -1692,6 +1697,8 @@ test('issues keep timed history across restarts while activity tracks current st
       },
       {
         code: 'connection-stopped-review-required',
+        // A new process does not know why an earlier one stopped.
+        origin: 'unknown',
         count: 1,
         firstAt: 1700000000000,
         lastAt: 1700000000000,
@@ -1699,6 +1706,7 @@ test('issues keep timed history across restarts while activity tracks current st
       },
       {
         code: 'decryption-or-integrity-failure',
+        origin: 'session-sync',
         count: 2,
         firstAt: 1700000001000,
         lastAt: 1700000002000,
@@ -1712,6 +1720,7 @@ test('issues keep timed history across restarts while activity tracks current st
     assert.deepEqual(second.runtime.snapshot().activeIssues, [
       {
         code: 'initial-sync-timed-out',
+        origin: 'session-sync',
         count: 1,
         firstAt: null,
         lastAt: 1700000005000,

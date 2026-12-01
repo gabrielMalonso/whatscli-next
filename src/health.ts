@@ -121,3 +121,45 @@ export type RecoveryClock = {
   now(): number;
   schedule(callback: () => void, delay: number): () => void;
 };
+
+/**
+ * Where a problem most likely comes from. `whatsapp-change`: WhatsApp changed a requirement
+ * or the protocol (a raised minimum version, a stanza the SDK does not handle). `account`: the
+ * link on the phone or the session itself. `network`: transient transport or service trouble.
+ * `local`: this machine or runtime. `session-sync`: SDK sync or decryption observations.
+ * `unknown`: not enough evidence to say.
+ */
+export type IssueOrigin =
+  | 'whatsapp-change'
+  | 'account'
+  | 'network'
+  | 'local'
+  | 'session-sync'
+  | 'unknown';
+
+const ORIGINS: Record<string, IssueOrigin> = {
+  'client-version-rejected': 'whatsapp-change',
+  'unhandled-stanza': 'whatsapp-change',
+  'offline-sync-stalled': 'whatsapp-change',
+  'server-demanded-ack': 'whatsapp-change',
+  'logged-out': 'account',
+  forbidden: 'account',
+  'session-replaced': 'account',
+  'multidevice-mismatch': 'account',
+  'connection-closed': 'network',
+  'connection-lost-or-timed-out': 'network',
+  'service-unavailable': 'network',
+  'restart-required': 'network',
+  'handshake-timeout': 'network',
+  'socket-creation-failed': 'local',
+  'socket-end-failed': 'local',
+  'app-state-sync-incomplete': 'session-sync',
+  'initial-sync-timed-out': 'session-sync',
+  'decryption-or-integrity-failure': 'session-sync',
+  'history-completion-not-explicit': 'session-sync',
+};
+
+/** The likely origin of an issue code or recovery reason; `unknown` when unmapped. */
+export function issueOrigin(code: string | null | undefined): IssueOrigin {
+  return (code && ORIGINS[code]) || 'unknown';
+}
