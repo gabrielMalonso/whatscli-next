@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { BinaryNode, WASocket } from 'baileys';
+import type { RecoveryClock } from '../src/health.js';
+import {
+  demandedAckClass,
+  handlesTag,
+  OFFLINE_SYNC_STALL_MS,
+  offlinePreviewCount,
+} from '../src/protocol-signals.js';
+import { createRuntime } from '../src/runtime.js';
+
+process.umask(0o077);
+const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-signals-'));
+const pn = '12025550101@s.whatsapp.net';
+
+class Clock implements RecoveryClock {
+  time = 1700000000000;
+  tasks: { callback: () => void; delay: number; cancelled: boolean }[] = [];
+  now = () => this.time;
+  schedule(callback: () => void, delay: number) {
+    const task = { callback, delay, cancelled: false };
+    this.tasks.push(task);
+    return () => {
+      task.cancelled = true;
+    };
+  }
+  /** Run pending timers with exactly this delay. */
+  fire(delay: number) {
+    for (const task of this.tasks)
+      if (!task.cancelled && task.delay === delay) {
+        task.cancelled = true;
+        this.time += delay;
+        task.callback();
+      }
+  }
+  pending(delay: number) {
+    return this.tasks.filter((t) => !t.cancelled && t.delay === delay).length;
+  }
+}
+
+type Status = {
+  protocol: {
+    unhandledStanzas: Record<string, number>;
+    demandedAcks: Record<string, number>;
+    offlinePending: number | null;
+    offlineSyncStalled: boolean;
+  };
+  issueHistory: { code: string; count: number | null; active: boolean }[];
+};
+
+function fixture() {
+  const clock = new Clock();
+  const logs: Record<string, unknown>[] = [];
+  let ws!: EventEmitter & { isClosed: boolean };
+  let ev!: EventEmitter;
+  const runtime = createRuntime(
+    { dataDir: temporary(), connect: true, lifecycle: (r) => logs.push(r) },
+    () => {
+      ev = new EventEmitter();
+      ws = Object.assign(new EventEmitter(), { isClosed: false });
+      // The SDK's own handlers, as rc14 registers them.
+      for (const name of [
+        'CB:message',
+        'CB:ib,,offline',
+        'CB:iq,type:set,pair-device',
+      ])
+        ws.on(name, () => {});
+      const socket = ws;
+      const events = ev;
+      return {
+        ev: events,
+        ws: socket,
+        sendNode: async () => {},
+        end: async () => {
+          socket.isClosed = true;
+          socket.emit('close');
+          events.emit('connection.update', { connection: 'close' });
+        },
+      } as unknown as WASocket;
+    },
+    clock,
+  );
+  const status = async () =>
+    (await runtime.execute({ command: 'status' })) as unknown as Status;
+  const signals = () => logs.filter((r) => r.event === 'protocol-signal');
+  return { runtime, clock, logs, signals, status, ws: () => ws, ev: () => ev };
+}
+
+test('the handler check matches rc14 callback names exactly', () => {
+  const ws = new EventEmitter();
+  ws.on('CB:ib,,offline', () => {});
+  ws.on('CB:iq', () => {});
+  assert.equal(handlesTag(ws, 'ib'), true);
+  assert.equal(handlesTag(ws, 'iq'), true);
+  assert.equal(handlesTag(ws, 'i'), false);
+  assert.equal(handlesTag(ws, 'status'), false);
+});
+
+test('offline preview and stream-error parsing keep only counters and protocol terms', () => {
+  assert.equal(
+    offlinePreviewCount({
+      tag: 'ib',
+      attrs: {},
+      content: [
+        { tag: 'offline_preview', attrs: { count: '848', message: '8' } },
+      ],
+    }),
+    848,
+  );
+  assert.equal(
+    offlinePreviewCount({
+      tag: 'ib',
+      attrs: {},
+      content: [{ tag: 'offline_preview', attrs: { count: pn } }],
+    }),
+    null,
+  );
+  assert.equal(
+    demandedAckClass({
+      tag: 'stream:error',
+      attrs: {},
+      content: [{ tag: 'ack', attrs: { class: 'status', id: 'FICTIONAL_ID' } }],
+    }),
+    'status',
+  );
+  assert.equal(
+    demandedAckClass({
+      tag: 'stream:error',
+      attrs: {},
+      content: [{ tag: 'ack', attrs: { class: 'maria' } }],
+    }),
+    'unknown',
+  );
+  assert.equal(
+    demandedAckClass({
+      tag: 'stream:error',
+      attrs: {},
+      content: [{ tag: 'conflict', attrs: {} }],
+    }),
+    null,
+  );
+});
+
+test('a stanza type with no SDK handler is reported once with its count', async () => {
+  const f = fixture();
+  try {
+    f.runtime.start();
+    const frame = (tag: string) =>
+      f.ws().emit('frame', {
+        tag,
+        attrs: { from: pn, id: 'FICTIONAL_ID' },
+      } as BinaryNode);
+    frame('message');
+    frame('iq');
+    frame('newsletter_update_x');
+    frame('newsletter_update_x');
+    frame('status'); // the runtime acks <status> itself, so it is handled
+    const s = await f.status();
+    assert.deepEqual(s.protocol.unhandledStanzas, { unknown: 2 });
+    assert.deepEqual(f.signals(), [
+      {
+        level: 'lifecycle',
+        event: 'protocol-signal',
+        signal: 'unhandled-stanza',
+        tag: 'unknown',
+      },
+    ]);
+    const issue = s.issueHistory.find((i) => i.code === 'unhandled-stanza');
+    assert.equal(issue?.count, 1);
+    assert.equal(issue?.active, true);
+    assert.equal(JSON.stringify(f.logs).includes('FICTIONAL_ID'), false);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('offline delivery that does not finish is reported and cleared when it completes', async () => {
+  const f = fixture();
+  try {
+    f.runtime.start();
+    f.ws().emit('CB:ib,,offline_preview', {
+      tag: 'ib',
+      attrs: {},
+      content: [{ tag: 'offline_preview', attrs: { count: '848' } }],
+    });
+    f.ev().emit('connection.update', { connection: 'open' });
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
+    f.clock.fire(OFFLINE_SYNC_STALL_MS);
+    let s = await f.status();
+    assert.equal(s.protocol.offlineSyncStalled, true);
+    assert.equal(s.protocol.offlinePending, 848);
+    assert.equal(
+      s.issueHistory.find((i) => i.code === 'offline-sync-stalled')?.active,
+      true,
+    );
+    f.ev().emit('connection.update', { receivedPendingNotifications: true });
+    s = await f.status();
+    assert.equal(s.protocol.offlineSyncStalled, false);
+    assert.equal(
+      s.issueHistory.find((i) => i.code === 'offline-sync-stalled')?.active,
+      false,
+    );
+    assert.deepEqual(
+      f.signals().map((r) => r.signal),
+      ['offline-sync-stalled', 'offline-sync-completed'],
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('no announced backlog, delivery in time, or a close reports nothing', async () => {
+  const f = fixture();
+  const preview = () =>
+    f.ws().emit('CB:ib,,offline_preview', {
+      tag: 'ib',
+      attrs: {},
+      content: [{ tag: 'offline_preview', attrs: { count: '3' } }],
+    });
+  try {
+    f.runtime.start();
+    f.ev().emit('connection.update', { connection: 'open' });
+    assert.equal(
+      f.clock.pending(OFFLINE_SYNC_STALL_MS),
+      0,
+      'no backlog announced',
+    );
+    preview(); // announced after open
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
+    f.ev().emit('connection.update', { receivedPendingNotifications: true });
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
+    f.ev().emit('connection.update', {
+      connection: 'open',
+      receivedPendingNotifications: false,
+    });
+    preview();
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
+    f.ev().emit('connection.update', { connection: 'close' });
+    assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
+    assert.deepEqual(f.signals(), []);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('a stream error naming a missing ack is reported with its class', async () => {
+  const f = fixture();
+  try {
+    f.runtime.start();
+    f.ws().emit('CB:stream:error', {
+      tag: 'stream:error',
+      attrs: {},
+      content: [
+        {
+          tag: 'ack',
+          attrs: { class: 'status', type: 'media', id: 'FICTIONAL_ID' },
+        },
+      ],
+    });
+    const s = await f.status();
+    assert.deepEqual(s.protocol.demandedAcks, { status: 1 });
+    assert.deepEqual(f.signals(), [
+      {
+        level: 'lifecycle',
+        event: 'protocol-signal',
+        signal: 'server-demanded-ack',
+        class: 'status',
+      },
+    ]);
+    assert.equal(JSON.stringify(f.logs).includes('FICTIONAL_ID'), false);
+  } finally {
+    await f.runtime.close();
+  }
+});

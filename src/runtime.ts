@@ -67,6 +67,13 @@ import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
 import { frameCensus } from './frame-census.js';
+import {
+  demandedAckClass,
+  handlesTag,
+  OFFLINE_SYNC_STALL_MS,
+  offlinePreviewCount,
+  protocolTag,
+} from './protocol-signals.js';
 import type { FrameSink } from './frame-census.js';
 
 import { object } from './protocol.js';
@@ -183,6 +190,73 @@ export function createRuntime(
       /* Logging never changes connection handling. */
     }
   };
+  // Signals that WhatsApp sent something the pinned SDK does not handle (protocol-signals.ts).
+  const unhandledStanzas = new Map<string, number>();
+  const demandedAcks = new Map<string, number>();
+  let offlinePending: number | null = null;
+  let offlineSyncStalled = false;
+  let cancelOfflineWatch: (() => void) | undefined;
+  const logSignal = (record: Record<string, LogValue>): void => {
+    try {
+      options.lifecycle?.({
+        level: 'lifecycle',
+        event: 'protocol-signal',
+        ...record,
+      });
+    } catch {
+      /* Logging never changes connection handling. */
+    }
+  };
+  const countSignal = (
+    seen: Map<string, number>,
+    key: string,
+    code: string,
+    record: Record<string, LogValue>,
+  ): void => {
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    // Record and log the first occurrence per process; later ones only count.
+    if (count > 1) return;
+    issue(code);
+    logSignal(record);
+  };
+  /**
+   * Once the server has announced pending offline items and the connection is open, expect
+   * the end of offline delivery within OFFLINE_SYNC_STALL_MS. Delivery that never ends
+   * holds every later message and send ack behind it.
+   */
+  function armOfflineWatch(current: WASocket): void {
+    if (
+      cancelOfflineWatch ||
+      offlinePending === null ||
+      connection !== 'open' ||
+      receivedPendingNotifications ||
+      socket !== current
+    )
+      return;
+    cancelOfflineWatch = clock.schedule(() => {
+      cancelOfflineWatch = undefined;
+      if (
+        stopped ||
+        socket !== current ||
+        connection !== 'open' ||
+        receivedPendingNotifications
+      )
+        return;
+      offlineSyncStalled = true;
+      issue('offline-sync-stalled');
+      logSignal({
+        signal: 'offline-sync-stalled',
+        pending: offlinePending,
+        waitedMs: OFFLINE_SYNC_STALL_MS,
+      });
+    }, OFFLINE_SYNC_STALL_MS);
+  }
+  function stopOfflineWatch(): void {
+    cancelOfflineWatch?.();
+    cancelOfflineWatch = undefined;
+    offlineSyncStalled = false;
+  }
   let qr: string | undefined;
   let waVersion: VersionResolution | undefined;
   let versionLookup: Promise<void> | undefined;
@@ -323,7 +397,9 @@ export function createRuntime(
   const issueActive = (code: string): boolean =>
     code === 'connection-stopped-review-required'
       ? recovery.state === 'intervention-required'
-      : sessionIssues.has(code);
+      : code === 'offline-sync-stalled'
+        ? offlineSyncStalled
+        : sessionIssues.has(code);
   const issueDetail = (code: string) => {
     const logged = issueLog.get(code);
     return {
@@ -468,6 +544,7 @@ export function createRuntime(
     cancelWatchdogTimer = undefined;
   }
   function cancelRecoveryTimers(): void {
+    stopOfflineWatch();
     cancelRetry();
     cancelWatchdog();
   }
@@ -702,6 +779,43 @@ export function createRuntime(
           /* A closing socket cannot ack; the server redelivers the status later. */
         }
       });
+    offlinePending = null;
+    if (typeof current.ws?.on === 'function') {
+      // Computed once per tag per socket, after every handler for this socket is registered.
+      const handled = new Map<string, boolean>();
+      current.ws.on('frame', (frame: unknown) => {
+        if (stopped || socket !== current) return;
+        if (!frame || typeof frame !== 'object') return;
+        const tag = (frame as BinaryNode).tag;
+        if (typeof tag !== 'string') return;
+        let known = handled.get(tag);
+        if (known === undefined) {
+          known = handlesTag(current.ws, tag);
+          handled.set(tag, known);
+        }
+        if (!known) {
+          const name = protocolTag(tag);
+          countSignal(unhandledStanzas, name, 'unhandled-stanza', {
+            signal: 'unhandled-stanza',
+            tag: name,
+          });
+        }
+      });
+      current.ws.on('CB:ib,,offline_preview', (node: BinaryNode) => {
+        if (stopped || socket !== current) return;
+        offlinePending = offlinePreviewCount(node);
+        armOfflineWatch(current);
+      });
+      current.ws.on('CB:stream:error', (node: BinaryNode) => {
+        if (stopped || socket !== current) return;
+        const ackClass = demandedAckClass(node);
+        if (ackClass)
+          countSignal(demandedAcks, ackClass, 'server-demanded-ack', {
+            signal: 'server-demanded-ack',
+            class: ackClass,
+          });
+      });
+    }
     armWatchdog(current, token);
     let closed!: () => void;
     socketClosed = new Promise<void>((resolve) => {
@@ -857,6 +971,17 @@ export function createRuntime(
         if ('qr' in update) qr = update.qr;
         if (update.receivedPendingNotifications !== undefined)
           receivedPendingNotifications = update.receivedPendingNotifications;
+        if (
+          receivedPendingNotifications &&
+          (cancelOfflineWatch || offlineSyncStalled)
+        ) {
+          if (offlineSyncStalled)
+            logSignal({
+              signal: 'offline-sync-completed',
+              pending: offlinePending,
+            });
+          stopOfflineWatch();
+        }
         if (update.connection) connection = update.connection;
         store.event('connection', {
           connection,
@@ -867,6 +992,7 @@ export function createRuntime(
           qr = undefined;
           attempts = 0;
           versionRetried = false;
+          armOfflineWatch(current);
           enterRecovery({
             state: 'open',
             reason: null,
@@ -878,6 +1004,7 @@ export function createRuntime(
         if (update.connection === 'close') {
           qr = undefined;
           receivedPendingNotifications = false;
+          stopOfflineWatch();
           // Retain the handle until replacement/shutdown proves transport closure too.
           // Invalidating ownership prevents duplicate/late events from owning recovery.
           owner = undefined;
@@ -1096,6 +1223,12 @@ export function createRuntime(
           allowedJid: allowedJid ?? null,
           networkEnabled: options.connect,
           qrAvailable: qr !== undefined,
+          protocol: {
+            unhandledStanzas: Object.fromEntries(unhandledStanzas),
+            demandedAcks: Object.fromEntries(demandedAcks),
+            offlinePending,
+            offlineSyncStalled,
+          },
           waVersion: waVersion
             ? {
                 version: formatVersion(waVersion.version),
