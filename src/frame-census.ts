@@ -73,6 +73,16 @@ type Shape = { tag: string; attrs: Record<string, string>; children: Shape[] };
 
 const tagOf = (tag: string): string => (TAGS.has(tag) ? tag : 'unknown');
 
+/** A stanza or child tag when it is a known protocol term, otherwise `unknown`. */
+export const protocolTag = tagOf;
+
+/** A `type`, `class` or `xmlns` value when it is a known protocol term, otherwise `unknown`. */
+export const protocolValue = (
+  field: 'type' | 'class' | 'xmlns',
+  value: unknown,
+): string =>
+  typeof value === 'string' && VALUES[field]!.has(value) ? value : 'unknown';
+
 function fields(attrs: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, vocabulary] of Object.entries(VALUES)) {

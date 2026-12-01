@@ -163,6 +163,18 @@ A null observation means this version recorded no interruption, including for a 
 
 WhatsApp can deliver contacts' statuses (stories) as top-level `<status>` stanzas. The pinned rc14 SDK has no handler for them, so the runtime acks each one with class `status`. It does not decode, store, or expose them. Without the ack, production accounts saw the server hold the offline queue after the first batch, so no later message or send ack arrived. [Baileys #2858](https://github.com/WhiskeySockets/Baileys/issues/2858) also reports the server ending the stream about 50 minutes later.
 
+### Protocol signals
+
+WhatsApp sometimes changes what it sends before the pinned SDK learns to handle it. These signals are always on, log only protocol terms and counters, and never change connection handling. Each appears in `status.data.protocol`, as an issue in `issueHistory` (best effort: a failure to record it never stops the runtime), and once per process as a `protocol-signal` lifecycle line:
+
+| Signal                 | Issue                                          | Meaning                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unhandled-stanza`     | `unhandled-stanza`                             | WhatsApp sent a stanza type with no root listener in the SDK (no `CB:<tag>` event of any scope), so it is neither processed nor acked. Replies to our own queries are excluded. `tag` is the type, or `unknown` when it is not a known protocol term. `protocol.unhandledStanzas` counts each type.                                            |
+| `offline-sync-stalled` | `offline-sync-stalled` (active while it lasts) | The server announced a positive number of pending offline items (`offline_preview`), and offline delivery has not ended 2 minutes after the connection opened. Later messages and send acks wait behind it. `pending` is the total the server announced in `offline_preview`, or null. `offline-sync-completed` follows if delivery then ends. |
+| `server-demanded-ack`  | `server-demanded-ack`                          | The server ended the stream naming an ack it never received (`class`, such as `status`). `protocol.demandedAcks` counts each class.                                                                                                                                                                                                            |
+
+An `unhandled-stanza` followed by `offline-sync-stalled` is the shape of the `<status>` change: inspect it with the [stanza census](#stanza-census) and check upstream before changing sessions.
+
 ### What continuity does not establish
 
 Network startup records interruption risk before creating a socket. Even an abrupt exit therefore leaves evidence for a later offline restart.
