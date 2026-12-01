@@ -678,7 +678,9 @@ test('without a resolver the SDK default version is used and status reports none
 });
 
 test('405 with a newer advertised version retries once with it; a repeated rejection stops', async () => {
-  const lookup = versions(stale, current);
+  const other: VersionResolution = { version: [2, 3000, 3000], source: 'live' };
+  // Alternating answers must neither replace the retry's version nor allow a second version retry.
+  const lookup = versions(stale, current, other);
   const f = fixture(temporary(), undefined, undefined, lookup.resolve);
   try {
     f.runtime.start();
@@ -705,6 +707,7 @@ test('405 with a newer advertised version retries once with it; a repeated rejec
     assert.deepEqual(announced(f), [2, 3000, 2000]);
     f.drop(405);
     await flush();
+    assert.equal(lookup.state.calls, 2);
     assert.equal(f.runtime.snapshot().recovery.state, 'intervention-required');
     assert.equal(f.clock.retries().length, 0);
     assert.equal(f.counts().creations, 2);
@@ -744,6 +747,26 @@ test('a failed lookup keeps the last live version instead of the bundled constan
     await flush();
     await f.clock.tick();
     assert.equal(lookup.state.calls, 3);
+    assert.deepEqual(announced(f), [2, 3000, 2000]);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('a synchronously throwing resolver does not block later lookups', async () => {
+  let calls = 0;
+  const f = fixture(temporary(), undefined, undefined, () => {
+    if (calls++ === 0) throw new Error('PRIVATE_LOOKUP_ERROR');
+    return Promise.resolve(current);
+  });
+  try {
+    f.runtime.start();
+    await flush();
+    assert.equal(announced(f), undefined);
+    f.drop(428);
+    await flush();
+    await f.clock.tick();
+    assert.equal(calls, 2);
     assert.deepEqual(announced(f), [2, 3000, 2000]);
   } finally {
     await f.runtime.close();

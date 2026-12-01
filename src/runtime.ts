@@ -180,6 +180,8 @@ export function createRuntime(
   let qr: string | undefined;
   let waVersion: VersionResolution | undefined;
   let versionLookup: Promise<void> | undefined;
+  /** One version retry per recovery sequence; reset when a connection opens or on manual reconnect. */
+  let versionRetried = false;
   /**
    * Refresh the announced version. A live answer always wins; a failed lookup keeps the last
    * live version rather than regressing to the bundled constant. Concurrent calls share one lookup.
@@ -189,7 +191,8 @@ export function createRuntime(
     if (!resolve) return Promise.resolve();
     versionLookup ??= (async () => {
       try {
-        const next = await resolve();
+        // Deferred so a synchronous throw still settles after `versionLookup` is assigned.
+        const next = await Promise.resolve().then(resolve);
         if (stopped || (next.source !== 'live' && waVersion?.source === 'live'))
           return;
         const changed =
@@ -443,7 +446,8 @@ export function createRuntime(
   ): void {
     attempts++;
     // Look up during the backoff so the retry announces a current version without delaying it.
-    void refreshVersion();
+    // A version retry keeps the version that justified it.
+    if (reason !== 'client-version-rejected') void refreshVersion();
     enterRecovery({
       state: 'waiting-retry',
       reason,
@@ -543,7 +547,7 @@ export function createRuntime(
   function retryNewerVersion(
     rejected: VersionResolution['version'] | undefined,
   ): void {
-    if (!options.resolveVersion) return;
+    if (!options.resolveVersion || versionRetried) return;
     const stoppedAt = recovery;
     void refreshVersion().then(() => {
       if (
@@ -553,6 +557,7 @@ export function createRuntime(
         sameVersion(waVersion.version, rejected)
       )
         return;
+      versionRetried = true;
       scheduleRetry(
         'client-version-rejected',
         CLIENT_VERSION_REJECTED,
@@ -814,6 +819,7 @@ export function createRuntime(
         if (update.connection === 'open') {
           qr = undefined;
           attempts = 0;
+          versionRetried = false;
           enterRecovery({
             state: 'open',
             reason: null,
@@ -1515,6 +1521,7 @@ export function createRuntime(
     settleAckWaits();
     if (manual) {
       attempts = 0;
+      versionRetried = false;
       enterRecovery({
         state: 'connecting',
         reason: 'manual-reconnect',
