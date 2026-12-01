@@ -110,6 +110,8 @@ WhatsApp refuses a client whose announced WhatsApp Web version is below its curr
 
 The daemon looks up the current version from `https://web.whatsapp.com/sw.js` (10-second bound) before its first connection, and again during the backoff before each automatic retry. If a lookup fails, the last live version is kept; with none, the bundled constant is used. The lifecycle log records each change as a `wa-version` event, and `status` reports `waVersion` with `source` `live` or `bundled` (`null` when the runtime does not look it up, as in offline mode).
 
+To announce a fixed version instead, set `WHATSCLI_WA_VERSION=2.3000.N` in the daemon's environment (for a systemd unit, a drop-in with `Environment=`). The daemon then makes no lookup, `status` reports `source: pinned`, and a 405 stops in intervention without the automatic version retry. An unparseable value refuses to start with a usage error. Remove the variable to return to the live lookup.
+
 After a 405, the runtime enters intervention with reason `client-version-rejected` and looks the version up again. Only when WhatsApp now advertises a different version does it schedule one automatic retry with it. A 405 for the version WhatsApp currently advertises stays in intervention.
 
 ## Reconnect explicitly

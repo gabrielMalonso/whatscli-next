@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_CONNECTION_CONFIG } from 'baileys';
-import { liveWaVersion, sameVersion, validVersion } from '../src/wa-version.js';
+import {
+  liveWaVersion,
+  parseVersion,
+  sameVersion,
+  validVersion,
+  versionResolver,
+} from '../src/wa-version.js';
+import { CommandError } from '../src/errors.js';
 
 /** Replace the global fetch the SDK lookup uses; never reaches the network. */
 async function withFetch<T>(
@@ -60,4 +67,40 @@ test('version helpers reject malformed versions and compare exactly', () => {
   assert.ok(sameVersion([2, 3000, 1], [2, 3000, 1]));
   assert.equal(sameVersion([2, 3000, 1], [2, 3000, 2]), false);
   assert.equal(sameVersion(undefined, [2, 3000, 1]), false);
+});
+
+test('WHATSCLI_WA_VERSION pins the announced version without any lookup', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new Error('pinned versions must not fetch');
+  }) as typeof fetch;
+  try {
+    const resolve = versionResolver({
+      WHATSCLI_WA_VERSION: '2.3000.1054953954',
+    });
+    assert.deepEqual(await resolve(), {
+      version: [2, 3000, 1054953954],
+      source: 'pinned',
+    });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(versionResolver({}), liveWaVersion);
+  assert.equal(versionResolver({ WHATSCLI_WA_VERSION: '' }), liveWaVersion);
+});
+
+test('an unparseable WHATSCLI_WA_VERSION is a configuration error', () => {
+  for (const bad of [
+    '2.3000',
+    '2.3000.x',
+    ' 2.3000.1',
+    '2.3000.0',
+    '2.3000.1.4',
+  ])
+    assert.throws(
+      () => versionResolver({ WHATSCLI_WA_VERSION: bad }),
+      (error) =>
+        error instanceof CommandError && error.code === 'INVALID_ARGUMENT',
+    );
+  assert.deepEqual(parseVersion('2.3000.1056491763'), [2, 3000, 1056491763]);
 });

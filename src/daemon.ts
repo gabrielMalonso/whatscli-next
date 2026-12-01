@@ -7,7 +7,7 @@ import { installConsoleDiagnostics, writeDiagnostic } from './diagnostics.js';
 import { parseRequest, RequestError } from './protocol.js';
 import { dataDirectory, socketPath } from './paths.js';
 import { createRuntime } from './runtime.js';
-import { liveWaVersion } from './wa-version.js';
+import { versionResolver } from './wa-version.js';
 import { CommandError, errorResponse, errorSummary } from './errors.js';
 import { obsAction, obsCode } from './observability.js';
 import { commandFields, wireFields } from './observability-context.js';
@@ -64,7 +64,7 @@ export async function runDaemon(
     ...(options.allowJid === undefined ? {} : { allowedJid: options.allowJid }),
     lifecycle: writeDiagnostic,
     // Offline never reaches WhatsApp, including its version lookup.
-    ...(options.offline ? {} : { resolveVersion: liveWaVersion }),
+    ...(options.offline ? {} : { resolveVersion: versionResolver() }),
   });
   // The writer lock is held: record which process and build own this data directory.
   writeDiagnostic({
