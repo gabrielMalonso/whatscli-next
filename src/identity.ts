@@ -24,6 +24,34 @@ export function internationalPhone(value: string): string {
   return value;
 }
 
+// Brazilian mobiles gained a leading 9 (55 DD 9XXXXXXXX), but accounts registered
+// before that keep the 8-digit JID (55 DD XXXXXXXX). WhatsApp answers a phone query
+// with the account's own JID, so both spellings name one subscriber only when
+// WhatsApp itself returns the other form for that exact query.
+function brazilMobileKey(digits: string): string | undefined {
+  const match = /^55([1-9]\d)9?([6-9]\d{7})$/.exec(digits);
+  return match ? `55${match[1]}${match[2]}` : undefined;
+}
+
+export function sameBrazilMobile(phone: string, jid: string): boolean {
+  if (!isPn(jid)) return false;
+  const queried = brazilMobileKey(phone.replace(/^\+/, ''));
+  return (
+    queried !== undefined &&
+    queried === brazilMobileKey(jid.slice(0, jid.indexOf('@')))
+  );
+}
+
+// Both PN spellings of a Brazilian mobile, so an inconclusive lookup can revoke
+// a verification stored under either one.
+export function brazilMobileJids(phone: string): string[] {
+  const key = brazilMobileKey(phone.replace(/^\+/, ''));
+  if (key === undefined) return [];
+  return [key, `${key.slice(0, 4)}9${key.slice(4)}`].map(
+    (digits) => `${digits}@s.whatsapp.net`,
+  );
+}
+
 export const isPn = (value: string): boolean =>
   /^[1-9]\d{7,14}@s\.whatsapp\.net$/.test(value);
 export const isLid = (value: string): boolean => /^[1-9]\d*@lid$/.test(value);
