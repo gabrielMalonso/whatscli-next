@@ -43,9 +43,11 @@ import type {
 } from './health.js';
 import {
   accountUser,
+  brazilMobileJids,
   internationalPhone,
   isLid,
   recipientJid,
+  sameBrazilMobile,
 } from './identity.js';
 import type { RecipientCheck } from './identity.js';
 import { perform as performOperation } from './operations.js';
@@ -1310,16 +1312,33 @@ export function createRuntime(
       case 'resolve': {
         const phone = internationalPhone(command.phone);
         const current = connected();
-        const jid = `${phone.slice(1)}@s.whatsapp.net`;
+        let jid = `${phone.slice(1)}@s.whatsapp.net`;
         let status: RecipientCheck['status'] = 'unknown';
         let reason = 'missing-or-partial-response';
         try {
           const result = await current.onWhatsApp(phone);
           const entry = result?.length === 1 ? result[0] : undefined;
-          // Exact PN only. Missing, alternate, ambiguous or malformed responses confer no authority.
-          if (entry?.jid === jid && typeof entry.exists === 'boolean') {
+          // Exact PN, or the Brazilian ninth-digit spelling WhatsApp returned for this
+          // exact query. Missing, other alternate, ambiguous or malformed responses
+          // confer no authority.
+          const canonical =
+            entry !== undefined && entry.jid !== jid
+              ? sameBrazilMobile(phone, entry.jid)
+              : false;
+          if (
+            entry !== undefined &&
+            (entry.jid === jid || canonical) &&
+            typeof entry.exists === 'boolean'
+          ) {
+            if (canonical) jid = entry.jid;
             status = entry.exists ? 'confirmed' : 'not-found';
-            reason = entry.exists ? 'whatsapp-confirmed' : 'whatsapp-not-found';
+            reason = entry.exists
+              ? canonical
+                ? 'whatsapp-confirmed-brazil-ninth-digit'
+                : 'whatsapp-confirmed'
+              : 'whatsapp-not-found';
+          } else if (entry !== undefined) {
+            reason = 'alternate-jid-not-accepted';
           }
         } catch {
           reason = 'sdk-query-failed';
@@ -1330,6 +1349,9 @@ export function createRuntime(
           observedAt: Date.now(),
         };
         store.set('recipient-check', jid, check);
+        if (status !== 'confirmed')
+          for (const spelling of brazilMobileJids(phone))
+            if (spelling !== jid) store.set('recipient-check', spelling, check);
         const contact = store.contactView(jid);
         const conflict = contact.mapping.status === 'conflict';
         return {

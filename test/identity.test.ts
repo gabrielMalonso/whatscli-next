@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { BaileysEventMap, WASocket } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
-import { internationalPhone } from '../src/identity.js';
+import { internationalPhone, sameBrazilMobile } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { encode, Store } from '../src/store.js';
@@ -674,4 +674,111 @@ test('an SDK send return using another identity stays uncertain and creates no h
   } finally {
     await f.runtime.close();
   }
+});
+
+test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns for that exact query', async () => {
+  const withNine = '+5561980000101';
+  const withNineJid = '5561980000101@s.whatsapp.net';
+  const legacyJid = '556180000101@s.whatsapp.net';
+  const cases = [
+    { phone: withNine, returned: legacyJid },
+    { phone: '+556190000101', returned: '5561990000101@s.whatsapp.net' },
+  ];
+  for (const { phone: query, returned } of cases) {
+    const events = new EventEmitter();
+    let response: Awaited<ReturnType<WASocket['onWhatsApp']>> = [
+      { jid: returned, exists: true },
+    ];
+    const sent: string[] = [];
+    const fake = {
+      ev: events,
+      ws: { isClosed: true },
+      end: async () => {
+        events.emit('connection.update', { connection: 'close' });
+      },
+      onWhatsApp: async (...numbers: string[]) => {
+        assert.deepEqual(numbers, [query]);
+        return response;
+      },
+      sendMessage: async (
+        jid: string,
+        _content: unknown,
+        options: { messageId: string },
+      ) => {
+        sent.push(jid);
+        return {
+          key: { remoteJid: jid, fromMe: true, id: options.messageId },
+          messageTimestamp: 10,
+          message: { conversation: 'Fictional first contact' },
+        };
+      },
+    };
+    const runtime = createRuntime(
+      { dataDir: temporary(), connect: true },
+      () => fake as unknown as WASocket,
+    );
+    runtime.start();
+    events.emit('connection.update', { connection: 'open' });
+    try {
+      const result = (await runtime.execute({
+        command: 'resolve',
+        phone: query,
+      })) as { jid: string | null; status: string; reason: string };
+      assert.equal(result.status, 'confirmed');
+      assert.equal(result.reason, 'whatsapp-confirmed-brazil-ninth-digit');
+      assert.equal(result.jid, returned);
+      // The queried spelling stays unverified; only WhatsApp's JID authorizes.
+      const queried = `${query.slice(1)}@s.whatsapp.net`;
+      await assert.rejects(
+        runtime.execute({
+          command: 'send',
+          jid: queried,
+          key: 'queried-spelling',
+          text: 'Example',
+        }),
+        /verification/,
+      );
+      await runtime.execute({
+        command: 'send',
+        jid: returned,
+        key: 'first-send',
+        text: 'Example',
+      });
+      assert.deepEqual(sent, [returned]);
+      // A later inconclusive lookup revokes the verification under either spelling.
+      response = undefined;
+      await runtime.execute({ command: 'resolve', phone: query });
+      await assert.rejects(
+        runtime.execute({
+          command: 'send',
+          jid: returned,
+          key: 'after-revoke',
+          text: 'Example',
+        }),
+        /observed conversation|verification/,
+      );
+    } finally {
+      await runtime.close();
+    }
+  }
+  assert.equal(sameBrazilMobile(withNine, legacyJid), true);
+  assert.equal(sameBrazilMobile(withNine, withNineJid), true);
+  // Landlines, other DDDs, other digits and non-Brazilian numbers never match.
+  assert.equal(
+    sameBrazilMobile('+556130000101', '5561930000101@s.whatsapp.net'),
+    false,
+  );
+  assert.equal(
+    sameBrazilMobile(withNine, '556280000101@s.whatsapp.net'),
+    false,
+  );
+  assert.equal(
+    sameBrazilMobile(withNine, '556180000102@s.whatsapp.net'),
+    false,
+  );
+  assert.equal(sameBrazilMobile(withNine, '556180000101@lid'), false);
+  assert.equal(
+    sameBrazilMobile('+12025550101', '1202555010@s.whatsapp.net'),
+    false,
+  );
 });
