@@ -1349,9 +1349,13 @@ export function createRuntime(
           observedAt: Date.now(),
         };
         store.set('recipient-check', jid, check);
-        if (status !== 'confirmed')
-          for (const spelling of brazilMobileJids(phone))
-            if (spelling !== jid) store.set('recipient-check', spelling, check);
+        // The other Brazilian spelling is never what WhatsApp just vouched for.
+        for (const spelling of brazilMobileJids(phone))
+          if (spelling !== jid)
+            store.set('recipient-check', spelling, {
+              ...check,
+              status: 'unknown',
+            });
         const contact = store.contactView(jid);
         const conflict = contact.mapping.status === 'conflict';
         return {

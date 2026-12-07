@@ -686,8 +686,10 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
   ];
   for (const { phone: query, returned } of cases) {
     const events = new EventEmitter();
+    const queried = `${query.slice(1)}@s.whatsapp.net`;
+    // An earlier exact confirmation of the queried spelling goes stale below.
     let response: Awaited<ReturnType<WASocket['onWhatsApp']>> = [
-      { jid: returned, exists: true },
+      { jid: queried, exists: true },
     ];
     const sent: string[] = [];
     const fake = {
@@ -720,6 +722,8 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
     runtime.start();
     events.emit('connection.update', { connection: 'open' });
     try {
+      await runtime.execute({ command: 'resolve', phone: query });
+      response = [{ jid: returned, exists: true }];
       const result = (await runtime.execute({
         command: 'resolve',
         phone: query,
@@ -727,8 +731,7 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
       assert.equal(result.status, 'confirmed');
       assert.equal(result.reason, 'whatsapp-confirmed-brazil-ninth-digit');
       assert.equal(result.jid, returned);
-      // The queried spelling stays unverified; only WhatsApp's JID authorizes.
-      const queried = `${query.slice(1)}@s.whatsapp.net`;
+      // The queried spelling is revoked; only WhatsApp's JID authorizes.
       await assert.rejects(
         runtime.execute({
           command: 'send',
