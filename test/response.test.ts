@@ -29,14 +29,35 @@ const steady = {
   nextRetryAt: null,
 };
 
-/** Checks the documented compact envelope: only steady recovery is omitted and inactive issues are counted. */
+/** Checks the documented compact envelope: omits static/healthy defaults; keeps anomalies and health fields on status/start. */
 function assertEnvelope(
+  action: string,
   compact: Record<string, unknown>,
   full: Record<string, unknown>,
 ): void {
-  const { data: _data, recovery, issues, activeIssues, ...evidence } = full;
-  for (const [field, value] of Object.entries(evidence))
-    assert.deepEqual(compact[field], value, `${field} kept`);
+  const health = action === 'status' || action === 'start';
+  assert.equal(compact.ok, full.ok);
+  assert.equal('id' in compact, false);
+  assert.equal('source' in compact, false);
+  assert.equal('coverage' in compact, false);
+  assert.equal('appState' in compact, false);
+  if (health) {
+    assert.equal(compact.running, full.running);
+    assert.equal(compact.pid, full.pid);
+    assert.equal(compact.connection, full.connection);
+    assert.deepEqual(compact.receiveContinuity, full.receiveContinuity);
+    assert.equal(
+      compact.receivedPendingNotifications,
+      full.receivedPendingNotifications,
+    );
+  } else {
+    assert.equal('pid' in compact, false);
+    assert.equal('receiveContinuity' in compact, false);
+    if (full.connection === 'open')
+      assert.equal('connection' in compact, false);
+    else assert.equal(compact.connection, full.connection);
+  }
+  const { recovery, issues, activeIssues } = full;
   if ('recovery' in compact) assert.deepEqual(compact.recovery, recovery);
   else {
     const { since, ...current } = object(recovery);
@@ -47,11 +68,15 @@ function assertEnvelope(
   assert.equal('issues' in compact, false);
   assert.deepEqual(compact.activeIssues ?? [], activeIssues);
   assert.notDeepEqual(compact.activeIssues, []);
-  assert.equal(
-    compact.inactiveIssues ?? 0,
-    issues.length - activeIssues.length,
-  );
-  assert.notEqual(compact.inactiveIssues, 0);
+  if (health) {
+    assert.equal(
+      compact.inactiveIssues ?? 0,
+      issues.length - activeIssues.length,
+    );
+    assert.notEqual(compact.inactiveIssues, 0);
+  } else {
+    assert.equal('inactiveIssues' in compact, false);
+  }
   assert.deepEqual(
     Object.keys(compact).filter(
       (field) =>
@@ -66,7 +91,7 @@ test('full keeps the existing projection; compact is pure and keeps envelope evi
     const before = JSON.stringify(response);
     assert.equal(formatResponse(action, response, 'full'), response);
     const compact = formatResponse(action, response, 'compact');
-    assertEnvelope(compact, response);
+    assertEnvelope(action, compact, response);
     assert.equal(JSON.stringify(response), before);
     assert.doesNotMatch(
       JSON.stringify(compact),
@@ -86,21 +111,24 @@ test('chat true/false/null, zero/manual/unknown counters, activity and pending i
       chat.jid,
       chat.archived,
       chat.unread,
-      chat.unreadCount,
-      chat.activity,
+      chat.unreadCount ?? null,
+      chat.activityAt ?? null,
     ]),
     full.map((chat) => [
       chat.jid,
       chat.archived,
       chat.unread,
       chat.unreadCount,
-      chat.activity,
+      object(chat.activity).timestamp,
     ]),
   );
   assert.deepEqual(
-    compact.map((chat) => chat.unreadCount),
+    compact.map((chat) => ('unreadCount' in chat ? chat.unreadCount : null)),
     [0, -1, null, null],
   );
+  assert.equal('unreadCount' in compact[2]!, false);
+  assert.equal('activityAt' in compact[3]!, false);
+  assert.equal('available' in object(compact[0]?.latestIncoming), false);
   assert.deepEqual(
     compact.map((chat) => chat.archived),
     [false, true, null, null],
@@ -122,12 +150,15 @@ test('chat true/false/null, zero/manual/unknown counters, activity and pending i
   );
   assert.deepEqual(compactMutation.request, uncertain);
   assert.equal('verification' in compactMutation, false);
-  assert.equal(compactMutation.note, object(mutation.data).note);
+  assert.equal('note' in compactMutation, false);
   assert.deepEqual(object(compactMutation.localChat).pending, full[2]?.pending);
 });
 
 /** Restores the documented compact absent = default contract for message rows. */
-function expandMessage(row: Record<string, unknown>): Record<string, unknown> {
+function expandMessage(
+  row: Record<string, unknown>,
+  originalContentType?: unknown,
+): Record<string, unknown> {
   return {
     participant: null,
     deletion: { status: 'unknown', source: null, observedAt: null },
@@ -138,6 +169,9 @@ function expandMessage(row: Record<string, unknown>): Record<string, unknown> {
     media: null,
     reactions: [],
     editOf: null,
+    ...(!('contentType' in row) && typeof row.text === 'string'
+      ? { contentType: originalContentType ?? 'conversation' }
+      : {}),
     ...row,
   };
 }
@@ -163,7 +197,12 @@ test('messages and search keep data as an array of rows with exact JIDs in both 
         compactRows.map((row) => [row.jid, row.id, row.fromMe]),
         fullRows.map((row) => [row.jid, row.id, row.fromMe]),
       );
-      assert.deepEqual(compactRows.map(expandMessage), fullRows);
+      assert.deepEqual(
+        compactRows.map((row, index) =>
+          expandMessage(row, fullRows[index]?.contentType),
+        ),
+        fullRows,
+      );
       assert.equal(JSON.stringify(response), before);
     }
   }
@@ -181,15 +220,16 @@ test('compact history preserves direction, receipts, quote/card provenance and d
     const compact = messages[i]!;
     const full = history[i]!;
     assert.equal(compact.jid, pn);
-    for (const field of [
-      'id',
-      'fromMe',
-      'timestamp',
-      'text',
-      'contentType',
-    ] as const) {
+    for (const field of ['id', 'fromMe', 'timestamp', 'text'] as const) {
       assert.deepEqual(compact[field], full[field]);
     }
+    if (
+      typeof full.text === 'string' &&
+      (full.contentType === 'conversation' ||
+        full.contentType === 'extendedTextMessage')
+    )
+      assert.equal('contentType' in compact, false);
+    else assert.deepEqual(compact.contentType, full.contentType);
     // 1:1 fixtures carry no key participant or SDK status.
     assert.equal(full.participant, null);
     assert.equal('participant' in compact, false);
@@ -348,7 +388,7 @@ test('uncertain intent, every receipt stage, zero status and errors are preserve
       const response = publicResponse(receipt);
       const compact = formatResponse(action, response, 'compact');
       assert.deepEqual(compact.data, response.data);
-      assertEnvelope(compact, response);
+      assertEnvelope(action, compact, response);
     }
     assert.deepEqual(
       formatResponse(action, publicResponse(null), 'compact').data,
@@ -441,7 +481,8 @@ test('compact omits recovery only at the exact steady open/offline default', () 
   for (const [recovery, connection, omitted] of cases) {
     const response = { ...liveResponse(null), recovery, connection };
     const compact = formatResponse('request', response, 'compact');
-    assert.equal(compact.connection, connection);
+    if (connection === 'open') assert.equal('connection' in compact, false);
+    else assert.equal(compact.connection, connection);
     if (omitted) assert.equal('recovery' in compact, false);
     else assert.deepEqual(compact.recovery, recovery);
     assert.equal(
@@ -451,7 +492,7 @@ test('compact omits recovery only at the exact steady open/offline default', () 
   }
 });
 
-test('compact lists active issues with timing and counts only inactive history', () => {
+test('compact lists active issues with timing and counts inactive history on status', () => {
   const active = {
     code: 'decryption-or-integrity-failure',
     count: 3,
@@ -511,7 +552,7 @@ test('compact lists active issues with timing and counts only inactive history',
       ...base
     } = liveResponse(null);
     const response = { ...base, ...issues };
-    const compact = formatResponse('request', response, 'compact');
+    const compact = formatResponse('status', response, 'compact');
     assert.deepEqual(
       Object.fromEntries(
         ['issues', 'activeIssues', 'inactiveIssues']
@@ -520,8 +561,28 @@ test('compact lists active issues with timing and counts only inactive history',
       ),
       expected,
     );
-    assert.equal(formatResponse('request', response, 'full'), response);
+    assert.equal(formatResponse('status', response, 'full'), response);
   }
+});
+
+test('explicit maxText truncates Unicode code points cleanly with textTruncated flag', () => {
+  const text = 'Olá 👋 mundo!';
+  const response = publicResponse([{ ...history[0], text }]);
+  const compact = rows(
+    formatResponse('messages', response, 'compact', { maxText: 5 }).data,
+  )[0]!;
+  assert.equal(compact.text, 'Olá 👋');
+  assert.equal(compact.textTruncated, true);
+  const full = rows(
+    formatResponse('messages', response, 'full', { maxText: 5 }).data,
+  )[0]!;
+  assert.equal(full.text, 'Olá 👋');
+  assert.equal(full.textTruncated, true);
+  const untouched = rows(
+    formatResponse('messages', response, 'compact', { maxText: 50 }).data,
+  )[0]!;
+  assert.equal(untouched.text, text);
+  assert.equal('textTruncated' in untouched, false);
 });
 
 test('compact status summarizes observability and leaves the timed issue history to full output', () => {

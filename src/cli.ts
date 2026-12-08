@@ -132,6 +132,7 @@ const optionSpec = {
   'wait-ack-ms': { type: 'string' },
   'if-latest-incoming': { type: 'string' },
   include: { type: 'string' },
+  'max-text': { type: 'string' },
 } as const;
 
 function options() {
@@ -195,11 +196,10 @@ function help(): Record<string, unknown> {
       name: 'whatscli-next',
       output: 'JSON',
       commands: {
-        start:
-          '[--foreground] [--offline] [--allow-jid JID] (--foreground runs the daemon in this process until it stops; lifecycle lines on stderr, one JSON result on stdout at exit)',
+        start: '[--foreground] [--offline] [--allow-jid JID]',
         status: '',
         stop: '',
-        backup: '--out NEW_PRIVATE_DIRECTORY (sensitive SQLite only)',
+        backup: '--out NEW_PRIVATE_DIRECTORY',
         'pair qr': '',
         'pair code': '--phone INTERNATIONAL_DIGITS',
         chats:
@@ -208,13 +208,14 @@ function help(): Record<string, unknown> {
         resolve: '--phone +INTERNATIONAL_DIGITS',
         contact: '--jid PN_OR_LID_JID',
         contacts:
-          '--query TEXT [--limit 20] [--offset 0] (read-only lookup of observed labels and known phone numbers; never addressing or authorization)',
+          '--query TEXT [--limit 20] [--offset 0] (never addressing or authorization)',
         messages:
-          '--jid JID [--limit 20] [--offset 0] | --jid JID --after MESSAGE_ID|none [--limit 20] (newest first by sender timestamp; with --after: messages after that one, oldest first, own messages included)',
+          '--jid JID [--limit 20] [--offset 0] [--max-text N] | --jid JID --after MESSAGE_ID|none [--limit 20] [--max-text N]',
         incoming:
-          '--jid JID [--after MESSAGE_ID|none] [--limit 20] (read-only; incoming user messages stored after that one, oldest first)',
-        search: '--query TEXT [--jid JID] [--limit 20] [--offset 0]',
-        send: '--jid JID --key KEY --text TEXT [--quote-id MESSAGE_ID --quote-from-me true|false [--quote-participant JID]] [--wait-ack-ms MS]',
+          '--jid JID [--after MESSAGE_ID|none] [--limit 20] [--max-text N]',
+        search:
+          '--query TEXT [--jid JID] [--limit 20] [--offset 0] [--max-text N]',
+        send: '--jid JID --key KEY --text TEXT [--quote-id ID --quote-from-me true|false [--quote-participant JID]] [--wait-ack-ms MS]',
         'send-file':
           '--jid JID --key KEY --file PATH [--mime MIME] [--caption TEXT] [--wait-ack-ms MS]',
         'send-contact':
@@ -226,8 +227,7 @@ function help(): Record<string, unknown> {
         read: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         unread: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         request: '--key KEY',
-        events:
-          '[--after SEQUENCE] [--tail 1-100] [--kind KIND] (ascending; --tail returns the latest N)',
+        events: '[--after SEQUENCE] [--tail 1-100] [--kind KIND]',
         group: '--jid GROUP_JID',
         reconnect: '',
         resync: '',
@@ -237,20 +237,20 @@ function help(): Record<string, unknown> {
         'observability query':
           '[--from UTC_ISO] [--to UTC_ISO] [--command ACTION] [--origin ORIGIN] [--code CODE] [--correlation ID] [--limit 100] [--cursor CURSOR]',
       },
-      globalOption: '--account NAME | --data-dir PATH',
+      globalOption:
+        '--account NAME | --data-dir PATH (env: WHATSCLI_ACCOUNT, WHATSCLI_DATA_DIR)',
       expectAccountOption:
-        '--expect-account PHONE_DIGITS|PN_JID (every command that talks to the daemon). The daemon compares the phone-number user part of its linked account JID, ignoring any device suffix, before any read, write or SDK call; otherwise ACCOUNT_MISMATCH (including when no account is linked) and nothing is done. A LID is not accepted. Success output is unchanged. A daemon that predates the check rejects it (PROTOCOL); restart it with this build. Refused by start and observability; help ignores it; status and stop still report running: false without a daemon. Replaces a separate status call before each command.',
-      outputOption: '--output compact|full (default: full)',
-      waitAckOption: `--wait-ack-ms 0..${MAX_WAIT_ACK_MS} (send, send-file, send-contact; default 0 responds at SDK return). Waits for locally observed server acceptance or an observed error, never resends; data.wait.outcome is accepted, error, timeout or interrupted. Agents: 5000. request --key remains the source of truth for later acceptance, delivery and read.`,
+        '--expect-account DIGITS|PN_JID (env: WHATSCLI_EXPECT_ACCOUNT); fails with ACCOUNT_MISMATCH before any I/O if linked account differs.',
+      outputOption:
+        '--output compact|full (env: WHATSCLI_OUTPUT; default: full)',
+      waitAckOption: `--wait-ack-ms 0..${MAX_WAIT_ACK_MS} (agents: 5000); waits for server ack/error without resending. request --key remains the source of truth.`,
       ifLatestIncomingOption:
-        '--if-latest-incoming MESSAGE_ID|none (archive, unarchive, read, unread). Proceeds only if chat --jid data.latestIncoming.id is that ID (none: null) and no counted message in the chat is unavailable, checked in the daemon immediately before the intent is persisted and the patch is built. Otherwise PRECONDITION_FAILED and nothing changes: read incoming --jid JID --after THAT_ID, repeat with --after the last listed ID while truncated, then retry with the last ID of the final page. Latest means most recently stored by this runtime, not newest timestamp; a message that gets content later moves to a fresh position. Local coverage only. Excludes own messages, protocol stubs, edits and reactions; missed calls, call logs, unrecognized and undecryptable content count. Refused with unavailable-incoming while any counted message in the chat has available: false; do not proceed until those are available. On success feedback.latestIncomingChanged: true means a message arrived during or after the mutation; read incoming --after the guarded ID, never repeat the command. A daemon without the guard rejects it; a guarded success without latestIncomingChanged is reported as PROTOCOL. Part of the key intent; a replay never re-checks it. none cannot name a message whose ID is literally none.',
-      kindOption:
-        '--kind (chats): comma-separated direct (exact PN or LID JID), group (@g.us), broadcast (@broadcast, including status@broadcast), other; default all. Example: --kind direct excludes groups and status.',
-      includeOption:
-        '--include (chats): comma-separated contact, last-message. contact: {phone, mapping, labels[{field, value, jid, source, observedAt}]} for PN/LID rows, null otherwise; phone only from a PN JID or a known mapping, never from LID digits; labels are observed display hints, not identity. lastMessage: {id, fromMe, timestamp, contentType} of the newest stored person message (reactions, protocol and edit envelopes and stubs skipped), or null; no text. Decide attention from latestIncoming, not lastMessage.fromMe alone. A daemon without these options rejects them (PROTOCOL).',
+        '--if-latest-incoming ID|none checks local latestIncoming before read/archive; on PRECONDITION_FAILED read incoming --after ID.',
+      maxTextOption:
+        '--max-text N (messages, incoming, search); truncates text to N chars with textTruncated: true.',
       linkedPeerField:
-        "linkedPeer (envelope beside data on chat, messages and incoming for a PN or LID JID; absent for other JIDs). known: {mapping, jid, observedChat, hasMessages, activity, unread, archived, latestIncoming} from the peer JID's own local rows; unknown or conflict: {mapping, jid: null}. A hint, never merged: data stays under the requested JID; read the peer with its own --jid. Not recipient authorization.",
-      helpOption: '--help | -h (anywhere before --; same reference as help)',
+        'linkedPeer (envelope hint on chat/messages/incoming for PN/LID; never merged, read peer with its own --jid).',
+      helpOption: '--help | -h',
     },
   };
 }
@@ -262,24 +262,51 @@ async function main(): Promise<Record<string, unknown>> {
     return formatResponse('help', help(), 'full');
   }
   const { values, positionals } = options();
+  const hasCliSelector =
+    values['data-dir'] !== undefined || values.account !== undefined;
+  const envDataDir = hasCliSelector ? undefined : process.env.WHATSCLI_DATA_DIR;
+  const envAccount = hasCliSelector ? undefined : process.env.WHATSCLI_ACCOUNT;
+  if (envDataDir !== undefined && envAccount !== undefined)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'Set only one of WHATSCLI_ACCOUNT or WHATSCLI_DATA_DIR',
+    );
   const directory = dataDirectory({
-    path: values['data-dir'],
-    account: values.account,
+    path: values['data-dir'] ?? envDataDir,
+    account: values.account ?? envAccount,
   });
   if (observer?.directory !== directory)
     observer = new Observability(directory, 'cli');
   fields.action = obsAction(positionals[0] ?? 'help');
   suppress = positionals[0] === 'observability' && positionals[1] === 'query';
-  const mode = values.output ?? 'full';
+  const mode = values.output ?? process.env.WHATSCLI_OUTPUT ?? 'full';
   if (mode !== 'full' && mode !== 'compact')
     throw new CommandError(
       'INVALID_ARGUMENT',
       '--output must be compact or full',
     );
   fields.output = mode;
+  let maxText: number | undefined;
+  if (values['max-text'] !== undefined) {
+    if (
+      !/^\d+$/.test(values['max-text']) ||
+      Number(values['max-text']) < 1 ||
+      !Number.isSafeInteger(Number(values['max-text']))
+    )
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        '--max-text must be a positive integer',
+      );
+    maxText = Number(values['max-text']);
+  }
   const response = await execute(values, positionals, directory);
   Object.assign(fields, resultFields(response.data));
-  return formatResponse(positionals[0] ?? 'help', response, mode);
+  return formatResponse(
+    positionals[0] ?? 'help',
+    response,
+    mode,
+    maxText === undefined ? undefined : { maxText },
+  );
 }
 
 async function execute(
@@ -314,10 +341,15 @@ async function execute(
     );
   if (action === 'help') return help();
   // Validated before any I/O. Local-only commands cannot check the linked account.
-  const expectAccount =
-    values['expect-account'] === undefined
+  const rawExpectAccount =
+    values['expect-account'] ??
+    (action === 'start' || action === 'observability'
       ? undefined
-      : expectedAccount(values['expect-account']);
+      : process.env.WHATSCLI_EXPECT_ACCOUNT);
+  const expectAccount =
+    rawExpectAccount === undefined
+      ? undefined
+      : expectedAccount(rawExpectAccount);
   if (
     expectAccount !== undefined &&
     (action === 'start' || action === 'observability')
@@ -644,7 +676,7 @@ async function execute(
       break;
     case 'messages':
       if (values.after !== undefined) {
-        only('jid', 'after', 'limit');
+        only('jid', 'after', 'limit', 'max-text');
         command = {
           command: action,
           jid: jid(),
@@ -655,7 +687,7 @@ async function execute(
         };
         break;
       }
-      only('jid', 'limit', 'offset');
+      only('jid', 'limit', 'offset', 'max-text');
       command = {
         command: action,
         jid: jid(),
@@ -664,7 +696,7 @@ async function execute(
       };
       break;
     case 'incoming':
-      only('jid', 'after', 'limit');
+      only('jid', 'after', 'limit', 'max-text');
       command = {
         command: action,
         jid: jid(),
@@ -676,7 +708,7 @@ async function execute(
       };
       break;
     case 'search':
-      only('jid', 'query', 'limit', 'offset');
+      only('jid', 'query', 'limit', 'offset', 'max-text');
       command = {
         command: action,
         query: required(values.query, 'query'),

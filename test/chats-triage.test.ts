@@ -376,9 +376,8 @@ test('compact enrichment drops label times and own-JID label jids, never provena
           field: 'name',
           value: 'João Example',
           jid: pnJoao,
-          source: 'contacts.upsert',
         },
-        { field: 'notify', value: 'Joãozinho', source: 'contacts.update' },
+        { field: 'notify', value: 'Joãozinho' },
       ],
     );
     assert.equal(byJid.get(group)?.contact, null);
@@ -449,7 +448,7 @@ test('offline CLI triage: kind, include and contacts lookup through the daemon',
     '2',
   );
   assert.equal(page.ok, true);
-  assert.equal(page.source, 'local');
+  assert.equal('source' in page, false);
   const rows = page.data as Row[];
   assert.deepEqual(
     rows.map((row) => row.jid),
@@ -459,7 +458,6 @@ test('offline CLI triage: kind, include and contacts lookup through the daemon',
     id: 'out-1',
     fromMe: true,
     timestamp: 400,
-    contentType: 'conversation',
   });
   assert.equal((rows[1]?.contact as { phone: string }).phone, '+12025550101');
   assert.deepEqual(
