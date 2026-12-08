@@ -60,6 +60,7 @@ export async function perform(
     pending: Map<string, Promise<void>>;
     route: (jid: string) => Promise<SendRoute>;
     quote?: () => QuoteSnapshot;
+    prepare?: () => Promise<Operation>;
   },
   observe?: (phase: 'replay' | 'invoke') => void,
 ): Promise<RequestRecord> {
@@ -108,6 +109,10 @@ export async function perform(
   let record: RequestRecord;
   try {
     validate();
+    if (preparation?.prepare) {
+      operation = await preparation.prepare();
+      validate();
+    }
     const quote = preparation?.quote?.();
     if (preparation && isSendOperation(operation) && isPn(operation.jid)) {
       route = await preparation.route(operation.jid);

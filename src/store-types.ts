@@ -8,7 +8,7 @@ import type { SendRoute } from './send-route.js';
  * the latest locally stored incoming user message the caller saw, or null when
  * it saw none. Absent means unguarded.
  */
-export type IncomingGuard = { ifLatestIncoming?: string | null };
+type IncomingGuard = { ifLatestIncoming?: string | null };
 
 /** available: false while the content could still arrive (undecrypted or missing, not deleted). */
 export type LatestIncoming = {
@@ -79,14 +79,14 @@ export type RequestRecord = {
  * The PN chat itself is still unobserved; this only retires the requested
  * value from queue matching. It is not a server response or a PN observation.
  */
-export type PendingSuperseded = {
+type PendingSuperseded = {
   jid: string;
   source: 'linked-peer-observation';
   mapping: 'known';
   observedAt: number;
 };
 
-export type PendingIntent = {
+type PendingIntent = {
   key: string;
   value: boolean;
   superseded?: PendingSuperseded;

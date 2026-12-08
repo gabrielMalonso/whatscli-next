@@ -6,7 +6,7 @@ import { parseRequest, RequestError } from './protocol.js';
 import type { Command } from './protocol.js';
 import type { createRuntime } from './runtime.js';
 
-export type DispatchOutcome = {
+type DispatchOutcome = {
   response: Record<string, unknown>;
   parsed: boolean;
   capture: boolean;

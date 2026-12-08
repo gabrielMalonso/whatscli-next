@@ -8,7 +8,6 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
   writeSync,
@@ -98,13 +97,15 @@ const ALLOWED_FIELDS = new Set([
   'phase',
   'output',
   'correlation',
-  'wire',
+  'parent',
   'key',
+  'query',
   'resource',
   'message',
   'destination',
   'participant',
   'fromMe',
+  'attempt',
   'acceptance',
   'delivery',
   'read',
@@ -125,8 +126,14 @@ const ALLOWED_FIELDS = new Set([
   'label',
   'issue',
   'count',
+  'empty',
   'limit',
   'offset',
+  'after',
+  'value',
+  'unread',
+  'archived',
+  'quoted',
   'rssBytes',
   'heapUsedBytes',
   'heapTotalBytes',
@@ -442,9 +449,6 @@ export class Observability {
       effective: this.enabled,
       degraded: this.degraded,
       dropped: this.dropped,
-      uncertain: 0,
-      cleanupFailures: 0,
-      hashingFailures: 0,
       session: this.config?.session ?? null,
       generation: this.config?.generation ?? 0,
       limits: { ...OBS_LIMITS },
@@ -504,7 +508,8 @@ export function queryObservability(directory: string, query: ObsQuery = {}) {
   let matched = 0;
   let skipped = 0;
   let truncated = false;
-  for (const seg of listSegments(dir)) {
+  const segments = listSegments(dir);
+  for (const seg of segments) {
     let raw: string;
     try {
       const fd = openSync(seg.path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -552,13 +557,7 @@ export function queryObservability(directory: string, query: ObsQuery = {}) {
     matched,
     truncated,
     nextCursor: truncated ? String(offset + records.length) : null,
-    segments: listSegments(dir).length,
-    bytes: listSegments(dir).reduce((sum, s) => {
-      try {
-        return sum + statSync(s.path).size;
-      } catch {
-        return sum;
-      }
-    }, 0),
+    segments: segments.length,
+    bytes: segments.reduce((sum, s) => sum + s.size, 0),
   };
 }

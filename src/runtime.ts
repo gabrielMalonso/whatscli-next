@@ -1160,7 +1160,7 @@ export function createRuntime(
         }),
       ),
     );
-    current.ev.on('messages.update', (updates) =>
+    current.ev.on('messages.update', (updates) => {
       persist(() =>
         store.transaction(() => {
           for (const { key, update } of updates) {
@@ -1174,9 +1174,7 @@ export function createRuntime(
             })),
           );
         }),
-      ),
-    );
-    current.ev.on('messages.update', (updates) => {
+      );
       if (socket !== current || owner !== token || stopped) return;
       for (const { key, update } of updates)
         if (update.status !== undefined) observeMessageKey(key, update.status);
@@ -1373,9 +1371,9 @@ export function createRuntime(
       case 'messages': {
         linkPeer(command.jid, state);
         if (command.afterId === undefined)
-          return store
-            .messages(command.jid, command.limit, command.offset)
-            .map((message) => store.messageView(message));
+          return store.messageViews(
+            store.messages(command.jid, command.limit, command.offset),
+          );
         const { messages, truncated, afterStored } = store.messagesAfter(
           command.jid,
           command.afterId,
@@ -1385,15 +1383,20 @@ export function createRuntime(
           jid: command.jid,
           after: command.afterId,
           afterStored,
-          messages: messages.map((message) => store.messageView(message)),
+          messages: store.messageViews(messages),
           truncated,
           coverage: 'local',
         };
       }
       case 'search':
-        return store
-          .search(command.query, command.limit, command.offset, command.jid)
-          .map((message) => store.messageView(message));
+        return store.messageViews(
+          store.search(
+            command.query,
+            command.limit,
+            command.offset,
+            command.jid,
+          ),
+        );
       case 'group': {
         const metadata = await connected().groupMetadata(command.jid);
         const self = [auth.state.creds.me?.id, auth.state.creds.me?.lid].filter(
@@ -1544,50 +1547,29 @@ export function createRuntime(
         );
       }
       case 'send-file': {
-        const previous = store.request(command.key);
-        if (previous) {
-          const op = previous.operation;
-          if (
-            op.kind !== 'send-file' ||
-            op.jid !== command.jid ||
-            op.path !== command.path ||
-            op.mime !== command.mime ||
-            op.caption !== command.caption
-          )
-            throw new CommandError(
-              'KEY_CONFLICT',
-              'Idempotency key already used with different arguments',
-            );
-          state.replay = true;
-          return previous;
-        }
-        const preparing = sendPreparation.pending.get(command.key);
-        if (preparing) {
-          await preparing;
-          return execute(command, state);
-        }
-        validateTarget(command.jid, true);
-        const { buffer, bytes, sha256 } = await prepareFile(command.path);
+        let prepared: Buffer | undefined;
+        const placeholder = {
+          kind: 'send-file' as const,
+          jid: command.jid,
+          path: command.path,
+          mime: command.mime,
+          caption: command.caption,
+          bytes: 0,
+          sha256: '',
+        };
         return perform(
           state,
           store,
           command.key,
-          {
-            kind: 'send-file',
-            jid: command.jid,
-            path: command.path,
-            mime: command.mime,
-            caption: command.caption,
-            bytes,
-            sha256,
-          },
+          placeholder,
           () => validateTarget(command.jid, true),
           async (messageId, destination) => {
             if (!messageId) throw new Error('Missing persisted message ID');
+            if (!prepared) throw new Error('Missing prepared file buffer');
             return connected().sendMessage(
               destination,
               {
-                document: buffer,
+                document: prepared,
                 mimetype: command.mime,
                 fileName: basename(command.path),
                 caption: command.caption,
@@ -1595,7 +1577,14 @@ export function createRuntime(
               { messageId },
             );
           },
-          sendPreparation,
+          {
+            ...sendPreparation,
+            prepare: async () => {
+              const { buffer, bytes, sha256 } = await prepareFile(command.path);
+              prepared = buffer;
+              return { ...placeholder, bytes, sha256 };
+            },
+          },
         );
       }
       case 'download': {

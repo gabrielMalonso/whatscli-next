@@ -454,8 +454,7 @@ export class Store {
         ? `SELECT * FROM events WHERE ${where} ORDER BY sequence LIMIT 100`
         : `SELECT * FROM (SELECT * FROM events WHERE ${where} ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`;
     if (filter.tail !== undefined) parameters.push(filter.tail);
-    return this.db
-      .prepare(sql)
+    return this.statement(sql)
       .all(...parameters)
       .map((row) => ({
         sequence: row.sequence,
@@ -565,9 +564,6 @@ export class Store {
   }
 
   private resolveMapping(jid: string) {
-    const direct = this.statement(
-      'SELECT pn,lid FROM identity_mappings WHERE pn=? OR lid=?',
-    ).all(jid, jid);
     // Include reverse conflicts at the other endpoint (PN -> LID -> another PN, or vice versa).
     const evidence = this.statement(
       `SELECT pn,lid,source,observed_at FROM identity_mappings
@@ -584,7 +580,7 @@ export class Store {
     const pns = new Set(evidence.map((row) => row.pn));
     const lids = new Set(evidence.map((row) => row.lid));
     const status: ContactSummary['mapping'] =
-      direct.length === 0
+      evidence.length === 0
         ? 'unknown'
         : pns.size === 1 && lids.size === 1
           ? 'known'
@@ -718,9 +714,8 @@ export class Store {
     // Direct matches carry their own label or PN digits. A known PN/LID pair
     // (each endpoint has exactly that one partner, as in contactView) also
     // lends them to its alias. Unknown or conflicting pairs lend nothing.
-    const rows = this.db
-      .prepare(
-        `WITH direct(jid) AS (
+    const rows = this.statement(
+      `WITH direct(jid) AS (
           SELECT id FROM values_store WHERE category='contact' AND (
             instr(contact_fold(json_extract(json,'$.metadata.name.value')),$text)>0
             OR instr(contact_fold(json_extract(json,'$.metadata.verifiedName.value')),$text)>0
@@ -744,8 +739,7 @@ export class Store {
         WHERE contact_jid(k.jid)
         ORDER BY c.jid IS NULL,COALESCE(c.activity_timestamp,0) DESC,k.jid COLLATE BINARY ASC
         LIMIT $limit OFFSET $offset`,
-      )
-      .all({ text, phone, limit, offset });
+    ).all({ text, phone, limit, offset });
     return rows.flatMap((row) => {
       const jid = String(row.jid);
       const contact = this.contactSummary(jid);
@@ -789,7 +783,15 @@ export class Store {
       this.set(category, jid, null);
   }
 
-  private buildChatView(jid: string, row: Record<string, unknown>) {
+  private buildChatView(
+    jid: string,
+    row: Record<string, unknown>,
+    preloaded?: {
+      sdkReported: SdkChatState | undefined;
+      readObservation: unknown;
+      readReconciliation: ReadReconciliation | undefined;
+    },
+  ) {
     const chat = decode<Chat>(String(row.json));
     const pending = this.effectivePending(
       jid,
@@ -799,12 +801,15 @@ export class Store {
           : decode<PendingChatState>(String(row.pending))
         : undefined,
     );
-    const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
-    const readObservation = this.get('chat-read-observation', jid);
-    const readReconciliation = this.get<ReadReconciliation>(
-      'read-reconciliation',
-      jid,
-    );
+    const sdkReported = preloaded
+      ? (preloaded.sdkReported ?? {})
+      : (this.get<SdkChatState>('sdk-chat-state', jid) ?? {});
+    const readObservation = preloaded
+      ? preloaded.readObservation
+      : this.get('chat-read-observation', jid);
+    const readReconciliation = preloaded
+      ? preloaded.readReconciliation
+      : this.get<ReadReconciliation>('read-reconciliation', jid);
     return {
       ...chatOutput(chat),
       ...(pending.archived ? { archived: null } : {}),
@@ -888,16 +893,34 @@ export class Store {
         mapping: status === 'conflict' ? 'conflict' : 'unknown',
         jid: null,
       };
-    const chat = this.chatView(peer);
+    const row = this.statement(
+      'SELECT json,activity_timestamp,activity_source FROM chats WHERE jid=?',
+    ).get(peer);
+    if (!row)
+      return {
+        mapping: 'known',
+        jid: peer,
+        observedChat: false,
+        hasMessages: this.hasMessages(peer),
+        activity: null,
+        unread: null,
+        archived: null,
+        latestIncoming: this.latestIncoming(peer),
+      };
+    const chat = chatOutput(decode<Chat>(String(row.json)));
+    const pending = this.effectivePending(peer);
     return {
       mapping: 'known',
       jid: peer,
-      observedChat: chat !== null,
+      observedChat: true,
       hasMessages: this.hasMessages(peer),
-      activity: chat?.activity ?? null,
-      unread: chat?.unread ?? null,
-      archived: chat?.archived ?? null,
-      latestIncoming: chat ? chat.latestIncoming : this.latestIncoming(peer),
+      activity: {
+        timestamp: row.activity_timestamp,
+        source: row.activity_source,
+      },
+      unread: pending.unread ? null : chat.unread,
+      archived: pending.archived ? null : chat.archived,
+      latestIncoming: this.latestIncoming(peer),
     };
   }
 
@@ -1816,7 +1839,7 @@ export class Store {
       );
       values.push(...filters.kinds);
     }
-    return this.statement(
+    const rows = this.statement(
       `SELECT jid,json,observed_at,activity_timestamp,activity_source,pending FROM (
       SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,
         CASE WHEN json_type(pending,'$.unread')='object' THEN NULL ELSE raw_unread END AS unread,
@@ -1842,39 +1865,49 @@ export class Store {
       )
     ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
-    )
-      .all(...values, limit, offset)
-      .map((row) => {
-        const jid = String(row.jid);
-        const chat = this.buildChatView(jid, row);
-        const enrichment = {
-          ...(include.includes('contact')
-            ? { contact: this.contactSummary(jid) }
-            : {}),
-          ...(include.includes('last-message')
-            ? { lastMessage: this.lastMessage(jid) }
-            : {}),
-        };
-        const matchedBy: Partial<
-          Record<'unread' | 'archived', 'pending-intent'>
-        > = {};
-        for (const field of ['unread', 'archived'] as const) {
-          const filter = filters[field];
-          const intent = chat.pending[field];
-          const pending = intent?.superseded ? undefined : intent?.value;
-          if (
-            !filters.observedOnly &&
-            typeof pending === 'boolean' &&
-            (filter === 'not-true' ? !pending : pending === filter)
-          )
-            matchedBy[field] = 'pending-intent';
-        }
-        return {
-          ...chat,
-          ...enrichment,
-          ...(Object.keys(matchedBy).length ? { matchedBy } : {}),
-        };
+    ).all(...values, limit, offset);
+    const jids = rows.map((row) => String(row.jid));
+    const sdkStates = this.getMany<SdkChatState>('sdk-chat-state', jids);
+    const readObs = this.getMany('chat-read-observation', jids);
+    const readRec = this.getMany<ReadReconciliation>(
+      'read-reconciliation',
+      jids,
+    );
+    return rows.map((row) => {
+      const jid = String(row.jid);
+      const chat = this.buildChatView(jid, row, {
+        sdkReported: sdkStates.get(jid),
+        readObservation: readObs.get(jid),
+        readReconciliation: readRec.get(jid),
       });
+      const enrichment = {
+        ...(include.includes('contact')
+          ? { contact: this.contactSummary(jid) }
+          : {}),
+        ...(include.includes('last-message')
+          ? { lastMessage: this.lastMessage(jid) }
+          : {}),
+      };
+      const matchedBy: Partial<
+        Record<'unread' | 'archived', 'pending-intent'>
+      > = {};
+      for (const field of ['unread', 'archived'] as const) {
+        const filter = filters[field];
+        const intent = chat.pending[field];
+        const pending = intent?.superseded ? undefined : intent?.value;
+        if (
+          !filters.observedOnly &&
+          typeof pending === 'boolean' &&
+          (filter === 'not-true' ? !pending : pending === filter)
+        )
+          matchedBy[field] = 'pending-intent';
+      }
+      return {
+        ...chat,
+        ...enrichment,
+        ...(Object.keys(matchedBy).length ? { matchedBy } : {}),
+      };
+    });
   }
 
   captureMessageRange(
@@ -2188,14 +2221,22 @@ export class Store {
 
   messages(jid: string, limit = 20, offset = 0): WAMessage[] {
     return this.statement(
-      `SELECT m.json FROM messages m WHERE m.jid=? AND NOT EXISTS (
+      `SELECT m.json,d.id IS NOT NULL AS deleted FROM messages m
+      LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
+      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END
+      WHERE m.jid=? AND NOT EXISTS (
           SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
           AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
           AND v.json='true'
         ) ORDER BY m.timestamp DESC,m.rowid DESC LIMIT ? OFFSET ?`,
     )
       .all(jid, limit, offset)
-      .map((row) => this.visibleMessage(decodeMessage(String(row.json))));
+      .map((row) =>
+        this.redactDeleted(
+          decodeMessage(String(row.json)),
+          Number(row.deleted) === 1,
+        ),
+      );
   }
 
   /**
@@ -2220,7 +2261,10 @@ export class Store {
             'SELECT timestamp,id,from_me,participant FROM messages WHERE jid=? AND id=? ORDER BY timestamp,id,from_me,participant LIMIT 1',
           ).get(jid, after);
     const rows = this.statement(
-      `SELECT m.json FROM messages m WHERE m.jid=?
+      `SELECT m.json,d.id IS NOT NULL AS deleted FROM messages m
+      LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
+      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END
+      WHERE m.jid=?
       AND (m.timestamp,m.id,m.from_me,m.participant)>(?,?,?,?)
       AND NOT EXISTS (
         SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
@@ -2238,7 +2282,12 @@ export class Store {
     return {
       messages: rows
         .slice(0, limit)
-        .map((row) => this.visibleMessage(decodeMessage(String(row.json)))),
+        .map((row) =>
+          this.redactDeleted(
+            decodeMessage(String(row.json)),
+            Number(row.deleted) === 1,
+          ),
+        ),
       truncated: rows.length > limit,
       afterStored: anchor !== undefined,
     };
@@ -2563,11 +2612,9 @@ export class Store {
       );
       args.push(ref.participant);
     }
-    const rows = this.db
-      .prepare(
-        `SELECT json FROM messages WHERE ${clauses.join(' AND ')} LIMIT 2`,
-      )
-      .all(...args);
+    const rows = this.statement(
+      `SELECT json FROM messages WHERE ${clauses.join(' AND ')} LIMIT 2`,
+    ).all(...args);
     if (rows.length === 0) {
       // Only an edit of the original may have arrived; name it, never guess.
       const edits = this.orphanEditRows(ref.jid, ref.id)
@@ -2622,7 +2669,61 @@ export class Store {
     return { ...message, message: orphan.content };
   }
 
-  messageView(message: WAMessage, options: { reactions?: boolean } = {}) {
+  messageViews(messages: readonly WAMessage[]) {
+    if (messages.length === 0) return [];
+    const reactionsByTarget = this.batchReactionEnvelopes(messages);
+    return messages.map((message) => {
+      const jid = message.key.remoteJid;
+      const id = message.key.id;
+      const key = jid && id ? `${jid}\0${id}` : undefined;
+      return this.messageView(message, {
+        preloadedReactions: key ? (reactionsByTarget.get(key) ?? []) : [],
+      });
+    });
+  }
+
+  private batchReactionEnvelopes(
+    messages: readonly WAMessage[],
+  ): Map<string, WAMessage[]> {
+    const result = new Map<string, WAMessage[]>();
+    const byJid = new Map<string, Set<string>>();
+    for (const message of messages) {
+      const { remoteJid: jid, id } = message.key;
+      if (!jid || !id) continue;
+      let ids = byJid.get(jid);
+      if (!ids) {
+        ids = new Set();
+        byJid.set(jid, ids);
+      }
+      ids.add(id);
+    }
+    for (const [jid, idSet] of byJid) {
+      const ids = [...idSet];
+      const placeholders = ids.map(() => '?').join(',');
+      const rows = this.db
+        .prepare(
+          `SELECT ${REACTION_TARGET} AS target_id,json FROM messages
+          WHERE jid=? AND ${REACTION_TARGET} IN (${placeholders})
+          AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
+        )
+        .all(jid, ...ids);
+      for (const row of rows) {
+        const key = `${jid}\0${String(row.target_id)}`;
+        let list = result.get(key);
+        if (!list) {
+          list = [];
+          result.set(key, list);
+        }
+        list.push(decodeMessage(String(row.json)));
+      }
+    }
+    return result;
+  }
+
+  messageView(
+    message: WAMessage,
+    options: { reactions?: boolean; preloadedReactions?: WAMessage[] } = {},
+  ) {
     const orphan = isMessageEdit(message)
       ? this.orphanEdit(message)
       : undefined;
@@ -2654,7 +2755,7 @@ export class Store {
         ? {}
         : {
             reactions: latestReactions(message, [
-              ...this.reactionEnvelopes(message),
+              ...this.reactionEnvelopes(message, options.preloadedReactions),
               ...(targetMessage ? this.reactionEnvelopes(targetMessage) : []),
             ]),
           }),
@@ -2670,15 +2771,18 @@ export class Store {
    */
   private reactionEnvelopes(
     message: Pick<WAMessage, 'key' | 'participant'>,
+    preloaded?: WAMessage[],
   ): WAMessage[] {
     const { remoteJid: jid, id } = message.key;
     if (!jid || !id) return [];
-    const envelopes = this.statement(
-      `SELECT json FROM messages WHERE jid=? AND ${REACTION_TARGET}=?
+    const envelopes =
+      preloaded ??
+      this.statement(
+        `SELECT json FROM messages WHERE jid=? AND ${REACTION_TARGET}=?
       AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
-    )
-      .all(jid, id)
-      .map((row) => decodeMessage(String(row.json)));
+      )
+        .all(jid, id)
+        .map((row) => decodeMessage(String(row.json)));
     if (!envelopes.length) return [];
     const shared = Number(
       this.statement(
@@ -2732,11 +2836,15 @@ export class Store {
     };
   }
 
-  private visibleMessage(message: WAMessage): WAMessage {
-    if (!this.deletion(message.key)) return message;
+  private redactDeleted(message: WAMessage, deleted: boolean): WAMessage {
+    if (!deleted) return message;
     const visible = { ...message, message: null };
     delete visible.messageStubParameters;
     return visible;
+  }
+
+  private visibleMessage(message: WAMessage): WAMessage {
+    return this.redactDeleted(message, Boolean(this.deletion(message.key)));
   }
 
   private retainAudit(key: WAMessageKey, message: WAMessage): void {

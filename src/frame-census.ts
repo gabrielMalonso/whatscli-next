@@ -8,7 +8,7 @@ import type { LogValue } from './diagnostics.js';
  * counters to short numeric shapes; content, JIDs, message IDs, names and keys are dropped.
  */
 export const FRAME_CENSUS_ENV = 'WHATSCLI_FRAME_CENSUS';
-export const FRAME_CENSUS_LIMIT = 3000;
+const FRAME_CENSUS_LIMIT = 3000;
 
 export type FrameRecord = Record<string, LogValue>;
 export type FrameSink = (record: FrameRecord) => void;

@@ -529,7 +529,7 @@ test('messages --after lists later messages oldest first, own included, and page
     const compactRows = rows(compact.messages);
     assert.equal('reactions' in compactRows[1]!, false);
     assert.deepEqual(compactRows[0]?.reactions, [
-      { emoji: '👍', fromMe: false, sender: bob, timestamp: base + 6 },
+      { emoji: '👍', sender: bob, timestamp: base + 6 },
     ]);
   } finally {
     await runtime.close();

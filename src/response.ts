@@ -1,7 +1,7 @@
 import { object } from './protocol.js';
 
-export type OutputMode = 'full' | 'compact';
-export type FormatOptions = { maxText?: number };
+type OutputMode = 'full' | 'compact';
+type FormatOptions = { maxText?: number; omitJid?: string };
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -36,7 +36,7 @@ function compactContactResult(value: unknown): unknown {
   };
 }
 
-function compactChat(value: unknown): unknown {
+function compactChat(value: unknown, maxText?: number): unknown {
   const chat = record(value);
   if (!chat) return value;
   const result = { ...chat };
@@ -59,13 +59,14 @@ function compactChat(value: unknown): unknown {
     result.latestIncoming = slim;
   }
   const last = record(chat.lastMessage);
-  if (
-    last &&
-    (last.contentType === 'conversation' ||
-      last.contentType === 'extendedTextMessage')
-  ) {
-    const slim = { ...last };
-    delete slim.contentType;
+  if (last) {
+    const slim = truncateText({ ...last }, maxText);
+    if (
+      slim.contentType === 'conversation' ||
+      slim.contentType === 'extendedTextMessage'
+    )
+      delete slim.contentType;
+    if (slim.text === null) delete slim.text;
     result.lastMessage = slim;
   }
   const pending = record(chat.pending);
@@ -87,10 +88,42 @@ function truncateText(
   };
 }
 
+function compactQuote(
+  value: unknown,
+  parentJid: unknown,
+  maxText: number | undefined,
+): unknown {
+  const quote = record(value);
+  if (!quote) return value;
+  const result = truncateText({ ...quote }, maxText);
+  const ref = record(quote.reference);
+  if (ref) {
+    const slimRef = { ...ref };
+    if (typeof parentJid === 'string' && slimRef.jid === parentJid)
+      delete slimRef.jid;
+    if (slimRef.fromMe === null) delete slimRef.fromMe;
+    if (slimRef.participant === null) delete slimRef.participant;
+    result.reference = slimRef;
+  }
+  if (result.source === 'embedded') delete result.source;
+  if (result.state === 'available') delete result.state;
+  if (
+    typeof result.text === 'string' &&
+    (result.contentType === 'conversation' ||
+      result.contentType === 'extendedTextMessage')
+  )
+    delete result.contentType;
+  return result;
+}
+
 /** Compact message rows keep every field's type; only documented absent = default fields are omitted. */
 function compactMessage(
   value: unknown,
-  options?: { omitJid?: unknown; maxText?: number | undefined },
+  options?: {
+    omitJid?: unknown;
+    maxText?: number | undefined;
+    incoming?: boolean;
+  },
 ): unknown {
   const message = record(value);
   if (!message) return value;
@@ -101,6 +134,10 @@ function compactMessage(
     result.jid === options.omitJid
   )
     delete result.jid;
+  if (options?.incoming) {
+    if (result.fromMe === false) delete result.fromMe;
+    if (result.available === true) delete result.available;
+  }
   // Plain text contentType is the default when text is present.
   if (
     typeof result.text === 'string' &&
@@ -119,9 +156,27 @@ function compactMessage(
   ]) {
     if (message[field] === null) delete result[field];
   }
+  if ('quote' in result)
+    result.quote = compactQuote(result.quote, message.jid, options?.maxText);
+  const media = record(result.media);
+  if (media && media.fileName === null) {
+    const slimMedia = { ...media };
+    delete slimMedia.fileName;
+    result.media = slimMedia;
+  }
   // Absent reactions: no sender has a current reaction.
-  if (Array.isArray(message.reactions) && message.reactions.length === 0)
-    delete result.reactions;
+  if (Array.isArray(message.reactions)) {
+    if (message.reactions.length === 0) delete result.reactions;
+    else
+      result.reactions = message.reactions.map((entry) => {
+        const reaction = record(entry);
+        if (!reaction) return entry;
+        const slim = { ...reaction };
+        if (slim.sender === null) delete slim.sender;
+        if (slim.fromMe === false) delete slim.fromMe;
+        return slim;
+      });
+  }
   // Absent participant: neither the key nor the message carried one (null or empty). Never inferred from the chat.
   if (message.participant === null || message.participant === '')
     delete result.participant;
@@ -185,6 +240,34 @@ function steadyRecovery(recovery: unknown, connection: unknown): boolean {
   );
 }
 
+function compactLinkedPeer(value: unknown): unknown {
+  const peer = record(value);
+  if (!peer) return value;
+  if (peer.mapping === 'unknown') return undefined;
+  if (peer.mapping !== 'known') return peer;
+  const result = { ...peer };
+  const activity = record(peer.activity);
+  if (activity) {
+    delete result.activity;
+    if (activity.timestamp !== null && activity.timestamp !== undefined)
+      result.activityAt = activity.timestamp;
+  } else if (peer.activity === null) {
+    delete result.activity;
+  }
+  if (result.unread === null) delete result.unread;
+  if (result.archived === null) delete result.archived;
+  if (result.latestIncoming === null) delete result.latestIncoming;
+  else {
+    const latest = record(result.latestIncoming);
+    if (latest && latest.available === true) {
+      const slim = { ...latest };
+      delete slim.available;
+      result.latestIncoming = slim;
+    }
+  }
+  return result;
+}
+
 /** Compact envelope omits healthy/static defaults; status and start retain runtime health fields. */
 function compactEnvelope(
   action: string,
@@ -197,6 +280,11 @@ function compactEnvelope(
   if (result.source === 'local') delete result.source;
   if (result.coverage === 'partial') delete result.coverage;
   if (result.appState === 'unknown') delete result.appState;
+  if ('linkedPeer' in result) {
+    const peer = compactLinkedPeer(result.linkedPeer);
+    if (peer === undefined) delete result.linkedPeer;
+    else result.linkedPeer = peer;
+  }
   if (!healthCommand) {
     if (result.running === true) delete result.running;
     delete result.pid;
@@ -250,17 +338,14 @@ function compactObservability(value: unknown): unknown {
     'effective',
     'degraded',
     'dropped',
-    'uncertain',
     'captureCompleteness',
   ])
     if (field in observability) summary[field] = observability[field];
-  for (const [field, healthy] of [
-    ['cleanupFailures', 0],
-    ['hashingFailures', 0],
-    ['preferenceWatchDegraded', false],
-  ] as const)
-    if (field in observability && observability[field] !== healthy)
-      summary[field] = observability[field];
+  if (
+    'preferenceWatchDegraded' in observability &&
+    observability.preferenceWatchDegraded !== false
+  )
+    summary.preferenceWatchDegraded = observability.preferenceWatchDegraded;
   return summary;
 }
 
@@ -275,26 +360,42 @@ function compactStatus(value: unknown): unknown {
   return result;
 }
 
+function truncateMessage(value: unknown, maxText: number): unknown {
+  const msg = record(value);
+  if (!msg) return value;
+  const result = truncateText(msg, maxText);
+  const quote = record(result.quote);
+  if (quote && typeof quote.text === 'string') {
+    const truncatedQuote = truncateText(quote, maxText);
+    if (truncatedQuote !== quote) result.quote = truncatedQuote;
+  }
+  return result;
+}
+
 function applyMaxText(
   action: string,
   data: unknown,
   maxText: number | undefined,
 ): unknown {
   if (maxText === undefined) return data;
-  if ((action === 'messages' || action === 'search') && Array.isArray(data))
+  if (action === 'chats' && Array.isArray(data))
     return data.map((value) => {
-      const msg = record(value);
-      return msg ? truncateText(msg, maxText) : value;
+      const chat = record(value);
+      const last = record(chat?.lastMessage);
+      if (!chat || !last) return value;
+      const truncated = truncateText(last, maxText);
+      return truncated === last ? value : { ...chat, lastMessage: truncated };
     });
+  if ((action === 'messages' || action === 'search') && Array.isArray(data))
+    return data.map((value) => truncateMessage(value, maxText));
   if (action === 'messages' || action === 'incoming') {
     const listing = record(data);
     if (listing && Array.isArray(listing.messages))
       return {
         ...listing,
-        messages: listing.messages.map((value) => {
-          const msg = record(value);
-          return msg ? truncateText(msg, maxText) : value;
-        }),
+        messages: listing.messages.map((value) =>
+          truncateMessage(value, maxText),
+        ),
       };
   }
   return data;
@@ -323,16 +424,19 @@ export function formatResponse(
       data = compactStatus(data);
       break;
     case 'chats':
-      if (Array.isArray(data)) data = data.map(compactChat);
+      if (Array.isArray(data))
+        data = data.map((value) => compactChat(value, maxText));
       break;
     case 'chat':
-      data = compactChat(data);
+      data = compactChat(data, maxText);
       break;
     case 'messages':
     case 'search': {
-      // Same array type as full output; every row keeps its exact JID and original order.
+      // Same array type as full output; omit repeated JID when caller already filtered by --jid.
       if (Array.isArray(data)) {
-        data = data.map((value) => compactMessage(value, { maxText }));
+        data = data.map((value) =>
+          compactMessage(value, { omitJid: options?.omitJid, maxText }),
+        );
         break;
       }
       // messages --after: the same listing envelope as incoming; hoist repeated jid.
@@ -352,7 +456,11 @@ export function formatResponse(
         data = {
           ...listing,
           messages: listing.messages.map((value) =>
-            compactMessage(value, { omitJid: listing.jid, maxText }),
+            compactMessage(value, {
+              omitJid: listing.jid,
+              maxText,
+              incoming: true,
+            }),
           ),
         };
       break;

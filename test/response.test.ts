@@ -154,12 +154,35 @@ test('chat true/false/null, zero/manual/unknown counters, activity and pending i
   assert.deepEqual(object(compactMutation.localChat).pending, full[2]?.pending);
 });
 
+function expandQuote(
+  quote: Record<string, unknown>,
+  parentJid: unknown,
+  originalQuote?: Record<string, unknown>,
+): Record<string, unknown> {
+  const ref = object(quote.reference);
+  const orig = originalQuote ?? {};
+  return {
+    source: 'embedded',
+    state: 'available',
+    ...(!('contentType' in quote) && typeof quote.text === 'string'
+      ? { contentType: orig.contentType ?? 'conversation' }
+      : {}),
+    ...quote,
+    reference: {
+      jid: parentJid ?? null,
+      participant: null,
+      fromMe: null,
+      ...ref,
+    },
+  };
+}
+
 /** Restores the documented compact absent = default contract for message rows. */
 function expandMessage(
   row: Record<string, unknown>,
-  originalContentType?: unknown,
+  original?: Record<string, unknown>,
 ): Record<string, unknown> {
-  return {
+  const expanded: Record<string, unknown> = {
     participant: null,
     deletion: { status: 'unknown', source: null, observedAt: null },
     stubType: null,
@@ -170,10 +193,22 @@ function expandMessage(
     reactions: [],
     editOf: null,
     ...(!('contentType' in row) && typeof row.text === 'string'
-      ? { contentType: originalContentType ?? 'conversation' }
+      ? { contentType: original?.contentType ?? 'conversation' }
       : {}),
     ...row,
   };
+  if (expanded.quote && typeof expanded.quote === 'object') {
+    const origQuote =
+      original?.quote && typeof original.quote === 'object'
+        ? object(original.quote)
+        : undefined;
+    expanded.quote = expandQuote(
+      object(expanded.quote),
+      expanded.jid,
+      origQuote,
+    );
+  }
+  return expanded;
 }
 
 test('messages and search keep data as an array of rows with exact JIDs in both modes', () => {
@@ -198,9 +233,7 @@ test('messages and search keep data as an array of rows with exact JIDs in both 
         fullRows.map((row) => [row.jid, row.id, row.fromMe]),
       );
       assert.deepEqual(
-        compactRows.map((row, index) =>
-          expandMessage(row, fullRows[index]?.contentType),
-        ),
+        compactRows.map((row, index) => expandMessage(row, fullRows[index])),
         fullRows,
       );
       assert.equal(JSON.stringify(response), before);
@@ -236,7 +269,13 @@ test('compact history preserves direction, receipts, quote/card provenance and d
     assert.equal(full.status, null);
     assert.equal('status' in compact, false);
   }
-  assert.deepEqual(messages[1]?.quote, history[1]?.quote);
+  assert.deepEqual(messages[1]?.quote, {
+    reference: {
+      id: 'quoted-1',
+      participant: pn,
+    },
+    text: 'Podemos combinar na sexta, às 14h?',
+  });
   assert.deepEqual(messages[2]?.contacts, history[2]?.contacts);
   assert.equal(object(messages[2]?.contacts).source, 'shared-content');
   assert.deepEqual(messages[3]?.deletion, history[3]?.deletion);
@@ -259,7 +298,13 @@ test('compact history preserves direction, receipts, quote/card provenance and d
   const unavailable = rows(
     formatResponse('search', publicResponse([missingQuote]), 'compact').data,
   )[0]!;
-  assert.deepEqual(unavailable.quote, missingQuote.quote);
+  assert.deepEqual(unavailable.quote, {
+    reference: { id: 'unknown-target' },
+    source: null,
+    state: 'unknown',
+    text: null,
+    contentType: null,
+  });
   assert.equal(object(unavailable.quote).state, 'unknown');
   assert.equal(object(unavailable.quote).text, null);
 });
@@ -565,19 +610,25 @@ test('compact lists active issues with timing and counts inactive history on sta
   }
 });
 
-test('explicit maxText truncates Unicode code points cleanly with textTruncated flag', () => {
+test('explicit maxText truncates Unicode code points cleanly in text and quote.text with textTruncated flag', () => {
   const text = 'Olá 👋 mundo!';
-  const response = publicResponse([{ ...history[0], text }]);
+  const response = publicResponse([{ ...history[1], text }]);
   const compact = rows(
-    formatResponse('messages', response, 'compact', { maxText: 5 }).data,
+    formatResponse('messages', response, 'compact', { maxText: 5, omitJid: pn })
+      .data,
   )[0]!;
+  assert.equal('jid' in compact, false);
   assert.equal(compact.text, 'Olá 👋');
   assert.equal(compact.textTruncated, true);
+  assert.equal(object(compact.quote).text, 'Podem');
+  assert.equal(object(compact.quote).textTruncated, true);
   const full = rows(
     formatResponse('messages', response, 'full', { maxText: 5 }).data,
   )[0]!;
   assert.equal(full.text, 'Olá 👋');
   assert.equal(full.textTruncated, true);
+  assert.equal(object(full.quote).text, 'Podem');
+  assert.equal(object(full.quote).textTruncated, true);
   const untouched = rows(
     formatResponse('messages', response, 'compact', { maxText: 50 }).data,
   )[0]!;
@@ -602,7 +653,6 @@ test('compact status summarizes observability and leaves the timed issue history
       effective: true,
       degraded: false,
       dropped: 0,
-      uncertain: 0,
       captureCompleteness: 'unknown',
     });
     assert.equal('issueHistory' in compact, false);
@@ -620,9 +670,6 @@ test('compact status summarizes observability and leaves the timed issue history
     effective: false,
     degraded: true,
     dropped: 4,
-    uncertain: 1,
-    cleanupFailures: 2,
-    hashingFailures: 1,
     preferenceWatchDegraded: true,
   };
   assert.deepEqual(
@@ -639,10 +686,7 @@ test('compact status summarizes observability and leaves the timed issue history
       effective: false,
       degraded: true,
       dropped: 4,
-      uncertain: 1,
       captureCompleteness: 'unknown',
-      cleanupFailures: 2,
-      hashingFailures: 1,
       preferenceWatchDegraded: true,
     },
   );
@@ -664,7 +708,6 @@ test('compact status summarizes observability and leaves the timed issue history
       effective: true,
       degraded: false,
       dropped: 0,
-      uncertain: 0,
       captureCompleteness: 'unknown',
     },
   );
