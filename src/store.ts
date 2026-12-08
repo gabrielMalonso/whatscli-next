@@ -3019,11 +3019,13 @@ export class Store {
       .run(...identity, at, source);
     const [jid, id, fromMe, participant] = identity;
     // An edit standing in for this missing original loses its searchable text too.
-    for (const orphan of this.orphanEditRows(jid, id))
-      if (encode(this.deletionKey(orphan.target)) === encode(identity))
-        this.db
-          .prepare('DELETE FROM message_text WHERE message_rowid=?')
-          .run(orphan.rowid);
+    // A whole-chat deletion already reaches every envelope row itself.
+    if (!entireChat)
+      for (const orphan of this.orphanEditRows(jid, id))
+        if (encode(this.deletionKey(orphan.target)) === encode(identity))
+          this.db
+            .prepare('DELETE FROM message_text WHERE message_rowid=?')
+            .run(orphan.rowid);
     const rows = fromMe
       ? this.db
           .prepare(
