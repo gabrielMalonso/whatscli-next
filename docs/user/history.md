@@ -127,6 +127,7 @@ Pages reflect changing local state, not a snapshot or remote scan. Despite stabl
 | `deletion`    | `status: deleted/unknown`, `source: messages.delete/revoke/chat-delete-boundary/null`, and local `observedAt` in milliseconds or null. Unknown with a null source means no deletion was observed, not that the message remains available remotely.                                                                                                                                    |
 | `participant` | The author recorded on the message: its key's participant, or, when the key has none, the message's own participant field, which is where group history sync puts it. Null when neither has one, as in 1:1 chats. Never taken from the chat, the key's alternate (`participantAlt`) addressing or a PN/LID mapping, so one person can appear as a LID in one row and a PN in another. |
 | `reactions`   | Each sender's current reaction, `[{emoji, fromMe, sender, timestamp}]`, oldest first, or `[]`. See [reactions](#reactions).                                                                                                                                                                                                                                                           |
+| `editOf`      | Null, or `{jid, id, participant}` of the original when this row is an edit envelope whose original is not stored. See [edits without the original](#edits-without-the-original).                                                                                                                                                                                                      |
 
 Quotes expose one level of received snapshot, not a fetch, verified author, or current original body. Missing quote text has no lookup fallback. Known deleted targets hide embedded text and type; incomplete references that may cross a deletion remain unknown with content hidden. Exact chats and authors remain separate. Raw context, thumbnails, URLs, nested quotes, and cryptographic fields are excluded.
 
@@ -153,6 +154,12 @@ The list combines reactions the SDK embedded in the stored message (history sync
 - `timestamp`: the sender's clock in seconds, or `null`.
 
 Reaction envelopes keep their own rows, as before: `messages` and `messages --after` list them with `contentType: "reactionMessage"` and `incoming` excludes them. A reaction is matched to its target by message ID in the exact chat; only when several stored messages of the chat share that ID must the target's direction and author match too. A message with deletion evidence (deleted, or withheld by a chat deletion boundary) lists no reactions, like its other content. Reactions to a message stored under another JID of the same person are not combined. Coverage is local: an empty list does not prove nobody reacted.
+
+## Edits without the original
+
+An edit normally replaces its original's content and its own envelope row is hidden. When the original is not stored (sent while the account was offline and absent from history sync, for example), the edit envelope is the only local evidence of that message. A plain edit envelope then stands in for it: `messages` and `search` show the edited `text`, `contentType` and `media`, `id` stays the envelope's own ID, and `editOf` names the original's `jid`, `id` and `participant`. Reactions and deletion evidence recorded for the original apply to this row. `download --id <envelope id>` saves the edited media; `download --id <original id>` fails with `PRECONDITION_FAILED` and lists the envelope IDs in `details.edits`.
+
+Our own phone's history sync records another person's edit from this account's perspective (`fromMe: false`, with the author as participant in a group). Such an edit is accepted only for the envelope author's own message in the same chat. Encrypted edits stay opaque until the original and its secret arrive. When the original arrives later, the edit applies to it and the envelope row is hidden again, as for any resolved edit.
 
 ## Deletion and revocation
 

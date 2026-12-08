@@ -105,3 +105,16 @@ export function retainMessageSecret(
       }
     : content;
 }
+
+/**
+ * The replacement content a plain (unencrypted) edit envelope carries itself.
+ * Encrypted edits stay opaque until the original's secret decrypts them.
+ */
+export function plainEditedContent(
+  message: Pick<WAMessage, 'message'>,
+): proto.IMessage | undefined {
+  const protocol = normalizeMessageContent(message.message)?.protocolMessage;
+  return protocol?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT
+    ? (protocol.editedMessage ?? undefined)
+    : undefined;
+}

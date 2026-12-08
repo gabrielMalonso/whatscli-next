@@ -36,6 +36,16 @@ export function messageParticipant(
   return message.key.participant ?? (message.participant || null);
 }
 
+/** A stored length is a protobuf Long, number or (after JSON) decimal string. */
+function byteCount(value: unknown): number | null {
+  if (value == null) return null;
+  const number =
+    typeof value === 'object'
+      ? toNumber(value as Parameters<typeof toNumber>[0])
+      : Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+
 /** A sender clock in milliseconds; absent, malformed or nonpositive is unknown. */
 function millis(value: unknown): number | null {
   const number =
@@ -265,6 +275,8 @@ export function messageOutput(
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
+    /** An edit envelope whose original is not stored: project its content. */
+    edit?: { content: proto.IMessage; target: QuoteReference };
   } = {},
 ) {
   const deletion = options.deletion ?? {
@@ -274,7 +286,7 @@ export function messageOutput(
   };
   const content = deletion.source
     ? undefined
-    : normalizeMessageContent(message.message);
+    : normalizeMessageContent(options.edit?.content ?? message.message);
   const media =
     content?.documentMessage ??
     content?.imageMessage ??
@@ -305,10 +317,15 @@ export function messageOutput(
       ? {
           mimetype: media.mimetype ?? null,
           fileName: 'fileName' in media ? (media.fileName ?? null) : null,
-          bytes: media.fileLength == null ? null : toNumber(media.fileLength),
+          bytes: byteCount(media.fileLength),
         }
       : null,
     reactions: options.reactions ?? [],
+    /**
+     * Set when this row is an edit whose original is not stored: the content
+     * above is the edited content, and `id` is the edit envelope's own ID.
+     */
+    editOf: options.edit?.target ?? null,
   };
 }
 
