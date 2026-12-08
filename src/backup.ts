@@ -200,6 +200,9 @@ export async function createBackup(
       closeSync(manifest);
     }
     privatePath(pending, 'file');
+    // Atomic no-overwrite publication, last: interruption before this is incomplete.
+    // Retain the pending name (same inode, no second copy) instead of cleanup on failure.
+    linkSync(pending, manifestPath);
     const dir = openSync(
       directory,
       constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
@@ -209,9 +212,6 @@ export async function createBackup(
     } finally {
       closeSync(dir);
     }
-    // Atomic no-overwrite publication, last: interruption before this is incomplete.
-    // Retain the pending name (same inode, no second copy) instead of cleanup on failure.
-    linkSync(pending, manifestPath);
     return result;
   } catch (cause) {
     throw new CommandError(

@@ -91,6 +91,5 @@ export function ensurePrivateDirectory(directory: string): void {
     }
     checkPrivatePath(path, 'directory');
   }
-  checkAncestors(directory);
-  checkPrivatePath(directory, 'directory');
+  if (missing.length === 0) checkPrivatePath(directory, 'directory');
 }

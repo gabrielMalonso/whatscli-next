@@ -181,6 +181,14 @@ const knownLidSql = `(SELECT m.lid FROM identity_mappings m WHERE m.pn=c.jid
   AND NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.pn=m.pn AND o.lid<>m.lid)
   AND NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.lid=m.lid AND o.pn<>m.pn) LIMIT 1)`;
 
+/** Pure-SQL equivalent of chatOutput(chat).unread, avoiding JS FFI + JSON.parse per row. */
+const chatUnreadSql = (col: string): string =>
+  `(CASE WHEN json_type(${col},'$.markedAsUnread')='true' THEN 1
+    WHEN json_type(${col},'$.unreadCount')='integer'
+      AND json_extract(${col},'$.unreadCount') BETWEEN -1 AND 9007199254740991
+      THEN json_extract(${col},'$.unreadCount')<>0
+    ELSE NULL END)`;
+
 type ReceiptUnreadRange = {
   // Earlier persisted ranges omitted this and required an observed-zero baseline.
   baseline?: 'observed-read' | 'manual-unread';
@@ -450,13 +458,6 @@ export class Store {
       }
       this.db = opened = openDatabase('probe.sqlite');
       createSchema(this.db);
-      this.db.function('chat_unread', { deterministic: true }, (value) => {
-        const unread =
-          typeof value === 'string'
-            ? chatOutput(decode<Chat>(value)).unread
-            : null;
-        return unread === null ? null : Number(unread);
-      });
       this.db.function('chat_kind', { deterministic: true }, (value) =>
         chatKind(String(value)),
       );
@@ -468,6 +469,9 @@ export class Store {
         typeof value === 'string' ? fold(value) : null,
       );
       this.recoverLegacy();
+      this.db.exec(
+        'CREATE INDEX IF NOT EXISTS chats_activity ON chats(activity_timestamp DESC,jid)',
+      );
       this.initializeQueries();
       this.recoverMessageEdits();
       this.recoverOrphanMessageEdits();
@@ -627,9 +631,12 @@ export class Store {
     const text = (messageText(normalizeMessageContent(content)) ?? '')
       .normalize('NFKC')
       .toLowerCase();
-    this.db
-      .prepare('INSERT INTO message_text VALUES (?,?,?,?)')
-      .run(rowid, jid, timestamp, text);
+    this.statement('INSERT INTO message_text VALUES (?,?,?,?)').run(
+      rowid,
+      jid,
+      timestamp,
+      text,
+    );
   }
 
   private initializeQueries(): void {
@@ -680,29 +687,57 @@ export class Store {
   }
 
   get<T>(category: string, id: string): T | undefined {
-    const row = this.db
-      .prepare('SELECT json FROM values_store WHERE category=? AND id=?')
-      .get(category, id);
+    const row = this.statement(
+      'SELECT json FROM values_store WHERE category=? AND id=?',
+    ).get(category, id);
     return row ? decode<T>(String(row.json)) : undefined;
+  }
+
+  getMany<T>(category: string, ids: readonly string[]): Map<string, T> {
+    const result = new Map<string, T>();
+    if (ids.length === 0) return result;
+    if (ids.length === 1) {
+      const value = this.get<T>(category, ids[0]!);
+      if (value !== undefined) result.set(ids[0]!, value);
+      return result;
+    }
+    const chunkSize = 500;
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = this.db
+        .prepare(
+          `SELECT id,json FROM values_store WHERE category=? AND id IN (${placeholders})`,
+        )
+        .all(category, ...chunk);
+      for (const row of rows)
+        result.set(String(row.id), decode<T>(String(row.json)));
+    }
+    return result;
   }
 
   set(category: string, id: string, value: unknown): void {
     if (value === null || value === undefined) {
-      this.db
-        .prepare('DELETE FROM values_store WHERE category=? AND id=?')
-        .run(category, id);
+      this.statement('DELETE FROM values_store WHERE category=? AND id=?').run(
+        category,
+        id,
+      );
     } else {
-      this.db
-        .prepare('INSERT OR REPLACE INTO values_store VALUES (?,?,?)')
-        .run(category, id, encode(value));
+      this.statement('INSERT OR REPLACE INTO values_store VALUES (?,?,?)').run(
+        category,
+        id,
+        encode(value),
+      );
     }
   }
 
   event(kind: string, value: unknown): number {
     return Number(
-      this.db
-        .prepare('INSERT INTO events(at,kind,json) VALUES (?,?,?)')
-        .run(Date.now(), kind, encode(value)).lastInsertRowid,
+      this.statement('INSERT INTO events(at,kind,json) VALUES (?,?,?)').run(
+        Date.now(),
+        kind,
+        encode(value),
+      ).lastInsertRowid,
     );
   }
 
@@ -751,12 +786,10 @@ export class Store {
       !isLid(lid)
     )
       return;
-    this.db
-      .prepare(
-        `INSERT INTO identity_mappings VALUES (?,?,?,?) ON CONFLICT(pn,lid,source)
+    this.statement(
+      `INSERT INTO identity_mappings VALUES (?,?,?,?) ON CONFLICT(pn,lid,source)
       DO UPDATE SET observed_at=COALESCE(MAX(observed_at,excluded.observed_at),observed_at,excluded.observed_at)`,
-      )
-      .run(pn, lid, source, observedAt);
+    ).run(pn, lid, source, observedAt);
   }
 
   observeSdkMapping(
@@ -834,18 +867,16 @@ export class Store {
     }
   }
 
-  contactView(jid: string) {
-    contactJid(jid);
-    const direct = this.db
-      .prepare('SELECT pn,lid FROM identity_mappings WHERE pn=? OR lid=?')
-      .all(jid, jid);
+  private resolveMapping(jid: string) {
+    const direct = this.statement(
+      'SELECT pn,lid FROM identity_mappings WHERE pn=? OR lid=?',
+    ).all(jid, jid);
     // Include reverse conflicts at the other endpoint (PN -> LID -> another PN, or vice versa).
-    const evidence = this.db
-      .prepare(
-        `SELECT pn,lid,source,observed_at FROM identity_mappings
+    const evidence = this.statement(
+      `SELECT pn,lid,source,observed_at FROM identity_mappings
       WHERE pn=? OR lid=? OR pn IN (SELECT pn FROM identity_mappings WHERE lid=?)
       OR lid IN (SELECT lid FROM identity_mappings WHERE pn=?) ORDER BY pn,lid,source`,
-      )
+    )
       .all(jid, jid, jid, jid)
       .map((row) => ({
         pn: String(row.pn),
@@ -875,6 +906,12 @@ export class Store {
       jid,
       ...(status === 'known' && pn && lid ? [pn, lid] : []),
     ]);
+    return { status, pn, lid, evidence, identities };
+  }
+
+  contactView(jid: string) {
+    contactJid(jid);
+    const { status, pn, lid, evidence, identities } = this.resolveMapping(jid);
     return {
       jid,
       source: 'local' as const,
@@ -896,11 +933,9 @@ export class Store {
   /** A proposed pair must agree with every known edge at either endpoint. */
   hasMappingConflict(pn: string, lid: string): boolean {
     return (
-      this.db
-        .prepare(
-          'SELECT 1 FROM identity_mappings WHERE (pn=? AND lid<>?) OR (lid=? AND pn<>?) LIMIT 1',
-        )
-        .get(pn, lid, lid, pn) !== undefined
+      this.statement(
+        'SELECT 1 FROM identity_mappings WHERE (pn=? AND lid<>?) OR (lid=? AND pn<>?) LIMIT 1',
+      ).get(pn, lid, lid, pn) !== undefined
     );
   }
 
@@ -911,12 +946,16 @@ export class Store {
    */
   contactSummary(jid: string): ContactSummary | null {
     if (!isPn(jid) && !isLid(jid)) return null;
-    const view = this.contactView(jid);
+    const { status, pn, identities } = this.resolveMapping(jid);
+    const contacts = [...identities].flatMap((id) => {
+      const record = this.get<ContactRecord>('contact', id);
+      return record ? [record] : [];
+    });
     return {
-      phone: view.phone,
-      mapping: view.mapping.status,
+      phone: pn ? `+${pn.split('@')[0]}` : null,
+      mapping: status,
       labels: labelFields.flatMap((field) =>
-        view.contacts.flatMap((record) => {
+        contacts.flatMap((record) => {
           const label = record.metadata[field];
           return label
             ? [
@@ -950,9 +989,13 @@ export class Store {
         AND v.json='true'
       ) ORDER BY m.timestamp DESC,m.rowid DESC`,
     ).iterate(jid)) {
-      if (!isPersonMessage(decodeMessage(String(row.original)))) continue;
+      const rawJson = String(row.json);
+      const origJson = String(row.original);
+      const original = decodeMessage(origJson);
+      if (!isPersonMessage(original)) continue;
+      const decoded = origJson === rawJson ? original : decodeMessage(rawJson);
       const { id, fromMe, timestamp, contentType } = this.messageView(
-        this.visibleMessage(decodeMessage(String(row.json))),
+        this.visibleMessage(decoded),
         { reactions: false },
       );
       return { id, fromMe, timestamp, contentType };
@@ -1031,12 +1074,12 @@ export class Store {
   }
 
   chat(jid: string): Chat | undefined {
-    const row = this.db.prepare('SELECT json FROM chats WHERE jid=?').get(jid);
+    const row = this.statement('SELECT json FROM chats WHERE jid=?').get(jid);
     return row ? decode<Chat>(String(row.json)) : undefined;
   }
 
   observeChatDeletion(jid: string): void {
-    this.db.prepare('DELETE FROM chats WHERE jid=?').run(jid);
+    this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     for (const category of [
       'receipt-unread-range',
       'manual-unread-marker',
@@ -1049,15 +1092,16 @@ export class Store {
       this.set(category, jid, null);
   }
 
-  chatView(jid: string) {
-    const row = this.db
-      .prepare(
-        'SELECT json,observed_at,activity_timestamp,activity_source FROM chats WHERE jid=?',
-      )
-      .get(jid);
-    if (!row) return null;
+  private buildChatView(jid: string, row: Record<string, unknown>) {
     const chat = decode<Chat>(String(row.json));
-    const pending = this.effectivePending(jid);
+    const pending = this.effectivePending(
+      jid,
+      row.pending !== undefined
+        ? row.pending === null
+          ? {}
+          : decode<PendingChatState>(String(row.pending))
+        : undefined,
+    );
     const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
     const readObservation = this.get('chat-read-observation', jid);
     const readReconciliation = this.get<ReadReconciliation>(
@@ -1081,13 +1125,25 @@ export class Store {
     };
   }
 
+  chatView(jid: string) {
+    const row = this.statement(
+      'SELECT json,observed_at,activity_timestamp,activity_source FROM chats WHERE jid=?',
+    ).get(jid);
+    if (!row) return null;
+    return this.buildChatView(jid, row);
+  }
+
   /**
    * Pending intents as stored, except that a superseded marker counts only
    * while the PN's mapping to that exact LID is still known. A later conflict
    * or change returns the intent to ordinary pending.
    */
-  private effectivePending(jid: string): PendingChatState {
-    const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
+  private effectivePending(
+    jid: string,
+    preloaded?: PendingChatState,
+  ): PendingChatState {
+    const pending =
+      preloaded ?? this.get<PendingChatState>('pending-chat', jid) ?? {};
     if (!pending.unread?.superseded && !pending.archived?.superseded)
       return pending;
     const peer = this.knownPeer(jid);
@@ -1104,9 +1160,21 @@ export class Store {
   /** The other half of a PN/LID pair while its mapping is known, else null. */
   knownPeer(jid: string): string | null {
     if (!isPn(jid) && !isLid(jid)) return null;
-    const { mapping } = this.contactView(jid);
-    if (mapping.status !== 'known') return null;
-    return (isPn(jid) ? mapping.lid : mapping.pn) ?? null;
+    const { status, pn, lid } = this.resolveMapping(jid);
+    if (status !== 'known') return null;
+    return (isPn(jid) ? lid : pn) ?? null;
+  }
+
+  private hasMessages(jid: string): boolean {
+    return (
+      this.statement(
+        `SELECT 1 FROM messages m WHERE m.jid=? AND NOT EXISTS (
+          SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
+          AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
+          AND v.json='true'
+        ) LIMIT 1`,
+      ).get(jid) !== undefined
+    );
   }
 
   /**
@@ -1116,16 +1184,11 @@ export class Store {
    */
   linkedPeer(jid: string): LinkedPeer | undefined {
     if (!isPn(jid) && !isLid(jid)) return undefined;
-    const { mapping } = this.contactView(jid);
-    const peer =
-      mapping.status === 'known'
-        ? isPn(jid)
-          ? mapping.lid
-          : mapping.pn
-        : null;
+    const { status, pn, lid } = this.resolveMapping(jid);
+    const peer = status === 'known' ? (isPn(jid) ? lid : pn) : null;
     if (!peer)
       return {
-        mapping: mapping.status === 'conflict' ? 'conflict' : 'unknown',
+        mapping: status === 'conflict' ? 'conflict' : 'unknown',
         jid: null,
       };
     const chat = this.chatView(peer);
@@ -1133,11 +1196,11 @@ export class Store {
       mapping: 'known',
       jid: peer,
       observedChat: chat !== null,
-      hasMessages: this.messages(peer, 1, 0).length > 0,
+      hasMessages: this.hasMessages(peer),
       activity: chat?.activity ?? null,
       unread: chat?.unread ?? null,
       archived: chat?.archived ?? null,
-      latestIncoming: this.latestIncoming(peer),
+      latestIncoming: chat ? chat.latestIncoming : this.latestIncoming(peer),
     };
   }
 
@@ -1633,12 +1696,10 @@ export class Store {
     );
     // SDK event-buffer conditions are functions, not persisted state.
     delete merged.conditional;
-    this.db
-      .prepare(
-        `INSERT INTO chats(jid,json,observed_at) VALUES (?,?,?)
+    this.statement(
+      `INSERT INTO chats(jid,json,observed_at) VALUES (?,?,?)
       ON CONFLICT(jid) DO UPDATE SET json=excluded.json,observed_at=excluded.observed_at`,
-      )
-      .run(jid, encode(merged), Date.now());
+    ).run(jid, encode(merged), Date.now());
     // Consolidated callbacks cannot reapply activity already accepted at capture.
     if (source === 'snapshot' || source === 'update')
       this.observeChatActivity(chat, failedReplayTimes);
@@ -1943,12 +2004,10 @@ export class Store {
     if (timestamp === null) return;
     // Preserve the maximum event time; late history and metadata arrival time cannot bump it.
     // Equal timestamps choose a stable field provenance regardless of observation order.
-    this.db
-      .prepare(
-        `UPDATE chats SET activity_timestamp=?,activity_source=? WHERE jid=? AND
+    this.statement(
+      `UPDATE chats SET activity_timestamp=?,activity_source=? WHERE jid=? AND
       (activity_timestamp IS NULL OR activity_timestamp<? OR (activity_timestamp=? AND activity_source>?))`,
-      )
-      .run(timestamp, source, jid, timestamp, timestamp, source);
+    ).run(timestamp, source, jid, timestamp, timestamp, source);
   }
 
   failedReplayTimes(
@@ -2039,11 +2098,10 @@ export class Store {
       );
       values.push(...filters.kinds);
     }
-    return this.db
-      .prepare(
-        `SELECT jid FROM (
-      SELECT jid,activity_timestamp,
-        CASE WHEN json_type(pending,'$.unread')='object' THEN NULL ELSE chat_unread(json) END AS unread,
+    return this.statement(
+      `SELECT jid,json,observed_at,activity_timestamp,activity_source,pending FROM (
+      SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,
+        CASE WHEN json_type(pending,'$.unread')='object' THEN NULL ELSE raw_unread END AS unread,
         CASE WHEN json_type(pending,'$.archived')='object' THEN NULL
           WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived,
         CASE WHEN json_type(pending,'$.unread')='object' THEN
@@ -2051,13 +2109,14 @@ export class Store {
           -- chat's own observed value is still unknown.
           CASE WHEN json_extract(pending,'$.unread.superseded.jid')=known_lid THEN NULL
           WHEN json_type(pending,'$.unread.value') IN ('true','false') THEN json_extract(pending,'$.unread.value') ELSE NULL END
-          ELSE chat_unread(json) END AS unread_requested,
+          ELSE raw_unread END AS unread_requested,
         CASE WHEN json_type(pending,'$.archived')='object' THEN
           CASE WHEN json_extract(pending,'$.archived.superseded.jid')=known_lid THEN NULL
           WHEN json_type(pending,'$.archived.value') IN ('true','false') THEN json_extract(pending,'$.archived.value') ELSE NULL END
           WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived_requested
       FROM (
-        SELECT c.jid,c.json,c.activity_timestamp,p.json AS pending,
+        SELECT c.jid,c.json,c.observed_at,c.activity_timestamp,c.activity_source,p.json AS pending,
+          ${chatUnreadSql('c.json')} AS raw_unread,
           CASE WHEN json_type(p.json,'$.unread.superseded')='object'
             OR json_type(p.json,'$.archived.superseded')='object'
             THEN ${knownLidSql} END AS known_lid
@@ -2065,16 +2124,17 @@ export class Store {
       )
     ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
-      )
+    )
       .all(...values, limit, offset)
       .map((row) => {
-        const chat = this.chatView(String(row.jid))!;
+        const jid = String(row.jid);
+        const chat = this.buildChatView(jid, row);
         const enrichment = {
           ...(include.includes('contact')
-            ? { contact: this.contactSummary(chat.jid!) }
+            ? { contact: this.contactSummary(jid) }
             : {}),
           ...(include.includes('last-message')
-            ? { lastMessage: this.lastMessage(chat.jid!) }
+            ? { lastMessage: this.lastMessage(jid) }
             : {}),
         };
         const matchedBy: Partial<
@@ -2227,12 +2287,10 @@ export class Store {
         if (jid && this.get<boolean>('captured-unread', jid)) {
           // Uncovered observed content (also replayed after a crash) cannot
           // preserve an earlier zero as the current complete read baseline.
-          this.db
-            .prepare(
-              `UPDATE chats SET json=json_set(json,'$.unreadCount',NULL,'$.markedAsUnread',NULL)
-              WHERE jid=? AND chat_unread(json)=0`,
-            )
-            .run(jid);
+          this.statement(
+            `UPDATE chats SET json=json_set(json,'$.unreadCount',NULL,'$.markedAsUnread',NULL)
+              WHERE jid=? AND ${chatUnreadSql('json')}=0`,
+          ).run(jid);
           this.set('chat-read-observation', jid, null);
         }
       }
@@ -2335,11 +2393,9 @@ export class Store {
     // older history row and a later phone echo do not require rewriting stored history.
     const participantSlot = fromMe
       ? String(
-          this.db
-            .prepare(
-              'SELECT participant FROM messages WHERE jid=? AND id=? AND from_me=1 ORDER BY rowid LIMIT 1',
-            )
-            .get(jid, id)?.participant ?? '',
+          this.statement(
+            'SELECT participant FROM messages WHERE jid=? AND id=? AND from_me=1 ORDER BY rowid LIMIT 1',
+          ).get(jid, id)?.participant ?? '',
         )
       : (participant ?? '');
     const barrier = this.get<number>('chat-delete-boundary', jid);
@@ -2360,14 +2416,14 @@ export class Store {
       delete merged.messageStubParameters;
     }
     const timestamp = toNumber(merged.messageTimestamp ?? 0);
-    const inserted = this.db
-      .prepare('INSERT OR REPLACE INTO messages VALUES (?,?,?,?,?,?)')
-      .run(jid, id, Number(fromMe), participantSlot, timestamp, encode(merged));
+    const inserted = this.statement(
+      'INSERT OR REPLACE INTO messages VALUES (?,?,?,?,?,?)',
+    ).run(jid, id, Number(fromMe), participantSlot, timestamp, encode(merged));
     if (!fromMe) this.recordArrival(jid, id, participantSlot, level);
     if (previousRow)
-      this.db
-        .prepare('DELETE FROM message_text WHERE message_rowid=?')
-        .run(Number(previousRow.rowid));
+      this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
+        Number(previousRow.rowid),
+      );
     this.indexMessage(Number(inserted.lastInsertRowid), jid, timestamp, merged);
     // Seeing a message proves the conversation exists, not its archive/read state.
     if (chatObserved && !this.chat(jid)) this.observeChat({ id: jid });
@@ -2397,16 +2453,12 @@ export class Store {
     if (!key.remoteJid || !key.id || typeof key.fromMe !== 'boolean')
       return undefined;
     return key.fromMe
-      ? this.db
-          .prepare(
-            'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=1 ORDER BY rowid LIMIT 1',
-          )
-          .get(key.remoteJid, key.id)
-      : this.db
-          .prepare(
-            'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
-          )
-          .get(key.remoteJid, key.id, key.participant ?? '');
+      ? this.statement(
+          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=1 ORDER BY rowid LIMIT 1',
+        ).get(key.remoteJid, key.id)
+      : this.statement(
+          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
+        ).get(key.remoteJid, key.id, key.participant ?? '');
   }
 
   message(key: WAMessageKey): WAMessage | undefined {
@@ -2417,14 +2469,13 @@ export class Store {
   }
 
   messages(jid: string, limit = 20, offset = 0): WAMessage[] {
-    return this.db
-      .prepare(
-        `SELECT m.json FROM messages m WHERE m.jid=? AND NOT EXISTS (
+    return this.statement(
+      `SELECT m.json FROM messages m WHERE m.jid=? AND NOT EXISTS (
           SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
           AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
           AND v.json='true'
         ) ORDER BY m.timestamp DESC,m.rowid DESC LIMIT ? OFFSET ?`,
-      )
+    )
       .all(jid, limit, offset)
       .map((row) => this.visibleMessage(decodeMessage(String(row.json))));
   }
@@ -2740,12 +2791,11 @@ export class Store {
 
   /** Receipt updates can reorder equal-second rowids; keep the whole newest boundary. */
   chatMutationMessages(jid: string): WAMessage[] {
-    return this.db
-      .prepare(
-        `SELECT json FROM messages WHERE jid=? AND timestamp=(
+    return this.statement(
+      `SELECT json FROM messages WHERE jid=? AND timestamp=(
           SELECT MAX(timestamp) FROM messages WHERE jid=?
         ) ORDER BY rowid DESC`,
-      )
+    )
       .all(jid, jid)
       .map((row) => this.visibleMessage(decodeMessage(String(row.json))));
   }
@@ -2760,17 +2810,13 @@ export class Store {
     // SQLite scans normalized text only. Fetch SDK bodies only for the selected page.
     const rows =
       jid === undefined
-        ? this.db
-            .prepare(
-              'SELECT message_rowid FROM message_text WHERE instr(text,?)>0 ORDER BY timestamp DESC,message_rowid DESC LIMIT ? OFFSET ?',
-            )
-            .all(text, limit, offset)
-        : this.db
-            .prepare(
-              'SELECT message_rowid FROM message_text WHERE jid=? AND instr(text,?)>0 ORDER BY timestamp DESC,message_rowid DESC LIMIT ? OFFSET ?',
-            )
-            .all(jid, text, limit, offset);
-    const body = this.db.prepare('SELECT json FROM messages WHERE rowid=?');
+        ? this.statement(
+            'SELECT message_rowid FROM message_text WHERE instr(text,?)>0 ORDER BY timestamp DESC,message_rowid DESC LIMIT ? OFFSET ?',
+          ).all(text, limit, offset)
+        : this.statement(
+            'SELECT message_rowid FROM message_text WHERE jid=? AND instr(text,?)>0 ORDER BY timestamp DESC,message_rowid DESC LIMIT ? OFFSET ?',
+          ).all(jid, text, limit, offset);
+    const body = this.statement('SELECT json FROM messages WHERE rowid=?');
     return rows.map((row) => {
       const stored = body.get(Number(row.message_rowid));
       if (!stored)
@@ -2951,11 +2997,9 @@ export class Store {
   deletion(key: WAMessageKey): Deletion | undefined {
     const identity = this.deletionKey(key);
     if (!identity) return undefined;
-    const row = this.db
-      .prepare(
-        'SELECT at,source FROM message_deletions WHERE jid=? AND id=? AND from_me=? AND participant=?',
-      )
-      .get(...identity);
+    const row = this.statement(
+      'SELECT at,source FROM message_deletions WHERE jid=? AND id=? AND from_me=? AND participant=?',
+    ).get(...identity);
     if (!row) return undefined;
     const source =
       row.source === 'revoke'
@@ -2980,11 +3024,9 @@ export class Store {
   private retainAudit(key: WAMessageKey, message: WAMessage): void {
     const identity = this.deletionKey(key);
     if (!identity || !message.message) return;
-    this.db
-      .prepare(
-        'UPDATE message_deletions SET audit_json=COALESCE(audit_json,?) WHERE jid=? AND id=? AND from_me=? AND participant=?',
-      )
-      .run(encode(message), ...identity);
+    this.statement(
+      'UPDATE message_deletions SET audit_json=COALESCE(audit_json,?) WHERE jid=? AND id=? AND from_me=? AND participant=?',
+    ).run(encode(message), ...identity);
   }
 
   private markDeleted(
@@ -3010,44 +3052,39 @@ export class Store {
       });
       return;
     }
-    this.db
-      .prepare(
-        `INSERT INTO message_deletions VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(jid,id,from_me,participant)
+    this.statement(
+      `INSERT INTO message_deletions VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(jid,id,from_me,participant)
       DO UPDATE SET at=CASE WHEN source='chat-delete-boundary' THEN excluded.at ELSE at END,
       source=CASE WHEN source='chat-delete-boundary' THEN excluded.source ELSE source END`,
-      )
-      .run(...identity, at, source);
+    ).run(...identity, at, source);
     const [jid, id, fromMe, participant] = identity;
     // An edit standing in for this missing original loses its searchable text too.
     // A whole-chat deletion already reaches every envelope row itself.
     if (!entireChat)
       for (const orphan of this.orphanEditRows(jid, id))
         if (encode(this.deletionKey(orphan.target)) === encode(identity))
-          this.db
-            .prepare('DELETE FROM message_text WHERE message_rowid=?')
-            .run(orphan.rowid);
+          this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
+            orphan.rowid,
+          );
     const rows = fromMe
-      ? this.db
-          .prepare(
-            'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=1',
-          )
-          .all(jid, id)
-      : this.db
-          .prepare(
-            'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
-          )
-          .all(jid, id, participant);
+      ? this.statement(
+          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=1',
+        ).all(jid, id)
+      : this.statement(
+          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
+        ).all(jid, id, participant);
     for (const row of rows) {
       const message = decodeMessage(String(row.json));
       this.retainAudit(key, message);
       message.message = null;
       delete message.messageStubParameters;
-      this.db
-        .prepare('UPDATE messages SET json=? WHERE rowid=?')
-        .run(encode(message), Number(row.rowid));
-      this.db
-        .prepare('DELETE FROM message_text WHERE message_rowid=?')
-        .run(Number(row.rowid));
+      this.statement('UPDATE messages SET json=? WHERE rowid=?').run(
+        encode(message),
+        Number(row.rowid),
+      );
+      this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
+        Number(row.rowid),
+      );
     }
   }
 
@@ -3290,11 +3327,10 @@ export class Store {
 
   /** Stored plain edits in this chat standing in for the missing original `id`. */
   private orphanEditRows(jid: string, id: string) {
-    return this.db
-      .prepare(
-        `SELECT rowid,json FROM messages WHERE jid=?
+    return this.statement(
+      `SELECT rowid,json FROM messages WHERE jid=?
         AND instr(json,'"MESSAGE_EDIT"')>0 AND instr(json,?)>0`,
-      )
+    )
       .all(jid, JSON.stringify(id))
       .flatMap((row) => {
         const message = decodeMessage(String(row.json));
@@ -3407,9 +3443,9 @@ export class Store {
       );
       const row = this.messageRow(envelope.key);
       if (row)
-        this.db
-          .prepare('DELETE FROM message_text WHERE message_rowid=?')
-          .run(Number(row.rowid));
+        this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
+          Number(row.rowid),
+        );
     }
   }
 
@@ -3520,11 +3556,9 @@ export class Store {
       return this.get<number>('chat-delete-boundary', ref.jid) === undefined
         ? undefined
         : 'unknown';
-    const rows = this.db
-      .prepare(
-        'SELECT from_me,participant,source FROM message_deletions WHERE jid=? AND id=?',
-      )
-      .all(ref.jid, ref.id);
+    const rows = this.statement(
+      'SELECT from_me,participant,source FROM message_deletions WHERE jid=? AND id=?',
+    ).all(ref.jid, ref.id);
     if (rows.length && !ref.participant) return 'unknown';
     const matches = rows.filter(
       (row) =>
@@ -3542,8 +3576,9 @@ export class Store {
     const barrier = this.get<number>('chat-delete-boundary', ref.jid);
     if (barrier === undefined) return undefined;
     // An embedded quote has no timestamp. Only an exact newer observation can clear the boundary.
-    const known = this.db
-      .prepare('SELECT json FROM messages WHERE jid=? AND id=?')
+    const known = this.statement(
+      'SELECT json FROM messages WHERE jid=? AND id=?',
+    )
       .all(ref.jid, ref.id)
       .map((row) => decodeMessage(String(row.json)))
       .filter(
@@ -3561,16 +3596,17 @@ export class Store {
   }
 
   request(key: string): RequestRecord | undefined {
-    const row = this.db
-      .prepare('SELECT json FROM requests WHERE key=?')
-      .get(key);
+    const row = this.statement('SELECT json FROM requests WHERE key=?').get(
+      key,
+    );
     return row ? decode<RequestRecord>(String(row.json)) : undefined;
   }
 
   saveRequest(record: RequestRecord): void {
-    this.db
-      .prepare('INSERT OR REPLACE INTO requests VALUES (?,?)')
-      .run(record.key, encode(record));
+    this.statement('INSERT OR REPLACE INTO requests VALUES (?,?)').run(
+      record.key,
+      encode(record),
+    );
   }
 
   receipt(key: WAMessageKey, status: number): void {
@@ -3581,11 +3617,9 @@ export class Store {
       status > proto.WebMessageInfo.Status.PLAYED
     )
       return;
-    for (const row of this.db
-      .prepare(
-        "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
-      )
-      .all(key.id)) {
+    for (const row of this.statement(
+      "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
+    ).all(key.id)) {
       const request = decode<RequestRecord>(String(row.json));
       if (!isSendOperation(request.operation) || request.messageId !== key.id)
         continue;

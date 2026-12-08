@@ -24,19 +24,17 @@ export function sqliteAuth(store: Store): {
   const keys: SignalKeyStore = {
     get<T extends keyof SignalDataTypeMap>(category: T, ids: string[]) {
       const result: Record<string, SignalDataTypeMap[T]> = {};
-      for (const id of ids) {
-        const value = store.get<SignalDataTypeMap[T]>(category, id);
-        if (value !== undefined) {
-          // The SDK requires a protobuf instance for this one persisted key category.
-          result[id] = (
-            category === 'app-state-sync-key'
-              ? proto.Message.AppStateSyncKeyData.fromObject(
-                  store.get<proto.Message.IAppStateSyncKeyData>(category, id) ??
-                    {},
-                )
-              : value
-          ) as SignalDataTypeMap[T];
-        }
+      if (ids.length === 0) return result;
+      const entries = store.getMany<SignalDataTypeMap[T]>(category, ids);
+      for (const [id, value] of entries) {
+        // The SDK requires a protobuf instance for this one persisted key category.
+        result[id] = (
+          category === 'app-state-sync-key'
+            ? proto.Message.AppStateSyncKeyData.fromObject(
+                value as proto.Message.IAppStateSyncKeyData,
+              )
+            : value
+        ) as SignalDataTypeMap[T];
       }
       return result;
     },
