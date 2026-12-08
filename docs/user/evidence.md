@@ -1,38 +1,36 @@
 # Understanding command results
 
-Use this guide to interpret outcomes and handle interrupted commands. [JSON output](output.md) defines serialization, compact fields, and error codes.
+Responses describe local observations (`source: "local"`, `coverage: "partial"`, `appState: "unknown"`). Command success never proves remote delivery or phone state.
 
-## Local and remote evidence
+## Evidence levels
 
-Responses describe local observations: `source: local`, `coverage: partial`, and `appState: unknown`. History, chat state, and receipts do not establish complete remote state. A missing client update does not prove the phone's state remained unchanged.
+| Evidence                   | What it establishes                                                   |
+| -------------------------- | --------------------------------------------------------------------- |
+| `ok: true`                 | Command processed (not delivery).                                     |
+| `attempt: "sdk-returned"`  | Baileys returned the expected message.                                |
+| `attempt: "uncertain"`     | Intent committed; completion unknown (`errorObserved` may be `true`). |
+| `acceptance: "server-ack"` | Matching server acceptance observed.                                  |
+| `delivery: "delivered"`    | Matching delivery receipt observed.                                   |
+| `read: "read"`             | Matching read receipt observed.                                       |
 
-| Evidence                 | What it establishes                                          |
-| ------------------------ | ------------------------------------------------------------ |
-| `ok: true`               | The command was processed, not that a message was delivered. |
-| `attempt: sdk-returned`  | Baileys returned the expected message.                       |
-| `attempt: uncertain`     | The intent exists; completion is unknown.                    |
-| `acceptance: server-ack` | Matching SDK acceptance evidence was observed.               |
-| `delivery: delivered`    | Matching SDK delivery evidence was observed.                 |
-| `read: read`             | Matching SDK read evidence was observed.                     |
-
-Missing receipts remain `unknown`. A send with `--wait-ack-ms` adds a response-only `wait` field; its `timeout` or `interrupted` outcome leaves acceptance unknown and changes no state. See [waiting for acceptance](sending.md#waiting-for-server-acceptance). A successful response can still contain `attempt: uncertain` and `errorObserved: true`. Group participant receipts are separate events; one participant's receipt does not establish everyone's outcome. Phone confirmation remains independent evidence.
+Missing receipts stay `"unknown"`. In groups, one participant's receipt does not establish everyone's outcome. Phone confirmation is always independent evidence.
 
 ## Durable keys and replay
 
-A key identifies one immutable operation. The intent is committed before SDK invocation, along with a generated message ID for sends. Exact-key replay returns the original pending, uncertain, or completed record without another lookup or invocation, including during concurrent calls, offline inspection, and after restart.
+Every mutating command requires `--key`. The runtime commits the immutable intent (and generated `messageId` for sends) to SQLite **before** calling Baileys:
 
-Changing the kind, exact recipient, content, or arguments causes a conflict. Requests retain their original identities and routes; later PN/LID mappings never rewrite them. File keys retain the original byte manifest even if the file changes. See [sending](sending.md) and [quoted replies](quoted-replies.md) for operation-specific content.
+- **Exact-key replay** returns the stored record (pending, uncertain, or completed) without another SDK call — including concurrently, offline, and after restart.
+- **Changed arguments** (kind, recipient, content, quote, or guard) with an existing key fail with `KEY_CONFLICT`.
+- Requests retain their original identities, routes, and file manifests; later PN/LID mappings or file edits never rewrite them.
 
 ## Timeouts and failures
 
-After a timeout or error, inspect the original key:
-
 ```sh
-node dist/src/cli.js request --output full --key ORIGINAL_KEY
+node dist/src/cli.js --output full request --key ORIGINAL_KEY
 ```
 
-A timeout or transport disconnect does not cancel runtime work. `request` returning null means no intent has been recorded yet, not that the original command cannot still proceed. Never create a replacement key to retry an uncertain action; a new key represents a new intended action.
-
-If recording an SDK outcome fails, the entire outcome update rolls back. The committed intent, message ID, and earlier independent receipts remain authoritative, and the attempt may remain uncertain. A local error does not establish nondelivery. Fix storage failures before further mutations.
-
-The SDK's outgoing retry-content cache is disabled, and outgoing content is withheld from its retry callback. This prevents that path from silently resending an uncertain message but reduces recovery from recipient decryption failures. Incoming decryption retries remain enabled.
+- A timeout or socket disconnect **does not cancel** runtime work.
+- `request` returning `data: null` means no intent was committed yet, not that an in-flight call cannot still commit.
+- **Never create a new key to retry an uncertain action** — inspect the original key instead.
+- If recording an SDK outcome fails, the transaction rolls back while keeping the committed intent and any independent receipts.
+- The SDK's outgoing retry-content cache is disabled so Baileys cannot silently resend an uncertain message (incoming decryption retries remain enabled).
