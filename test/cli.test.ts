@@ -826,3 +826,46 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     );
   }
 });
+
+test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating flags', async (t) => {
+  const { runCli, tempDir } = await import('./helpers.js');
+  const dir = tempDir(t, 'whatscli-env-');
+  const store = new Store(dir);
+  const jid = '12025550101@s.whatsapp.net';
+  store.observeChat({
+    id: jid,
+    unreadCount: 1,
+    conversationTimestamp: 1700000000,
+  });
+  store.observeMessage({
+    key: { remoteJid: jid, id: 'm-long', fromMe: false },
+    messageTimestamp: 1700000000,
+    message: { conversation: '0123456789abcdefghij' },
+  });
+  store.close();
+  t.after(async () => {
+    await runCli(dir, ['stop']);
+  });
+  const env = {
+    ...process.env,
+    WHATSCLI_DATA_DIR: dir,
+    WHATSCLI_OUTPUT: 'compact',
+  };
+  const started = await runCli(undefined, ['start', '--offline'], { env });
+  assert.equal(started.code, 0);
+  assert.equal(started.result.ok, true);
+  assert.equal('id' in started.result, false);
+
+  const msgs = await runCli(
+    undefined,
+    ['messages', '--jid', jid, '--max-text', '10'],
+    { env },
+  );
+  assert.equal(msgs.code, 0);
+  assert.equal(msgs.result.ok, true);
+  assert.equal('pid' in msgs.result, false);
+  const row = (msgs.result.data as Record<string, unknown>[])[0]!;
+  assert.equal(row.text, '0123456789');
+  assert.equal(row.textTruncated, true);
+  assert.equal('contentType' in row, false);
+});

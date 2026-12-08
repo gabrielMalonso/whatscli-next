@@ -663,10 +663,15 @@ test('offline CLI/socket backup has correlated safe full/compact JSON, errors, a
         output,
       );
       assert.equal(response.ok, true);
-      assert.equal(typeof response.id, 'string');
-      assert.equal(response.source, 'local');
-      assert.equal(response.coverage, 'partial');
-      assert.equal(response.appState, 'unknown');
+      if (output === 'full') {
+        assert.equal(typeof response.id, 'string');
+        assert.equal(response.source, 'local');
+        assert.equal(response.coverage, 'partial');
+        assert.equal(response.appState, 'unknown');
+      } else {
+        assert.equal('id' in response, false);
+        assert.equal('source' in response, false);
+      }
       const data = object(response.data);
       assert.equal(data.sensitive, true);
       assert.equal(data.scope, 'sqlite-only');

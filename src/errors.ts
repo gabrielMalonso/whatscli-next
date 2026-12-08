@@ -1,4 +1,4 @@
-export type ErrorCode =
+type ErrorCode =
   | 'INVALID_ARGUMENT'
   | 'KEY_CONFLICT'
   | 'PRECONDITION_FAILED'
@@ -51,7 +51,7 @@ export function errorSummary(error: unknown): {
 }
 
 /** Runtime process exit statuses. Only 1 marks a failure where a supervisor restart can help. */
-export const runtimeExit = {
+const runtimeExit = {
   stopped: 0,
   failed: 1,
   usage: 64,

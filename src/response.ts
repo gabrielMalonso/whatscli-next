@@ -1,6 +1,7 @@
 import { object } from './protocol.js';
 
 export type OutputMode = 'full' | 'compact';
+export type FormatOptions = { maxText?: number };
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -8,7 +9,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** Labels drop their observation time; a label from the row's own JID also drops its jid. */
+/** Labels drop observation time and source; a label from the row's own JID also drops its jid. */
 function compactContactSummary(value: unknown, jid: unknown): unknown {
   const contact = record(value);
   if (!contact || !Array.isArray(contact.labels)) return value;
@@ -19,6 +20,7 @@ function compactContactSummary(value: unknown, jid: unknown): unknown {
       if (!label) return value;
       const result = { ...label };
       delete result.observedAt;
+      delete result.source;
       if (label.jid === jid) delete result.jid;
       return result;
     }),
@@ -40,19 +42,72 @@ function compactChat(value: unknown): unknown {
   const result = { ...chat };
   if ('contact' in chat)
     result.contact = compactContactSummary(chat.contact, chat.jid);
-  // Activity carries ordering evidence; the metadata observation clock is available in full.
+  // Activity carries ordering evidence; collapse to scalar timestamp when present.
   delete result.observedAt;
+  const activity = record(chat.activity);
+  if (activity) {
+    delete result.activity;
+    if (activity.timestamp !== null && activity.timestamp !== undefined)
+      result.activityAt = activity.timestamp;
+  }
   if (chat.name === null) delete result.name;
+  if (chat.unreadCount === null) delete result.unreadCount;
+  const latest = record(chat.latestIncoming);
+  if (latest && latest.available === true) {
+    const slim = { ...latest };
+    delete slim.available;
+    result.latestIncoming = slim;
+  }
+  const last = record(chat.lastMessage);
+  if (
+    last &&
+    (last.contentType === 'conversation' ||
+      last.contentType === 'extendedTextMessage')
+  ) {
+    const slim = { ...last };
+    delete slim.contentType;
+    result.lastMessage = slim;
+  }
   const pending = record(chat.pending);
   if (pending && Object.keys(pending).length === 0) delete result.pending;
   return result;
 }
 
+function truncateText(
+  message: Record<string, unknown>,
+  maxText: number | undefined,
+): Record<string, unknown> {
+  if (maxText === undefined || typeof message.text !== 'string') return message;
+  const chars = [...message.text];
+  if (chars.length <= maxText) return message;
+  return {
+    ...message,
+    text: chars.slice(0, maxText).join(''),
+    textTruncated: true,
+  };
+}
+
 /** Compact message rows keep every field's type; only documented absent = default fields are omitted. */
-function compactMessage(value: unknown): unknown {
+function compactMessage(
+  value: unknown,
+  options?: { omitJid?: unknown; maxText?: number | undefined },
+): unknown {
   const message = record(value);
   if (!message) return value;
-  const result = { ...message };
+  const result = truncateText({ ...message }, options?.maxText);
+  if (
+    options?.omitJid !== undefined &&
+    typeof options.omitJid === 'string' &&
+    result.jid === options.omitJid
+  )
+    delete result.jid;
+  // Plain text contentType is the default when text is present.
+  if (
+    typeof result.text === 'string' &&
+    (result.contentType === 'conversation' ||
+      result.contentType === 'extendedTextMessage')
+  )
+    delete result.contentType;
   // Only these optional fields have an absent = null contract in compact output.
   for (const field of [
     'quote',
@@ -130,11 +185,29 @@ function steadyRecovery(recovery: unknown, connection: unknown): boolean {
   );
 }
 
-/** Compact envelope omits only documented healthy defaults and summarizes inactive issue history. */
+/** Compact envelope omits healthy/static defaults; status and start retain runtime health fields. */
 function compactEnvelope(
+  action: string,
   response: Record<string, unknown>,
 ): Record<string, unknown> {
   const result = { ...response };
+  const healthCommand = action === 'status' || action === 'start';
+  // Internal RPC correlation ID and static provenance invariants belong in full output.
+  delete result.id;
+  if (result.source === 'local') delete result.source;
+  if (result.coverage === 'partial') delete result.coverage;
+  if (result.appState === 'unknown') delete result.appState;
+  if (!healthCommand) {
+    if (result.running === true) delete result.running;
+    delete result.pid;
+    delete result.receiveContinuity;
+    if (result.connection === 'open') delete result.connection;
+    if (
+      result.receivedPendingNotifications === true ||
+      response.connection === 'offline'
+    )
+      delete result.receivedPendingNotifications;
+  }
   if (steadyRecovery(response.recovery, response.connection))
     delete result.recovery;
   const issues = response.issues;
@@ -162,7 +235,7 @@ function compactEnvelope(
   delete result.issues;
   if (active.length === 0) delete result.activeIssues;
   const inactive = recorded.size - codes.length;
-  if (inactive > 0) result.inactiveIssues = inactive;
+  if (healthCommand && inactive > 0) result.inactiveIssues = inactive;
   return result;
 }
 
@@ -202,14 +275,48 @@ function compactStatus(value: unknown): unknown {
   return result;
 }
 
+function applyMaxText(
+  action: string,
+  data: unknown,
+  maxText: number | undefined,
+): unknown {
+  if (maxText === undefined) return data;
+  if ((action === 'messages' || action === 'search') && Array.isArray(data))
+    return data.map((value) => {
+      const msg = record(value);
+      return msg ? truncateText(msg, maxText) : value;
+    });
+  if (action === 'messages' || action === 'incoming') {
+    const listing = record(data);
+    if (listing && Array.isArray(listing.messages))
+      return {
+        ...listing,
+        messages: listing.messages.map((value) => {
+          const msg = record(value);
+          return msg ? truncateText(msg, maxText) : value;
+        }),
+      };
+  }
+  return data;
+}
+
 /** Pure presentation of an already-public response. No SDK, store, retry or tokenization work. */
 export function formatResponse(
   action: string,
   response: Record<string, unknown>,
   mode: OutputMode,
+  options?: FormatOptions,
 ): Record<string, unknown> {
-  if (mode === 'full' || response.ok !== true) return response;
+  if (response.ok !== true) return response;
+  if (mode === 'full') {
+    if (options?.maxText === undefined) return response;
+    return {
+      ...response,
+      data: applyMaxText(action, response.data, options.maxText),
+    };
+  }
   let data = response.data;
+  const maxText = options?.maxText;
   switch (action) {
     case 'status':
     case 'start':
@@ -225,20 +332,29 @@ export function formatResponse(
     case 'search': {
       // Same array type as full output; every row keeps its exact JID and original order.
       if (Array.isArray(data)) {
-        data = data.map((value) => compactMessage(value));
+        data = data.map((value) => compactMessage(value, { maxText }));
         break;
       }
-      // messages --after: the same listing envelope as incoming.
+      // messages --after: the same listing envelope as incoming; hoist repeated jid.
       const listing = record(data);
       if (listing && Array.isArray(listing.messages))
-        data = { ...listing, messages: listing.messages.map(compactMessage) };
+        data = {
+          ...listing,
+          messages: listing.messages.map((value) =>
+            compactMessage(value, { omitJid: listing.jid, maxText }),
+          ),
+        };
       break;
     }
     case 'incoming': {
-      // Same row shape as messages and search: every row keeps its own jid.
       const listing = record(data);
       if (listing && Array.isArray(listing.messages))
-        data = { ...listing, messages: listing.messages.map(compactMessage) };
+        data = {
+          ...listing,
+          messages: listing.messages.map((value) =>
+            compactMessage(value, { omitJid: listing.jid, maxText }),
+          ),
+        };
       break;
     }
     case 'contact':
@@ -261,10 +377,25 @@ export function formatResponse(
     case 'read':
     case 'unread': {
       const mutation = record(data);
-      if (mutation)
-        data = { ...mutation, localChat: compactChat(mutation.localChat) };
+      if (mutation) {
+        const result: Record<string, unknown> = {
+          ...mutation,
+          localChat: compactChat(mutation.localChat),
+        };
+        delete result.note;
+        data = result;
+      }
+      break;
+    }
+    case 'resync': {
+      const resync = record(data);
+      if (resync) {
+        const result = { ...resync };
+        delete result.note;
+        data = result;
+      }
       break;
     }
   }
-  return { ...compactEnvelope(response), data };
+  return { ...compactEnvelope(action, response), data };
 }

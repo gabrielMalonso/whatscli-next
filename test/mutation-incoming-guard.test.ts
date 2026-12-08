@@ -665,8 +665,9 @@ test('a reply stored during the mutation stays visible when history follows it',
     const compact = object(
       formatResponse('incoming', { ok: true, data: next }, 'compact').data,
     );
-    // Same compact row shape as messages and search: each row keeps its jid.
-    assert.equal(object((compact.messages as unknown[])[0]).jid, jid);
+    // incoming carries jid on the listing object; rows matching it omit redundant jid.
+    assert.equal(compact.jid, jid);
+    assert.equal('jid' in object((compact.messages as unknown[])[0]), false);
     assert.equal(f.patches.length, 1);
   } finally {
     await f.close();

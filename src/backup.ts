@@ -18,7 +18,7 @@ import { CommandError } from './errors.js';
 import { checkAncestors } from './private-paths.js';
 
 /** The manifest describes the verified artifact, never later counts from the live Store. */
-export type BackupResult = {
+type BackupResult = {
   state: 'complete';
   scope: 'sqlite-only';
   sensitive: true;
@@ -200,6 +200,9 @@ export async function createBackup(
       closeSync(manifest);
     }
     privatePath(pending, 'file');
+    // Atomic no-overwrite publication, last: interruption before this is incomplete.
+    // Retain the pending name (same inode, no second copy) instead of cleanup on failure.
+    linkSync(pending, manifestPath);
     const dir = openSync(
       directory,
       constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
@@ -209,9 +212,6 @@ export async function createBackup(
     } finally {
       closeSync(dir);
     }
-    // Atomic no-overwrite publication, last: interruption before this is incomplete.
-    // Retain the pending name (same inode, no second copy) instead of cleanup on failure.
-    linkSync(pending, manifestPath);
     return result;
   } catch (cause) {
     throw new CommandError(

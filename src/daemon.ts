@@ -4,14 +4,14 @@ import type { Socket } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { installConsoleDiagnostics, writeDiagnostic } from './diagnostics.js';
-import { parseRequest, RequestError } from './protocol.js';
+import { dispatchRequest, stoppingGuard } from './dispatch.js';
 import { dataDirectory, socketPath } from './paths.js';
+import { isMissing } from './private-paths.js';
 import { createRuntime } from './runtime.js';
 import { liveWaVersion } from './wa-version.js';
 import { FRAME_CENSUS_ENV } from './frame-census.js';
 import { CommandError, errorResponse, errorSummary } from './errors.js';
-import { obsAction, obsCode } from './observability.js';
-import { commandFields, wireFields } from './observability-context.js';
+import { obsCode } from './observability.js';
 import type { ObsFields } from './observability.js';
 
 process.umask(0o077);
@@ -33,14 +33,14 @@ function installLifecycle(): void {
   });
 }
 
-export type DaemonOptions = {
+type DaemonOptions = {
   dataDir: string;
   offline: boolean;
   allowJid?: string | undefined;
 };
 
 /** Why an orderly shutdown ran after the daemon became ready. */
-export type StopReason = 'stop-command' | 'SIGINT' | 'SIGTERM';
+type StopReason = 'stop-command' | 'SIGINT' | 'SIGTERM';
 
 /**
  * Run the daemon in this process. Resolves once it is ready (after the `ready` lifecycle line);
@@ -78,11 +78,12 @@ export async function runDaemon(
     build: runtime.build,
     network: !options.offline,
   });
-  installConsoleDiagnostics(() =>
+  const restoreConsole = installConsoleDiagnostics(() =>
     runtime.observability.record('diagnostic', { label: 'dependency' }),
   );
   const clients = new Set<Socket>();
   const active = new Set<Promise<void>>();
+  const signalHandlers: Array<['SIGINT' | 'SIGTERM', () => void]> = [];
   let stopping: Promise<void> | undefined;
   let settleStopped!: (reason: StopReason, done: Promise<void>) => void;
   const stopped = new Promise<StopReason>((resolve, reject) => {
@@ -91,6 +92,7 @@ export async function runDaemon(
   // Callers observe cleanup failure; it is also logged as shutdown-failed.
   stopped.catch(() => {});
   let socketInode: number | undefined;
+  const checkStopping = stoppingGuard(() => stopping !== undefined);
   const server = createServer((client) => {
     clients.add(client);
     client.setEncoding('utf8');
@@ -99,38 +101,40 @@ export async function runDaemon(
     client.once('close', () => clients.delete(client));
     let buffer = '';
     const started = performance.now();
-    let fields: ObsFields = { action: 'unknown' };
-    let capture = true;
-    let parsed = false;
-    const respond = (value: Record<string, unknown>): void => {
+    const respond = (
+      value: Record<string, unknown>,
+      meta: { parsed: boolean; capture: boolean; fields: ObsFields },
+    ): void => {
       const line = JSON.stringify(value) + '\n';
-      if (capture)
+      const responseBytes = client.destroyed ? 0 : Buffer.byteLength(line);
+      if (!client.destroyed) client.end(line);
+      if (meta.capture)
         runtime.observability.record(
-          parsed ? 'transport' : 'parser',
+          meta.parsed ? 'transport' : 'parser',
           {
-            ...fields,
+            ...meta.fields,
             durationMs: performance.now() - started,
             requestBytes: client.bytesRead,
-            responseBytes: client.destroyed ? 0 : Buffer.byteLength(line),
+            responseBytes,
             ok: value.ok === true,
             code: value.ok === true ? 'OK' : obsCode(value.code),
           },
           'daemon',
         );
-      // Try capture before waking this client. Busy acquisition defers telemetry;
-      // slow synchronous filesystem work still adds response latency.
-      if (!client.destroyed) client.end(line);
     };
     client.on('data', (chunk) => {
       buffer += chunk;
       if (Buffer.byteLength(buffer) > 131072) {
         client.removeAllListeners('data');
-        respond({
-          id: null,
-          ...errorResponse(
-            new CommandError('INVALID_ARGUMENT', 'Request exceeds 128 KiB'),
-          ),
-        });
+        respond(
+          {
+            id: null,
+            ...errorResponse(
+              new CommandError('INVALID_ARGUMENT', 'Request exceeds 128 KiB'),
+            ),
+          },
+          { parsed: false, capture: true, fields: { action: 'unknown' } },
+        );
         return;
       }
       const end = buffer.indexOf('\n');
@@ -138,48 +142,13 @@ export async function runDaemon(
       client.removeAllListeners('data');
       const line = buffer.slice(0, end);
       const work = (async () => {
-        let id: string | null = null;
-        try {
-          const request = parseRequest(line);
-          parsed = true;
-          id = request.id;
-          fields = {
-            ...commandFields(runtime.observability, request.command),
-            ...wireFields(runtime.observability, id),
-          };
-          capture = request.command.command !== 'observability';
-          // Before anything else: a request for another account does nothing here.
-          if (request.expectAccount !== undefined)
-            runtime.checkAccount(request.expectAccount);
-          if (stopping && request.command.command !== 'status')
-            throw new CommandError('PRECONDITION_FAILED', 'Daemon is stopping');
-          const envelope: Record<string, unknown> = {};
-          const data = await runtime.execute(
-            request.command,
-            wireFields(runtime.observability, id),
-            envelope,
-          );
-          respond({
-            id,
-            ok: true,
-            data,
-            ...envelope,
-            running: true,
-            pid: process.pid,
-            ...runtime.snapshot(),
-          });
-          if (request.command.command === 'stop') void shutdown('stop-command');
-        } catch (error) {
-          if (error instanceof RequestError)
-            fields = {
-              action: obsAction(error.action),
-              ...wireFields(runtime.observability, error.id),
-            };
-          respond({
-            id: error instanceof RequestError ? error.id : id,
-            ...errorResponse(error),
-          });
-        }
+        const outcome = await dispatchRequest(runtime, line, {
+          extraEnvelope: { running: true, pid: process.pid },
+          beforeExecute: checkStopping,
+        });
+        respond(outcome.response, outcome);
+        if (outcome.command?.command === 'stop' && outcome.response.ok === true)
+          void shutdown('stop-command');
       })();
       active.add(work);
       void work.finally(() => active.delete(work));
@@ -191,34 +160,36 @@ export async function runDaemon(
     if (stopping) return stopping;
     writeDiagnostic({ level: 'lifecycle', event: 'shutdown-started', reason });
     stopping = (async () => {
-      // Cancel network waits first; their uncertain results are persisted before closing SQLite.
-      await runtime.stop();
-      await Promise.allSettled([...active]);
-      await runtime.close();
-      // Keep status reachable until SDK cleanup and the writer lock are both released.
-      if (server.listening) server.close();
-      for (const client of clients) client.destroy();
       try {
-        const stat = lstatSync(path);
-        if (
-          stat.isSocket() &&
-          stat.ino === socketInode &&
-          stat.uid === process.getuid?.()
-        )
-          unlinkSync(path);
-      } catch (error) {
-        if (!(
-          error instanceof Error &&
-          'code' in error &&
-          error.code === 'ENOENT'
-        ))
-          throw error;
+        // Cancel network waits first; their uncertain results are persisted before closing SQLite.
+        await runtime.stop();
+        await Promise.allSettled([...active]);
+        await runtime.close();
+        // Keep status reachable until SDK cleanup and the writer lock are both released.
+        if (server.listening) server.close();
+        for (const client of clients) client.destroy();
+        try {
+          const stat = lstatSync(path);
+          if (
+            stat.isSocket() &&
+            stat.ino === socketInode &&
+            stat.uid === process.getuid?.()
+          )
+            unlinkSync(path);
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+        writeDiagnostic({
+          level: 'lifecycle',
+          event: 'shutdown-complete',
+          reason,
+        });
+      } finally {
+        for (const [signal, handler] of signalHandlers)
+          process.off(signal, handler);
+        signalHandlers.length = 0;
+        restoreConsole();
       }
-      writeDiagnostic({
-        level: 'lifecycle',
-        event: 'shutdown-complete',
-        reason,
-      });
     })();
     if (reason !== 'startup-failed') settleStopped(reason, stopping);
     stopping.catch((error) => {
@@ -277,12 +248,7 @@ export async function runDaemon(
         );
       unlinkSync(path);
     } catch (error) {
-      if (!(
-        error instanceof Error &&
-        'code' in error &&
-        error.code === 'ENOENT'
-      ))
-        throw error;
+      if (!isMissing(error)) throw error;
     }
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -293,8 +259,8 @@ export async function runDaemon(
     // Keep listening after the first signal: a repeated Ctrl-C or SIGTERM must not
     // take Node's default action and abort SDK cleanup and database closure.
     let signalled = false;
-    for (const signal of ['SIGINT', 'SIGTERM'] as const)
-      process.on(signal, () => {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      const handler = () => {
         if (signalled) {
           writeDiagnostic({
             level: 'lifecycle',
@@ -307,7 +273,10 @@ export async function runDaemon(
         signalled = true;
         writeDiagnostic({ level: 'lifecycle', event: 'signal', signal });
         void shutdown(signal);
-      });
+      };
+      signalHandlers.push([signal, handler]);
+      process.on(signal, handler);
+    }
     runtime.start();
     writeDiagnostic({ level: 'lifecycle', event: 'ready', pid: process.pid });
   } catch (error) {
