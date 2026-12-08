@@ -21,6 +21,6 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
   - Chat list filtering (`chats`, `filtered-chats`) evaluates observed state, pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
   - Batch queries load reactions, contact summaries, and linked-peer state without per-row N+1 loops.
 
-## Schema and upgrade
+## Schema
 
-`PRAGMA user_version=1` upgrades version-0 databases atomically under the writer lock (recovering identity/deletion/activity state, backfilling `message_text`, and building indexes). A failed upgrade rolls back before socket creation. Do not edit tables directly or run an older writer against schema 1; unsupported future versions fail closed without deleting data.
+Schema version is `PRAGMA user_version=1`. `createSchema()` creates all tables and indexes idempotently on open. Do not edit tables directly; unsupported schema versions fail closed without deleting data.

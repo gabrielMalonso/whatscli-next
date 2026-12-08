@@ -304,11 +304,6 @@ function compactEnvelope(
     !issues.every((code) => typeof code === 'string')
   )
     return result;
-  if (!('activeIssues' in response)) {
-    // An older daemon reports no activity; its history stays listed rather than guessed.
-    if (issues.length === 0) delete result.issues;
-    return result;
-  }
   const active = response.activeIssues;
   const codes = Array.isArray(active)
     ? active.map((value) => record(value)?.code)

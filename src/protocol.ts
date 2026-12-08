@@ -205,31 +205,6 @@ function messageSelector(value: unknown, label: string): string | null {
   return value;
 }
 
-/**
- * The socket spelling of a command. Guarded chat mutations use their own
- * names, so a daemon without the guard rejects them instead of dropping it.
- */
-export function wireCommand(command: Command): Record<string, unknown> {
-  if (
-    (command.command === 'archive' || command.command === 'mark-read') &&
-    command.ifLatestIncoming !== undefined
-  )
-    return { ...command, command: `guarded-${command.command}` };
-  if (
-    command.command === 'chats' &&
-    (command.kinds !== undefined || command.include !== undefined)
-  )
-    return { ...command, command: 'filtered-chats' };
-  if (command.command === 'messages' && command.afterId !== undefined)
-    return { ...command, command: 'messages-after' };
-  return command;
-}
-
-/** Whether a command needs a socket name that a daemon without the feature rejects. */
-export function needsFilteredChats(command: Command): boolean {
-  return wireCommand(command).command === 'filtered-chats';
-}
-
 /** A nonempty list of distinct known values, in canonical order. */
 function list<T extends string>(
   value: unknown,
@@ -271,19 +246,6 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'observability':
       return { command: value.command };
     case 'chats':
-    case 'filtered-chats': {
-      // An older daemon would ignore kinds and include on chats; accept them
-      // only under filtered-chats, which such a daemon rejects.
-      const filtered = value.command === 'filtered-chats';
-      if (
-        filtered !== (value.kinds !== undefined || value.include !== undefined)
-      )
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          filtered
-            ? 'filtered-chats requires kinds or include'
-            : 'kinds and include require filtered-chats',
-        );
       return {
         command: 'chats',
         limit: integer(value.limit ?? 100, 1, 100),
@@ -293,7 +255,6 @@ export function parseCommand(value: Record<string, unknown>): Command {
           ? {}
           : { include: list(value.include, 'include', chatIncludes) }),
       };
-    }
     case 'chat':
       return {
         command: value.command,
@@ -316,22 +277,12 @@ export function parseCommand(value: Record<string, unknown>): Command {
         command: value.command,
         phone: internationalPhone(string(value.phone, 'phone')),
       };
-    case 'messages':
-    case 'messages-after': {
-      // An older daemon would ignore afterId on messages; accept it only under
-      // messages-after, which such a daemon rejects.
-      const after = value.command === 'messages-after';
-      if (after !== (value.afterId !== undefined))
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          after
-            ? 'messages-after requires afterId'
-            : 'afterId requires messages-after',
-        );
+    case 'messages': {
+      const after = value.afterId !== undefined;
       if (after && value.offset !== undefined && value.offset !== 0)
         throw new CommandError(
           'INVALID_ARGUMENT',
-          'messages-after pages by afterId, not offset',
+          'messages with afterId pages by afterId, not offset',
         );
       return {
         command: 'messages',
@@ -499,30 +450,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
       };
     }
     case 'archive':
-    case 'mark-read':
-    case 'guarded-archive':
-    case 'guarded-mark-read': {
+    case 'mark-read': {
       if (typeof value.value !== 'boolean')
         throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
-      const guarded = value.command.startsWith('guarded-');
-      // A guard sent under a plain command name would be dropped by an older
-      // daemon; accept it only under the guarded names, which such a daemon rejects.
-      if (guarded !== (value.ifLatestIncoming !== undefined))
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          guarded
-            ? 'guarded-archive and guarded-mark-read require ifLatestIncoming'
-            : 'ifLatestIncoming requires guarded-archive or guarded-mark-read',
-        );
       return {
-        command:
-          value.command === 'archive' || value.command === 'guarded-archive'
-            ? 'archive'
-            : 'mark-read',
+        command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
         value: value.value,
-        ...(guarded
+        ...(value.ifLatestIncoming !== undefined
           ? {
               ifLatestIncoming: messageSelector(
                 value.ifLatestIncoming,
@@ -557,20 +493,11 @@ export class RequestError extends CommandError {
   }
 }
 
-/**
- * The socket spelling of a request. An account expectation wraps the command
- * under its own name, so a daemon without the check rejects it as an unknown
- * command instead of ignoring the field.
- */
-/** The single place that builds wire requests: guarded names first, then the account wrapper. */
 export function wireRequest(
   command: Command,
   expectAccount?: string,
 ): Record<string, unknown> {
-  const wire = wireCommand(command);
-  return expectAccount === undefined
-    ? wire
-    : { command: 'expect-account', expectAccount, request: wire };
+  return expectAccount === undefined ? command : { ...command, expectAccount };
 }
 
 export type Request = { id: string; command: Command; expectAccount?: string };
@@ -597,31 +524,15 @@ export function parseRequest(line: string): Request {
     id = string(value.id, 'id');
     if (id.length > 200)
       throw new CommandError('INVALID_ARGUMENT', 'id exceeds 200 characters');
-    if (value.command !== 'expect-account') {
-      // A field an older daemon would ignore; it must travel in the wrapper.
-      if (value.expectAccount !== undefined)
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'expectAccount requires the expect-account request wrapper',
-        );
-      return { id, command: parseCommand(value) };
-    }
-    if (
-      !value.request ||
-      typeof value.request !== 'object' ||
-      Array.isArray(value.request)
-    )
-      throw new CommandError(
-        'INVALID_ARGUMENT',
-        'expect-account requires a request object',
-      );
-    const inner = object(value.request);
-    if (typeof inner.command === 'string') action = inner.command;
-    const expectAccount = expectedAccount(
-      string(value.expectAccount, 'expectAccount'),
-    );
-    // The inner request is a plain command: nesting another wrapper is an unknown command.
-    return { id, command: parseCommand(inner), expectAccount };
+    const expectAccount =
+      value.expectAccount === undefined
+        ? undefined
+        : expectedAccount(string(value.expectAccount, 'expectAccount'));
+    return {
+      id,
+      command: parseCommand(value),
+      ...(expectAccount === undefined ? {} : { expectAccount }),
+    };
   } catch (error) {
     throw new RequestError(
       id,

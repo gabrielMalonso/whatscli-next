@@ -33,8 +33,6 @@ In `--output compact`, successful responses omit healthy or static defaults:
 | `receivedPendingNotifications` | `true`, or when `connection === "offline"` (non-health commands only)                                         | Kept on `status` and `start` only.                                           |
 | `inactiveIssues`               | Count is `0`, or non-health commands                                                                          | Only added on `status`/`start` when recorded historical issues are inactive. |
 
-For an older daemon that does not emit `activeIssues`, `compact` keeps `issues` unchanged except omitting `[]`.
-
 ### Compact `linkedPeer`
 
 When `linkedPeer.mapping === "known"`, `compact` applies:

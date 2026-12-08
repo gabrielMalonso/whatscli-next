@@ -158,7 +158,7 @@ export type SdkChatState = Partial<
     'archived' | 'unread',
     {
       value: boolean;
-      source: 'sdk-event-during-request' | 'sdk-local-echo';
+      source: 'sdk-local-echo';
       requestKey: string;
       reportedAt: number;
     }

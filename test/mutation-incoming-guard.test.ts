@@ -10,7 +10,7 @@ import { makeEventBuffer, proto } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { CommandError, errorResponse } from '../src/errors.js';
-import { object, parseCommand, wireCommand } from '../src/protocol.js';
+import { object, parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
@@ -425,41 +425,6 @@ for (const [name, late] of [
       await f.close();
     }
   });
-
-test('existing rows without arrivals are backfilled by timestamp, after recorded ones', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'incoming-guard-legacy-'));
-  let store = new Store(directory);
-  store.observeChat({ id: jid });
-  store.observeMessage(incoming('old-2', 1700000002));
-  store.observeMessage(incoming('old-1', 1700000001));
-  store.observeMessage({
-    key: { remoteJid: jid, id: 'old-undated', fromMe: false },
-    message: { conversation: 'Fictional undated' },
-  });
-  // As if written by a build that did not record arrivals.
-  store.db.exec('DELETE FROM message_arrivals');
-  store.close();
-  store = new Store(directory);
-  try {
-    // Undated rows are placed after dated ones, never as the oldest.
-    assert.deepEqual(store.latestIncoming(jid), {
-      id: 'old-undated',
-      timestamp: null,
-      available: true,
-    });
-    store.observeMessage(incoming('new-0', 1700000000));
-    assert.equal(store.latestIncoming(jid)?.id, 'new-0');
-  } finally {
-    store.close();
-  }
-  store = new Store(directory);
-  try {
-    // Reopening does not reorder recorded arrivals.
-    assert.equal(store.latestIncoming(jid)?.id, 'new-0');
-  } finally {
-    store.close();
-  }
-});
 
 test('in groups only call offers and content-free envelopes are skipped', () => {
   const group = '120363000000000001@g.us';
@@ -999,85 +964,20 @@ test('a reply stored while the SDK sends the patch is reported, not hidden', asy
   }
 });
 
-test('rows written by an older build after arrivals exist are placed after them and classified', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'incoming-guard-downgrade-'));
-  let store = new Store(directory);
-  store.observeChat({ id: jid });
-  store.observeMessage(incoming('current', 1700000010));
-  store.observeMessage(incoming('old-build', 1700000001));
-  store.observeMessage({
-    key: { remoteJid: jid, id: 'old-reaction', fromMe: false },
-    messageTimestamp: 1700000020,
-    message: {
-      reactionMessage: {
-        key: { remoteJid: jid, id: 'current', fromMe: false },
-        text: '👍',
-      },
-    },
-  });
-  // The current build flags reactions on write, so lookups skip them cheaply.
-  assert.equal(
-    store.db
-      .prepare("SELECT excluded FROM message_arrivals WHERE id='old-reaction'")
-      .get()?.excluded,
-    1,
-  );
-  // As if both rows were written by a build that did not record arrivals.
-  store.db.exec(
-    "DELETE FROM message_arrivals WHERE id IN ('old-build','old-reaction')",
-  );
-  store.close();
-  store = new Store(directory);
-  try {
-    assert.equal(store.latestIncoming(jid)?.id, 'old-build');
-    assert.deepEqual(
-      store.db
-        .prepare('SELECT id,excluded FROM message_arrivals ORDER BY sequence')
-        .all()
-        .map((row) => [row.id, row.excluded]),
-      [
-        ['current', 0],
-        ['old-build', 0],
-        ['old-reaction', 1],
-      ],
-    );
-  } finally {
-    store.close();
-  }
-});
-
-test('the guard travels only under guarded command names, as a message ID or null', () => {
+test('the guard parses directly on mark-read and archive, as a message ID or null', () => {
   const base = { command: 'mark-read', jid, key: 'k', value: true };
   assert.deepEqual(parseCommand(base), base, 'unguarded stays unguarded');
-  for (const [wire, command] of [
-    ['guarded-mark-read', 'mark-read'],
-    ['guarded-archive', 'archive'],
-  ] as const) {
+  for (const command of ['mark-read', 'archive'] as const) {
     for (const ifLatestIncoming of [null, 'in-1'])
-      assert.deepEqual(
-        parseCommand({ ...base, command: wire, ifLatestIncoming }),
-        { ...base, command, ifLatestIncoming },
-      );
-    assert.deepEqual(
-      wireCommand({ ...base, command, ifLatestIncoming: 'in-1' }),
-      { ...base, command: wire, ifLatestIncoming: 'in-1' },
-    );
+      assert.deepEqual(parseCommand({ ...base, command, ifLatestIncoming }), {
+        ...base,
+        command,
+        ifLatestIncoming,
+      });
   }
-  assert.deepEqual(wireCommand(base as Command), base);
-  const invalid = [
-    // A plain name with a guard would be silently dropped by an older daemon.
-    { ...base, ifLatestIncoming: 'in-1' },
-    { ...base, ifLatestIncoming: null },
-    { ...base, command: 'guarded-mark-read' },
-    ...['', 7, false, {}, 'x'.repeat(201)].map((ifLatestIncoming) => ({
-      ...base,
-      command: 'guarded-mark-read',
-      ifLatestIncoming,
-    })),
-  ];
-  for (const value of invalid)
+  for (const ifLatestIncoming of ['', 7, false, {}, 'x'.repeat(201)])
     assert.throws(
-      () => parseCommand(value),
+      () => parseCommand({ ...base, ifLatestIncoming }),
       (error) =>
         error instanceof CommandError && error.code === 'INVALID_ARGUMENT',
     );
@@ -1087,87 +987,6 @@ test('the guard travels only under guarded command names, as a message ID or nul
     afterId: null,
     limit: 20,
   });
-});
-
-/**
- * The archive/read parser of a daemon built before the guard existed. It
- * mirrors origin/main's parseCommand for these commands: no unknown-field
- * check, a boolean value, and Unknown command for any other name.
- */
-function preGuardParse(value: Record<string, unknown>) {
-  if (value.command !== 'archive' && value.command !== 'mark-read')
-    return { ok: false, error: 'Unknown command', code: 'INVALID_ARGUMENT' };
-  if (typeof value.value !== 'boolean')
-    return {
-      ok: false,
-      error: 'value must be a boolean',
-      code: 'INVALID_ARGUMENT',
-    };
-  return {
-    ok: true,
-    data: {
-      request: { key: value.key, attempt: 'sdk-returned' },
-      feedback: { serverResponse: 'unknown', stateObservation: 'pending' },
-    },
-  };
-}
-
-test('a guarded command fails closed against a daemon without the guard', async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), 'incoming-guard-old-'));
-  const applied: unknown[] = [];
-  let legacyReply = false;
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      // Optionally pretend a daemon accepted the guarded name without honoring it.
-      const response = legacyReply
-        ? preGuardParse({ ...command, command: 'mark-read' })
-        : preGuardParse(command);
-      if (response.ok) applied.push(command);
-      socket.end(JSON.stringify({ ...response, id: command.id }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
-  const run = async (...args: string[]) => {
-    try {
-      const { stdout } = await runFile(
-        process.execPath,
-        ['dist/src/cli.js', '--data-dir', directory, ...args],
-        { timeout: 5000 },
-      );
-      return JSON.parse(stdout) as Record<string, unknown>;
-    } catch (error) {
-      assert.ok(error && typeof error === 'object' && 'stdout' in error);
-      return JSON.parse(String(error.stdout)) as Record<string, unknown>;
-    }
-  };
-  const guardedRead = [
-    'read',
-    '--jid',
-    jid,
-    '--key',
-    'k1',
-    '--if-latest-incoming',
-    'in-1',
-  ];
-  const refused = await run(...guardedRead);
-  assert.equal(refused.ok, false);
-  assert.equal(refused.code, 'INVALID_ARGUMENT');
-  assert.deepEqual(applied, []);
-  // Unguarded commands keep working against the same daemon.
-  assert.equal((await run('archive', '--jid', jid, '--key', 'k2')).ok, true);
-  legacyReply = true;
-  const unconfirmed = await run(...guardedRead);
-  assert.equal(unconfirmed.ok, false);
-  assert.equal(unconfirmed.code, 'PROTOCOL');
-  assert.match(String(unconfirmed.error), /request --key/);
 });
 
 test('CLI maps --if-latest-incoming (none as null) and passes refusal details through', async (t) => {
@@ -1247,14 +1066,14 @@ test('CLI maps --if-latest-incoming (none as null) and passes refusal details th
     commands.map(({ id: _id, ...command }) => command),
     [
       {
-        command: 'guarded-mark-read',
+        command: 'mark-read',
         jid,
         key: 'k1',
         value: true,
         ifLatestIncoming: null,
       },
       {
-        command: 'guarded-archive',
+        command: 'archive',
         jid,
         key: 'k2',
         value: false,

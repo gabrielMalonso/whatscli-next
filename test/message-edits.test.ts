@@ -10,7 +10,7 @@ import { pino } from 'pino';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { createRuntime } from '../src/runtime.js';
 import { messageOutput } from '../src/output.js';
-import { Store, encode } from '../src/store.js';
+import { Store } from '../src/store.js';
 import type { CommandError } from '../src/errors.js';
 
 const peer = '900000000000101@lid';
@@ -181,52 +181,6 @@ test('resolved edits do not consume history/search pages and remain privately av
   }
 });
 
-test('upgrade hides previously applied envelopes without reapplying edits or losing private rows', () => {
-  const f = fixture();
-  let store = f.store;
-  const message = original();
-  const envelope = edit(message);
-  try {
-    store.observeMessage(message);
-    store.observeMessage(envelope);
-    store.db
-      .prepare(
-        "DELETE FROM values_store WHERE category='resolved-message-edit'",
-      )
-      .run();
-    store.set('migration', 'resolved-message-edits-v1', false);
-    store.db
-      .prepare(
-        `INSERT INTO message_text SELECT rowid,jid,timestamp,'' FROM messages WHERE id=?`,
-      )
-      .run(envelope.key.id!);
-    const events = store.events(0);
-    assert.equal(store.messages(peer).length, 2);
-    store.close();
-    store = new Store(f.directory);
-    assert.deepEqual(
-      store.messages(peer).map((row) => row.key.id),
-      [message.key.id],
-    );
-    assert.deepEqual(
-      store.search('', 10, 0).map((row) => row.key.id),
-      [message.key.id],
-    );
-    assert.equal(text(store, message.key), 'Fictional correction');
-    assert.ok(store.message(envelope.key)?.message?.secretEncryptedMessage);
-    assert.deepEqual(store.events(0), events);
-    store.close();
-    store = new Store(f.directory);
-    assert.deepEqual(
-      store.messages(peer).map((row) => row.key.id),
-      [message.key.id],
-    );
-    assert.deepEqual(store.events(0), events);
-  } finally {
-    store.close();
-  }
-});
-
 test('encrypted edits replace current text/search, preserve send time and secrets, and survive stale events and restart', () => {
   const f = fixture();
   let store = f.store;
@@ -304,29 +258,6 @@ test('edits arriving before the original or its secret are recovered without a n
     } finally {
       store.close();
     }
-  }
-});
-
-test('upgrade recovers already persisted opaque edits transactionally and only once', () => {
-  const f = fixture();
-  const message = original();
-  f.store.observeMessage(message);
-  const envelope = edit(message);
-  f.store.db
-    .prepare('INSERT INTO messages VALUES (?,?,?,?,?,?)')
-    .run(peer, envelope.key.id!, 0, '', base + 14, encode(envelope));
-  f.store.set('migration', 'message-edits-v1', false);
-  f.store.close();
-  let store = new Store(f.directory);
-  try {
-    assert.equal(text(store, message.key), 'Fictional correction');
-    const events = store.events(0);
-    store.close();
-    store = new Store(f.directory);
-    assert.deepEqual(store.events(0), events);
-    assert.equal(text(store, message.key), 'Fictional correction');
-  } finally {
-    store.close();
   }
 });
 
@@ -710,25 +641,6 @@ test('an account-perspective edit applies to a stored original only from its own
     } finally {
       store.close();
     }
-  }
-});
-
-test('upgrade materializes stored orphan edits and indexes their text once', () => {
-  const f = fixture();
-  const envelope = historyEdit('fictional-missing');
-  f.store.db
-    .prepare('INSERT INTO messages VALUES (?,?,?,?,?,?)')
-    .run(group, envelope.key.id!, 0, '', base + 30, encode(envelope));
-  f.store.set('migration', 'orphan-message-edits-v1', false);
-  f.store.close();
-  const store = new Store(f.directory);
-  try {
-    assert.deepEqual(
-      store.search('nota', 10, 0).map((m) => m.key.id),
-      [envelope.key.id],
-    );
-  } finally {
-    store.close();
   }
 });
 

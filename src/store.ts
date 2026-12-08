@@ -165,141 +165,11 @@ export class Store {
       this.db.function('contact_fold', { deterministic: true }, (value) =>
         typeof value === 'string' ? fold(value) : null,
       );
-      this.recoverLegacy();
-      this.db.exec(
-        'CREATE INDEX IF NOT EXISTS chats_activity ON chats(activity_timestamp DESC,jid)',
-      );
-      this.initializeQueries();
-      this.recoverMessageEdits();
-      this.recoverOrphanMessageEdits();
-      this.recordMissingArrivals();
     } catch (error) {
       opened?.close();
       this.lock.close();
       throw error;
     }
-  }
-
-  private recoverLegacy(): void {
-    // Preserve old journal evidence and the SDK's explicitly typed mapping storage.
-    // Legacy key-store entries have no observation timestamp; do not invent one.
-    if (!this.get<boolean>('migration', 'contact-identity-v1'))
-      this.transaction(() => {
-        for (const row of this.db
-          .prepare("SELECT at,json FROM events WHERE kind='lid-mapping'")
-          .all()) {
-          const value = decode<{ pn?: unknown; lid?: unknown }>(
-            String(row.json),
-          );
-          this.observeMapping(
-            value.pn,
-            value.lid,
-            'lid-mapping.update',
-            Number(row.at),
-          );
-        }
-        for (const row of this.db
-          .prepare(
-            "SELECT id,json FROM values_store WHERE category='lid-mapping'",
-          )
-          .all()) {
-          this.observeSdkMapping(
-            String(row.id),
-            decode<unknown>(String(row.json)),
-            null,
-          );
-        }
-        for (const row of this.db
-          .prepare(
-            "SELECT json_extract(json,'$.key') AS message_key FROM messages",
-          )
-          .iterate()) {
-          if (typeof row.message_key === 'string')
-            this.observeMessageIdentities(
-              decode<WAMessageKey>(row.message_key),
-              null,
-            );
-        }
-        this.set('migration', 'contact-identity-v1', true);
-      });
-    // Old runtimes journaled deletes without applying them. Recover the evidence privately.
-    if (!this.get<boolean>('migration', 'message-deletions-v1'))
-      this.transaction(() => {
-        // Snapshot raw provenance before replay can redact a notification itself.
-        const messages = this.db
-          .prepare('SELECT rowid,json FROM messages')
-          .all()
-          .map((row) => ({
-            rowid: Number(row.rowid),
-            message: decodeMessage(String(row.json)),
-          }));
-        for (const row of this.db
-          .prepare(
-            "SELECT at,json FROM events WHERE kind='messages.delete' ORDER BY sequence",
-          )
-          .all()) {
-          this.applyDeleteEvent(
-            decode<BaileysEventMap['messages.delete']>(String(row.json)),
-            Number(row.at),
-            true,
-          );
-        }
-        const derivedTargets = new Set<string>();
-        for (const { message } of messages) {
-          const protocol = normalizeMessageContent(
-            message.message,
-          )?.protocolMessage;
-          if (protocol?.type !== proto.Message.ProtocolMessage.Type.REVOKE)
-            continue;
-          if (protocol.key?.id)
-            derivedTargets.add(
-              encode(this.deletionKey({ ...message.key, id: protocol.key.id })),
-            );
-          this.observeRevocation(message);
-        }
-        for (const { rowid, message } of messages) {
-          if (
-            message.messageStubType !== proto.WebMessageInfo.StubType.REVOKE ||
-            normalizeMessageContent(message.message)?.protocolMessage?.type ===
-              proto.Message.ProtocolMessage.Type.REVOKE
-          )
-            continue;
-          if (!derivedTargets.has(encode(this.deletionKey(message.key))))
-            this.observeRevocation(message);
-          else if (!this.deletion(message.key)) {
-            // The old runtime saved rc14's lossy derived stub on this envelope identity.
-            // The raw notification was validated above; don't reinstate its wrong direction.
-            delete message.messageStubType;
-            delete message.messageStubParameters;
-            this.db
-              .prepare('UPDATE messages SET json=? WHERE rowid=?')
-              .run(encode(message), rowid);
-          }
-        }
-        this.set('migration', 'message-deletions-v1', true);
-      });
-    if (!this.get<boolean>('migration', 'chat-activity-v1'))
-      this.transaction(() => {
-        this.db.exec(
-          'ALTER TABLE chats ADD COLUMN activity_timestamp INTEGER; ALTER TABLE chats ADD COLUMN activity_source TEXT;',
-        );
-        for (const row of this.db.prepare('SELECT json FROM chats').all())
-          this.observeChatActivity(decode<Chat>(String(row.json)));
-        // Legacy own-message rows cannot distinguish SDK returns from independent echoes.
-        // Recover only incoming message activity, and only for existing observed chats.
-        for (const row of this.db
-          .prepare(
-            'SELECT m.jid,m.timestamp FROM messages m JOIN chats c ON c.jid=m.jid WHERE m.from_me=0 AND m.timestamp>0',
-          )
-          .iterate()) {
-          this.observeActivity(
-            String(row.jid),
-            Number(row.timestamp),
-            'message.messageTimestamp',
-          );
-        }
-        this.set('migration', 'chat-activity-v1', true);
-      });
   }
 
   private indexMessage(
@@ -334,34 +204,6 @@ export class Store {
       timestamp,
       text,
     );
-  }
-
-  private initializeQueries(): void {
-    if (
-      Number(this.db.prepare('PRAGMA user_version').get()?.user_version) === 1
-    )
-      return;
-    this.transaction(() => {
-      // Stream the additive backfill after legacy deletion recovery. Never read audit bodies.
-      // Ordering metadata is authoritative in SQLite; decoded protobuf Longs can lose high words.
-      for (const row of this.db
-        .prepare('SELECT rowid,jid,timestamp,json FROM messages')
-        .iterate()) {
-        this.indexMessage(
-          Number(row.rowid),
-          String(row.jid),
-          Number(row.timestamp),
-          decodeMessage(String(row.json)),
-        );
-      }
-      this.db.exec(`
-        CREATE INDEX message_history ON messages(jid,timestamp);
-        CREATE INDEX message_text_order ON message_text(timestamp);
-        CREATE INDEX message_text_jid_order ON message_text(jid,timestamp);
-        CREATE INDEX request_message_id ON requests(json_extract(json,'$.messageId'));
-        PRAGMA user_version=1;
-      `);
-    });
   }
 
   close(): void {
@@ -2494,68 +2336,6 @@ export class Store {
     };
   }
 
-  /**
-   * Give rows that lack an arrival (an existing directory, or rows written by
-   * an older build) one after every recorded arrival, oldest timestamp first.
-   * Equal counts mean every incoming row has one (neither table loses rows).
-   */
-  private recordMissingArrivals(): void {
-    const count = (sql: string) => Number(this.db.prepare(sql).get()?.n ?? 0);
-    if (
-      count('SELECT COUNT(*) AS n FROM messages WHERE from_me=0') ===
-      count('SELECT COUNT(*) AS n FROM message_arrivals')
-    )
-      return;
-    this.transaction(() => {
-      let after = count(
-        'SELECT COALESCE(MAX(sequence),0) AS n FROM message_arrivals',
-      );
-      this.db
-        .prepare(
-          `INSERT INTO message_arrivals(jid,id,participant)
-          SELECT m.jid,m.id,m.participant FROM messages m WHERE m.from_me=0
-          AND NOT EXISTS (SELECT 1 FROM message_arrivals a
-            WHERE a.jid=m.jid AND a.id=m.id AND a.participant=m.participant)
-          ORDER BY m.timestamp=0,m.timestamp,m.rowid`,
-        )
-        .run();
-      this.db.exec(
-        'UPDATE message_arrivals SET first_sequence=sequence WHERE first_sequence IS NULL',
-      );
-      // Classify the new arrivals in bounded batches. Undated rows were placed
-      // last above, so an unknown time never sorts as the oldest arrival.
-      const batch = this.db.prepare(
-        `SELECT a.sequence,COALESCE(d.audit_json,m.json) AS json,
-        d.id IS NOT NULL AS deleted
-        FROM message_arrivals a JOIN messages m ON m.jid=a.jid AND m.id=a.id
-        AND m.from_me=0 AND m.participant=a.participant
-        LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id
-        AND d.from_me=0 AND d.participant=m.participant
-        WHERE a.sequence>? ORDER BY a.sequence LIMIT 500`,
-      );
-      const mark = this.db.prepare(
-        'UPDATE message_arrivals SET excluded=?,unavailable=? WHERE sequence=?',
-      );
-      for (;;) {
-        const rows = batch.all(after);
-        if (rows.length === 0) break;
-        for (const row of rows) {
-          const level = incomingLevel(
-            decodeMessage(String(row.json)),
-            Number(row.deleted) === 1,
-          );
-          if (level !== 2)
-            mark.run(
-              Number(level === 0),
-              Number(level === 1),
-              Number(row.sequence),
-            );
-        }
-        after = Number(rows.at(-1)!.sequence);
-      }
-    });
-  }
-
   /** Receipt updates can reorder equal-second rowids; keep the whole newest boundary. */
   chatMutationMessages(jid: string): WAMessage[] {
     return this.statement(
@@ -3037,29 +2817,6 @@ export class Store {
     };
   }
 
-  private recoverMessageEdits(): void {
-    if (
-      this.get<boolean>('migration', 'message-edits-v1') &&
-      this.get<boolean>('migration', 'resolved-message-edits-v1')
-    )
-      return;
-    this.transaction(() => {
-      const rows = this.db
-        .prepare(
-          `SELECT json FROM messages WHERE instr(json,'"secretEncryptedMessage"')>0
-          OR instr(json,'"protocolMessage"')>0 ORDER BY timestamp,rowid`,
-        )
-        .all();
-      for (const row of rows) {
-        const message = decodeMessage(String(row.json));
-        if (isMessageEdit(message) && !this.deletion(message.key))
-          this.observeMessageEdit(message);
-      }
-      this.set('migration', 'message-edits-v1', true);
-      this.set('migration', 'resolved-message-edits-v1', true);
-    });
-  }
-
   private retryMessageEdits(key: WAMessageKey): void {
     const target = this.deletionKey(key);
     if (!target) return;
@@ -3165,34 +2922,6 @@ export class Store {
           ? [{ rowid: Number(row.rowid), message, target }]
           : [];
       });
-  }
-
-  private recoverOrphanMessageEdits(): void {
-    if (this.get<boolean>('migration', 'orphan-message-edits-v1')) return;
-    this.transaction(() => {
-      const rows = this.db
-        .prepare(
-          `SELECT rowid,jid,timestamp,json FROM messages
-          WHERE instr(json,'"protocolMessage"')>0 ORDER BY timestamp,rowid`,
-        )
-        .all();
-      for (const row of rows) {
-        const message = decodeMessage(String(row.json));
-        if (!plainEditedContent(message) || this.deletion(message.key))
-          continue;
-        this.observeMessageEdit(message);
-        this.db
-          .prepare('DELETE FROM message_text WHERE message_rowid=?')
-          .run(Number(row.rowid));
-        this.indexMessage(
-          Number(row.rowid),
-          String(row.jid),
-          Number(row.timestamp),
-          message,
-        );
-      }
-      this.set('migration', 'orphan-message-edits-v1', true);
-    });
   }
 
   private observeMessageEdit(envelope: WAMessage): void {

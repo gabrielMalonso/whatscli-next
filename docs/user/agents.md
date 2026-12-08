@@ -28,7 +28,6 @@ node dist/src/cli.js status
 - When changing builds, verify `data.build.fingerprint`; `start` with `alreadyRunning: true` does not upgrade the running daemon.
 - `--expect-account DIGITS|PN_JID` (or `WHATSCLI_EXPECT_ACCOUNT`) makes the daemon compare the phone-number part of its linked account JID (ignoring device suffix like `:7`) **before any read, write, or WhatsApp call**:
   - `ACCOUNT_MISMATCH`: wrong or unlinked directory; nothing was touched and any `--key` stays unused. Fix the selector; do not retry with another key.
-  - `PROTOCOL`: daemon predates `--expect-account`; restart with the current build.
   - After `start`, verify with `status --expect-account` and require `running: true` (stopped daemons return `running: false` without checking the account).
 
 ## Triage and read conversations
@@ -80,7 +79,6 @@ node dist/src/cli.js read \
 
 - **`PRECONDITION_FAILED`**: nothing changed and `--key` stays unused. Run `incoming --jid JID --after <guarded-id>` (or `none`), read every listed message, and keep paging with `--after <last-id>` while `truncated: true`. Do not proceed while any listed message has `available: false`. Then retry with the last listed ID (never copy `details.latestIncoming.id` blindly — it may be an older history-sync message).
 - **`feedback.latestIncomingChanged: true` on success**: a message arrived during or after the mutation. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g., `unread` with a new key). Do not repeat the original command.
-- **`PROTOCOL`**: daemon predates the guard. Check `request --key` and restart with the current build.
 
 See [chat state](chat-state.md) for what counts as incoming, pending state, and `events --tail`.
 
