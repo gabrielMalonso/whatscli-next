@@ -1607,19 +1607,15 @@ export function createRuntime(
           ...command,
           id: command.messageId,
         });
-        const content = normalizeMessageContent(message.message);
-        if (
-          !content?.documentMessage &&
-          !content?.imageMessage &&
-          !content?.videoMessage &&
-          !content?.audioMessage &&
-          !content?.stickerMessage
-        )
+        let media: ReturnType<typeof assertMediaContent>;
+        try {
+          media = assertMediaContent(normalizeMessageContent(message.message));
+        } catch {
           throw new CommandError(
             'PRECONDITION_FAILED',
             'Message has no downloadable media',
           );
-        const media = assertMediaContent(content);
+        }
         if (toNumber(media.fileLength ?? 0) > MAX_FILE_BYTES)
           throw new CommandError(
             'PRECONDITION_FAILED',

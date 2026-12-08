@@ -2806,22 +2806,14 @@ export class Store {
       .all(...args);
     if (rows.length === 0) {
       // Only an edit of the original may have arrived; name it, never guess.
-      const edits = this.db
-        .prepare(
-          `SELECT id FROM messages WHERE jid=? AND instr(json,?)>0
-          ORDER BY timestamp DESC,rowid DESC LIMIT 5`,
+      const edits = this.orphanEditRows(ref.jid, ref.id)
+        .filter(
+          ({ target }) =>
+            (ref.fromMe === undefined || target.fromMe === ref.fromMe) &&
+            (ref.participant === undefined ||
+              (target.participant || '') === ref.participant),
         )
-        .all(ref.jid, JSON.stringify(ref.id))
-        .map((row) => String(row.id))
-        .filter((id) => {
-          const located = this.db
-            .prepare('SELECT json FROM messages WHERE jid=? AND id=?')
-            .all(ref.jid, id)
-            .map((row) => decodeMessage(String(row.json)));
-          return located.some(
-            (message) => this.orphanEdit(message)?.target.id === ref.id,
-          );
-        });
+        .map(({ message }) => message.key.id!);
       throw new CommandError(
         'PRECONDITION_FAILED',
         edits.length
@@ -3026,6 +3018,12 @@ export class Store {
       )
       .run(...identity, at, source);
     const [jid, id, fromMe, participant] = identity;
+    // An edit standing in for this missing original loses its searchable text too.
+    for (const orphan of this.orphanEditRows(jid, id))
+      if (encode(this.deletionKey(orphan.target)) === encode(identity))
+        this.db
+          .prepare('DELETE FROM message_text WHERE message_rowid=?')
+          .run(orphan.rowid);
     const rows = fromMe
       ? this.db
           .prepare(
@@ -3286,6 +3284,23 @@ export class Store {
           : undefined;
     if (!target?.id || target.id === message.key.id) return undefined;
     return { target, content };
+  }
+
+  /** Stored plain edits in this chat standing in for the missing original `id`. */
+  private orphanEditRows(jid: string, id: string) {
+    return this.db
+      .prepare(
+        `SELECT rowid,json FROM messages WHERE jid=?
+        AND instr(json,'"MESSAGE_EDIT"')>0 AND instr(json,?)>0`,
+      )
+      .all(jid, JSON.stringify(id))
+      .flatMap((row) => {
+        const message = decodeMessage(String(row.json));
+        const target = this.orphanEdit(message)?.target;
+        return target?.id === id
+          ? [{ rowid: Number(row.rowid), message, target }]
+          : [];
+      });
   }
 
   private recoverOrphanMessageEdits(): void {

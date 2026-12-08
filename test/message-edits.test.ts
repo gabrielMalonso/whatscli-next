@@ -731,3 +731,30 @@ test('upgrade materializes stored orphan edits and indexes their text once', () 
     store.close();
   }
 });
+
+test('deleting a missing original withholds the edit standing in for it, search included', () => {
+  const { store } = fixture();
+  const envelope = historyEdit('fictional-missing');
+  try {
+    store.observeMessage(envelope);
+    assert.equal(store.search('nota', 10, 0).length, 1);
+    store.deleteMessages({
+      keys: [
+        {
+          remoteJid: group,
+          id: 'fictional-missing',
+          fromMe: false,
+          participant: peer,
+        },
+      ],
+    });
+    assert.equal(store.search('nota', 10, 0).length, 0);
+    const row = store.messages(group).find((m) => m.key.id === envelope.key.id);
+    assert.ok(row);
+    const view = store.messageView(row);
+    assert.equal(view.deletion.status, 'deleted');
+    assert.equal(view.text, null);
+  } finally {
+    store.close();
+  }
+});
