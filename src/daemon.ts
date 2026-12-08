@@ -106,6 +106,8 @@ export async function runDaemon(
       meta: { parsed: boolean; capture: boolean; fields: ObsFields },
     ): void => {
       const line = JSON.stringify(value) + '\n';
+      const responseBytes = client.destroyed ? 0 : Buffer.byteLength(line);
+      if (!client.destroyed) client.end(line);
       if (meta.capture)
         runtime.observability.record(
           meta.parsed ? 'transport' : 'parser',
@@ -113,13 +115,12 @@ export async function runDaemon(
             ...meta.fields,
             durationMs: performance.now() - started,
             requestBytes: client.bytesRead,
-            responseBytes: client.destroyed ? 0 : Buffer.byteLength(line),
+            responseBytes,
             ok: value.ok === true,
             code: value.ok === true ? 'OK' : obsCode(value.code),
           },
           'daemon',
         );
-      if (!client.destroyed) client.end(line);
     };
     client.on('data', (chunk) => {
       buffer += chunk;

@@ -1,95 +1,73 @@
 import { watch } from 'node:fs';
+import type { FSWatcher } from 'node:fs';
 import { Observability, OBS_LIMITS } from './observability.js';
 
-/** No polling timer while off. File notifications and command admission reconcile the preference. */
-export function observeProcess(
-  observer: Observability,
-  intervalMs: number = OBS_LIMITS.sampleMs,
-) {
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let watcher: ReturnType<typeof watch> | undefined;
-  let retention: ReturnType<typeof setInterval> | undefined;
-  let closed = false;
+export function observeProcess(observer: Observability) {
+  let sampler: ReturnType<typeof setInterval> | undefined;
+  let watcher: FSWatcher | undefined;
   let watchDegraded = false;
-  function reconcile(): void {
+  let lastCpu = process.cpuUsage();
+  let stopped = false;
+
+  const sample = (): void => {
+    if (!observer.enabled) return;
+    const mem = process.memoryUsage();
+    const cpu = process.cpuUsage(lastCpu);
+    lastCpu = process.cpuUsage();
+    observer.record('process', {
+      rssBytes: mem.rss,
+      heapUsedBytes: mem.heapUsed,
+      heapTotalBytes: mem.heapTotal,
+      externalBytes: mem.external,
+      uptimeSeconds: Math.floor(process.uptime()),
+      cpuUserMs: Math.round(cpu.user / 1000),
+      cpuSystemMs: Math.round(cpu.system / 1000),
+    });
+    observer.maintain();
+  };
+
+  const reconcile = (): void => {
+    if (stopped) return;
     observer.refresh();
-    if (!observer.enabled || closed) {
-      if (timer) clearInterval(timer);
-      timer = undefined;
-      if (!closed && !retention && observer.maintain()) {
-        retention = setInterval(() => {
-          if (!observer.maintain()) {
-            clearInterval(retention);
-            retention = undefined;
-          }
-        }, intervalMs);
-        retention.unref();
-      }
-      return;
+    if (observer.enabled && !sampler) {
+      sampler = setInterval(sample, OBS_LIMITS.sampleMs);
+      sampler.unref();
+    } else if (!observer.enabled && sampler) {
+      clearInterval(sampler);
+      sampler = undefined;
     }
-    if (retention) clearInterval(retention);
-    retention = undefined;
-    if (timer) return;
-    let previous = process.cpuUsage();
-    let previousTime = performance.now();
-    timer = setInterval(() => {
-      try {
-        observer.refresh();
-        if (!observer.enabled) {
-          reconcile();
-          return;
-        }
-        const currentTime = performance.now();
-        const current = process.cpuUsage();
-        const memory = process.memoryUsage();
-        observer.record('sample', {
-          elapsedMs: currentTime - previousTime,
-          cpuUserUs: current.user - previous.user,
-          cpuSystemUs: current.system - previous.system,
-          rssBytes: memory.rss,
-          heapBytes: memory.heapUsed,
-          lagMs: Math.max(0, currentTime - previousTime - intervalMs),
-        });
-        previous = current;
-        previousTime = currentTime;
-      } catch {
-        observer.preparationFailure();
-      }
-    }, intervalMs);
-    timer.unref();
-  }
+  };
+
   try {
-    watcher = watch(
-      observer.directory,
-      { persistent: false },
-      (_event, name) => {
-        if (name === 'observability.json') reconcile();
-      },
-    );
+    watcher = watch(observer.directory, (_event, name) => {
+      if (name === 'observability.json' || name === null) reconcile();
+    });
     watcher.on('error', () => {
       watchDegraded = true;
     });
+    watcher.unref();
   } catch {
     watchDegraded = true;
   }
+
   reconcile();
+
   return {
     reconcile,
     status() {
       reconcile();
       return {
         ...observer.status(),
-        samplerActive: timer !== undefined,
-        retentionActive: retention !== undefined,
+        samplerActive: sampler !== undefined,
         preferenceWatchDegraded: watchDegraded,
       };
     },
     stop() {
-      closed = true;
-      if (timer) clearInterval(timer);
-      timer = undefined;
-      if (retention) clearInterval(retention);
-      retention = undefined;
+      stopped = true;
+      if (sampler) {
+        clearInterval(sampler);
+        sampler = undefined;
+      }
       watcher?.close();
       watcher = undefined;
     },
