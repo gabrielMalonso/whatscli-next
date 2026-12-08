@@ -38,12 +38,41 @@ import {
 import type { Deletion, QuoteReference } from './output.js';
 import { chatKind, contactJid, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
-import type { ChatFilters, ChatInclude, QuoteSelector } from './protocol.js';
-import type { QuoteSnapshot } from './quoted-text.js';
+import type { ChatFilters, ChatInclude } from './protocol.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import { REACTION_TARGET, createSchema } from './store-schema.js';
+import {
+  activityTimestamp,
+  chatUnreadSql,
+  contentMissing,
+  fold,
+  incomingLevel,
+  isIncomingUserMessage,
+  isPersonMessage,
+  isReaction,
+  knownLidSql,
+} from './store-classify.js';
+import { isSendOperation, labelFields } from './store-types.js';
+import type {
+  ActivitySource,
+  BufferedMessageKey,
+  ContactLabel,
+  ContactMetadata,
+  ContactRecord,
+  ContactSummary,
+  IncomingRow,
+  LatestIncoming,
+  LinkedPeer,
+  ManualUnreadMarker,
+  Operation,
+  PeerPendingKeys,
+  PendingChatState,
+  ReadReconciliation,
+  ReceiptUnreadRange,
+  RequestRecord,
+  SdkChatState,
+} from './store-types.js';
 import { receiptUserJid } from './send-route.js';
-import type { SendRoute } from './send-route.js';
 import { CommandError } from './errors.js';
 import {
   decodeMessageEdit,
@@ -61,345 +90,13 @@ import {
 } from './private-paths.js';
 
 export { decode, encode } from './store-codec.js';
-
-export type Operation =
-  | { kind: 'send'; jid: string; text: string; quote?: QuoteSelector }
-  | {
-      kind: 'send-file';
-      jid: string;
-      path: string;
-      mime: string;
-      caption: string;
-      bytes: number;
-      sha256: string;
-    }
-  | {
-      kind: 'send-contact';
-      jid: string;
-      name: string;
-      phone: string;
-      vcard: string;
-    }
-  | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
-  | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
-
-/**
- * Optional chat-mutation precondition, part of the immutable intent: the ID of
- * the latest locally stored incoming user message the caller saw, or null when
- * it saw none. Absent means unguarded.
- */
-type IncomingGuard = { ifLatestIncoming?: string | null };
-/** available: false while the content could still arrive (undecrypted or missing, not deleted). */
-type LatestIncoming = {
-  id: string;
-  timestamp: number | null;
-  available: boolean;
-};
-type IncomingRow = LatestIncoming & { json: string };
-
-export function isSendOperation(
-  operation: Operation,
-): operation is Extract<
+export { isSendOperation } from './store-types.js';
+export type {
+  LinkedPeer,
   Operation,
-  { kind: 'send' | 'send-file' | 'send-contact' }
-> {
-  return (
-    operation.kind === 'send' ||
-    operation.kind === 'send-file' ||
-    operation.kind === 'send-contact'
-  );
-}
-
-export type RequestRecord = {
-  key: string;
-  operation: Operation;
-  messageId: string | null;
-  readonly route?: SendRoute;
-  readonly quote?: QuoteSnapshot;
-  attempt: 'uncertain' | 'sdk-returned';
-  acceptance: 'unknown' | 'server-ack';
-  delivery: 'unknown' | 'delivered';
-  read: 'unknown' | 'read';
-  errorObserved: boolean;
-  appStateResponse?: {
-    collection: 'regular_low';
-    version: number;
-    receivedAt: number;
-  } & (
-    | { status: 'version-matched'; serverVersion: number }
-    | { status: 'response-received'; serverVersion?: number }
-  );
-};
-
-/**
- * An independent observation of the same field on the PN's known LID peer.
- * The PN chat itself is still unobserved; this only retires the requested
- * value from queue matching. It is not a server response or a PN observation.
- */
-type PendingSuperseded = {
-  jid: string;
-  source: 'linked-peer-observation';
-  mapping: 'known';
-  observedAt: number;
-};
-type PendingIntent = {
-  key: string;
-  value: boolean;
-  superseded?: PendingSuperseded;
-};
-export type PendingChatState = {
-  archived?: PendingIntent;
-  unread?: PendingIntent;
-};
-/** Pending keys of a LID's known PN peer when a chat observation was captured. */
-type PeerPendingKeys = {
-  jid: string;
-} & Record<keyof PendingChatState, string | null>;
-
-/**
- * A visibility hint for the other half of a known PN/LID pair. Only local
- * values observed under the peer's own exact JID; nothing is combined.
- */
-export type LinkedPeer =
-  | { mapping: 'unknown' | 'conflict'; jid: null }
-  | {
-      mapping: 'known';
-      jid: string;
-      observedChat: boolean;
-      hasMessages: boolean;
-      activity: { timestamp: unknown; source: unknown } | null;
-      unread: boolean | null;
-      archived: boolean | null;
-      latestIncoming: LatestIncoming | null;
-    };
-
-/**
- * SQL for the LID of chat `c` when its PN/LID mapping is known (each endpoint
- * has exactly that one partner), as in contactView. NULL otherwise.
- */
-const knownLidSql = `(SELECT m.lid FROM identity_mappings m WHERE m.pn=c.jid
-  AND NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.pn=m.pn AND o.lid<>m.lid)
-  AND NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.lid=m.lid AND o.pn<>m.pn) LIMIT 1)`;
-
-/** Pure-SQL equivalent of chatOutput(chat).unread, avoiding JS FFI + JSON.parse per row. */
-const chatUnreadSql = (col: string): string =>
-  `(CASE WHEN json_type(${col},'$.markedAsUnread')='true' THEN 1
-    WHEN json_type(${col},'$.unreadCount')='integer'
-      AND json_extract(${col},'$.unreadCount') BETWEEN -1 AND 9007199254740991
-      THEN json_extract(${col},'$.unreadCount')<>0
-    ELSE NULL END)`;
-
-type ReceiptUnreadRange = {
-  // Earlier persisted ranges omitted this and required an observed-zero baseline.
-  baseline?: 'observed-read' | 'manual-unread';
-  // Last message boundary at the observed zero, before the first increment.
-  readFrontier?: { timestamp: number; readAt?: number };
-  manualMarker?: { timestamp: number; frontier: number; version: number };
-  messages: {
-    id: string;
-    timestamp: number;
-    readAt?: number;
-    notified?: boolean;
-  }[];
-};
-
-type BufferedMessageKey = { id: string; timestamp: number | null };
-
-type ManualUnreadMarker = { awaitingCounter: boolean } & (
-  | { qualified: false }
-  | {
-      qualified: true;
-      timestamp: number;
-      frontier: number;
-      version: number;
-    }
-);
-
-type ReadReconciliation = {
-  status: 'insufficient-evidence';
-  reason: 'manual-unread-marker-unconfirmed';
-  source: 'own-device-receipt';
-  scope: 'message';
-  message: { id: string; timestamp: number };
-  readAt: number;
-  receivedAt: number;
-};
-
-type SdkChatState = Partial<
-  Record<
-    'archived' | 'unread',
-    {
-      value: boolean;
-      source: 'sdk-event-during-request' | 'sdk-local-echo';
-      requestKey: string;
-      reportedAt: number;
-    }
-  >
->;
-
-type ActivitySource =
-  | 'chat.conversationTimestamp'
-  | 'chat.lastMsgTimestamp'
-  | 'chat.lastMessageRecvTimestamp'
-  | 'message.messageTimestamp';
-
-function activityTimestamp(
-  value: Chat['conversationTimestamp'],
-): number | null {
-  if (value == null) return null;
-  // Persisted protobuf Longs can be decimal text or plain {low,high,unsigned} objects.
-  // rc14's toNumber alone reads only low from a plain object; restore the full value.
-  const timestamp = toNumber(
-    proto.Conversation.fromObject({ conversationTimestamp: value })
-      .conversationTimestamp ?? 0,
-  );
-  return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null;
-}
-
-/** A decoded reaction never contributes an unread message in the pinned SDK. */
-function isReaction(message: WAMessage): boolean {
-  return (
-    message.messageStubType == null &&
-    !!normalizeMessageContent(message.message)?.reactionMessage
-  );
-}
-
-const missedCalls = new Set<number>([
-  proto.WebMessageInfo.StubType.CALL_MISSED_VOICE,
-  proto.WebMessageInfo.StubType.CALL_MISSED_VIDEO,
-  proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VOICE,
-  proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VIDEO,
-]);
-
-/** Message keys that carry no content of their own. */
-const envelopeKeys = new Set([
-  'messageContextInfo',
-  'senderKeyDistributionMessage',
-]);
-
-function hasStubType(message: WAMessage): boolean {
-  // UNKNOWN (0) is not a system stub; treat it like an absent stub type.
-  return message.messageStubType != null && message.messageStubType !== 0;
-}
-
-/**
- * Incoming protocol envelopes (edits, revokes, ephemeral settings, key
- * shares and the stubs a server emits after own sends) and reactions.
- */
-function isIncomingNoise(message: WAMessage): boolean {
-  if (message.key.fromMe !== false || hasStubType(message)) return false;
-  const content = normalizeMessageContent(message.message);
-  return (
-    !!content &&
-    (isMessageEdit(message) ||
-      !!content.protocolMessage ||
-      !!content.reactionMessage ||
-      !!content.encReactionMessage)
-  );
-}
-
-/**
- * A message the other side of the chat may expect an answer to, for the
- * mutation guard. Excluded: the account's own messages from any device,
- * noise (see isIncomingNoise), system stubs, and in groups only, group call
- * offers and content-free envelopes. Everything else counts, so the guard
- * fails closed: any unrecognized content type (including call logs), missed
- * calls, content the runtime could not decrypt or no longer has, and
- * content-free envelopes outside groups.
- */
-function isIncomingUserMessage(message: WAMessage): boolean {
-  if (message.key.fromMe !== false || isIncomingNoise(message)) return false;
-  if (hasStubType(message))
-    return (
-      message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT ||
-      missedCalls.has(message.messageStubType!)
-    );
-  if (!message.key.remoteJid?.endsWith('@g.us')) return true;
-  const keys = contentKeys(message);
-  // The SDK emits {call} for group call offers.
-  return keys.length > 0 && !(keys.length === 1 && keys[0] === 'call');
-}
-
-/**
- * A message a person wrote: an incoming user message as the guard counts it,
- * or an own message with content that is not a reaction, protocol or edit
- * envelope, system stub or group call offer.
- */
-function isPersonMessage(message: WAMessage): boolean {
-  if (message.key.fromMe === false) return isIncomingUserMessage(message);
-  if (message.key.fromMe !== true || hasStubType(message)) return false;
-  const content = normalizeMessageContent(message.message);
-  if (
-    !content ||
-    isMessageEdit(message) ||
-    content.protocolMessage ||
-    content.reactionMessage ||
-    content.encReactionMessage
-  )
-    return false;
-  const keys = contentKeys(message);
-  return keys.length > 0 && !(keys.length === 1 && keys[0] === 'call');
-}
-
-/** Undecrypted, or missing without a stub; the content could still arrive. */
-function contentMissing(message: WAMessage): boolean {
-  if (message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT)
-    return true;
-  return !hasStubType(message) && contentKeys(message).length === 0;
-}
-
-/** Content fields of a message, without envelope-only fields. */
-function contentKeys(message: WAMessage): string[] {
-  return Object.entries(normalizeMessageContent(message.message) ?? {})
-    .filter(([key, value]) => value != null && !envelopeKeys.has(key))
-    .map(([key]) => key);
-}
-
-/**
- * Guard visibility of an incoming row: 0 does not count, 1 counts without
- * readable content yet, 2 counts with content (or deleted, which is final).
- */
-function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
-  if (!isIncomingUserMessage(message)) return 0;
-  return !deleted && contentMissing(message) ? 1 : 2;
-}
-
-type ContactMetadata = Partial<
-  Record<
-    'name' | 'notify' | 'username' | 'verifiedName' | 'status',
-    {
-      value: string;
-      source: IdentitySource;
-      observedAt: number;
-    }
-  >
->;
-type ContactRecord = {
-  jid: string;
-  source: IdentitySource;
-  observedAt: number;
-  metadata: ContactMetadata;
-};
-
-/** Display fields, in display-hint order: the account's own name, business name, push name. */
-const labelFields = ['name', 'verifiedName', 'notify'] as const;
-type ContactLabel = {
-  field: (typeof labelFields)[number];
-  value: string;
-  jid: string;
-  source: IdentitySource;
-  observedAt: number;
-};
-/** Lookup aid only: never a recipient identity, verification or authorization. */
-type ContactSummary = {
-  phone: string | null;
-  mapping: 'known' | 'unknown' | 'conflict';
-  labels: ContactLabel[];
-};
-
-/** Case-, width- and accent-insensitive comparison form for contact lookup. */
-const fold = (value: string): string =>
-  value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  PendingChatState,
+  RequestRecord,
+} from './store-types.js';
 
 /** One SQLite writer holds a separate lifetime lock DB; the OS releases it on process death. */
 export class Store {
@@ -1484,19 +1181,33 @@ export class Store {
       event.initialSync ||
       event.representation !== 'patch' ||
       !chat ||
-      (!rebase && chatOutput(chat).unread !== false) ||
       pending?.unread ||
-      (!rebase && this.get<boolean>('captured-unread', event.jid)) ||
-      this.get<BufferedMessageKey[]>('unpaired-upserts', event.jid)?.some(
+      marker
+    )
+      return;
+    if (
+      !rebase &&
+      (chatOutput(chat).unread !== false ||
+        this.get<boolean>('captured-unread', event.jid) ||
+        range?.messages.length)
+    )
+      return;
+    const unpaired = this.get<BufferedMessageKey[]>(
+      'unpaired-upserts',
+      event.jid,
+    );
+    if (
+      unpaired?.some(
         (entry) =>
           !rebase ||
           !range?.messages.some(
             (member) =>
               member.id === entry.id && member.timestamp === entry.timestamp,
           ),
-      ) ||
-      marker ||
-      (!rebase && range?.messages.length) ||
+      )
+    )
+      return;
+    if (
       timestamp === undefined ||
       !Number.isSafeInteger(timestamp) ||
       timestamp <= 0 ||
@@ -1505,22 +1216,29 @@ export class Store {
       !Number.isSafeInteger(frontier) ||
       frontier <= 0 ||
       frontier * 1000 >= timestamp ||
-      !members?.length ||
-      members.some(
+      !members?.length
+    )
+      return;
+    const validMembers =
+      members.every(
         (member) =>
-          !member.id ||
-          typeof member.fromMe !== 'boolean' ||
-          member.participant ||
-          member.timestamp === undefined ||
-          !Number.isSafeInteger(member.timestamp) ||
-          member.timestamp <= 0 ||
-          member.timestamp > frontier,
-      ) ||
-      !members.some((member) => member.timestamp === frontier) ||
-      (!rebase &&
-        this.chatMutationMessages(event.jid).some(
-          (message) => activityTimestamp(message.messageTimestamp) !== frontier,
-        )) ||
+          Boolean(member.id) &&
+          typeof member.fromMe === 'boolean' &&
+          !member.participant &&
+          member.timestamp !== undefined &&
+          Number.isSafeInteger(member.timestamp) &&
+          member.timestamp > 0 &&
+          member.timestamp <= frontier,
+      ) && members.some((member) => member.timestamp === frontier);
+    if (!validMembers) return;
+    if (
+      !rebase &&
+      this.chatMutationMessages(event.jid).some(
+        (message) => activityTimestamp(message.messageTimestamp) !== frontier,
+      )
+    )
+      return;
+    if (
       members.some(
         (member) =>
           !member.id ||

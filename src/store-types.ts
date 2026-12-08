@@ -1,0 +1,208 @@
+import type { IdentitySource } from './identity.js';
+import type { QuoteSelector } from './protocol.js';
+import type { QuoteSnapshot } from './quoted-text.js';
+import type { SendRoute } from './send-route.js';
+
+/**
+ * Optional chat-mutation precondition, part of the immutable intent: the ID of
+ * the latest locally stored incoming user message the caller saw, or null when
+ * it saw none. Absent means unguarded.
+ */
+export type IncomingGuard = { ifLatestIncoming?: string | null };
+
+/** available: false while the content could still arrive (undecrypted or missing, not deleted). */
+export type LatestIncoming = {
+  id: string;
+  timestamp: number | null;
+  available: boolean;
+};
+
+export type IncomingRow = LatestIncoming & { json: string };
+
+export type Operation =
+  | { kind: 'send'; jid: string; text: string; quote?: QuoteSelector }
+  | {
+      kind: 'send-file';
+      jid: string;
+      path: string;
+      mime: string;
+      caption: string;
+      bytes: number;
+      sha256: string;
+    }
+  | {
+      kind: 'send-contact';
+      jid: string;
+      name: string;
+      phone: string;
+      vcard: string;
+    }
+  | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
+  | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
+
+export function isSendOperation(
+  operation: Operation,
+): operation is Extract<
+  Operation,
+  { kind: 'send' | 'send-file' | 'send-contact' }
+> {
+  return (
+    operation.kind === 'send' ||
+    operation.kind === 'send-file' ||
+    operation.kind === 'send-contact'
+  );
+}
+
+export type RequestRecord = {
+  key: string;
+  operation: Operation;
+  messageId: string | null;
+  readonly route?: SendRoute;
+  readonly quote?: QuoteSnapshot;
+  attempt: 'uncertain' | 'sdk-returned';
+  acceptance: 'unknown' | 'server-ack';
+  delivery: 'unknown' | 'delivered';
+  read: 'unknown' | 'read';
+  errorObserved: boolean;
+  appStateResponse?: {
+    collection: 'regular_low';
+    version: number;
+    receivedAt: number;
+  } & (
+    | { status: 'version-matched'; serverVersion: number }
+    | { status: 'response-received'; serverVersion?: number }
+  );
+};
+
+/**
+ * An independent observation of the same field on the PN's known LID peer.
+ * The PN chat itself is still unobserved; this only retires the requested
+ * value from queue matching. It is not a server response or a PN observation.
+ */
+export type PendingSuperseded = {
+  jid: string;
+  source: 'linked-peer-observation';
+  mapping: 'known';
+  observedAt: number;
+};
+
+export type PendingIntent = {
+  key: string;
+  value: boolean;
+  superseded?: PendingSuperseded;
+};
+
+export type PendingChatState = {
+  archived?: PendingIntent;
+  unread?: PendingIntent;
+};
+
+/** Pending keys of a LID's known PN peer when a chat observation was captured. */
+export type PeerPendingKeys = {
+  jid: string;
+} & Record<keyof PendingChatState, string | null>;
+
+/**
+ * A visibility hint for the other half of a known PN/LID pair. Only local
+ * values observed under the peer's own exact JID; nothing is combined.
+ */
+export type LinkedPeer =
+  | { mapping: 'unknown' | 'conflict'; jid: null }
+  | {
+      mapping: 'known';
+      jid: string;
+      observedChat: boolean;
+      hasMessages: boolean;
+      activity: { timestamp: unknown; source: unknown } | null;
+      unread: boolean | null;
+      archived: boolean | null;
+      latestIncoming: LatestIncoming | null;
+    };
+
+export type ReceiptUnreadRange = {
+  baseline?: 'observed-read' | 'manual-unread';
+  readFrontier?: { timestamp: number; readAt?: number };
+  manualMarker?: { timestamp: number; frontier: number; version: number };
+  messages: {
+    id: string;
+    timestamp: number;
+    readAt?: number;
+    notified?: boolean;
+  }[];
+};
+
+export type BufferedMessageKey = { id: string; timestamp: number | null };
+
+export type ManualUnreadMarker = { awaitingCounter: boolean } & (
+  | { qualified: false }
+  | {
+      qualified: true;
+      timestamp: number;
+      frontier: number;
+      version: number;
+    }
+);
+
+export type ReadReconciliation = {
+  status: 'insufficient-evidence';
+  reason: 'manual-unread-marker-unconfirmed';
+  source: 'own-device-receipt';
+  scope: 'message';
+  message: { id: string; timestamp: number };
+  readAt: number;
+  receivedAt: number;
+};
+
+export type SdkChatState = Partial<
+  Record<
+    'archived' | 'unread',
+    {
+      value: boolean;
+      source: 'sdk-event-during-request' | 'sdk-local-echo';
+      requestKey: string;
+      reportedAt: number;
+    }
+  >
+>;
+
+export type ActivitySource =
+  | 'chat.conversationTimestamp'
+  | 'chat.lastMsgTimestamp'
+  | 'chat.lastMessageRecvTimestamp'
+  | 'message.messageTimestamp';
+
+export type ContactMetadata = Partial<
+  Record<
+    'name' | 'notify' | 'username' | 'verifiedName' | 'status',
+    {
+      value: string;
+      source: IdentitySource;
+      observedAt: number;
+    }
+  >
+>;
+
+export type ContactRecord = {
+  jid: string;
+  source: IdentitySource;
+  observedAt: number;
+  metadata: ContactMetadata;
+};
+
+/** Display fields, in display-hint order: the account's own name, business name, push name. */
+export const labelFields = ['name', 'verifiedName', 'notify'] as const;
+
+export type ContactLabel = {
+  field: (typeof labelFields)[number];
+  value: string;
+  jid: string;
+  source: IdentitySource;
+  observedAt: number;
+};
+
+/** Lookup aid only: never a recipient identity, verification or authorization. */
+export type ContactSummary = {
+  phone: string | null;
+  mapping: 'known' | 'unknown' | 'conflict';
+  labels: ContactLabel[];
+};

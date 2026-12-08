@@ -1,17 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import {
   configureObservability,
   Observability,
@@ -20,30 +10,12 @@ import {
   queryObservability,
 } from '../src/observability.js';
 import { observeProcess } from '../src/observability-runtime.js';
+import { runCli, tempDir } from './helpers.js';
 
 process.umask(0o077);
-const runFile = promisify(execFile);
-
-function tempDir(t: test.TestContext): string {
-  const dir = mkdtempSync(join(tmpdir(), 'whatscli-obs-'));
-  chmodSync(dir, 0o700);
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
 
 async function cli(directory: string, ...args: string[]) {
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return JSON.parse(stdout) as Record<string, unknown>;
-  } catch (error) {
-    if (error && typeof error === 'object' && 'stdout' in error)
-      return JSON.parse(String(error.stdout)) as Record<string, unknown>;
-    throw error;
-  }
+  return (await runCli(directory, args)).result;
 }
 
 test('disabled observability does not create files or write records', (t) => {
