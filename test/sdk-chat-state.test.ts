@@ -148,7 +148,7 @@ for (const [command, value, field, expected] of [
       assert.equal(report.requestKey, intent.key);
       assert.equal(typeof report.reportedAt, 'number');
       const compact = object(
-        formatResponse(command, { ok: true, data: result }, 'compact').data,
+        formatResponse(command, { ok: true, data: result }).data,
       );
       assert.deepEqual(object(compact.localChat).sdkReported, chat.sdkReported);
       assert.deepEqual(object(await f.runtime.execute(intent)).localChat, chat);

@@ -9,14 +9,13 @@ Set environment defaults once in the shell instead of repeating flags on every c
 ```sh
 export WHATSCLI_ACCOUNT=example          # or WHATSCLI_DATA_DIR=/absolute/private/path (never both)
 export WHATSCLI_EXPECT_ACCOUNT=12025550199
-export WHATSCLI_OUTPUT=compact
 export WHATSCLI_MAX_TEXT=400             # optional: truncates long bodies/quotes with textTruncated: true
 ```
 
 - CLI flags always override env vars.
 - Setting both `WHATSCLI_ACCOUNT` and `WHATSCLI_DATA_DIR` without a CLI selector fails with `INVALID_ARGUMENT`.
 - `WHATSCLI_EXPECT_ACCOUNT` is automatically ignored on `start` and `observability` (explicit `--expect-account` is rejected on those commands).
-- `WHATSCLI_OUTPUT=compact` trims healthy envelope defaults and repeated fields without changing semantics, errors, or pagination; see [JSON output](output.md).
+- Output is always compact JSON (healthy envelope defaults and repeated fields omitted); see [JSON output](output.md).
 
 ## Check account and guard multi-account setups
 
@@ -59,7 +58,7 @@ node dist/src/cli.js send \
   --text 'A fictional example message.' \
   --wait-ack-ms 5000
 
-node dist/src/cli.js --output full request --key 'example-message-001'
+node dist/src/cli.js request --key 'example-message-001'
 ```
 
 - Use `--wait-ack-ms 5000` instead of sleeping and polling `request`. A `wait.outcome: "timeout"` is not a failure; acceptance remains unknown.

@@ -13,7 +13,7 @@ node dist/src/cli.js --account example observability disable
 - Works offline without a daemon and never opens SQLite or contacts WhatsApp.
 - Configuration persists in private `observability.json` (`0600`) inside the data directory and survives restarts.
 - A running daemon watches `observability.json` and reconciles changes automatically (polling on requests if the watcher degrades).
-- `observability status` reports `configured` (`true|false|null`), `enabled`, `effective`, `degraded`, `dropped`, `session`, `generation`, `limits`, `directory`, `scope: "process-counters"`, and `captureCompleteness` (`"partial"` if `degraded || dropped > 0`, else `"unknown"`). In `--output compact`, `status` returns a compact subset; `observability status` is never compacted.
+- `observability status` reports `configured` (`true|false|null`), `enabled`, `effective`, `degraded`, `dropped`, `session`, `generation`, `limits`, `directory`, `scope: "process-counters"`, and `captureCompleteness` (`"partial"` if `degraded || dropped > 0`, else `"unknown"`). `status` returns a compact subset of these fields; `observability status` is never compacted.
 - `observability query` never logs itself.
 
 ## What is recorded

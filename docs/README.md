@@ -5,7 +5,7 @@ Start with [Getting started](user/getting-started.md) to install and pair, or [A
 ## Using the CLI
 
 - [Agent quick reference](user/agents.md): env defaults, compact triage, safe sends, and `--if-latest-incoming`.
-- [JSON output](user/output.md): `full` vs `compact` projections, `--max-text`, and error codes.
+- [JSON output](user/output.md): compact JSON contract, omitted defaults, `--max-text`, and error codes.
 - [Recipient identity](user/identity.md): exact JIDs, phone resolution, contact lookup, and `linkedPeer`.
 - [History and search](user/history.md): chat filters, pagination, edits, reactions, and deletions.
 - [Sending and media](user/sending.md): text, files, contact cards, `--wait-ack-ms`, PN routes, and downloads.

@@ -258,7 +258,7 @@ try {
   // Each pair alternates order, so all variants/scenarios remain sequential without grouped drift.
   for (const scenario of scenarios) {
     select(scenario);
-    for (const mode of ['full', 'compact'] as const) {
+    for (const mode of ['compact'] as const) {
       process.stderr.write(`${scenario.name} ${mode}\n`);
       const variants: {
         ms: number;
@@ -278,8 +278,6 @@ try {
             '--data-dir',
             directory,
             ...scenario.args,
-            '--output',
-            mode,
           ]);
           assert.equal(result.code, scenario.code, result.stderr);
           assert.equal(
@@ -315,7 +313,6 @@ try {
             const { id: _id, ...response } = formatResponse(
               scenario.action,
               scenario.response,
-              mode,
             );
             assert.deepEqual(payload, response);
           }

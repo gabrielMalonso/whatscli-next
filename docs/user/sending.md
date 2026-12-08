@@ -3,15 +3,15 @@
 Always supply a stable `--key` before sending; see [command results and retry rules](evidence.md) and [quoted replies](quoted-replies.md).
 
 ```sh
-node dist/src/cli.js --output compact send \
+node dist/src/cli.js send \
   --jid '12025550101@s.whatsapp.net' --key 'example-message-001' \
   --text 'A fictional example message.' --wait-ack-ms 5000
 
-node dist/src/cli.js --output compact send-file \
+node dist/src/cli.js send-file \
   --jid '12025550101@s.whatsapp.net' --key 'example-file-001' \
   --file ./example.txt --mime text/plain --caption 'Fictional attachment' --wait-ack-ms 5000
 
-node dist/src/cli.js --output compact send-contact \
+node dist/src/cli.js send-contact \
   --jid '12025550101@s.whatsapp.net' --key 'example-card-001' \
   --name 'Fictional Contact' --phone '+12025550103' --wait-ack-ms 5000
 ```

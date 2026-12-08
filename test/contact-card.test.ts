@@ -273,12 +273,10 @@ test('verified exact first contact persists payload before SDK without creating 
       before,
     );
     for (const action of ['send-contact', 'request'])
-      for (const mode of ['full', 'compact'] as const) {
-        assert.deepEqual(
-          formatResponse(action, { ok: true, data: result }, mode).data,
-          result,
-        );
-      }
+      assert.deepEqual(
+        formatResponse(action, { ok: true, data: result }).data,
+        result,
+      );
     assert.doesNotMatch(
       JSON.stringify(await f.runtime.execute({ command: 'events', after: 0 })),
       /vcard|messageSecret|mediaKey/,

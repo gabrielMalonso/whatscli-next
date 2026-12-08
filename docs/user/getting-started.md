@@ -33,7 +33,6 @@ Select an account with flags or environment variables (CLI flags override env va
 | `--account NAME`   | `WHATSCLI_ACCOUNT`        | Named directory under `accounts/<lowercase-name>` (1–32 ASCII alnum/`-`/`_`).                     |
 | `--data-dir PATH`  | `WHATSCLI_DATA_DIR`       | Explicit private session directory.                                                               |
 | `--expect-account` | `WHATSCLI_EXPECT_ACCOUNT` | Fail with `ACCOUNT_MISMATCH` if linked phone differs (ignored by env on `start`/`observability`). |
-| `--output MODE`    | `WHATSCLI_OUTPUT`         | `full` (default) or `compact`.                                                                    |
 | `--max-text N`     | `WHATSCLI_MAX_TEXT`       | Truncate message/quote text to `N` chars (`textTruncated: true`).                                 |
 
 Omitting both `--account` and `--data-dir` uses the default session. Each directory has its own credentials, SQLite store, request keys, and daemon.
@@ -64,8 +63,8 @@ After pairing, confirm `hasLinkedCredentials: true`, `connection: "open"`, and t
 ## First local commands
 
 ```sh
-node dist/src/cli.js --account example --output compact chats --limit 20
-node dist/src/cli.js --account example --output compact status
+node dist/src/cli.js --account example chats --limit 20
+node dist/src/cli.js --account example status
 ```
 
 Local history is always partial. Before sending, read the [agent quick reference](agents.md).

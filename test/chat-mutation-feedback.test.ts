@@ -137,7 +137,7 @@ for (const [command, value, field, expected] of [
         value: expected,
       });
       const compact = object(
-        formatResponse(command, { ok: true, data: result }, 'compact').data,
+        formatResponse(command, { ok: true, data: result }).data,
       );
       assert.deepEqual(compact.feedback, result.feedback);
       assert.deepEqual(compact.request, request);

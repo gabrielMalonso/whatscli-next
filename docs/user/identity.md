@@ -69,5 +69,5 @@ Because PN and LID histories stay separate, `chat`, `messages`, and `incoming` o
 ```
 
 - When `mapping === "known"` and the peer has messages or activity, read it explicitly with `--jid <linkedPeer.jid>` and guard it with its own `latestIncoming`.
-- When `mapping` is `"unknown"` or `"conflict"`, `jid` is `null` and no peer state is shown. In `--output compact`, `unknown` is omitted entirely and `known` collapses `activity` to `activityAt` and omits null fields / `available: true`.
+- When `mapping` is `"unknown"`, `linkedPeer` is omitted. When `"conflict"`, `jid` is `null` and no peer state is shown. When `"known"`, `activity` collapses to `activityAt` and null fields / `available: true` are omitted.
 - Mapping evidence never authorizes sending to the peer JID.

@@ -215,11 +215,7 @@ test('CLI sends expectAccount on the request, keeps output unchanged and refuses
     '5',
   );
   assert.equal(expected.exit, 0);
-  // Only the per-call correlation id differs.
-  const { id: plainId, ...plainRest } = plain.result;
-  const { id: expectedId, ...expectedRest } = expected.result;
-  assert.notEqual(plainId, expectedId);
-  assert.deepEqual(expectedRest, plainRest);
+  assert.deepEqual(expected.result, plain.result);
   assert.equal(requests.length, 2, 'one request per command, no status call');
   assert.equal(requests[0]?.command, 'chats');
   assert.equal('expectAccount' in requests[0]!, false);

@@ -26,7 +26,7 @@ Every mutating command requires `--key`. The runtime commits the immutable inten
 ## Timeouts and failures
 
 ```sh
-node dist/src/cli.js --output full request --key ORIGINAL_KEY
+node dist/src/cli.js request --key ORIGINAL_KEY
 ```
 
 - A timeout or socket disconnect **does not cancel** runtime work.

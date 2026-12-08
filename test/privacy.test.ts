@@ -385,26 +385,22 @@ test('CLI full/compact start/status/stop and offline daemon/probe refuse unsafe 
   const root = temporary();
   chmodSync(root, 0o777);
   const directory = join(root, 'new', 'state');
-  for (const mode of ['full', 'compact']) {
-    for (const action of ['start', 'status', 'stop']) {
-      const child = spawnSync(
-        process.execPath,
-        [
-          'dist/src/cli.js',
-          '--data-dir',
-          directory,
-          '--output',
-          mode,
-          action,
-          ...(action === 'start' ? ['--offline'] : []),
-        ],
-        { encoding: 'utf8', timeout: 5000 },
-      );
-      assert.equal(child.status, 1, child.stderr);
-      assert.equal(child.stderr, '');
-      assert.equal(JSON.parse(child.stdout).code, 'PRECONDITION_FAILED');
-      assert.equal(existsSync(join(root, 'new')), false);
-    }
+  for (const action of ['start', 'status', 'stop']) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        'dist/src/cli.js',
+        '--data-dir',
+        directory,
+        action,
+        ...(action === 'start' ? ['--offline'] : []),
+      ],
+      { encoding: 'utf8', timeout: 5000 },
+    );
+    assert.equal(child.status, 1, child.stderr);
+    assert.equal(child.stderr, '');
+    assert.equal(JSON.parse(child.stdout).code, 'PRECONDITION_FAILED');
+    assert.equal(existsSync(join(root, 'new')), false);
   }
   for (const entry of ['daemon', 'probe']) {
     const child = spawnSync(

@@ -27,8 +27,8 @@ function envelope(value: Record<string, unknown>) {
   return measure(rest);
 }
 const scenarios = responseFixtures.map(({ name, action, response }) => {
-  const fullResponse = formatResponse(action, response, 'full');
-  const compactResponse = formatResponse(action, response, 'compact');
+  const fullResponse = response;
+  const compactResponse = formatResponse(action, response);
   const full = measure(fullResponse);
   const compact = measure(compactResponse);
   return {
@@ -102,7 +102,7 @@ function triage() {
         });
     }
     const call = (action: string, data: unknown) =>
-      measure(formatResponse(action, publicResponse(data), 'compact'));
+      measure(formatResponse(action, publicResponse(data)));
     const sum = (values: ReturnType<typeof measure>[]) => ({
       calls: values.length,
       bytes: values.reduce((total, value) => total + value.bytes, 0),
