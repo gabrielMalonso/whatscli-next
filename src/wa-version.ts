@@ -13,7 +13,7 @@ export type VersionResolution = {
 
 export type VersionResolver = () => Promise<VersionResolution>;
 
-export const VERSION_LOOKUP_TIMEOUT_MS = 10_000;
+const VERSION_LOOKUP_TIMEOUT_MS = 10_000;
 
 /** Ask WhatsApp Web for its current client revision; fall back to the SDK constant. */
 export async function liveWaVersion(): Promise<VersionResolution> {

@@ -27,7 +27,14 @@ export function writeDiagnostic(
 }
 
 /** Project dependency console calls to known labels, never arbitrary strings/objects. */
-export function installConsoleDiagnostics(observe?: () => void): void {
+export function installConsoleDiagnostics(observe?: () => void): () => void {
+  const previous = {
+    log: console.log,
+    info: console.info,
+    debug: console.debug,
+    warn: console.warn,
+    error: console.error,
+  };
   const diagnostic = (first: unknown): void => {
     const message =
       typeof first === 'string' && consoleMessages.has(first)
@@ -48,6 +55,13 @@ export function installConsoleDiagnostics(observe?: () => void): void {
     console.warn =
     console.error =
       diagnostic;
+  return () => {
+    if (console.log === diagnostic) console.log = previous.log;
+    if (console.info === diagnostic) console.info = previous.info;
+    if (console.debug === diagnostic) console.debug = previous.debug;
+    if (console.warn === diagnostic) console.warn = previous.warn;
+    if (console.error === diagnostic) console.error = previous.error;
+  };
 }
 
 const sdkMessages = new Set([

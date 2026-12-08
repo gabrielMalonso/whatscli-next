@@ -1,14 +1,12 @@
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { installConsoleDiagnostics } from './diagnostics.js';
-import { parseRequest, RequestError } from './protocol.js';
+import { dispatchRequest } from './dispatch.js';
 import { createRuntime } from './runtime.js';
 import { liveWaVersion } from './wa-version.js';
 import { encode } from './store.js';
 import { errorResponse } from './errors.js';
-import { obsAction, obsCode } from './observability.js';
-import type { ObsFields } from './observability.js';
-import { commandFields, wireFields } from './observability-context.js';
+import { obsCode } from './observability.js';
 
 process.umask(0o077);
 installConsoleDiagnostics();
@@ -30,7 +28,7 @@ async function main(): Promise<void> {
       ? {}
       : { allowedJid: values['test-jid'] }),
   });
-  installConsoleDiagnostics(() =>
+  const restoreConsole = installConsoleDiagnostics(() =>
     runtime.observability.record('diagnostic', { label: 'dependency' }),
   );
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -42,59 +40,33 @@ async function main(): Promise<void> {
   try {
     runtime.start();
     for await (const line of input) {
-      let id: string | null = null;
-      let fields: ObsFields = { action: 'unknown' };
-      let capture = true;
-      let parsed = false;
       const started = performance.now();
-      const respond = (response: Record<string, unknown>): void => {
-        const output = encode(response) + '\n';
-        process.stdout.write(output);
-        if (capture)
-          runtime.observability.record(
-            parsed ? 'transport' : 'parser',
-            {
-              ...fields,
-              durationMs: performance.now() - started,
-              requestBytes: Buffer.byteLength(line),
-              stdoutBytes: Buffer.byteLength(output),
-              ok: response.ok === true,
-              code: response.ok === true ? 'OK' : obsCode(response.code),
-            },
-            'probe',
-          );
-      };
-      try {
-        const request = parseRequest(line);
-        parsed = true;
-        id = request.id;
-        fields = {
-          ...commandFields(runtime.observability, request.command),
-          ...wireFields(runtime.observability, id),
-        };
-        capture = request.command.command !== 'observability';
-        if (request.expectAccount !== undefined)
-          runtime.checkAccount(request.expectAccount);
-        const data = await runtime.execute(
-          request.command,
-          wireFields(runtime.observability, id),
+      const outcome = await dispatchRequest(runtime, line);
+      const output = encode(outcome.response) + '\n';
+      process.stdout.write(output);
+      if (outcome.capture)
+        runtime.observability.record(
+          outcome.parsed ? 'transport' : 'parser',
+          {
+            ...outcome.fields,
+            durationMs: performance.now() - started,
+            requestBytes: Buffer.byteLength(line),
+            stdoutBytes: Buffer.byteLength(output),
+            ok: outcome.response.ok === true,
+            code:
+              outcome.response.ok === true
+                ? 'OK'
+                : obsCode(outcome.response.code),
+          },
+          'probe',
         );
-        respond({ id, ok: true, data, ...runtime.snapshot() });
-        if (request.command.command === 'stop') break;
-      } catch (error) {
-        if (error instanceof RequestError) {
-          fields = {
-            action: obsAction(error.action),
-            ...wireFields(runtime.observability, error.id),
-          };
-        }
-        respond({
-          id: error instanceof RequestError ? error.id : id,
-          ...errorResponse(error),
-        });
-      }
+      if (outcome.command?.command === 'stop' && outcome.response.ok === true)
+        break;
     }
   } finally {
+    process.off('SIGINT', stopInput);
+    process.off('SIGTERM', stopInput);
+    restoreConsole();
     input.close();
     await runtime.close();
   }

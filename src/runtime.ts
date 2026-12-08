@@ -51,7 +51,6 @@ import {
 } from './identity.js';
 import type { RecipientCheck } from './identity.js';
 import { perform as performOperation } from './operations.js';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
 import { commandFields, resultFields } from './observability-context.js';
@@ -132,20 +131,18 @@ export function createRuntime(
   const auth = sqliteAuth(store);
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
-  const execution = new AsyncLocalStorage<{
+  type ExecutionState = {
     invoked: boolean;
     replay: boolean;
     envelope?: Record<string, unknown>;
-  }>();
+  };
   function perform(
+    state: ExecutionState,
     ...args: Parameters<typeof performOperation>
   ): ReturnType<typeof performOperation> {
-    const context = execution.getStore();
     args[6] = (phase) => {
-      if (context) {
-        if (phase === 'invoke') context.invoked = true;
-        else context.replay = true;
-      }
+      if (phase === 'invoke') state.invoked = true;
+      else state.replay = true;
     };
     return performOperation(...args);
   }
@@ -1241,12 +1238,14 @@ export function createRuntime(
    * Adds the envelope's `linkedPeer` hint, read in the same synchronous step as
    * the command's data. Never merges histories or changes `data`.
    */
-  function linkPeer(jid: string): void {
-    const context = execution.getStore();
+  function linkPeer(jid: string, state: ExecutionState): void {
     const linkedPeer = store.linkedPeer(jid);
-    if (context && linkedPeer) context.envelope = { linkedPeer };
+    if (linkedPeer) state.envelope = { linkedPeer };
   }
-  async function execute(command: Command): Promise<unknown> {
+  async function execute(
+    command: Command,
+    state: ExecutionState,
+  ): Promise<unknown> {
     switch (command.command) {
       case 'observability':
         return processObservation.status();
@@ -1299,7 +1298,7 @@ export function createRuntime(
           command.include,
         );
       case 'chat':
-        linkPeer(command.jid);
+        linkPeer(command.jid, state);
         return store.chatView(command.jid);
       case 'contact':
         return store.contactView(command.jid);
@@ -1369,10 +1368,10 @@ export function createRuntime(
         };
       }
       case 'incoming':
-        linkPeer(command.jid);
+        linkPeer(command.jid, state);
         return store.incomingView(command.jid, command.afterId, command.limit);
       case 'messages': {
-        linkPeer(command.jid);
+        linkPeer(command.jid, state);
         if (command.afterId === undefined)
           return store
             .messages(command.jid, command.limit, command.offset)
@@ -1482,6 +1481,7 @@ export function createRuntime(
       case 'send': {
         const quote = command.quote;
         return perform(
+          state,
           store,
           command.key,
           {
@@ -1521,6 +1521,7 @@ export function createRuntime(
       case 'send-contact': {
         const card = contactCard(command.name, command.phone);
         return perform(
+          state,
           store,
           command.key,
           {
@@ -1557,18 +1558,18 @@ export function createRuntime(
               'KEY_CONFLICT',
               'Idempotency key already used with different arguments',
             );
-          const context = execution.getStore();
-          if (context) context.replay = true;
+          state.replay = true;
           return previous;
         }
         const preparing = sendPreparation.pending.get(command.key);
         if (preparing) {
           await preparing;
-          return execute(command);
+          return execute(command, state);
         }
         validateTarget(command.jid, true);
         const { buffer, bytes, sha256 } = await prepareFile(command.path);
         return perform(
+          state,
           store,
           command.key,
           {
@@ -1643,6 +1644,7 @@ export function createRuntime(
           ...(guard === undefined ? {} : { ifLatestIncoming: guard }),
         };
         const request = await perform(
+          state,
           store,
           command.key,
           operation,
@@ -1870,61 +1872,53 @@ export function createRuntime(
      * `envelope`, when given, receives response envelope fields beside `data`
      * (currently `linkedPeer` for chat, messages and incoming).
      */
-    execute(
+    async execute(
       command: Command,
       context: ObsFields = {},
       envelope?: Record<string, unknown>,
     ) {
       processObservation.reconcile();
-      if (command.command === 'observability') return execute(command);
-      const state: {
-        invoked: boolean;
-        replay: boolean;
-        envelope?: Record<string, unknown>;
-      } = { invoked: false, replay: false };
+      const state: ExecutionState = { invoked: false, replay: false };
+      if (command.command === 'observability') return execute(command, state);
       const started = performance.now();
       const fields = commandFields(observability, command);
-      return execution.run(state, async () => {
-        let result: unknown;
-        let code = 'OK';
-        const sending =
-          command.command === 'send' ||
-          command.command === 'send-file' ||
-          command.command === 'send-contact';
-        try {
-          result = await execute(command);
-          // A concurrent same-key call may already be waiting on this record.
-          // perform() commits its final state outside persist(), so wake waiters here.
-          if (sending) settleAckWaits();
-          if (sending && command.waitAckMs && result)
-            result =
-              (await waitForAck(command.key, command.waitAckMs)) ?? result;
-          if (envelope && state.envelope)
-            Object.assign(envelope, state.envelope);
-          return result;
-        } catch (error) {
-          code = errorResponse(error).code;
-          if (sending) settleAckWaits();
-          throw error;
-        } finally {
-          observability.record('execution', {
-            ...fields,
-            ...context,
-            ...resultFields(result, observability),
-            ...('key' in command && command.command !== 'request'
-              ? { invoked: state.invoked, replay: state.replay }
-              : {}),
-            durationMs: performance.now() - started,
-            code,
-            ok: code === 'OK',
-            connection,
-            recovery: recovery.state,
-            build: buildFingerprint,
-            coverage: 'partial',
-            appState: 'unknown',
-          });
-        }
-      });
+      let result: unknown;
+      let code = 'OK';
+      const sending =
+        command.command === 'send' ||
+        command.command === 'send-file' ||
+        command.command === 'send-contact';
+      try {
+        result = await execute(command, state);
+        // A concurrent same-key call may already be waiting on this record.
+        // perform() commits its final state outside persist(), so wake waiters here.
+        if (sending) settleAckWaits();
+        if (sending && command.waitAckMs && result)
+          result = (await waitForAck(command.key, command.waitAckMs)) ?? result;
+        if (envelope && state.envelope) Object.assign(envelope, state.envelope);
+        return result;
+      } catch (error) {
+        code = errorResponse(error).code;
+        if (sending) settleAckWaits();
+        throw error;
+      } finally {
+        observability.record('execution', {
+          ...fields,
+          ...context,
+          ...resultFields(result, observability),
+          ...('key' in command && command.command !== 'request'
+            ? { invoked: state.invoked, replay: state.replay }
+            : {}),
+          durationMs: performance.now() - started,
+          code,
+          ok: code === 'OK',
+          connection,
+          recovery: recovery.state,
+          build: buildFingerprint,
+          coverage: 'partial',
+          appState: 'unknown',
+        });
+      }
     },
     start() {
       if (started || stopped) return;

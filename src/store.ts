@@ -88,9 +88,9 @@ export type Operation =
  * the latest locally stored incoming user message the caller saw, or null when
  * it saw none. Absent means unguarded.
  */
-export type IncomingGuard = { ifLatestIncoming?: string | null };
+type IncomingGuard = { ifLatestIncoming?: string | null };
 /** available: false while the content could still arrive (undecrypted or missing, not deleted). */
-export type LatestIncoming = {
+type LatestIncoming = {
   id: string;
   timestamp: number | null;
   available: boolean;
@@ -136,7 +136,7 @@ export type RequestRecord = {
  * The PN chat itself is still unobserved; this only retires the requested
  * value from queue matching. It is not a server response or a PN observation.
  */
-export type PendingSuperseded = {
+type PendingSuperseded = {
   jid: string;
   source: 'linked-peer-observation';
   mapping: 'known';
@@ -152,7 +152,7 @@ export type PendingChatState = {
   unread?: PendingIntent;
 };
 /** Pending keys of a LID's known PN peer when a chat observation was captured. */
-export type PeerPendingKeys = {
+type PeerPendingKeys = {
   jid: string;
 } & Record<keyof PendingChatState, string | null>;
 
@@ -383,7 +383,7 @@ type ContactRecord = {
 
 /** Display fields, in display-hint order: the account's own name, business name, push name. */
 const labelFields = ['name', 'verifiedName', 'notify'] as const;
-export type ContactLabel = {
+type ContactLabel = {
   field: (typeof labelFields)[number];
   value: string;
   jid: string;
@@ -391,7 +391,7 @@ export type ContactLabel = {
   observedAt: number;
 };
 /** Lookup aid only: never a recipient identity, verification or authorization. */
-export type ContactSummary = {
+type ContactSummary = {
   phone: string | null;
   mapping: 'known' | 'unknown' | 'conflict';
   labels: ContactLabel[];
@@ -1158,7 +1158,7 @@ export class Store {
   }
 
   /** The other half of a PN/LID pair while its mapping is known, else null. */
-  knownPeer(jid: string): string | null {
+  private knownPeer(jid: string): string | null {
     if (!isPn(jid) && !isLid(jid)) return null;
     const { status, pn, lid } = this.resolveMapping(jid);
     if (status !== 'known') return null;
@@ -3302,7 +3302,7 @@ export class Store {
    * The local target of a plain edit whose original is not stored, so its own
    * envelope is the only evidence of the current content.
    */
-  orphanEdit(
+  private orphanEdit(
     message: WAMessage,
   ): { target: WAMessageKey; content: proto.IMessage } | undefined {
     const content = plainEditedContent(message);

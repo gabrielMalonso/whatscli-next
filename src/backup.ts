@@ -18,7 +18,7 @@ import { CommandError } from './errors.js';
 import { checkAncestors } from './private-paths.js';
 
 /** The manifest describes the verified artifact, never later counts from the live Store. */
-export type BackupResult = {
+type BackupResult = {
   state: 'complete';
   scope: 'sqlite-only';
   sensitive: true;
