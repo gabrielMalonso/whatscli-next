@@ -1,88 +1,68 @@
-# Agent quick reference
+# Agent runbook
 
-Run `node dist/src/cli.js ...` from the checkout. Every command prints one JSON object to stdout; diagnostics go to stderr. All examples use fictional identifiers.
+Every command prints one compact JSON object to stdout (diagnostics on stderr). See [JSON output](output.md) for omitted defaults and error codes.
 
-## Recommended agent defaults (environment variables)
-
-Set environment defaults once in the shell instead of repeating flags on every call:
+## 1. Set session defaults once
 
 ```sh
-export WHATSCLI_ACCOUNT=example          # or WHATSCLI_DATA_DIR=/absolute/private/path (never both)
+export WHATSCLI_ACCOUNT=example          # or WHATSCLI_DATA_DIR=/abs/private/path (never both)
 export WHATSCLI_EXPECT_ACCOUNT=12025550199
-export WHATSCLI_MAX_TEXT=400             # optional: truncates long bodies/quotes with textTruncated: true
+export WHATSCLI_MAX_TEXT=400             # optional: truncates long text/quotes with textTruncated: true
 ```
 
-- CLI flags always override env vars.
-- Setting both `WHATSCLI_ACCOUNT` and `WHATSCLI_DATA_DIR` without a CLI selector fails with `INVALID_ARGUMENT`.
-- `WHATSCLI_EXPECT_ACCOUNT` is automatically ignored on `start` and `observability` (explicit `--expect-account` is rejected on those commands).
-- Output is always compact JSON (healthy envelope defaults and repeated fields omitted); see [JSON output](output.md).
+CLI flags override env vars. `WHATSCLI_EXPECT_ACCOUNT` is auto-ignored on `start`/`observability`.
 
-## Check account and guard multi-account setups
+## 2. Check status
 
 ```sh
 node dist/src/cli.js status
 ```
 
-- Require `running: true`, `connection: "open"`, and a confirmed account JID before network operations.
-- When changing builds, verify `data.build.fingerprint`; `start` with `alreadyRunning: true` does not upgrade the running daemon.
-- `--expect-account DIGITS|PN_JID` (or `WHATSCLI_EXPECT_ACCOUNT`) makes the daemon compare the phone-number part of its linked account JID (ignoring device suffix like `:7`) **before any read, write, or WhatsApp call**:
-  - `ACCOUNT_MISMATCH`: wrong or unlinked directory; nothing was touched and any `--key` stays unused. Fix the selector; do not retry with another key.
-  - After `start`, verify with `status --expect-account` and require `running: true` (stopped daemons return `running: false` without checking the account).
+Require `running: true` and `connection: "open"` before network actions. On `ACCOUNT_MISMATCH`, stop and fix the account selector (nothing was touched; `--key` stays unused).
 
-## Triage and read conversations
+## 3. Triage and read
 
 ```sh
 node dist/src/cli.js chats --unread true --archived not-true --kind direct --include contact,last-message --limit 20
 node dist/src/cli.js contacts --query 'Example'
-node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20 --max-text 400
+node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20
 node dist/src/cli.js incoming --jid '12025550101@s.whatsapp.net' --after 'FICTIONAL-IN-001' --limit 20
 node dist/src/cli.js resolve --phone '+12025550101'
 node dist/src/cli.js contact --jid '123450001@lid'
 ```
 
-- **Triage filters**: use `--archived not-true` (includes `archived: false` and unknown `archived: null`; `--archived false` hides unknown-archive chats) and `--kind direct` (excludes groups and status broadcasts).
-- **Enrichment**: `--include contact,last-message` shows contact labels/phone and who sent the newest stored person message (`lastMessage.fromMe`) in one call. Still decide whether a chat needs attention by comparing `latestIncoming.id` against the last incoming message you actually read.
-- **Truncation**: when `--max-text N` (or `WHATSCLI_MAX_TEXT`) sets `textTruncated: true`, re-read without `--max-text` if you need the full message body.
-- **Exact identity**: address only an exact observed JID or a PN JID from `resolve` with `data.status: "confirmed"` and non-null `data.jid`. Never address or authorize by display name, LID digits, `contacts` lookup alone, or shared contact cards. Investigate `mapping: "conflict"` with `contact --jid` before sending; see [recipient identity](identity.md).
-- **Linked PN/LID peer**: `chat`, `messages`, and `incoming` on a PN or LID include an envelope `linkedPeer` hint (omitted in `compact` when `mapping: "unknown"`). If `linkedPeer.mapping` is `"known"` and `hasMessages` is `true`, read the peer explicitly with `--jid <linkedPeer.jid>`; PN and LID histories are never merged.
-- **Pending intents in queues**: boolean/`not-true` filters include pending intents (`matchedBy.FIELD: "pending-intent"`). Pass `--observed-only` for observed state only. A PN intent superseded by an independent LID observation carries `pending.FIELD.superseded` and drops out of intent matching; see [chat state](chat-state.md).
+- Always use `--archived not-true` for triage (`--archived false` hides chats with `archived: null`).
+- Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone).
+- Re-read without `--max-text` if `textTruncated: true` and you need the full body.
+- Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).
+- If `linkedPeer.mapping === "known"` and `hasMessages: true`, read the peer explicitly with `--jid <linkedPeer.jid>` (PN and LID histories never merge).
+- Add `--observed-only` to `chats` to exclude pending intents.
 
-## Send safely
+## 4. Send safely
 
-Choose a stable `--key` **before** calling `send`, `send-file`, or `send-contact`:
+Always pick a stable `--key` **before** calling `send`, `send-file`, or `send-contact`:
 
 ```sh
-node dist/src/cli.js send \
-  --jid '12025550101@s.whatsapp.net' \
-  --key 'example-message-001' \
-  --text 'A fictional example message.' \
-  --wait-ack-ms 5000
+node dist/src/cli.js send --jid '12025550101@s.whatsapp.net' --key 'example-msg-001' \
+  --text 'Hello' --wait-ack-ms 5000
 
-node dist/src/cli.js request --key 'example-message-001'
+node dist/src/cli.js request --key 'example-msg-001'
 ```
 
-- Use `--wait-ack-ms 5000` instead of sleeping and polling `request`. A `wait.outcome: "timeout"` is not a failure; acceptance remains unknown.
-- **Never retry an uncertain send with a new key.** Inspect `request --key ORIGINAL_KEY` (replaying the exact key returns the original record without re-sending).
-- Command success (`ok: true`) does not prove delivery. Acceptance, delivery, read, and phone confirmation are separate evidence; see [command results](evidence.md), [sending and media](sending.md), and [quoted replies](quoted-replies.md).
+- Use `--wait-ack-ms 5000` instead of sleeping/polling (`wait.outcome: "timeout"` is not a failure).
+- **Never retry an uncertain send with a new key.** Inspect `request --key ORIGINAL_KEY` (replaying the exact key never resends).
+- `ok: true` does not prove delivery; acceptance, delivery, and read are separate fields ([sending](sending.md)).
 
-## Mark read or archive without missing a reply
+## 5. Mark read or archive safely
 
-Guard `read`, `unread`, `archive`, and `unarchive` with `--if-latest-incoming ID|none`, passing the ID of the last incoming message **whose content you actually read** (or `none` if there was none; never pass a message with `available: false`):
+Always pass `--if-latest-incoming ID|none` with the last incoming message **you actually read** (never one with `available: false`):
 
 ```sh
-node dist/src/cli.js read \
-  --jid '12025550101@s.whatsapp.net' \
-  --key 'example-read-001' \
+node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read-001' \
   --if-latest-incoming 'FICTIONAL-IN-001'
 ```
 
-- **`PRECONDITION_FAILED`**: nothing changed and `--key` stays unused. Run `incoming --jid JID --after <guarded-id>` (or `none`), read every listed message, and keep paging with `--after <last-id>` while `truncated: true`. Do not proceed while any listed message has `available: false`. Then retry with the last listed ID (never copy `details.latestIncoming.id` blindly — it may be an older history-sync message).
-- **`feedback.latestIncomingChanged: true` on success**: a message arrived during or after the mutation. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g., `unread` with a new key). Do not repeat the original command.
+- **`PRECONDITION_FAILED`**: nothing changed (`--key` unused). Run `incoming --jid JID --after <guarded-id>` (or `none`), read all messages, page while `truncated: true`, wait if any has `available: false`, then retry with the last listed ID (never copy `details.latestIncoming.id` blindly).
+- **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during/after the mutation. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g., `unread` with a new key). Do not repeat the original command.
 
-See [chat state](chat-state.md) for what counts as incoming, pending state, and `events --tail`.
-
-## Protect the session
-
-- Never expose private paths, credentials, messages, or logs in reports.
-- Follow [normal shutdown](../operations/runtime.md#shutdown-and-upgrades) before upgrading or copying a directory. Never delete sessions, bypass locks, or start a second runtime on an active directory.
-- See [backup and recovery](../operations/backup.md) for snapshots and [observability](../operations/observability.md) for opt-in technical logs (never proof of task completion or permission to resend).
+See [chat state](chat-state.md), [history](history.md), [runtime](../operations/runtime.md), and [backup](../operations/backup.md).

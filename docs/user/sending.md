@@ -1,50 +1,37 @@
-# Sending messages and media
+# Sending, replies, media, and evidence
 
-Always supply a stable `--key` before sending; see [command results and retry rules](evidence.md) and [quoted replies](quoted-replies.md).
-
-```sh
-node dist/src/cli.js send \
-  --jid '12025550101@s.whatsapp.net' --key 'example-message-001' \
-  --text 'A fictional example message.' --wait-ack-ms 5000
-
-node dist/src/cli.js send-file \
-  --jid '12025550101@s.whatsapp.net' --key 'example-file-001' \
-  --file ./example.txt --mime text/plain --caption 'Fictional attachment' --wait-ack-ms 5000
-
-node dist/src/cli.js send-contact \
-  --jid '12025550101@s.whatsapp.net' --key 'example-card-001' \
-  --name 'Fictional Contact' --phone '+12025550103' --wait-ack-ms 5000
-```
-
-## Waiting for server acceptance (`--wait-ack-ms`)
-
-By default, sends return as soon as Baileys returns (`attempt: "sdk-returned"`), before server acceptance arrives. Pass `--wait-ack-ms MS` (`0`–`30000`; recommended `5000` for agents) to wait for matching acceptance or error evidence instead of sleeping and polling:
-
-- Never resends or calls the SDK again. Not part of the intent (changing it on replay never causes `KEY_CONFLICT`).
-- Adds `data.wait: {requestedMs, waitedMs, outcome}`:
-  - `accepted`: server acceptance observed (delivery/read may still be `unknown`).
-  - `error`: SDK failure or error receipt observed (do not resend with a new key).
-  - `timeout`: window elapsed without acceptance — not a failure; check `request --key` later.
-  - `interrupted`: connection closed or runtime stopped during the wait.
-
-## Files (`send-file`) and contact cards (`send-contact`)
-
-- **Files**: sent as WhatsApp documents preserving filename; default MIME `application/octet-stream`; limit 64 MiB. Size, SHA-256, arguments, and message ID are persisted before invocation; key replay keeps the original manifest even if the file changes.
-- **Contact cards**: one explicit vCard per call (`--phone` must be `+` + 8–15 digits, nonzero start; `--name` nonblank, `<= 256` UTF-8 bytes, no control/line-separator chars). Sets `waid` to the phone digits so recipients can open a chat, but never verifies membership or creates identity mappings.
-
-## Direct PN routes and receipts
-
-New direct PN sends run a per-request USync LID lookup (`route: {status, jid, source, observedAt, limit}`):
-
-- `proven`: unambiguous canonical LID with no conflict; actual destination is that LID (`limit: "server-association-at-query-time"`). Also records PN→LID identity evidence (`source: "baileys.executeUSyncQuery/lid"`). The message is stored under the LID; `messages --jid PN` stays empty and points to it via `linkedPeer`.
-- `unproven`: lookup failed, ambiguous, or conflicted; destination stays the exact original PN.
-- Authorization and `--allow-jid` always check the original requested PN. Groups, explicit LIDs, and key replays skip the lookup. Receipts must match the recorded destination, message ID, and `fromMe: true`.
-
-## Download media (`download`)
+Every send requires a stable `--key`. Intents and generated `messageId`s commit to SQLite **before** calling Baileys.
 
 ```sh
-node dist/src/cli.js download \
-  --jid '12025550101@s.whatsapp.net' --id 'EXAMPLE_MESSAGE_ID' --out ./example-download.pdf
+node dist/src/cli.js send --jid '12025550101@s.whatsapp.net' --key 'msg-001' --text 'Hello' --wait-ack-ms 5000
+node dist/src/cli.js send --jid '123450001@lid' --key 'reply-001' --text 'Reply' --quote-id 'ORIG_ID' --quote-from-me false --wait-ack-ms 5000
+node dist/src/cli.js send-file --jid '12025550101@s.whatsapp.net' --key 'file-001' --file ./doc.pdf --mime application/pdf --caption 'Doc' --wait-ack-ms 5000
+node dist/src/cli.js send-contact --jid '12025550101@s.whatsapp.net' --key 'card-001' --name 'Example' --phone '+12025550103' --wait-ack-ms 5000
+node dist/src/cli.js request --key 'msg-001'
+node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' --out ./file.pdf
 ```
 
-Add `--from-me true|false` and `--participant EXACT_JID` if the message ID is ambiguous. Writes a `0600` file (max 64 MiB), never overwrites existing files, preserves partial output on failure, and returns byte count and SHA-256. For an edit standing in for a missing original, pass the envelope ID (passing the missing original ID fails with `PRECONDITION_FAILED` listing `details.edits`).
+## Durable keys, evidence, and retries
+
+| Field                                     | Meaning                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------- |
+| `ok: true`                                | Command processed (not delivery)                                       |
+| `attempt: "sdk-returned"` / `"uncertain"` | Baileys returned vs unknown completion (`errorObserved` may be `true`) |
+| `acceptance: "server-ack"`                | Matching server ack observed                                           |
+| `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)    |
+
+- **Replay**: reusing the exact `--key` with identical args returns the stored record without re-sending (even offline or after restart). Changing any argument fails with `KEY_CONFLICT`.
+- **Timeouts/errors**: never cancel runtime work and never authorize a new `--key`. Inspect `request --key ORIGINAL_KEY`. Outgoing retry cache is disabled so Baileys cannot silently resend.
+- **`--wait-ack-ms MS`** (`0`–`30000`, recommended `5000`): waits for `server-ack` or error without resending; not part of the intent. Adds `wait: {requestedMs, waitedMs, outcome: "accepted"|"error"|"timeout"|"interrupted"}`.
+
+## Quoted replies (`send --quote-id`)
+
+- Pass `--quote-id ID --quote-from-me true|false` (add `--quote-participant JID` for groups, even for own messages). Text-only replies; same exact stored conversation only.
+- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, own-LID, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`.
+
+## Files, contact cards, routes, and downloads
+
+- **`send-file`**: sent as WhatsApp document preserving filename; default MIME `application/octet-stream`; limit 64 MiB. Size/SHA-256 manifest committed before send.
+- **`send-contact`**: one explicit vCard (`--phone` `+` + 8–15 digits; `--name` nonblank `<= 256` UTF-8 bytes). Never verifies membership or creates identity mappings.
+- **Direct PN routes**: new PN sends query USync for a canonical LID (`route.status: "proven"` routes to LID and records `baileys.executeUSyncQuery/lid` identity evidence; `"unproven"` stays on PN). Authorization and `--allow-jid` always check the original PN.
+- **`download`**: add `--from-me` / `--participant` if ambiguous. Writes `0600` (max 64 MiB), never overwrites, preserves partial file on failure. For orphan edits, pass the envelope ID.

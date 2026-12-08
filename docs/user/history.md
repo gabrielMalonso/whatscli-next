@@ -33,14 +33,14 @@ PN and LID histories are never merged. `chat`, `messages`, and `incoming` on a P
 
 ## Message fields
 
-| Field         | Meaning (see [JSON output](output.md#compact-message-defaults) for `compact` omissions)                                                                                      |
+| Field         | Meaning (see [JSON output](output.md#omitted-message-defaults) for omitted defaults)                                                                                         |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `participant` | Author from the message key or message-level participant (group history sync). `null` when absent; never inferred from the chat or PN/LID mappings.                          |
 | `quote`       | One-level received snapshot (`reference`, `source`, `state`, `text`, `contentType`) or `null`. Never fetched from the server; deleted targets hide text.                     |
 | `contacts`    | Shared vCard summary (`source: "shared-content"`, `state`, `cards`) or `null`. Shared numbers/`waid` never establish identity or permission to send.                         |
 | `reactions`   | Latest reaction per sender `[{emoji, fromMe, sender, timestamp}]`, oldest first (`[]` when none). Empty reaction removes that sender; `emoji: null` for encrypted reactions. |
 | `editOf`      | `{jid, id, participant}` when this row is a plain edit envelope standing in for a missing original; otherwise `null`.                                                        |
-| `deletion`    | `{status: "deleted"                                                                                                                                                          | "unknown", source, observedAt}`. `unknown`with`source: null` means no deletion was observed, not that the message exists remotely. |
+| `deletion`    | `{status: "deleted" \| "unknown", source, observedAt}`. `unknown` with `source: null` means no deletion was observed, not that the message exists remotely.                  |
 
 ## Edits, deletions, and replays
 

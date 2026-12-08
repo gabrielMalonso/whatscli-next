@@ -18,7 +18,7 @@ node dist/src/cli.js resync
 
 ## Recovery states
 
-`status` and `start` always include `receiveContinuity` in the envelope; other commands omit it. Steady `recovery` (`open` or `offline`, `attempt: 0`, no reason/code/retry) is omitted everywhere; see [JSON output](../user/output.md#envelope-compaction).
+`status` and `start` always include `receiveContinuity` in the envelope; other commands omit it. Steady `recovery` (`open` or `offline`, `attempt: 0`, no reason/code/retry) is omitted everywhere; see [JSON output](../user/output.md#envelope-defaults-omitted-when-healthystatic).
 
 | `recovery.state`        | Meaning and next step                                                                                            |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
