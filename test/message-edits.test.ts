@@ -11,6 +11,7 @@ import processMessage from 'baileys/lib/Utils/process-message.js';
 import { createRuntime } from '../src/runtime.js';
 import { messageOutput } from '../src/output.js';
 import { Store, encode } from '../src/store.js';
+import type { CommandError } from '../src/errors.js';
 
 const peer = '900000000000101@lid';
 const me = '12025550199@s.whatsapp.net';
@@ -546,5 +547,214 @@ test('runtime projects buffered encrypted upserts and keeps automatic resend con
     );
   } finally {
     await runtime.close();
+  }
+});
+
+const group = '120363000000000009@g.us';
+
+/** Our phone's history record of another person's edit: account perspective, author only on the message. */
+function historyEdit(
+  targetId: string,
+  author = peer,
+  envelopeAuthor = peer,
+): WAMessage {
+  const envelope = proto.WebMessageInfo.fromObject({
+    key: { remoteJid: group, fromMe: false, id: `fictional-history-edit` },
+    participant: envelopeAuthor,
+    messageTimestamp: base + 30,
+    message: {
+      protocolMessage: {
+        key: {
+          remoteJid: group,
+          fromMe: false,
+          id: targetId,
+          participant: author,
+        },
+        type: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT,
+        timestampMs: (base + 30) * 1000,
+        editedMessage: {
+          documentMessage: {
+            mimetype: 'application/pdf',
+            fileName: 'fictional.pdf',
+            fileLength: 397,
+            caption: 'Fictional nota fiscal',
+            mediaKey: Buffer.alloc(32, 1),
+            directPath: '/fictional/path',
+          },
+        },
+      },
+    },
+  });
+  assert.ok(envelope.key);
+  return { ...envelope, key: envelope.key };
+}
+
+test('a plain edit whose original is not stored stands in for it until the original arrives', () => {
+  const f = fixture();
+  let store = f.store;
+  const envelope = historyEdit('fictional-missing');
+  try {
+    store.observeMessage(envelope);
+    store.observeMessage({
+      key: {
+        remoteJid: group,
+        fromMe: false,
+        id: 'fictional-reaction',
+        participant: '900000000000102@lid',
+      },
+      messageTimestamp: base + 40,
+      message: {
+        reactionMessage: {
+          key: {
+            remoteJid: group,
+            fromMe: false,
+            id: 'fictional-missing',
+            participant: peer,
+          },
+          text: '✅',
+          senderTimestampMs: (base + 40) * 1000,
+        },
+      },
+    });
+    const row = store.messages(group).find((m) => m.key.id === envelope.key.id);
+    assert.ok(row);
+    const view = store.messageView(row);
+    assert.equal(view.text, 'Fictional nota fiscal');
+    assert.equal(view.contentType, 'documentMessage');
+    assert.deepEqual(view.media, {
+      mimetype: 'application/pdf',
+      fileName: 'fictional.pdf',
+      bytes: 397,
+    });
+    assert.deepEqual(view.editOf, {
+      jid: group,
+      id: 'fictional-missing',
+      participant: peer,
+    });
+    assert.deepEqual(
+      view.reactions.map((reaction) => reaction.emoji),
+      ['✅'],
+    );
+    assert.deepEqual(
+      store.search('nota', 10, 0).map((m) => m.key.id),
+      [envelope.key.id],
+    );
+    const media = store.mediaMessage({ jid: group, id: envelope.key.id! });
+    assert.equal(media.message?.documentMessage?.directPath, '/fictional/path');
+    assert.equal(media.key.id, envelope.key.id);
+    assert.throws(
+      () => store.mediaMessage({ jid: group, id: 'fictional-missing' }),
+      (error: CommandError) =>
+        error.code === 'PRECONDITION_FAILED' &&
+        JSON.stringify(error.details) ===
+          JSON.stringify({ edits: [envelope.key.id] }),
+    );
+    store.close();
+    store = new Store(f.directory);
+    // History sync stores the original with its author on the message only.
+    store.observeMessage({
+      key: { remoteJid: group, fromMe: false, id: 'fictional-missing' },
+      participant: peer,
+      messageTimestamp: base,
+      message: {
+        documentMessage: { mimetype: 'application/pdf', fileName: 'old.pdf' },
+      },
+    });
+    assert.deepEqual(
+      store.messages(group).map((m) => m.key.id),
+      ['fictional-reaction', 'fictional-missing'],
+    );
+    const original = store.message({
+      remoteJid: group,
+      id: 'fictional-missing',
+      fromMe: false,
+      participant: '',
+    });
+    assert.ok(original);
+    assert.equal(messageOutput(original).text, 'Fictional nota fiscal');
+    assert.deepEqual(
+      store.search('nota', 10, 0).map((m) => m.key.id),
+      ['fictional-missing'],
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test('an account-perspective edit applies to a stored original only from its own author', () => {
+  for (const author of [peer, '900000000000102@lid']) {
+    const { store } = fixture();
+    const key = {
+      remoteJid: group,
+      id: 'fictional-target',
+      fromMe: false,
+      participant: peer,
+    };
+    try {
+      store.observeMessage({
+        key,
+        messageTimestamp: base,
+        message: { conversation: 'Fictional typo' },
+      });
+      // A different envelope author naming someone else's message is not an edit of it.
+      store.observeMessage(historyEdit('fictional-target', peer, author));
+      assert.equal(
+        text(store, key),
+        author === peer ? 'Fictional nota fiscal' : 'Fictional typo',
+      );
+      const envelope = store
+        .messages(group)
+        .find((m) => m.key.id === 'fictional-history-edit');
+      assert.equal(envelope === undefined, author === peer);
+      if (envelope) assert.equal(store.messageView(envelope).editOf, null);
+    } finally {
+      store.close();
+    }
+  }
+});
+
+test('upgrade materializes stored orphan edits and indexes their text once', () => {
+  const f = fixture();
+  const envelope = historyEdit('fictional-missing');
+  f.store.db
+    .prepare('INSERT INTO messages VALUES (?,?,?,?,?,?)')
+    .run(group, envelope.key.id!, 0, '', base + 30, encode(envelope));
+  f.store.set('migration', 'orphan-message-edits-v1', false);
+  f.store.close();
+  const store = new Store(f.directory);
+  try {
+    assert.deepEqual(
+      store.search('nota', 10, 0).map((m) => m.key.id),
+      [envelope.key.id],
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test('deleting a missing original withholds the edit standing in for it, search included', () => {
+  const { store } = fixture();
+  const envelope = historyEdit('fictional-missing');
+  try {
+    store.observeMessage(envelope);
+    assert.equal(store.search('nota', 10, 0).length, 1);
+    store.deleteMessages({
+      keys: [
+        {
+          remoteJid: group,
+          id: 'fictional-missing',
+          fromMe: false,
+          participant: peer,
+        },
+      ],
+    });
+    assert.equal(store.search('nota', 10, 0).length, 0);
+    const row = store.messages(group).find((m) => m.key.id === envelope.key.id);
+    assert.ok(row);
+    const view = store.messageView(row);
+    assert.equal(view.deletion.status, 'deleted');
+    assert.equal(view.text, null);
+  } finally {
+    store.close();
   }
 });

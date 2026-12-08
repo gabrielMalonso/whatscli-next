@@ -50,6 +50,7 @@ import {
   isMessageEdit,
   messageEditTarget,
   messageEditTimestamp,
+  plainEditedContent,
   retainMessageSecret,
   withoutDerivedMessageEdit,
 } from './message-edits.js';
@@ -469,6 +470,7 @@ export class Store {
       this.recoverLegacy();
       this.initializeQueries();
       this.recoverMessageEdits();
+      this.recoverOrphanMessageEdits();
       this.recordMissingArrivals();
     } catch (error) {
       opened?.close();
@@ -616,7 +618,13 @@ export class Store {
         ))
     )
       return;
-    const text = (messageText(normalizeMessageContent(message.message)) ?? '')
+    // An edit whose original is not stored is searchable by the content it carries.
+    const orphan = isMessageEdit(message)
+      ? this.orphanEdit(message)
+      : undefined;
+    if (orphan && this.deletion(orphan.target)) return;
+    const content = orphan?.content ?? message.message;
+    const text = (messageText(normalizeMessageContent(content)) ?? '')
       .normalize('NFKC')
       .toLowerCase();
     this.db
@@ -2230,6 +2238,10 @@ export class Store {
       }
       this.writeObservedMessage(message, chatObserved);
       this.retryMessageEdits(message.key);
+      // Group history sync can carry the author only on the message, not its key.
+      const author = messageParticipant(message);
+      if (!message.key.fromMe && !message.key.participant && author)
+        this.retryMessageEdits({ ...message.key, participant: author });
       if (
         reaction ||
         (!chatObserved && source === undefined) ||
@@ -2792,11 +2804,24 @@ export class Store {
         `SELECT json FROM messages WHERE ${clauses.join(' AND ')} LIMIT 2`,
       )
       .all(...args);
-    if (rows.length === 0)
+    if (rows.length === 0) {
+      // Only an edit of the original may have arrived; name it, never guess.
+      const edits = this.orphanEditRows(ref.jid, ref.id)
+        .filter(
+          ({ target }) =>
+            (ref.fromMe === undefined || target.fromMe === ref.fromMe) &&
+            (ref.participant === undefined ||
+              (target.participant || '') === ref.participant),
+        )
+        .map(({ message }) => message.key.id!);
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'Message is not stored for that exact identity',
+        edits.length
+          ? 'Message is not stored for that exact identity; only an edit of it is, under the ID in details.edits'
+          : 'Message is not stored for that exact identity',
+        edits.length ? { details: { edits: [...new Set(edits)] } } : undefined,
       );
+    }
     if (rows.length > 1)
       throw new CommandError(
         'PRECONDITION_FAILED',
@@ -2811,18 +2836,63 @@ export class Store {
     return message;
   }
 
+  /**
+   * The stored message whose media `download` reads. An edit envelope whose
+   * original is not stored carries the edited media itself; other protocol
+   * envelopes have none.
+   */
+  mediaMessage(ref: Parameters<Store['locateMessage']>[0]): WAMessage {
+    const message = this.locateMessage(ref);
+    if (!isMessageEdit(message)) return message;
+    const orphan = this.orphanEdit(message);
+    if (!orphan)
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'That ID is an edit envelope; download the edited message by its own ID',
+      );
+    if (this.deletion(orphan.target))
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'Message content is unavailable after deletion or an uncertain chat deletion boundary',
+      );
+    return { ...message, message: orphan.content };
+  }
+
   messageView(message: WAMessage, options: { reactions?: boolean } = {}) {
-    const deletion = this.deletion(message.key);
+    const orphan = isMessageEdit(message)
+      ? this.orphanEdit(message)
+      : undefined;
+    // The envelope stands in for its missing original: the original's deletion
+    // and reactions are this content's too.
+    const deletion =
+      this.deletion(message.key) ??
+      (orphan ? this.deletion(orphan.target) : undefined);
+    const targetMessage = orphan && {
+      key: orphan.target,
+      participant: orphan.target.participant ?? null,
+    };
     return messageOutput(message, {
       ...(deletion ? { deletion } : {}),
+      ...(orphan
+        ? {
+            edit: {
+              content: orphan.content,
+              target: {
+                jid: orphan.target.remoteJid ?? null,
+                id: orphan.target.id ?? null,
+                participant: orphan.target.participant || null,
+              },
+            },
+          }
+        : {}),
       // Reactions follow the body: deletion evidence withholds them too.
       ...(options.reactions === false || deletion
         ? {}
         : {
-            reactions: latestReactions(
-              message,
-              this.reactionEnvelopes(message),
-            ),
+            reactions: latestReactions(message, [
+              ...this.reactionEnvelopes(message),
+              ...(targetMessage ? this.reactionEnvelopes(targetMessage) : []),
+            ]),
           }),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
@@ -2834,7 +2904,9 @@ export class Store {
    * messages of the chat share that ID must the target key's direction and
    * author match too.
    */
-  private reactionEnvelopes(message: WAMessage): WAMessage[] {
+  private reactionEnvelopes(
+    message: Pick<WAMessage, 'key' | 'participant'>,
+  ): WAMessage[] {
     const { remoteJid: jid, id } = message.key;
     if (!jid || !id) return [];
     const envelopes = this.statement(
@@ -2946,6 +3018,14 @@ export class Store {
       )
       .run(...identity, at, source);
     const [jid, id, fromMe, participant] = identity;
+    // An edit standing in for this missing original loses its searchable text too.
+    // A whole-chat deletion already reaches every envelope row itself.
+    if (!entireChat)
+      for (const orphan of this.orphanEditRows(jid, id))
+        if (encode(this.deletionKey(orphan.target)) === encode(identity))
+          this.db
+            .prepare('DELETE FROM message_text WHERE message_rowid=?')
+            .run(orphan.rowid);
     const rows = fromMe
       ? this.db
           .prepare(
@@ -3130,6 +3210,129 @@ export class Store {
     }
   }
 
+  private addPendingEdit(target: WAMessageKey, envelope: WAMessageKey): void {
+    const identity = encode(this.deletionKey(target));
+    const pending =
+      this.get<WAMessageKey[]>('message-edit-pending', identity) ?? [];
+    if (!pending.some((key) => encode(key) === encode(envelope)))
+      this.set('message-edit-pending', identity, [...pending, envelope]);
+  }
+
+  /**
+   * A plain edit recorded from this account's perspective, as our own phone's
+   * history sync stores another person's edit: the embedded key says fromMe
+   * false and, in a group, names the author. Authors edit only their own
+   * messages, so the target must be the envelope author's message in this
+   * exact chat. Encrypted edits always arrive in the sender's perspective.
+   */
+  private receiverRelativeTarget(
+    envelope: WAMessage,
+    target: WAMessageKey,
+  ): WAMessageKey | undefined {
+    const jid = envelope.key.remoteJid;
+    if (
+      !jid ||
+      !target.id ||
+      envelope.key.fromMe !== false ||
+      !normalizeMessageContent(envelope.message)?.protocolMessage ||
+      (target.remoteJid && target.remoteJid !== jid)
+    )
+      return undefined;
+    const author = messageParticipant(envelope);
+    const direct = isPn(jid) || isLid(jid);
+    if (
+      direct
+        ? target.participant && target.participant !== jid
+        : !author || target.participant !== author
+    )
+      return undefined;
+    const exact: WAMessageKey = {
+      remoteJid: jid,
+      id: target.id,
+      fromMe: false,
+      participant: direct ? (envelope.key.participant ?? null) : author,
+    };
+    if (direct || this.messageRow(exact)) return exact;
+    // History sync stores a group author only on the message, in the empty slot.
+    const slot = { ...exact, participant: '' };
+    const row = this.messageRow(slot);
+    return row && messageParticipant(decodeMessage(String(row.json))) === author
+      ? slot
+      : exact;
+  }
+
+  /**
+   * The local target of a plain edit whose original is not stored, so its own
+   * envelope is the only evidence of the current content.
+   */
+  orphanEdit(
+    message: WAMessage,
+  ): { target: WAMessageKey; content: proto.IMessage } | undefined {
+    const content = plainEditedContent(message);
+    if (
+      !content ||
+      this.get<boolean>(
+        'resolved-message-edit',
+        encode(this.deletionKey(message.key)),
+      )
+    )
+      return undefined;
+    const raw = messageEditTarget(message);
+    const target =
+      raw?.fromMe === true
+        ? this.senderRelativeTarget(message, raw)
+        : raw?.fromMe === false
+          ? this.receiverRelativeTarget(message, raw)
+          : undefined;
+    if (!target?.id || target.id === message.key.id) return undefined;
+    return { target, content };
+  }
+
+  /** Stored plain edits in this chat standing in for the missing original `id`. */
+  private orphanEditRows(jid: string, id: string) {
+    return this.db
+      .prepare(
+        `SELECT rowid,json FROM messages WHERE jid=?
+        AND instr(json,'"MESSAGE_EDIT"')>0 AND instr(json,?)>0`,
+      )
+      .all(jid, JSON.stringify(id))
+      .flatMap((row) => {
+        const message = decodeMessage(String(row.json));
+        const target = this.orphanEdit(message)?.target;
+        return target?.id === id
+          ? [{ rowid: Number(row.rowid), message, target }]
+          : [];
+      });
+  }
+
+  private recoverOrphanMessageEdits(): void {
+    if (this.get<boolean>('migration', 'orphan-message-edits-v1')) return;
+    this.transaction(() => {
+      const rows = this.db
+        .prepare(
+          `SELECT rowid,jid,timestamp,json FROM messages
+          WHERE instr(json,'"protocolMessage"')>0 ORDER BY timestamp,rowid`,
+        )
+        .all();
+      for (const row of rows) {
+        const message = decodeMessage(String(row.json));
+        if (!plainEditedContent(message) || this.deletion(message.key))
+          continue;
+        this.observeMessageEdit(message);
+        this.db
+          .prepare('DELETE FROM message_text WHERE message_rowid=?')
+          .run(Number(row.rowid));
+        this.indexMessage(
+          Number(row.rowid),
+          String(row.jid),
+          Number(row.timestamp),
+          message,
+        );
+      }
+      this.set('migration', 'orphan-message-edits-v1', true);
+    });
+  }
+
   private observeMessageEdit(envelope: WAMessage): void {
     if (!envelope.key.id) return;
     const rawTarget = messageEditTarget(envelope);
@@ -3138,7 +3341,9 @@ export class Store {
     const target =
       rawTarget?.fromMe === true
         ? this.senderRelativeTarget(envelope, rawTarget)
-        : undefined;
+        : rawTarget?.fromMe === false
+          ? this.receiverRelativeTarget(envelope, rawTarget)
+          : undefined;
     if (!target?.id || target.id === envelope.key.id) {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
@@ -3152,11 +3357,7 @@ export class Store {
     const encrypted = !!normalizeMessageContent(envelope.message)
       ?.secretEncryptedMessage;
     if (!original?.message || (encrypted && !secret)) {
-      const identity = encode(this.deletionKey(target));
-      const pending =
-        this.get<WAMessageKey[]>('message-edit-pending', identity) ?? [];
-      if (!pending.some((key) => encode(key) === encode(envelope.key)))
-        this.set('message-edit-pending', identity, [...pending, envelope.key]);
+      this.addPendingEdit(target, envelope.key);
       this.event('message-edit-unavailable', {
         jid: target.remoteJid,
         id: target.id,

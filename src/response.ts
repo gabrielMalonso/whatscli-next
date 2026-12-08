@@ -54,7 +54,14 @@ function compactMessage(value: unknown): unknown {
   if (!message) return value;
   const result = { ...message };
   // Only these optional fields have an absent = null contract in compact output.
-  for (const field of ['quote', 'contacts', 'media', 'stubType', 'status']) {
+  for (const field of [
+    'quote',
+    'contacts',
+    'media',
+    'stubType',
+    'status',
+    'editOf',
+  ]) {
     if (message[field] === null) delete result[field];
   }
   // Absent reactions: no sender has a current reaction.

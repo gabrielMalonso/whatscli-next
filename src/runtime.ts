@@ -1603,13 +1603,19 @@ export function createRuntime(
             'PRECONDITION_FAILED',
             'Media download requires network access; restart without --offline',
           );
-        const message = store.locateMessage({
+        const message = store.mediaMessage({
           ...command,
           id: command.messageId,
         });
-        const media = assertMediaContent(
-          normalizeMessageContent(message.message),
-        );
+        let media: ReturnType<typeof assertMediaContent>;
+        try {
+          media = assertMediaContent(normalizeMessageContent(message.message));
+        } catch {
+          throw new CommandError(
+            'PRECONDITION_FAILED',
+            'Message has no downloadable media',
+          );
+        }
         if (toNumber(media.fileLength ?? 0) > MAX_FILE_BYTES)
           throw new CommandError(
             'PRECONDITION_FAILED',

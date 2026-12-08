@@ -35,6 +35,7 @@ Compact rows omit a field only when its full value is the documented default bel
 | `status`                                 | `null`                                                | The SDK reported no message status. Status `0` and every other number are kept. Acceptance, delivery, read, and phone confirmation stay separate evidence.                                                                                             |
 | `deletion`                               | `{status: "unknown", source: null, observedAt: null}` | No local deletion or deletion-boundary evidence. Remote availability is still unknown. `deleted` rows and `unknown` rows with a source or time (such as `chat-delete-boundary`) keep the full object, and their bodies are withheld before formatting. |
 | `quote`, `contacts`, `media`, `stubType` | `null`                                                | No component in the public projection. Missing media does not prove remote media is unavailable; a missing quote means no local quote evidence. Present components keep all public fields.                                                             |
+| `editOf`                                 | `null`                                                | The row is not an edit standing in for a missing original.                                                                                                                                                                                             |
 
 Read optional fields with a default (for example, `row.get("status")` in Python or `row.status ?? null` in JavaScript) rather than indexing them directly.
 
@@ -91,6 +92,10 @@ Breaking for compact consumers: `messages` used to return `data` as `{jid, messa
 ### Group authors, reactions and messages --after
 
 Additive. `participant` now also reads the message's own participant field when its key has none, so group messages from history sync show their author instead of `null`; an existing value never changes. Every message row gains `reactions` (full output: always present; compact: omitted when `[]`). `messages --after` is a new mode whose `data` is a listing object; `messages` without `--after` still returns an array.
+
+### Edits whose original is not stored
+
+Additive. Every message row gains `editOf` (full output: always present; compact: omitted when `null`). A plain edit envelope whose original message is not stored now shows the edited `text`, `contentType`, `media` and the original's reactions, with `editOf: {jid, id, participant}` naming the original. Before, the row was an opaque `protocolMessage` with `text: null`. Search finds its text and `download` accepts its ID.
 
 ### Build identity
 
