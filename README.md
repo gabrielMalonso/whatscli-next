@@ -1,14 +1,12 @@
 # whatscli-next
 
-A small WhatsApp CLI for agents. Read locally stored conversations, send messages and files, and manage chat state with JSON commands.
+A small, JSON-only WhatsApp CLI for agents. Read locally stored conversations, send messages and files, and manage chat state over a private Unix socket.
 
-Built with TypeScript, SQLite, and [Baileys](https://github.com/WhiskeySockets/Baileys). A background process manages the connection, and CLI clients communicate with it over a private Unix socket.
+Built with TypeScript, SQLite, and [Baileys](https://github.com/WhiskeySockets/Baileys). One background daemon per data directory owns the WhatsApp connection and SQLite writes.
 
 ## Get started
 
-Requires **Node.js 24.18+ (24.x)** and **pnpm 10.24.0**.
-
-Install from source:
+Requires **Node.js 24.18+ (24.x)** and **pnpm 10.24.0** (Linux tested; macOS unverified; no npm package published).
 
 ```sh
 git clone https://github.com/gabrielMalonso/whatscli-next.git
@@ -19,38 +17,31 @@ pnpm verify:build
 node dist/src/cli.js help
 ```
 
-Follow [Getting started](docs/user/getting-started.md) to pair your account.
-
-Use `--account NAME` on every command to keep named accounts in separate private directories. Without a selector, commands use the default session; `--data-dir PATH` selects an explicit directory.
-
-Linux has been tested; macOS has not been verified. No npm package is published.
+Follow [Getting started](docs/user/getting-started.md) to pair an account. Select sessions with `--account NAME` or `--data-dir PATH` (or set `WHATSCLI_ACCOUNT`, `WHATSCLI_DATA_DIR`, `WHATSCLI_EXPECT_ACCOUNT`, `WHATSCLI_OUTPUT=compact`, and `WHATSCLI_MAX_TEXT` in the environment).
 
 ## What it does
 
-- List and search locally stored chats and messages.
+- List, filter, and search locally stored chats and messages, with token-efficient `--output compact` and `--max-text`.
 - Resolve international phone numbers and inspect contact identity evidence.
-- Send text, quoted replies, documents, and individual contact cards.
-- Download media and request changes to archive and read state.
-- Record send intents before sending, using durable keys to prevent repeated attempts.
-- Check local status, diagnose recovery issues, and back up private SQLite data.
+- Send text, quoted replies, documents, and individual contact cards with durable idempotency keys (`--key`).
+- Download media and manage archive/read state with `--if-latest-incoming` guards.
+- Check runtime status, diagnose recovery issues, back up SQLite, and enable opt-in local observability.
 
-Each command writes one JSON response to stdout. Diagnostics go to stderr. Use Node directly when another program needs to consume the output.
-
-Message history is partial. A successful command does not confirm delivery, and uncertain sends are never retried automatically. Credentials and messages are **not encrypted at rest**. Keep the data directory and backups private.
+Every command writes one JSON object to stdout; diagnostics go to stderr. Local history is partial, command success does not prove delivery, uncertain sends are never retried automatically, and data is **not encrypted at rest**.
 
 ## Documentation
 
 Browse the [documentation index](docs/README.md) or start with:
 
-- [Getting started](docs/user/getting-started.md) — installation, pairing, and data directories.
-- [Agent quick reference](docs/user/agents.md) — common workflows and safe retry rules.
-- [History and search](docs/user/history.md) — chat filters, pagination, and message visibility.
-- [JSON output](docs/user/output.md) — response formats, errors, and compact output.
-- [Runtime and recovery](docs/operations/runtime.md) — disconnections, shutdown, and receiving limits.
+- [Getting started](docs/user/getting-started.md) — installation, pairing, env defaults, and data directories.
+- [Agent quick reference](docs/user/agents.md) — compact workflows, guards, and safe retry rules.
+- [JSON output](docs/user/output.md) — `full` vs `compact` contracts, `--max-text`, and error codes.
+- [History and search](docs/user/history.md) — filters, pagination, edits, reactions, and deletions.
+- [Runtime and recovery](docs/operations/runtime.md) — connection states, retries, shutdown, and limits.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, checks, and project scope. For implementation details, read the [architecture overview](docs/internals/overview.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, [AGENTS.md](AGENTS.md) for repository invariants, and [docs/internals/overview.md](docs/internals/overview.md) for architecture.
 
 ## License
 

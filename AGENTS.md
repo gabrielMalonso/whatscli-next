@@ -11,9 +11,10 @@
 - SDK return, acceptance, delivery, read and a person's phone confirmation are separate evidence. Do not advance observed chat state optimistically.
 - Never expose raw SDK messages, credential objects or embedded cryptographic material in public projections or diagnostics.
 
-## Verification and private state
+## Verification, docs, and private state
 
 - Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing, `pnpm lint` and `pnpm format:check` for code quality, `pnpm check` for types, and `pnpm test` for meaningful behavior checks. Run `pnpm verify:build` after the final build/test. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
+- Update `docs/user/output.md`, `docs/user/agents.md`, and affected `docs/operations/*` or `docs/internals/*` guides in the same PR whenever CLI flags, env vars, compact output shapes, or architecture change.
 - Automated tests must use fictional fixtures and injected I/O. They must not depend on real WhatsApp.
 - Keep credentials, private databases, messages, logs, and pairing images out of source directories and commits. `.private/`, `.tmp/`, `node_modules/`, and `dist/` remain local and ignored.
 - Never connect a second runtime to an active session directory. Preserve unfamiliar files and work; do not kill processes or delete sessions as recovery shortcuts.

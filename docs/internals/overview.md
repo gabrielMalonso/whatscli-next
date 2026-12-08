@@ -1,51 +1,33 @@
 # Architecture overview
 
 ```text
-agent → CLI → private Unix socket → daemon → Baileys
-                                      ↓
-                                      SQLite
+agent → CLI → private Unix socket → daemon → dispatch → runtime → Baileys
+                                                            ↓
+                                                          SQLite
 ```
 
 ## Ownership and transport
 
-Only the daemon owns the WhatsApp connection and writes to SQLite. A lifetime SQLite lock enforces one writer per data directory. The JSONL probe uses the same runtime and must not share a directory with an active daemon.
-
-The CLI resolves `--account NAME` to `accounts/<lowercase-name>` under the platform's default data location, then passes only the resolved directory to the daemon. There is no account registry or shared connection manager. `--data-dir PATH` remains an alternative; omitting both retains the default session.
-
-Startup recovers owned, private stale sockets while preserving active sockets and unfamiliar files. The complete Unix socket path must fit within 100 bytes.
-
-Each CLI invocation starts a new Node process without loading the SDK, Store, or connection runtime. RPC uses one newline-delimited response, an inclusive 8 MiB response cap, and a single transport attempt. Fragment assembly scans each decoded fragment once, then joins and parses the first complete line.
-
-A command with `--expect-account` travels as `{"command": "expect-account", "expectAccount": DIGITS, "request": COMMAND}`, where `COMMAND` is the ordinary request. The daemon, like the JSONL probe, compares it with the linked credentials' own PN JID before the shutdown check and before any read, persist or SDK call. A daemon built before the check rejects the wrapper as an unknown command instead of dropping the expectation, and the CLI reports that as `PROTOCOL`. A plain command carrying `expectAccount` is rejected.
-
-Full and compact output use the same socket payload. Smaller pages reduce transport volume.
-
-The flat socket/JSONL request reserves `id` for correlation. Downloads use a separate `messageId`:
-
-```json
-{"id":"rpc-example","command":"download","jid":"12025550101@s.whatsapp.net","messageId":"EXAMPLE_MESSAGE_ID","path":"/private/example-download.txt","fromMe":true}
-```
-
-A missing `messageId` is rejected. CLI `download --id MESSAGE_ID` still selects the media message.
+- **Single writer**: only the daemon (or standalone JSONL `probe`) owns the WhatsApp connection and SQLite handle, enforced by a lifetime SQLite writer lock. Never run two runtimes against one data directory.
+- **Account selection**: the CLI resolves `--account NAME` / `WHATSCLI_ACCOUNT` to `accounts/<lowercase-name>` under the platform state dir (or `--data-dir` / `WHATSCLI_DATA_DIR`), passing only the resolved directory to the daemon. Socket paths must be `<= 100` bytes.
+- **Lean CLI startup**: each CLI invocation runs without loading Baileys, SQLite, or the runtime. RPC is one newline-delimited JSON request/response per call (8 MiB response cap). `--output compact` and `--max-text` run in the CLI after the response arrives; socket payloads are unchanged.
+- **Unified dispatch**: `dispatch.ts` handles parsing, `--expect-account` verification (via the `expect-account` wrapper before any read/write/SDK call), `stoppingGuard`, runtime execution, envelope assembly, and the error boundary for both `daemon.ts` and `probe.ts`. Observability recording runs **post-response** without `AsyncLocalStorage`.
+- **Wire correlation**: `id` is reserved for RPC correlation. `download` uses `messageId`; guarded mutations use `guarded-archive` / `guarded-mark-read`; filtered/enriched `chats` uses `filtered-chats` (so older daemons fail with `PROTOCOL` instead of silently ignoring guards/filters).
 
 ## Persistence and evidence
 
-Authentication, observations, and immutable operation intents are stored in `probe.sqlite`. The intent and message ID are committed before SDK invocation. Exact-key replay returns the original record without another attempt; completion failures preserve the committed intent and independently recorded receipts.
-
-Body/search updates, outcome changes, and their journals commit or roll back together. Deletion batches are atomic. SQLite transactions cannot undo remote effects or establish delivery.
-
-See [storage](storage.md) for schema and search rules, [message content and observations](message-content.md) for card encoding and deletion/activity normalization, and [read/unread internals](read-unread.md) for SDK confirmation limits. [Command evidence](../user/evidence.md) explains how to interpret results.
-
-Credentials and messages are not encrypted at rest. [Privacy](../operations/privacy.md), [backup/recovery](../operations/backup.md), and [runtime recovery](../operations/runtime.md) cover operational requirements. [Observability](observability-architecture.md) is a separate best-effort recorder, not authoritative operation state.
+- All durable state (auth keys, messages, tombstones/audits, immutable operation intents, pending chat state, identity mappings, events) lives in `probe.sqlite`, **unencrypted at rest**.
+- Send/mutation intents and generated message IDs commit before SDK invocation. Exact-key replay returns the original record without another SDK call. Body/search/tombstone/journal updates commit atomically.
 
 ## Source map
 
-| Area                       | Entry points                                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| CLI and daemon lifecycle   | [cli.ts](../../src/cli.ts), [daemon.ts](../../src/daemon.ts)                                               |
-| Runtime and operations     | [runtime.ts](../../src/runtime.ts), [operations.ts](../../src/operations.ts)                               |
-| Socket and projections     | [rpc.ts](../../src/rpc.ts), [protocol.ts](../../src/protocol.ts), [response.ts](../../src/response.ts)     |
-| Storage and authentication | [store.ts](../../src/store.ts), [store-schema.ts](../../src/store-schema.ts), [auth.ts](../../src/auth.ts) |
-| Identity and routing       | [identity.ts](../../src/identity.ts), [send-route.ts](../../src/send-route.ts)                             |
+| Area                        | Modules                                                                                                                                                                                                                                                                                |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI & response formatting   | [cli.ts](../../src/cli.ts), [response.ts](../../src/response.ts), [paths.ts](../../src/paths.ts), [private-paths.ts](../../src/private-paths.ts)                                                                                                                                       |
+| Daemon, probe & RPC         | [daemon.ts](../../src/daemon.ts), [probe.ts](../../src/probe.ts), [dispatch.ts](../../src/dispatch.ts), [rpc.ts](../../src/rpc.ts), [protocol.ts](../../src/protocol.ts)                                                                                                               |
+| Runtime & operations        | [runtime.ts](../../src/runtime.ts), [operations.ts](../../src/operations.ts), [health.ts](../../src/health.ts), [wa-version.ts](../../src/wa-version.ts), [protocol-signals.ts](../../src/protocol-signals.ts), [frame-census.ts](../../src/frame-census.ts)                           |
+| Storage & auth              | [store.ts](../../src/store.ts), [store-schema.ts](../../src/store-schema.ts), [store-types.ts](../../src/store-types.ts), [store-classify.ts](../../src/store-classify.ts), [store-codec.ts](../../src/store-codec.ts), [auth.ts](../../src/auth.ts), [backup.ts](../../src/backup.ts) |
+| Identity, routing & content | [identity.ts](../../src/identity.ts), [send-route.ts](../../src/send-route.ts), [quoted-text.ts](../../src/quoted-text.ts), [contact-card.ts](../../src/contact-card.ts), [message-edits.ts](../../src/message-edits.ts), [media.ts](../../src/media.ts)                               |
+| Observability & diagnostics | [observability.ts](../../src/observability.ts), [observability-runtime.ts](../../src/observability-runtime.ts), [observability-context.ts](../../src/observability-context.ts), [diagnostics.ts](../../src/diagnostics.ts), [errors.ts](../../src/errors.ts)                           |
 
-See [Contributing](../../CONTRIBUTING.md) for setup, checks, and testing boundaries.
+See [storage](storage.md), [message content](message-content.md), [read/unread internals](read-unread.md), [observability architecture](observability-architecture.md), and [Baileys dependency](baileys.md).

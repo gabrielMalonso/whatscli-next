@@ -20,7 +20,7 @@ If ancestry is missing during admission, the request returns `NOT_RUNNING` rathe
 
 Unsafe paths return `PRECONDITION_FAILED`, not a "daemon absent" result. Refusal preserves existing content and permissions; it does not chmod, chown, relocate, remove locks, or reset sessions. Investigate the path with its owner. A later explicit start validates it again.
 
-See [error handling](../user/output.md#command-errors-and-safe-next-steps).
+See [error handling](../user/output.md#error-codes).
 
 ### Files and backups
 
