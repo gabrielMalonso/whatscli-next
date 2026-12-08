@@ -350,8 +350,7 @@ test('compact enrichment drops label times and own-JID label jids, never provena
     seed(store);
     const rows = store.chats(100, 0, {}, ['contact', 'last-message']);
     const full = publicResponse(rows);
-    assert.deepEqual(formatResponse('chats', full, 'full'), full);
-    const compact = formatResponse('chats', full, 'compact').data as Row[];
+    const compact = formatResponse('chats', full).data as Row[];
     const byJid = new Map(compact.map((row) => [row.jid, row]));
     assert.deepEqual(
       (byJid.get(lidJoao)?.contact as Record<string, unknown>).labels,
@@ -372,11 +371,11 @@ test('compact enrichment drops label times and own-JID label jids, never provena
       labels: [],
     });
     const results = store.contactSearch('joao');
-    const contacts = formatResponse(
-      'contacts',
-      publicResponse(results),
-      'compact',
-    ).data as { jid: string; contact: { labels: Record<string, unknown>[] } }[];
+    const contacts = formatResponse('contacts', publicResponse(results))
+      .data as {
+      jid: string;
+      contact: { labels: Record<string, unknown>[] };
+    }[];
     assert.deepEqual(
       contacts.map((row) =>
         row.contact.labels.map((label) => label.jid ?? row.jid),
@@ -419,8 +418,6 @@ test('offline CLI triage: kind, include and contacts lookup through the daemon',
   assert.equal((await cli(directory, 'start', '--offline')).ok, true);
   const page = await cli(
     directory,
-    '--output',
-    'compact',
     'chats',
     '--unread',
     'true',

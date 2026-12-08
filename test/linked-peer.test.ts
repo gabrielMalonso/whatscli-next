@@ -529,16 +529,12 @@ test('compact output compacts linkedPeer, omits unknown peer, and keeps the supe
     latestIncoming: null,
   };
   for (const action of ['messages', 'incoming', 'chat']) {
-    const compact = formatResponse(
-      action,
-      {
-        ok: true,
-        data: action === 'messages' ? [] : null,
-        linkedPeer,
-        source: 'local',
-      },
-      'compact',
-    );
+    const compact = formatResponse(action, {
+      ok: true,
+      data: action === 'messages' ? [] : null,
+      linkedPeer,
+      source: 'local',
+    });
     assert.deepEqual(compact.linkedPeer, {
       mapping: 'known',
       jid: lid,
@@ -546,16 +542,12 @@ test('compact output compacts linkedPeer, omits unknown peer, and keeps the supe
       hasMessages: true,
       activityAt: 500,
     });
-    const unknownCompact = formatResponse(
-      action,
-      {
-        ok: true,
-        data: action === 'messages' ? [] : null,
-        linkedPeer: { mapping: 'unknown', jid: null },
-        source: 'local',
-      },
-      'compact',
-    );
+    const unknownCompact = formatResponse(action, {
+      ok: true,
+      data: action === 'messages' ? [] : null,
+      linkedPeer: { mapping: 'unknown', jid: null },
+      source: 'local',
+    });
     assert.equal('linkedPeer' in unknownCompact, false);
   }
   const superseded = {
@@ -564,20 +556,16 @@ test('compact output compacts linkedPeer, omits unknown peer, and keeps the supe
     mapping: 'known',
     observedAt: 1700000000000,
   };
-  const compact = formatResponse(
-    'chat',
-    {
-      ok: true,
-      data: {
-        jid: pn,
-        name: null,
-        unread: null,
-        pending: { unread: { key: 'k', value: true, superseded } },
-        observedAt: 1,
-      },
+  const compact = formatResponse('chat', {
+    ok: true,
+    data: {
+      jid: pn,
+      name: null,
+      unread: null,
+      pending: { unread: { key: 'k', value: true, superseded } },
+      observedAt: 1,
     },
-    'compact',
-  );
+  });
   assert.deepEqual((compact.data as { pending: unknown }).pending, {
     unread: { key: 'k', value: true, superseded },
   });
@@ -612,16 +600,6 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     await cli(directory, 'stop');
   });
   assert.equal((await cli(directory, 'start', '--offline')).ok, true);
-  const expected = {
-    mapping: 'known',
-    jid: lid,
-    observedChat: true,
-    hasMessages: true,
-    activity: { timestamp: 300, source: 'chat.conversationTimestamp' },
-    unread: true,
-    archived: null,
-    latestIncoming: { id: 'in-lid', timestamp: 300, available: true },
-  };
   const expectedCompact = {
     mapping: 'known',
     jid: lid,
@@ -631,20 +609,15 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     unread: true,
     latestIncoming: { id: 'in-lid', timestamp: 300 },
   };
-  for (const mode of ['full', 'compact'])
-    for (const args of [
-      ['chat', '--jid', pn],
-      ['messages', '--jid', pn],
-      ['incoming', '--jid', pn],
-    ]) {
-      const response = await cli(directory, '--output', mode, ...args);
-      assert.equal(response.ok, true, args.join(' '));
-      assert.deepEqual(
-        response.linkedPeer,
-        mode === 'compact' ? expectedCompact : expected,
-        args.join(' '),
-      );
-    }
+  for (const args of [
+    ['chat', '--jid', pn],
+    ['messages', '--jid', pn],
+    ['incoming', '--jid', pn],
+  ]) {
+    const response = await cli(directory, ...args);
+    assert.equal(response.ok, true, args.join(' '));
+    assert.deepEqual(response.linkedPeer, expectedCompact, args.join(' '));
+  }
   const messages = await cli(directory, 'messages', '--jid', pn);
   assert.deepEqual(
     (messages.data as { id: string }[]).map((row) => row.id),
@@ -685,10 +658,9 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     jid: pn,
     observedChat: true,
     hasMessages: true,
-    activity: { timestamp: 100, source: 'chat.conversationTimestamp' },
+    activityAt: 100,
     unread: false,
-    archived: null,
-    latestIncoming: { id: 'in-pn', timestamp: 100, available: true },
+    latestIncoming: { id: 'in-pn', timestamp: 100 },
   });
   const help = (await cli(directory, 'help')).data as {
     commands: Record<string, string>;

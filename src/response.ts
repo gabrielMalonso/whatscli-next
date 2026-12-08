@@ -1,6 +1,5 @@
 import { object } from './protocol.js';
 
-type OutputMode = 'full' | 'compact';
 type FormatOptions = { maxText?: number; omitJid?: string };
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -355,62 +354,13 @@ function compactStatus(value: unknown): unknown {
   return result;
 }
 
-function truncateMessage(value: unknown, maxText: number): unknown {
-  const msg = record(value);
-  if (!msg) return value;
-  const result = truncateText(msg, maxText);
-  const quote = record(result.quote);
-  if (quote && typeof quote.text === 'string') {
-    const truncatedQuote = truncateText(quote, maxText);
-    if (truncatedQuote !== quote) result.quote = truncatedQuote;
-  }
-  return result;
-}
-
-function applyMaxText(
-  action: string,
-  data: unknown,
-  maxText: number | undefined,
-): unknown {
-  if (maxText === undefined) return data;
-  if (action === 'chats' && Array.isArray(data))
-    return data.map((value) => {
-      const chat = record(value);
-      const last = record(chat?.lastMessage);
-      if (!chat || !last) return value;
-      const truncated = truncateText(last, maxText);
-      return truncated === last ? value : { ...chat, lastMessage: truncated };
-    });
-  if ((action === 'messages' || action === 'search') && Array.isArray(data))
-    return data.map((value) => truncateMessage(value, maxText));
-  if (action === 'messages' || action === 'incoming') {
-    const listing = record(data);
-    if (listing && Array.isArray(listing.messages))
-      return {
-        ...listing,
-        messages: listing.messages.map((value) =>
-          truncateMessage(value, maxText),
-        ),
-      };
-  }
-  return data;
-}
-
 /** Pure presentation of an already-public response. No SDK, store, retry or tokenization work. */
 export function formatResponse(
   action: string,
   response: Record<string, unknown>,
-  mode: OutputMode,
   options?: FormatOptions,
 ): Record<string, unknown> {
   if (response.ok !== true) return response;
-  if (mode === 'full') {
-    if (options?.maxText === undefined) return response;
-    return {
-      ...response,
-      data: applyMaxText(action, response.data, options.maxText),
-    };
-  }
   let data = response.data;
   const maxText = options?.maxText;
   switch (action) {

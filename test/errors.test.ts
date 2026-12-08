@@ -96,8 +96,7 @@ test('public error projection preserves proven codes and never classifies arbitr
       error: error.message,
       code: error.code,
     });
-    for (const mode of ['full', 'compact'] as const)
-      assert.equal(formatResponse('send', response, mode), response);
+    assert.equal(formatResponse('send', response), response);
     assert.doesNotMatch(
       JSON.stringify(response),
       /FICTIONAL_PRIVATE_BODY|cause|stack/,
@@ -259,14 +258,12 @@ test('CLI, socket and JSONL agree on validation, key conflicts and preconditions
       assert.equal(response.ok, false);
       assert.equal(response.code, failure.code);
       expected.push(response);
-      for (const mode of ['full', 'compact']) {
-        const result = await cli(directory, ...failure.args, '--output', mode);
-        assert.equal(result.status, 1);
-        assert.equal(result.stderr, '');
-        const { id: _id, ...data } = result.data;
-        const { id: _wireId, ...wireData } = response;
-        assert.deepEqual(data, wireData);
-      }
+      const result = await cli(directory, ...failure.args);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, '');
+      const { id: _id, ...data } = result.data;
+      const { id: _wireId, ...wireData } = response;
+      assert.deepEqual(data, wireData);
     }
     const malformed = '{"id":"private", FICTIONAL_PRIVATE_BODY}';
     const invalid = await wire(directory, malformed);
@@ -281,12 +278,10 @@ test('CLI, socket and JSONL agree on validation, key conflicts and preconditions
       'INVALID_ARGUMENT',
     );
     for (const [index, commandArgs] of args.entries()) {
-      for (const mode of ['full', 'compact']) {
-        const result = await cli(directory, ...commandArgs, '--output', mode);
-        assert.equal(result.status, 0);
-        assert.deepEqual(result.data.data, records[index]);
-        assert.equal('code' in result.data, false);
-      }
+      const result = await cli(directory, ...commandArgs);
+      assert.equal(result.status, 0);
+      assert.deepEqual(result.data.data, records[index]);
+      assert.equal('code' in result.data, false);
     }
     const badOptions = await cli(
       directory,
@@ -383,27 +378,18 @@ test('new clients forward legacy and unfamiliar daemon codes verbatim without in
     server.listen(join(directory, 'control.sock'), resolve),
   );
   t.after(() => server.close());
-  for (const mode of ['full', 'compact']) {
-    for (const key of ['legacy', 'future']) {
-      const result = await cli(
-        directory,
-        'request',
-        '--key',
-        key,
-        '--output',
-        mode,
-      );
-      assert.equal(result.status, 1);
-      assert.equal(result.stderr, '');
-      const { id, ...response } = result.data;
-      assert.equal(typeof id, 'string');
-      assert.deepEqual(response, {
-        ...legacy,
-        ...(key === 'future' ? { code: 'FUTURE_CODE' } : {}),
-      });
-    }
+  for (const key of ['legacy', 'future']) {
+    const result = await cli(directory, 'request', '--key', key);
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, '');
+    const { id, ...response } = result.data;
+    assert.equal(typeof id, 'string');
+    assert.deepEqual(response, {
+      ...legacy,
+      ...(key === 'future' ? { code: 'FUTURE_CODE' } : {}),
+    });
   }
-  assert.equal(calls, 4);
+  assert.equal(calls, 2);
   await assert.rejects(
     rpc(temporary(), { command: 'request', key: 'absent' }),
     (error) => error instanceof RpcError && error.code === 'NOT_RUNNING',
@@ -437,7 +423,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
   const exited = once(child, 'exit');
   try {
     await once(child, 'message', { signal: AbortSignal.timeout(5000) });
-    for (const mode of ['full', 'compact']) {
+    for (const mode of ['compact']) {
       const result = await cli(
         directory,
         'send',
@@ -447,8 +433,6 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
         mode,
         '--text',
         'Fictional',
-        '--output',
-        mode,
       );
       assert.equal(result.status, 1);
       assert.equal(result.stderr, '');
@@ -524,7 +508,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
       id: 'jsonl-replay',
       command: 'send',
       jid,
-      key: 'full',
+      key: 'compact',
       text: 'Fictional',
     },
     { id: 'jsonl-unknown', command: 'group', jid: '120363000000000001@g.us' },
@@ -562,7 +546,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
   );
   const store = new Store(directory);
   try {
-    for (const key of ['full', 'compact', 'wire-local', 'jsonl-local']) {
+    for (const key of ['compact', 'wire-local', 'jsonl-local']) {
       const record = store.request(key);
       assert.ok(record?.messageId);
       assert.equal(record.attempt, 'uncertain');
@@ -582,7 +566,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
         .filter(
           (event) => (event as { kind: string }).kind === 'operation-attempt',
         ).length,
-      5,
+      4,
     );
   } finally {
     store.close();

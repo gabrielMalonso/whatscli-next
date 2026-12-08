@@ -17,11 +17,11 @@ pnpm verify:build
 node dist/src/cli.js help
 ```
 
-Follow [Getting started](docs/user/getting-started.md) to pair an account. Select sessions with `--account NAME` or `--data-dir PATH` (or set `WHATSCLI_ACCOUNT`, `WHATSCLI_DATA_DIR`, `WHATSCLI_EXPECT_ACCOUNT`, `WHATSCLI_OUTPUT=compact`, and `WHATSCLI_MAX_TEXT` in the environment).
+Follow [Getting started](docs/user/getting-started.md) to pair an account. Select sessions with `--account NAME` or `--data-dir PATH` (or set `WHATSCLI_ACCOUNT`, `WHATSCLI_DATA_DIR`, `WHATSCLI_EXPECT_ACCOUNT`, and `WHATSCLI_MAX_TEXT` in the environment).
 
 ## What it does
 
-- List, filter, and search locally stored chats and messages, with token-efficient `--output compact` and `--max-text`.
+- List, filter, and search locally stored chats and messages, with compact token-efficient JSON and `--max-text`.
 - Resolve international phone numbers and inspect contact identity evidence.
 - Send text, quoted replies, documents, and individual contact cards with durable idempotency keys (`--key`).
 - Download media and manage archive/read state with `--if-latest-incoming` guards.
@@ -35,7 +35,7 @@ Browse the [documentation index](docs/README.md) or start with:
 
 - [Getting started](docs/user/getting-started.md) — installation, pairing, env defaults, and data directories.
 - [Agent quick reference](docs/user/agents.md) — compact workflows, guards, and safe retry rules.
-- [JSON output](docs/user/output.md) — `full` vs `compact` contracts, `--max-text`, and error codes.
+- [JSON output](docs/user/output.md) — compact JSON contract, `--max-text`, and error codes.
 - [History and search](docs/user/history.md) — filters, pagination, edits, reactions, and deletions.
 - [Runtime and recovery](docs/operations/runtime.md) — connection states, retries, shutdown, and limits.
 

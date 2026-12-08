@@ -257,12 +257,10 @@ test('new PN text/file/card sends persist server route before invocation, preser
         assert.ok('document' in content);
         assert.deepEqual(content.document, Buffer.from('Fictional bytes'));
       }
-      for (const mode of ['full', 'compact'] as const) {
-        assert.deepEqual(
-          formatResponse('request', { ok: true, data: pending }, mode).data,
-          pending,
-        );
-      }
+      assert.deepEqual(
+        formatResponse('request', { ok: true, data: pending }).data,
+        pending,
+      );
       wait.release();
       const final = (await sending) as RequestRecord;
       assert.equal(final.attempt, 'sdk-returned');
@@ -693,13 +691,11 @@ test('a crash inside the only invocation retains the pinned route and uncertain 
   };
   try {
     cli('start', '--offline');
-    for (const output of ['full', 'compact']) {
-      const record = cli('request', '--key', 'k', '--output', output).data;
-      assert.deepEqual(record.route, prior.route);
-      assert.equal(record.messageId, prior.messageId);
-      assert.equal(record.operation.jid, pn);
-      assert.equal(record.read, 'read');
-    }
+    const record = cli('request', '--key', 'k').data;
+    assert.deepEqual(record.route, prior.route);
+    assert.equal(record.messageId, prior.messageId);
+    assert.equal(record.operation.jid, pn);
+    assert.equal(record.read, 'read');
   } finally {
     cli('stop');
   }

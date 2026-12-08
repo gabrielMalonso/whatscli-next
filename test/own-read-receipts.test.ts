@@ -1537,12 +1537,11 @@ test('manual unread before a new message remains unresolved by its receipt, inde
     });
     assert.equal(reconciliation.readAt, base + 100);
     assert.equal(typeof reconciliation.receivedAt, 'number');
-    for (const mode of ['full', 'compact'] as const)
-      assert.deepEqual(
-        object(formatResponse('chat', { ok: true, data: chat }, mode).data)
-          .readReconciliation,
-        reconciliation,
-      );
+    assert.deepEqual(
+      object(formatResponse('chat', { ok: true, data: chat }).data)
+        .readReconciliation,
+      reconciliation,
+    );
     for (const observedOnly of [false, true])
       assert.deepEqual(
         object(((await f.queue(observedOnly)) as unknown[])[0])

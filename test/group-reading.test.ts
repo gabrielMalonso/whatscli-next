@@ -135,16 +135,12 @@ test('group history authors come from the message when its key has none, never f
     // An empty key participant stays exactly as stored.
     assert.deepEqual(view(pn), { 'direct-1': '' });
     const compact = rows(
-      formatResponse(
-        'messages',
-        {
-          ok: true,
-          data: store
-            .messages(group, 10)
-            .map((message) => store.messageView(message)),
-        },
-        'compact',
-      ).data,
+      formatResponse('messages', {
+        ok: true,
+        data: store
+          .messages(group, 10)
+          .map((message) => store.messageView(message)),
+      }).data,
     );
     assert.deepEqual(
       compact.map((row) => [row.id, row.participant]),
@@ -523,7 +519,7 @@ test('messages --after lists later messages oldest first, own included, and page
 
     // Compact keeps the listing envelope and omits only empty reactions.
     const compact = object(
-      formatResponse('messages', { ok: true, data: all }, 'compact').data,
+      formatResponse('messages', { ok: true, data: all }).data,
     );
     assert.equal(compact.truncated, false);
     const compactRows = rows(compact.messages);
@@ -620,8 +616,6 @@ test('CLI messages --after sends afterId on messages and rejects --offset', asyn
     'none',
     '--limit',
     '7',
-    '--output',
-    'compact',
   );
   assert.equal(listed.exit, 0);
   assert.equal(object(listed.result.data).truncated, false);

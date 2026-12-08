@@ -97,67 +97,55 @@ test('CLI/RPC download preserves the exact message identity through parsing in f
       ['dist/src/cli.js', '--data-dir', directory, 'download', ...args],
       { timeout: 5000 },
     );
-  for (const output of ['full', 'compact']) {
-    for (const [index, key] of identities.entries()) {
-      const out = join(directory, `${output}-${index}.bin`);
-      const { stdout } = await invoke(
-        '--output',
-        output,
-        '--jid',
-        key.remoteJid,
-        '--id',
-        key.id,
-        '--from-me',
-        String(key.fromMe),
-        '--out',
-        out,
-        ...(key.participant ? ['--participant', key.participant] : []),
-      );
-      const result: { id: string; data: { key: typeof key; fixture: string } } =
-        JSON.parse(stdout);
-      assert.deepEqual(result.data.key, key);
-      assert.equal(result.data.fixture, `Fictional bytes ${index}`);
-      assert.notEqual(
-        result.id,
-        key.id,
-        'correlation must be distinct from the media target',
-      );
-      assert.equal(existsSync(out), false, 'fixture never downloads media');
-    }
-    for (const selector of [
-      ['--jid', group, '--id', 'missing-document', '--from-me', 'true'],
-      [
-        '--jid',
-        '120363000000000003@g.us',
-        '--id',
-        'fictional-document',
-        '--from-me',
-        'true',
-      ],
-      ['--jid', group, '--id', 'fictional-document'],
-      ['--jid', group, '--id', 'fictional-document', '--from-me', 'false'],
-      [
-        '--jid',
-        group,
-        '--id',
-        'fictional-document',
-        '--from-me',
-        'false',
-        '--participant',
-        '123450003@lid',
-      ],
-    ]) {
-      const out = join(directory, 'must-not-exist.bin');
-      await assert.rejects(
-        invoke('--output', output, ...selector, '--out', out),
-        (error) => {
-          assert.ok(error && typeof error === 'object' && 'stdout' in error);
-          assert.match(String(error.stdout), /not stored|Ambiguous/);
-          return true;
-        },
-      );
-      assert.equal(existsSync(out), false);
-    }
+  for (const [index, key] of identities.entries()) {
+    const out = join(directory, `dl-${index}.bin`);
+    const { stdout } = await invoke(
+      '--jid',
+      key.remoteJid,
+      '--id',
+      key.id,
+      '--from-me',
+      String(key.fromMe),
+      '--out',
+      out,
+      ...(key.participant ? ['--participant', key.participant] : []),
+    );
+    const result: { data: { key: typeof key; fixture: string } } =
+      JSON.parse(stdout);
+    assert.deepEqual(result.data.key, key);
+    assert.equal(result.data.fixture, `Fictional bytes ${index}`);
+    assert.equal(existsSync(out), false, 'fixture never downloads media');
+  }
+  for (const selector of [
+    ['--jid', group, '--id', 'missing-document', '--from-me', 'true'],
+    [
+      '--jid',
+      '120363000000000003@g.us',
+      '--id',
+      'fictional-document',
+      '--from-me',
+      'true',
+    ],
+    ['--jid', group, '--id', 'fictional-document'],
+    ['--jid', group, '--id', 'fictional-document', '--from-me', 'false'],
+    [
+      '--jid',
+      group,
+      '--id',
+      'fictional-document',
+      '--from-me',
+      'false',
+      '--participant',
+      '123450003@lid',
+    ],
+  ]) {
+    const out = join(directory, 'must-not-exist.bin');
+    await assert.rejects(invoke(...selector, '--out', out), (error) => {
+      assert.ok(error && typeof error === 'object' && 'stdout' in error);
+      assert.match(String(error.stdout), /not stored|Ambiguous/);
+      return true;
+    });
+    assert.equal(existsSync(out), false);
   }
   assert.equal(
     new Set(parsed.map((request) => request.id)).size,
@@ -266,36 +254,32 @@ test('CLI/RPC rejects mismatched response correlation in both output modes witho
     server.listen(join(directory, 'control.sock'), resolve),
   );
   t.after(() => server.close());
-  for (const output of ['full', 'compact']) {
-    await assert.rejects(
-      runFile(
-        process.execPath,
-        [
-          'dist/src/cli.js',
-          '--data-dir',
-          directory,
-          '--output',
-          output,
-          'download',
-          '--jid',
-          group,
-          '--id',
-          'fictional-document',
-          '--out',
-          join(directory, 'no-download.bin'),
-        ],
-        { timeout: 5000 },
-      ),
-      (error) => {
-        assert.ok(error && typeof error === 'object' && 'stdout' in error);
-        const response: { ok: boolean; code: string } = JSON.parse(
-          String(error.stdout),
-        );
-        assert.equal(response.ok, false);
-        assert.equal(response.code, 'PROTOCOL');
-        return true;
-      },
-    );
-  }
-  assert.equal(calls, 2);
+  await assert.rejects(
+    runFile(
+      process.execPath,
+      [
+        'dist/src/cli.js',
+        '--data-dir',
+        directory,
+        'download',
+        '--jid',
+        group,
+        '--id',
+        'fictional-document',
+        '--out',
+        join(directory, 'no-download.bin'),
+      ],
+      { timeout: 5000 },
+    ),
+    (error) => {
+      assert.ok(error && typeof error === 'object' && 'stdout' in error);
+      const response: { ok: boolean; code: string } = JSON.parse(
+        String(error.stdout),
+      );
+      assert.equal(response.ok, false);
+      assert.equal(response.code, 'PROTOCOL');
+      return true;
+    },
+  );
+  assert.equal(calls, 1);
 });

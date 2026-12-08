@@ -652,57 +652,38 @@ test('offline CLI/socket backup has correlated safe full/compact JSON, errors, a
   store.close();
   try {
     assert.equal((await cli(source, 'start', '--offline')).ok, true);
-    for (const output of ['full', 'compact']) {
-      const directory = join(root, output);
-      const response = await cli(
-        source,
-        'backup',
-        '--out',
-        directory,
-        '--output',
-        output,
+    const directory = join(root, 'snapshot');
+    const response = await cli(source, 'backup', '--out', directory);
+    assert.equal(response.ok, true);
+    assert.equal('id' in response, false);
+    assert.equal('source' in response, false);
+    const data = object(response.data);
+    assert.equal(data.sensitive, true);
+    assert.equal(data.scope, 'sqlite-only');
+    assert.deepEqual(
+      data,
+      JSON.parse(readFileSync(join(directory, 'backup.json'), 'utf8')),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(response),
+      /PRIVATE_|FICTIONAL_AUTH|FICTIONAL_SESSION|IMMUTABLE_ID/,
+    );
+    await assert.rejects(cli(source, 'backup', '--out', directory), (error) => {
+      assert.ok(
+        error &&
+          typeof error === 'object' &&
+          'stdout' in error &&
+          'code' in error,
       );
-      assert.equal(response.ok, true);
-      if (output === 'full') {
-        assert.equal(typeof response.id, 'string');
-        assert.equal(response.source, 'local');
-        assert.equal(response.coverage, 'partial');
-        assert.equal(response.appState, 'unknown');
-      } else {
-        assert.equal('id' in response, false);
-        assert.equal('source' in response, false);
-      }
-      const data = object(response.data);
-      assert.equal(data.sensitive, true);
-      assert.equal(data.scope, 'sqlite-only');
-      assert.deepEqual(
-        data,
-        JSON.parse(readFileSync(join(directory, 'backup.json'), 'utf8')),
-      );
-      assert.doesNotMatch(
-        JSON.stringify(response),
-        /PRIVATE_|FICTIONAL_AUTH|FICTIONAL_SESSION|IMMUTABLE_ID/,
-      );
-      await assert.rejects(
-        cli(source, 'backup', '--out', directory, '--output', output),
-        (error) => {
-          assert.ok(
-            error &&
-              typeof error === 'object' &&
-              'stdout' in error &&
-              'code' in error,
-          );
-          const response = object(JSON.parse(String(error.stdout)));
-          assert.equal(error.code, 1);
-          assert.equal(response.code, 'PRECONDITION_FAILED');
-          assert.equal(typeof response.id, 'string');
-          return true;
-        },
-      );
-    }
+      const response = object(JSON.parse(String(error.stdout)));
+      assert.equal(error.code, 1);
+      assert.equal(response.code, 'PRECONDITION_FAILED');
+      assert.equal(typeof response.id, 'string');
+      return true;
+    });
     const restored = join(root, 'restored');
     mkdirSync(restored, { mode: 0o700 });
-    const original = join(root, 'full', 'probe.sqlite');
+    const original = join(directory, 'probe.sqlite');
     const hash = digest(original);
     copyFileSync(
       original,

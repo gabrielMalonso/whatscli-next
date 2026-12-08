@@ -84,51 +84,29 @@ test('CLI/socket and JSONL expose server response and pending queue membership i
   t.after(async () => {
     await cli(directory, 'stop');
   });
-  for (const output of ['full', 'compact']) {
-    const queue = await cli(
-      directory,
-      'chats',
-      '--unread',
-      'true',
-      '--archived',
-      'false',
-      '--output',
-      output,
-    );
-    assert.ok(Array.isArray(queue.data));
-    assert.equal(queue.data.length, 1);
-    const item = queue.data[0] as Record<string, unknown>;
-    assert.equal(item.unread, null);
-    assert.deepEqual(item.matchedBy, { unread: 'pending-intent' });
-    assert.deepEqual(
-      (
-        await cli(
-          directory,
-          'chats',
-          '--unread',
-          'true',
-          '--observed-only',
-          '--output',
-          output,
-        )
-      ).data,
-      [],
-    );
-    const request = (
-      await cli(
-        directory,
-        'request',
-        '--key',
-        'fictional-unread',
-        '--output',
-        output,
-      )
-    ).data as Record<string, unknown>;
-    assert.equal(
-      (request.appStateResponse as Record<string, unknown>).status,
-      'version-matched',
-    );
-  }
+  const queue = await cli(
+    directory,
+    'chats',
+    '--unread',
+    'true',
+    '--archived',
+    'false',
+  );
+  assert.ok(Array.isArray(queue.data));
+  assert.equal(queue.data.length, 1);
+  const item = queue.data[0] as Record<string, unknown>;
+  assert.equal(item.unread, null);
+  assert.deepEqual(item.matchedBy, { unread: 'pending-intent' });
+  assert.deepEqual(
+    (await cli(directory, 'chats', '--unread', 'true', '--observed-only')).data,
+    [],
+  );
+  const request = (await cli(directory, 'request', '--key', 'fictional-unread'))
+    .data as Record<string, unknown>;
+  assert.equal(
+    (request.appStateResponse as Record<string, unknown>).status,
+    'version-matched',
+  );
   assert.equal(
     (await cli(directory, 'chat', '--jid', jid, '--observed-only')).ok,
     false,
@@ -226,30 +204,18 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
   assert.equal(first.ok, true);
   assert.equal(first.connection, 'offline');
   assert.equal(first.running, true);
-  const { since, ...recovery } = first.recovery as Record<string, unknown>;
-  assert.ok(Number.isSafeInteger(since));
-  assert.deepEqual(recovery, {
-    state: 'offline',
-    reason: null,
-    code: null,
-    attempt: 0,
-    nextRetryAt: null,
-  });
+  assert.equal('recovery' in first, false);
   assert.deepEqual(first.receiveContinuity, {
     status: 'unproven',
     lastInterruption: null,
   });
-  for (const mode of ['full', 'compact']) {
-    const status = await cli(directory, 'status', '--output', mode);
-    // Compact omits only the documented steady offline recovery default.
-    if (mode === 'full') assert.deepEqual(status.recovery, first.recovery);
-    else assert.equal('recovery' in status, false);
-    assert.deepEqual(status.receiveContinuity, first.receiveContinuity);
-  }
+  const status = await cli(directory, 'status');
+  assert.equal('recovery' in status, false);
+  assert.deepEqual(status.receiveContinuity, first.receiveContinuity);
   const contact = await cli(directory, 'contact', '--jid', '123450001@lid');
   assert.equal(contact.ok, true);
   assert.equal((contact.data as { phone: unknown }).phone, null);
-  assert.equal((contact.data as { source: string }).source, 'local');
+  assert.equal('source' in (contact.data as Record<string, unknown>), false);
   const resolution = await cli(directory, 'resolve', '--phone', '+12025550101');
   assert.equal(resolution.ok, false);
   assert.match(String(resolution.error), /not open/);
@@ -288,31 +254,17 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
   );
   assert.equal((messages.data as { id: string }[])[0]?.id, 'example-1');
   const beforeCompactEvents = await cli(directory, 'events');
-  const compactMessages = await cli(
-    directory,
-    '--output',
-    'compact',
-    'messages',
-    '--jid',
-    jid,
-    '--limit',
-    '1',
-    '--offset',
-    '1',
-  );
   assert.deepEqual(
-    (compactMessages.data as { jid?: string; id: string }[]).map((message) => [
+    (messages.data as { jid?: string; id: string }[]).map((message) => [
       message.jid,
       message.id,
     ]),
     [[undefined, 'example-1']],
   );
-  assert.equal('jid' in compactMessages, false);
-  const compactNextPage = await cli(
+  assert.equal('jid' in messages, false);
+  const nextPage = await cli(
     directory,
     'messages',
-    '--output',
-    'compact',
     '--jid',
     jid,
     '--limit',
@@ -320,20 +272,7 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
     '--offset',
     '2',
   );
-  assert.deepEqual(compactNextPage.data, []);
-  const explicitFull = await cli(
-    directory,
-    'messages',
-    '--output',
-    'full',
-    '--jid',
-    jid,
-    '--limit',
-    '1',
-    '--offset',
-    '1',
-  );
-  assert.deepEqual(explicitFull.data, messages.data);
+  assert.deepEqual(nextPage.data, []);
   assert.deepEqual(
     (await cli(directory, 'events')).data,
     beforeCompactEvents.data,
@@ -473,22 +412,17 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
   ]);
   assert.equal(stdout.trim().split('\n').length, 1);
   const filtered = JSON.parse(stdout) as {
-    data: { jid: string; activity: unknown }[];
-    source: string;
-    coverage: string;
+    data: { jid: string; activityAt?: number }[];
     connection: string;
   };
-  assert.equal(filtered.source, 'local');
-  assert.equal(filtered.coverage, 'partial');
+  assert.equal('source' in filtered, false);
+  assert.equal('coverage' in filtered, false);
   assert.equal(filtered.connection, 'offline');
   assert.deepEqual(
     filtered.data.map((chat) => chat.jid),
     [jid],
   );
-  assert.deepEqual(filtered.data[0]?.activity, {
-    timestamp: 200,
-    source: 'chat.conversationTimestamp',
-  });
+  assert.equal(filtered.data[0]?.activityAt, 200);
   assert.doesNotMatch(
     stdout,
     /DELETED_CHAT_BODY|PRIVATE_CHAT_SECRET|messageSecret|messages|mediaKey/,
@@ -539,10 +473,8 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
     (await cli(directory, 'chats', '--unread', 'false')).data,
     [],
   );
-  const compactFiltered = await cli(
+  const filteredChats = await cli(
     directory,
-    '--output',
-    'compact',
     'chats',
     '--unread',
     'true',
@@ -552,23 +484,8 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
     '1',
   );
   assert.deepEqual(
-    (compactFiltered.data as { jid: string }[]).map((chat) => chat.jid),
+    (filteredChats.data as { jid: string }[]).map((chat) => chat.jid),
     [jid],
-  );
-  assert.deepEqual(
-    (
-      await cli(
-        directory,
-        'chats',
-        '--output',
-        'compact',
-        '--unread',
-        'true',
-        '--offset',
-        '1',
-      )
-    ).data,
-    [],
   );
   assert.deepEqual(
     (await cli(directory, 'chats', '--unread', 'true', '--offset', '1')).data,
@@ -697,8 +614,6 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     uncertain.key,
     '--text',
     uncertain.operation.kind === 'send' ? uncertain.operation.text : '',
-    '--output',
-    'compact',
   );
   assert.equal(stdout.trim().split('\n').length, 1);
   assert.equal(stderr, '');
@@ -719,41 +634,37 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     ['error', 'CONFLICT'],
     ['closed', 'PROTOCOL'],
   ]) {
-    await assert.rejects(
-      invoke('request', '--key', key!, '--output', 'compact'),
-      (error) => {
-        assert.ok(
-          error &&
-            typeof error === 'object' &&
-            'stdout' in error &&
-            'code' in error,
-        );
-        assert.equal(error.code, 1);
-        assert.equal(typeof error.stdout, 'string');
-        const result = JSON.parse(String(error.stdout)) as {
-          ok: boolean;
-          code: string;
-        };
-        assert.equal(result.ok, false);
-        assert.equal(result.code, code);
-        return true;
-      },
-    );
+    await assert.rejects(invoke('request', '--key', key!), (error) => {
+      assert.ok(
+        error &&
+          typeof error === 'object' &&
+          'stdout' in error &&
+          'code' in error,
+      );
+      assert.equal(error.code, 1);
+      assert.equal(typeof error.stdout, 'string');
+      const result = JSON.parse(String(error.stdout)) as {
+        ok: boolean;
+        code: string;
+      };
+      assert.equal(result.ok, false);
+      assert.equal(result.code, code);
+      return true;
+    });
   }
   assert.equal(
     commands.length,
     3,
     'neither an error nor protocol uncertainty causes a retry',
   );
-  assert.equal((await cli(directory, 'send', '--output', 'short')).ok, false);
-  assert.equal((await cli(directory, 'send', '--output')).ok, false);
+  assert.equal((await cli(directory, 'send', '--unknown-flag')).ok, false);
   assert.equal(
     commands.length,
     3,
-    'invalid presentation options cannot invoke an operation',
+    'invalid options cannot invoke an operation',
   );
 
-  for (const output of ['full', 'compact']) {
+  {
     const { stdout, stderr } = await invoke(
       'send-contact',
       '--jid',
@@ -764,8 +675,6 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
       cardName,
       '--phone',
       cardPhone,
-      '--output',
-      output,
     );
     assert.equal(stdout.trim().split('\n').length, 1);
     assert.equal(stderr, '');
@@ -779,8 +688,7 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
       phone: cardPhone,
     });
     assert.deepEqual(
-      (await cli(directory, 'request', '--key', 'card', '--output', output))
-        .data,
+      (await cli(directory, 'request', '--key', 'card')).data,
       card,
     );
   }
@@ -816,8 +724,8 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     ),
     /--name NAME --phone/,
   );
-  for (const output of ['full', 'compact']) {
-    const { stdout } = await invoke('status', '--output', output);
+  {
+    const { stdout } = await invoke('status');
     const legacy = JSON.parse(stdout) as { data: Record<string, unknown> };
     assert.equal(
       'build' in legacy.data,
@@ -849,7 +757,6 @@ test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating f
   const env = {
     ...process.env,
     WHATSCLI_DATA_DIR: dir,
-    WHATSCLI_OUTPUT: 'compact',
   };
   const started = await runCli(undefined, ['start', '--offline'], { env });
   assert.equal(started.code, 0);

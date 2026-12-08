@@ -122,7 +122,6 @@ const optionSpec = {
   unread: { type: 'string' },
   archived: { type: 'string' },
   'observed-only': { type: 'boolean' },
-  output: { type: 'string' },
   name: { type: 'string' },
   'wait-ack-ms': { type: 'string' },
   'if-latest-incoming': { type: 'string' },
@@ -236,8 +235,6 @@ function help(): Record<string, unknown> {
         '--account NAME | --data-dir PATH (env: WHATSCLI_ACCOUNT, WHATSCLI_DATA_DIR)',
       expectAccountOption:
         '--expect-account DIGITS|PN_JID (env: WHATSCLI_EXPECT_ACCOUNT); fails with ACCOUNT_MISMATCH before any I/O if linked account differs.',
-      outputOption:
-        '--output compact|full (env: WHATSCLI_OUTPUT; default: full)',
       waitAckOption: `--wait-ack-ms 0..${MAX_WAIT_ACK_MS} (agents: 5000); waits for server ack/error without resending. request --key remains the source of truth.`,
       ifLatestIncomingOption:
         '--if-latest-incoming ID|none checks local latestIncoming before read/archive; on PRECONDITION_FAILED read incoming --after ID.',
@@ -254,7 +251,7 @@ async function main(): Promise<Record<string, unknown>> {
   if (helpRequested) {
     // Answer before option parsing, so a help flag never becomes INVALID_ARGUMENT.
     fields.action = 'help';
-    return formatResponse('help', help(), 'full');
+    return help();
   }
   const { values, positionals } = options();
   const hasCliSelector =
@@ -274,13 +271,6 @@ async function main(): Promise<Record<string, unknown>> {
     observer = new Observability(directory, 'cli');
   fields.action = obsAction(positionals[0] ?? 'help');
   suppress = positionals[0] === 'observability' && positionals[1] === 'query';
-  const mode = values.output ?? process.env.WHATSCLI_OUTPUT ?? 'full';
-  if (mode !== 'full' && mode !== 'compact')
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      '--output must be compact or full',
-    );
-  fields.output = mode;
   let maxText: number | undefined;
   const rawMaxText = values['max-text'] ?? process.env.WHATSCLI_MAX_TEXT;
   if (rawMaxText !== undefined) {
@@ -305,7 +295,6 @@ async function main(): Promise<Record<string, unknown>> {
   return formatResponse(
     action,
     response,
-    mode,
     maxText === undefined && omitJid === undefined
       ? undefined
       : {
@@ -332,7 +321,6 @@ async function execute(
         key !== 'data-dir' &&
         key !== 'account' &&
         key !== 'expect-account' &&
-        key !== 'output' &&
         !allowed.includes(key)
       )
         throw new CommandError(

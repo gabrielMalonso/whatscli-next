@@ -571,18 +571,16 @@ test('all rc14 terminal reasons and unknown errors stop retries with safe action
         data: await f.runtime.execute({ command: 'status' }),
         ...snapshot,
       };
-      for (const mode of ['full', 'compact'] as const) {
-        const publicResult = formatResponse('status', response, mode);
-        assert.deepEqual(publicResult.recovery, snapshot.recovery);
-        assert.deepEqual(
-          publicResult.receiveContinuity,
-          snapshot.receiveContinuity,
-        );
-        assert.doesNotMatch(
-          encode(publicResult),
-          /PRIVATE_|lastDisconnect|output|secret|stack/,
-        );
-      }
+      const publicResult = formatResponse('status', response);
+      assert.deepEqual(publicResult.recovery, snapshot.recovery);
+      assert.deepEqual(
+        publicResult.receiveContinuity,
+        snapshot.receiveContinuity,
+      );
+      assert.doesNotMatch(
+        encode(publicResult),
+        /PRIVATE_|lastDisconnect|output|secret|stack/,
+      );
       await f.runtime.execute({ command: 'reconnect' });
       f.emit('connection.update', { connection: 'open' });
       assert.equal(f.runtime.snapshot().recovery.state, 'open');
@@ -1665,7 +1663,7 @@ test('issues keep timed history across restarts while activity tracks current st
     ]);
     assert.deepEqual(open.activeIssues, [decryption]);
     assert.deepEqual(
-      formatResponse('status', { ok: true, data: null, ...open }, 'compact'),
+      formatResponse('status', { ok: true, data: null, ...open }),
       {
         ok: true,
         data: null,

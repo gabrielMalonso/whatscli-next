@@ -10,7 +10,7 @@ agent → CLI → private Unix socket → daemon → dispatch → runtime → Ba
 
 - **Single writer**: only the daemon (or standalone JSONL `probe`) owns the WhatsApp connection and SQLite handle, enforced by a lifetime SQLite writer lock. Never run two runtimes against one data directory.
 - **Account selection**: the CLI resolves `--account NAME` / `WHATSCLI_ACCOUNT` to `accounts/<lowercase-name>` under the platform state dir (or `--data-dir` / `WHATSCLI_DATA_DIR`), passing only the resolved directory to the daemon. Socket paths must be `<= 100` bytes.
-- **Lean CLI startup**: each CLI invocation runs without loading Baileys, SQLite, or the runtime. RPC is one newline-delimited JSON request/response per call (8 MiB response cap). `--output compact` and `--max-text` run in the CLI after the response arrives; socket payloads are unchanged.
+- **Lean CLI startup**: each CLI invocation runs without loading Baileys, SQLite, or the runtime. RPC is one newline-delimited JSON request/response per call (8 MiB response cap). Compact formatting and `--max-text` run in the CLI after the response arrives; socket payloads are unchanged.
 - **Unified dispatch**: `dispatch.ts` handles parsing, `--expect-account` verification (via `expectAccount` on the request before any read/write/SDK call), `stoppingGuard`, runtime execution, envelope assembly, and the error boundary for both `daemon.ts` and `probe.ts`. Observability recording runs **post-response** without `AsyncLocalStorage`.
 - **Wire correlation**: `id` is reserved for RPC correlation; `download` uses `messageId`.
 

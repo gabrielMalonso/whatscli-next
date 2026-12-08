@@ -312,12 +312,10 @@ test('rc14 quoted generation preserves exact direct/group direction and PN/LID a
           assert.equal(result.read, 'unknown');
           assert.equal(f.queries(), jid === pn ? 1 : 0);
           for (const action of ['send', 'request'])
-            for (const mode of ['full', 'compact'] as const) {
-              assert.deepEqual(
-                formatResponse(action, { ok: true, data: result }, mode).data,
-                result,
-              );
-            }
+            assert.deepEqual(
+              formatResponse(action, { ok: true, data: result }).data,
+              result,
+            );
           const view = messageOutput(generated);
           assert.equal(view.quote?.reference.participant, author);
           assert.equal(view.quote?.text, result.quote?.text);
@@ -1053,13 +1051,11 @@ test('CLI/socket/full/compact and JSONL preserve quote intent and safe classifie
     server.listen(join(f.directory, 'control.sock'), resolve),
   );
   try {
-    for (const mode of ['full', 'compact']) {
+    {
       const { stdout } = await runFile(process.execPath, [
         'dist/src/cli.js',
         '--data-dir',
         f.directory,
-        '--output',
-        mode,
         'send',
         '--jid',
         lid,
@@ -1182,13 +1178,11 @@ test('real offline daemon replays a stored group reply through CLI/socket after 
       await delay(20);
     }
     assert.equal(ready, true);
-    for (const mode of ['full', 'compact']) {
+    {
       const args = [
         'dist/src/cli.js',
         '--data-dir',
         f.directory,
-        '--output',
-        mode,
         'send',
         '--jid',
         group,

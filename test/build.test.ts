@@ -151,19 +151,15 @@ test(
     );
     const fingerprintB = stampBuild(output);
     assert.notEqual(fingerprintB, fingerprintA);
-    for (const mode of ['full', 'compact']) {
-      const status = await cli('status', '--output', mode);
-      assert.equal(status.pid, a.status.pid);
-      assert.deepEqual(build(status), { fingerprint: fingerprintA });
-      // Compact omits only the documented steady offline recovery default.
-      if (mode === 'full') assert.deepEqual(status.recovery, a.status.recovery);
-      else assert.equal('recovery' in status, false);
-      assert.deepEqual(status.receiveContinuity, a.status.receiveContinuity);
-      const existing = await cli('start', '--offline', '--output', mode);
-      assert.equal(existing.alreadyRunning, true);
-      assert.equal(existing.pid, a.status.pid);
-      assert.deepEqual(build(existing), { fingerprint: fingerprintA });
-    }
+    const status = await cli('status');
+    assert.equal(status.pid, a.status.pid);
+    assert.deepEqual(build(status), { fingerprint: fingerprintA });
+    assert.equal('recovery' in status, false);
+    assert.deepEqual(status.receiveContinuity, a.status.receiveContinuity);
+    const existing = await cli('start', '--offline');
+    assert.equal(existing.alreadyRunning, true);
+    assert.equal(existing.pid, a.status.pid);
+    assert.deepEqual(build(existing), { fingerprint: fingerprintA });
     assert.equal(
       JSON.stringify(await cli('chats')).includes(fingerprintA),
       false,

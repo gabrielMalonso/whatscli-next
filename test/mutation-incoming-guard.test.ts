@@ -628,7 +628,7 @@ test('a reply stored during the mutation stays visible when history follows it',
     );
     assert.equal(next.truncated, false);
     const compact = object(
-      formatResponse('incoming', { ok: true, data: next }, 'compact').data,
+      formatResponse('incoming', { ok: true, data: next }).data,
     );
     // incoming carries jid on the listing object; rows matching it omit redundant jid.
     assert.equal(compact.jid, jid);
@@ -1058,8 +1058,6 @@ test('CLI maps --if-latest-incoming (none as null) and passes refusal details th
     'k2',
     '--if-latest-incoming',
     'in-1',
-    '--output',
-    'compact',
   );
   await run('archive', '--jid', jid, '--key', 'k3');
   assert.deepEqual(
