@@ -301,11 +301,11 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
     '1',
   );
   assert.deepEqual(
-    (compactMessages.data as { jid: string; id: string }[]).map((message) => [
+    (compactMessages.data as { jid?: string; id: string }[]).map((message) => [
       message.jid,
       message.id,
     ]),
-    [[jid, 'example-1']],
+    [[undefined, 'example-1']],
   );
   assert.equal('jid' in compactMessages, false);
   const compactNextPage = await cli(
@@ -856,15 +856,14 @@ test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating f
   assert.equal(started.result.ok, true);
   assert.equal('id' in started.result, false);
 
-  const msgs = await runCli(
-    undefined,
-    ['messages', '--jid', jid, '--max-text', '10'],
-    { env },
-  );
+  const msgs = await runCli(undefined, ['messages', '--jid', jid], {
+    env: { ...env, WHATSCLI_MAX_TEXT: '10' },
+  });
   assert.equal(msgs.code, 0);
   assert.equal(msgs.result.ok, true);
   assert.equal('pid' in msgs.result, false);
   const row = (msgs.result.data as Record<string, unknown>[])[0]!;
+  assert.equal('jid' in row, false);
   assert.equal(row.text, '0123456789');
   assert.equal(row.textTruncated, true);
   assert.equal('contentType' in row, false);

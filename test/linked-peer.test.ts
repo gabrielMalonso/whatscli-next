@@ -517,7 +517,7 @@ test('runtime chat updates for a LID supersede the PN peer intent captured with 
   }
 });
 
-test('compact output keeps linkedPeer and the superseded marker unchanged', () => {
+test('compact output compacts linkedPeer, omits unknown peer, and keeps the superseded marker unchanged', () => {
   const linkedPeer = {
     mapping: 'known',
     jid: lid,
@@ -539,7 +539,24 @@ test('compact output keeps linkedPeer and the superseded marker unchanged', () =
       },
       'compact',
     );
-    assert.deepEqual(compact.linkedPeer, linkedPeer);
+    assert.deepEqual(compact.linkedPeer, {
+      mapping: 'known',
+      jid: lid,
+      observedChat: true,
+      hasMessages: true,
+      activityAt: 500,
+    });
+    const unknownCompact = formatResponse(
+      action,
+      {
+        ok: true,
+        data: action === 'messages' ? [] : null,
+        linkedPeer: { mapping: 'unknown', jid: null },
+        source: 'local',
+      },
+      'compact',
+    );
+    assert.equal('linkedPeer' in unknownCompact, false);
   }
   const superseded = {
     jid: lid,
@@ -605,6 +622,15 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     archived: null,
     latestIncoming: { id: 'in-lid', timestamp: 300, available: true },
   };
+  const expectedCompact = {
+    mapping: 'known',
+    jid: lid,
+    observedChat: true,
+    hasMessages: true,
+    activityAt: 300,
+    unread: true,
+    latestIncoming: { id: 'in-lid', timestamp: 300 },
+  };
   for (const mode of ['full', 'compact'])
     for (const args of [
       ['chat', '--jid', pn],
@@ -613,7 +639,11 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     ]) {
       const response = await cli(directory, '--output', mode, ...args);
       assert.equal(response.ok, true, args.join(' '));
-      assert.deepEqual(response.linkedPeer, expected, args.join(' '));
+      assert.deepEqual(
+        response.linkedPeer,
+        mode === 'compact' ? expectedCompact : expected,
+        args.join(' '),
+      );
     }
   const messages = await cli(directory, 'messages', '--jid', pn);
   assert.deepEqual(

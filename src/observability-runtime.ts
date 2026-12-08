@@ -26,8 +26,9 @@ export function observeProcess(observer: Observability) {
     observer.maintain();
   };
 
-  const reconcile = (): void => {
+  const reconcile = (force = false): void => {
     if (stopped) return;
+    if (!force && !watchDegraded) return;
     observer.refresh();
     if (observer.enabled && !sampler) {
       sampler = setInterval(sample, OBS_LIMITS.sampleMs);
@@ -40,7 +41,7 @@ export function observeProcess(observer: Observability) {
 
   try {
     watcher = watch(observer.directory, (_event, name) => {
-      if (name === 'observability.json' || name === null) reconcile();
+      if (name === 'observability.json' || name === null) reconcile(true);
     });
     watcher.on('error', () => {
       watchDegraded = true;
@@ -50,12 +51,12 @@ export function observeProcess(observer: Observability) {
     watchDegraded = true;
   }
 
-  reconcile();
+  reconcile(true);
 
   return {
     reconcile,
     status() {
-      reconcile();
+      reconcile(true);
       return {
         ...observer.status(),
         samplerActive: sampler !== undefined,

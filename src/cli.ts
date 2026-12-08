@@ -203,7 +203,7 @@ function help(): Record<string, unknown> {
         'pair qr': '',
         'pair code': '--phone INTERNATIONAL_DIGITS',
         chats:
-          '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--kind all|direct,group,broadcast,other] [--include contact,last-message] [--limit 100] [--offset 0]',
+          '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--kind all|direct,group,broadcast,other] [--include contact,last-message] [--limit 100] [--offset 0] [--max-text N]',
         chat: '--jid JID',
         resolve: '--phone +INTERNATIONAL_DIGITS',
         contact: '--jid PN_OR_LID_JID',
@@ -247,7 +247,7 @@ function help(): Record<string, unknown> {
       ifLatestIncomingOption:
         '--if-latest-incoming ID|none checks local latestIncoming before read/archive; on PRECONDITION_FAILED read incoming --after ID.',
       maxTextOption:
-        '--max-text N (messages, incoming, search); truncates text to N chars with textTruncated: true.',
+        '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); truncates text and quote text to N chars with textTruncated: true.',
       linkedPeerField:
         'linkedPeer (envelope hint on chat/messages/incoming for PN/LID; never merged, read peer with its own --jid).',
       helpOption: '--help | -h',
@@ -287,25 +287,36 @@ async function main(): Promise<Record<string, unknown>> {
     );
   fields.output = mode;
   let maxText: number | undefined;
-  if (values['max-text'] !== undefined) {
+  const rawMaxText = values['max-text'] ?? process.env.WHATSCLI_MAX_TEXT;
+  if (rawMaxText !== undefined) {
     if (
-      !/^\d+$/.test(values['max-text']) ||
-      Number(values['max-text']) < 1 ||
-      !Number.isSafeInteger(Number(values['max-text']))
+      !/^\d+$/.test(rawMaxText) ||
+      Number(rawMaxText) < 1 ||
+      !Number.isSafeInteger(Number(rawMaxText))
     )
       throw new CommandError(
         'INVALID_ARGUMENT',
         '--max-text must be a positive integer',
       );
-    maxText = Number(values['max-text']);
+    maxText = Number(rawMaxText);
   }
+  const action = positionals[0] ?? 'help';
   const response = await execute(values, positionals, directory);
   Object.assign(fields, resultFields(response.data));
+  const omitJid =
+    (action === 'messages' || action === 'search') && values.jid
+      ? values.jid
+      : undefined;
   return formatResponse(
-    positionals[0] ?? 'help',
+    action,
     response,
     mode,
-    maxText === undefined ? undefined : { maxText },
+    maxText === undefined && omitJid === undefined
+      ? undefined
+      : {
+          ...(maxText === undefined ? {} : { maxText }),
+          ...(omitJid === undefined ? {} : { omitJid }),
+        },
   );
 }
 
@@ -609,6 +620,7 @@ async function execute(
         'observed-only',
         'kind',
         'include',
+        'max-text',
       );
       const listOption = <T extends string>(
         name: 'kind' | 'include',

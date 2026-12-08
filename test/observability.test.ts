@@ -60,6 +60,8 @@ test('record sanitizes fields, hashes opaque values, and queryObservability filt
     ok: true,
     code: 'OK',
     resource: tokenA,
+    attempt: 'sdk-returned',
+    quoted: true,
     durationMs: 12.5,
     // Disallowed arbitrary field must be dropped.
     secretBody: 'PRIVATE_MESSAGE_BODY_NEVER_LOGGED',
@@ -71,12 +73,16 @@ test('record sanitizes fields, hashes opaque values, and queryObservability filt
       ok: false,
       code: 'NOT_RUNNING',
       correlation: 'corr-1',
+      parent: 'parent-1',
     },
     'cli',
   );
 
   const all = queryObservability(dir, {});
   assert.equal(all.records.length, 2);
+  assert.equal(all.records[0]?.attempt, 'sdk-returned');
+  assert.equal(all.records[0]?.quoted, true);
+  assert.equal(all.records[1]?.parent, 'parent-1');
   assert.equal(all.matched, 2);
   assert.equal(all.truncated, false);
   assert.equal(all.nextCursor, null);
