@@ -32,7 +32,6 @@ Counts: any `fromMe: false` message in that exact JID, **except** own messages, 
    - Repeat with `--after <last-listed-id>` while `truncated: true`.
    - Wait if any message has `available: false`; otherwise decide again and retry with the last listed ID (never copy `details.latestIncoming.id` blindly, as history sync can store an older message after a live reply).
 2. **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during or after the mutation and was not covered by the patch. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g. `unread` with a new key). Do not repeat the original command.
-3. **`PROTOCOL`**: daemon predates the guard. Inspect `request --key` and restart with the current build.
 
 ### Read what arrived after a message
 

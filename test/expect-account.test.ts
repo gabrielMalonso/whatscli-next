@@ -100,25 +100,23 @@ test('expectations normalize to the PN user part and never accept a LID', () => 
   assert.equal(accountUser(undefined), null);
 });
 
-test('the account wrapper carries the guarded wire name, never a plain guarded command', () => {
+test('wireRequest attaches expectAccount directly to guarded commands', () => {
   const guarded = parseCommand({
-    command: 'guarded-archive',
+    command: 'archive',
     jid: chat,
     key: 'fictional-key',
     value: true,
     ifLatestIncoming: 'FICTIONAL-IN-001',
   });
   const wire = wireRequest(guarded, phone);
-  assert.equal(
-    (wire.request as { command?: unknown }).command,
-    'guarded-archive',
-  );
+  assert.equal(wire.command, 'archive');
+  assert.equal(wire.expectAccount, phone);
   assert.deepEqual(parseRequest(JSON.stringify({ ...wire, id: 'fictional' })), {
     id: 'fictional',
     command: guarded,
     expectAccount: phone,
   });
-  assert.equal(wireRequest(guarded).command, 'guarded-archive');
+  assert.equal(wireRequest(guarded), guarded);
 });
 
 test('a repeated --expect-account is refused before any request', async () => {
@@ -136,32 +134,19 @@ test('a repeated --expect-account is refused before any request', async () => {
   assert.match(String(result.result.error), /--expect-account once/);
 });
 
-test('the wire wrapper round-trips and an older parser refuses it', () => {
+test('wireRequest round-trips expectAccount and rejects invalid values', () => {
   const command = parseCommand({ command: 'chats', limit: 5 });
   assert.equal(wireRequest(command), command);
   const wire = wireRequest(command, phone);
-  assert.deepEqual(wire, {
-    command: 'expect-account',
-    expectAccount: phone,
-    request: command,
-  });
+  assert.deepEqual(wire, { ...command, expectAccount: phone });
   assert.deepEqual(parseRequest(JSON.stringify({ ...wire, id: 'fictional' })), {
     id: 'fictional',
     command,
     expectAccount: phone,
   });
-  // A daemon built before the check parsed every request with this same switch.
-  assert.throws(
-    () => parseCommand(object({ ...wire, id: 'fictional' })),
-    /Unknown command/,
-  );
   for (const [request, message] of [
-    [{ ...command, expectAccount: phone }, /requires the expect-account/],
-    [{ ...wire, request: wire }, /Unknown command/],
-    [{ ...wire, request: undefined }, /requires a request object/],
-    [{ ...wire, request: [command] }, /requires a request object/],
-    [{ ...wire, expectAccount: '123450001@lid' }, /LID is not accepted/],
-    [{ ...wire, expectAccount: 5 }, /nonempty string/],
+    [{ ...command, expectAccount: '123450001@lid' }, /LID is not accepted/],
+    [{ ...command, expectAccount: 5 }, /nonempty string/],
   ] as const)
     assert.throws(
       () => parseRequest(JSON.stringify({ ...request, id: 'fictional' })),
@@ -200,10 +185,9 @@ test('the runtime compares only the linked account user part', async () => {
   }
 });
 
-test('CLI sends one wrapped request, keeps output unchanged and refuses before I/O', async (t) => {
+test('CLI sends expectAccount on the request, keeps output unchanged and refuses invalid values before I/O', async (t) => {
   const directory = temporary();
   const requests: Record<string, unknown>[] = [];
-  let legacy = false;
   const server = createServer((socket) => {
     socket.setEncoding('utf8');
     let buffer = '';
@@ -212,20 +196,7 @@ test('CLI sends one wrapped request, keeps output unchanged and refuses before I
       if (!buffer.includes('\n')) return;
       const request = object(JSON.parse(buffer.trim()));
       requests.push(request);
-      let response: Record<string, unknown>;
-      if (legacy)
-        try {
-          // Emulate a daemon that predates the check: it parses the top-level command.
-          parseCommand(request);
-          response = { ok: true, data: [] };
-        } catch (error) {
-          response = {
-            ok: false,
-            error: (error as Error).message,
-            code: 'INVALID_ARGUMENT',
-          };
-        }
-      else response = { ok: true, data: [], running: true, source: 'local' };
+      const response = { ok: true, data: [], running: true, source: 'local' };
       socket.end(JSON.stringify({ ...response, id: request.id }) + '\n');
     });
   });
@@ -252,33 +223,14 @@ test('CLI sends one wrapped request, keeps output unchanged and refuses before I
   assert.equal(requests.length, 2, 'one request per command, no status call');
   assert.equal(requests[0]?.command, 'chats');
   assert.equal('expectAccount' in requests[0]!, false);
-  const { id, ...wrapped } = requests[1]!;
+  const { id, ...sent } = requests[1]!;
   assert.equal(typeof id, 'string');
-  assert.deepEqual(wrapped, {
-    command: 'expect-account',
+  assert.deepEqual(sent, {
+    command: 'chats',
+    limit: 5,
+    offset: 0,
     expectAccount: phone,
-    request: { command: 'chats', limit: 5, offset: 0 },
   });
-
-  legacy = true;
-  const refused = await cli(
-    directory,
-    'send',
-    '--expect-account',
-    phone,
-    '--jid',
-    chat,
-    '--key',
-    'fictional-key',
-    '--text',
-    'Fictional text',
-  );
-  assert.equal(refused.exit, 1);
-  assert.equal(refused.result.ok, false);
-  assert.equal(refused.result.code, 'PROTOCOL');
-  assert.match(String(refused.result.error), /predate --expect-account/);
-  assert.equal(requests.length, 3);
-  assert.equal(requests[2]?.command, 'expect-account');
 
   const before = requests.length;
   for (const args of [

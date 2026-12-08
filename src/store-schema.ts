@@ -7,7 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
  */
 export const REACTION_TARGET = `(CASE WHEN json_valid(json) THEN COALESCE(json_extract(json,'$.message.reactionMessage.key.id'),json_extract(json,'$.message.encReactionMessage.targetMessageKey.id')) END)`;
 
-/** Additive schema: SDK bodies and private audit stay outside the narrow search table. */
+/** Schema v1: SDK bodies and private audit stay outside the narrow search table. */
 export function createSchema(db: DatabaseSync): void {
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
   if (version !== 0 && version !== 1)
@@ -18,11 +18,18 @@ export function createSchema(db: DatabaseSync): void {
     PRAGMA journal_mode=WAL;
     PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS values_store (category TEXT, id TEXT, json TEXT NOT NULL, PRIMARY KEY(category,id));
-    CREATE TABLE IF NOT EXISTS chats (jid TEXT PRIMARY KEY, json TEXT NOT NULL, observed_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS chats (
+      jid TEXT PRIMARY KEY, json TEXT NOT NULL, observed_at INTEGER NOT NULL,
+      activity_timestamp INTEGER, activity_source TEXT
+    );
+    CREATE INDEX IF NOT EXISTS chats_activity ON chats(activity_timestamp DESC,jid);
     CREATE TABLE IF NOT EXISTS messages (
       jid TEXT, id TEXT, from_me INTEGER, participant TEXT, timestamp INTEGER NOT NULL, json TEXT NOT NULL,
       PRIMARY KEY(jid,id,from_me,participant)
     );
+    CREATE INDEX IF NOT EXISTS message_history ON messages(jid,timestamp);
+    CREATE INDEX IF NOT EXISTS message_reaction_target ON messages(jid,${REACTION_TARGET})
+      WHERE ${REACTION_TARGET} IS NOT NULL;
     CREATE TABLE IF NOT EXISTS message_deletions (
       jid TEXT, id TEXT, from_me INTEGER, participant TEXT, at INTEGER NOT NULL,
       source TEXT NOT NULL, audit_json TEXT,
@@ -31,6 +38,7 @@ export function createSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS events (sequence INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, json TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS events_kind ON events(kind,sequence);
     CREATE TABLE IF NOT EXISTS requests (key TEXT PRIMARY KEY, json TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS request_message_id ON requests(json_extract(json,'$.messageId'));
     CREATE TABLE IF NOT EXISTS identity_mappings (
       pn TEXT NOT NULL, lid TEXT NOT NULL, source TEXT NOT NULL, observed_at INTEGER,
       PRIMARY KEY(pn,lid,source)
@@ -46,7 +54,8 @@ export function createSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS message_text (
       message_rowid INTEGER PRIMARY KEY, jid TEXT NOT NULL, timestamp INTEGER NOT NULL, text TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS message_reaction_target ON messages(jid,${REACTION_TARGET})
-      WHERE ${REACTION_TARGET} IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS message_text_order ON message_text(timestamp);
+    CREATE INDEX IF NOT EXISTS message_text_jid_order ON message_text(jid,timestamp);
+    PRAGMA user_version=1;
   `);
 }

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,7 +8,7 @@ import { promisify } from 'node:util';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { chatKind } from '../src/identity.js';
-import { parseCommand, wireCommand } from '../src/protocol.js';
+import { parseCommand } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import { publicResponse } from './fixtures/responses.js';
@@ -307,7 +306,7 @@ test('contacts lookup matches observed labels and known phone digits only, with 
 test('socket validation of kinds, include and contacts queries', () => {
   assert.deepEqual(
     parseCommand({
-      command: 'filtered-chats',
+      command: 'chats',
       kinds: ['group', 'direct'],
       include: ['last-message', 'contact'],
     }),
@@ -325,25 +324,10 @@ test('socket validation of kinds, include and contacts queries', () => {
     { kinds: ['person'] },
     { kinds: 'direct' },
     { include: ['text'] },
-    {},
   ])
-    assert.throws(() => parseCommand({ command: 'filtered-chats', ...value }), {
-      code: 'INVALID_ARGUMENT',
-    });
-  // Plain chats never silently carries the filters an older daemon would drop.
-  for (const value of [{ kinds: ['direct'] }, { include: ['contact'] }])
     assert.throws(() => parseCommand({ command: 'chats', ...value }), {
       code: 'INVALID_ARGUMENT',
     });
-  assert.deepEqual(
-    wireCommand({ command: 'chats', limit: 1, offset: 0, kinds: ['direct'] })
-      .command,
-    'filtered-chats',
-  );
-  assert.equal(
-    wireCommand({ command: 'chats', limit: 1, offset: 0 }).command,
-    'chats',
-  );
   assert.deepEqual(parseCommand({ command: 'contacts', query: ' Ana ' }), {
     command: 'contacts',
     query: 'Ana',
@@ -487,93 +471,6 @@ test('offline CLI triage: kind, include and contacts lookup through the daemon',
   };
   assert.match(help.commands.contacts!, /never addressing or authorization/);
   assert.match(help.commands.chats!, /--kind/);
-});
-
-/** A fake daemon; `reply` decides the response for each wire request. */
-async function fakeDaemon(
-  t: { after: (fn: () => void) => void },
-  reply: (command: Record<string, unknown>) => Record<string, unknown>,
-) {
-  const directory = temporary();
-  const commands: Record<string, unknown>[] = [];
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      commands.push(command);
-      socket.end(JSON.stringify({ ...reply(command), id: command.id }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
-  return { directory, commands };
-}
-
-const unfiltered = publicResponse([
-  { jid: status, name: null, pending: {} },
-  { jid: lidNoName, name: null, pending: {} },
-]);
-
-test('a daemon without --kind/--include rejects filtered-chats, reported as PROTOCOL', async (t) => {
-  // An older daemon knows only plain chats and returns unfiltered, unenriched rows.
-  const { directory, commands } = await fakeDaemon(t, (command) =>
-    command.command === 'chats'
-      ? unfiltered
-      : { ok: false, code: 'INVALID_ARGUMENT', error: 'Unknown command' },
-  );
-  // Rejected on the wire name, so even an offset page that happens to match cannot pass.
-  for (const args of [
-    ['chats', '--kind', 'direct', '--offset', '1'],
-    ['chats', '--include', 'last-message'],
-  ]) {
-    const result = await cli(directory, ...args);
-    assert.equal(result.code, 'PROTOCOL', args.join(' '));
-    assert.equal(commands.at(-1)?.command, 'filtered-chats');
-  }
-  // Without the new options, the same daemon answers as before.
-  assert.equal((await cli(directory, 'chats')).ok, true);
-  assert.equal(commands.at(-1)?.command, 'chats');
-  assert.equal('kinds' in commands.at(-1)!, false);
-});
-
-test('rows that ignore --kind or --include are PROTOCOL, also through --expect-account', async (t) => {
-  // A daemon that accepts the request but does not apply it.
-  const { directory, commands } = await fakeDaemon(t, () => unfiltered);
-  const filtered = await cli(directory, 'chats', '--kind', 'direct');
-  assert.equal(filtered.ok, false);
-  assert.equal(filtered.code, 'PROTOCOL');
-  assert.deepEqual(commands.at(-1)?.kinds, ['direct']);
-  const enriched = await cli(
-    directory,
-    'chats',
-    '--kind',
-    'direct,broadcast',
-    '--include',
-    'contact',
-  );
-  assert.equal(enriched.code, 'PROTOCOL');
-  assert.deepEqual(commands.at(-1)?.include, ['contact']);
-  const expected = await cli(
-    directory,
-    '--expect-account',
-    '12025550199',
-    'chats',
-    '--kind',
-    'direct',
-  );
-  assert.equal(expected.code, 'PROTOCOL');
-  const wrapper = commands.at(-1) as {
-    command: string;
-    request: Record<string, unknown>;
-  };
-  assert.equal(wrapper.command, 'expect-account');
-  assert.equal(wrapper.request.command, 'filtered-chats');
-  assert.deepEqual(wrapper.request.kinds, ['direct']);
 });
 
 test('lastMessage skips own reactions, protocol rows and stubs; own deletions keep their author', () => {

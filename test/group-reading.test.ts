@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import type { WAMessage } from 'baileys';
 import { latestReactions, messageOutput } from '../src/output.js';
-import { object, parseCommand, wireCommand } from '../src/protocol.js';
+import { object, parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
 import { prepareQuote } from '../src/quoted-text.js';
 import { formatResponse } from '../src/response.js';
@@ -468,7 +468,7 @@ test('messages --after lists later messages oldest first, own included, and page
       object(
         await runtime.execute(
           parseCommand({
-            command: 'messages-after',
+            command: 'messages',
             jid: group,
             afterId: after,
             limit,
@@ -544,22 +544,14 @@ test('messages --after needs its own socket name, rejects offset and never mixes
     offset: 0,
     afterId: 'm-1',
   };
-  assert.equal(wireCommand(after).command, 'messages-after');
-  assert.deepEqual(parseCommand(wireCommand(after)), after);
-  assert.equal(
-    wireCommand({ command: 'messages', jid: group, limit: 5, offset: 0 })
-      .command,
-    'messages',
-  );
+  assert.deepEqual(parseCommand(after), after);
   assert.deepEqual(
-    parseCommand({ command: 'messages-after', jid: group, afterId: null }),
+    parseCommand({ command: 'messages', jid: group, afterId: null }),
     { command: 'messages', jid: group, limit: 20, offset: 0, afterId: null },
   );
   for (const value of [
-    { command: 'messages', jid: group, afterId: 'm-1' },
-    { command: 'messages-after', jid: group },
-    { command: 'messages-after', jid: group, afterId: 'm-1', offset: 3 },
-    { command: 'messages-after', jid: group, afterId: '' },
+    { command: 'messages', jid: group, afterId: 'm-1', offset: 3 },
+    { command: 'messages', jid: group, afterId: '' },
   ])
     assert.throws(
       () => parseCommand(value),
@@ -589,10 +581,9 @@ async function cli(
   }
 }
 
-test('CLI messages --after sends messages-after and refuses an older daemon as PROTOCOL', async (t) => {
+test('CLI messages --after sends afterId on messages and rejects --offset', async (t) => {
   const directory = temporary();
   const requests: Record<string, unknown>[] = [];
-  let legacy = false;
   const server = createServer((socket) => {
     socket.setEncoding('utf8');
     let buffer = '';
@@ -601,22 +592,17 @@ test('CLI messages --after sends messages-after and refuses an older daemon as P
       if (!buffer.includes('\n')) return;
       const request = object(JSON.parse(buffer.trim()));
       requests.push(request);
-      const response =
-        legacy && request.command === 'messages-after'
-          ? { ok: false, error: 'Unknown command', code: 'INVALID_ARGUMENT' }
-          : legacy
-            ? { ok: true, data: [] }
-            : {
-                ok: true,
-                data: {
-                  jid: group,
-                  after: request.afterId,
-                  afterStored: false,
-                  messages: [],
-                  truncated: false,
-                  coverage: 'local',
-                },
-              };
+      const response = {
+        ok: true,
+        data: {
+          jid: group,
+          after: request.afterId,
+          afterStored: false,
+          messages: [],
+          truncated: false,
+          coverage: 'local',
+        },
+      };
       socket.end(JSON.stringify({ ...response, id: request.id }) + '\n');
     });
   });
@@ -641,7 +627,7 @@ test('CLI messages --after sends messages-after and refuses an older daemon as P
   assert.equal(object(listed.result.data).truncated, false);
   const { id: _id, ...sent } = requests[0]!;
   assert.deepEqual(sent, {
-    command: 'messages-after',
+    command: 'messages',
     jid: group,
     limit: 7,
     offset: 0,
@@ -660,17 +646,4 @@ test('CLI messages --after sends messages-after and refuses an older daemon as P
   );
   assert.equal(mixed.result.code, 'INVALID_ARGUMENT');
   assert.equal(requests.length, 1, 'refused before I/O');
-
-  legacy = true;
-  const refused = await cli(
-    directory,
-    'messages',
-    '--jid',
-    group,
-    '--after',
-    'm-1',
-  );
-  assert.equal(refused.exit, 1);
-  assert.equal(refused.result.code, 'PROTOCOL');
-  assert.match(String(refused.result.error), /messages --after/);
 });

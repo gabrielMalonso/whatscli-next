@@ -564,12 +564,6 @@ test('compact lists active issues with timing and counts inactive history on sta
       { issues: ['decryption-or-integrity-failure'], activeIssues: [active] },
       { activeIssues: [active] },
     ],
-    // Older daemon: no activity evidence, so history stays listed unchanged.
-    [
-      { issues: ['initial-sync-timed-out'] },
-      { issues: ['initial-sync-timed-out'] },
-    ],
-    [{ issues: [] }, {}],
     // Inconsistent or malformed activity is never trusted to hide history.
     [
       { issues: ['initial-sync-timed-out'], activeIssues: [active] },
