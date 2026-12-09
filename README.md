@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/icon.png" alt="WhatsNext icon" width="128" height="128">
+</p>
+
 # WhatsNext
 
 **WhatsApp for Agents.**
