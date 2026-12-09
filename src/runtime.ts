@@ -127,6 +127,13 @@ export function createRuntime(
       ? undefined
       : recipientJid(options.allowedJid);
   const store = new Store(options.dataDir);
+  try {
+    store.repairEncryptedEditTargets();
+  } catch {
+    // Rolled back whole; local projection only, so it never blocks the connection.
+    // No error text: it could quote stored content. A later start retries it.
+    store.event('message-edits-repair-failed', {});
+  }
   const auth = sqliteAuth(store);
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);

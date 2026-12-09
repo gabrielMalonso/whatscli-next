@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync } from 'node:sqlite';
 import {
   getContentType,
+  isEncryptedMessageEdit,
   jidNormalizedUser,
   normalizeMessageContent,
   proto,
@@ -2033,7 +2034,8 @@ export class Store {
         message.messageTimestamp,
         'message.messageTimestamp',
       );
-    this.observeMessageIdentities(message.key);
+    // Rewriting an edited body re-reads the original's stored key: no new identity evidence.
+    if (!applyingEdit) this.observeMessageIdentities(message.key);
     const ciphertext =
       message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
     const unexplainedMissingContent =
@@ -2930,6 +2932,51 @@ export class Store {
           ? [{ rowid: Number(row.rowid), message, target }]
           : [];
       });
+  }
+
+  /**
+   * One-off repair, run once per data directory when the runtime starts. Before
+   * the Baileys 7.2 fix (#79), an inbound encrypted edit whose target the socket
+   * had rewritten into this account's perspective (`fromMe: false`) was rejected
+   * as `inconsistent-target`: its envelope stayed stored and visible, unresolved
+   * and never pending. Replays exactly those envelopes through the live edit path,
+   * which keeps every binding (same chat, the envelope author's own message,
+   * decryption bound to that author). Edits that still cannot be applied keep
+   * their envelope and honest diagnostics; missing originals become pending as
+   * a live edit would. One transaction with its completion marker, so a crash
+   * leaves nothing half-applied and a later start retries it from scratch.
+   */
+  repairEncryptedEditTargets(): void {
+    const marker = 'encrypted-edit-targets';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      let repaired = 0;
+      let unresolved = 0;
+      const rows = this.statement(
+        `SELECT json FROM messages WHERE from_me=0
+          AND instr(json,'"secretEncryptedMessage"')>0 ORDER BY rowid`,
+      ).all();
+      for (const row of rows) {
+        const envelope = decodeMessage(String(row.json));
+        if (
+          !isEncryptedMessageEdit(normalizeMessageContent(envelope.message)) ||
+          messageEditTarget(envelope)?.fromMe !== false
+        )
+          continue;
+        const identity = encode(this.deletionKey(envelope.key));
+        if (this.get<boolean>('resolved-message-edit', identity)) continue;
+        this.observeMessageEdit(envelope);
+        if (this.get<boolean>('resolved-message-edit', identity)) repaired++;
+        else unresolved++;
+      }
+      if (repaired || unresolved)
+        this.event('message-edits-repaired', { repaired, unresolved });
+      this.set('store-repair', marker, {
+        at: Date.now(),
+        repaired,
+        unresolved,
+      });
+    });
   }
 
   private observeMessageEdit(envelope: WAMessage): void {
