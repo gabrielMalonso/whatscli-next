@@ -356,7 +356,7 @@ test('issues carry a likely origin; a stop takes the origin of what stopped it',
     [405, false, 'whatsapp-change'],
     [401, false, 'account'],
     [500, false, 'unknown'],
-    // rc14 reports a stream error for a missing ack as bad-session (500).
+    // A missing-ack stream error with an explicit 500 still stops (a code-less one is 408 in 7.2).
     [500, true, 'whatsapp-change'],
   ];
   for (const [code, demanded, origin] of cases) {
@@ -367,7 +367,7 @@ test('issues carry a likely origin; a stop takes the origin of what stopped it',
       if (demanded)
         f.ws().emit('CB:stream:error', {
           tag: 'stream:error',
-          attrs: {},
+          attrs: { code: String(code) },
           content: [{ tag: 'ack', attrs: { class: 'status' } }],
         });
       close(f, code);

@@ -779,6 +779,20 @@ export function createRuntime(
                 fatal();
               }
             },
+            // Lets the SDK reach persisted message secrets of cleared or deleted chats.
+            async *listIds(category) {
+              if (stopped || owner !== token)
+                throw new Error('Socket no longer owns authentication storage');
+              const ids: string[] = [];
+              try {
+                for await (const id of auth.state.keys.listIds?.(category) ??
+                  [])
+                  ids.push(id);
+              } catch {
+                fatal();
+              }
+              yield* ids;
+            },
           },
         },
         logger,

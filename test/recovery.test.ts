@@ -326,6 +326,10 @@ test('runtime recovers after over an hour and 160 offline failures using the sam
       await f.latest().config.auth!.keys.get('session', ['fictional']),
       { fictional: Buffer.from('FICTIONAL_SIGNAL_KEY') },
     );
+    const ids: string[] = [];
+    for await (const id of f.latest().config.auth!.keys.listIds!('session'))
+      ids.push(id);
+    assert.deepEqual(ids, ['fictional']);
     assert.deepEqual(f.counts(), { creations: 161, sends: 0, pairing: 0 });
     assert.equal(f.clock.pending().length, 0);
   } finally {
@@ -867,6 +871,10 @@ test('duplicates and stale socket events cannot reschedule, persist credentials 
   assert.throws(
     () =>
       old.config.auth!.keys.set({ session: { stale: Buffer.from('stale') } }),
+    /no longer owns/,
+  );
+  await assert.rejects(
+    old.config.auth!.keys.listIds!('session')[Symbol.asyncIterator]().next(),
     /no longer owns/,
   );
   await f.clock.tick();
