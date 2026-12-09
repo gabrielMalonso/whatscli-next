@@ -43,7 +43,7 @@ node dist/src/cli.js resync
 
 `receiveContinuity: {status: "unproven", lastInterruption: {at, reason} | null}` records the most recent interruption (`runtime-start`, `runtime-stop`, `connection-closed`, `manual-reconnect`). An open connection or `receivedPendingNotifications: true` never proves no messages were missed.
 
-- **Contact statuses**: the SDK (Baileys 7.2) answers top-level `<status>` stanzas itself, like messages (a `class="status"` delivery receipt once decrypted, otherwise an ack or nack); the runtime no longer sends its own ack. Status posts arrive as `status@broadcast` messages (chat kind `broadcast`). If the offline queue stalls, `offline-sync-stalled` and `server-demanded-ack` below report it.
+- **Contact statuses**: the SDK (Baileys 7.2) answers top-level `<status>` stanzas itself, like messages (a `class="status"` delivery receipt once decrypted, otherwise an ack or nack); the runtime no longer sends its own ack. Status posts arrive as `status@broadcast` messages (chat kind `broadcast`). A stalled offline queue shows as `offline-sync-stalled` below.
 - **Protocol signals** (`status.data.protocol`, `issueHistory`, and `protocol-signal` lifecycle lines):
   - `unhandled-stanza`: stanza type with no SDK root listener.
   - `offline-sync-stalled`: server announced pending offline items (`offline_preview`) and delivery did not finish within 2 minutes.
