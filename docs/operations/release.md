@@ -12,6 +12,8 @@ pnpm lint && pnpm format:check && pnpm check && pnpm test && pnpm verify:build
 
 ## Upgrade a running daemon
 
+Merging to `main` never upgrades a daemon, including automated SDK update merges ([baileys.md](../internals/baileys.md#automated-update-and-merge)). A running daemon only changes when you follow these steps.
+
 1. Record the running PID and account via `status`.
 2. Run `stop` and confirm the old PID exits (never kill the process or start a second runtime on the same directory).
 3. Start the new build from its path (`start` with `alreadyRunning: true` never upgrades an existing daemon).

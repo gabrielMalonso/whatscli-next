@@ -27,3 +27,28 @@ pnpm sdk:verify && pnpm lint && pnpm format:check && pnpm check && pnpm test && 
 ```
 
 `update-baileys.yml` automates this check against compiled releases in `gabrielMalonso/Baileys` (ordered by SDK `main` history, never downgrading).
+
+## Automated update and merge
+
+`update-baileys.yml` runs daily and on each completion of the `CI` run on `automation/baileys-update`:
+
+1. **Land** (`node scripts/baileys.ts land`): squash-merges the open bot PR via the API with `sha=<head>` only when:
+   - it was opened by `github-actions[bot]` from `automation/baileys-update` into `main`;
+   - every commit on it was authored and committed by `github-actions[bot]`;
+   - it only modifies `baileys.json`, `package.json`, and `pnpm-lock.yaml`;
+   - it is not behind `main`;
+   - the newest dispatched `CI` run for that exact head passed both required jobs (`Owned Baileys package`, `Lint, format, types, tests and build`).
+
+   Checks from a dispatched run do not count for branch protection, so the job reports those verified results as commit statuses before merging. Pending or missing CI waits. Anything else leaves the PR open and opens or edits one issue, `Owned Baileys update needs attention` (never duplicated); a later successful merge closes it.
+
+2. **Prepare and publish** (daily only): pins the newest validated release, force-updates the bot branch on top of `main`, and dispatches `CI` on it. A rebuilt head also heals an out-of-date or conflicting PR.
+
+The daily land step runs first, so a green PR is merged even if its CI completion did not trigger the workflow. Land uses only the workflow token (no PAT, no auto-merge setting).
+
+**No deploy.** Land runs on a GitHub-hosted runner from trusted `main`. It installs nothing, never checks out PR code, and only calls the GitHub API. A merge made with the workflow token triggers no workflow. Running daemons keep their release worktrees until you upgrade them by hand ([release.md](../operations/release.md)). `test/baileys-land.test.ts` enforces this.
+
+Rehearse against the live repository without changing anything:
+
+```sh
+node scripts/baileys.ts land --dry-run   # reads real state, prints what it would do
+```
