@@ -1,6 +1,6 @@
-# Documentation
+# WhatsNext Documentation
 
-Start with [Agent runbook](user/agents.md) for daily CLI usage, or [Getting started](user/getting-started.md) to install and pair. Run `node dist/src/cli.js help` for the JSON command reference.
+**WhatsApp for Agents.** Start with the [Agent runbook](user/agents.md) for daily CLI usage, or [Getting started](user/getting-started.md) to install and pair. Run `node dist/src/cli.js help` for the JSON command reference.
 
 ## User guides
 

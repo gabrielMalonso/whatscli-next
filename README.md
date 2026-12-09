@@ -1,12 +1,66 @@
-# whatscli-next
+# WhatsNext
 
-A small, JSON-only WhatsApp CLI for agents. Read locally stored conversations, send messages and files, and manage chat state over a private Unix socket.
+**WhatsApp for Agents.**
 
-Built with TypeScript, SQLite, and [Baileys](https://github.com/WhiskeySockets/Baileys). One background daemon per data directory owns the WhatsApp connection and SQLite writes.
+Connect your WhatsApp account once to a local background daemon and let any AI agent read, search, triage, and reply safely over a lean, JSON-only CLI.
 
-## Get started
+[![CI](https://github.com/gabrielMalonso/whatscli-next/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrielMalonso/whatscli-next/actions/workflows/ci.yml)
+[![Node 24.x](https://img.shields.io/badge/node-24.18%2B-339933)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Requires **Node.js 24.18+ (24.x)** and **pnpm 10.24.0** (Linux tested; macOS unverified; no npm package published).
+---
+
+## Why WhatsNext?
+
+Most WhatsApp wrappers are built for humans or brittle chatbots. Agents need a different contract: small token footprints, strict safety against duplicate sends, and honest state instead of optimistic guesses.
+
+- **Built for agents, not humans** — Every command prints one compact, token-efficient JSON object to `stdout` (diagnostics on `stderr`). Truncate long bodies with `--max-text`, and invoke commands fast without loading Baileys or SQLite per call. Works with any agent that can run shell commands (Claude Code, Codex, OpenClaw, or your own scripts).
+- **Safe sends with durable idempotency** — Every `send`, `send-file`, and `send-contact` requires a stable `--key`. The intent and message ID commit to SQLite _before_ calling WhatsApp. Replaying the same key never resends; uncertain sends are never retried automatically.
+- **Race-safe triage** — Mark chats read or archived with `--if-latest-incoming` guards so an agent never swallows a new message that arrived while it was thinking.
+- **Explicit identity & evidence** — Never guesses phone numbers from LIDs or addresses recipients by display name. Keeps command execution, server acceptance (`--wait-ack-ms`), delivery, and read receipts as separate evidence.
+- **Local-first, single-writer architecture** — One background daemon per account directory owns the WhatsApp connection (via pinned [Baileys](https://github.com/WhiskeySockets/Baileys)) and SQLite writes. CLI clients talk to it over a private `0700` Unix socket. No cloud relay, no third-party middleware.
+
+## How an agent uses it
+
+```sh
+# 1. Bind the session once (flags override env vars)
+export WHATSCLI_ACCOUNT=personal
+export WHATSCLI_EXPECT_ACCOUNT=12025550199
+export WHATSCLI_MAX_TEXT=400
+
+# 2. Verify the daemon is connected
+node dist/src/cli.js status
+
+# 3. Triage unread direct chats
+node dist/src/cli.js chats --unread true --archived not-true --kind direct --include contact,last-message --limit 20
+
+# 4. Read recent messages in a chat
+node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20
+
+# 5. Reply with a durable idempotency key and wait for server ack
+node dist/src/cli.js send --jid '12025550101@s.whatsapp.net' --key 'reply-2026-001' \
+  --text 'Got it — I will send the update shortly.' --wait-ack-ms 5000
+
+# 6. Mark read only if no newer incoming message arrived
+node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'read-2026-001' \
+  --if-latest-incoming 'FICTIONAL-IN-001'
+```
+
+## Architecture
+
+```text
+Agent / CLI  ──▶  Private Unix Socket (0700)  ──▶  Daemon (single writer)  ──▶  WhatsApp (Baileys)
+                                                         │
+                                                         ▼
+                                                   Local SQLite
+```
+
+- **One account per data directory**: credentials, SQLite store, request keys, and daemon lock stay isolated per session.
+- **Scope guardrails**: run with `start --offline` for local-only inspection, `start --allow-jid EXACT_JID` to restrict operations to one chat, and `--expect-account` to prevent acting on the wrong linked number.
+
+## Quick start
+
+Requires **Node.js 24.18+ (24.x)** and **pnpm 10.24.0** (Linux tested; macOS uses the same Unix socket design but is unverified; installed from source, no npm package published).
 
 ```sh
 git clone https://github.com/gabrielMalonso/whatscli-next.git
@@ -17,32 +71,47 @@ pnpm verify:build
 node dist/src/cli.js help
 ```
 
-Follow [Getting started](docs/user/getting-started.md) to pair an account. Select sessions with `--account NAME` or `--data-dir PATH` (or set `WHATSCLI_ACCOUNT`, `WHATSCLI_DATA_DIR`, `WHATSCLI_EXPECT_ACCOUNT`, and `WHATSCLI_MAX_TEXT` in the environment).
+Start a daemon and pair your WhatsApp account (QR code or pairing code):
 
-## What it does
+```sh
+node dist/src/cli.js --account personal start
+node dist/src/cli.js --account personal pair qr
+# or: node dist/src/cli.js --account personal pair code --phone 12025550100
+```
 
-- List, filter, and search locally stored chats and messages, with compact token-efficient JSON and `--max-text`.
-- Resolve international phone numbers and inspect contact identity evidence.
-- Send text, quoted replies, documents, and individual contact cards with durable idempotency keys (`--key`).
-- Download media and manage archive/read state with `--if-latest-incoming` guards.
-- Check runtime status, diagnose recovery issues, back up SQLite, and enable opt-in local observability.
+See [Getting started](docs/user/getting-started.md) for data directories, pairing confirmation, systemd supervision, and environment defaults (`WHATSCLI_ACCOUNT`, `WHATSCLI_DATA_DIR`, `WHATSCLI_EXPECT_ACCOUNT`, `WHATSCLI_MAX_TEXT`).
 
-Every command writes one JSON object to stdout; diagnostics go to stderr. Local history is partial, command success does not prove delivery, uncertain sends are never retried automatically, and data is **not encrypted at rest**.
+## Capabilities
+
+| Area              | What you can do                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Read & search** | List and filter local chats, read message history, search locally stored text, inspect edits, reactions, and deletions.                           |
+| **Identity**      | Resolve international phone numbers, inspect contact identity evidence, and handle PN/LID mappings explicitly without merging histories.          |
+| **Send & media**  | Send text, quoted replies, documents (up to 64 MiB), and contact cards with durable `--key` idempotency; download received media safely.          |
+| **Chat state**    | Manage read/unread and archive/unarchive state with `--if-latest-incoming` precondition guards and `incoming --after` catch-up loops.             |
+| **Operations**    | Inspect connection and recovery diagnostics, run under `systemd --user`, take online SQLite backups, and enable opt-in local JSONL observability. |
+
+## Important notes & limitations
+
+- **Unofficial client**: connects to WhatsApp Web via [Baileys](https://github.com/WhiskeySockets/Baileys) and is not affiliated with or endorsed by WhatsApp or Meta.
+- **Local data is not encrypted at rest**: credentials, SQLite databases, QR images, logs, and backups are stored in plaintext inside your private `0700` data directory. Keep them private and out of Git.
+- **Honest state boundaries**: local history is always partial, `ok: true` does not prove delivery, and uncertain sends are never retried automatically.
 
 ## Documentation
 
-Browse the [documentation index](docs/README.md) or start with:
+Browse the full [documentation index](docs/README.md) or jump straight to:
 
 - [Getting started](docs/user/getting-started.md) — installation, pairing, env defaults, and data directories.
-- [Agent quick reference](docs/user/agents.md) — compact workflows, guards, and safe retry rules.
-- [JSON output](docs/user/output.md) — compact JSON contract, `--max-text`, and error codes.
+- [Agent runbook](docs/user/agents.md) — daily agent loop, triage, guards, and safe retry rules.
+- [JSON output contract](docs/user/output.md) — compact JSON defaults, `--max-text`, and error codes.
+- [Sending, replies, media, and evidence](docs/user/sending.md) — `--key`, `--wait-ack-ms`, quotes, files, and downloads.
 - [History and search](docs/user/history.md) — filters, pagination, edits, reactions, and deletions.
 - [Runtime and recovery](docs/operations/runtime.md) — connection states, retries, shutdown, and limits.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, [AGENTS.md](AGENTS.md) for repository invariants, and [docs/internals/overview.md](docs/internals/overview.md) for architecture.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and PR guidelines, [AGENTS.md](AGENTS.md) for repository invariants, and [docs/internals/overview.md](docs/internals/overview.md) for architecture.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
