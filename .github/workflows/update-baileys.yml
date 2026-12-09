@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '47 6 * * *'
   workflow_dispatch:
+  # CI is dispatched on the update branch by this workflow; its completion resumes here to merge or report.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [automation/baileys-update]
 
 permissions:
   contents: read
@@ -13,8 +18,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Merges the bot PR once required CI passed on its exact head, or records why not in one issue.
+  # It only calls the GitHub API from trusted main: no PR code, no install, no deploy or restart.
+  # Daily runs land a green PR first, in case its CI completion did not trigger this workflow.
+  land:
+    name: Merge a green SDK update PR
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      # Checks from dispatched runs do not count for branch protection, so verified results are reported as statuses.
+      statuses: write
+    steps:
+      - name: Check out the trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+
+      - name: Merge the SDK update PR if required CI passed on its head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/baileys.ts land
+
   prepare:
     name: Prepare owned SDK dependency update
+    needs: land
+    if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -59,7 +99,7 @@ jobs:
   pull-request:
     name: Open SDK update PR
     needs: prepare
-    if: needs.prepare.outputs.changed == 'true'
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.changed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
