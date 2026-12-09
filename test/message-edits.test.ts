@@ -823,6 +823,7 @@ function persisted(store: Store) {
       'SELECT * FROM message_deletions ORDER BY jid,id',
       'SELECT * FROM chats ORDER BY jid',
       'SELECT * FROM requests ORDER BY key',
+      'SELECT * FROM identity_mappings ORDER BY pn,lid,source',
       "SELECT * FROM values_store WHERE category!='store-repair' ORDER BY category,id",
     ].map((sql) => store.db.prepare(sql).all()),
   );
@@ -838,6 +839,7 @@ function journal(store: Store) {
 const repairKeys = [
   {
     remoteJid: peer,
+    remoteJidAlt: '12025550101@s.whatsapp.net',
     id: 'fictional-direct',
     fromMe: false,
     participant: '',
@@ -870,6 +872,9 @@ test('an encrypted edit left unresolved before #79 is applied once when the runt
       key.id,
     );
     const chats = f.store.db.prepare('SELECT * FROM chats').all();
+    const identities = f.store.db
+      .prepare('SELECT * FROM identity_mappings ORDER BY pn,lid,source')
+      .all();
     f.store.close();
     // Startup never creates a socket, so it cannot send, read or announce anything.
     const start = () =>
@@ -923,10 +928,17 @@ test('an encrypted edit left unresolved before #79 is applied once when the runt
     const store = new Store(f.directory);
     const repaired = persisted(store);
     try {
-      // The edit itself is not chat activity or read evidence.
+      // The edit itself is not chat activity, read or identity evidence.
       assert.deepEqual(
         store.db.prepare('SELECT * FROM chats').all(),
         chats,
+        key.id,
+      );
+      assert.deepEqual(
+        store.db
+          .prepare('SELECT * FROM identity_mappings ORDER BY pn,lid,source')
+          .all(),
+        identities,
         key.id,
       );
       assert.deepEqual(

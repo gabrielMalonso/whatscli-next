@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync } from 'node:sqlite';
 import {
   getContentType,
+  isEncryptedMessageEdit,
   jidNormalizedUser,
   normalizeMessageContent,
   proto,
@@ -2033,7 +2034,8 @@ export class Store {
         message.messageTimestamp,
         'message.messageTimestamp',
       );
-    this.observeMessageIdentities(message.key);
+    // Rewriting an edited body re-reads the original's stored key: no new identity evidence.
+    if (!applyingEdit) this.observeMessageIdentities(message.key);
     const ciphertext =
       message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
     const unexplainedMissingContent =
@@ -2957,7 +2959,7 @@ export class Store {
       for (const row of rows) {
         const envelope = decodeMessage(String(row.json));
         if (
-          !isMessageEdit(envelope) ||
+          !isEncryptedMessageEdit(normalizeMessageContent(envelope.message)) ||
           messageEditTarget(envelope)?.fromMe !== false
         )
           continue;
