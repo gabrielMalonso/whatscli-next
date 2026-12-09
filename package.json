@@ -2,7 +2,7 @@
   "name": "whatscli-next",
   "version": "0.1.0",
   "private": true,
-  "description": "A small JSON-only WhatsApp CLI for agents, using Baileys and a local Unix socket",
+  "description": "WhatsNext — WhatsApp for Agents. A small, JSON-only WhatsApp CLI and local daemon using Baileys and a private Unix socket",
   "license": "MIT",
   "type": "module",
   "bin": {
