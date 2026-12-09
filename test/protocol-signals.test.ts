@@ -160,7 +160,6 @@ test('a stanza type with no SDK handler is reported once with its count', async 
     frame('iq');
     frame('newsletter_update_x');
     frame('newsletter_update_x');
-    frame('status'); // the runtime acks <status> itself, so it is handled
     const s = await f.status();
     assert.deepEqual(s.protocol.unhandledStanzas, { unknown: 2 });
     assert.deepEqual(f.signals(), [

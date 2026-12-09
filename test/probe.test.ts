@@ -75,6 +75,38 @@ test('credentials, Signal binary keys and protobuf app-state keys survive reopen
   }
 });
 
+test('message secrets survive reopening and are listable for SDK deletion', async () => {
+  const path = temporary();
+  const first = new Store(path);
+  const secret = Buffer.alloc(32, 9);
+  await sqliteAuth(first).state.keys.set({
+    'message-secret': {
+      'fictional-a': { secret, timestampS: 1700000000 },
+      'fictional-b': { secret },
+    },
+    session: { other: Buffer.from([1]) },
+  });
+  first.close();
+  const reopened = new Store(path);
+  try {
+    const { keys } = sqliteAuth(reopened).state;
+    const stored = (await keys.get('message-secret', ['fictional-a']))[
+      'fictional-a'
+    ];
+    assert.deepEqual(Buffer.from(stored!.secret), secret);
+    assert.equal(stored!.timestampS, 1700000000);
+    const ids: string[] = [];
+    for await (const id of keys.listIds!('message-secret')) ids.push(id);
+    assert.deepEqual(ids.sort(), ['fictional-a', 'fictional-b']);
+    await keys.set({ 'message-secret': { 'fictional-a': null } });
+    ids.length = 0;
+    for await (const id of keys.listIds!('message-secret')) ids.push(id);
+    assert.deepEqual(ids, ['fictional-b']);
+  } finally {
+    reopened.close();
+  }
+});
+
 test('a failed key batch rolls back every item', () => {
   const store = new Store(temporary());
   try {

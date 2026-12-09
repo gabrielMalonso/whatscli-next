@@ -43,7 +43,7 @@ node dist/src/cli.js resync
 
 `receiveContinuity: {status: "unproven", lastInterruption: {at, reason} | null}` records the most recent interruption (`runtime-start`, `runtime-stop`, `connection-closed`, `manual-reconnect`). An open connection or `receivedPendingNotifications: true` never proves no messages were missed.
 
-- **Contact statuses**: the runtime acks top-level `<status>` stanzas (without decoding/storing them) so WhatsApp does not stall the offline queue.
+- **Contact statuses**: the SDK (Baileys 7.2) acks and processes top-level `<status>` stanzas, so WhatsApp does not stall the offline queue; status posts arrive as `status@broadcast` messages (chat kind `broadcast`).
 - **Protocol signals** (`status.data.protocol`, `issueHistory`, and `protocol-signal` lifecycle lines):
   - `unhandled-stanza`: stanza type with no SDK root listener.
   - `offline-sync-stalled`: server announced pending offline items (`offline_preview`) and delivery did not finish within 2 minutes.

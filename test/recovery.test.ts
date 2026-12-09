@@ -217,12 +217,25 @@ function installedEnd(
   assert.ok(start > 0 && finish > start);
   return runInNewContext(
     `(() => {
-    let closed = false; let keepAliveReq; let qrTimer;
+    let closed = false; let destroying = false; let closingPromise;
+    let keepAliveReq; let qrTimer; let refreshPairingQR; let status = 'open';
+    const connectionEndHandlers = [];
+    const runHandlers = async (list, error) => {
+      for (const handler of list) {
+        try { await handler(error); } catch {}
+      }
+    };
     ${socketSource.slice(start, finish)}
     return end;
   })()`,
     {
       ws,
+      // 7.2.0 lifecycle hooks that are inert with the default autoConnect.
+      cancelReconnect() {},
+      stopOfflineCatchUp() {},
+      settleConnect() {},
+      Boom: Error,
+      DisconnectReason: { connectionClosed: 428 },
       ev: {
         emit: events.emit.bind(events),
         removeAllListeners: events.removeAllListeners.bind(events),
@@ -1186,6 +1199,7 @@ test('closing transport blocks manual/automatic replacement and stop even when r
         // Installed WebSocketClient.close() with an EventEmitter instead of a network WebSocket.
         const close = runInNewContext(
           `({${source.slice(start, finish)}}).close`,
+          { WebSocket: { CLOSED: 3 } },
         ) as (this: Transport) => Promise<void>;
         ws.close = close.bind(ws);
         const end = installedEnd(events, ws);

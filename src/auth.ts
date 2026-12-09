@@ -38,6 +38,10 @@ export function sqliteAuth(store: Store): {
       }
       return result;
     },
+    // Lets the SDK delete message secrets of cleared or deleted chats from SQLite too.
+    async *listIds(category) {
+      yield* store.ids(category);
+    },
     set(data) {
       store.transaction(() => {
         for (const [category, entries] of Object.entries(data)) {
