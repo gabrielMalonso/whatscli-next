@@ -33,7 +33,7 @@ node dist/src/cli.js resync
 
 ## Automatic retries vs intervention
 
-- **Auto-retry codes**: `408` (timeout), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). Never resets credentials or requests new pairing.
+- **Auto-retry codes**: `408` (timeout or connection lost, including a server `<stream:error>` without a code), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). Never resets credentials or requests new pairing.
 - **Handshake timeout**: sockets that do not report `open`, `close`, or a pairing QR within **4 minutes** are ended with `reason: "handshake-timeout"` and retried with normal backoff.
 - **Intervention-required codes** (stop auto-retry): `401` (`logged-out`), `403` (`forbidden`), `405` (`client-version-rejected`), `411` (`multidevice-mismatch`), `440` (`session-replaced`), `500` (`bad-session`), or any unknown/missing code (`unknown-disconnect`).
 - **WhatsApp Web version (`405`)**: before connecting and during retry backoff, the daemon fetches the live version from `https://web.whatsapp.com/sw.js` (10s timeout), falling back to the last live or bundled version (`status.data.waVersion`). On `405`, it re-fetches and schedules one retry only if WhatsApp advertises a newer version.
@@ -43,7 +43,7 @@ node dist/src/cli.js resync
 
 `receiveContinuity: {status: "unproven", lastInterruption: {at, reason} | null}` records the most recent interruption (`runtime-start`, `runtime-stop`, `connection-closed`, `manual-reconnect`). An open connection or `receivedPendingNotifications: true` never proves no messages were missed.
 
-- **Contact statuses**: the runtime acks top-level `<status>` stanzas (without decoding/storing them) so WhatsApp does not stall the offline queue.
+- **Contact statuses**: the SDK (Baileys 7.2) answers top-level `<status>` stanzas itself, like messages (a `class="status"` delivery receipt once decrypted, otherwise an ack or nack); the runtime no longer sends its own ack. Status posts arrive as `status@broadcast` messages (chat kind `broadcast`). A stalled offline queue shows as `offline-sync-stalled` below.
 - **Protocol signals** (`status.data.protocol`, `issueHistory`, and `protocol-signal` lifecycle lines):
   - `unhandled-stanza`: stanza type with no SDK root listener.
   - `offline-sync-stalled`: server announced pending offline items (`offline_preview`) and delivery did not finish within 2 minutes.

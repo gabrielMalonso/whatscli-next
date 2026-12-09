@@ -232,6 +232,13 @@ export class Store {
     return row ? decode<T>(String(row.json)) : undefined;
   }
 
+  /** Every id stored under one category, for the SDK key store's `listIds`. */
+  ids(category: string): string[] {
+    return this.statement('SELECT id FROM values_store WHERE category=?')
+      .all(category)
+      .map((row) => String(row.id));
+  }
+
   getMany<T>(category: string, ids: readonly string[]): Map<string, T> {
     const result = new Map<string, T>();
     if (ids.length === 0) return result;

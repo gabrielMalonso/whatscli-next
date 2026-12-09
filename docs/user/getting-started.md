@@ -56,7 +56,7 @@ node dist/src/cli.js --account example status
 `start` returns once the control socket is listening; WhatsApp connects asynchronously.
 
 - **QR pairing**: when `status.data.qrAvailable` is `true`, run `pair qr`. It writes a private PNG path to show the account owner (**WhatsApp → Linked devices → Link a device**). Request a new one if it expires.
-- **Pairing code**: run `pair code --phone 12025550100` (owner's international digits) and enter the returned code in WhatsApp.
+- **Pairing code**: run `pair code --phone 12025550100` (owner's international digits) and enter the returned code in WhatsApp. If WhatsApp refuses the request (for example, rate limiting), `pair code` fails with `code: "UNKNOWN"` instead of returning a code; wait before retrying or use QR pairing.
 
 After pairing, confirm `hasLinkedCredentials: true`, `connection: "open"`, and the returned account JID with the owner (do not rely on the SDK's raw `registered` flag).
 

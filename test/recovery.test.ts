@@ -217,12 +217,25 @@ function installedEnd(
   assert.ok(start > 0 && finish > start);
   return runInNewContext(
     `(() => {
-    let closed = false; let keepAliveReq; let qrTimer;
+    let closed = false; let destroying = false; let closingPromise;
+    let keepAliveReq; let qrTimer; let refreshPairingQR; let status = 'open';
+    const connectionEndHandlers = [];
+    const runHandlers = async (list, error) => {
+      for (const handler of list) {
+        try { await handler(error); } catch {}
+      }
+    };
     ${socketSource.slice(start, finish)}
     return end;
   })()`,
     {
       ws,
+      // 7.2.0 lifecycle hooks that are inert with the default autoConnect.
+      cancelReconnect() {},
+      stopOfflineCatchUp() {},
+      settleConnect() {},
+      Boom: Error,
+      DisconnectReason: { connectionClosed: 428 },
       ev: {
         emit: events.emit.bind(events),
         removeAllListeners: events.removeAllListeners.bind(events),
@@ -313,6 +326,10 @@ test('runtime recovers after over an hour and 160 offline failures using the sam
       await f.latest().config.auth!.keys.get('session', ['fictional']),
       { fictional: Buffer.from('FICTIONAL_SIGNAL_KEY') },
     );
+    const ids: string[] = [];
+    for await (const id of f.latest().config.auth!.keys.listIds!('session'))
+      ids.push(id);
+    assert.deepEqual(ids, ['fictional']);
     assert.deepEqual(f.counts(), { creations: 161, sends: 0, pairing: 0 });
     assert.equal(f.clock.pending().length, 0);
   } finally {
@@ -856,6 +873,10 @@ test('duplicates and stale socket events cannot reschedule, persist credentials 
       old.config.auth!.keys.set({ session: { stale: Buffer.from('stale') } }),
     /no longer owns/,
   );
+  await assert.rejects(
+    old.config.auth!.keys.listIds!('session')[Symbol.asyncIterator]().next(),
+    /no longer owns/,
+  );
   await f.clock.tick();
   old.events.emit('connection.update', { connection: 'close' });
   assert.equal(f.clock.retries().length, 0);
@@ -1186,6 +1207,7 @@ test('closing transport blocks manual/automatic replacement and stop even when r
         // Installed WebSocketClient.close() with an EventEmitter instead of a network WebSocket.
         const close = runInNewContext(
           `({${source.slice(start, finish)}}).close`,
+          { WebSocket: { CLOSED: 3 } },
         ) as (this: Transport) => Promise<void>;
         ws.close = close.bind(ws);
         const end = installedEnd(events, ws);

@@ -1,6 +1,6 @@
 # Read/unread internals
 
-Implementation constraints for Baileys `7.0.0-rc14` app-state mutations and unread tracking. See [chat-state usage](../user/chat-state.md) for the public contract.
+Implementation constraints for Baileys `7.2.0` app-state mutations and unread tracking. See [chat-state usage](../user/chat-state.md) for the public contract.
 
 ## App-state mutations and local echoes
 

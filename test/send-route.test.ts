@@ -194,7 +194,9 @@ function installedReceipt(
       proto,
       ev: events,
       authState: { creds: { me: { id: me, lid: '123450099@lid' } } },
-      receiptMutex: { mutex: (work: () => Promise<void>) => work() },
+      receiptMutex: {
+        mutex: (_key: string, work: () => Promise<void>) => work(),
+      },
       sendMessageAck: async () => {},
     },
   ) as (node: BinaryNode) => Promise<void>;
