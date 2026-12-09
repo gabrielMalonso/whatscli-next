@@ -4,8 +4,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type { WAMessage, WAMessageKey, WASocket } from 'baileys';
+import { cleanMessage, initAuthCreds, makeEventBuffer, proto } from 'baileys';
+import type {
+  WAMessage,
+  WAMessageKey,
+  WAMessageUpdate,
+  WASocket,
+} from 'baileys';
 import { pino } from 'pino';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { createRuntime } from '../src/runtime.js';
@@ -478,6 +483,120 @@ test('runtime projects buffered encrypted upserts and keeps automatic resend con
     );
   } finally {
     await runtime.close();
+  }
+});
+
+/**
+ * Since Baileys 7.2 the socket's `cleanMessage` rewrites an inbound encrypted
+ * edit's target key into this account's perspective before `messages.upsert`,
+ * and `processMessage` decrypts it itself into a derived `messages.update`.
+ */
+function received(envelope: WAMessage): WAMessage {
+  cleanMessage(envelope, me, meLid);
+  return envelope;
+}
+
+test('an encrypted edit received through the 7.2 socket replaces its original exactly once', async () => {
+  for (const key of [
+    {
+      remoteJid: peer,
+      id: 'fictional-direct',
+      fromMe: false,
+      participant: '',
+    },
+    {
+      remoteJid: '120363000000000001@g.us',
+      id: 'fictional-group',
+      fromMe: false,
+      participant: peer,
+    },
+    { remoteJid: peer, id: 'fictional-own', fromMe: true },
+  ]) {
+    const message = original(key);
+    const { runtime, ev } = runtimeFixture([message]);
+    // Outside the runtime's own wrapper: what the SDK itself derived.
+    const emit = ev.emit.bind(ev);
+    let derived = 0;
+    ev.emit = ((event, value) => {
+      if (event === 'messages.update')
+        derived += (value as { update: WAMessageUpdate['update'] }[]).filter(
+          ({ update }) =>
+            update.message?.editedMessage?.message?.conversation ===
+            'Fictional correction',
+        ).length;
+      return emit(event, value);
+    }) as typeof ev.emit;
+    try {
+      const envelope = received(edit(message));
+      const target = envelope.message!.secretEncryptedMessage!.targetMessageKey;
+      if (!key.fromMe) {
+        // The SDK, not the sender, now states the direction from our side.
+        assert.equal(target?.fromMe, false, key.id);
+        assert.equal(target?.remoteJid, key.remoteJid, key.id);
+      }
+      ev.emit('messages.upsert', { type: 'notify', messages: [envelope] });
+      const creds = initAuthCreds();
+      creds.me = { id: me, lid: meLid };
+      await processMessage(envelope, {
+        ev,
+        creds,
+        shouldProcessHistoryMsg: false,
+        options: {},
+        signalRepository: { lidMapping: undefined },
+        getMessage: async () => message.message,
+      } as unknown as Parameters<typeof processMessage>[1]);
+      assert.equal(derived, 1, key.id);
+      const rows = (await runtime.execute({
+        command: 'messages',
+        jid: key.remoteJid,
+        limit: 10,
+        offset: 0,
+      })) as { id: string; text: string | null; editOf: unknown }[];
+      assert.deepEqual(
+        rows.map(({ id, text }) => ({ id, text })),
+        [{ id: key.id, text: 'Fictional correction' }],
+        key.id,
+      );
+      const events = (await runtime.execute({
+        command: 'events',
+        after: 0,
+      })) as { kind: string }[];
+      assert.equal(
+        events.filter(({ kind }) => kind === 'message-edited').length,
+        1,
+        key.id,
+      );
+      assert.ok(
+        !events.some(({ kind }) => kind === 'message-edit-unavailable'),
+        key.id,
+      );
+    } finally {
+      await runtime.close();
+    }
+  }
+});
+
+test('a 7.2-normalized encrypted edit still cannot claim another author or chat', () => {
+  for (const change of ['participant', 'chat'] as const) {
+    const { store } = fixture();
+    const key = {
+      remoteJid: '120363000000000001@g.us',
+      id: 'fictional-group',
+      fromMe: false,
+      participant: peer,
+    };
+    const message = original(key);
+    const envelope = received(edit(message));
+    const target = envelope.message!.secretEncryptedMessage!.targetMessageKey!;
+    if (change === 'participant') target.participant = '900000000000102@lid';
+    if (change === 'chat') target.remoteJid = '120363000000000002@g.us';
+    try {
+      store.observeMessage(message);
+      store.observeMessage(envelope);
+      assert.equal(text(store, message.key), 'Fictional typo', change);
+    } finally {
+      store.close();
+    }
   }
 });
 
