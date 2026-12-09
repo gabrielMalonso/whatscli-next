@@ -13,6 +13,7 @@ node dist/src/cli.js resync
 ```
 
 - `events` returns up to 100 entries in ascending `sequence` order (`--after SEQUENCE`, `--tail 1-100`, `--kind KIND`). Never open SQLite directly while the runtime is running.
+- On its first start after the upgrade, the runtime repairs contacts' encrypted edits stored unresolved by the Baileys 7.2 regression fixed in #79: each one now replaces its original message. Check `events --kind message-edits-repaired` (`{repaired, unresolved}`; absent when there was nothing to repair) and `--kind message-edited`. It runs once per data directory, offline, and never sends or marks anything read; see [message content](../internals/message-content.md#edit-projection-message-editsts-storets).
 - `drop-connection` (diagnostic) closes the WebSocket and lets normal reconnect logic recover.
 - A successful `resync` does not guarantee complete app state; the SDK can skip failed collections.
 
