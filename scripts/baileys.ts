@@ -512,7 +512,12 @@ export type CiRun = {
   url: string;
   checks: Check[];
 };
-export type Issue = { number: number; title: string; body: string };
+export type Issue = {
+  number: number;
+  title: string;
+  body: string;
+  author: string;
+};
 
 /** Everything `land` reads or changes on GitHub, injected so decisions are testable offline. It never touches a machine. */
 export interface LandIo {
@@ -599,7 +604,9 @@ export function land(io: LandIo): string {
   const pr = prs[0];
   if (!pr) return 'No open SDK update PR; nothing to merge.';
   const attention = () =>
-    io.issues().find((issue) => issue.title === attentionTitle);
+    io
+      .issues()
+      .find((issue) => issue.title === attentionTitle && issue.author === bot);
   const block = (reason: string): string => {
     const body = [
       `The automated merge of ${pr.url} stopped at head \`${pr.head}\`.`,
@@ -751,6 +758,7 @@ export function githubLandIo(): LandIo {
           number: Number(item.number),
           title: String(item.title),
           body: String(item.body ?? ''),
+          author: login(item.user),
         }));
     },
     openIssue(title, body) {
@@ -818,7 +826,7 @@ if (
         const outcome = land(
           dry ? dryRunLand(githubLandIo(), log) : githubLandIo(),
         );
-        log(outcome);
+        log(dry ? `[dry run] outcome: ${outcome}` : outcome);
         if (process.env.GITHUB_STEP_SUMMARY)
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${outcome}\n`);
         break;

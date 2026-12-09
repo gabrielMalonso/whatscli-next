@@ -67,7 +67,7 @@ function fake(scenario: Scenario = {}) {
     issues: () => issues,
     openIssue: (title, body) => {
       calls.push(`open ${title}`);
-      issues.push({ number: 99, title, body });
+      issues.push({ number: 99, title, body, author: bot });
     },
     editIssue: (number, body) => {
       calls.push(`edit #${number}`);
@@ -93,7 +93,10 @@ test('a green bot PR is merged at its exact head after reporting required checks
 
 test('a merge closes the attention issue left by an earlier failure', () => {
   const { io, calls } = fake({
-    issues: [{ number: 5, title: attentionTitle, body: 'red' }],
+    issues: [
+      { number: 4, title: attentionTitle, body: 'mine', author: 'someone' },
+      { number: 5, title: attentionTitle, body: 'red', author: bot },
+    ],
   });
   land(io);
   assert.deepEqual(writes(calls).slice(-1), ['close #5']);
