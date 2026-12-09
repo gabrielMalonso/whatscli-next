@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       baileys:
-        specifier: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-10f94d274fdf0ddec364fa906dc4730e00012593/baileys.tgz
-        version: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-10f94d274fdf0ddec364fa906dc4730e00012593/baileys.tgz(sharp@0.35.5(@types/node@24.19.2))
+        specifier: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-8d187506412c537890cb5565ad524db05177d743/baileys.tgz
+        version: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-8d187506412c537890cb5565ad524db05177d743/baileys.tgz(sharp@0.35.5(@types/node@24.19.2))
       pino:
         specifier: 9.14.0
         version: 9.14.0
@@ -427,9 +427,9 @@ packages:
     resolution: {integrity: sha512-drQflkpZlOfcmvOfJLNknQFncbo5grCFRPPIk4uSD4tmZ1JSCoSeWHbbVmBNgj2ScT59YPRvC9N0xsatrqLutg==}
     engines: {node: '>=20.0.0'}
 
-  baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-10f94d274fdf0ddec364fa906dc4730e00012593/baileys.tgz:
-    resolution: {integrity: sha512-JInHYWmVAQoxbEUM7Dcz6d4pfZWhZXznAVDOHRM8KD1X324dpc3cTJ/azE6L//d2Tl7+gKIay/Y09c7fQZrOYA==, tarball: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-10f94d274fdf0ddec364fa906dc4730e00012593/baileys.tgz}
-    version: 7.2.0-gabriel.10f94d274fdf
+  baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-8d187506412c537890cb5565ad524db05177d743/baileys.tgz:
+    resolution: {integrity: sha512-CKywTzCVuw9+tcO6hKKjpZEXYM0OybPvJC9ZKITKAqCJyEUck81KyzxuXnhFEe0kOr4wf6J4X/GVLGrMLXdrQw==, tarball: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-8d187506412c537890cb5565ad524db05177d743/baileys.tgz}
+    version: 7.2.0-gabriel.8d187506412c
     engines: {node: '>=20.0.0'}
     peerDependencies:
       audio-decode: ^2.1.3
@@ -1304,7 +1304,7 @@ snapshots:
 
   baileys-core@0.6.1: {}
 
-  baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-10f94d274fdf0ddec364fa906dc4730e00012593/baileys.tgz(sharp@0.35.5(@types/node@24.19.2)):
+  baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-8d187506412c537890cb5565ad524db05177d743/baileys.tgz(sharp@0.35.5(@types/node@24.19.2)):
     dependencies:
       '@cacheable/node-cache': 1.7.6
       '@hapi/boom': 9.1.4
