@@ -11,7 +11,7 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 ## Edit projection (`message-edits.ts`, `store.ts`)
 
 - Supports both legacy protocol edits and authenticated `secretEncryptedMessage` edits (preserving the original `messageSecret` across replacements and restoring protobuf base64 fields before decryption).
-- Validates the edit target against account-relative conversation, direction, and author (including history-sync edits from other authors where `fromMe: false` and author is in `participant`).
+- Validates the edit target against account-relative conversation, direction, and author. A target may arrive in the sender's perspective (`fromMe: true`: plain live edits, our own linked-device edits, encrypted edits stored before Baileys 7.2) or in the account's perspective (`fromMe: false`, author in `participant` for groups: history-sync edits from other authors, and every inbound encrypted edit since 7.2, whose socket `cleanMessage` rewrites the target key before `messages.upsert`). Either way it resolves only to the envelope author's own message in the envelope's chat, and decryption binds that author.
 - Strips lossy derived SDK edit bodies before buffering so they cannot overwrite original secrets/timestamps or bypass target validation.
 - Resolved edit envelopes are hidden from `messages`/`search`. Plain edit envelopes whose original is missing stand in for the original with `editOf` until the original arrives; encrypted edits stay opaque until original + secret arrive.
 

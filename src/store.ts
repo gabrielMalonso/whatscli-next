@@ -2846,11 +2846,12 @@ export class Store {
   }
 
   /**
-   * A plain edit recorded from this account's perspective, as our own phone's
-   * history sync stores another person's edit: the embedded key says fromMe
-   * false and, in a group, names the author. Authors edit only their own
-   * messages, so the target must be the envelope author's message in this
-   * exact chat. Encrypted edits always arrive in the sender's perspective.
+   * An edit recorded from this account's perspective: our own phone's history
+   * sync stores another person's plain edit this way, and since Baileys 7.2 the
+   * socket rewrites every inbound encrypted edit's target into it too. The
+   * embedded key says fromMe false and, in a group, names the author. Authors
+   * edit only their own messages, so the target must be the envelope author's
+   * message in this exact chat.
    */
   private receiverRelativeTarget(
     envelope: WAMessage,
@@ -2861,7 +2862,7 @@ export class Store {
       !jid ||
       !target.id ||
       envelope.key.fromMe !== false ||
-      !normalizeMessageContent(envelope.message)?.protocolMessage ||
+      !isMessageEdit(envelope) ||
       (target.remoteJid && target.remoteJid !== jid)
     )
       return undefined;
