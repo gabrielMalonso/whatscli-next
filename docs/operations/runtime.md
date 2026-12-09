@@ -33,7 +33,7 @@ node dist/src/cli.js resync
 
 ## Automatic retries vs intervention
 
-- **Auto-retry codes**: `408` (timeout), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). Never resets credentials or requests new pairing.
+- **Auto-retry codes**: `408` (timeout or connection lost, including a server `<stream:error>` without a code), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). Never resets credentials or requests new pairing.
 - **Handshake timeout**: sockets that do not report `open`, `close`, or a pairing QR within **4 minutes** are ended with `reason: "handshake-timeout"` and retried with normal backoff.
 - **Intervention-required codes** (stop auto-retry): `401` (`logged-out`), `403` (`forbidden`), `405` (`client-version-rejected`), `411` (`multidevice-mismatch`), `440` (`session-replaced`), `500` (`bad-session`), or any unknown/missing code (`unknown-disconnect`).
 - **WhatsApp Web version (`405`)**: before connecting and during retry backoff, the daemon fetches the live version from `https://web.whatsapp.com/sw.js` (10s timeout), falling back to the last live or bundled version (`status.data.waVersion`). On `405`, it re-fetches and schedules one retry only if WhatsApp advertises a newer version.
