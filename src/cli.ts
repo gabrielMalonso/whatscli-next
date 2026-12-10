@@ -239,7 +239,7 @@ function help(): Record<string, unknown> {
       ifLatestIncomingOption:
         '--if-latest-incoming ID|none checks local latestIncoming (latest stored, not newest timestamp) before read/archive; on PRECONDITION_FAILED run details.next, then details.retry.',
       nextField:
-        'details.next / data.next: command to run next, after the program and your global options (--account/--data-dir, --expect-account); fill any <placeholder> with one shell word. For start, keep the options it last ran with (--allow-jid, --offline).',
+        'details.next / data.next: command to run next, after the program and --account/--data-dir (plus --expect-account, except on start); fill any <placeholder> with one shell word. For start, keep the options it last ran with (--allow-jid, --offline).',
       maxTextOption:
         '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); truncates text and quote text to N chars with textTruncated: true.',
       linkedPeerField:

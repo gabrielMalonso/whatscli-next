@@ -472,6 +472,15 @@ test('refusal commands quote a key with spaces and retry an outbound-only chat w
       details.retry,
       `archive --jid ${jid} --key 'ticket '\\''a'\\'' 1' --if-latest-incoming none`,
     );
+    // A key that looks like an option stays the --key value.
+    const dashed = object(
+      (await failure(f.runtime.execute(guarded('archive', '-t', 'own-id'))))
+        .details,
+    );
+    assert.equal(
+      dashed.retry,
+      `archive --jid ${jid} --key=-t --if-latest-incoming none`,
+    );
   } finally {
     await f.close();
   }

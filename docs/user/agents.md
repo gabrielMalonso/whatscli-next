@@ -73,7 +73,7 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read
 
 ## 6. Follow refusals
 
-Refusals carry a stable `details.reason`, and `details.next` when there is a command to run next (see [error details](output.md#error-details)). `next` is the command after the program and your global options (`--account`/`--data-dir`, `--expect-account`), shell-quoted where needed, with placeholders in `<angle brackets>` to replace with one shell word:
+Refusals carry a stable `details.reason`, and `details.next` when there is a command to run next (see [error details](output.md#error-details)). `next` is the command after the program and your `--account`/`--data-dir` (plus `--expect-account`, which `start` does not accept), shell-quoted where needed, with placeholders in `<angle brackets>` to replace with one shell word:
 
 | `details.reason`         | Meaning and next step                                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------- |

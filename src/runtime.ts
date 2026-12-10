@@ -1791,7 +1791,7 @@ export function createRuntime(
                             next: `incoming --jid ${shellArg(command.jid)} --after ${shellArg(guard ?? 'none')}`,
                           }
                         : {}),
-                      retry: `${mutationAction(command.command, command.value)} --jid ${shellArg(command.jid)} --key ${shellArg(command.key)} --if-latest-incoming ${
+                      retry: `${mutationAction(command.command, command.value)} --jid ${shellArg(command.jid)} --key${command.key.startsWith('-') ? '=' : ' '}${shellArg(command.key)} --if-latest-incoming ${
                         latestIncoming === null
                           ? 'none'
                           : newer
