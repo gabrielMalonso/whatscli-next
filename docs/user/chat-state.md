@@ -41,6 +41,17 @@ node dist/src/cli.js incoming --jid '12025550101@s.whatsapp.net' --after 'FICTIO
 
 Returns `{jid, after, afterStored, messages, truncated, latestIncoming, coverage: "local"}`, oldest-stored first, with `available` on each message (omitted in `compact` when `true`).
 
+## After a proven-route send
+
+A `send` to a PN with `route.status: "proven"` stores your message under `route.jid` (a LID), and the PN and LID conversations stay separate. Mark each conversation by its own JID:
+
+1. Send with `--wait-ack-ms 5000` and require `acceptance: "server-ack"` (otherwise inspect `request --key KEY` later; do not resend).
+2. `chat --jid <route.jid>` now returns the conversation. While `existence.source === "send-route-server-ack"`, it exists locally only because the server acknowledged your message there; `archived`/`unread` are unknown (`null`). `data: null` means no ack was observed yet, or the PN/LID pair was already conflicting.
+3. Read `incoming --jid <route.jid> --after none` (and page) and mark it with `--if-latest-incoming ID|none` as usual.
+4. If you also handled incoming messages in the PN conversation, mark the PN separately with its own key and its own guard.
+
+Why both, and never one for the other: Baileys 7.2's `chatModify` puts the exact `--jid` in the app-state index (`["archive", JID]`, `["markChatAsRead", JID]`), and the message range lists only stored keys from that JID. It does not translate PN and LID in either direction, and incoming phone actions arrive under the JID the phone uses (`pnForLidChatAction` is itself indexed by the LID). A PN patch is therefore a separate app-state record that does not name the LID conversation or the message you sent there. Whether a phone merges it into its LID thread is decided by the phone app and is not observable here; only an independent `archived`/`unread` observation on each JID shows the effect.
+
 ## Feedback, pending state, and observations
 
 After a mutation, the affected observed field (`archived` or `unread`) becomes `null` with a `pending` intent until an independent SDK observation arrives. Do not repeat a command or resync just because state is pending.

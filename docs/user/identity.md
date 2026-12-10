@@ -71,3 +71,4 @@ Because PN and LID histories stay separate, `chat`, `messages`, and `incoming` o
 - When `mapping === "known"` and the peer has messages or activity, read it explicitly with `--jid <linkedPeer.jid>` and guard it with its own `latestIncoming`.
 - When `mapping` is `"unknown"`, `linkedPeer` is omitted. When `"conflict"`, `jid` is `null` and no peer state is shown. When `"known"`, `activity` collapses to `activityAt` and null fields / `available: true` are omitted.
 - Mapping evidence never authorizes sending to the peer JID.
+- `observedChat: true` means a local conversation exists for the peer. When it rests only on your own server-acknowledged send on a proven route, the peer also carries the same `existence` object as `chat` ([sending](sending.md)).

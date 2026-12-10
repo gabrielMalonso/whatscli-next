@@ -71,6 +71,7 @@ function fixture(
   const queryStarted = gate();
   const sendStarted = gate();
   const sends: Parameters<WASocket['sendMessage']>[] = [];
+  const modifies: Parameters<WASocket['chatModify']>[] = [];
   const runtime = createRuntime(
     {
       dataDir: directory,
@@ -85,6 +86,9 @@ function fixture(
           events.emit('connection.update', { connection: 'close' });
         },
         onWhatsApp: async () => [{ jid: pn, exists: true }],
+        chatModify: async (...args: Parameters<WASocket['chatModify']>) => {
+          modifies.push(args);
+        },
         signalRepository: {
           lidMapping: {
             getLIDForPN: () =>
@@ -142,6 +146,7 @@ function fixture(
     directory,
     events,
     sends,
+    modifies,
     emit,
     queryStarted: queryStarted.promise,
     sendStarted: sendStarted.promise,
@@ -742,5 +747,221 @@ test('concurrent file keys keep the original manifest even if the input path cha
     wait.release();
     await first;
     await f.runtime.close();
+  }
+});
+
+type ChatRow = {
+  jid: string;
+  archived: unknown;
+  unread: unknown;
+  pending: Record<string, { key: string; value: boolean } | undefined>;
+  existence?: Record<string, unknown>;
+};
+const ack = (
+  f: ReturnType<typeof fixture>,
+  id: string | null,
+  status = proto.WebMessageInfo.Status.SERVER_ACK,
+) =>
+  f.emit('messages.update', [
+    { key: { remoteJid: lid, id, fromMe: true }, update: { status } },
+  ]);
+const chat = async (f: ReturnType<typeof fixture>, jid: string) => {
+  const envelope: Record<string, unknown> = {};
+  const data = (await f.runtime.execute(
+    { command: 'chat', jid },
+    {},
+    envelope,
+  )) as ChatRow | null;
+  return { data, envelope };
+};
+const mark = (
+  command: 'archive' | 'mark-read',
+  key: string,
+  jid = lid,
+): Parameters<ReturnType<typeof fixture>['runtime']['execute']>[0] => ({
+  command,
+  jid,
+  key,
+  value: true,
+  ifLatestIncoming: null,
+});
+
+test('a server-acknowledged send on a proven route establishes the LID conversation for chat and marks, without inventing its state', async () => {
+  const f = fixture();
+  try {
+    const sent = (await f.runtime.execute(command)) as RequestRecord;
+    assert.equal(sent.route?.status, 'proven');
+    // SDK return alone is local evidence, not the conversation.
+    assert.equal((await chat(f, lid)).data, null);
+    await assert.rejects(
+      f.runtime.execute(mark('archive', 'early')),
+      /observed conversation/,
+    );
+    assert.equal(f.modifies.length, 0);
+    ack(f, sent.messageId);
+    const established = await chat(f, lid);
+    const existence = {
+      source: 'send-route-server-ack',
+      key: 'k',
+      messageId: sent.messageId,
+      routeFrom: pn,
+      routeSource: 'baileys.executeUSyncQuery/lid',
+    };
+    assert.equal(established.data?.jid, lid);
+    assert.equal(established.data?.archived, null);
+    assert.equal(established.data?.unread, null);
+    assert.deepEqual(established.data?.pending, {});
+    const { establishedAt, ...rest } = established.data!.existence!;
+    assert.ok(Number.isSafeInteger(establishedAt));
+    assert.deepEqual(rest, existence);
+    const peer = (await chat(f, pn)).envelope.linkedPeer as Record<
+      string,
+      unknown
+    >;
+    assert.equal(peer.jid, lid);
+    assert.equal(peer.observedChat, true);
+    assert.deepEqual(peer.existence, established.data!.existence);
+    // Histories stay under their own JIDs.
+    assert.deepEqual(
+      await f.runtime.execute({
+        command: 'messages',
+        jid: pn,
+        limit: 20,
+        offset: 0,
+      }),
+      [],
+    );
+    const archived = (await f.runtime.execute(
+      mark('archive', 'archive-lid'),
+    )) as { localChat: ChatRow };
+    const [mod, target] = f.modifies[0]!;
+    assert.equal(target, lid);
+    assert.ok('archive' in mod && mod.archive === true);
+    assert.deepEqual(
+      (mod as { lastMessages: { key: WAMessageKey }[] }).lastMessages.map(
+        ({ key }) => key.remoteJid,
+      ),
+      [lid],
+    );
+    assert.equal(archived.localChat.archived, null);
+    assert.deepEqual(archived.localChat.pending.archived, {
+      key: 'archive-lid',
+      value: true,
+    });
+    await f.runtime.execute(mark('mark-read', 'read-lid'));
+    assert.equal(f.modifies[1]?.[1], lid);
+    // Markable is not a new send target: sends keep going to the PN.
+    await assert.rejects(
+      f.runtime.execute({ ...command, key: 'direct-lid', jid: lid }),
+      /observed conversation/,
+    );
+    assert.equal(f.sends.length, 1);
+    // Later receipts do not rewrite provenance.
+    ack(f, sent.messageId, proto.WebMessageInfo.Status.READ);
+    assert.deepEqual(
+      (await chat(f, lid)).data?.existence,
+      established.data!.existence,
+    );
+    // An SDK-observed message establishes the conversation independently.
+    f.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: lid, id: 'FICTIONAL-IN-1', fromMe: false },
+          message: { conversation: 'Fictional reply' },
+          messageTimestamp: 1700000100,
+        },
+      ],
+    });
+    const observed = await chat(f, lid);
+    assert.equal(observed.data?.existence, undefined);
+    assert.equal(observed.data?.pending.archived?.key, 'archive-lid');
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('route-established conversations refuse conflicts, deleted chats, unproven routes and loosened allowlists', async () => {
+  // Conflict before the acknowledgment: nothing is established.
+  const early = fixture();
+  try {
+    const sent = (await early.runtime.execute(command)) as RequestRecord;
+    early.emit('lid-mapping.update', { pn: otherPn, lid });
+    ack(early, sent.messageId);
+    assert.equal((await early.request()).acceptance, 'server-ack');
+    assert.equal((await chat(early, lid)).data, null);
+    await assert.rejects(
+      early.runtime.execute(mark('archive', 'a')),
+      /observed conversation/,
+    );
+  } finally {
+    await early.runtime.close();
+  }
+  // Conflict after it: marks are refused while existence rests on the route.
+  const late = fixture();
+  try {
+    const sent = (await late.runtime.execute(command)) as RequestRecord;
+    ack(late, sent.messageId);
+    assert.ok((await chat(late, lid)).data?.existence);
+    late.emit('lid-mapping.update', { pn, lid: otherLid });
+    for (const kind of ['archive', 'mark-read'] as const)
+      await assert.rejects(
+        late.runtime.execute(mark(kind, `late-${kind}`)),
+        /conflicting/,
+      );
+    assert.equal(late.modifies.length, 0);
+  } finally {
+    await late.runtime.close();
+  }
+  // An observed deletion is not undone by a later receipt.
+  const deleted = fixture();
+  try {
+    const sent = (await deleted.runtime.execute(command)) as RequestRecord;
+    ack(deleted, sent.messageId);
+    deleted.emit('chats.delete', [lid]);
+    ack(deleted, sent.messageId, proto.WebMessageInfo.Status.READ);
+    assert.equal((await chat(deleted, lid)).data, null);
+  } finally {
+    await deleted.runtime.close();
+  }
+  // An unproven route acknowledges the PN itself and establishes nothing else.
+  const unproven = fixture();
+  unproven.response({ list: [] });
+  try {
+    const sent = (await unproven.runtime.execute(command)) as RequestRecord;
+    assert.equal(sent.route?.status, 'unproven');
+    unproven.emit('messages.update', [
+      {
+        key: { remoteJid: pn, id: sent.messageId, fromMe: true },
+        update: { status: proto.WebMessageInfo.Status.SERVER_ACK },
+      },
+    ]);
+    assert.equal((await unproven.request()).acceptance, 'server-ack');
+    assert.deepEqual(
+      (
+        (await unproven.runtime.execute({
+          command: 'chats',
+          limit: 100,
+          offset: 0,
+        })) as ChatRow[]
+      ).map(({ jid, existence }) => [jid, existence]),
+      [[pn, undefined]],
+    );
+  } finally {
+    await unproven.runtime.close();
+  }
+  // The allowlist still names the exact PN: the routed LID is not authorized.
+  const allowed = fixture({ allowedJid: pn });
+  try {
+    const sent = (await allowed.runtime.execute(command)) as RequestRecord;
+    ack(allowed, sent.messageId);
+    assert.ok((await chat(allowed, lid)).data?.existence);
+    await assert.rejects(
+      allowed.runtime.execute(mark('archive', 'allowed')),
+      /exact/,
+    );
+    assert.equal(allowed.modifies.length, 0);
+  } finally {
+    await allowed.runtime.close();
   }
 });

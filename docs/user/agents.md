@@ -52,6 +52,7 @@ node dist/src/cli.js request --key 'example-msg-001'
 - Use `--wait-ack-ms 5000` instead of sleeping/polling (`wait.outcome: "timeout"` is not a failure).
 - **Never retry an uncertain send with a new key.** Inspect `request --key ORIGINAL_KEY` (replaying the exact key never resends).
 - `ok: true` does not prove delivery; acceptance, delivery, and read are separate fields ([sending](sending.md)).
+- When a PN send returns `route.status: "proven"`, your message lives under `route.jid`. After `acceptance: "server-ack"`, read and mark that conversation with `--jid <route.jid>` and its own guard; mark the PN separately only for PN messages you handled. A PN mark does not cover the LID ([chat state](chat-state.md#after-a-proven-route-send)).
 
 ## 5. Mark read or archive safely
 

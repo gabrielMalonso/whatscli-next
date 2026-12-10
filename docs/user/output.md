@@ -17,7 +17,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 
 ## Per-command compaction
 
-- **`chats`, `chat`**: omit `observedAt`, `name: null`, `unreadCount: null`, empty `pending: {}`, `latestIncoming.available: true`; `activity` → `activityAt`; `lastMessage` omits plain-text `contentType` and `text: null`; `contact.labels` omit `observedAt`, `source`, and own `jid`.
+- **`chats`, `chat`**: `existence` (present only while the conversation is known solely from a server-acknowledged send on a proven route, see [sending](sending.md)) is kept unchanged; omit `observedAt`, `name: null`, `unreadCount: null`, empty `pending: {}`, `latestIncoming.available: true`; `activity` → `activityAt`; `lastMessage` omits plain-text `contentType` and `text: null`; `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`messages`, `search`**: omit `jid` on rows when filtered by `--jid` (or `messages --after`); apply message defaults below.
 - **`incoming`**: listing object; omit `jid` (hoisted), `fromMe: false`, and `available: true` on rows; apply message defaults below.
 - **`contact`, `resolve.contact`**: omit top-level `source` if equal to envelope; metadata omits `source`/`observedAt` when equal to enclosing entry.
