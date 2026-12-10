@@ -3687,15 +3687,17 @@ export class Store {
    * on a proven PN->LID route acknowledged before #81 never reached the hook
    * that establishes the LID conversation at its first `server-ack`, so `chat`
    * and marks still treat that LID as unobserved. Replays that hook for every
-   * stored request already at `server-ack` (or beyond), in acknowledgment
-   * order, with the same rules: an existing chat row is never touched, a
-   * conflicting pair establishes nothing, and a `chats.delete` recorded after
-   * the acknowledgment (or at any time, when the acknowledgment was not
-   * recorded) is not undone. `establishedAt` is the recorded
-   * acknowledgment time when a `messages.update` event recorded it, otherwise
-   * the repair time. Never sends, marks, or changes archive/read state. One
-   * transaction with its completion marker, so a crash leaves nothing
-   * half-applied and a later start retries it from scratch.
+   * stored request already at `server-ack` (or beyond), earliest recorded
+   * acknowledgment first, with the same rules: an existing chat row is never
+   * touched and a conflicting pair establishes nothing. The journal cannot
+   * always place the first acknowledgment (an own-message upsert carries it
+   * without its status), so any `chats.delete` of the LID recorded after the
+   * send's `operation-attempt` (or at all, without one) is treated as a
+   * deletion after it and is not undone. Such an upsert also created the chat
+   * row, so a request still without one was acknowledged by `messages.update`:
+   * `establishedAt` is the first one recorded, otherwise the repair time. Never sends, marks, or changes
+   * archive/read state. One transaction with its completion marker, so a
+   * crash leaves nothing half-applied and a later start retries it whole.
    */
   repairRouteChatExistence(): void {
     const marker = 'route-chat-existence';
@@ -3722,18 +3724,31 @@ export class Store {
             !request.messageId
           )
             return [];
-          const messageId = request.messageId;
-          const ack = this.recordedServerAck(messageId, route.jid);
-          return [{ request, route, messageId, ack }];
-        })
-        // Earliest acknowledgment first, as live receipts would have; unrecorded last, by key.
-        .sort(
-          (a, b) =>
-            (a.ack?.sequence ?? Infinity) - (b.ack?.sequence ?? Infinity) || 0,
-        );
-      for (const { request, route, messageId, ack } of candidates) {
+          return [{ request, route, messageId: request.messageId }];
+        });
+      // Only requests without a chat row need the journal.
+      const open = candidates.filter(({ route }) => {
+        if (!this.chat(route.jid)) return true;
+        counts.existing++;
+        return false;
+      });
+      const journal = this.routeAckJournal(open);
+      const ack = (messageId: string) => journal.acks.get(messageId);
+      // Earliest acknowledgment first, as live receipts would have; unrecorded last, by key.
+      open.sort(
+        (a, b) =>
+          (ack(a.messageId)?.sequence ?? Infinity) -
+            (ack(b.messageId)?.sequence ?? Infinity) || 0,
+      );
+      for (const { request, route, messageId } of open) {
+        const attempt = journal.attempts.get(request.key) ?? 0;
+        const recorded = ack(messageId);
         if (this.chat(route.jid)) counts.existing++;
-        else if (this.observedChatDeletion(route.jid, ack?.sequence ?? 0))
+        else if (
+          journal.deletions.some(
+            (d) => d.jid === route.jid && d.sequence > attempt,
+          )
+        )
           counts.deleted++;
         else
           counts[
@@ -3742,7 +3757,7 @@ export class Store {
               messageId,
               request.operation.jid,
               route,
-              ack?.at ?? now,
+              recorded?.at ?? now,
             )
           ]++;
       }
@@ -3751,52 +3766,68 @@ export class Store {
     });
   }
 
-  /** The first recorded `messages.update` that acknowledged our message on `jid`, as `receipt` matches it. */
-  private recordedServerAck(
-    messageId: string,
-    jid: string,
-  ): { sequence: number; at: number } | undefined {
+  /**
+   * The journal evidence the route-chat repair needs, filtered in SQLite in one
+   * pass per event kind: each send's first `operation-attempt`, its first
+   * `messages.update` acknowledgment (matched as `receipt` matches it), and
+   * every `chats.delete` of a route LID.
+   */
+  private routeAckJournal(
+    requests: {
+      request: RequestRecord;
+      route: { jid: string };
+      messageId: string;
+    }[],
+  ) {
+    const acks = new Map<string, { sequence: number; at: number }>();
+    const attempts = new Map<string, number>();
+    if (!requests.length) return { acks, attempts, deletions: [] };
+    const keys = JSON.stringify(requests.map(({ request }) => request.key));
+    const ids = JSON.stringify(requests.map(({ messageId }) => messageId));
+    const lids = JSON.stringify(requests.map(({ route }) => route.jid));
+    const routes = new Map(requests.map((r) => [r.messageId, r.route.jid]));
     for (const row of this.statement(
-      "SELECT sequence,at,json FROM events WHERE kind='messages.update' AND instr(json,?)>0 ORDER BY sequence",
-    ).all(JSON.stringify(messageId))) {
-      const updates = decode<unknown>(String(row.json));
-      if (!Array.isArray(updates)) continue;
-      for (const update of updates as {
-        key?: WAMessageKey;
-        status?: unknown;
-      }[]) {
-        const status =
-          typeof update?.status === 'string'
-            ? proto.WebMessageInfo.Status[
-                update.status as keyof typeof proto.WebMessageInfo.Status
-              ]
-            : update?.status;
-        const key = update?.key;
-        if (
-          key?.id === messageId &&
-          key.fromMe === true &&
-          !key.participant &&
-          key.remoteJid &&
-          receiptUserJid(key.remoteJid) === jid &&
-          typeof status === 'number' &&
-          status >= proto.WebMessageInfo.Status.SERVER_ACK &&
-          status <= proto.WebMessageInfo.Status.PLAYED
-        )
-          return { sequence: Number(row.sequence), at: Number(row.at) };
-      }
+      `SELECT json_extract(json,'$.key') AS key,MIN(sequence) AS sequence FROM events
+        WHERE kind='operation-attempt' AND json_valid(json)
+        AND json_extract(json,'$.key') IN (SELECT value FROM json_each(?)) GROUP BY 1`,
+    ).all(keys))
+      attempts.set(String(row.key), Number(row.sequence));
+    // Nothing about these sends precedes their attempts.
+    const from = requests.every(({ request }) => attempts.has(request.key))
+      ? Math.min(...attempts.values())
+      : 0;
+    for (const row of this.statement(
+      `SELECT e.sequence,e.at,json_extract(e.json,u.fullkey||'.key.id') AS id,
+          json_extract(e.json,u.fullkey||'.key.remoteJid') AS jid,
+          json_extract(e.json,u.fullkey||'.key.fromMe') AS fromMe,
+          json_extract(e.json,u.fullkey||'.key.participant') AS participant,
+          json_extract(e.json,u.fullkey||'.status') AS status
+        FROM events e, json_each(e.json) u
+        WHERE e.kind='messages.update' AND e.sequence>=? AND json_valid(e.json)
+        AND json_extract(e.json,u.fullkey||'.key.id') IN (SELECT value FROM json_each(?))
+        ORDER BY e.sequence`,
+    ).all(from, ids)) {
+      const id = String(row.id);
+      const status = row.status;
+      if (
+        !acks.has(id) &&
+        row.fromMe === 1 &&
+        !row.participant &&
+        typeof row.jid === 'string' &&
+        receiptUserJid(row.jid) === routes.get(id) &&
+        typeof status === 'number' &&
+        status >= proto.WebMessageInfo.Status.SERVER_ACK &&
+        status <= proto.WebMessageInfo.Status.PLAYED
+      )
+        acks.set(id, { sequence: Number(row.sequence), at: Number(row.at) });
     }
-    return undefined;
-  }
-
-  /** Whether a `chats.delete` naming `jid` was recorded after event `sequence`. */
-  private observedChatDeletion(jid: string, sequence: number): boolean {
-    return this.statement(
-      "SELECT json FROM events WHERE kind='chats.delete' AND sequence>? AND instr(json,?)>0",
+    const deletions = this.statement(
+      `SELECT e.sequence,d.value AS jid FROM events e, json_each(e.json) d
+        WHERE e.kind='chats.delete' AND json_valid(e.json)
+        AND d.value IN (SELECT value FROM json_each(?))`,
     )
-      .all(sequence, JSON.stringify(jid))
-      .some((row) => {
-        const jids = decode<unknown>(String(row.json));
-        return Array.isArray(jids) && jids.includes(jid);
-      });
+      .all(lids)
+      .map((row) => ({ sequence: Number(row.sequence), jid: String(row.jid) }));
+    return { acks, attempts, deletions };
   }
 }

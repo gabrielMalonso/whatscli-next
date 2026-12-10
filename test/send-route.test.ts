@@ -1036,7 +1036,8 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
 /** A pre-#81 send acknowledged on its proven route, with the runtime closed. */
 async function ackedBefore81(
   setup: (f: ReturnType<typeof fixture>) => void = () => {},
-  after: (f: ReturnType<typeof fixture>) => void = () => {},
+  after: (f: ReturnType<typeof fixture>, messageId: string) => void = () => {},
+  acknowledge: (f: ReturnType<typeof fixture>, messageId: string) => void = ack,
 ) {
   // A build without #81's hook (acknowledgments establish nothing) or this repair.
   const prototype = Store.prototype as unknown as Record<
@@ -1051,11 +1052,11 @@ async function ackedBefore81(
     setup(f);
     const sent = (await f.runtime.execute(command)) as RequestRecord;
     assert.equal(sent.route?.status, 'proven');
-    ack(f, sent.messageId);
+    acknowledge(f, sent.messageId!);
     assert.equal((await f.request()).acceptance, 'server-ack');
     // Nothing established: no row, or only the SDK-observed one.
     assert.equal((await chat(f, lid)).data?.existence, undefined);
-    after(f);
+    after(f, sent.messageId!);
     return { directory: f.directory, sent };
   } finally {
     await f.runtime.close();
@@ -1192,6 +1193,31 @@ test('the startup repair keeps #81 rules: conflicts, later deletions and observe
     chat: null,
     events: [counts({ deleted: 1 })],
   });
+  // An own-message upsert can carry the first ack without its status in the
+  // journal: a deletion after the send stays final even when a later receipt is recorded.
+  const upserted = await ackedBefore81(
+    undefined,
+    (f, messageId) => {
+      f.emit('chats.delete', [lid]);
+      ack(f, messageId, proto.WebMessageInfo.Status.READ);
+    },
+    (f, messageId) =>
+      f.emit('messages.upsert', {
+        type: 'append',
+        messages: [
+          {
+            key: { remoteJid: lid, id: messageId, fromMe: true },
+            message: { conversation: 'Fictional route test' },
+            messageTimestamp: 1700000050,
+            status: proto.WebMessageInfo.Status.SERVER_ACK,
+          },
+        ],
+      }),
+  );
+  assert.deepEqual(await outcome(upserted.directory), {
+    chat: null,
+    events: [counts({ deleted: 1 })],
+  });
   // A deletion before the send did not stop the live hook either.
   const earlier = await ackedBefore81((f) => f.emit('chats.delete', [lid]));
   const reestablished = await outcome(earlier.directory);
@@ -1222,7 +1248,11 @@ test('the startup repair keeps #81 rules: conflicts, later deletions and observe
 test('without a recorded acknowledgment the startup repair dates existence at the repair and yields to any deletion', async () => {
   const forget = (directory: string) => {
     const store = new Store(directory);
-    store.db.prepare("DELETE FROM events WHERE kind='messages.update'").run();
+    store.db
+      .prepare(
+        "DELETE FROM events WHERE kind IN ('messages.update','operation-attempt')",
+      )
+      .run();
     store.close();
   };
   const unrecorded = await ackedBefore81();
