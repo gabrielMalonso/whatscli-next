@@ -126,22 +126,42 @@ for (const [command, value, field, expected] of [
       assert.equal(request.acceptance, 'unknown');
       assert.equal(object(request.appStateResponse).status, 'version-matched');
       assert.equal(object(request.appStateResponse).version, 1);
+      // An accepted archive patch is in effect with its basis; WhatsApp never
+      // echoes it back. A read patch keeps waiting for an observation.
+      const accepted = command === 'archive';
       assert.deepEqual(result.feedback, {
         serverResponse: 'version-matched',
-        stateObservation: 'pending',
+        stateObservation: accepted ? 'accepted' : 'pending',
       });
       const chat = object(result.localChat);
-      assert.equal(chat[field], null);
-      assert.deepEqual(object(chat.pending)[field], {
-        key: intent.key,
-        value: expected,
-      });
+      if (accepted) {
+        assert.equal(chat[field], expected);
+        assert.deepEqual(chat.pending, {});
+        const basis = object(chat.archivedBasis);
+        assert.equal(typeof basis.at, 'number');
+        assert.deepEqual(basis, {
+          source: 'server-accepted',
+          key: intent.key,
+          serverVersion: 1,
+          at: basis.at,
+        });
+      } else {
+        assert.equal(chat[field], null);
+        assert.deepEqual(object(chat.pending)[field], {
+          key: intent.key,
+          value: expected,
+        });
+      }
       const compact = object(
         formatResponse(command, { ok: true, data: result }).data,
       );
       assert.deepEqual(compact.feedback, result.feedback);
       assert.deepEqual(compact.request, request);
-      assert.deepEqual(object(compact.localChat).pending, chat.pending);
+      assert.deepEqual(object(compact.localChat).pending ?? {}, chat.pending);
+      assert.deepEqual(
+        object(compact.localChat).archivedBasis,
+        chat.archivedBasis,
+      );
       assert.doesNotMatch(
         JSON.stringify([
           result,
@@ -167,7 +187,7 @@ for (const [command, value, field, expected] of [
       assert.deepEqual(replay.request, request);
       assert.deepEqual(replay.feedback, {
         serverResponse: 'version-matched',
-        stateObservation: 'pending',
+        stateObservation: command === 'archive' ? 'accepted' : 'pending',
       });
     } finally {
       await offline.close();
