@@ -456,6 +456,27 @@ test('in groups only call offers and content-free envelopes are skipped', () => 
   }
 });
 
+test('refusal commands quote a key with spaces and retry an outbound-only chat with none', async () => {
+  const f = fixture(nonReplies);
+  try {
+    const details = object(
+      (
+        await failure(
+          f.runtime.execute(guarded('archive', "ticket 'a' 1", 'own-id')),
+        )
+      ).details,
+    );
+    assert.equal(details.latestIncoming, null);
+    assert.equal(details.next, `incoming --jid ${jid} --after own-id`);
+    assert.equal(
+      details.retry,
+      `archive --jid ${jid} --key 'ticket '\\''a'\\'' 1' --if-latest-incoming none`,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
 test('a refusal lists every reply stored after the named one, even behind later history', async () => {
   const f = fixture([incoming('in-a', 1700000100)]);
   try {

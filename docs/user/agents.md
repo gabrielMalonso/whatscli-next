@@ -20,7 +20,7 @@ node dist/src/cli.js status
 
 Require `running: true` and `connection: "open"` before network actions. On `ACCOUNT_MISMATCH`, stop and fix the account selector (nothing was touched; `--key` stays unused).
 
-- `running: false` (with `data.next: "start"`), or any command failing with `NOT_RUNNING` (`details.reason: "runtime-not-running"`), means no runtime serves this account, for example after a reboot: nothing was done. Run `start`, then retry.
+- `running: false` (with `data.next: "start"`), or any command failing with `NOT_RUNNING` (`details.reason: "runtime-not-running"`), means no runtime serves this account, for example after a reboot: nothing was done. Run `start` with the options it last ran with (`--allow-jid`, `--offline`), then retry.
 - `activeIssues` lists codes this runtime process observed. `count`, `firstAt` and `lastAt` cover the whole data directory's history; judge recency by `last24h.count`. For `decryption-or-integrity-failure`, `last24h.conversations` counts person and group chats; failures only in `last24h.status` (contacts' status stories) do not affect conversations.
 
 ## 3. Triage and read
@@ -73,7 +73,7 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read
 
 ## 6. Follow refusals
 
-Refusals carry a stable `details.reason`, and `details.next` when there is a command to run next (see [error details](output.md#error-details)). `next` is the command after the program and your `--account`/`--data-dir`, with placeholders in `<angle brackets>`:
+Refusals carry a stable `details.reason`, and `details.next` when there is a command to run next (see [error details](output.md#error-details)). `next` is the command after the program and your global options (`--account`/`--data-dir`, `--expect-account`), shell-quoted where needed, with placeholders in `<angle brackets>` to replace with one shell word:
 
 | `details.reason`         | Meaning and next step                                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------- |

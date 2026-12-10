@@ -826,7 +826,7 @@ export function createRuntime(
           {
             details: {
               reason: 'mapping-conflict',
-              next: `contact --jid ${jid}`,
+              next: `contact --jid ${shellArg(jid)}`,
             },
           },
         );
@@ -854,7 +854,7 @@ export function createRuntime(
           {
             details: {
               reason: 'mapping-conflict',
-              next: `contact --jid ${jid}`,
+              next: `contact --jid ${shellArg(jid)}`,
             },
           },
         );
@@ -1785,13 +1785,19 @@ export function createRuntime(
                       unavailableTruncated: unavailable.truncated,
                       coverage: 'local',
                       // The key is unused, so the same key retries; <last-listed-id> is the last ID
-                      // that next (paged while truncated) printed, or the guarded ID if none.
+                      // that next (paged while truncated) printed. With no incoming message, none.
                       ...(newer
                         ? {
-                            next: `incoming --jid ${command.jid} --after ${guard ?? 'none'}`,
+                            next: `incoming --jid ${shellArg(command.jid)} --after ${shellArg(guard ?? 'none')}`,
                           }
                         : {}),
-                      retry: `${mutationAction(command.command, command.value)} --jid ${command.jid} --key ${command.key} --if-latest-incoming ${newer ? '<last-listed-id>' : (guard ?? 'none')}`,
+                      retry: `${mutationAction(command.command, command.value)} --jid ${shellArg(command.jid)} --key ${shellArg(command.key)} --if-latest-incoming ${
+                        latestIncoming === null
+                          ? 'none'
+                          : newer
+                            ? '<last-listed-id>'
+                            : shellArg(guard ?? 'none')
+                      }`,
                     },
                   },
                 );
@@ -2118,6 +2124,13 @@ export function createRuntime(
       return closing;
     },
   };
+}
+
+/** One shell word: plain IDs and JIDs stay bare, anything else is single-quoted. */
+function shellArg(value: string): string {
+  return /^[\w@.:+-]+$/.test(value)
+    ? value
+    : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 /** The CLI action that sends this chat mutation, for command templates in refusals. */

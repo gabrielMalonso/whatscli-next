@@ -31,7 +31,7 @@ export class RpcError extends CommandError {
 function notRunning(): RpcError {
   return new RpcError(
     'NOT_RUNNING',
-    'Runtime is not running for this data directory; nothing was done. Run start, then retry',
+    'Runtime is not running for this data directory; nothing was done. Run start with the options it last ran with (such as --allow-jid or --offline), then retry',
     { reason: 'runtime-not-running', next: 'start' },
   );
 }
