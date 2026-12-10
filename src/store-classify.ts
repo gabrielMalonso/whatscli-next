@@ -52,13 +52,13 @@ const envelopeKeys = new Set([
   'senderKeyDistributionMessage',
 ]);
 
-function hasStubType(message: WAMessage): boolean {
+function hasStubType(message: Pick<WAMessage, 'messageStubType'>): boolean {
   // UNKNOWN (0) is not a system stub; treat it like an absent stub type.
   return message.messageStubType != null && message.messageStubType !== 0;
 }
 
 /** Content fields of a message, without envelope-only fields. */
-function contentKeys(message: WAMessage): string[] {
+function contentKeys(message: Pick<WAMessage, 'message'>): string[] {
   return Object.entries(normalizeMessageContent(message.message) ?? {})
     .filter(([key, value]) => value != null && !envelopeKeys.has(key))
     .map(([key]) => key);
@@ -117,6 +117,18 @@ export function isPersonMessage(message: WAMessage): boolean {
     return false;
   const keys = contentKeys(message);
   return keys.length > 0 && !(keys.length === 1 && keys[0] === 'call');
+}
+
+/**
+ * Content that replaces an undecrypted (CIPHERTEXT) placeholder: readable
+ * content and no system stub of its own. Decoded protobufs (placeholder
+ * resend, history sync) report an absent stub type as null on the
+ * prototype, not undefined, so this must not test for undefined.
+ */
+export function replacesPlaceholder(
+  message: Pick<WAMessage, 'message' | 'messageStubType'>,
+): boolean {
+  return !hasStubType(message) && contentKeys(message).length > 0;
 }
 
 /** Undecrypted, or missing without a stub; the content could still arrive. */
