@@ -1032,14 +1032,6 @@ export class Store {
   }
 
   /**
-   * With the synced `unarchiveChats` setting enabled, a message in the chat
-   * unarchives it on every device, including one this CLI sent: the SDK only
-   * derives that for messages it processes, and not for our own sends. Applied
-   * at the send's first server acknowledgment, to the chat that stores it.
-   * Replaces a pending archive intent (the safe side: the chat stays visible).
-   * Never creates a chat row, and never replaces an observed or accepted false.
-   */
-  /**
    * Counts archive-state changes in their real order (intents, observations,
    * own-send unarchives), so a send's late acknowledgment can tell whether it
    * still is the newest. A server response only resolves an earlier intent.
@@ -1062,6 +1054,14 @@ export class Store {
     });
   }
 
+  /**
+   * With the synced `unarchiveChats` setting enabled, a message in the chat
+   * unarchives it on every device, including one this CLI sent: the SDK only
+   * derives that for messages it processes, and not for our own sends. Applied
+   * at the send's first server acknowledgment, to the chat that stores it.
+   * Replaces a pending archive intent (the safe side: the chat stays visible).
+   * Never creates a chat row, and never replaces an observed or accepted false.
+   */
   private unarchiveForOwnSend(
     key: string,
     jid: string,
