@@ -334,7 +334,7 @@ function storeFixture(unarchiveChats = true) {
       read: 'unknown',
       errorObserved: false,
     });
-    if (operation.kind === 'archive') store.invalidateChatState(key, operation);
+    store.invalidateChatState(key, operation);
   };
   const respond = (
     requestId: string,
@@ -388,6 +388,37 @@ test('an acknowledged CLI send retires a pending archive intent; its late accept
       store.request('arch')?.appStateResponse?.status,
       'version-matched',
     );
+  } finally {
+    store.close();
+  }
+});
+
+test('a send acknowledged only after a later archive (or archive observation) does not reopen the chat', () => {
+  // Acknowledgment can be the first delivery receipt, long after the send.
+  const { store, request, respond, ack } = storeFixture();
+  try {
+    request(
+      'send',
+      { kind: 'send', jid: group, text: 'Fictional reply' },
+      'fictional-out-001',
+    );
+    request('arch', { kind: 'archive', jid: group, value: true });
+    respond('arch', 'version-matched');
+    ack('fictional-out-001');
+    let chat = store.chatView(group)!;
+    assert.equal(chat.archived, true);
+    assert.equal(chat.archivedBasis?.source, 'server-accepted');
+    request(
+      'send-2',
+      { kind: 'send', jid: group, text: 'Fictional second reply' },
+      'fictional-out-002',
+    );
+    // An archive from the phone, observed after the send and before its ack.
+    store.observeChat({ id: group, archived: true });
+    ack('fictional-out-002');
+    chat = store.chatView(group)!;
+    assert.equal(chat.archived, true);
+    assert.equal('archivedBasis' in chat, false);
   } finally {
     store.close();
   }

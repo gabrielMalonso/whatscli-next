@@ -878,13 +878,17 @@ export class Store {
   }
 
   invalidateChatState(key: string, operation: Operation): void {
-    if (isSendOperation(operation)) return;
+    if (isSendOperation(operation)) {
+      this.captureSendArchiveOrder(key, operation.jid);
+      return;
+    }
     const pending =
       this.get<PendingChatState>('pending-chat', operation.jid) ?? {};
     if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
       // A newer intent replaces any accepted or derived state until resolved.
       this.set('archive-basis', operation.jid, null);
+      this.bumpArchiveGeneration(operation.jid);
     } else {
       pending.unread = { key, value: !operation.value };
       this.set('receipt-unread-range', operation.jid, null);
@@ -1035,11 +1039,47 @@ export class Store {
    * Replaces a pending archive intent (the safe side: the chat stays visible).
    * Never creates a chat row, and never replaces an observed or accepted false.
    */
+  /**
+   * Counts archive-state changes in their real order (intents, observations,
+   * own-send unarchives), so a send's late acknowledgment can tell whether it
+   * still is the newest. A server response only resolves an earlier intent.
+   */
+  private bumpArchiveGeneration(jid: string): void {
+    this.set(
+      'archive-generation',
+      jid,
+      (this.get<number>('archive-generation', jid) ?? 0) + 1,
+    );
+  }
+
+  /** The archive-state generation of the send's destination, at its intent. */
+  private captureSendArchiveOrder(key: string, jid: string): void {
+    const route = this.request(key)?.route;
+    const destination = route?.status === 'proven' ? route.jid : jid;
+    this.set('send-archive-order', key, {
+      jid: destination,
+      generation: this.get<number>('archive-generation', destination) ?? 0,
+    });
+  }
+
   private unarchiveForOwnSend(
     key: string,
     jid: string,
     messageId: string,
   ): void {
+    const order = this.get<{ jid: string; generation: number }>(
+      'send-archive-order',
+      key,
+    );
+    this.set('send-archive-order', key, null);
+    // Acknowledgment can be a delivery receipt long after the send: an archive
+    // intent or observation since the send is newer than this message.
+    if (
+      !order ||
+      order.jid !== jid ||
+      order.generation !== (this.get<number>('archive-generation', jid) ?? 0)
+    )
+      return;
     if (
       this.get<{ accountSettings?: { unarchiveChats?: boolean } }>(
         'auth',
@@ -1089,6 +1129,7 @@ export class Store {
     }
     this.set('archive-basis', jid, basis);
     this.event('chat-archive-effective', { jid, ...basis });
+    this.bumpArchiveGeneration(jid);
   }
 
   recordAppStateChatAction(event: ChatAppStateAction): void {
@@ -1357,6 +1398,7 @@ export class Store {
       this.set('chat-read-observation', jid, null);
       this.set('read-reconciliation', jid, null);
     }
+    if (typeof chat.archived === 'boolean') this.bumpArchiveGeneration(jid);
     // Null/absent fields are neutral SDK updates, not observations of false.
     merged.archived =
       typeof chat.archived === 'boolean'
