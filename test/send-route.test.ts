@@ -765,7 +765,10 @@ const ack = (
   f.emit('messages.update', [
     { key: { remoteJid: lid, id, fromMe: true }, update: { status } },
   ]);
-const chat = async (f: ReturnType<typeof fixture>, jid: string) => {
+const chat = async (
+  f: Pick<ReturnType<typeof fixture>, 'runtime'>,
+  jid: string,
+) => {
   const envelope: Record<string, unknown> = {};
   const data = (await f.runtime.execute(
     { command: 'chat', jid },
@@ -1027,5 +1030,268 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
     assert.equal(f.modifies.length, 4);
   } finally {
     await f.runtime.close();
+  }
+});
+
+/** A pre-#81 send acknowledged on its proven route, with the runtime closed. */
+async function ackedBefore81(
+  setup: (f: ReturnType<typeof fixture>) => void = () => {},
+  after: (f: ReturnType<typeof fixture>) => void = () => {},
+) {
+  // A build without #81's hook (acknowledgments establish nothing) or this repair.
+  const prototype = Store.prototype as unknown as Record<
+    'establishRouteChat' | 'repairRouteChatExistence',
+    (this: Store, ...args: unknown[]) => unknown
+  >;
+  const { establishRouteChat, repairRouteChatExistence } = prototype;
+  prototype.establishRouteChat = () => 'existing';
+  prototype.repairRouteChatExistence = () => {};
+  const f = fixture();
+  try {
+    setup(f);
+    const sent = (await f.runtime.execute(command)) as RequestRecord;
+    assert.equal(sent.route?.status, 'proven');
+    ack(f, sent.messageId);
+    assert.equal((await f.request()).acceptance, 'server-ack');
+    // Nothing established: no row, or only the SDK-observed one.
+    assert.equal((await chat(f, lid)).data?.existence, undefined);
+    after(f);
+    return { directory: f.directory, sent };
+  } finally {
+    await f.runtime.close();
+    Object.assign(prototype, { establishRouteChat, repairRouteChatExistence });
+  }
+}
+const offline = (dataDir: string) =>
+  createRuntime({ dataDir, connect: false }, () =>
+    assert.fail('the repair must not connect'),
+  );
+type Event = { sequence: number; at: number; kind: string; data: unknown };
+const repairEvents = (events: Event[]) =>
+  events
+    .filter(({ kind }) => kind.startsWith('route-chat'))
+    .map(({ kind, data }) => ({ kind, data }));
+
+test('a proven-route send acknowledged before #81 establishes its LID conversation once when the runtime starts', async () => {
+  const { directory, sent } = await ackedBefore81();
+  const seed = new Store(directory);
+  assert.ok(!seed.chat(lid));
+  const request = seed.request('k');
+  const ackAt = (seed.events(0, { tail: 100 }) as Event[]).find(
+    ({ kind }) => kind === 'messages.update',
+  )!.at;
+  seed.close();
+  // Offline start: the repair needs no socket and never sends or marks.
+  let runtime = offline(directory);
+  let events: Event[];
+  try {
+    const { data } = await chat({ runtime }, lid);
+    assert.equal(data?.jid, lid);
+    assert.equal(data?.archived, null);
+    assert.equal(data?.unread, null);
+    assert.deepEqual(data?.pending, {});
+    // Same provenance the live hook records, dated at the recorded acknowledgment.
+    assert.deepEqual(data?.existence, {
+      source: 'send-route-server-ack',
+      key: 'k',
+      messageId: sent.messageId,
+      routeFrom: pn,
+      routeSource: 'baileys.executeUSyncQuery/lid',
+      establishedAt: ackAt,
+    });
+    events = (await runtime.execute({
+      command: 'events',
+      after: 0,
+    })) as Event[];
+    assert.deepEqual(repairEvents(events), [
+      {
+        kind: 'route-chat-established',
+        data: { jid: lid, key: 'k', messageId: sent.messageId },
+      },
+      {
+        kind: 'route-chats-repaired',
+        data: { established: 1, conflicting: 0, deleted: 0, existing: 0 },
+      },
+    ]);
+  } finally {
+    await runtime.close();
+  }
+  const reopened = new Store(directory);
+  // The request and its evidence are untouched.
+  assert.deepEqual(reopened.request('k'), request);
+  reopened.close();
+  // Runs once per data directory.
+  runtime = offline(directory);
+  try {
+    assert.deepEqual(
+      await runtime.execute({ command: 'events', after: 0 }),
+      events,
+    );
+  } finally {
+    await runtime.close();
+  }
+  // Connected again, the LID is markable like a live-established one, not a send target.
+  const f = fixture({ directory });
+  try {
+    await f.runtime.execute(mark('archive', 'archive-lid'));
+    assert.equal(f.modifies.length, 1);
+    assert.equal(f.modifies[0]![1], lid);
+    await assert.rejects(
+      f.runtime.execute({ ...command, key: 'direct-lid', jid: lid }),
+      /observed conversation/,
+    );
+    assert.equal(f.sends.length, 0);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('the startup repair keeps #81 rules: conflicts, later deletions and observed chats are left as they are', async () => {
+  const outcome = async (directory: string) => {
+    const runtime = offline(directory);
+    try {
+      return {
+        chat: (await chat({ runtime }, lid)).data,
+        events: repairEvents(
+          (await runtime.execute({ command: 'events', after: 0 })) as Event[],
+        ),
+      };
+    } finally {
+      await runtime.close();
+    }
+  };
+  const counts = (changes: Record<string, number>) => ({
+    kind: 'route-chats-repaired',
+    data: {
+      established: 0,
+      conflicting: 0,
+      deleted: 0,
+      existing: 0,
+      ...changes,
+    },
+  });
+  // The pair is conflicting now: nothing is established.
+  const conflict = await ackedBefore81(undefined, (f) =>
+    f.emit('lid-mapping.update', { pn: otherPn, lid }),
+  );
+  assert.deepEqual(await outcome(conflict.directory), {
+    chat: null,
+    events: [
+      {
+        kind: 'route-chat-not-established',
+        data: { key: 'k', jid: lid, reason: 'conflicting-identities' },
+      },
+      counts({ conflicting: 1 }),
+    ],
+  });
+  // A deletion recorded after the acknowledgment is not undone.
+  const deleted = await ackedBefore81(undefined, (f) =>
+    f.emit('chats.delete', [lid]),
+  );
+  assert.deepEqual(await outcome(deleted.directory), {
+    chat: null,
+    events: [counts({ deleted: 1 })],
+  });
+  // A deletion before the send did not stop the live hook either.
+  const earlier = await ackedBefore81((f) => f.emit('chats.delete', [lid]));
+  const reestablished = await outcome(earlier.directory);
+  assert.equal(
+    reestablished.chat?.existence?.messageId,
+    earlier.sent.messageId,
+  );
+  assert.deepEqual(reestablished.events.at(-1), counts({ established: 1 }));
+  // An SDK-observed LID chat keeps its row and gains no existence.
+  const observed = await ackedBefore81((f) =>
+    f.emit('chats.upsert', [{ id: lid, archived: true, unreadCount: 0 }]),
+  );
+  const before = new Store(observed.directory);
+  const row = before.db.prepare('SELECT * FROM chats WHERE jid=?').get(lid);
+  before.close();
+  const kept = await outcome(observed.directory);
+  assert.equal(kept.chat?.existence, undefined);
+  assert.equal(kept.chat?.archived, true);
+  assert.deepEqual(kept.events, [counts({ existing: 1 })]);
+  const after = new Store(observed.directory);
+  assert.deepEqual(
+    after.db.prepare('SELECT * FROM chats WHERE jid=?').get(lid),
+    row,
+  );
+  after.close();
+});
+
+test('without a recorded acknowledgment the startup repair dates existence at the repair and yields to any deletion', async () => {
+  const forget = (directory: string) => {
+    const store = new Store(directory);
+    store.db.prepare("DELETE FROM events WHERE kind='messages.update'").run();
+    store.close();
+  };
+  const unrecorded = await ackedBefore81();
+  forget(unrecorded.directory);
+  const start = Date.now();
+  let runtime = offline(unrecorded.directory);
+  try {
+    const { data } = await chat({ runtime }, lid);
+    const establishedAt = data!.existence!.establishedAt as number;
+    assert.ok(establishedAt >= start && establishedAt <= Date.now());
+  } finally {
+    await runtime.close();
+  }
+  // Without the acknowledgment's place in the journal, any deletion may have followed it.
+  const deleted = await ackedBefore81((f) => f.emit('chats.delete', [lid]));
+  forget(deleted.directory);
+  runtime = offline(deleted.directory);
+  try {
+    assert.equal((await chat({ runtime }, lid)).data, null);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test('an interrupted route-chat repair leaves nothing applied, does not block startup and runs again whole', async () => {
+  const { directory } = await ackedBefore81();
+  const prototype = Store.prototype as unknown as {
+    establishRouteChat: (this: Store, ...args: unknown[]) => unknown;
+  };
+  const hook = prototype.establishRouteChat;
+  const snapshot = () => {
+    const store = new Store(directory);
+    try {
+      return JSON.stringify(
+        [
+          'SELECT * FROM chats ORDER BY jid',
+          'SELECT * FROM requests ORDER BY key',
+          'SELECT * FROM values_store ORDER BY category,id',
+          "SELECT kind,json FROM events WHERE kind LIKE 'route-chat%' AND kind<>'route-chats-repair-failed' ORDER BY sequence",
+        ].map((sql) => store.db.prepare(sql).all()),
+      );
+    } finally {
+      store.close();
+    }
+  };
+  const before = snapshot();
+  prototype.establishRouteChat = function (...args) {
+    hook.apply(this, args);
+    throw new Error('fictional crash');
+  };
+  let runtime = offline(directory);
+  try {
+    assert.deepEqual(
+      repairEvents(
+        (await runtime.execute({ command: 'events', after: 0 })) as Event[],
+      ),
+      [{ kind: 'route-chats-repair-failed', data: {} }],
+    );
+    assert.equal((await chat({ runtime }, lid)).data, null);
+  } finally {
+    prototype.establishRouteChat = hook;
+    await runtime.close();
+  }
+  // Only the failure event was added; the next start applies it whole.
+  assert.equal(snapshot(), before);
+  runtime = offline(directory);
+  try {
+    assert.ok((await chat({ runtime }, lid)).data?.existence);
+  } finally {
+    await runtime.close();
   }
 });

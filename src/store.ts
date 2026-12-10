@@ -3646,16 +3646,16 @@ export class Store {
     messageId: string,
     pn: string,
     route: { jid: string; source: 'baileys.executeUSyncQuery/lid' },
-  ): void {
+    establishedAt = Date.now(),
+  ): 'established' | 'conflicting' | 'existing' {
     if (this.hasMappingConflict(pn, route.jid)) {
       this.event('route-chat-not-established', {
         key,
         jid: route.jid,
         reason: 'conflicting-identities',
       });
-      return;
+      return 'conflicting';
     }
-    const establishedAt = Date.now();
     const inserted = this.statement(
       'INSERT INTO chats(jid,json,observed_at) VALUES (?,?,?) ON CONFLICT(jid) DO NOTHING',
     ).run(
@@ -3668,7 +3668,7 @@ export class Store {
       }),
       establishedAt,
     );
-    if (Number(inserted.changes) === 0) return;
+    if (Number(inserted.changes) === 0) return 'existing';
     const existence: ChatExistence = {
       source: 'send-route-server-ack',
       key,
@@ -3679,5 +3679,124 @@ export class Store {
     };
     this.set('chat-existence', route.jid, existence);
     this.event('route-chat-established', { jid: route.jid, key, messageId });
+    return 'established';
+  }
+
+  /**
+   * One-off repair, run once per data directory when the runtime starts. A send
+   * on a proven PN->LID route acknowledged before #81 never reached the hook
+   * that establishes the LID conversation at its first `server-ack`, so `chat`
+   * and marks still treat that LID as unobserved. Replays that hook for every
+   * stored request already at `server-ack` (or beyond), in acknowledgment
+   * order, with the same rules: an existing chat row is never touched, a
+   * conflicting pair establishes nothing, and a `chats.delete` recorded after
+   * the acknowledgment (or at any time, when the acknowledgment was not
+   * recorded) is not undone. `establishedAt` is the recorded
+   * acknowledgment time when a `messages.update` event recorded it, otherwise
+   * the repair time. Never sends, marks, or changes archive/read state. One
+   * transaction with its completion marker, so a crash leaves nothing
+   * half-applied and a later start retries it from scratch.
+   */
+  repairRouteChatExistence(): void {
+    const marker = 'route-chat-existence';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      const counts = {
+        established: 0,
+        conflicting: 0,
+        deleted: 0,
+        existing: 0,
+      };
+      const now = Date.now();
+      const candidates = this.statement(
+        `SELECT json FROM requests WHERE json_extract(json,'$.acceptance')='server-ack'
+          AND json_extract(json,'$.route.status')='proven' ORDER BY key`,
+      )
+        .all()
+        .flatMap((row) => {
+          const request = decode<RequestRecord>(String(row.json));
+          const route = request.route;
+          if (
+            !isSendOperation(request.operation) ||
+            route?.status !== 'proven' ||
+            !request.messageId
+          )
+            return [];
+          const messageId = request.messageId;
+          const ack = this.recordedServerAck(messageId, route.jid);
+          return [{ request, route, messageId, ack }];
+        })
+        // Earliest acknowledgment first, as live receipts would have; unrecorded last, by key.
+        .sort(
+          (a, b) =>
+            (a.ack?.sequence ?? Infinity) - (b.ack?.sequence ?? Infinity) || 0,
+        );
+      for (const { request, route, messageId, ack } of candidates) {
+        if (this.chat(route.jid)) counts.existing++;
+        else if (this.observedChatDeletion(route.jid, ack?.sequence ?? 0))
+          counts.deleted++;
+        else
+          counts[
+            this.establishRouteChat(
+              request.key,
+              messageId,
+              request.operation.jid,
+              route,
+              ack?.at ?? now,
+            )
+          ]++;
+      }
+      if (candidates.length) this.event('route-chats-repaired', counts);
+      this.set('store-repair', marker, { at: now, ...counts });
+    });
+  }
+
+  /** The first recorded `messages.update` that acknowledged our message on `jid`, as `receipt` matches it. */
+  private recordedServerAck(
+    messageId: string,
+    jid: string,
+  ): { sequence: number; at: number } | undefined {
+    for (const row of this.statement(
+      "SELECT sequence,at,json FROM events WHERE kind='messages.update' AND instr(json,?)>0 ORDER BY sequence",
+    ).all(JSON.stringify(messageId))) {
+      const updates = decode<unknown>(String(row.json));
+      if (!Array.isArray(updates)) continue;
+      for (const update of updates as {
+        key?: WAMessageKey;
+        status?: unknown;
+      }[]) {
+        const status =
+          typeof update?.status === 'string'
+            ? proto.WebMessageInfo.Status[
+                update.status as keyof typeof proto.WebMessageInfo.Status
+              ]
+            : update?.status;
+        const key = update?.key;
+        if (
+          key?.id === messageId &&
+          key.fromMe === true &&
+          !key.participant &&
+          key.remoteJid &&
+          receiptUserJid(key.remoteJid) === jid &&
+          typeof status === 'number' &&
+          status >= proto.WebMessageInfo.Status.SERVER_ACK &&
+          status <= proto.WebMessageInfo.Status.PLAYED
+        )
+          return { sequence: Number(row.sequence), at: Number(row.at) };
+      }
+    }
+    return undefined;
+  }
+
+  /** Whether a `chats.delete` naming `jid` was recorded after event `sequence`. */
+  private observedChatDeletion(jid: string, sequence: number): boolean {
+    return this.statement(
+      "SELECT json FROM events WHERE kind='chats.delete' AND sequence>? AND instr(json,?)>0",
+    )
+      .all(sequence, JSON.stringify(jid))
+      .some((row) => {
+        const jids = decode<unknown>(String(row.json));
+        return Array.isArray(jids) && jids.includes(jid);
+      });
   }
 }
