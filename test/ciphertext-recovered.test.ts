@@ -292,6 +292,13 @@ function seedBeforeFix(store: Store): void {
     key: placeholder('z', 1700000116).key,
     update: { messageStubType: proto.WebMessageInfo.StubType.REVOKE },
   });
+  // A partial decryption failure: one part decrypted, another failed. It
+  // keeps the content beside its error and stays unavailable.
+  store.observeMessage({
+    ...incoming('p', 1700000117, 'Fictional partial'),
+    messageStubType: CIPHERTEXT,
+    messageStubParameters: ['Fictional decryption failure'],
+  });
   store.observeMessage(incoming('b', 1700000120, 'Fictional reply B'));
   storeBeforeFix(store, decoded('x', 1700000110));
 }
@@ -302,12 +309,12 @@ test('the startup repair clears a recovered placeholder stub once, and only that
     // The production state: X shows its text, yet the guard counts it unavailable.
     assert.deepEqual(
       store.unavailableIncoming(jid).messages.map(({ id }) => id),
-      ['x', 'y'],
+      ['x', 'y', 'p'],
     );
   });
   try {
     assert.deepEqual(await events(f, 'ciphertext-stubs-repaired'), [
-      { repaired: 1, undecrypted: 1 },
+      { repaired: 1, undecrypted: 2 },
     ]);
     assert.deepEqual(await row(f, 'x'), {
       text: 'Fictional recovered reply',
@@ -316,6 +323,10 @@ test('the startup repair clears a recovered placeholder stub once, and only that
     // Unchanged: still undecrypted, and the deleted one stays deleted.
     assert.equal((await row(f, 'y'))?.stubType, CIPHERTEXT);
     assert.equal((await row(f, 'z'))?.text, null);
+    assert.deepEqual(await row(f, 'p'), {
+      text: 'Fictional partial',
+      stubType: CIPHERTEXT,
+    });
     // X moved forward as for a live delivery; Y stays the unavailable one before it.
     assert.deepEqual(await latest(f), {
       id: 'x',
@@ -337,6 +348,7 @@ test('the startup repair clears a recovered placeholder stub once, and only that
       ),
       [
         { id: 'y', available: false },
+        { id: 'p', available: false },
         { id: 'b', available: true },
         { id: 'x', available: true },
       ],
@@ -352,7 +364,7 @@ test('the startup repair clears a recovered placeholder stub once, and only that
       assert.equal(details.reason, 'unavailable-incoming');
       assert.deepEqual(
         (details.unavailableIncoming as { id: string }[]).map(({ id }) => id),
-        ['y'],
+        ['y', 'p'],
       );
       return true;
     });
@@ -363,7 +375,7 @@ test('the startup repair clears a recovered placeholder stub once, and only that
   const again = start(f.directory);
   try {
     assert.deepEqual(await events(again, 'ciphertext-stubs-repaired'), [
-      { repaired: 1, undecrypted: 1 },
+      { repaired: 1, undecrypted: 2 },
     ]);
     assert.deepEqual(await events(again, 'ciphertext-stubs-repair-failed'), []);
   } finally {

@@ -3270,8 +3270,10 @@ export class Store {
   /**
    * Before this repair, content delivered for an undecrypted placeholder as a
    * decoded protobuf (the SDK's placeholder resend, history sync) kept the
-   * stored CIPHERTEXT stub: the row showed its text, yet the guard kept it
-   * unavailable. Clears that stub on exactly those rows, as the live path now
+   * stored CIPHERTEXT stub (with the copy's empty stub parameters): the row
+   * showed its text, yet the guard kept it unavailable. A partial decryption
+   * failure (content plus its error) is not one of them. Clears that stub on
+   * exactly those rows, as the live path now
    * does, and moves their arrival forward as for a live delivery. Rows still
    * without content stay unavailable; deleted rows are final and left as they
    * are. No chat, read, archive or identity state changes. One transaction
@@ -3296,7 +3298,13 @@ export class Store {
           this.deletion(message.key)
         )
           continue;
-        if (!replacesPlaceholder({ message: message.message ?? null })) {
+        // The old merge spread the decoded copy's own empty stub parameters over
+        // the stored ones. A real decryption failure always names its error, and
+        // its row can keep content another part of the stanza decrypted.
+        if (
+          message.messageStubParameters?.length ||
+          !replacesPlaceholder({ message: message.message ?? null })
+        ) {
           undecrypted++;
           continue;
         }
