@@ -674,7 +674,10 @@ test('decision: reading chat, messages, incoming and search never marks read or 
       ],
     });
     const before = await runtime.execute({ command: 'chat', jid: pn });
+    // The baseline is the seeded observation, with no read intent.
     assert.equal((before as { unread: unknown }).unread, true);
+    assert.equal((before as { unreadCount: unknown }).unreadCount, null);
+    assert.deepEqual((before as { pending: unknown }).pending, {});
     const reads = [
       { command: 'messages', jid: pn, limit: 20, offset: 0 },
       { command: 'messages', jid: pn, limit: 20, offset: 0, afterId: null },

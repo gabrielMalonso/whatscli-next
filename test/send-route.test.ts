@@ -990,30 +990,41 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         f.modifies[index]![0] as { lastMessages: { key: WAMessageKey }[] }
       ).lastMessages.map(({ key }) => [key.remoteJid, key.id]);
 
-    await f.runtime.execute({
-      command: 'archive',
-      jid: pn,
-      key: 'archive-pn',
-      value: true,
-      ifLatestIncoming: 'FICTIONAL-PN-IN-1',
-    });
-    assert.equal(f.modifies[0]![1], pn);
-    assert.deepEqual(lastKeys(0), [[pn, 'FICTIONAL-PN-IN-1']]);
-    // The PN intent does not touch the LID conversation.
-    const lidAfterPn = (await chat(f, lid)).data!;
-    assert.equal(lidAfterPn.archived, null);
-    assert.deepEqual(lidAfterPn.pending, {});
+    for (const [kind, field] of [
+      ['archive', 'archived'],
+      ['mark-read', 'unread'],
+    ] as const) {
+      const first = f.modifies.length;
+      await f.runtime.execute({
+        command: kind,
+        jid: pn,
+        key: `${kind}-pn`,
+        value: true,
+        ifLatestIncoming: 'FICTIONAL-PN-IN-1',
+      });
+      assert.equal(f.modifies[first]![1], pn, kind);
+      assert.deepEqual(lastKeys(first), [[pn, 'FICTIONAL-PN-IN-1']], kind);
+      // The PN intent does not touch the LID conversation.
+      const lidAfterPn = (await chat(f, lid)).data!;
+      assert.equal(lidAfterPn[field], null, kind);
+      assert.equal(lidAfterPn.pending[field], undefined, kind);
 
-    await f.runtime.execute(mark('archive', 'archive-lid'));
-    assert.equal(f.modifies[1]![1], lid);
-    assert.deepEqual(lastKeys(1), [[lid, sent.messageId]]);
-    // Each conversation keeps only its own intent.
-    assert.equal((await chat(f, pn)).data?.pending.archived?.key, 'archive-pn');
-    assert.equal(
-      (await chat(f, lid)).data?.pending.archived?.key,
-      'archive-lid',
-    );
-    assert.equal(f.modifies.length, 2);
+      await f.runtime.execute(mark(kind, `${kind}-lid`));
+      assert.equal(f.modifies[first + 1]![1], lid, kind);
+      assert.deepEqual(lastKeys(first + 1), [[lid, sent.messageId]], kind);
+      // Each conversation keeps only its own intent.
+      assert.equal(
+        (await chat(f, pn)).data?.pending[field]?.key,
+        `${kind}-pn`,
+        kind,
+      );
+      assert.equal(
+        (await chat(f, lid)).data?.pending[field]?.key,
+        `${kind}-lid`,
+        kind,
+      );
+    }
+    assert.equal(f.modifies.length, 4);
   } finally {
     await f.runtime.close();
   }
