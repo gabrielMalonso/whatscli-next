@@ -737,7 +737,16 @@ export function createRuntime(
         'PRECONDITION_FAILED',
         'Mutation requires the exact --test-jid / allowed recipient JID',
       );
-    if (!store.chat(jid)) {
+    if (store.chat(jid)) {
+      // A conversation known only from our acknowledged send on a proven
+      // route rests on that PN/LID pair; a later conflict withdraws it.
+      const existence = store.chatExistence(jid);
+      if (existence && store.hasMappingConflict(existence.routeFrom, jid))
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'Conversation is known only from a send route whose PN/LID association is now conflicting',
+        );
+    } else {
       if (!sending || store.recipientCheck(jid)?.status !== 'confirmed')
         throw new CommandError(
           'PRECONDITION_FAILED',

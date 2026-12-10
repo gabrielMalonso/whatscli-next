@@ -57,6 +57,7 @@ import { isSendOperation, labelFields } from './store-types.js';
 import type {
   ActivitySource,
   BufferedMessageKey,
+  ChatExistence,
   ContactLabel,
   ContactMetadata,
   ContactRecord,
@@ -93,6 +94,7 @@ import {
 export { decode, encode } from './store-codec.js';
 export { isSendOperation } from './store-types.js';
 export type {
+  ChatExistence,
   LinkedPeer,
   Operation,
   PendingChatState,
@@ -622,6 +624,7 @@ export class Store {
   observeChatDeletion(jid: string): void {
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     for (const category of [
+      'chat-existence',
       'receipt-unread-range',
       'manual-unread-marker',
       'chat-read-observation',
@@ -640,6 +643,7 @@ export class Store {
       sdkReported: SdkChatState | undefined;
       readObservation: unknown;
       readReconciliation: ReadReconciliation | undefined;
+      existence: ChatExistence | undefined;
     },
   ) {
     const chat = decode<Chat>(String(row.json));
@@ -660,8 +664,10 @@ export class Store {
     const readReconciliation = preloaded
       ? preloaded.readReconciliation
       : this.get<ReadReconciliation>('read-reconciliation', jid);
+    const existence = preloaded ? preloaded.existence : this.chatExistence(jid);
     return {
       ...chatOutput(chat),
+      ...(existence ? { existence } : {}),
       ...(pending.archived ? { archived: null } : {}),
       ...(pending.unread ? { unread: null, unreadCount: null } : {}),
       pending,
@@ -759,10 +765,12 @@ export class Store {
       };
     const chat = chatOutput(decode<Chat>(String(row.json)));
     const pending = this.effectivePending(peer);
+    const existence = this.chatExistence(peer);
     return {
       mapping: 'known',
       jid: peer,
       observedChat: true,
+      ...(existence ? { existence } : {}),
       hasMessages: this.hasMessages(peer),
       activity: {
         timestamp: row.activity_timestamp,
@@ -1183,6 +1191,8 @@ export class Store {
       this.event('incomplete-chat-key', {});
       return;
     }
+    // An SDK observation now establishes the conversation independently.
+    this.set('chat-existence', jid, null);
     for (const { message } of chat.messages ?? [])
       if (
         message?.key &&
@@ -1723,12 +1733,14 @@ export class Store {
       'read-reconciliation',
       jids,
     );
+    const existences = this.getMany<ChatExistence>('chat-existence', jids);
     return rows.map((row) => {
       const jid = String(row.jid);
       const chat = this.buildChatView(jid, row, {
         sdkReported: sdkStates.get(jid),
         readObservation: readObs.get(jid),
         readReconciliation: readRec.get(jid),
+        existence: existences.get(jid),
       });
       const enrichment = {
         ...(include.includes('contact')
@@ -1872,8 +1884,7 @@ export class Store {
         });
         this.observeMessageIdentities(message.key);
         const jid = message.key.remoteJid;
-        if (chatObserved && jid && !this.chat(jid))
-          this.observeChat({ id: jid });
+        if (chatObserved && jid) this.observeChatExistence(jid);
         if (message.status != null)
           this.updateMessage({
             key: message.key,
@@ -2027,7 +2038,7 @@ export class Store {
       );
     this.indexMessage(Number(inserted.lastInsertRowid), jid, timestamp, merged);
     // Seeing a message proves the conversation exists, not its archive/read state.
-    if (chatObserved && !this.chat(jid)) this.observeChat({ id: jid });
+    if (chatObserved) this.observeChatExistence(jid);
     if (chatObserved)
       this.observeActivity(
         jid,
@@ -3241,6 +3252,7 @@ export class Store {
         if (key.participant || receiptUserJid(key.remoteJid) !== destination)
           continue;
       } else if (destination !== key.remoteJid) continue;
+      const accepted = request.acceptance === 'server-ack';
       // Monotonic evidence: late PENDING/ERROR events cannot erase an observed receipt.
       if (status === proto.WebMessageInfo.Status.ERROR)
         request.errorObserved = true;
@@ -3250,6 +3262,77 @@ export class Store {
         request.delivery = 'delivered';
       if (status >= proto.WebMessageInfo.Status.READ) request.read = 'read';
       this.saveRequest(request);
+      // Only the first acknowledgment: a later receipt cannot recreate a chat
+      // whose deletion was observed after the send.
+      if (
+        !accepted &&
+        request.acceptance === 'server-ack' &&
+        request.route?.status === 'proven' &&
+        request.messageId
+      )
+        this.establishRouteChat(
+          request.key,
+          request.messageId,
+          request.operation.jid,
+          request.route,
+        );
     }
+  }
+
+  /** Why a chat row exists without an SDK observation, if that is the case. */
+  chatExistence(jid: string): ChatExistence | undefined {
+    return this.get<ChatExistence>('chat-existence', jid);
+  }
+
+  /** An SDK-observed message establishes the conversation independently. */
+  private observeChatExistence(jid: string): void {
+    if (!this.chat(jid)) this.observeChat({ id: jid });
+    else this.set('chat-existence', jid, null);
+  }
+
+  /**
+   * A server-acknowledged message on a proven PN->LID route establishes that
+   * the LID conversation exists, never its archive/read state. Recorded as
+   * such until an SDK observation establishes it independently. Skipped when
+   * the PN/LID pair is no longer the only association.
+   */
+  private establishRouteChat(
+    key: string,
+    messageId: string,
+    pn: string,
+    route: { jid: string; source: 'baileys.executeUSyncQuery/lid' },
+  ): void {
+    if (this.hasMappingConflict(pn, route.jid)) {
+      this.event('route-chat-not-established', {
+        key,
+        jid: route.jid,
+        reason: 'conflicting-identities',
+      });
+      return;
+    }
+    const establishedAt = Date.now();
+    const inserted = this.statement(
+      'INSERT INTO chats(jid,json,observed_at) VALUES (?,?,?) ON CONFLICT(jid) DO NOTHING',
+    ).run(
+      route.jid,
+      encode({
+        id: route.jid,
+        archived: null,
+        unreadCount: null,
+        markedAsUnread: null,
+      }),
+      establishedAt,
+    );
+    if (Number(inserted.changes) === 0) return;
+    const existence: ChatExistence = {
+      source: 'send-route-server-ack',
+      key,
+      messageId,
+      routeFrom: pn,
+      routeSource: route.source,
+      establishedAt,
+    };
+    this.set('chat-existence', route.jid, existence);
+    this.event('route-chat-established', { jid: route.jid, key, messageId });
   }
 }

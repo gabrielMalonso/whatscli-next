@@ -106,12 +106,28 @@ export type PeerPendingKeys = {
  * A visibility hint for the other half of a known PN/LID pair. Only local
  * values observed under the peer's own exact JID; nothing is combined.
  */
+/**
+ * Why a local chat row exists when no SDK chat or message observation has
+ * established it: our own message, sent on a proven PN->LID route, was
+ * acknowledged by the server for that exact LID. Says nothing about the
+ * chat's archive/read state or about which thread a phone shows.
+ */
+export type ChatExistence = {
+  source: 'send-route-server-ack';
+  key: string;
+  messageId: string;
+  routeFrom: string;
+  routeSource: 'baileys.executeUSyncQuery/lid';
+  establishedAt: number;
+};
+
 export type LinkedPeer =
   | { mapping: 'unknown' | 'conflict'; jid: null }
   | {
       mapping: 'known';
       jid: string;
       observedChat: boolean;
+      existence?: ChatExistence;
       hasMessages: boolean;
       activity: { timestamp: unknown; source: unknown } | null;
       unread: boolean | null;
