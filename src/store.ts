@@ -52,6 +52,7 @@ import {
   isPersonMessage,
   isReaction,
   knownLidSql,
+  replacesPlaceholder,
 } from './store-classify.js';
 import { isSendOperation, labelFields } from './store-types.js';
 import type {
@@ -2245,10 +2246,11 @@ export class Store {
       merged.message = retainMessageSecret(previous.message, message.message);
       merged.messageTimestamp = previous.messageTimestamp ?? null;
     }
+    // Spreading a decoded protobuf does not copy its prototype's null stub type,
+    // so the stored CIPHERTEXT survives the merge unless it is cleared here.
     if (
-      message.message &&
-      message.messageStubType === undefined &&
-      previous?.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT
+      previous?.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT &&
+      replacesPlaceholder(message)
     ) {
       delete merged.messageStubType;
       delete merged.messageStubParameters;
@@ -3265,6 +3267,65 @@ export class Store {
     });
   }
 
+  /**
+   * Before this repair, content delivered for an undecrypted placeholder as a
+   * decoded protobuf (the SDK's placeholder resend, history sync) kept the
+   * stored CIPHERTEXT stub: the row showed its text, yet the guard kept it
+   * unavailable. Clears that stub on exactly those rows, as the live path now
+   * does, and moves their arrival forward as for a live delivery. Rows still
+   * without content stay unavailable; deleted rows are final and left as they
+   * are. No chat, read, archive or identity state changes. One transaction
+   * with its completion marker, so a crash leaves nothing half-applied.
+   */
+  repairRecoveredCiphertextStubs(): void {
+    const marker = 'recovered-ciphertext-stubs';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      let repaired = 0;
+      let undecrypted = 0;
+      // Protobuf toJSON can store the enum name instead of its value.
+      const rows = this.statement(
+        `SELECT rowid,jid,id,from_me,participant,json FROM messages
+          WHERE json_extract(json,'$.messageStubType') IN (?,'CIPHERTEXT') ORDER BY rowid`,
+      ).all(proto.WebMessageInfo.StubType.CIPHERTEXT);
+      for (const row of rows) {
+        const message = decodeMessage(String(row.json));
+        if (
+          message.messageStubType !==
+            proto.WebMessageInfo.StubType.CIPHERTEXT ||
+          this.deletion(message.key)
+        )
+          continue;
+        if (!replacesPlaceholder({ message: message.message ?? null })) {
+          undecrypted++;
+          continue;
+        }
+        delete message.messageStubType;
+        delete message.messageStubParameters;
+        // Text was indexed when the content arrived; the stub never affected it.
+        this.statement('UPDATE messages SET json=? WHERE rowid=?').run(
+          encode(message),
+          Number(row.rowid),
+        );
+        if (Number(row.from_me) === 0)
+          this.recordArrival(
+            String(row.jid),
+            String(row.id),
+            String(row.participant),
+            incomingLevel(message, false),
+          );
+        repaired++;
+      }
+      if (repaired || undecrypted)
+        this.event('ciphertext-stubs-repaired', { repaired, undecrypted });
+      this.set('store-repair', marker, {
+        at: Date.now(),
+        repaired,
+        undecrypted,
+      });
+    });
+  }
+
   private observeMessageEdit(envelope: WAMessage): void {
     if (!envelope.key.id) return;
     const rawTarget = messageEditTarget(envelope);
@@ -3432,9 +3493,8 @@ export class Store {
       const merged = { ...previous, ...update, key };
       // Content delivered to an undecrypted placeholder replaces it, as an upsert would.
       if (
-        update.message &&
-        update.messageStubType === undefined &&
-        previous.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT
+        previous.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT &&
+        replacesPlaceholder(update)
       ) {
         delete merged.messageStubType;
         delete merged.messageStubParameters;
