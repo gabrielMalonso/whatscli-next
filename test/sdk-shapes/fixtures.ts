@@ -1,0 +1,873 @@
+import { deflateSync } from 'node:zlib';
+import {
+  aesEncryptGCM,
+  chatModificationToAppPatch,
+  encodeWAMessage,
+  encodeSyncdPatch,
+  hmacSign,
+  newLTHashState,
+  proto,
+} from 'baileys';
+import type { BinaryNode, LTHashState, WAPatchCreate } from 'baileys';
+import {
+  ANA,
+  Device,
+  GROUP,
+  ME,
+  T0,
+  jids,
+  offlineSdk,
+  stanza,
+} from './harness.js';
+import type { Captured, Sdk } from './harness.js';
+
+/**
+ * Each fixture is produced by the pinned SDK from fictional input: a stanza
+ * the test plays as the server or another device, decrypted and processed by
+ * the SDK's own socket. `steps` are the SDK events the CLI runtime receives,
+ * in order, as the live objects the SDK emitted.
+ */
+export type Fixture = {
+  name: string;
+  /** What the input models, and what part of it is not produced by the SDK. */
+  input: string;
+  steps: Captured[];
+  /** SDK-generated random values (message/request IDs) and their stable labels. */
+  volatile: Map<string, string>;
+  /** Values returned by an SDK call (sendMessage) the CLI reads. */
+  returned?: Record<string, unknown>;
+};
+
+const MESSAGE_EDIT = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
+
+/** A fixed message secret, as WhatsApp clients attach one to each message. */
+const SECRET = Buffer.alloc(32, 7);
+const withSecret = (message: proto.IMessage): proto.IMessage => ({
+  ...message,
+  messageContextInfo: { messageSecret: SECRET },
+});
+
+/** Attributes of a LID-addressed 1:1 stanza from Ana. */
+const fromAna = (id: string, extra: Record<string, string> = {}) => ({
+  id,
+  from: jids.anaLid,
+  sender_pn: jids.anaPn,
+  addressing_mode: 'lid',
+  notify: 'Ana Fictícia',
+  ...extra,
+});
+
+type Scenario = {
+  name: string;
+  input: string;
+  run: (sdk: Sdk) => Promise<Record<string, unknown> | void>;
+};
+
+/** Ana's message to the account, establishing her Signal session. */
+async function anaWrites(sdk: Sdk, id: string, message: proto.IMessage) {
+  const ana = await sdk.device(jids.meDeviceLid);
+  await sdk.receive(
+    await stanza(ana, jids.meDeviceLid, fromAna(id), withSecret(message)),
+  );
+  return ana;
+}
+
+/**
+ * MESSAGE_EDIT envelope as a WhatsApp phone encrypts it (the SDK has no
+ * encryptor): the inverse of the SDK's decryptMessageEdit.
+ */
+function encryptEdit(
+  original: proto.IMessageKey & { id: string },
+  author: string,
+  edited: proto.IMessage,
+): proto.Message.ISecretEncryptedMessage {
+  const info = Buffer.concat([
+    Buffer.from(original.id),
+    Buffer.from(author),
+    Buffer.from(author),
+    Buffer.from('Message Edit'),
+    new Uint8Array([1]),
+  ]);
+  const key = hmacSign(info, hmacSign(SECRET, new Uint8Array(32), 'sha256'));
+  const encIv = Buffer.alloc(12, 3);
+  const payload = proto.Message.encode({
+    protocolMessage: {
+      type: MESSAGE_EDIT,
+      key: original,
+      editedMessage: edited,
+      timestampMs: (T0 + 60) * 1000,
+    },
+  }).finish();
+  return {
+    targetMessageKey: original,
+    encPayload: aesEncryptGCM(payload, key, encIv, new Uint8Array(0)),
+    encIv,
+    secretEncType:
+      proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT,
+  };
+}
+
+const scenarios: Scenario[] = [
+  {
+    name: 'inbound-lid-text',
+    input:
+      'A LID-addressed 1:1 text from Ana with her PN in sender_pn, Signal-encrypted (pkmsg) by a fictional device.',
+    run: async (sdk) => {
+      await anaWrites(sdk, 'FICTIONAL-LID-TEXT', { conversation: 'Olá' });
+    },
+  },
+  {
+    name: 'inbound-pn-text',
+    input:
+      'A PN-addressed 1:1 text from Ana with her LID in sender_lid; the SDK decrypts it on the mapped LID session.',
+    run: async (sdk) => {
+      const ana = await sdk.device(jids.meDevicePn);
+      await sdk.receive(
+        await stanza(
+          ana,
+          jids.meDevicePn,
+          {
+            id: 'FICTIONAL-PN-TEXT',
+            from: jids.anaPn,
+            sender_lid: jids.anaLid,
+            addressing_mode: 'pn',
+            notify: 'Ana Fictícia',
+          },
+          withSecret({ conversation: 'Oi pelo número' }),
+        ),
+      );
+    },
+  },
+  {
+    name: 'inbound-group-lid-participant',
+    input:
+      'A group text from Ana as a LID participant with participant_pn: a pkmsg carrying her sender key, then the skmsg.',
+    run: async (sdk) => {
+      const ana = await sdk.device(jids.meDeviceLid);
+      const { ciphertext, senderKeyDistributionMessage } =
+        await ana.signal.encryptGroupMessage({
+          group: GROUP,
+          meId: jids.anaLid,
+          data: encodeWAMessage(withSecret({ conversation: 'Oi, grupo' })),
+        });
+      const distribution = await ana.encrypt(jids.meDeviceLid, {
+        senderKeyDistributionMessage: {
+          groupId: GROUP,
+          axolotlSenderKeyDistributionMessage: senderKeyDistributionMessage,
+        },
+      });
+      await sdk.receive({
+        tag: 'message',
+        attrs: {
+          id: 'FICTIONAL-GROUP-TEXT',
+          from: GROUP,
+          participant: jids.anaLid,
+          participant_pn: jids.anaPn,
+          addressing_mode: 'lid',
+          notify: 'Ana Fictícia',
+          t: String(T0),
+          type: 'text',
+        },
+        content: [
+          {
+            tag: 'enc',
+            attrs: { v: '2', type: distribution.type },
+            content: distribution.ciphertext,
+          },
+          { tag: 'enc', attrs: { v: '2', type: 'skmsg' }, content: ciphertext },
+        ],
+      });
+    },
+  },
+  {
+    name: 'plain-edit',
+    input:
+      'Ana writes, then edits it with a plain (unencrypted) MESSAGE_EDIT protocol message, as the SDK itself sends edits.',
+    run: async (sdk) => {
+      const id = 'FICTIONAL-EDIT-PLAIN';
+      const ana = await anaWrites(sdk, id, { conversation: 'Olá' });
+      await sdk.receive(
+        await stanza(
+          ana,
+          jids.meDeviceLid,
+          fromAna('FICTIONAL-EDIT-PLAIN-ENVELOPE', { edit: '1' }),
+          {
+            protocolMessage: {
+              type: MESSAGE_EDIT,
+              key: { remoteJid: jids.meLid, fromMe: true, id },
+              editedMessage: { conversation: 'Olá, editado' },
+              timestampMs: (T0 + 60) * 1000,
+            },
+          },
+        ),
+      );
+    },
+  },
+  {
+    name: 'encrypted-edit',
+    input:
+      'Ana writes, then edits it with a secretEncryptedMessage MESSAGE_EDIT as WhatsApp phones send it; the envelope is encrypted by the test (the SDK has no edit encryptor), everything after delivery is the SDK.',
+    run: async (sdk) => {
+      const id = 'FICTIONAL-EDIT-ENCRYPTED';
+      const ana = await anaWrites(sdk, id, { conversation: 'Olá' });
+      await sdk.receive(
+        await stanza(
+          ana,
+          jids.meDeviceLid,
+          fromAna('FICTIONAL-EDIT-ENCRYPTED-ENVELOPE', { edit: '1' }),
+          {
+            secretEncryptedMessage: encryptEdit(
+              { remoteJid: jids.meLid, fromMe: true, id },
+              jids.anaLid,
+              { conversation: 'Olá, editado em segredo' },
+            ),
+          },
+        ),
+      );
+    },
+  },
+  {
+    name: 'revoke',
+    input: 'Ana writes, then deletes it for everyone (REVOKE, edit="7").',
+    run: async (sdk) => {
+      const id = 'FICTIONAL-REVOKED';
+      const ana = await anaWrites(sdk, id, { conversation: 'Ops' });
+      await sdk.receive(
+        await stanza(
+          ana,
+          jids.meDeviceLid,
+          fromAna('FICTIONAL-REVOKE-ENVELOPE', { edit: '7' }),
+          {
+            protocolMessage: {
+              type: proto.Message.ProtocolMessage.Type.REVOKE,
+              key: { remoteJid: jids.meLid, fromMe: true, id },
+            },
+          },
+        ),
+      );
+    },
+  },
+  {
+    name: 'reaction',
+    input:
+      "Ana reacts to her own message and to one of the account's, with keys from her perspective.",
+    run: async (sdk) => {
+      const id = 'FICTIONAL-REACTED';
+      const ana = await anaWrites(sdk, id, { conversation: 'Bom dia' });
+      for (const [envelope, key] of [
+        ['FICTIONAL-REACTION-OWN', { remoteJid: jids.meLid, fromMe: true, id }],
+        [
+          'FICTIONAL-REACTION-THEIRS',
+          {
+            remoteJid: jids.meLid,
+            fromMe: false,
+            id: 'FICTIONAL-ACCOUNT-SENT',
+          },
+        ],
+      ] as const)
+        await sdk.receive(
+          await stanza(
+            ana,
+            jids.meDeviceLid,
+            fromAna(envelope, { type: 'reaction' }),
+            {
+              reactionMessage: {
+                key,
+                text: '👍',
+                senderTimestampMs: (T0 + 30) * 1000,
+              },
+            },
+          ),
+        );
+    },
+  },
+  {
+    name: 'ciphertext-then-retry',
+    input:
+      "The account loses Ana's session, so her next pkmsg (whose one-time prekey was already used) fails in libsignal; the SDK must send her a retry receipt (and ask the account's phone), then she resends it with count=1 on a session built from a fresh prekey.",
+    run: async (sdk) => {
+      const ana = await anaWrites(sdk, 'FICTIONAL-BEFORE-LOSS', {
+        conversation: 'Primeira',
+      });
+      for (const id of Object.keys(sdk.store.session ?? {}))
+        await sdk.keys.set({ session: { [id]: null } });
+      // The SDK also asks the account's phone for the message; it needs a session.
+      await placeholderPhone(sdk);
+      const id = 'FICTIONAL-UNDECRYPTABLE';
+      const text = withSecret({ conversation: 'Recuperada' });
+      await sdk.receive(await stanza(ana, jids.meDeviceLid, fromAna(id), text));
+      if (
+        !sdk.sent.some(
+          (node) =>
+            node.tag === 'receipt' &&
+            node.attrs.type === 'retry' &&
+            node.attrs.id === id,
+        )
+      )
+        throw new Error('The SDK sent no retry receipt');
+      await ana.connect(jids.meDeviceLid, await sdk.bundle());
+      await sdk.receive(
+        await stanza(ana, jids.meDeviceLid, fromAna(id), text, { count: 1 }),
+      );
+    },
+  },
+  {
+    name: 'placeholder-resend',
+    input:
+      "A stanza from Ana with no <enc> (NO_MESSAGE_FOUND): the SDK stores a CIPHERTEXT placeholder and asks the account's phone, which answers with the message as webMessageInfoBytes while the request is still cached.",
+    run: async (sdk) => {
+      const phone = await placeholderPhone(sdk);
+      const id = 'FICTIONAL-PLACEHOLDER';
+      await sdk.receive({
+        tag: 'message',
+        attrs: { ...fromAna(id), t: String(T0), type: 'text' },
+        content: [],
+      });
+      await sdk.tick(2000);
+      await phoneAnswers(sdk, phone, id, 'FICTIONAL-PDO-RESPONSE');
+    },
+  },
+  {
+    name: 'placeholder-resend-late',
+    input:
+      'As placeholder-resend, but the phone answers after the SDK dropped the cached request (8 s): the SDK emits the decoded WebMessageInfo itself.',
+    run: async (sdk) => {
+      const phone = await placeholderPhone(sdk);
+      const id = 'FICTIONAL-PLACEHOLDER-LATE';
+      await sdk.receive({
+        tag: 'message',
+        attrs: { ...fromAna(id), t: String(T0), type: 'text' },
+        content: [],
+      });
+      await sdk.tick(2000);
+      await sdk.tick(8000);
+      await phoneAnswers(sdk, phone, id, 'FICTIONAL-PDO-RESPONSE-LATE');
+    },
+  },
+  {
+    name: 'history-sync',
+    input:
+      "The account's phone sends an INITIAL_BOOTSTRAP history sync with an inline payload: a LID chat with pnJid (incoming text and an own message with a read receipt) and an archived PN chat with lidJid.",
+    run: async (sdk) => {
+      const phone = await sdk.device(jids.meDevicePn);
+      const bob = {
+        pn: '12025550102@s.whatsapp.net',
+        lid: '200000000000102@lid',
+      };
+      const history = proto.HistorySync.encode({
+        syncType: proto.HistorySync.HistorySyncType.INITIAL_BOOTSTRAP,
+        progress: 100,
+        chunkOrder: 1,
+        conversations: [
+          {
+            id: jids.anaLid,
+            pnJid: jids.anaPn,
+            unreadCount: 1,
+            conversationTimestamp: T0 - 60,
+            messages: [
+              {
+                msgOrderId: 2,
+                message: {
+                  key: {
+                    remoteJid: jids.anaLid,
+                    fromMe: false,
+                    id: 'FICTIONAL-HISTORY-IN',
+                  },
+                  messageTimestamp: T0 - 60,
+                  pushName: 'Ana Fictícia',
+                  message: withSecret({ conversation: 'Do histórico' }),
+                },
+              },
+              {
+                msgOrderId: 1,
+                message: {
+                  key: {
+                    remoteJid: jids.anaLid,
+                    fromMe: true,
+                    id: 'FICTIONAL-HISTORY-OUT',
+                  },
+                  messageTimestamp: T0 - 120,
+                  status: proto.WebMessageInfo.Status.READ,
+                  message: withSecret({ conversation: 'Enviada antes' }),
+                  userReceipt: [
+                    {
+                      userJid: jids.anaLid,
+                      readTimestamp: T0 - 90,
+                      receiptTimestamp: T0 - 100,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            id: bob.pn,
+            lidJid: bob.lid,
+            archived: true,
+            unreadCount: 0,
+            conversationTimestamp: T0 - 3600,
+            messages: [
+              {
+                msgOrderId: 3,
+                message: {
+                  key: {
+                    remoteJid: bob.pn,
+                    fromMe: false,
+                    id: 'FICTIONAL-HISTORY-ARCHIVED',
+                  },
+                  messageTimestamp: T0 - 3600,
+                  message: withSecret({ conversation: 'Arquivada' }),
+                },
+              },
+            ],
+          },
+        ],
+        phoneNumberToLidMappings: [{ pnJid: jids.anaPn, lidJid: jids.anaLid }],
+      }).finish();
+      await sdk.receive(
+        await stanza(
+          phone,
+          jids.meDevicePn,
+          {
+            id: 'FICTIONAL-HISTORY-NOTIFICATION',
+            from: jids.phonePn,
+            category: 'peer',
+            type: 'text',
+          },
+          {
+            protocolMessage: {
+              type: proto.Message.ProtocolMessage.Type
+                .HISTORY_SYNC_NOTIFICATION,
+              historySyncNotification: {
+                syncType: proto.HistorySync.HistorySyncType.INITIAL_BOOTSTRAP,
+                chunkOrder: 1,
+                progress: 100,
+                initialHistBootstrapInlinePayload: deflateSync(history),
+              },
+            },
+          },
+        ),
+      );
+    },
+  },
+  {
+    name: 'app-state-sync',
+    input:
+      'Another device of the account archives, marks read and unarchives the Ana LID chat, then records its PN (pnForLidChatAction); each arrives as a server_sync notification and an encrypted app-state patch the SDK fetches, decrypts and decodes.',
+    run: async (sdk) => {
+      const server = await appStateServer(sdk);
+      const lastMessages = [
+        {
+          key: { remoteJid: jids.anaLid, id: 'FICTIONAL-LAST', fromMe: false },
+          messageTimestamp: T0 - 10,
+        },
+      ];
+      const patches: WAPatchCreate[] = [
+        chatModificationToAppPatch(
+          { archive: true, lastMessages },
+          jids.anaLid,
+        ),
+        chatModificationToAppPatch(
+          { markRead: true, lastMessages },
+          jids.anaLid,
+        ),
+        chatModificationToAppPatch(
+          { archive: false, lastMessages },
+          jids.anaLid,
+        ),
+        {
+          // Modeled: the SDK has no encoder for this action.
+          type: 'regular_low',
+          index: ['pnForLidChat', jids.anaLid],
+          syncAction: { pnForLidChatAction: { pnJid: jids.anaPn } },
+          apiVersion: 1,
+          operation: proto.SyncdMutation.SyncdOperation.SET,
+        },
+      ];
+      for (const [n, patch] of patches.entries()) {
+        const version = await server.otherDevice(patch);
+        await sdk.receive({
+          tag: 'notification',
+          attrs: {
+            from: 's.whatsapp.net',
+            type: 'server_sync',
+            id: `FICTIONAL-SERVER-SYNC-${n + 1}`,
+            t: String(T0),
+          },
+          content: [
+            {
+              tag: 'collection',
+              attrs: { name: patch.type, version: String(version) },
+            },
+          ],
+        });
+      }
+    },
+  },
+  {
+    name: 'app-state-local-echo',
+    input:
+      "The CLI's own archive and mark-read through chatModify with a requestId; the fake server accepts each patch at the next version.",
+    run: async (sdk) => {
+      await appStateServer(sdk);
+      const lastMessages = [
+        {
+          key: { remoteJid: jids.anaLid, id: 'FICTIONAL-LAST', fromMe: false },
+          messageTimestamp: T0 - 10,
+        },
+      ];
+      await sdk.run(() =>
+        sdk.sock.chatModify({ archive: true, lastMessages }, jids.anaLid, {
+          requestId: 'FICTIONAL-REQUEST-ARCHIVE',
+        }),
+      );
+      await sdk.run(() =>
+        sdk.sock.chatModify({ markRead: true, lastMessages }, jids.anaLid, {
+          requestId: 'FICTIONAL-REQUEST-READ',
+        }),
+      );
+    },
+  },
+  {
+    name: 'send-receipts',
+    input:
+      "The account sends a text to Ana's LID (the CLI's proven route) through the SDK's own relay: the fake server answers the device and prekey queries with fictional devices (Ana's phone, the account's phone), then acks the stanza, and Ana's phone sends delivery and read receipts.",
+    run: async (sdk) => {
+      const ana = new Device();
+      const phone = new Device();
+      keyServer(sdk, {
+        [ANA.lid]: { devices: [0], device: ana },
+        [ME.lid]: { devices: [0, ME.device], device: phone },
+      });
+      const id = 'FICTIONAL-OWN-SEND';
+      const sent = await sdk.run(() =>
+        sdk.sock.sendMessage(
+          jids.anaLid,
+          { text: 'Olá, Ana' },
+          { messageId: id },
+        ),
+      );
+      if (
+        !sdk.sent.some((node) => node.tag === 'message' && node.attrs.id === id)
+      )
+        throw new Error('The SDK relayed no message stanza');
+      const t = String(T0 + 5);
+      for (const node of [
+        { tag: 'ack', attrs: { class: 'message', id, from: jids.anaLid, t } },
+        { tag: 'receipt', attrs: { id, from: jids.anaLid, t } },
+        { tag: 'receipt', attrs: { id, from: jids.anaLid, type: 'read', t } },
+      ])
+        await sdk.receive(node);
+      return { sendMessage: sent };
+    },
+  },
+];
+
+/** The server's answers to device (usync) and prekey (encrypt) queries. */
+function keyServer(
+  sdk: Sdk,
+  users: Record<string, { devices: number[]; device: Device }>,
+) {
+  const children = (node: BinaryNode | undefined): BinaryNode[] =>
+    Array.isArray(node?.content) ? node.content : [];
+  const child = (node: BinaryNode | undefined, tag: string) =>
+    children(node).find((item) => item.tag === tag);
+  const result = (node: BinaryNode, content: BinaryNode[]): BinaryNode => ({
+    tag: 'iq',
+    attrs: { id: node.attrs.id!, type: 'result', from: 's.whatsapp.net' },
+    content,
+  });
+  const bytes = (value: number, length: number) => {
+    const buffer = Buffer.alloc(length);
+    buffer.writeUIntBE(value, 0, length);
+    return buffer;
+  };
+  sdk.respond((node) => {
+    if (node.tag !== 'iq') return;
+    const usync = child(node, 'usync');
+    if (usync) {
+      const listed = children(child(usync, 'list')).map(
+        (user) => user.attrs.jid!,
+      );
+      return result(node, [
+        {
+          tag: 'usync',
+          attrs: {},
+          content: [
+            {
+              tag: 'list',
+              attrs: {},
+              content: listed.map((jid) => ({
+                tag: 'user',
+                attrs: { jid },
+                content: [
+                  {
+                    tag: 'devices',
+                    attrs: {},
+                    content: [
+                      {
+                        tag: 'device-list',
+                        attrs: {},
+                        content: (
+                          users[jid.split('@')[0]!]?.devices ?? [0]
+                        ).map((id) => ({
+                          tag: 'device',
+                          attrs: { id: String(id) },
+                        })),
+                      },
+                    ],
+                  },
+                ],
+              })),
+            },
+          ],
+        },
+      ]);
+    }
+    if (node.attrs.xmlns !== 'encrypt' || node.attrs.type !== 'get') return;
+    return undefined;
+  });
+  // Prekey fetches are answered asynchronously: bundles need key generation.
+  sdk.respond(async (node) => {
+    if (
+      node.tag !== 'iq' ||
+      node.attrs.xmlns !== 'encrypt' ||
+      node.attrs.type !== 'get'
+    )
+      return;
+    const requested = children(child(node, 'key')).map(
+      (user) => user.attrs.jid!,
+    );
+    const list: BinaryNode[] = [];
+    for (const jid of requested) {
+      const user = users[jid.split(/[:@]/)[0]!];
+      if (!user) continue;
+      const bundle = await user.device.bundle();
+      const signed = bundle.signedPreKey;
+      list.push({
+        tag: 'user',
+        attrs: { jid },
+        content: [
+          {
+            tag: 'registration',
+            attrs: {},
+            content: bytes(bundle.registrationId, 4),
+          },
+          { tag: 'type', attrs: {}, content: Buffer.from([5]) },
+          {
+            tag: 'identity',
+            attrs: {},
+            content: Buffer.from(bundle.identityKey).subarray(1),
+          },
+          {
+            tag: 'skey',
+            attrs: {},
+            content: [
+              { tag: 'id', attrs: {}, content: bytes(signed.keyId, 3) },
+              {
+                tag: 'value',
+                attrs: {},
+                content: Buffer.from(signed.publicKey).subarray(1),
+              },
+              {
+                tag: 'signature',
+                attrs: {},
+                content: Buffer.from(signed.signature),
+              },
+            ],
+          },
+          {
+            tag: 'key',
+            attrs: {},
+            content: [
+              { tag: 'id', attrs: {}, content: bytes(bundle.preKey!.keyId, 3) },
+              {
+                tag: 'value',
+                attrs: {},
+                content: Buffer.from(bundle.preKey!.publicKey).subarray(1),
+              },
+            ],
+          },
+        ],
+      });
+    }
+    return result(node, [{ tag: 'list', attrs: {}, content: list }]);
+  });
+}
+
+/**
+ * Plays the server's app-state collections: patches from another device of
+ * the account are encrypted with a fictional app-state key the account holds.
+ */
+async function appStateServer(sdk: Sdk) {
+  const keyId = Buffer.from('FICTIONAL-APP-STATE-KEY').toString('base64');
+  const keyData = proto.Message.AppStateSyncKeyData.fromObject({
+    keyData: Buffer.alloc(32, 9),
+    timestamp: T0,
+  });
+  await sdk.keys.set({ 'app-state-sync-key': { [keyId]: keyData } });
+  sdk.creds.myAppStateKeyId = keyId;
+  const collections = new Map<
+    string,
+    { state: LTHashState; patches: Uint8Array[] }
+  >();
+  const collection = (name: string) => {
+    let found = collections.get(name);
+    if (!found)
+      collections.set(name, (found = { state: newLTHashState(), patches: [] }));
+    return found;
+  };
+  sdk.respond((node) => {
+    if (node.tag !== 'iq' || node.attrs.xmlns !== 'w:sync:app:state') return;
+    const sync = (node.content as BinaryNode[])[0]!;
+    const requested = (sync.content as BinaryNode[])[0]!;
+    const name = requested.attrs.name!;
+    const server = collection(name);
+    const from = Number(requested.attrs.version);
+    const uploaded = (requested.content as BinaryNode[] | undefined)?.find(
+      (child) => child.tag === 'patch',
+    );
+    const result = (content: BinaryNode[], version: number): BinaryNode => ({
+      tag: 'iq',
+      attrs: { id: node.attrs.id!, type: 'result', from: 's.whatsapp.net' },
+      content: [
+        {
+          tag: 'sync',
+          attrs: {},
+          content: [
+            {
+              tag: 'collection',
+              attrs: {
+                name,
+                version: String(version),
+                has_more_patches: 'false',
+              },
+              content,
+            },
+          ],
+        },
+      ],
+    });
+    if (uploaded) {
+      server.patches.push(uploaded.content as Uint8Array);
+      return result([], from + 1);
+    }
+    const newer = server.patches.slice(from);
+    return result(
+      newer.length
+        ? [
+            {
+              tag: 'patches',
+              attrs: {},
+              content: newer.map((patch) => ({
+                tag: 'patch',
+                attrs: {},
+                content: patch,
+              })),
+            },
+          ]
+        : [],
+      server.patches.length,
+    );
+  });
+  return {
+    /** A patch another device of the account uploaded; returns the new version. */
+    async otherDevice(create: WAPatchCreate): Promise<number> {
+      const server = collection(create.type);
+      const { patch, state } = await encodeSyncdPatch(
+        create,
+        keyId,
+        server.state,
+        async (id) => (id === keyId ? keyData : undefined),
+      );
+      patch.version = { version: state.version };
+      server.state = state;
+      server.patches.push(proto.SyncdPatch.encode(patch).finish());
+      return state.version;
+    },
+  };
+}
+
+/** The account's phone, with sessions both ways to this companion device. */
+async function placeholderPhone(sdk: Sdk) {
+  const phone = await sdk.device(jids.meDevicePn);
+  await sdk.sock.signalRepository.injectE2ESession({
+    jid: jids.phonePn,
+    session: await phone.bundle(),
+  });
+  return phone;
+}
+
+/** The phone's PLACEHOLDER_MESSAGE_RESEND answer for the request the SDK sent. */
+async function phoneAnswers(
+  sdk: Sdk,
+  phone: Device,
+  id: string,
+  envelope: string,
+) {
+  const request = sdk.sent.find(
+    (node) => node.tag === 'message' && node.attrs.category === 'peer',
+  );
+  if (!request?.attrs.id)
+    throw new Error('The SDK sent no placeholder resend request');
+  await sdk.receive(
+    await stanza(
+      phone,
+      jids.meDevicePn,
+      { id: envelope, from: jids.phonePn, category: 'peer', type: 'text' },
+      {
+        protocolMessage: {
+          type: proto.Message.ProtocolMessage.Type
+            .PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE,
+          peerDataOperationRequestResponseMessage: {
+            peerDataOperationRequestType:
+              proto.Message.PeerDataOperationRequestType
+                .PLACEHOLDER_MESSAGE_RESEND,
+            stanzaId: request.attrs.id,
+            peerDataOperationResult: [
+              {
+                placeholderMessageResendResponse: {
+                  webMessageInfoBytes: proto.WebMessageInfo.encode({
+                    key: { remoteJid: jids.anaLid, fromMe: false, id },
+                    messageTimestamp: T0,
+                    message: withSecret({
+                      conversation: 'Reenviada pelo telefone',
+                    }),
+                  }).finish(),
+                },
+              },
+            ],
+          },
+        },
+      },
+    ),
+  );
+}
+
+/** Runs every scenario on its own fresh offline SDK socket. */
+export async function generateFixtures(
+  only?: (name: string) => boolean,
+): Promise<Fixture[]> {
+  const fixtures: Fixture[] = [];
+  for (const scenario of scenarios) {
+    if (only && !only(scenario.name)) continue;
+    const sdk = await offlineSdk();
+    try {
+      const returned = await scenario.run(sdk);
+      const volatile = new Map<string, string>();
+      let n = 0;
+      for (const id of sdk.generatedIds)
+        if (!id.startsWith('FICTIONAL')) volatile.set(id, `sdk-id-${++n}`);
+      fixtures.push({
+        name: scenario.name,
+        input: scenario.input,
+        steps: [...sdk.events],
+        volatile,
+        ...(returned ? { returned } : {}),
+      });
+    } finally {
+      await sdk.close();
+    }
+  }
+  return fixtures;
+}
