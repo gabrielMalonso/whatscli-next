@@ -850,6 +850,12 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
     });
     await f.runtime.execute(mark('mark-read', 'read-lid'));
     assert.equal(f.modifies[1]?.[1], lid);
+    // Markable is not a new send target: sends keep going to the PN.
+    await assert.rejects(
+      f.runtime.execute({ ...command, key: 'direct-lid', jid: lid }),
+      /observed conversation/,
+    );
+    assert.equal(f.sends.length, 1);
     // Later receipts do not rewrite provenance.
     ack(f, sent.messageId, proto.WebMessageInfo.Status.READ);
     assert.deepEqual(
