@@ -16,6 +16,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - **`message_history(jid, timestamp)`**: reverse-index ordering with `rowid` tie-breaking.
 - **`message_reaction_target`**: partial expression index on `(jid, target message ID)` matching `REACTION_TARGET` in `store-schema.ts` for fast reaction lookup without scanning the chat.
 - **`request_message_id`**: indexes message IDs inside immutable request JSON for receipt matching.
+- **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
   - Chat list filtering (`chats`, `filtered-chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).

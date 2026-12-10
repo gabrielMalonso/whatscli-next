@@ -50,6 +50,8 @@ node dist/src/cli.js resync
   - `offline-sync-stalled`: server announced pending offline items (`offline_preview`) and delivery did not finish within 2 minutes.
   - `server-demanded-ack`: server ended the stream naming an unreceived ack class.
 - **Issue `origin`**: each `activeIssues`/`issueHistory` entry classifies likely source as `whatsapp-change`, `account`, `local`, `session-sync`, or `unknown` (evidence classification, not proof).
+- **Issue recency**: `count`/`firstAt`/`lastAt` are all-time totals; `last24h` is the recent window, split by chat scope for decryption failures ([issues](../user/output.md#issues)). Failures only on `status@broadcast` are contacts' status stories, not conversations.
+- **Not running**: the runtime does not start by itself after a reboot unless a supervisor starts it. Clients then get `NOT_RUNNING` with `details: {reason: "runtime-not-running", next: "start"}`, and `status` returns `running: false` with `data.next: "start"`.
 - **Stanza census**: set `WHATSCLI_FRAME_CENSUS=1` in the daemon environment and restart to log safe `level: "frame"` stanza metadata (max 3,000 lines/process, no content/JIDs/keys) when diagnosing stalled sessions.
 
 ## Daemon log

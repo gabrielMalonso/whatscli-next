@@ -10,6 +10,17 @@ import { internationalPhone, sameBrazilMobile } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { CommandError } from '../src/errors.js';
+
+/** A refusal whose details carry the stable reason and, when there is one, the next command. */
+const refusedWith =
+  (details: Record<string, unknown>) =>
+  (error: unknown): boolean => {
+    assert.ok(error instanceof CommandError);
+    assert.equal(error.code, 'PRECONDITION_FAILED');
+    assert.deepEqual(error.details, details);
+    return true;
+  };
 
 process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'identity-'));
@@ -225,7 +236,10 @@ test('resolve persists exact verification; first send has no invented chat or al
         key: 'first-send',
         text: 'Example',
       }),
-      /verification/,
+      refusedWith({
+        reason: 'recipient-not-observed',
+        next: 'resolve --phone +12025550101',
+      }),
     );
     const resolved = await f.runtime.execute({ command: 'resolve', phone });
     assert.equal((resolved as { jid: string }).jid, pn);
@@ -268,7 +282,8 @@ test('resolve persists exact verification; first send has no invented chat or al
         key: 'archive',
         value: true,
       }),
-      /observed conversation/,
+      // Not a send, so verifying the phone is not a way forward.
+      refusedWith({ reason: 'recipient-not-observed' }),
     );
     await assert.rejects(
       f.runtime.execute({
@@ -362,7 +377,10 @@ test('fresh inconclusive resolution invalidates old verification and conflicts b
         key: 'first-send',
         text: 'Example',
       }),
-      /verification/,
+      refusedWith({
+        reason: 'recipient-not-observed',
+        next: 'resolve --phone +12025550101',
+      }),
     );
     f.response([{ jid: pn, exists: true }]);
     f.emit('lid-mapping.update', { pn, lid });
@@ -380,7 +398,24 @@ test('fresh inconclusive resolution invalidates old verification and conflicts b
         key: 'first-send',
         text: 'Example',
       }),
-      /conflicting/,
+      refusedWith({ reason: 'mapping-conflict', next: `contact --jid ${pn}` }),
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('a refused send to an unobserved LID names no phone to verify', async () => {
+  const f = fixture();
+  try {
+    await assert.rejects(
+      f.runtime.execute({
+        command: 'send',
+        jid: lid,
+        key: 'lid-send',
+        text: 'Example',
+      }),
+      refusedWith({ reason: 'recipient-not-observed' }),
     );
   } finally {
     await f.runtime.close();
@@ -412,7 +447,12 @@ test('verification survives restart; local queries work offline, network operati
         key: 'first-send',
         text: 'Example',
       }),
-      /not open/,
+      refusedWith({
+        reason: 'connection-not-open',
+        connection: 'offline',
+        recovery: 'offline',
+        next: 'status',
+      }),
     );
   } finally {
     await offline.close();

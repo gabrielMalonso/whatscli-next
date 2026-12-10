@@ -20,6 +20,9 @@ node dist/src/cli.js status
 
 Require `running: true` and `connection: "open"` before network actions. On `ACCOUNT_MISMATCH`, stop and fix the account selector (nothing was touched; `--key` stays unused).
 
+- `running: false` (with `data.next: "start"`), or any command failing with `NOT_RUNNING` (`details.reason: "runtime-not-running"`), means no runtime serves this account, for example after a reboot: nothing was done. Run `start`, then retry.
+- `activeIssues` lists codes this runtime process observed. `count`, `firstAt` and `lastAt` cover the whole data directory's history; judge recency by `last24h.count`. For `decryption-or-integrity-failure`, `last24h.conversations` counts person and group chats; failures only in `last24h.status` (contacts' status stories) do not affect conversations.
+
 ## 3. Triage and read
 
 ```sh
@@ -32,7 +35,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 ```
 
 - Always use `--archived not-true` for triage (`--archived false` hides chats with `archived: null`).
-- Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone).
+- Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone). `latestIncoming` is the latest **stored** incoming message, which the guard checks; with `notNewestByTimestamp: true`, history sync stored it after newer messages. Still guard with its ID, not the newest-by-timestamp one.
 - Re-read without `--max-text` if `textTruncated: true` and you need the full body.
 - Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).
 - If `linkedPeer.mapping === "known"` and `hasMessages: true`, read the peer explicitly with `--jid <linkedPeer.jid>` (PN and LID histories never merge).
@@ -64,8 +67,23 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read
   --if-latest-incoming 'FICTIONAL-IN-001'
 ```
 
-- **`PRECONDITION_FAILED`**: nothing changed (`--key` unused). Run `incoming --jid JID --after <guarded-id>` (or `none`), read all messages, page while `truncated: true`, wait if any has `available: false`, then retry with the last listed ID (never copy `details.latestIncoming.id` blindly).
+- **`PRECONDITION_FAILED`** with `details.precondition: "if-latest-incoming"`: nothing changed (`--key` unused). Run `details.next` (`incoming --jid JID --after <guarded-id>`), read all messages, page with `--after <last-listed-id>` while `truncated: true`, wait if any has `available: false`, then run `details.retry` with `<last-listed-id>` filled in (never copy `details.latestIncoming.id` blindly).
 - **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during/after the mutation. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g., `unread` with a new key). Do not repeat the original command.
 - **`archive`/`unarchive` with `feedback.stateObservation: "accepted"`**: done; `localChat.archived` shows the value with `archivedBasis.source: "server-accepted"`. `"pending"` means the server's acceptance was not confirmed: inspect later, do not repeat.
+
+## 6. Follow refusals
+
+Refusals carry a stable `details.reason`, and `details.next` when there is a command to run next (see [error details](output.md#error-details)). `next` is the command after the program and your `--account`/`--data-dir`, with placeholders in `<angle brackets>`:
+
+| `details.reason`         | Meaning and next step                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `runtime-not-running`    | Code `NOT_RUNNING`; `next: "start"`                                                                           |
+| `connection-not-open`    | `details.connection` and `details.recovery` give the state; `next: "status"`, retry once `connection: "open"` |
+| `recipient-not-observed` | No observed conversation; for a send to a PN JID, `next: "resolve --phone +DIGITS"` (never offered for a LID) |
+| `mapping-conflict`       | PN/LID associations conflict; `next: "contact --jid JID"`, do not send until resolved                         |
+| `newer-incoming`         | Guard: `next` lists what arrived, `retry` decides again                                                       |
+| `unavailable-incoming`   | Guard: wait for content, then `retry`                                                                         |
+| `recipient-not-allowed`  | Runtime started with `--allow-jid` for another JID; no next step                                              |
+| `no-timestamped-message` | The chat has no stored message with a timestamp to build the patch from; no next step                         |
 
 See [chat state](chat-state.md), [history](history.md), [runtime](../operations/runtime.md), and [backup](../operations/backup.md).

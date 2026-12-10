@@ -298,14 +298,56 @@ export class Store {
     }
   }
 
-  event(kind: string, value: unknown): number {
+  event(kind: string, value: unknown, at = Date.now()): number {
     return Number(
       this.statement('INSERT INTO events(at,kind,json) VALUES (?,?,?)').run(
-        Date.now(),
+        at,
         kind,
         encode(value),
       ).lastInsertRowid,
     );
+  }
+
+  /**
+   * Issue occurrences from the `diagnostic` journal, which every build has written: totals
+   * per code (including occurrences from before the issue log kept timing), and each
+   * occurrence at or after `since` with its scope label when one was recorded.
+   */
+  diagnosticJournal(since: number): {
+    totals: Map<string, { count: number; firstAt: number; lastAt: number }>;
+    recent: { code: string; at: number; scope: string | null }[];
+  } {
+    const totals = new Map<
+      string,
+      { count: number; firstAt: number; lastAt: number }
+    >();
+    for (const row of this.statement(
+      `SELECT json_extract(json,'$.issue') AS code,COUNT(*) AS count,MIN(at) AS first,MAX(at) AS last
+      FROM events WHERE kind='diagnostic' AND json_valid(json) GROUP BY 1`,
+    ).all())
+      if (typeof row.code === 'string')
+        totals.set(row.code, {
+          count: Number(row.count),
+          firstAt: Number(row.first),
+          lastAt: Number(row.last),
+        });
+    const recent = this.statement(
+      `SELECT json_extract(json,'$.issue') AS code,json_extract(json,'$.scope') AS scope,at
+      FROM events WHERE kind='diagnostic' AND at>=? AND json_valid(json) ORDER BY sequence`,
+    )
+      .all(since)
+      .flatMap((row) =>
+        typeof row.code === 'string'
+          ? [
+              {
+                code: row.code,
+                at: Number(row.at),
+                scope: typeof row.scope === 'string' ? row.scope : null,
+              },
+            ]
+          : [],
+      );
+    return { totals, recent };
   }
 
   /**
@@ -2469,10 +2511,33 @@ export class Store {
     }
   }
 
+  /**
+   * The most recently stored incoming user message (arrival order, the order
+   * `--if-latest-incoming` checks), flagged when it is not the newest by timestamp.
+   */
   latestIncoming(jid: string): LatestIncoming | null {
     for (const { json: _json, ...message } of this.incomingByArrival(jid))
-      return message;
+      return message.timestamp !== null &&
+        this.hasIncomingAfterTimestamp(jid, message.timestamp)
+        ? { ...message, notNewestByTimestamp: true }
+        : message;
     return null;
+  }
+
+  /** Whether a stored incoming user message has a timestamp after the given one. */
+  private hasIncomingAfterTimestamp(jid: string, timestamp: number): boolean {
+    const rows = this.statement(
+      `SELECT COALESCE(d.audit_json,m.json) AS original
+      FROM messages m JOIN message_arrivals a ON a.jid=m.jid AND a.id=m.id
+      AND a.participant=m.participant
+      LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id
+      AND d.from_me=0 AND d.participant=m.participant
+      WHERE m.jid=? AND m.from_me=0 AND m.timestamp>? AND a.excluded=0`,
+    ).iterate(jid, timestamp);
+    for (const row of rows)
+      if (isIncomingUserMessage(decodeMessage(String(row.original))))
+        return true;
+    return false;
   }
 
   /**

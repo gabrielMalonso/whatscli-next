@@ -21,9 +21,19 @@ export class RpcError extends CommandError {
   constructor(
     readonly code: 'NOT_RUNNING' | 'TIMEOUT' | 'PROTOCOL',
     message: string,
+    details?: Record<string, unknown>,
   ) {
-    super(code, message);
+    super(code, message, details ? { details } : undefined);
   }
+}
+
+/** No runtime answers on this data directory's socket; the request never reached one. */
+function notRunning(): RpcError {
+  return new RpcError(
+    'NOT_RUNNING',
+    'Runtime is not running for this data directory; nothing was done. Run start, then retry',
+    { reason: 'runtime-not-running', next: 'start' },
+  );
 }
 
 /** One command per connection. A timeout never causes an automatic command retry. */
@@ -97,7 +107,7 @@ async function exchange(
       // Check remaining existing ancestors, but never promote a missing namespace
       // into a requestable endpoint if something appears during that inspection.
       checkAncestors(directory, undefined, true);
-      throw new RpcError('NOT_RUNNING', 'Daemon is not running');
+      throw notRunning();
     }
     throw error;
   }
@@ -166,9 +176,7 @@ async function exchange(
       const missing =
         'code' in error &&
         ['ENOENT', 'ECONNREFUSED'].includes(String(error.code));
-      finish(
-        missing ? new RpcError('NOT_RUNNING', 'Daemon is not running') : error,
-      );
+      finish(missing ? notRunning() : error);
     });
     socket.once('end', () =>
       finish(

@@ -15,6 +15,12 @@ export type LatestIncoming = {
   id: string;
   timestamp: number | null;
   available: boolean;
+  /**
+   * Only on `latestIncoming`: set when another stored incoming message has a
+   * newer timestamp. The field follows stored (arrival) order, so history sync
+   * can store an older message last; it is still the ID a guard expects.
+   */
+  notNewestByTimestamp?: true;
 };
 
 export type IncomingRow = LatestIncoming & { json: string };

@@ -203,6 +203,8 @@ for (const command of ['mark-read', 'archive'] as const) {
         unavailableIncoming: [],
         unavailableTruncated: false,
         coverage: 'local',
+        next: `incoming --jid ${jid} --after in-1`,
+        retry: `${command === 'archive' ? 'archive' : 'read'} --jid ${jid} --key stale --if-latest-incoming <last-listed-id>`,
       });
       assert.doesNotMatch(JSON.stringify(response), /FICTIONAL_PRIVATE_BODY/);
       await assertUnchanged(f, 'stale');
@@ -467,11 +469,18 @@ test('a refusal lists every reply stored after the named one, even behind later 
       f.runtime.execute(guarded('mark-read', 'history', 'in-a')),
     );
     const details = object(response.details);
+    // Stored last, so it is what the guard expects, though not the newest by timestamp.
     assert.deepEqual(details.latestIncoming, {
       id: 'in-history',
       timestamp: 1700000050,
       available: true,
+      notNewestByTimestamp: true,
     });
+    assert.equal(details.next, `incoming --jid ${jid} --after in-a`);
+    assert.equal(
+      details.retry,
+      `read --jid ${jid} --key history --if-latest-incoming <last-listed-id>`,
+    );
     assert.deepEqual(details.newerIncoming, [
       { id: 'in-live', timestamp: 1700000200, available: true },
       { id: 'in-history', timestamp: 1700000050, available: true },
@@ -534,6 +543,7 @@ test('paging refusals from the named message reaches a live reply hidden behind 
         id: 'in-h24',
         timestamp: 1700000024,
         available: true,
+        notNewestByTimestamp: true,
       });
       const page = (details.newerIncoming as { id: string }[]).map(
         ({ id }) => id,
@@ -656,6 +666,12 @@ test('a guard naming a message without readable content is refused while it is u
     assert.equal(response.code, 'PRECONDITION_FAILED');
     const details = object(response.details);
     assert.equal(details.reason, 'unavailable-incoming');
+    // Nothing newer to read yet: wait, then the same command and guard.
+    assert.equal('next' in details, false);
+    assert.equal(
+      details.retry,
+      `read --jid ${jid} --key unavailable --if-latest-incoming cipher-1`,
+    );
     assert.deepEqual(details.newerIncoming, []);
     assert.deepEqual(details.unavailableIncoming, [pending]);
     await assertUnchanged(f, 'unavailable');
@@ -770,7 +786,13 @@ test('content delivered by message update replaces a placeholder and moves it', 
     ]);
     assert.deepEqual(
       object(await f.runtime.execute({ command: 'chat', jid })).latestIncoming,
-      { id: 'u', timestamp: 1700000110, available: true },
+      // Moved last when content arrived; in-1 is newer by timestamp.
+      {
+        id: 'u',
+        timestamp: 1700000110,
+        available: true,
+        notNewestByTimestamp: true,
+      },
     );
     assert.deepEqual(await listIds(f, 'in-1'), {
       ids: ['u'],

@@ -24,15 +24,19 @@ import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import {
   CLIENT_VERSION_REJECTED,
   diagnosticIssue,
+  diagnosticScope,
   disconnectReason,
   HANDSHAKE_TIMEOUT_MS,
   issueOrigin,
+  MESSAGE_SCOPED_ISSUES,
+  RECENT_ISSUE_WINDOW_MS,
   reconnectDelay,
   retryDelay,
 } from './health.js';
 import { sdkDiagnostic, writeDiagnostic } from './diagnostics.js';
 import type { LogValue } from './diagnostics.js';
 import type {
+  DiagnosticScope,
   IssueOrigin,
   ReceiveInterruption,
   Recovery,
@@ -398,33 +402,86 @@ export function createRuntime(
       }
     });
   }
-  // `issues` keeps every code ever recorded; `issue-log` adds timing from this build onward.
+  // `issues` keeps every code ever recorded; `issue-log` adds timing from its build onward.
   const issues = new Set(store.get<string[]>('probe', 'issues') ?? []);
   const issueLog = readIssueLog(store.get<unknown>('probe', 'issue-log'));
+  // The `diagnostic` journal holds every occurrence since the first build: it supplies
+  // the first time and total of codes recorded before the issue log kept timing, and
+  // the occurrences inside the recent window.
+  const journal = store.diagnosticJournal(clock.now() - RECENT_ISSUE_WINDOW_MS);
+  for (const code of issues) {
+    const logged = issueLog.get(code);
+    const total = journal.totals.get(code);
+    if (!total || (logged && logged.firstAt !== null)) continue;
+    const lastAt = Math.max(total.lastAt, logged?.lastAt ?? 0);
+    issueLog.set(code, {
+      count: Math.max(total.count, logged?.count ?? 0),
+      firstAt: Math.min(total.firstAt, lastAt),
+      lastAt,
+    });
+  }
+  const recentIssues = journal.recent;
   // Codes observed by this runtime process; nothing here is ever cleared by elapsed time.
   const sessionIssues = new Set<string>();
-  /** `bestEffort` is for diagnostic-only observations: a persistence failure must not end the runtime. */
-  const issue = (name: string, bestEffort = false): void => {
+  /**
+   * `bestEffort` is for diagnostic-only observations: a persistence failure must not end the
+   * runtime. `scope` is a fixed label for where a message-level diagnostic happened.
+   */
+  const issue = (
+    name: string,
+    bestEffort = false,
+    scope?: DiagnosticScope,
+  ): void => {
     const now = clock.now();
     const previous = issueLog.get(name);
     issueLog.set(
       name,
       previous
         ? { ...previous, count: previous.count + 1, lastAt: now }
-        : // A code recorded before timing was kept has an unknown first time and total.
+        : // Without a journal entry, a code recorded before timing has an unknown first time and total.
           { count: 1, firstAt: issues.has(name) ? null : now, lastAt: now },
     );
     issues.add(name);
     sessionIssues.add(name);
+    recentIssues.push({ code: name, at: now, scope: scope ?? null });
     try {
       store.transaction(() => {
         store.set('probe', 'issues', [...issues]);
         store.set('probe', 'issue-log', Object.fromEntries(issueLog));
-        store.event('diagnostic', { issue: name });
+        store.event(
+          'diagnostic',
+          { issue: name, ...(scope ? { scope } : {}) },
+          now,
+        );
       });
     } catch {
       if (!bestEffort) fatal();
     }
+  };
+  /**
+   * Occurrences in the last 24 hours. Message-scoped codes split them by where they happened;
+   * `unknown` counts occurrences recorded without a scope (before scopes were kept, or with no chat).
+   */
+  const recentIssue = (code: string) => {
+    const since = clock.now() - RECENT_ISSUE_WINDOW_MS;
+    while (recentIssues.length > 0 && recentIssues[0]!.at < since)
+      recentIssues.shift();
+    const window = recentIssues.filter(
+      (entry) => entry.code === code && entry.at >= since,
+    );
+    if (!MESSAGE_SCOPED_ISSUES.has(code)) return { count: window.length };
+    const scoped = (scope: string | null) =>
+      window.filter((entry) => entry.scope === scope).length;
+    const conversations = scoped('conversation');
+    const status = scoped('status');
+    const other = scoped('other');
+    return {
+      count: window.length,
+      conversations,
+      status,
+      other,
+      unknown: window.length - conversations - status - other,
+    };
   };
   /** Conservative: active means current state or an observation by this process, never inferred recovery. */
   const issueActive = (code: string): boolean =>
@@ -447,6 +504,7 @@ export function createRuntime(
       count: logged?.count ?? null,
       firstAt: logged?.firstAt ?? null,
       lastAt: logged?.lastAt ?? null,
+      last24h: recentIssue(code),
     };
   };
   const diagnostics = new Writable({
@@ -456,7 +514,18 @@ export function createRuntime(
         const message =
           typeof record.msg === 'string' ? record.msg : 'SDK diagnostic';
         const problem = diagnosticIssue(message);
-        if (problem && !stopped) issue(problem);
+        if (problem && !stopped)
+          issue(
+            problem,
+            false,
+            MESSAGE_SCOPED_ISSUES.has(problem)
+              ? diagnosticScope(
+                  record.key !== null && typeof record.key === 'object'
+                    ? (record.key as Record<string, unknown>).remoteJid
+                    : undefined,
+                )
+              : undefined,
+          );
         // msg can itself interpolate identifiers/errors; fields and arbitrary text stay private.
         const level =
           typeof record.level === 'number' ? record.level : undefined;
@@ -724,7 +793,15 @@ export function createRuntime(
     if (stopped || !socket || connection !== 'open')
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'WhatsApp connection is not open',
+        'WhatsApp connection is not open; nothing was sent or changed. Check status for recovery and retry once connection is open',
+        {
+          details: {
+            reason: 'connection-not-open',
+            connection,
+            recovery: recovery.state,
+            next: 'status',
+          },
+        },
       );
     return socket;
   }
@@ -736,6 +813,7 @@ export function createRuntime(
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Mutation requires the exact --test-jid / allowed recipient JID',
+        { details: { reason: 'recipient-not-allowed' } },
       );
     // A conversation known only from our acknowledged send on a proven route
     // is markable, not a new send target, and rests on that PN/LID pair.
@@ -744,18 +822,41 @@ export function createRuntime(
       if (existence && store.hasMappingConflict(existence.routeFrom, jid))
         throw new CommandError(
           'PRECONDITION_FAILED',
-          'Conversation is known only from a send route whose PN/LID association is now conflicting',
+          'Conversation is known only from a send route whose PN/LID association is now conflicting; inspect it with details.next',
+          {
+            details: {
+              reason: 'mapping-conflict',
+              next: `contact --jid ${jid}`,
+            },
+          },
         );
     } else {
-      if (!sending || store.recipientCheck(jid)?.status !== 'confirmed')
+      if (!sending || store.recipientCheck(jid)?.status !== 'confirmed') {
+        // Only a PN JID carries its own phone number; never derive one from a LID.
+        const phone = sending
+          ? /^(\d+)@s\.whatsapp\.net$/.exec(jid)?.[1]
+          : undefined;
         throw new CommandError(
           'PRECONDITION_FAILED',
           'Recipient requires an observed conversation or, for sending, persisted WhatsApp verification via resolve --phone',
+          {
+            details: {
+              reason: 'recipient-not-observed',
+              ...(phone ? { next: `resolve --phone +${phone}` } : {}),
+            },
+          },
         );
+      }
       if (store.contactView(jid).mapping.status === 'conflict')
         throw new CommandError(
           'PRECONDITION_FAILED',
-          'Recipient has conflicting PN/LID associations',
+          'Recipient has conflicting PN/LID associations; inspect them with details.next',
+          {
+            details: {
+              reason: 'mapping-conflict',
+              next: `contact --jid ${jid}`,
+            },
+          },
         );
     }
     connected();
@@ -1669,8 +1770,8 @@ export function createRuntime(
                 throw new CommandError(
                   'PRECONDITION_FAILED',
                   newer
-                    ? 'Incoming messages were stored after the one this command names; nothing was changed. Read them with incoming --after before deciding again'
-                    : 'An incoming message in this chat has no readable content yet; nothing was changed. Decide once it is available',
+                    ? 'Incoming messages were stored after the one this command names (stored order, not timestamp order); nothing was changed. Read them with details.next, then retry as details.retry'
+                    : 'An incoming message in this chat has no readable content yet; nothing was changed. Wait for its content, then retry as details.retry',
                   {
                     details: {
                       precondition: 'if-latest-incoming',
@@ -1683,6 +1784,14 @@ export function createRuntime(
                       unavailableIncoming: unavailable.messages,
                       unavailableTruncated: unavailable.truncated,
                       coverage: 'local',
+                      // The key is unused, so the same key retries; <last-listed-id> is the last ID
+                      // that next (paged while truncated) printed, or the guarded ID if none.
+                      ...(newer
+                        ? {
+                            next: `incoming --jid ${command.jid} --after ${guard ?? 'none'}`,
+                          }
+                        : {}),
+                      retry: `${mutationAction(command.command, command.value)} --jid ${command.jid} --key ${command.key} --if-latest-incoming ${newer ? '<last-listed-id>' : (guard ?? 'none')}`,
                     },
                   },
                 );
@@ -1693,6 +1802,7 @@ export function createRuntime(
               throw new CommandError(
                 'PRECONDITION_FAILED',
                 'A stored last message with timestamp is required',
+                { details: { reason: 'no-timestamped-message' } },
               );
           },
           async () => {
@@ -2008,6 +2118,12 @@ export function createRuntime(
       return closing;
     },
   };
+}
+
+/** The CLI action that sends this chat mutation, for command templates in refusals. */
+function mutationAction(kind: 'archive' | 'mark-read', value: boolean): string {
+  if (kind === 'archive') return value ? 'archive' : 'unarchive';
+  return value ? 'read' : 'unread';
 }
 
 type IssueRecord = { count: number; firstAt: number | null; lastAt: number };
