@@ -2,6 +2,7 @@
 
 ## Scope and invariants
 
+- Before changing behavior, check [docs/decisions.md](docs/decisions.md); changing a decision needs the owner's approval and an update there in the same PR.
 - Keep this a small, generic WhatsApp CLI for agents. Organization rules, approved-contact lists, scheduling, customer records and downstream integrations belong in their own repositories.
 - Use the pinned Baileys API. Do not introduce another SDK abstraction, plugin framework, elaborate drafts system or multiple-account orchestration.
 - One account per data directory. Only the runtime owns the WhatsApp connection and writes SQLite; CLI clients use the private Unix socket.

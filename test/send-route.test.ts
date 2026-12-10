@@ -965,3 +965,67 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
     await allowed.runtime.close();
   }
 });
+
+// Decision (docs/decisions.md, identity): after a proven-route send the PN and
+// LID conversations stay separate, and so do their marks (#81). A PN patch
+// names only PN keys and never stands in for the LID conversation, and the
+// reverse.
+test('decision: PN and LID marks stay separate after a proven-route send', async () => {
+  const f = fixture();
+  try {
+    const sent = (await f.runtime.execute(command)) as RequestRecord;
+    ack(f, sent.messageId);
+    f.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: pn, id: 'FICTIONAL-PN-IN-1', fromMe: false },
+          message: { conversation: 'Fictional PN question' },
+          messageTimestamp: 1700000100,
+        },
+      ],
+    });
+    const lastKeys = (index: number) =>
+      (
+        f.modifies[index]![0] as { lastMessages: { key: WAMessageKey }[] }
+      ).lastMessages.map(({ key }) => [key.remoteJid, key.id]);
+
+    for (const [kind, field] of [
+      ['archive', 'archived'],
+      ['mark-read', 'unread'],
+    ] as const) {
+      const first = f.modifies.length;
+      await f.runtime.execute({
+        command: kind,
+        jid: pn,
+        key: `${kind}-pn`,
+        value: true,
+        ifLatestIncoming: 'FICTIONAL-PN-IN-1',
+      });
+      assert.equal(f.modifies[first]![1], pn, kind);
+      assert.deepEqual(lastKeys(first), [[pn, 'FICTIONAL-PN-IN-1']], kind);
+      // The PN intent does not touch the LID conversation.
+      const lidAfterPn = (await chat(f, lid)).data!;
+      assert.equal(lidAfterPn[field], null, kind);
+      assert.equal(lidAfterPn.pending[field], undefined, kind);
+
+      await f.runtime.execute(mark(kind, `${kind}-lid`));
+      assert.equal(f.modifies[first + 1]![1], lid, kind);
+      assert.deepEqual(lastKeys(first + 1), [[lid, sent.messageId]], kind);
+      // Each conversation keeps only its own intent.
+      assert.equal(
+        (await chat(f, pn)).data?.pending[field]?.key,
+        `${kind}-pn`,
+        kind,
+      );
+      assert.equal(
+        (await chat(f, lid)).data?.pending[field]?.key,
+        `${kind}-lid`,
+        kind,
+      );
+    }
+    assert.equal(f.modifies.length, 4);
+  } finally {
+    await f.runtime.close();
+  }
+});

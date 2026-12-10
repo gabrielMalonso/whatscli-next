@@ -24,6 +24,7 @@
 
 Read [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md).
 
+- [Product decisions](decisions.md): rules every change and SDK overhaul must keep, with the tests that pin them. Check it before changing behavior.
 - [Architecture overview](internals/overview.md): ownership, dispatch, transport, and source map.
 - [Storage](internals/storage.md): SQLite schema, indexes, statement caching, and query invariants.
 - [Message content](internals/message-content.md): vCards, edits, revocations, and activity.
