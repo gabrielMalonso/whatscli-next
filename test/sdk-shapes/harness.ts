@@ -289,9 +289,11 @@ export async function offlineSdk() {
     }
   }
 
+  // Never reuse an ID: libsignal deletes a prekey once a session consumed it.
+  let preKeys = 0;
   /** A fresh one-time prekey of this account, as the server hands it out. */
   async function bundle(): Promise<Bundle> {
-    const id = Object.keys(store['pre-key'] ?? {}).length + 1;
+    const id = ++preKeys;
     const pair = Curve.generateKeyPair();
     await keys.set({ 'pre-key': { [id]: pair } });
     return bundleOf(creds, id, pair.public);

@@ -284,16 +284,27 @@ const scenarios: Scenario[] = [
   {
     name: 'ciphertext-then-retry',
     input:
-      "The account loses Ana's session, so her next pkmsg (whose one-time prekey was already used) fails in libsignal; she then resends it with count=1 on a session built from a fresh prekey, as after the retry receipt.",
+      "The account loses Ana's session, so her next pkmsg (whose one-time prekey was already used) fails in libsignal; the SDK must send her a retry receipt (and ask the account's phone), then she resends it with count=1 on a session built from a fresh prekey.",
     run: async (sdk) => {
       const ana = await anaWrites(sdk, 'FICTIONAL-BEFORE-LOSS', {
         conversation: 'Primeira',
       });
       for (const id of Object.keys(sdk.store.session ?? {}))
         await sdk.keys.set({ session: { [id]: null } });
+      // The SDK also asks the account's phone for the message; it needs a session.
+      await placeholderPhone(sdk);
       const id = 'FICTIONAL-UNDECRYPTABLE';
       const text = withSecret({ conversation: 'Recuperada' });
       await sdk.receive(await stanza(ana, jids.meDeviceLid, fromAna(id), text));
+      if (
+        !sdk.sent.some(
+          (node) =>
+            node.tag === 'receipt' &&
+            node.attrs.type === 'retry' &&
+            node.attrs.id === id,
+        )
+      )
+        throw new Error('The SDK sent no retry receipt');
       await ana.connect(jids.meDeviceLid, await sdk.bundle());
       await sdk.receive(
         await stanza(ana, jids.meDeviceLid, fromAna(id), text, { count: 1 }),
@@ -442,7 +453,7 @@ const scenarios: Scenario[] = [
   {
     name: 'app-state-sync',
     input:
-      'Another device of the account archives, marks read and unarchives the Ana LID chat, then records its PN (pnForLidChatAction); each arrives as a server_sync notification and an encrypted app-state patch the SDK fetches, verifies and decodes.',
+      'Another device of the account archives, marks read and unarchives the Ana LID chat, then records its PN (pnForLidChatAction); each arrives as a server_sync notification and an encrypted app-state patch the SDK fetches, decrypts and decodes.',
     run: async (sdk) => {
       const server = await appStateServer(sdk);
       const lastMessages = [

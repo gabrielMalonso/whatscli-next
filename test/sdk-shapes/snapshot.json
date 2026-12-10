@@ -836,7 +836,7 @@
     ]
   },
   "ciphertext-then-retry": {
-    "input": "The account loses Ana's session, so her next pkmsg (whose one-time prekey was already used) fails in libsignal; she then resends it with count=1 on a session built from a fresh prekey, as after the retry receipt.",
+    "input": "The account loses Ana's session, so her next pkmsg (whose one-time prekey was already used) fails in libsignal; the SDK must send her a retry receipt (and ask the account's phone), then she resends it with count=1 on a session built from a fresh prekey.",
     "shape": [
       "[0] chats.update = Array(1)",
       "[0] chats.update[0] = {}",
@@ -1455,7 +1455,7 @@
     ]
   },
   "app-state-sync": {
-    "input": "Another device of the account archives, marks read and unarchives the Ana LID chat, then records its PN (pnForLidChatAction); each arrives as a server_sync notification and an encrypted app-state patch the SDK fetches, verifies and decodes.",
+    "input": "Another device of the account archives, marks read and unarchives the Ana LID chat, then records its PN (pnForLidChatAction); each arrives as a server_sync notification and an encrypted app-state patch the SDK fetches, decrypts and decodes.",
     "shape": [
       "[0] app-state.update = {}",
       "[0] app-state.update.action = {}",

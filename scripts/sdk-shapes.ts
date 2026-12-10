@@ -38,5 +38,3 @@ if (!update && Object.keys(diff).length) {
   process.stderr.write(`${UPDATE_GUIDANCE}\n`);
   process.exitCode = 1;
 }
-// Timers the SDK sockets scheduled may still be pending; do not wait for them.
-process.exit();

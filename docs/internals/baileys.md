@@ -92,4 +92,4 @@ Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestio
 - The encrypted-edit envelope. The SDK only decrypts edits, so the test encrypts one with the SDK's own primitives.
 - The `pnForLidChatAction` patch. The SDK has no encoder for it, so the patch's index, collection and version are modeled.
 - Not covered: the noise handshake and pairing, media and external-blob history or app-state snapshots, and a real network's timing. A 1:1 send's server `<ack>` emits no SDK event at all; the CLI's `server-ack` comes from the delivery receipt, which `send-receipts` covers.
-- `app-state.update` from a mocked sync reports `macVerified: false`, because the fake server's patches carry no snapshot MAC chain.
+- `app-state.update` reports `macVerified: false` because the runtime keeps the SDK default `appStateMacVerification` (patch and snapshot MACs not verified), as in production.
