@@ -316,9 +316,21 @@ function compactEnvelope(
     return result;
   delete result.issues;
   if (active.length === 0) delete result.activeIssues;
+  else result.activeIssues = active.map(compactIssue);
   const inactive = recorded.size - codes.length;
   if (healthCommand && inactive > 0) result.inactiveIssues = inactive;
   return result;
+}
+
+/** `last24h` keeps `count` and `conversations`; other scope counts are omitted at 0. */
+function compactIssue(value: unknown): unknown {
+  const issue = record(value);
+  const recent = record(issue?.last24h);
+  if (!issue || !recent) return value;
+  const slim = { ...recent };
+  for (const field of ['status', 'other', 'unknown'])
+    if (slim[field] === 0) delete slim[field];
+  return { ...issue, last24h: slim };
 }
 
 /** Status keeps capture health and loss counters; full detail stays in full output and `observability status`. */

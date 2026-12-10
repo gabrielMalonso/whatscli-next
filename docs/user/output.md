@@ -17,12 +17,12 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 
 ## Per-command compaction
 
-- **`chats`, `chat`**: `existence` (present only while the conversation is known solely from a server-acknowledged send on a proven route, see [sending](sending.md)) and `archivedBasis` (present only while `archived` is in effect from an accepted CLI patch or an acknowledged CLI send, see [archive answer](chat-state.md#archive-answer); also on a known `linkedPeer`) are kept unchanged; `matchedBy.archived` is `"pending-intent"`, `"server-accepted"` or `"own-send"`; omit `observedAt`, `name: null`, `unreadCount: null`, empty `pending: {}`, `latestIncoming.available: true`; `activity` → `activityAt`; `lastMessage` omits plain-text `contentType` and `text: null`; `contact.labels` omit `observedAt`, `source`, and own `jid`.
+- **`chats`, `chat`**: `existence` (present only while the conversation is known solely from a server-acknowledged send on a proven route, see [sending](sending.md)) and `archivedBasis` (present only while `archived` is in effect from an accepted CLI patch or an acknowledged CLI send, see [archive answer](chat-state.md#archive-answer); also on a known `linkedPeer`) are kept unchanged; `matchedBy.archived` is `"pending-intent"`, `"server-accepted"` or `"own-send"`; omit `observedAt`, `name: null`, `unreadCount: null`, empty `pending: {}`, `latestIncoming.available: true`; `latestIncoming.notNewestByTimestamp: true` (also on `incoming`, `linkedPeer` and guard refusals) is present only when another stored incoming message has a newer timestamp ([guard](chat-state.md#guard-against-new-incoming-messages)); `activity` → `activityAt`; `lastMessage` omits plain-text `contentType` and `text: null`; `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`messages`, `search`**: omit `jid` on rows when filtered by `--jid` (or `messages --after`); apply message defaults below.
 - **`incoming`**: listing object; omit `jid` (hoisted), `fromMe: false`, and `available: true` on rows; apply message defaults below.
 - **`contact`, `resolve.contact`**: omit top-level `source` if equal to envelope; metadata omits `source`/`observedAt` when equal to enclosing entry.
 - **`contacts`**: `contact.labels` omit `observedAt`, `source`, and own `jid`.
-- **`status`, `start`**: omit `data.issueHistory`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
+- **`status`, `start`**: omit `data.issueHistory`; `status` with no runtime returns `{running: false, data: {running: false, alreadyStopped: false, next: "start"}}`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
 - **`archive`, `unarchive`, `read`, `unread`**: compact `data.localChat`, omit `data.note`. **`resync`**: omit `data.note`.
 - **All other commands** (`send*`, `request`, `download`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 
@@ -41,6 +41,14 @@ Read optional message fields with defaults (`row.status ?? null`):
 | `deletion`                                         | `{status: "unknown", source: null, observedAt: null}`                                                                                                                                            |
 | `quote`, `contacts`, `media`, `stubType`, `editOf` | `null` (present `media` omits `fileName: null`; present `quote` omits parent `reference.jid`, null `fromMe`/`participant`, `source: "embedded"`, `state: "available"`, plain-text `contentType`) |
 
+## Issues
+
+Each `activeIssues` entry (and full-output `data.issueHistory` entry) is `{code, origin, count, firstAt, lastAt, last24h}`. An issue is active when this runtime process observed it (or, for `connection-stopped-review-required` and `offline-sync-stalled`, while that state holds).
+
+- `count`, `firstAt`, `lastAt`: totals since the data directory's first recorded occurrence, from the `diagnostic` journal; not a recent rate. `firstAt` and `count` are `null` only for a code recorded by an old build with no journal entry; then `count` covers only occurrences since timing began.
+- `last24h.count`: occurrences in the 24 hours before the response.
+- For `decryption-or-integrity-failure`, `last24h` adds where they happened: `conversations` (person and group chats), `status` (`status@broadcast` stories), `other` (newsletters, broadcast lists), `unknown` (recorded before scopes were kept, or with no chat). Compact output keeps `count` and `conversations` and omits the others at `0`.
+
 ## `--max-text N` (`WHATSCLI_MAX_TEXT`)
 
 Truncates `text` (and `quote.text` / `lastMessage.text`) to `N` Unicode code points with `textTruncated: true` on `chats`, `messages`, `incoming`, and `search`. Never truncates IDs, JIDs, keys, or phone numbers.
@@ -49,14 +57,18 @@ Truncates `text` (and `quote.text` / `lastMessage.text`) to `N` Unicode code poi
 
 Failures return `{ok: false, error, code, details?}` and exit `1` (`start --foreground` uses classified exit codes; see [systemd](../operations/systemd.md)). Branch on `code`:
 
-| Code                  | Meaning                                                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| `INVALID_ARGUMENT`    | Bad flags, input, key, JID, card, file size, or socket path                               |
-| `KEY_CONFLICT`        | `--key` reused with different kind, recipient, content, quote, or guard                   |
-| `PRECONDITION_FAILED` | Connection, pairing, allowlist, identity, media, privacy, guard, or shutdown check failed |
-| `ACCOUNT_MISMATCH`    | `--expect-account` differs from linked account (nothing touched; key unused)              |
-| `LOCAL_STATE`         | Local persistence, config, or backup failure                                              |
-| `NOT_RUNNING`         | Socket `ENOENT`/`ECONNREFUSED` (`status`/`stop` return `ok: true, running: false`)        |
-| `TIMEOUT`             | Wait expired without cancelling runtime work                                              |
-| `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                |
-| `UNKNOWN`             | Unclassified error                                                                        |
+| Code                  | Meaning                                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `INVALID_ARGUMENT`    | Bad flags, input, key, JID, card, file size, or socket path                                                 |
+| `KEY_CONFLICT`        | `--key` reused with different kind, recipient, content, quote, or guard                                     |
+| `PRECONDITION_FAILED` | Connection, pairing, allowlist, identity, media, privacy, guard, or shutdown check failed                   |
+| `ACCOUNT_MISMATCH`    | `--expect-account` differs from linked account (nothing touched; key unused)                                |
+| `LOCAL_STATE`         | Local persistence, config, or backup failure                                                                |
+| `NOT_RUNNING`         | No runtime: socket `ENOENT`/`ECONNREFUSED`; run `start` (`status`/`stop` return `ok: true, running: false`) |
+| `TIMEOUT`             | Wait expired without cancelling runtime work                                                                |
+| `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                                  |
+| `UNKNOWN`             | Unclassified error                                                                                          |
+
+### Error details
+
+`details.reason` is a stable machine-readable cause. `details.next`, when present, is the command to run next, written after the program and your `--account`/`--data-dir` (plus `--expect-account`, which `start` does not accept), shell-quoted where needed, with any `<placeholder>` to replace with one shell word. For `next: "start"`, keep the options the runtime last ran with (`--allow-jid`, `--offline`). Guard refusals also carry `details.retry`, the same mutation with its key to run after reading (`--if-latest-incoming none` when the chat has no incoming message). See the [agent runbook](agents.md#6-follow-refusals) for each reason.

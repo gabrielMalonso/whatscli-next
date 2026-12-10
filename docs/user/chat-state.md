@@ -15,6 +15,7 @@ Pass `--if-latest-incoming ID|none` on `read`, `unread`, `archive`, or `unarchiv
 
 - Pass the ID of the last incoming user message **whose content you actually read** (or `none` if none existed; never pass a message with `available: false`).
 - The daemon checks `latestIncoming` (the most recently **stored** incoming user message in that exact JID) immediately before persisting the intent and building the patch.
+- Stored order is not timestamp order: history sync can store an older message after a live reply. Then `latestIncoming` carries `notNewestByTimestamp: true`, and `messages` shows newer messages than it. The index is not broken and `latestIncoming.id` is still the ID the guard expects; passing the newest-by-timestamp ID instead is refused with `newer-incoming`.
 - The guard is part of the durable intent: exact-key replay returns the original record without re-checking; changing, adding, or dropping the guard on an existing key returns `KEY_CONFLICT`.
 - Coverage is local and exact-JID only. If `chat --jid` shows a `linkedPeer` with `mapping: "known"`, inspect and guard the peer JID separately.
 
@@ -27,10 +28,11 @@ Counts: any `fromMe: false` message in that exact JID, **except** own messages, 
 
 ### Handling guard outcomes
 
-1. **`PRECONDITION_FAILED`**: nothing changed and `--key` stays unused. Inspect `details.reason` (`newer-incoming` or `unavailable-incoming`):
-   - Run `incoming --jid JID --after <id-you-named>` (or `none`) and read every listed message.
+1. **`PRECONDITION_FAILED`**: nothing changed and `--key` stays unused. Inspect `details.reason` (`newer-incoming` or `unavailable-incoming`); `details.next` and `details.retry` spell out the commands:
+   - `newer-incoming`: run `details.next` (`incoming --jid JID --after <id-you-named>`, or `none`) and read every listed message.
    - Repeat with `--after <last-listed-id>` while `truncated: true`.
-   - Wait if any message has `available: false`; otherwise decide again and retry with the last listed ID (never copy `details.latestIncoming.id` blindly, as history sync can store an older message after a live reply).
+   - Wait if any message has `available: false`; otherwise decide again and run `details.retry` (the same command, key and JID) with `<last-listed-id>` replaced by the last ID the loop listed. Never copy `details.latestIncoming.id` blindly, as history sync can store an older message after a live reply.
+   - `unavailable-incoming`: no `details.next`; wait for the content, then run `details.retry` (same guard). Once the content arrives the message moves to the newest storage position, and the retry reports it as `newer-incoming`.
 2. **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during or after the mutation and was not covered by the patch. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g. `unread` with a new key). Do not repeat the original command.
 
 ### Read what arrived after a message

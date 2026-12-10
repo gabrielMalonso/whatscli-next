@@ -396,6 +396,32 @@ test('new clients forward legacy and unfamiliar daemon codes verbatim without in
   );
 });
 
+test('a stopped runtime says it is not running and names start as the next step', async () => {
+  const directory = temporary();
+  const refused = await cli(directory, 'chats');
+  assert.equal(refused.status, 1);
+  assert.deepEqual(refused.data, {
+    ok: false,
+    error:
+      'Runtime is not running for this data directory; nothing was done. Run start with the options it last ran with (such as --allow-jid or --offline), then retry',
+    code: 'NOT_RUNNING',
+    details: { reason: 'runtime-not-running', next: 'start' },
+  });
+  const status = await cli(directory, 'status');
+  assert.equal(status.status, 0);
+  assert.deepEqual(status.data, {
+    ok: true,
+    running: false,
+    data: { running: false, alreadyStopped: false, next: 'start' },
+  });
+  // stop has nothing to do; it names no next step.
+  assert.deepEqual((await cli(directory, 'stop')).data, {
+    ok: true,
+    running: false,
+    data: { running: false, alreadyStopped: true },
+  });
+});
+
 test('local completion failure crosses CLI/socket/JSONL as local, preserves receipts, and never becomes an SDK failure or resend', async () => {
   const directory = temporary();
   const seed = new Store(directory);

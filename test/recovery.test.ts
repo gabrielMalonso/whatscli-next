@@ -17,6 +17,7 @@ import { HANDSHAKE_TIMEOUT_MS } from '../src/health.js';
 import type { RecoveryClock } from '../src/health.js';
 import { createRuntime } from '../src/runtime.js';
 import { formatResponse } from '../src/response.js';
+import { object } from '../src/protocol.js';
 import { encode, Store } from '../src/store.js';
 import type { VersionResolution, VersionResolver } from '../src/wa-version.js';
 import type { RequestRecord } from '../src/store.js';
@@ -1645,6 +1646,7 @@ test('issues keep timed history across restarts while activity tracks current st
         count: null,
         firstAt: null,
         lastAt: null,
+        last24h: { count: 0 },
         active: false,
       },
     ]);
@@ -1661,6 +1663,8 @@ test('issues keep timed history across restarts while activity tracks current st
       count: 2,
       firstAt: t0 + 1000,
       lastAt: t0 + 2000,
+      // These SDK records name no chat, so their scope is unknown.
+      last24h: { count: 2, conversations: 0, status: 0, other: 0, unknown: 2 },
     };
     const stopped = {
       code: 'connection-stopped-review-required',
@@ -1669,6 +1673,7 @@ test('issues keep timed history across restarts while activity tracks current st
       count: 1,
       firstAt: t0,
       lastAt: t0,
+      last24h: { count: 1 },
     };
     assert.deepEqual(first.runtime.snapshot().activeIssues, [
       stopped,
@@ -1692,7 +1697,12 @@ test('issues keep timed history across restarts while activity tracks current st
         connection: 'open',
         receiveContinuity: open.receiveContinuity,
         receivedPendingNotifications: false,
-        activeIssues: [decryption],
+        activeIssues: [
+          {
+            ...decryption,
+            last24h: { count: 2, conversations: 0, unknown: 2 },
+          },
+        ],
         inactiveIssues: 2,
       },
     );
@@ -1710,6 +1720,7 @@ test('issues keep timed history across restarts while activity tracks current st
         count: null,
         firstAt: null,
         lastAt: null,
+        last24h: { count: 0 },
         active: false,
       },
       {
@@ -1719,6 +1730,7 @@ test('issues keep timed history across restarts while activity tracks current st
         count: 1,
         firstAt: 1700000000000,
         lastAt: 1700000000000,
+        last24h: { count: 1 },
         active: false,
       },
       {
@@ -1727,13 +1739,20 @@ test('issues keep timed history across restarts while activity tracks current st
         count: 2,
         firstAt: 1700000001000,
         lastAt: 1700000002000,
+        last24h: {
+          count: 2,
+          conversations: 0,
+          status: 0,
+          other: 0,
+          unknown: 2,
+        },
         active: false,
       },
     ]);
     second.clock.time += 5000;
     second.latest().config.logger!.warn('Timeout in AwaitingInitialSync');
     await new Promise<void>((resolve) => setImmediate(resolve));
-    // A code recorded before timing was kept never invents its first time or total.
+    // A code recorded before timing was kept, with no journal entry, never invents its first time or total.
     assert.deepEqual(second.runtime.snapshot().activeIssues, [
       {
         code: 'initial-sync-timed-out',
@@ -1741,9 +1760,134 @@ test('issues keep timed history across restarts while activity tracks current st
         count: 1,
         firstAt: null,
         lastAt: 1700000005000,
+        last24h: { count: 1 },
       },
     ]);
   } finally {
     await second.runtime.close();
+  }
+});
+
+test('issue counts read as recent or historical: journal backfill and a scoped 24-hour window', async () => {
+  const directory = temporary();
+  const day = 24 * 60 * 60 * 1000;
+  const now = 1700000000000;
+  const seed = new Store(directory);
+  // An earlier build kept the code before timing; the log started counting later.
+  seed.set('probe', 'issues', ['decryption-or-integrity-failure']);
+  seed.set('probe', 'issue-log', {
+    'decryption-or-integrity-failure': {
+      count: 3,
+      firstAt: null,
+      lastAt: now - 2 * day,
+    },
+  });
+  // Every build journaled each occurrence; old ones carry no scope.
+  for (const at of [
+    now - 50 * day,
+    now - 40 * day,
+    now - 3 * day,
+    now - 2 * day,
+  ])
+    seed.event('diagnostic', { issue: 'decryption-or-integrity-failure' }, at);
+  seed.event(
+    'diagnostic',
+    { issue: 'decryption-or-integrity-failure', scope: 'status' },
+    now - 60_000,
+  );
+  seed.close();
+  const f = fixture(directory);
+  try {
+    f.runtime.start();
+    const history = (
+      (await f.runtime.execute({ command: 'status' })) as {
+        issueHistory: unknown[];
+      }
+    ).issueHistory;
+    assert.deepEqual(history, [
+      {
+        code: 'decryption-or-integrity-failure',
+        origin: 'session-sync',
+        // The journal holds all five; the log alone counted three since timing began.
+        count: 5,
+        firstAt: now - 50 * day,
+        lastAt: now - 60_000,
+        last24h: {
+          count: 1,
+          conversations: 0,
+          status: 1,
+          other: 0,
+          unknown: 0,
+        },
+        active: false,
+      },
+    ]);
+    const decrypt = (remoteJid: string) =>
+      f
+        .latest()
+        .config.logger!.error(
+          { key: { remoteJid, id: 'FICTIONAL-ID', fromMe: false } },
+          'failed to decrypt message',
+        );
+    f.clock.time += 1000;
+    decrypt('status@broadcast');
+    decrypt('12025550101@s.whatsapp.net');
+    decrypt('123450001@lid');
+    decrypt('120363000000000001@g.us');
+    decrypt('120363000000000002@newsletter');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const active = f.runtime.snapshot().activeIssues;
+    assert.deepEqual(active, [
+      {
+        code: 'decryption-or-integrity-failure',
+        origin: 'session-sync',
+        count: 10,
+        firstAt: now - 50 * day,
+        lastAt: now + 1000,
+        last24h: {
+          count: 6,
+          conversations: 3,
+          status: 2,
+          other: 1,
+          unknown: 0,
+        },
+      },
+    ]);
+    assert.deepEqual(
+      object(
+        formatResponse('status', {
+          ok: true,
+          data: null,
+          ...f.runtime.snapshot(),
+        }),
+      ).activeIssues,
+      [
+        {
+          ...active[0],
+          last24h: { count: 6, conversations: 3, status: 2, other: 1 },
+        },
+      ],
+    );
+    // Only the fixed scope label is journaled, never the chat JID.
+    const journal = JSON.stringify(
+      await f.runtime.execute({
+        command: 'events',
+        after: 0,
+        kind: 'diagnostic',
+      }),
+    );
+    assert.match(journal, /"scope":"conversation"/);
+    assert.doesNotMatch(journal, /12025550101|123450001|120363|FICTIONAL-ID/);
+    // A day later the window no longer counts them; the totals remain.
+    f.clock.time += day + 1;
+    assert.deepEqual(object(f.runtime.snapshot().activeIssues[0]).last24h, {
+      count: 0,
+      conversations: 0,
+      status: 0,
+      other: 0,
+      unknown: 0,
+    });
+  } finally {
+    await f.runtime.close();
   }
 });

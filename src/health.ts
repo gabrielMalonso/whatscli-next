@@ -11,6 +11,29 @@ export function diagnosticIssue(message: string): string | undefined {
 }
 
 /**
+ * Where a message-level diagnostic happened, from its chat JID's server only; the JID itself
+ * is never kept. `conversation`: a person or group chat. `status`: a contact's status story
+ * (`status@broadcast`). `other`: newsletters, broadcast lists and unrecognized servers.
+ */
+export type DiagnosticScope = 'conversation' | 'status' | 'other';
+
+/** Issue codes whose SDK diagnostics name the message's chat, so occurrences carry a scope. */
+export const MESSAGE_SCOPED_ISSUES: ReadonlySet<string> = new Set([
+  'decryption-or-integrity-failure',
+]);
+
+export function diagnosticScope(jid: unknown): DiagnosticScope | undefined {
+  if (typeof jid !== 'string' || !jid.includes('@')) return undefined;
+  if (jid === 'status@broadcast') return 'status';
+  return /@(s\.whatsapp\.net|c\.us|lid|hosted|hosted\.lid|g\.us)$/.test(jid)
+    ? 'conversation'
+    : 'other';
+}
+
+/** Hours covered by an active issue's `last24h` occurrence summary. */
+export const RECENT_ISSUE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
  * WhatsApp's `failure` stanza reason when the announced client version is below its current
  * minimum (rc14 surfaces it as "Connection Failure"). It precedes authentication, so it says
  * nothing about the linked device.
