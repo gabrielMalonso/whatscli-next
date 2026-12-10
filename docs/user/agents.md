@@ -36,7 +36,8 @@ node dist/src/cli.js contact --jid '123450001@lid'
 - Re-read without `--max-text` if `textTruncated: true` and you need the full body.
 - Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).
 - If `linkedPeer.mapping === "known"` and `hasMessages: true`, read the peer explicitly with `--jid <linkedPeer.jid>` (PN and LID histories never merge).
-- Add `--observed-only` to `chats` to exclude pending intents.
+- `archived` is the archive answer. With `archivedBasis`, it is in effect from your accepted `archive`/`unarchive` or your acknowledged send; no observation will follow, so do not re-check or repeat it. `archived: null` with `pending.archived` is an unresolved intent: inspect `request --key`, do not repeat ([archive answer](chat-state.md#archive-answer)).
+- Add `--observed-only` to `chats` to exclude pending intents and accepted or derived archive state.
 
 ## 4. Send safely
 
@@ -65,5 +66,6 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read
 
 - **`PRECONDITION_FAILED`**: nothing changed (`--key` unused). Run `incoming --jid JID --after <guarded-id>` (or `none`), read all messages, page while `truncated: true`, wait if any has `available: false`, then retry with the last listed ID (never copy `details.latestIncoming.id` blindly).
 - **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during/after the mutation. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g., `unread` with a new key). Do not repeat the original command.
+- **`archive`/`unarchive` with `feedback.stateObservation: "accepted"`**: done; `localChat.archived` shows the value with `archivedBasis.source: "server-accepted"`. `"pending"` means the server's acceptance was not confirmed: inspect later, do not repeat.
 
 See [chat state](chat-state.md), [history](history.md), [runtime](../operations/runtime.md), and [backup](../operations/backup.md).

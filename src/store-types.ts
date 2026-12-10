@@ -97,6 +97,36 @@ export type PendingChatState = {
   unread?: PendingIntent;
 };
 
+/**
+ * Why a chat's `archived` value is in effect without an SDK observation.
+ * WhatsApp never echoes this device's own app-state patch back to it, so an
+ * accepted CLI patch is not followed by an observation. `server-accepted`: the
+ * server version-matched this CLI archive/unarchive patch. `own-send`: with
+ * the synced `unarchiveChats` setting enabled, the server acknowledged this
+ * CLI message in the chat, which unarchives it as any later message does.
+ * Any later SDK observation of the field replaces it.
+ */
+export type ArchiveBasis =
+  | {
+      source: 'server-accepted';
+      key: string;
+      value: boolean;
+      serverVersion: number;
+      at: number;
+    }
+  | {
+      source: 'own-send';
+      key: string;
+      messageId: string;
+      value: false;
+      at: number;
+    };
+
+/** Public projection: `archived` already carries the value. */
+export type ArchiveBasisOutput =
+  | Omit<Extract<ArchiveBasis, { source: 'server-accepted' }>, 'value'>
+  | Omit<Extract<ArchiveBasis, { source: 'own-send' }>, 'value'>;
+
 /** Pending keys of a LID's known PN peer when a chat observation was captured. */
 export type PeerPendingKeys = {
   jid: string;
@@ -132,6 +162,7 @@ export type LinkedPeer =
       activity: { timestamp: unknown; source: unknown } | null;
       unread: boolean | null;
       archived: boolean | null;
+      archivedBasis?: ArchiveBasisOutput;
       latestIncoming: LatestIncoming | null;
     };
 

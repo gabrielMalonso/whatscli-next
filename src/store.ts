@@ -56,6 +56,8 @@ import {
 import { isSendOperation, labelFields } from './store-types.js';
 import type {
   ActivitySource,
+  ArchiveBasis,
+  ArchiveBasisOutput,
   BufferedMessageKey,
   ChatExistence,
   ContactLabel,
@@ -94,12 +96,28 @@ import {
 export { decode, encode } from './store-codec.js';
 export { isSendOperation } from './store-types.js';
 export type {
+  ArchiveBasis,
   ChatExistence,
   LinkedPeer,
   Operation,
   PendingChatState,
   RequestRecord,
 } from './store-types.js';
+
+/**
+ * The archive answer for a chat: unknown while an intent is pending, else an
+ * accepted or derived value with its basis, else the observed value.
+ */
+function archiveView(
+  observed: boolean | null,
+  pending: PendingChatState,
+  basis: ArchiveBasis | undefined,
+): { archived: boolean | null; archivedBasis?: ArchiveBasisOutput } {
+  if (pending.archived) return { archived: null };
+  if (!basis) return { archived: observed };
+  const { value, ...archivedBasis } = basis;
+  return { archived: value, archivedBasis };
+}
 
 /** One SQLite writer holds a separate lifetime lock DB; the OS releases it on process death. */
 export class Store {
@@ -625,6 +643,7 @@ export class Store {
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     for (const category of [
       'chat-existence',
+      'archive-basis',
       'receipt-unread-range',
       'manual-unread-marker',
       'chat-read-observation',
@@ -644,6 +663,7 @@ export class Store {
       readObservation: unknown;
       readReconciliation: ReadReconciliation | undefined;
       existence: ChatExistence | undefined;
+      archiveBasis: ArchiveBasis | undefined;
     },
   ) {
     const chat = decode<Chat>(String(row.json));
@@ -665,10 +685,12 @@ export class Store {
       ? preloaded.readReconciliation
       : this.get<ReadReconciliation>('read-reconciliation', jid);
     const existence = preloaded ? preloaded.existence : this.chatExistence(jid);
+    const basis = preloaded ? preloaded.archiveBasis : this.archiveBasis(jid);
+    const output = chatOutput(chat);
     return {
-      ...chatOutput(chat),
+      ...output,
       ...(existence ? { existence } : {}),
-      ...(pending.archived ? { archived: null } : {}),
+      ...archiveView(output.archived, pending, basis),
       ...(pending.unread ? { unread: null, unreadCount: null } : {}),
       pending,
       ...(readObservation ? { readObservation } : {}),
@@ -713,6 +735,23 @@ export class Store {
       }
     }
     return pending;
+  }
+
+  /** The accepted or derived archive state in effect, if not observed. */
+  archiveBasis(jid: string): ArchiveBasis | undefined {
+    return this.get<ArchiveBasis>('archive-basis', jid);
+  }
+
+  /**
+   * The archive state an observation captured now would be newer than: the
+   * pending intent, else the accepted/derived state in effect.
+   */
+  archiveIntentKey(jid: string): string | null {
+    return (
+      this.get<PendingChatState>('pending-chat', jid)?.archived?.key ??
+      this.archiveBasis(jid)?.key ??
+      null
+    );
   }
 
   /** The other half of a PN/LID pair while its mapping is known, else null. */
@@ -777,7 +816,7 @@ export class Store {
         source: row.activity_source,
       },
       unread: pending.unread ? null : chat.unread,
-      archived: pending.archived ? null : chat.archived,
+      ...archiveView(chat.archived, pending, this.archiveBasis(peer)),
       latestIncoming: this.latestIncoming(peer),
     };
   }
@@ -839,12 +878,18 @@ export class Store {
   }
 
   invalidateChatState(key: string, operation: Operation): void {
-    if (isSendOperation(operation)) return;
+    if (isSendOperation(operation)) {
+      this.captureSendArchiveOrder(key, operation.jid);
+      return;
+    }
     const pending =
       this.get<PendingChatState>('pending-chat', operation.jid) ?? {};
-    if (operation.kind === 'archive')
+    if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
-    else {
+      // A newer intent replaces any accepted or derived state until resolved.
+      this.set('archive-basis', operation.jid, null);
+      this.bumpArchiveGeneration(operation.jid);
+    } else {
       pending.unread = { key, value: !operation.value };
       this.set('receipt-unread-range', operation.jid, null);
       this.set('chat-read-observation', operation.jid, null);
@@ -882,7 +927,12 @@ export class Store {
     const field = operation.kind === 'archive' ? 'archived' : 'unread';
     const pending = this.get<PendingChatState>('pending-chat', operation.jid);
     // Late completions cannot overwrite a newer intent or independent state.
-    if (pending?.[field]?.key !== key) return;
+    // The server response that accepted this same intent precedes its echo.
+    if (
+      pending?.[field]?.key !== key &&
+      (field !== 'archived' || this.archiveBasis(operation.jid)?.key !== key)
+    )
+      return;
     const value =
       event.action.kind === 'archive'
         ? event.action.archived
@@ -947,6 +997,139 @@ export class Store {
       key: request.key,
       ...request.appStateResponse,
     });
+    if (
+      request.operation.kind === 'archive' &&
+      request.appStateResponse.status === 'version-matched'
+    )
+      this.acceptArchive(
+        request.key,
+        request.operation.jid,
+        request.appStateResponse.serverVersion,
+      );
+  }
+
+  /**
+   * WhatsApp never echoes this device's own app-state patch back to it, so a
+   * version-matched archive patch is the last evidence that will arrive. It
+   * puts the requested value in effect, with that basis, until a newer
+   * observation or intent. Only while it is still the chat's current intent.
+   */
+  private acceptArchive(key: string, jid: string, serverVersion: number): void {
+    const pending = this.get<PendingChatState>('pending-chat', jid);
+    const intent = pending?.archived;
+    if (!pending || intent?.key !== key) return;
+    const basis: ArchiveBasis = {
+      source: 'server-accepted',
+      key,
+      value: intent.value,
+      serverVersion,
+      at: Date.now(),
+    };
+    delete pending.archived;
+    this.set('pending-chat', jid, Object.keys(pending).length ? pending : null);
+    this.set('archive-basis', jid, basis);
+    this.event('chat-archive-effective', { jid, ...basis });
+  }
+
+  /**
+   * Counts archive-state changes in their real order (intents, observations,
+   * own-send unarchives), so a send's late acknowledgment can tell whether it
+   * still is the newest. A server response only resolves an earlier intent.
+   */
+  private bumpArchiveGeneration(jid: string): void {
+    this.set(
+      'archive-generation',
+      jid,
+      (this.get<number>('archive-generation', jid) ?? 0) + 1,
+    );
+  }
+
+  /** The archive-state generation of the send's destination, at its intent. */
+  private captureSendArchiveOrder(key: string, jid: string): void {
+    const route = this.request(key)?.route;
+    const destination = route?.status === 'proven' ? route.jid : jid;
+    this.set('send-archive-order', key, {
+      jid: destination,
+      generation: this.get<number>('archive-generation', destination) ?? 0,
+    });
+  }
+
+  /**
+   * With the synced `unarchiveChats` setting enabled, a message in the chat
+   * unarchives it on every device, including one this CLI sent: the SDK only
+   * derives that for messages it processes, and not for our own sends. Applied
+   * at the send's first server acknowledgment, to the chat that stores it.
+   * Replaces a pending archive intent (the safe side: the chat stays visible).
+   * Never creates a chat row, and never replaces an observed or accepted false.
+   */
+  private unarchiveForOwnSend(
+    key: string,
+    jid: string,
+    messageId: string,
+  ): void {
+    const order = this.get<{ jid: string; generation: number }>(
+      'send-archive-order',
+      key,
+    );
+    this.set('send-archive-order', key, null);
+    // Acknowledgment can be a delivery receipt long after the send: an archive
+    // intent or observation since the send is newer than this message.
+    if (
+      !order ||
+      order.jid !== jid ||
+      order.generation !== (this.get<number>('archive-generation', jid) ?? 0)
+    )
+      return;
+    if (
+      this.get<{ accountSettings?: { unarchiveChats?: boolean } }>(
+        'auth',
+        'creds',
+      )?.accountSettings?.unarchiveChats !== true
+    )
+      return;
+    const chat = this.chat(jid);
+    if (!chat) return;
+    const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
+    const current = this.archiveBasis(jid);
+    if (
+      !pending.archived &&
+      (current ? current.value === false : chat.archived === false)
+    )
+      return;
+    const basis: ArchiveBasis = {
+      source: 'own-send',
+      key,
+      messageId,
+      value: false,
+      at: Date.now(),
+    };
+    if (pending.archived) {
+      this.event('chat-pending-superseded', {
+        jid,
+        field: 'archived',
+        key: pending.archived.key,
+        by: key,
+        reason: 'own-send',
+      });
+      delete pending.archived;
+      this.set(
+        'pending-chat',
+        jid,
+        Object.keys(pending).length ? pending : null,
+      );
+    }
+    const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
+    if (sdkReported.archived) {
+      delete sdkReported.archived;
+      this.set(
+        'sdk-chat-state',
+        jid,
+        Object.keys(sdkReported).length ? sdkReported : null,
+      );
+    }
+    this.set('archive-basis', jid, basis);
+    this.event('chat-archive-effective', { jid, ...basis });
+    this.bumpArchiveGeneration(jid);
   }
 
   recordAppStateChatAction(event: ChatAppStateAction): void {
@@ -1215,6 +1398,7 @@ export class Store {
       this.set('chat-read-observation', jid, null);
       this.set('read-reconciliation', jid, null);
     }
+    if (typeof chat.archived === 'boolean') this.bumpArchiveGeneration(jid);
     // Null/absent fields are neutral SDK updates, not observations of false.
     merged.archived =
       typeof chat.archived === 'boolean'
@@ -1260,13 +1444,16 @@ export class Store {
         merged.unreadCount = null;
     }
     const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
+    const basis = this.archiveBasis(jid);
     if (
       typeof chat.archived === 'boolean' &&
       (pendingKeys?.archived === undefined ||
-        pendingKeys.archived === (pending.archived?.key ?? null))
+        pendingKeys.archived === (pending.archived?.key ?? basis?.key ?? null))
     ) {
       delete pending.archived;
       delete sdkReported.archived;
+      // A newer independent observation replaces accepted or derived state.
+      if (basis) this.set('archive-basis', jid, null);
     }
     // A valid counter supersedes pending state, not the request's unknown phone effect.
     // Positive counters establish unread even when they are increments, not totals.
@@ -1678,9 +1865,14 @@ export class Store {
     for (const field of ['unread', 'archived'] as const) {
       const filter = filters[field];
       if (filter === undefined) continue;
-      const column =
-        filter === 'unknown' || filters.observedOnly
-          ? field
+      // Observed-only never counts intents or accepted/derived state; unknown
+      // matches the answer shown, which is null while an intent is pending.
+      const column = filters.observedOnly
+        ? field
+        : filter === 'unknown'
+          ? field === 'archived'
+            ? 'archived_effective'
+            : field
           : `${field}_requested`;
       // 'not-true' keeps unknown (NULL) state, unlike an explicit false filter.
       clauses.push(`${column} ${filter === 'not-true' ? 'IS NOT' : 'IS'} ?`);
@@ -1700,11 +1892,15 @@ export class Store {
       values.push(...filters.kinds);
     }
     const rows = this.statement(
-      `SELECT jid,json,observed_at,activity_timestamp,activity_source,pending FROM (
-      SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,
+      `SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,basis FROM (
+      SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,basis,
         CASE WHEN json_type(pending,'$.unread')='object' THEN NULL ELSE raw_unread END AS unread,
-        CASE WHEN json_type(pending,'$.archived')='object' THEN NULL
+        CASE WHEN json_type(pending,'$.archived')='object' OR basis IS NOT NULL THEN NULL
           WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived,
+        -- The answer shown as archived: accepted or derived state counts here.
+        CASE WHEN json_type(pending,'$.archived')='object' THEN NULL
+          WHEN json_type(basis,'$.value') IN ('true','false') THEN json_extract(basis,'$.value')
+          WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived_effective,
         CASE WHEN json_type(pending,'$.unread')='object' THEN
           -- A superseded intent no longer matches as requested state; the
           -- chat's own observed value is still unknown.
@@ -1714,14 +1910,16 @@ export class Store {
         CASE WHEN json_type(pending,'$.archived')='object' THEN
           CASE WHEN json_extract(pending,'$.archived.superseded.jid')=known_lid THEN NULL
           WHEN json_type(pending,'$.archived.value') IN ('true','false') THEN json_extract(pending,'$.archived.value') ELSE NULL END
+          WHEN json_type(basis,'$.value') IN ('true','false') THEN json_extract(basis,'$.value')
           WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived_requested
       FROM (
-        SELECT c.jid,c.json,c.observed_at,c.activity_timestamp,c.activity_source,p.json AS pending,
+        SELECT c.jid,c.json,c.observed_at,c.activity_timestamp,c.activity_source,p.json AS pending,b.json AS basis,
           ${chatUnreadSql('c.json')} AS raw_unread,
           CASE WHEN json_type(p.json,'$.unread.superseded')='object'
             OR json_type(p.json,'$.archived.superseded')='object'
             THEN ${knownLidSql} END AS known_lid
         FROM chats c LEFT JOIN values_store p ON p.category='pending-chat' AND p.id=c.jid
+          LEFT JOIN values_store b ON b.category='archive-basis' AND b.id=c.jid
       )
     ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
@@ -1735,12 +1933,17 @@ export class Store {
     );
     const existences = this.getMany<ChatExistence>('chat-existence', jids);
     return rows.map((row) => {
+      const basis =
+        row.basis === null
+          ? undefined
+          : decode<ArchiveBasis>(String(row.basis));
       const jid = String(row.jid);
       const chat = this.buildChatView(jid, row, {
         sdkReported: sdkStates.get(jid),
         readObservation: readObs.get(jid),
         readReconciliation: readRec.get(jid),
         existence: existences.get(jid),
+        archiveBasis: basis,
       });
       const enrichment = {
         ...(include.includes('contact')
@@ -1751,7 +1954,7 @@ export class Store {
           : {}),
       };
       const matchedBy: Partial<
-        Record<'unread' | 'archived', 'pending-intent'>
+        Record<'unread' | 'archived', 'pending-intent' | ArchiveBasis['source']>
       > = {};
       for (const field of ['unread', 'archived'] as const) {
         const filter = filters[field];
@@ -1763,6 +1966,13 @@ export class Store {
           (filter === 'not-true' ? !pending : pending === filter)
         )
           matchedBy[field] = 'pending-intent';
+        else if (
+          field === 'archived' &&
+          !filters.observedOnly &&
+          chat.archivedBasis &&
+          (filter === 'not-true' ? !chat.archived : chat.archived === filter)
+        )
+          matchedBy.archived = chat.archivedBasis.source;
       }
       return {
         ...chat,
@@ -3276,6 +3486,8 @@ export class Store {
           request.operation.jid,
           request.route,
         );
+      if (!accepted && request.acceptance === 'server-ack' && request.messageId)
+        this.unarchiveForOwnSend(request.key, destination, request.messageId);
     }
   }
 

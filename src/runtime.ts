@@ -913,7 +913,7 @@ export function createRuntime(
       const pending = store.get<PendingChatState>('pending-chat', jid) ?? {};
       const pendingKeys = {
         unread: pending.unread?.key ?? null,
-        archived: pending.archived?.key ?? null,
+        archived: store.archiveIntentKey(jid),
       };
       // A conditional capture can activate later; a PN intent persisted after
       // this capture must not be superseded by it.
@@ -1737,9 +1737,13 @@ export function createRuntime(
               ? pending.key === request.key
                 ? 'pending'
                 : 'superseded'
-              : typeof localChat?.[field] === 'boolean'
-                ? 'available'
-                : 'unknown',
+              : field === 'archived' && localChat?.archivedBasis
+                ? localChat.archivedBasis.key === request.key
+                  ? 'accepted'
+                  : 'superseded'
+                : typeof localChat?.[field] === 'boolean'
+                  ? 'available'
+                  : 'unknown',
           },
           note: 'A server response and local SDK echo do not confirm phone application. Pending refers to a conversation-state observation; do not repeat an uncertain operation.',
           localChat,

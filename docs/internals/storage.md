@@ -18,7 +18,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - **`request_message_id`**: indexes message IDs inside immutable request JSON for receipt matching.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
-  - Chat list filtering (`chats`, `filtered-chats`) evaluates observed state, pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
+  - Chat list filtering (`chats`, `filtered-chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
   - Batch queries load reactions, contact summaries, and linked-peer state without per-row N+1 loops.
 
 ## Schema

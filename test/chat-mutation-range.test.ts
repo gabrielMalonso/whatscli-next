@@ -119,7 +119,11 @@ for (const [command, value] of [
         ),
       );
       assert.equal(object(result.feedback).serverResponse, 'version-matched');
-      assert.equal(object(result.feedback).stateObservation, 'pending');
+      // WhatsApp never echoes our own patch; an accepted archive is in effect.
+      assert.equal(
+        object(result.feedback).stateObservation,
+        command === 'archive' ? 'accepted' : 'pending',
+      );
       const events = (await f.runtime.execute({
         command: 'events',
         after: 0,

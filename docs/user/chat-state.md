@@ -46,7 +46,7 @@ Returns `{jid, after, afterStored, messages, truncated, latestIncoming, coverage
 A `send` to a PN with `route.status: "proven"` stores your message under `route.jid` (a LID), and the PN and LID conversations stay separate. Mark each conversation by its own JID:
 
 1. Send with `--wait-ack-ms 5000` and require `acceptance: "server-ack"` (otherwise inspect `request --key KEY` later; do not resend).
-2. `chat --jid <route.jid>` now returns the conversation. While `existence.source === "send-route-server-ack"`, it exists locally only because the server acknowledged your message there; `archived`/`unread` are unknown (`null`). `data: null` means no ack was observed yet, or the PN/LID pair was already conflicting.
+2. `chat --jid <route.jid>` now returns the conversation. While `existence.source === "send-route-server-ack"`, it exists locally only because the server acknowledged your message there; `unread` is unknown (`null`), and so is `archived` unless the account's `unarchiveChats` setting is enabled, in which case that acknowledged send makes it `false` (`archivedBasis.source: "own-send"`, see [archive answer](#archive-answer)). `data: null` means no ack was observed yet, or the PN/LID pair was already conflicting.
 3. Read `incoming --jid <route.jid> --after none` (and page) and mark it with `--if-latest-incoming ID|none` as usual.
 4. If you also handled incoming messages in the PN conversation, mark the PN separately with its own key and its own guard.
 
@@ -54,22 +54,41 @@ Why both, and never one for the other: Baileys 7.2's `chatModify` puts the exact
 
 ## Feedback, pending state, and observations
 
-After a mutation, the affected observed field (`archived` or `unread`) becomes `null` with a `pending` intent until an independent SDK observation arrives. Do not repeat a command or resync just because state is pending.
+After a mutation, the affected field (`archived` or `unread`) becomes `null` with a `pending` intent until it resolves. Do not repeat a command or resync just because state is pending.
 
-| Field                       | Values & meaning                                                                                             |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `feedback.serverResponse`   | `"version-matched"` (server version matched patch), `"response-received"` (unmatched), or `"unknown"`.       |
-| `feedback.stateObservation` | `"pending"`, `"superseded"` (newer intent replaced it), `"available"` (observed boolean), or `"unknown"`.    |
-| `sdkReported`               | SDK's correlated local echo (`source: "sdk-local-echo"`, `requestKey`, `reportedAt`). Not independent proof. |
-| `pending`                   | Active requested intent `{key, value}` (plus optional `superseded` marker on a linked PN).                   |
+- **`read` / `unread`**: the intent stays pending until an independent SDK observation arrives.
+- **`archive` / `unarchive`**: WhatsApp never echoes this device's own app-state patch back to it, so the server's acceptance is the last evidence that arrives. With `feedback.serverResponse: "version-matched"` the requested value is in effect at once: `archived` shows it, `archivedBasis.source` is `"server-accepted"`, `pending.archived` is gone, and `feedback.stateObservation` is `"accepted"`. Treat the chat as archived (or unarchived); no observation will follow. With `"response-received"` or `"unknown"`, the intent stays pending as for read state.
 
-- `request.appStateResponse` persists the server response metadata and is inspectable via `request --key KEY`.
-- Boolean and `not-true` `chats` filters include pending intents by default (`matchedBy.FIELD: "pending-intent"`). Use `--observed-only` to exclude them.
+| Field                       | Values & meaning                                                                                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `feedback.serverResponse`   | `"version-matched"` (server version matched patch), `"response-received"` (unmatched), or `"unknown"`.                                                                  |
+| `feedback.stateObservation` | `"pending"`, `"accepted"` (archive patch accepted and in effect), `"superseded"` (newer intent or state replaced it), `"available"` (observed boolean), or `"unknown"`. |
+| `archivedBasis`             | Why `archived` is in effect without an SDK observation; see [archive answer](#archive-answer). Absent when `archived` is observed or `null`.                            |
+| `sdkReported`               | SDK's correlated local echo (`source: "sdk-local-echo"`, `requestKey`, `reportedAt`). Not independent proof.                                                            |
+| `pending`                   | Active requested intent `{key, value}` (plus optional `superseded` marker on a linked PN).                                                                              |
+
+- `request.appStateResponse` persists the server response metadata and is inspectable via `request --key KEY`; `events --kind chat-archive-effective` lists each accepted or derived archive state.
+- Boolean and `not-true` `chats` filters include pending intents (`matchedBy.FIELD: "pending-intent"`) and accepted or derived archive state (`matchedBy.archived: "server-accepted" | "own-send"`) by default. Use `--observed-only` to match only SDK observations.
+
+## Archive answer
+
+`archived` is the one archive answer per chat: `true`, `false`, or `null` (unknown, or an intent is pending). `archivedBasis` says when it is not an SDK observation:
+
+| `archivedBasis.source` | `archived` is in effect because                                                                                                                                       |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (absent)               | An SDK observation: an archive synced from the phone or WhatsApp Web (`app-state.chat-action` `source: "sync"`), or the SDK's own unarchive on a message (see below). |
+| `"server-accepted"`    | The server accepted this CLI's `archive`/`unarchive` patch (`key`, `serverVersion`, `at`).                                                                            |
+| `"own-send"`           | With `unarchiveChats` enabled, the server acknowledged a message this CLI sent in the chat (`key`, `messageId`, `at`), which unarchives it. Always `archived: false`. |
+
+- **Newer wins**: any later SDK observation of the chat's archive state replaces the accepted or derived value (and drops `archivedBasis`); a newer CLI `archive`/`unarchive` makes it pending again. An observation captured before the accepted intent does not override it.
+- **A later message unarchives** (only while `unarchiveChats` is enabled): incoming messages and messages you send from the phone or WhatsApp Web arrive as SDK observations of `archived: false`. A message sent by this CLI (`send`, `send-file`, `send-contact`) does the same at its first `acceptance: "server-ack"` (SDK return alone does not count), for the chat that stores it (`route.jid` on a proven route), unless an archive intent or archive observation in that chat came after the send (that ack can be a delivery receipt long after a reply you then archived). It also retires an earlier pending archive intent in that chat, so the chat stays visible. It never creates a chat row, and leaves an observed `false` as observed.
+- **What counts as a message**: the CLI rule covers only its own user messages. The SDK's rule (Baileys' `isRealMessage`) excludes reactions, protocol/edit envelopes and content-free stubs, which matches the `lastMessage` filter, with one WhatsApp exception kept as observed: someone reacting to your own message unarchives too.
+- **No backfill**: chats whose archive state was never observed stay `null` until a sync, a message or one of your actions touches them.
 - **Pending intents on a linked PN**: if a person's conversation moved from PN to LID and the runtime independently observes `unread` or `archived` on the known LID, the PN's older pending intent is marked `pending.FIELD.superseded` (with `source: "linked-peer-observation"`). It stops matching `chats` boolean filters as `pending-intent` while the mapping stays `known`, without copying the LID value onto the PN (`unread`/`archived` stay `null`).
 
 ## Reading observations and own-device receipts
 
 - **Unread counters**: `0` establishes read, `-1` establishes manually unread, and any positive counter establishes `unread: true` with `unreadCount: null` (SDK reports deltas, not reliable totals). `markedAsUnread: true` establishes unread; `markedAsUnread: false` only clears the manual marker.
-- **Archive preference**: follows the account's synced `unarchiveChats` setting. When enabled, incoming messages establish `archived: false`; when disabled, new chats may stay `archived: null` (why triage should use `--archived not-true`).
+- **Archive preference**: follows the account's synced `unarchiveChats` setting. When enabled, later messages establish `archived: false` ([archive answer](#archive-answer)); when disabled ("keep chats archived"), messages never unarchive, an accepted archive stays `true`, and new chats may stay `archived: null` (why triage should use `--archived not-true`).
 - **Own-device message reads**: when the account's own device reads every tracked incoming unread message since an observed read baseline, the CLI can establish `unread: false` (`readObservation.source: "own-device-receipts"`). If a prior manual unread marker cannot be confirmed cleared, `readReconciliation` records `status: "insufficient-evidence", reason: "manual-unread-marker-unconfirmed"` and the chat remains unread locally.
 - **Inspecting SDK evidence**: use `events --tail 20 --kind app-state.chat-action` (or `events --after SEQUENCE`, up to 100 per page, always ascending) to inspect decoded `local-echo` and `sync` actions without touching SQLite directly.
