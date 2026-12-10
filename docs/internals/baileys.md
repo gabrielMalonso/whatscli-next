@@ -26,6 +26,8 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm sdk:verify && pnpm lint && pnpm format:check && pnpm check && pnpm test && pnpm verify:build
 ```
 
+If `pnpm test` fails in `sdk-shapes`, the new SDK emits a different shape; follow [SDK shape fixtures](#sdk-shape-fixtures) before merging.
+
 `update-baileys.yml` automates this check against compiled releases in `gabrielMalonso/Baileys` (ordered by SDK `main` history, never downgrading).
 
 ## Automated update and merge
@@ -38,6 +40,8 @@ pnpm sdk:verify && pnpm lint && pnpm format:check && pnpm check && pnpm test && 
    - it only modifies `baileys.json`, `package.json`, and `pnpm-lock.yaml`;
    - it is not behind `main`;
    - the newest dispatched `CI` run for that exact head passed both required jobs (`Owned Baileys package`, `Lint, format, types, tests and build`).
+
+   The tests job includes the [SDK shape fixtures](#sdk-shape-fixtures), so an SDK that changes a shape the CLI reads keeps the PR red and open; `land` needs no extra rule.
 
    Checks from a dispatched run do not count for branch protection, so the job reports those verified results as commit statuses before merging. Pending or missing CI waits. Anything else leaves the PR open and opens or edits one issue, `Owned Baileys update needs attention` (never duplicated); a later successful merge closes it.
 
@@ -52,3 +56,40 @@ Rehearse against the live repository without changing anything:
 ```sh
 node scripts/baileys.ts land --dry-run   # reads real state, prints what it would do
 ```
+
+## SDK shape fixtures
+
+Most tests build SDK objects by hand, so they keep passing when the SDK changes what it emits. [#79](https://github.com/gabrielMalonso/whatscli-next/pull/79) (7.2 rewrote a decrypted edit's target key into the account's perspective) and [#85](https://github.com/gabrielMalonso/whatscli-next/pull/85) (a decoded late placeholder resend reads `messageStubType` as `null` from its prototype) both slipped through that way.
+
+`test/sdk-shapes.test.ts` makes the pinned SDK produce its own objects instead:
+
+- **How fixtures are made** (`test/sdk-shapes/harness.ts`, `fixtures.ts`): a real `makeWASocket` with the runtime's options, offline. Its transport is a fake server, time is mocked and every identity is fictional. Fictional peer devices encrypt real Signal messages to it with libsignal. The socket decrypts and processes each stanza with its own code and emits the events the runtime subscribes to.
+- **Check 1, shape**: each fixture's events, serialized by `shape.ts`, must equal `test/sdk-shapes/snapshot.json`. A line `path = value` is an own property (an own `undefined` is kept); `path ~ value` is a field the CLI branches on that resolves from a protobuf prototype. Protobuf classes are named (`WebMessageInfo {}`), `Long` and byte fields are typed, and SDK-generated random IDs become `<sdk-id-N>`.
+- **Check 2, CLI**: the CLI runtime ingests the same live objects, and the test asserts its public projection: text, edits, deletions, reactions, availability, chat state, mappings and request evidence.
+
+| Fixture                                                                | What the SDK produces from it                                                                                                                                             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbound-lid-text`, `inbound-pn-text`, `inbound-group-lid-participant` | LID and PN addressing with `remoteJidAlt` / `participantAlt` and `addressingMode`                                                                                         |
+| `plain-edit`, `encrypted-edit`                                         | the edit protocol message; the decrypted `secretEncryptedMessage` with its rewritten `targetMessageKey` (#79)                                                             |
+| `revoke`, `reaction`                                                   | revoke stub; reactions to Ana's and to the account's message, with keys rewritten by `cleanMessage`                                                                       |
+| `ciphertext-then-retry`                                                | the `CIPHERTEXT` stub after a lost session, then the retried content                                                                                                      |
+| `placeholder-resend`, `placeholder-resend-late`                        | the live resend (plain object) and the late one (decoded `WebMessageInfo`, #85)                                                                                           |
+| `history-sync`                                                         | decoded history protos: chats with `pnJid` / `lidJid`, `archived`, own message status, PN-LID mappings                                                                    |
+| `app-state-sync`, `app-state-local-echo`                               | archive, mark-read, unarchive and `pnForLidChatAction` patches from another device; the fork's `app-state.update` responses and local echo for the CLI's own `chatModify` |
+| `send-receipts`                                                        | `sendMessage`'s return value for a LID send, then delivery and read receipts                                                                                              |
+
+**When the snapshot changes** (usually an SDK-update PR, red on `Lint, format, types, tests and build`):
+
+1. Check out the update, install, and run `pnpm sdk:shapes`. It prints a summary to stdout and the changed lines to stderr, by fixture (`-` committed, `+` new).
+2. For each changed line, find the CLI code that reads that field (`src/store-classify.ts`, `src/message-edits.ts`, `src/store.ts`, `src/runtime.ts`) and decide whether its branch still holds. Check 2 often fails too and points at the branch.
+3. Fix the CLI if needed, then run `pnpm sdk:shapes --update` and commit the snapshot with the pin and the fix in a PR a person reviews. The bot's PR may change only the pin files, so it never carries a snapshot update and never lands a shape change by itself.
+
+Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestion` in `test/sdk-shapes.test.ts`, then run `pnpm sdk:shapes --update`. The test fails if a fixture has no CLI check or a snapshot entry has no fixture.
+
+**Gaps.** These parts are modeled, not produced by the SDK, and a change there goes unnoticed:
+
+- The wire attributes the server adds (`sender_pn`, `sender_lid`, `participant_pn`, `addressing_mode`, `edit`, `category="peer"`, receipt senders) and the server's IQ replies. They follow the protocol as the pinned SDK parses it.
+- The encrypted-edit envelope. The SDK only decrypts edits, so the test encrypts one with the SDK's own primitives.
+- The `pnForLidChatAction` patch. The SDK has no encoder for it, so the patch's index, collection and version are modeled.
+- Not covered: the noise handshake and pairing, media and external-blob history or app-state snapshots, and a real network's timing. A 1:1 send's server `<ack>` emits no SDK event at all; the CLI's `server-ack` comes from the delivery receipt, which `send-receipts` covers.
+- `app-state.update` from a mocked sync reports `macVerified: false`, because the fake server's patches carry no snapshot MAC chain.
