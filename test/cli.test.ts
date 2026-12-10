@@ -775,3 +775,63 @@ test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating f
   assert.equal(row.textTruncated, true);
   assert.equal('contentType' in row, false);
 });
+
+// Decision (docs/decisions.md, output contract): compact JSON is the only
+// output format (#72). The removed --output flag is refused before any I/O,
+// and the removed WHATSCLI_OUTPUT variable cannot bring back full output.
+test('decision: compact JSON is the only output format; --output is refused and WHATSCLI_OUTPUT is ignored', async (t) => {
+  const directory = temporary();
+  const commands: Record<string, unknown>[] = [];
+  const server = createServer((socket) => {
+    socket.setEncoding('utf8');
+    let buffer = '';
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      if (!buffer.includes('\n')) return;
+      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
+      commands.push(command);
+      socket.end(
+        JSON.stringify({ ...publicResponse(uncertain), id: command.id }) + '\n',
+      );
+    });
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(join(directory, 'control.sock'), resolve),
+  );
+  t.after(() => server.close());
+  const invoke = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
+    runFile(
+      process.execPath,
+      ['dist/src/cli.js', '--data-dir', directory, ...args],
+      { timeout: 5000, env },
+    );
+
+  for (const flag of [['--output', 'full'], ['--output=compact']]) {
+    await assert.rejects(
+      invoke(['request', '--key', uncertain.key, ...flag]),
+      (error) => {
+        assert.ok(error && typeof error === 'object' && 'stdout' in error);
+        const refused = JSON.parse(String(error.stdout)) as Record<
+          string,
+          unknown
+        >;
+        assert.equal(refused.ok, false);
+        assert.equal(refused.code, 'INVALID_ARGUMENT');
+        return true;
+      },
+    );
+  }
+  assert.equal(commands.length, 0);
+
+  const plain = await invoke(['request', '--key', uncertain.key]);
+  const withEnv = await invoke(['request', '--key', uncertain.key], {
+    ...process.env,
+    WHATSCLI_OUTPUT: 'full',
+  });
+  assert.equal(withEnv.stdout, plain.stdout);
+  const output = JSON.parse(withEnv.stdout) as Record<string, unknown>;
+  // Compact omits the static envelope defaults that full output carried.
+  for (const field of ['id', 'source', 'coverage', 'appState', 'issues'])
+    assert.equal(field in output, false, field);
+  assert.equal(commands.length, 2);
+});

@@ -527,3 +527,67 @@ test('a linked peer hint shows the same archive answer and basis', () => {
     store.close();
   }
 });
+
+// Decision (docs/decisions.md, chat state): chats whose archive state was
+// never observed stay unknown (#82). Accepted archives and own sends apply only
+// to the chat they target; nothing archives or backfills other chats, on
+// either unarchiveChats setting or after a restart.
+test('decision: never-observed chats stay archived null, with no mass archiving or backfill', async () => {
+  const untouched = '120363000000000009@g.us';
+  for (const unarchiveChats of [true, false]) {
+    const directory = mkdtempSync(join(tmpdir(), 'effective-archive-nb-'));
+    const store = new Store(directory);
+    try {
+      store.set('auth', 'creds', creds(unarchiveChats));
+      store.observeChat({ id: group, archived: false, unreadCount: 0 });
+      store.observeChat({ id: untouched, unreadCount: 0 });
+      const save = (key: string, operation: RequestRecord['operation']) => {
+        store.saveRequest({
+          key,
+          operation,
+          messageId: operation.kind === 'send' ? `${key}-id` : null,
+          attempt: 'sdk-returned',
+          acceptance: 'unknown',
+          delivery: 'unknown',
+          read: 'unknown',
+          errorObserved: false,
+        });
+        store.invalidateChatState(key, operation);
+      };
+      save('arch', { kind: 'archive', jid: group, value: true });
+      store.recordAppStateResponse({
+        kind: 'patch-response',
+        collection: 'regular_low',
+        version: 4,
+        requestId: 'arch',
+        status: 'version-matched',
+        serverVersion: 4,
+      });
+      save('send', { kind: 'send', jid: group, text: 'Fictional reply' });
+      store.receipt({ remoteJid: group, id: 'send-id', fromMe: true }, 2);
+      assert.equal(store.chatView(untouched)?.archived, null);
+      assert.equal(store.archiveBasis(untouched), undefined);
+    } finally {
+      store.close();
+    }
+    const offline = createRuntime({ dataDir: directory, connect: false });
+    try {
+      const chat = object(
+        await offline.execute({ command: 'chat', jid: untouched }),
+      );
+      assert.equal(chat.archived, null);
+      assert.equal('archivedBasis' in chat, false);
+      const unknown = (
+        (await offline.execute({
+          command: 'chats',
+          limit: 100,
+          offset: 0,
+          archived: 'unknown',
+        } as never)) as unknown[]
+      ).map((row) => object(row).jid);
+      assert.deepEqual(unknown, [untouched]);
+    } finally {
+      await offline.close();
+    }
+  }
+});

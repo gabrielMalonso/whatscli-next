@@ -111,10 +111,11 @@ Browse the full [documentation index](docs/README.md) or jump straight to:
 - [Sending, replies, media, and evidence](docs/user/sending.md) — `--key`, `--wait-ack-ms`, quotes, files, and downloads.
 - [History and search](docs/user/history.md) — filters, pagination, edits, reactions, and deletions.
 - [Runtime and recovery](docs/operations/runtime.md) — connection states, retries, shutdown, and limits.
+- [Product decisions](docs/decisions.md) — rules every change and SDK overhaul must keep, with the tests that pin them.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and PR guidelines, [AGENTS.md](AGENTS.md) for repository invariants, and [docs/internals/overview.md](docs/internals/overview.md) for architecture.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and PR guidelines, [AGENTS.md](AGENTS.md) for repository invariants, [docs/decisions.md](docs/decisions.md) for product decisions, and [docs/internals/overview.md](docs/internals/overview.md) for architecture.
 
 ## License
 

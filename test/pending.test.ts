@@ -628,3 +628,70 @@ test('runtime event queries isolate exact PN/LID identities and perform no SDK I
     await runtime.close();
   }
 });
+
+// Decision (docs/decisions.md, chat state): reading local history never marks
+// a chat read or sends read receipts. Only an explicit read/unread command,
+// with its own key and guard, changes read state.
+test('decision: reading chat, messages, incoming and search never marks read or calls the SDK', async () => {
+  const events = new EventEmitter();
+  const sdkAccess: string[] = [];
+  const runtime = createRuntime(
+    { dataDir: temporary(), connect: true },
+    () =>
+      new Proxy(
+        {
+          ev: events,
+          ws: { isClosed: true },
+          end: async () => {
+            events.emit('connection.update', { connection: 'close' });
+          },
+        },
+        {
+          get(target, property, receiver) {
+            if (!(property in target)) {
+              sdkAccess.push(String(property));
+              throw new Error(`Unexpected SDK I/O: ${String(property)}`);
+            }
+            return Reflect.get(target, property, receiver);
+          },
+        },
+      ) as unknown as WASocket,
+  );
+  runtime.start();
+  try {
+    events.emit('connection.update', { connection: 'open' });
+    events.emit('chats.upsert', [
+      { id: pn, archived: false, unreadCount: 2, conversationTimestamp: 200 },
+    ]);
+    events.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: pn, id: 'FICTIONAL-UNREAD-1', fromMe: false },
+          message: { conversation: 'Fictional unread question' },
+          messageTimestamp: 200,
+        },
+      ],
+    });
+    const before = await runtime.execute({ command: 'chat', jid: pn });
+    assert.equal((before as { unread: unknown }).unread, true);
+    const reads = [
+      { command: 'messages', jid: pn, limit: 20, offset: 0 },
+      { command: 'messages', jid: pn, limit: 20, offset: 0, afterId: null },
+      { command: 'incoming', jid: pn, afterId: null, limit: 20 },
+      { command: 'search', query: 'Fictional', limit: 20, offset: 0 },
+      { command: 'chats', limit: 100, offset: 0 },
+    ] as const;
+    for (const read of reads) {
+      await runtime.execute(read);
+      assert.deepEqual(
+        await runtime.execute({ command: 'chat', jid: pn }),
+        before,
+        read.command,
+      );
+    }
+    assert.deepEqual(sdkAccess, []);
+  } finally {
+    await runtime.close();
+  }
+});

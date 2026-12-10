@@ -965,3 +965,56 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
     await allowed.runtime.close();
   }
 });
+
+// Decision (docs/decisions.md, identity): after a proven-route send the PN and
+// LID conversations stay separate, and so do their marks (#81). A PN patch
+// names only PN keys and never stands in for the LID conversation, and the
+// reverse.
+test('decision: PN and LID marks stay separate after a proven-route send', async () => {
+  const f = fixture();
+  try {
+    const sent = (await f.runtime.execute(command)) as RequestRecord;
+    ack(f, sent.messageId);
+    f.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: pn, id: 'FICTIONAL-PN-IN-1', fromMe: false },
+          message: { conversation: 'Fictional PN question' },
+          messageTimestamp: 1700000100,
+        },
+      ],
+    });
+    const lastKeys = (index: number) =>
+      (
+        f.modifies[index]![0] as { lastMessages: { key: WAMessageKey }[] }
+      ).lastMessages.map(({ key }) => [key.remoteJid, key.id]);
+
+    await f.runtime.execute({
+      command: 'archive',
+      jid: pn,
+      key: 'archive-pn',
+      value: true,
+      ifLatestIncoming: 'FICTIONAL-PN-IN-1',
+    });
+    assert.equal(f.modifies[0]![1], pn);
+    assert.deepEqual(lastKeys(0), [[pn, 'FICTIONAL-PN-IN-1']]);
+    // The PN intent does not touch the LID conversation.
+    const lidAfterPn = (await chat(f, lid)).data!;
+    assert.equal(lidAfterPn.archived, null);
+    assert.deepEqual(lidAfterPn.pending, {});
+
+    await f.runtime.execute(mark('archive', 'archive-lid'));
+    assert.equal(f.modifies[1]![1], lid);
+    assert.deepEqual(lastKeys(1), [[lid, sent.messageId]]);
+    // Each conversation keeps only its own intent.
+    assert.equal((await chat(f, pn)).data?.pending.archived?.key, 'archive-pn');
+    assert.equal(
+      (await chat(f, lid)).data?.pending.archived?.key,
+      'archive-lid',
+    );
+    assert.equal(f.modifies.length, 2);
+  } finally {
+    await f.runtime.close();
+  }
+});
