@@ -194,7 +194,6 @@ test('encrypted edits replace current text/search, preserve send time and secret
     store.observeChat({ id: peer, unreadCount: 0, archived: true });
     store.observeMessage(message, false);
     const chat = store.chatView(peer);
-    store.captureMessageRange(edit(message));
     store.observeMessage(edit(message), true, 'notify');
     assert.equal(text(store, message.key), 'Fictional correction');
     assert.equal(store.search('typo', 10, 0).length, 0);

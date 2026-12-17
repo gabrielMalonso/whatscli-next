@@ -73,6 +73,51 @@ async function anaWrites(sdk: Sdk, id: string, message: proto.IMessage) {
 }
 
 /**
+ * Ana's group text as a LID participant with participant_pn: a pkmsg
+ * carrying her sender key, then the skmsg.
+ */
+async function anaWritesToGroup(
+  sdk: Sdk,
+  ana: Device,
+  id: string,
+  message: proto.IMessage,
+) {
+  const { ciphertext, senderKeyDistributionMessage } =
+    await ana.signal.encryptGroupMessage({
+      group: GROUP,
+      meId: jids.anaLid,
+      data: encodeWAMessage(withSecret(message)),
+    });
+  const distribution = await ana.encrypt(jids.meDeviceLid, {
+    senderKeyDistributionMessage: {
+      groupId: GROUP,
+      axolotlSenderKeyDistributionMessage: senderKeyDistributionMessage,
+    },
+  });
+  await sdk.receive({
+    tag: 'message',
+    attrs: {
+      id,
+      from: GROUP,
+      participant: jids.anaLid,
+      participant_pn: jids.anaPn,
+      addressing_mode: 'lid',
+      notify: 'Ana Fictícia',
+      t: String(T0),
+      type: 'text',
+    },
+    content: [
+      {
+        tag: 'enc',
+        attrs: { v: '2', type: distribution.type },
+        content: distribution.ciphertext,
+      },
+      { tag: 'enc', attrs: { v: '2', type: 'skmsg' }, content: ciphertext },
+    ],
+  });
+}
+
+/**
  * MESSAGE_EDIT envelope as a WhatsApp phone encrypts it (the SDK has no
  * encryptor): the inverse of the SDK's decryptMessageEdit.
  */
@@ -143,40 +188,12 @@ const scenarios: Scenario[] = [
     input:
       'A group text from Ana as a LID participant with participant_pn: a pkmsg carrying her sender key, then the skmsg.',
     run: async (sdk) => {
-      const ana = await sdk.device(jids.meDeviceLid);
-      const { ciphertext, senderKeyDistributionMessage } =
-        await ana.signal.encryptGroupMessage({
-          group: GROUP,
-          meId: jids.anaLid,
-          data: encodeWAMessage(withSecret({ conversation: 'Oi, grupo' })),
-        });
-      const distribution = await ana.encrypt(jids.meDeviceLid, {
-        senderKeyDistributionMessage: {
-          groupId: GROUP,
-          axolotlSenderKeyDistributionMessage: senderKeyDistributionMessage,
-        },
-      });
-      await sdk.receive({
-        tag: 'message',
-        attrs: {
-          id: 'FICTIONAL-GROUP-TEXT',
-          from: GROUP,
-          participant: jids.anaLid,
-          participant_pn: jids.anaPn,
-          addressing_mode: 'lid',
-          notify: 'Ana Fictícia',
-          t: String(T0),
-          type: 'text',
-        },
-        content: [
-          {
-            tag: 'enc',
-            attrs: { v: '2', type: distribution.type },
-            content: distribution.ciphertext,
-          },
-          { tag: 'enc', attrs: { v: '2', type: 'skmsg' }, content: ciphertext },
-        ],
-      });
+      await anaWritesToGroup(
+        sdk,
+        await sdk.device(jids.meDeviceLid),
+        'FICTIONAL-GROUP-TEXT',
+        { conversation: 'Oi, grupo' },
+      );
     },
   },
   {
@@ -559,6 +576,44 @@ const scenarios: Scenario[] = [
       ])
         await sdk.receive(node);
       return { sendMessage: sent };
+    },
+  },
+  {
+    name: 'own-device-read',
+    input:
+      "Ana writes to the account in a LID 1:1 and in a group; the account's phone reads both and sends read-self receipts: in the 1:1 from the account's LID with Ana as recipient, in the group from the group with the account's LID as participant and Ana as recipient.",
+    run: async (sdk) => {
+      const ana = await anaWrites(sdk, 'FICTIONAL-READ-DIRECT', {
+        conversation: 'Olá',
+      });
+      await anaWritesToGroup(sdk, ana, 'FICTIONAL-READ-GROUP', {
+        conversation: 'Oi, grupo',
+      });
+      const t = String(T0 + 5);
+      for (const node of [
+        {
+          tag: 'receipt',
+          attrs: {
+            id: 'FICTIONAL-READ-DIRECT',
+            from: jids.meLid,
+            recipient: jids.anaLid,
+            type: 'read-self',
+            t,
+          },
+        },
+        {
+          tag: 'receipt',
+          attrs: {
+            id: 'FICTIONAL-READ-GROUP',
+            from: GROUP,
+            participant: jids.meLid,
+            recipient: jids.anaLid,
+            type: 'read-self',
+            t,
+          },
+        },
+      ])
+        await sdk.receive(node);
     },
   },
 ];

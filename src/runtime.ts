@@ -1105,20 +1105,13 @@ export function createRuntime(
           }),
         );
       }
-      if (event === 'messages.upsert' || event === 'messaging-history.set') {
-        const upsert = value as BaileysEventMap[
-          'messages.upsert' | 'messaging-history.set'];
+      if (event === 'messaging-history.set') {
+        const history = value as BaileysEventMap['messaging-history.set'];
         persist(() =>
           store.transaction(() => {
-            // A type change can flush earlier receipts inside the SDK's emit().
-            for (const message of upsert.messages)
-              store.captureMessageRange(message);
-            if (event === 'messaging-history.set') {
-              const history = value as BaileysEventMap['messaging-history.set'];
-              const replayTimes = store.failedReplayTimes(history.messages);
-              for (const chat of history.chats)
-                if (chat.id) captureChat(chat, true, replayTimes.get(chat.id));
-            }
+            const replayTimes = store.failedReplayTimes(history.messages);
+            for (const chat of history.chats)
+              if (chat.id) captureChat(chat, true, replayTimes.get(chat.id));
           }),
         );
       }
@@ -1349,14 +1342,18 @@ export function createRuntime(
       receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
     ): void {
       if (!receipt.userJid || receipt.readTimestamp == null) return;
-      const user = jidNormalizedUser(receipt.userJid);
-      if (
-        ![auth.state.creds.me?.id, auth.state.creds.me?.lid].some(
-          (self) => self && jidNormalizedUser(self) === user,
-        )
-      )
-        return;
-      store.observeOwnReadReceipt(key, toNumber(receipt.readTimestamp));
+      const isSelf = (jid: string): boolean =>
+        [auth.state.creds.me?.id, auth.state.creds.me?.lid].some(
+          (self) => self && jidNormalizedUser(self) === jidNormalizedUser(jid),
+        );
+      if (!isSelf(receipt.userJid)) return;
+      // In a group the SDK puts the reading device in participant; only
+      // another author's JID there narrows which message was read.
+      const { participant, ...target } = key;
+      store.observeOwnReadReceipt(
+        participant && !isSelf(participant) ? key : target,
+        toNumber(receipt.readTimestamp),
+      );
     }
     current.ev.on('messages.delete', (event) =>
       persist(() => store.deleteMessages(event)),

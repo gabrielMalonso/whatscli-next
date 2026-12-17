@@ -172,29 +172,37 @@ export type LinkedPeer =
       latestIncoming: LatestIncoming | null;
     };
 
-export type ReceiptUnreadRange = {
-  baseline?: 'observed-read' | 'manual-unread';
-  readFrontier?: { timestamp: number; readAt?: number };
-  manualMarker?: { timestamp: number; frontier: number; version: number };
-  messages: {
-    id: string;
-    timestamp: number;
-    readAt?: number;
-    notified?: boolean;
-  }[];
+/**
+ * The newest own-device read receipts in a chat: the receipted incoming
+ * messages at the newest receipted timestamp, and the latest read time.
+ */
+export type OwnReadCoverage = {
+  timestamp: number;
+  ids: string[];
+  readAt: number;
 };
 
-export type BufferedMessageKey = { id: string; timestamp: number | null };
+/** An own-device receipt whose incoming message is not stored yet. */
+export type OrphanReceipt = {
+  id: string;
+  participant?: string;
+  readAt: number;
+};
 
-export type ManualUnreadMarker = { awaitingCounter: boolean } & (
-  | { qualified: false }
-  | {
-      qualified: true;
-      timestamp: number;
-      frontier: number;
-      version: number;
-    }
-);
+/**
+ * A manual unread marker: `-1`/`markedAsUnread` from another device, or this
+ * CLI's own `unread`. `at` is when it took effect in milliseconds (the app-state
+ * action time, this device's observation time, or the server response time of
+ * the CLI's patch), or null while unknown.
+ */
+export type UnreadMarker = {
+  source: 'app-state' | 'sdk-counter' | 'cli';
+  at: number | null;
+  key?: string;
+};
+
+/** The newest incoming message an SDK unread increment carried. */
+export type CounterFrontier = { timestamp: number; ids: string[] };
 
 export type ReadReconciliation = {
   status: 'insufficient-evidence';

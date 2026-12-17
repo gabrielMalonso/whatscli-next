@@ -29,5 +29,6 @@ Read [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md).
 - [Storage](internals/storage.md): SQLite schema, indexes, statement caching, and query invariants.
 - [Message content](internals/message-content.md): vCards, edits, revocations, and activity.
 - [Read/unread internals](internals/read-unread.md): SDK app-state echoes, pending resolution, and own-device receipts.
+- [WhatsApp Web parity](internals/web-parity.md): how to compare the CLI with WhatsApp Web and decide each difference with the owner.
 - [Observability architecture](internals/observability-architecture.md): lean JSONL logger design.
 - [Baileys dependency](internals/baileys.md): pinned owned SDK releases and update workflow.

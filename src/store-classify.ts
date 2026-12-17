@@ -147,6 +147,19 @@ export function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
   return !deleted && contentMissing(message) ? 1 : 2;
 }
 
+/**
+ * How an incoming message counts toward unread: a message (as the SDK counts
+ * it), an unavailable placeholder, or not at all (reactions, envelopes,
+ * system stubs).
+ */
+export function unreadWeight(
+  message: WAMessage,
+): 'message' | 'placeholder' | null {
+  if (!isIncomingUserMessage(message)) return null;
+  if (contentMissing(message)) return 'placeholder';
+  return hasStubType(message) ? null : 'message';
+}
+
 /** Case-, width- and accent-insensitive comparison form for contact lookup. */
 export const fold = (value: string): string =>
   value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();

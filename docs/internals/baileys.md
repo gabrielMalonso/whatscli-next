@@ -77,6 +77,7 @@ Most tests build SDK objects by hand, so they keep passing when the SDK changes 
 | `history-sync`                                                         | decoded history protos: chats with `pnJid` / `lidJid`, `archived`, own message status, PN-LID mappings                                                                    |
 | `app-state-sync`, `app-state-local-echo`                               | archive, mark-read, unarchive and `pnForLidChatAction` patches from another device; the fork's `app-state.update` responses and local echo for the CLI's own `chatModify` |
 | `send-receipts`                                                        | `sendMessage`'s return value for a LID send, then delivery and read receipts                                                                                              |
+| `own-device-read`                                                      | the account's own device reading an incoming LID 1:1 and group message (`read-self` receipts; in a group the reader is `participant`)                                     |
 
 **When the snapshot changes** (usually an SDK-update PR, red on `Lint, format, types, tests and build`):
 

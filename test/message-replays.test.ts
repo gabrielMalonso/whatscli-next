@@ -49,7 +49,6 @@ test('failed replays preserve decoded content, search, original time and read st
     store = new Store(f.directory);
     for (const key of [message.key, { ...message.key, participant: '' }]) {
       const failure = failedMessage(key);
-      store.captureMessageRange(failure);
       store.observeMessage(failure, true, 'notify');
       assert.deepEqual(store.message(message.key), before);
       assert.deepEqual(store.chatView(jid), chat);
@@ -102,7 +101,6 @@ test('a failed message cannot borrow decoded content from another exact identity
       if (change === 'participant') key.participant = other;
       if (change === 'lid') key.remoteJid = lid;
       const failure = failedMessage(key);
-      store.captureMessageRange(failure);
       store.observeMessage(failure, true, 'notify');
       assert.equal(
         store.message(key)?.messageStubType,
@@ -133,7 +131,6 @@ test('previous ciphertext with a partial reaction payload cannot qualify a repla
     });
     store.observeChat({ id: jid, unreadCount: 0 });
     const replay = { ...failure, messageTimestamp: base + 200 };
-    store.captureMessageRange(replay);
     store.observeMessage(replay, true, 'notify');
     assert.equal(store.chatView(jid)?.unread, null);
     assert.doesNotMatch(JSON.stringify(store.events(0)), /retainedContent/);
@@ -151,7 +148,6 @@ test('a failed replay cannot use deleted content or reconstruct a lost read base
       if (deleted) store.deleteMessages({ keys: [known.key] });
       else store.observeChat({ id: jid, unreadCount: 5 });
       const failure = failedMessage(known.key);
-      store.captureMessageRange(failure);
       store.observeMessage(failure, true, 'notify');
       if (deleted) {
         assert.equal(store.message(known.key)?.message, null);
@@ -257,7 +253,6 @@ test('retained content does not discard new or contradictory identity evidence',
       ['900000000000102@lid', 'conflict'],
     ] as const) {
       const failure = failedMessage({ ...known.key, remoteJidAlt });
-      store.captureMessageRange(failure);
       store.observeMessage(failure, true, 'notify');
       assert.equal(store.contactView(jid).mapping.status, expected);
       assert.equal(store.message(known.key)?.messageTimestamp, base);

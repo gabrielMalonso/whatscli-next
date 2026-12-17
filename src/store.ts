@@ -53,13 +53,13 @@ import {
   isReaction,
   knownLidSql,
   replacesPlaceholder,
+  unreadWeight,
 } from './store-classify.js';
 import { isSendOperation, labelFields } from './store-types.js';
 import type {
   ActivitySource,
   ArchiveBasis,
   ArchiveBasisOutput,
-  BufferedMessageKey,
   ChatExistence,
   ContactLabel,
   ContactMetadata,
@@ -68,14 +68,16 @@ import type {
   IncomingRow,
   LatestIncoming,
   LinkedPeer,
-  ManualUnreadMarker,
   Operation,
   PeerPendingKeys,
   PendingChatState,
   ReadReconciliation,
-  ReceiptUnreadRange,
   RequestRecord,
   SdkChatState,
+  CounterFrontier,
+  OrphanReceipt,
+  OwnReadCoverage,
+  UnreadMarker,
 } from './store-types.js';
 import { receiptUserJid } from './send-route.js';
 import { CommandError } from './errors.js';
@@ -118,6 +120,46 @@ function archiveView(
   if (!basis) return { archived: observed };
   const { value, ...archivedBasis } = basis;
   return { archived: value, archivedBasis };
+}
+
+/** Own-device receipts kept per chat while their messages are not stored. */
+const ORPHAN_RECEIPTS = 64;
+
+type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
+
+/** The incoming messages an SDK unread increment carried. */
+function incrementMessages(
+  chat: ChatUpdate,
+): { id: string; timestamp: number }[] {
+  return (chat.messages ?? []).flatMap(({ message }) => {
+    const key = message?.key;
+    const timestamp = activityTimestamp(message?.messageTimestamp);
+    if (
+      !message ||
+      !key?.id ||
+      key.remoteJid !== chat.id ||
+      key.fromMe !== false ||
+      timestamp === null ||
+      unreadWeight({ ...message, key }) !== 'message'
+    )
+      return [];
+    return [{ id: key.id, timestamp }];
+  });
+}
+
+/**
+ * Receipts are cumulative: reading the newest receipted messages reads
+ * everything older. Every counted message at that second needs its own
+ * receipt (the order within a second is unknown), and an unavailable
+ * placeholder counts as read up to the read time.
+ */
+function covers(coverage: OwnReadCoverage, message: UnreadCandidate): boolean {
+  return (
+    message.timestamp < coverage.timestamp ||
+    (message.timestamp === coverage.timestamp &&
+      coverage.ids.includes(message.id)) ||
+    (message.placeholder && message.timestamp <= coverage.readAt)
+  );
 }
 
 /** One SQLite writer holds a separate lifetime lock DB; the OS releases it on process death. */
@@ -684,16 +726,22 @@ export class Store {
 
   observeChatDeletion(jid: string): void {
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
+    // A late receipt for a message from before the deletion reads nothing.
+    const through = Number(
+      this.statement(
+        'SELECT MAX(timestamp) AS t FROM messages WHERE jid=?',
+      ).get(jid)?.t ?? 0,
+    );
+    if (through > 0) this.set('chat-deleted-through', jid, through);
     for (const category of [
       'chat-existence',
       'archive-basis',
-      'receipt-unread-range',
-      'manual-unread-marker',
+      'own-read',
+      'own-read-orphans',
+      'unread-marker',
+      'counter-frontier',
       'chat-read-observation',
       'read-reconciliation',
-      'captured-unread',
-      'unpaired-upserts',
-      'read-covered-upserts',
     ])
       this.set(category, jid, null);
   }
@@ -934,10 +982,16 @@ export class Store {
       this.bumpArchiveGeneration(operation.jid);
     } else {
       pending.unread = { key, value: !operation.value };
-      this.set('receipt-unread-range', operation.jid, null);
       this.set('chat-read-observation', operation.jid, null);
       this.set('read-reconciliation', operation.jid, null);
-      this.set('manual-unread-marker', operation.jid, null);
+      // The CLI's own marker takes effect when the server accepts it.
+      this.set(
+        'unread-marker',
+        operation.jid,
+        operation.value
+          ? null
+          : ({ source: 'cli', at: null, key } satisfies UnreadMarker),
+      );
     }
     this.set('pending-chat', operation.jid, pending);
     const sdkReported =
@@ -1040,6 +1094,17 @@ export class Store {
       key: request.key,
       ...request.appStateResponse,
     });
+    if (
+      request.operation.kind === 'mark-read' &&
+      !request.operation.value &&
+      this.get<UnreadMarker>('unread-marker', request.operation.jid)?.key ===
+        request.key
+    )
+      this.markUnread(request.operation.jid, {
+        source: 'cli',
+        key: request.key,
+        at: request.appStateResponse.receivedAt,
+      });
     if (
       request.operation.kind === 'archive' &&
       request.appStateResponse.status === 'version-matched'
@@ -1233,174 +1298,6 @@ export class Store {
     });
   }
 
-  private captureReadAction(event: ChatAppStateAction): void {
-    if (
-      event.action.kind !== 'mark-read' ||
-      event.source !== 'sync' ||
-      event.collection !== 'regular_low' ||
-      !Number.isSafeInteger(event.version) ||
-      event.version <= 0
-    )
-      return;
-    const previous = this.get<{ version: number; timestamp?: number }>(
-      'chat-read-action',
-      event.jid,
-    );
-    if (previous && event.version <= previous.version) return;
-    const chat = this.chat(event.jid);
-    const pending = this.get<PendingChatState>('pending-chat', event.jid);
-    const range = this.get<ReceiptUnreadRange>(
-      'receipt-unread-range',
-      event.jid,
-    );
-    const marker = this.get<ManualUnreadMarker>(
-      'manual-unread-marker',
-      event.jid,
-    );
-    const timestamp = event.timestamp;
-    const frontier = event.messageRange?.lastMessageTimestamp;
-    const members = event.messageRange?.messages;
-    const rebase =
-      !marker &&
-      range?.baseline === 'observed-read' &&
-      range.readFrontier !== undefined &&
-      range.readFrontier.timestamp === frontier &&
-      timestamp !== undefined &&
-      range.messages.length > 0 &&
-      range.messages.every((message) => message.timestamp * 1000 > timestamp);
-    // An unbuffered new action retires message coverage before its legacy
-    // counter can be delayed/merged. This never promotes observed chat state.
-    this.set('receipt-unread-range', event.jid, null);
-    this.set('read-reconciliation', event.jid, null);
-    this.set(
-      'manual-unread-marker',
-      event.jid,
-      event.action.read ? null : { qualified: false, awaitingCounter: true },
-    );
-    this.set('chat-read-action', event.jid, {
-      version: event.version,
-      ...(Number.isSafeInteger(event.timestamp)
-        ? { timestamp: event.timestamp }
-        : {}),
-    });
-    if (
-      event.action.read ||
-      event.initialSync ||
-      event.representation !== 'patch' ||
-      !chat ||
-      pending?.unread ||
-      marker
-    )
-      return;
-    if (
-      !rebase &&
-      (chatOutput(chat).unread !== false ||
-        this.get<boolean>('captured-unread', event.jid) ||
-        range?.messages.length)
-    )
-      return;
-    const unpaired = this.get<BufferedMessageKey[]>(
-      'unpaired-upserts',
-      event.jid,
-    );
-    if (
-      unpaired?.some(
-        (entry) =>
-          !rebase ||
-          !range?.messages.some(
-            (member) =>
-              member.id === entry.id && member.timestamp === entry.timestamp,
-          ),
-      )
-    )
-      return;
-    if (
-      timestamp === undefined ||
-      !Number.isSafeInteger(timestamp) ||
-      timestamp <= 0 ||
-      (previous?.timestamp !== undefined && timestamp <= previous.timestamp) ||
-      frontier === undefined ||
-      !Number.isSafeInteger(frontier) ||
-      frontier <= 0 ||
-      frontier * 1000 >= timestamp ||
-      !members?.length
-    )
-      return;
-    const validMembers =
-      members.every(
-        (member) =>
-          Boolean(member.id) &&
-          typeof member.fromMe === 'boolean' &&
-          !member.participant &&
-          member.timestamp !== undefined &&
-          Number.isSafeInteger(member.timestamp) &&
-          member.timestamp > 0 &&
-          member.timestamp <= frontier,
-      ) && members.some((member) => member.timestamp === frontier);
-    if (!validMembers) return;
-    if (
-      !rebase &&
-      this.chatMutationMessages(event.jid).some(
-        (message) => activityTimestamp(message.messageTimestamp) !== frontier,
-      )
-    )
-      return;
-    if (
-      members.some(
-        (member) =>
-          !member.id ||
-          typeof member.fromMe !== 'boolean' ||
-          activityTimestamp(
-            this.message({
-              remoteJid: event.jid,
-              id: member.id,
-              fromMe: member.fromMe,
-            })?.messageTimestamp,
-          ) !== member.timestamp,
-      )
-    )
-      return;
-    const read = rebase
-      ? range?.readFrontier
-      : this.get<{ readAt: number }>('chat-read-observation', event.jid);
-    if (read?.readAt !== undefined && read.readAt * 1000 >= timestamp) return;
-    this.set('manual-unread-marker', event.jid, {
-      qualified: true,
-      awaitingCounter: true,
-      timestamp,
-      frontier,
-      version: event.version,
-    } satisfies ManualUnreadMarker);
-    if (rebase && range)
-      this.set('receipt-unread-range', event.jid, {
-        ...range,
-        manualMarker: { timestamp, frontier, version: event.version },
-      } satisfies ReceiptUnreadRange);
-  }
-
-  captureChatUpdate(chat: ChatUpdate): void {
-    if (
-      !chat.id ||
-      chat.conditional ||
-      (!isUnreadCount(chat.unreadCount) &&
-        typeof chat.markedAsUnread !== 'boolean')
-    )
-      return;
-    this.trackUnreadRange(
-      chat,
-      this.chat(chat.id),
-      this.get<PendingChatState>('pending-chat', chat.id) ?? {},
-      'update',
-    );
-    this.set('chat-read-observation', chat.id, null);
-    this.set('read-reconciliation', chat.id, null);
-    if (
-      (isUnreadCount(chat.unreadCount) && chat.unreadCount !== 0) ||
-      chat.markedAsUnread === true
-    )
-      this.set('captured-unread', chat.id, true);
-  }
-
   observeChat(
     chat: ChatUpdate,
     source:
@@ -1426,18 +1323,21 @@ export class Store {
         isMessageEdit(message)
       )
         this.observeMessage({ ...message, key: message.key }, false);
+    if (source === 'update' && this.coveredIncrement(chat)) {
+      // The own device already read these messages: not a new unread one.
+      chat = { ...chat };
+      delete chat.unreadCount;
+    }
     const previous = this.chat(jid);
     const merged = { ...previous, ...chat };
     const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
+    let markerReplaced = false;
     if (
       isUnreadCount(chat.unreadCount) ||
       typeof chat.markedAsUnread === 'boolean'
     ) {
-      if (source === 'update') this.captureChatUpdate(chat);
-      else if (source === 'snapshot') {
-        this.set('manual-unread-marker', jid, null);
-        this.trackUnreadRange(chat, previous, pending, source);
-      }
+      if (source === 'update' || source === 'snapshot')
+        markerReplaced = this.trackUnreadObservation(jid, chat, source);
       this.set('chat-read-observation', jid, null);
       this.set('read-reconciliation', jid, null);
     }
@@ -1454,27 +1354,11 @@ export class Store {
       pending.unread && freshUnread ? null : (previous?.unreadCount ?? null);
     merged.markedAsUnread =
       pending.unread && freshUnread ? null : (previous?.markedAsUnread ?? null);
-    // READ absorption can remove a buffered delta. Without complete receipt
-    // coverage that absence cannot preserve a stale zero as a new read result.
-    if (
-      (source === 'buffered-update' || source === 'buffered-snapshot') &&
-      !freshUnread &&
-      previous?.unreadCount === 0 &&
-      this.get<boolean>('captured-unread', jid) &&
-      (source === 'buffered-snapshot' ||
-        chat.messages?.some(({ message }) => message?.key?.fromMe === false))
-    ) {
-      merged.unreadCount = null;
-      merged.markedAsUnread = null;
-    }
     if (isUnreadCount(chat.unreadCount)) {
       merged.unreadCount = chat.unreadCount;
       if (chat.unreadCount === 0 || chat.unreadCount === -1)
         merged.markedAsUnread = chat.unreadCount === -1;
-      else if (
-        this.get<ReceiptUnreadRange>('receipt-unread-range', jid)?.manualMarker
-      )
-        merged.markedAsUnread = false;
+      else if (markerReplaced) merged.markedAsUnread = false;
     }
     if (typeof chat.markedAsUnread === 'boolean') {
       merged.markedAsUnread = chat.markedAsUnread;
@@ -1534,296 +1418,388 @@ export class Store {
     // Consolidated callbacks cannot reapply activity already accepted at capture.
     if (source === 'snapshot' || source === 'update')
       this.observeChatActivity(chat, failedReplayTimes);
-    // Persist loss of coverage across a crash before flush. Only a persisted
-    // counter/positive manual observation supersedes that pre-buffer evidence.
-    if (isUnreadCount(chat.unreadCount) || chat.markedAsUnread === true)
-      this.set('captured-unread', jid, null);
   }
 
-  private trackUnreadRange(
-    chat: ChatUpdate,
-    previous: Chat | undefined,
-    pending: PendingChatState,
-    source: 'snapshot' | 'update',
-  ): void {
-    const jid = chat.id;
-    if (!jid) return;
-    const marker = this.get<ManualUnreadMarker>('manual-unread-marker', jid);
-    const range = previous
-      ? this.get<ReceiptUnreadRange>('receipt-unread-range', jid)
-      : undefined;
-    // The paired legacy -1 belongs to the action already rebased above;
-    // it must not retire the newer IDs a second time. An unpaired -1 still does.
+  /**
+   * A synced manual read/unread action. Applied before its legacy counter so
+   * the marker carries the action's own time; never promotes chat state.
+   */
+  private captureReadAction(event: ChatAppStateAction): void {
     if (
-      source === 'update' &&
-      chat.unreadCount === -1 &&
-      !chat.messages?.length &&
-      marker?.qualified &&
-      marker.awaitingCounter &&
-      range?.manualMarker?.version === marker.version
-    ) {
-      this.set('manual-unread-marker', jid, null);
+      event.action.kind !== 'mark-read' ||
+      event.source !== 'sync' ||
+      event.collection !== 'regular_low' ||
+      !Number.isSafeInteger(event.version) ||
+      event.version <= 0
+    )
       return;
-    }
-    const messages = (chat.messages ?? []).flatMap(({ message }) => {
-      const timestamp = activityTimestamp(message?.messageTimestamp);
-      const key = message?.key;
-      if (
-        !message ||
-        !key ||
-        key.remoteJid !== jid ||
-        key.fromMe !== false ||
-        key.participant ||
-        !key.id ||
-        message.messageStubType ||
-        isMessageEdit(message) ||
-        timestamp === null
-      )
-        return [];
-      return [{ id: key.id, timestamp }];
+    const previous = this.get<{ version: number }>(
+      'chat-read-action',
+      event.jid,
+    );
+    if (previous && event.version <= previous.version) return;
+    const timestamp =
+      event.timestamp !== undefined &&
+      Number.isSafeInteger(event.timestamp) &&
+      event.timestamp > 0
+        ? event.timestamp
+        : undefined;
+    this.set('chat-read-action', event.jid, {
+      version: event.version,
+      read: event.action.read,
+      ...(timestamp !== undefined ? { timestamp } : {}),
     });
-    // Pair pre-buffer SDK increments with exact keys, before READ absorption
-    // can erase their deltas or concatChats can discard earlier message keys.
+    this.set('read-reconciliation', event.jid, null);
+    if (event.action.read) this.set('unread-marker', event.jid, null);
+    else
+      this.markUnread(event.jid, {
+        source: 'app-state',
+        at: timestamp ?? Date.now(),
+      });
+  }
+
+  /**
+   * Records a manual unread marker, unless a newer incoming message already
+   * replaced it (WhatsApp turns the -1 into a count).
+   */
+  private markUnread(jid: string, marker: UnreadMarker): void {
+    const newest = this.newestIncomingTimestamp(jid);
+    const replaced =
+      marker.at !== null &&
+      newest !== null &&
+      newest > Math.floor(marker.at / 1000);
+    this.set('unread-marker', jid, replaced ? null : marker);
+  }
+
+  /**
+   * A message newer than the marker (strictly later second) turns it into an
+   * ordinary count. The same second keeps the marker.
+   */
+  private supersedeMarker(
+    jid: string,
+    message: { id: string; timestamp: number },
+  ): boolean {
+    const marker = this.get<UnreadMarker>('unread-marker', jid);
+    if (
+      !marker ||
+      marker.at === null ||
+      message.timestamp <= Math.floor(marker.at / 1000)
+    )
+      return false;
+    this.set('unread-marker', jid, null);
+    this.event('chat-unread-marker-superseded', { jid, marker, message });
+    return true;
+  }
+
+  /**
+   * Keeps the manual marker and the newest counted message in step with an
+   * independent unread observation. True when a newer message replaced the
+   * marker.
+   */
+  private trackUnreadObservation(
+    jid: string,
+    chat: ChatUpdate,
+    source: 'snapshot' | 'update',
+  ): boolean {
+    if (chat.unreadCount === -1 || chat.markedAsUnread === true) {
+      const marker = this.get<UnreadMarker>('unread-marker', jid);
+      if (!marker || marker.source === 'cli') {
+        const action = this.get<{ read?: boolean; timestamp?: number }>(
+          'chat-read-action',
+          jid,
+        );
+        this.markUnread(
+          jid,
+          action?.read === false && action.timestamp !== undefined
+            ? { source: 'app-state', at: action.timestamp }
+            : { source: 'sdk-counter', at: Date.now() },
+        );
+      }
+      return false;
+    }
+    if (chat.unreadCount === 0 || chat.markedAsUnread === false)
+      this.set('unread-marker', jid, null);
     if (
       source !== 'update' ||
-      !(isPn(jid) || isLid(jid)) ||
       !isUnreadCount(chat.unreadCount) ||
-      chat.unreadCount <= 0 ||
-      chat.markedAsUnread === true ||
-      messages.length !== chat.unreadCount ||
-      new Set(messages.map(({ id }) => id)).size !== messages.length
-    ) {
-      if (chat.unreadCount === 0) {
-        const pending =
-          this.get<BufferedMessageKey[]>('unpaired-upserts', jid) ?? [];
-        for (const { id, timestamp } of range?.messages ?? []) {
-          if (
-            activityTimestamp(
-              this.message({ remoteJid: jid, id, fromMe: false })
-                ?.messageTimestamp,
-            ) !== timestamp &&
-            !pending.some(
-              (entry) => entry.id === id && entry.timestamp === timestamp,
-            )
-          )
-            pending.push({ id, timestamp });
-        }
-        if (pending?.length) {
-          const covered =
-            this.get<BufferedMessageKey[]>('read-covered-upserts', jid) ?? [];
-          this.set('read-covered-upserts', jid, [
-            ...covered.filter(
-              (entry) =>
-                !pending.some(
-                  (member) =>
-                    member.id === entry.id &&
-                    member.timestamp === entry.timestamp,
-                ),
-            ),
-            ...pending,
-          ]);
-          this.set('unpaired-upserts', jid, null);
-        }
-      }
-      this.set('receipt-unread-range', jid, null);
-      this.set(
-        'manual-unread-marker',
-        jid,
-        source === 'update' &&
-          (chat.unreadCount === -1 || chat.markedAsUnread === true)
-          ? marker?.awaitingCounter
-            ? { ...marker, awaitingCounter: false }
-            : { qualified: false, awaitingCounter: false }
-          : isUnreadCount(chat.unreadCount) && chat.unreadCount > 0 && marker
-            ? { qualified: false, awaitingCounter: false }
-            : null,
-      );
-      return;
-    }
-    // Pairing proves a delta's membership, not that its upsert was delivered.
-    // Keep keys until projection even when the old baseline cannot form a range.
-    const unprojected =
-      this.get<BufferedMessageKey[]>('unpaired-upserts', jid) ?? [];
-    for (const { id, timestamp } of messages) {
-      if (
-        activityTimestamp(
-          this.message({ remoteJid: jid, id, fromMe: false })?.messageTimestamp,
-        ) !== timestamp &&
-        !unprojected.some(
-          (entry) => entry.id === id && entry.timestamp === timestamp,
-        )
-      )
-        unprojected.push({ id, timestamp });
-    }
-    this.set('unpaired-upserts', jid, unprojected.length ? unprojected : null);
-    if (
-      pending.unread?.value === true ||
-      (!range &&
-        !marker &&
-        (this.get<boolean>('captured-unread', jid) ||
-          (previous?.unreadCount !== 0 && previous?.markedAsUnread !== true)))
-    ) {
-      this.set('receipt-unread-range', jid, null);
-      return;
-    }
-    let manualMarker = range?.manualMarker;
-    if (marker?.qualified && !manualMarker) {
-      if (
-        !range &&
-        messages.every(
-          (message) =>
-            message.timestamp * 1000 > marker.timestamp &&
-            message.timestamp > marker.frontier &&
-            !this.message({ remoteJid: jid, id: message.id, fromMe: false }),
-        )
-      ) {
-        manualMarker = {
-          timestamp: marker.timestamp,
-          frontier: marker.frontier,
-          version: marker.version,
-        };
-        this.set('manual-unread-marker', jid, null);
-      } else {
-        this.set('manual-unread-marker', jid, {
-          qualified: false,
-          awaitingCounter: false,
-        });
-      }
-    }
-    if (
-      manualMarker &&
-      messages.some(
-        (message) =>
-          message.timestamp * 1000 <= manualMarker.timestamp ||
-          message.timestamp <= manualMarker.frontier ||
-          range?.messages.some((member) => member.id === message.id) ||
-          this.message({ remoteJid: jid, id: message.id, fromMe: false }),
-      )
-    ) {
-      this.set('receipt-unread-range', jid, null);
-      this.set('manual-unread-marker', jid, {
-        qualified: false,
-        awaitingCounter: false,
-      });
-      return;
-    }
-    const combined = new Map(
-      range?.messages.map((message) => [message.id, message]),
+      chat.unreadCount <= 0
+    )
+      return false;
+    const incoming = incrementMessages(chat);
+    if (!incoming.length) return false;
+    const newest = incoming.reduce((a, b) =>
+      b.timestamp > a.timestamp ? b : a,
     );
-    let readFrontier: ReceiptUnreadRange['readFrontier'];
-    if (
-      !manualMarker &&
-      !marker &&
-      !pending.unread &&
-      messages.every(
-        (message) =>
-          !combined.has(message.id) &&
-          !this.message({ remoteJid: jid, id: message.id, fromMe: false }),
-      )
-    ) {
-      if (range) readFrontier = range.readFrontier;
-      else if (
-        previous &&
-        chatOutput(previous).unread === false &&
-        !this.get<boolean>('captured-unread', jid)
-      ) {
-        const timestamp = activityTimestamp(
-          this.chatMutationMessages(jid)[0]?.messageTimestamp,
-        );
-        const read = this.get<{ readAt: number }>('chat-read-observation', jid);
-        if (timestamp !== null)
-          readFrontier = {
-            timestamp,
-            ...(read ? { readAt: read.readAt } : {}),
-          };
-      }
-    }
-    for (const message of messages) {
-      if (combined.get(message.id)?.timestamp !== message.timestamp)
-        combined.set(message.id, message);
-    }
-    this.set('receipt-unread-range', jid, {
-      baseline: manualMarker
-        ? 'observed-read'
-        : marker || previous?.markedAsUnread === true
-          ? 'manual-unread'
-          : (range?.baseline ?? 'observed-read'),
-      ...(manualMarker ? { manualMarker } : {}),
-      ...(readFrontier !== undefined ? { readFrontier } : {}),
-      messages: [...combined.values()],
-    } satisfies ReceiptUnreadRange);
+    const ids = incoming
+      .filter(({ timestamp }) => timestamp === newest.timestamp)
+      .map(({ id }) => id);
+    const frontier = this.get<CounterFrontier>('counter-frontier', jid);
+    if (!frontier || newest.timestamp > frontier.timestamp)
+      this.set('counter-frontier', jid, {
+        timestamp: newest.timestamp,
+        ids,
+      } satisfies CounterFrontier);
+    else if (newest.timestamp === frontier.timestamp)
+      this.set('counter-frontier', jid, {
+        timestamp: frontier.timestamp,
+        ids: [...new Set([...frontier.ids, ...ids])],
+      } satisfies CounterFrontier);
+    return this.supersedeMarker(jid, newest);
   }
 
-  observeOwnReadReceipt(key: WAMessageKey, readAt: number): void {
+  /**
+   * An SDK increment whose messages the own device already read: content
+   * arriving late for a covered placeholder, or an out-of-order delivery.
+   */
+  private coveredIncrement(chat: ChatUpdate): boolean {
     if (
-      key.fromMe !== false ||
-      !key.id ||
-      !key.remoteJid ||
-      key.participant ||
-      !(isPn(key.remoteJid) || isLid(key.remoteJid)) ||
-      !Number.isSafeInteger(readAt) ||
-      readAt <= 0 ||
-      this.get<PendingChatState>('pending-chat', key.remoteJid)?.unread
+      !chat.id ||
+      !isUnreadCount(chat.unreadCount) ||
+      chat.unreadCount <= 0 ||
+      chat.markedAsUnread !== undefined
     )
-      return;
-    const range = this.get<ReceiptUnreadRange>(
-      'receipt-unread-range',
-      key.remoteJid,
-    );
-    const member = range?.messages.find(({ id }) => id === key.id);
-    const message = this.message(key);
-    if (
-      !range ||
-      !member ||
-      member.readAt !== undefined ||
-      !message ||
-      activityTimestamp(message.messageTimestamp) !== member.timestamp ||
-      readAt < member.timestamp
-    )
-      return;
-    member.readAt = readAt;
-    this.set('receipt-unread-range', key.remoteJid, range);
-    if (range.baseline === 'manual-unread') {
-      const previous = this.get<ReadReconciliation>(
-        'read-reconciliation',
-        key.remoteJid,
+      return false;
+    const coverage = this.get<OwnReadCoverage>('own-read', chat.id);
+    const incoming = incrementMessages(chat);
+    if (!coverage || !incoming.length) return false;
+    return incoming.every((message) => {
+      const stored = this.statement(
+        'SELECT json FROM messages WHERE jid=? AND id=? AND from_me=0',
+      ).all(chat.id!, message.id);
+      const placeholder =
+        stored.length === 1 &&
+        unreadWeight(
+          this.visibleMessage(decodeMessage(String(stored[0]!.json))),
+        ) === 'placeholder';
+      return covers(coverage, { ...message, placeholder });
+    });
+  }
+
+  /**
+   * Counted incoming messages at or after `from`: stored rows, and the newest
+   * message an SDK increment carried even if its upsert was never stored.
+   */
+  private unreadCandidates(jid: string, from: number): UnreadCandidate[] {
+    const found = new Map<string, UnreadCandidate>();
+    for (const row of this.statement(
+      'SELECT id,timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>=?',
+    ).all(jid, from)) {
+      const weight = unreadWeight(
+        this.visibleMessage(decodeMessage(String(row.json))),
       );
+      if (weight)
+        found.set(String(row.id), {
+          id: String(row.id),
+          timestamp: Number(row.timestamp),
+          placeholder: weight === 'placeholder',
+        });
+    }
+    const frontier = this.get<CounterFrontier>('counter-frontier', jid);
+    if (frontier && frontier.timestamp >= from)
+      for (const id of frontier.ids)
+        if (!found.has(id))
+          found.set(id, {
+            id,
+            timestamp: frontier.timestamp,
+            placeholder: false,
+          });
+    return [...found.values()];
+  }
+
+  private newestIncomingTimestamp(jid: string): number | null {
+    const frontier = this.get<CounterFrontier>('counter-frontier', jid);
+    for (const row of this.statement(
+      'SELECT timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>? ORDER BY timestamp DESC',
+    ).iterate(jid, frontier?.timestamp ?? 0))
+      if (
+        unreadWeight(this.visibleMessage(decodeMessage(String(row.json)))) ===
+        'message'
+      )
+        return Number(row.timestamp);
+    return frontier?.timestamp ?? null;
+  }
+
+  /**
+   * A read receipt from this account's own device (the runtime checked
+   * `userJid`). Reading the newest incoming message reads the chat, as in
+   * WhatsApp Web. A receipt for a message not stored yet waits for it.
+   */
+  observeOwnReadReceipt(key: WAMessageKey, readAt: number): void {
+    const jid = key.remoteJid;
+    if (
+      !jid ||
+      !key.id ||
+      key.fromMe !== false ||
+      !Number.isSafeInteger(readAt) ||
+      readAt <= 0
+    )
+      return;
+    const group = chatKind(jid) === 'group';
+    if (!(isPn(jid) || isLid(jid) || group) || (!group && key.participant))
+      return;
+    const rows = key.participant
+      ? this.statement(
+          'SELECT timestamp,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
+        ).all(jid, key.id, key.participant)
+      : this.statement(
+          'SELECT timestamp,json FROM messages WHERE jid=? AND id=? AND from_me=0',
+        ).all(jid, key.id);
+    if (!rows.length) {
+      const orphans = (
+        this.get<OrphanReceipt[]>('own-read-orphans', jid) ?? []
+      ).filter(
+        (orphan) =>
+          orphan.id !== key.id || orphan.participant !== key.participant,
+      );
+      orphans.push({
+        id: key.id,
+        ...(key.participant ? { participant: key.participant } : {}),
+        readAt,
+      });
+      this.set('own-read-orphans', jid, orphans.slice(-ORPHAN_RECEIPTS));
+      return;
+    }
+    // One message per ID in a chat; an ambiguous group ID proves nothing.
+    if (rows.length !== 1) return;
+    const row = rows[0]!;
+    const timestamp = Number(row.timestamp);
+    if (
+      timestamp <= 0 ||
+      readAt < timestamp ||
+      timestamp <= (this.get<number>('chat-deleted-through', jid) ?? 0) ||
+      !isIncomingUserMessage(decodeMessage(String(row.json)))
+    )
+      return;
+    const current = this.get<OwnReadCoverage>('own-read', jid);
+    const coverage: OwnReadCoverage =
+      !current || timestamp > current.timestamp
+        ? {
+            timestamp,
+            ids: [key.id],
+            readAt: Math.max(readAt, current?.readAt ?? 0),
+          }
+        : {
+            timestamp: current.timestamp,
+            ids:
+              timestamp === current.timestamp && !current.ids.includes(key.id)
+                ? [...current.ids, key.id]
+                : current.ids,
+            readAt: Math.max(readAt, current.readAt),
+          };
+    this.set('own-read', jid, coverage);
+    this.settleOwnRead(jid, coverage, { id: key.id, timestamp }, readAt);
+  }
+
+  /**
+   * A delivered incoming message the SDK did not count (an undecryptable
+   * placeholder, for one) cannot leave an earlier zero standing as read,
+   * unless the own device already read it.
+   */
+  private observeUncountedArrival(key: WAMessageKey): void {
+    const jid = key.remoteJid;
+    if (!jid || !key.id || key.fromMe !== false) return;
+    const row = this.messageRow(key);
+    const message = row
+      ? this.visibleMessage(decodeMessage(String(row.json)))
+      : undefined;
+    const weight = message && unreadWeight(message);
+    const timestamp = activityTimestamp(message?.messageTimestamp);
+    if (
+      !weight ||
+      timestamp === null ||
+      this.get<CounterFrontier>('counter-frontier', jid)?.ids.includes(key.id)
+    )
+      return;
+    const coverage = this.get<OwnReadCoverage>('own-read', jid);
+    if (
+      coverage &&
+      covers(coverage, {
+        id: key.id,
+        timestamp,
+        placeholder: weight === 'placeholder',
+      })
+    )
+      return;
+    this.statement(
+      `UPDATE chats SET json=json_set(json,'$.unreadCount',NULL,'$.markedAsUnread',NULL)
+        WHERE jid=? AND ${chatUnreadSql('json')}=0`,
+    ).run(jid);
+    this.set('chat-read-observation', jid, null);
+  }
+
+  /** Applies receipts that arrived before this incoming message was stored. */
+  private applyOrphanReceipts(key: WAMessageKey): void {
+    const jid = key.remoteJid;
+    if (!jid || !key.id || key.fromMe !== false) return;
+    const orphans = this.get<OrphanReceipt[]>('own-read-orphans', jid);
+    const matching = orphans?.filter(
+      (orphan) =>
+        orphan.id === key.id &&
+        (!orphan.participant || orphan.participant === key.participant),
+    );
+    if (!orphans || !matching?.length) return;
+    const remaining = orphans.filter((orphan) => !matching.includes(orphan));
+    this.set('own-read-orphans', jid, remaining.length ? remaining : null);
+    for (const orphan of matching)
+      this.observeOwnReadReceipt(
+        {
+          remoteJid: jid,
+          id: orphan.id,
+          fromMe: false,
+          ...(orphan.participant ? { participant: orphan.participant } : {}),
+        },
+        orphan.readAt,
+      );
+  }
+
+  private settleOwnRead(
+    jid: string,
+    coverage: OwnReadCoverage,
+    message: { id: string; timestamp: number },
+    readAt: number,
+  ): void {
+    const chat = this.chat(jid);
+    if (
+      !chat ||
+      this.unreadCandidates(jid, coverage.timestamp).some(
+        (candidate) => !covers(coverage, candidate),
+      )
+    )
+      return;
+    const pending = this.get<PendingChatState>('pending-chat', jid);
+    if (
+      this.get<UnreadMarker>('unread-marker', jid) ||
+      pending?.unread?.value === true
+    ) {
+      // Reading a message the marker already covered does not clear it.
+      const previous = this.get<ReadReconciliation>('read-reconciliation', jid);
       if (previous && previous.readAt >= readAt) return;
       const reconciliation: ReadReconciliation = {
         status: 'insufficient-evidence',
         reason: 'manual-unread-marker-unconfirmed',
         source: 'own-device-receipt',
         scope: 'message',
-        message: { id: member.id, timestamp: member.timestamp },
+        message,
         readAt,
         receivedAt: Date.now(),
       };
-      this.set('read-reconciliation', key.remoteJid, reconciliation);
-      this.event('chat-read-insufficient', {
-        jid: key.remoteJid,
-        ...reconciliation,
-      });
+      this.set('read-reconciliation', jid, reconciliation);
+      this.event('chat-read-insufficient', { jid, ...reconciliation });
       return;
     }
-    if (range.messages.some(({ readAt }) => readAt === undefined)) return;
-    if (
-      this.get<BufferedMessageKey[]>('unpaired-upserts', key.remoteJid)?.length
-    )
-      return;
-    if (range.manualMarker && range.messages.some(({ notified }) => !notified))
-      return;
-    this.observeChat({ id: key.remoteJid, unreadCount: 0 });
+    if (chatOutput(chat).unread === false && !pending?.unread) return;
+    this.observeChat({ id: jid, unreadCount: 0 });
     const observation = {
       source: 'own-device-receipts',
-      scope: 'tracked-incoming-messages',
-      messages: range.messages.map(({ id, timestamp }) => ({ id, timestamp })),
-      readAt: Math.max(...range.messages.map(({ readAt }) => readAt ?? 0)),
-      ...(range.manualMarker
-        ? { replacedManualMarker: range.manualMarker }
-        : {}),
+      scope: 'newest-incoming',
+      messages: coverage.ids.map((id) => ({
+        id,
+        timestamp: coverage.timestamp,
+      })),
+      readAt: coverage.readAt,
     };
-    this.set('chat-read-observation', key.remoteJid, observation);
-    this.event('chat-read-receipts', { jid: key.remoteJid, ...observation });
+    this.set('chat-read-observation', jid, observation);
+    this.event('chat-read-receipts', { jid, ...observation });
   }
 
   private observeActivity(
@@ -2025,96 +2001,6 @@ export class Store {
     });
   }
 
-  captureMessageRange(
-    message: WAMessage,
-    phase: 'buffered' | 'observed' = 'buffered',
-  ): void {
-    const { remoteJid: jid, id, fromMe, participant } = message.key;
-    if (
-      !jid ||
-      fromMe !== false ||
-      participant ||
-      isReaction(message) ||
-      isMessageEdit(message) ||
-      this.isFailedReplay(message)
-    )
-      return;
-    const timestamp = activityTimestamp(message.messageTimestamp);
-    const covered =
-      this.get<BufferedMessageKey[]>('read-covered-upserts', jid) ?? [];
-    if (
-      covered.some((entry) => entry.id === id && entry.timestamp === timestamp)
-    ) {
-      if (phase === 'observed') {
-        const remaining = covered.filter(
-          (entry) => entry.id !== id || entry.timestamp !== timestamp,
-        );
-        this.set(
-          'read-covered-upserts',
-          jid,
-          remaining.length ? remaining : null,
-        );
-      }
-      return;
-    }
-    const pending =
-      this.get<BufferedMessageKey[]>('unpaired-upserts', jid) ?? [];
-    const captured = pending.some(
-      (entry) => entry.id === id && entry.timestamp === timestamp,
-    );
-    if (phase === 'observed' && captured) {
-      const remaining = pending.filter(
-        (entry) => entry.id !== id || entry.timestamp !== timestamp,
-      );
-      this.set('unpaired-upserts', jid, remaining.length ? remaining : null);
-    }
-    const range = this.get<ReceiptUnreadRange>('receipt-unread-range', jid);
-    if (
-      range?.messages.some(
-        (member) => member.id === id && member.timestamp === timestamp,
-      )
-    )
-      return;
-    const previous = this.message(message.key);
-    if (
-      phase === 'observed' &&
-      !captured &&
-      previous &&
-      activityTimestamp(previous.messageTimestamp) === timestamp
-    )
-      return;
-    const marker = this.get<ManualUnreadMarker>('manual-unread-marker', jid);
-    if (phase === 'buffered' && id) {
-      if (
-        !range &&
-        !marker &&
-        previous &&
-        activityTimestamp(previous.messageTimestamp) === timestamp
-      )
-        return;
-      this.set('unpaired-upserts', jid, [
-        ...pending.filter(
-          (entry) => entry.id !== id || entry.timestamp !== timestamp,
-        ),
-        { id, timestamp },
-      ] satisfies BufferedMessageKey[]);
-      return;
-    }
-    if (!range && !marker && !captured) return;
-    // An unpaired arrival can precede the first range. Its observation does
-    // not restore the earlier zero as a complete baseline for later receipts.
-    this.set('captured-unread', jid, true);
-    this.set('receipt-unread-range', jid, null);
-    this.set('read-reconciliation', jid, null);
-    this.set(
-      'manual-unread-marker',
-      jid,
-      marker || range?.manualMarker
-        ? { qualified: false, awaitingCounter: false }
-        : null,
-    );
-  }
-
   observeMessage(
     message: WAMessage,
     chatObserved = true,
@@ -2146,19 +2032,17 @@ export class Store {
         return;
       }
       const reaction = isReaction(message);
-      if ((chatObserved || source !== undefined) && !reaction) {
-        this.captureMessageRange(message, 'observed');
-        const jid = message.key.remoteJid;
-        if (jid && this.get<boolean>('captured-unread', jid)) {
-          // Uncovered observed content (also replayed after a crash) cannot
-          // preserve an earlier zero as the current complete read baseline.
-          this.statement(
-            `UPDATE chats SET json=json_set(json,'$.unreadCount',NULL,'$.markedAsUnread',NULL)
-              WHERE jid=? AND ${chatUnreadSql('json')}=0`,
-          ).run(jid);
-          this.set('chat-read-observation', jid, null);
-        }
-      }
+      // A redelivered message was already accounted for when first counted.
+      const stored =
+        source !== undefined && message.key.fromMe === false
+          ? this.message(message.key)
+          : undefined;
+      const arrival =
+        source !== undefined &&
+        (!stored ||
+          !unreadWeight(stored) ||
+          activityTimestamp(stored.messageTimestamp) !==
+            activityTimestamp(message.messageTimestamp));
       this.writeObservedMessage(message, chatObserved);
       this.retryMessageEdits(message.key);
       // Group history sync can carry the author only on the message, not its key.
@@ -2171,32 +2055,8 @@ export class Store {
         !message.key.remoteJid
       )
         return;
-      const range = this.get<ReceiptUnreadRange>(
-        'receipt-unread-range',
-        message.key.remoteJid,
-      );
-      const member = range?.messages.find(({ id }) => id === message.key.id);
-      if (!range || (!member && range.readFrontier === undefined)) return;
-      if (
-        member &&
-        source === 'notify' &&
-        message.key.fromMe === false &&
-        !message.key.participant &&
-        activityTimestamp(message.messageTimestamp) === member.timestamp
-      )
-        member.notified = true;
-      else {
-        delete range.readFrontier;
-        if (range.manualMarker && source !== undefined) {
-          range.baseline = 'manual-unread';
-          delete range.manualMarker;
-          this.set('manual-unread-marker', message.key.remoteJid, {
-            qualified: false,
-            awaitingCounter: false,
-          });
-        }
-      }
-      this.set('receipt-unread-range', message.key.remoteJid, range);
+      if (arrival) this.observeUncountedArrival(message.key);
+      this.applyOrphanReceipts(message.key);
     });
   }
 
