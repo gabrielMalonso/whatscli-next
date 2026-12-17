@@ -433,6 +433,40 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
       await cli.close();
     }
   },
+  // The phone's read-self receipt reads the newest message, also in a group,
+  // where the SDK puts the account (the reader) in the key's participant.
+  async 'own-device-read'({ steps }) {
+    const cli = cliRuntime();
+    try {
+      const [messages, receipts] = split(
+        steps,
+        (step) =>
+          step.event === 'messages.upsert' &&
+          (step.data as { messages: WAMessage[] }).messages.some(
+            (message) => message.key.remoteJid === GROUP,
+          ),
+      );
+      cli.replay(messages);
+      assert.equal((await cli.chat(jids.anaLid))?.unread, true);
+      assert.equal((await cli.chat(GROUP))?.unread, true);
+      cli.replay(receipts);
+      for (const [jid, id] of [
+        [jids.anaLid, 'FICTIONAL-READ-DIRECT'],
+        [GROUP, 'FICTIONAL-READ-GROUP'],
+      ] as const) {
+        const chat = await cli.chat(jid);
+        assert.equal(chat?.unread, false, jid);
+        assert.deepEqual(chat?.readObservation, {
+          source: 'own-device-receipts',
+          scope: 'newest-incoming',
+          messages: [{ id, timestamp: T0 }],
+          readAt: T0 + 5,
+        });
+      }
+    } finally {
+      await cli.close();
+    }
+  },
 };
 
 async function placeholder({ steps }: Fixture, id: string) {
