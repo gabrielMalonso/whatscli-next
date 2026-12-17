@@ -38,3 +38,16 @@ The [unread gabarito](read-unread.md#own-device-read-receipts) found these diffe
 | Receipt arrives before its message (reconnect)               | read                     | unread                          | rigidity  | the receipt waits for its message                          |
 | Another participant reads a group message                    | unread                   | unread                          | guarantee | kept                                                       |
 | An agent reads the chat through the CLI                      | unread                   | unread                          | guarantee | kept: the CLI never marks read by reading                  |
+
+## Second example: read/unread from the CLI
+
+The read/unread gabarito followed a chat where the CLI marked a chat read and then unread right after two replies; WhatsApp Web kept the plain count instead of the unread marker. Reading WhatsApp Web's code showed that it compares the patch's message range with its own and discards the mark when its own range encloses the received one ([read range](read-unread.md#app-state-mutations-and-local-echoes)). Times, chats and contents are omitted.
+
+| Scenario                                                       | WhatsApp Web                        | CLI before                                       | Class    | Rule now                                                     |
+| -------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------ | -------- | ------------------------------------------------------------ |
+| Two replies, the first stored a second before the server stamp | read, then unread marker            | range cites the newest second only: both ignored | rigidity | range in WhatsApp Web's shape, own messages from 2 s earlier |
+| One reply, or none, then read and unread                       | read, then unread marker            | applied only when no reply straddled a second    | rigidity | same rule                                                    |
+| An incoming message the CLI has not stored                     | keeps its count                     | ignored                                          | agrees   | kept: the range still omits it, so WhatsApp Web discards     |
+| The account reads on the phone                                 | read by its read receipt, no patch  | read (own-device receipt)                        | agrees   | kept                                                         |
+| `read` sends no read receipt                                   | (a person's device sends a receipt) | app-state only                                   | owner    | kept for now: a receipt shows blue ticks to the contact      |
+| Archive with the same range                                    | not observed                        | newest-second range                              | open     | unchanged until WhatsApp Web's archive comparison is read    |

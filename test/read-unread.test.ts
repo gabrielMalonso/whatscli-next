@@ -47,7 +47,11 @@ function fixture() {
           calls++;
           assert.equal(jid, pn);
           assert.ok('markRead' in mod);
-          assert.deepEqual(mod.lastMessages, [last]);
+          // read/unread cite WhatsApp Web's range (docs/decisions.md).
+          assert.deepEqual(mod.lastMessages, {
+            lastMessageTimestamp: last.messageTimestamp,
+            messages: [{ key: last.key, timestamp: last.messageTimestamp }],
+          });
           const patch = chatModificationToAppPatch(mod, jid);
           const action = getChatAppStateAction(
             { index: patch.index, syncAction: { value: patch.syncAction } },

@@ -49,6 +49,7 @@ import {
   fold,
   incomingLevel,
   isIncomingUserMessage,
+  isOwnRangeMessage,
   isPersonMessage,
   isReaction,
   knownLidSql,
@@ -124,6 +125,16 @@ function archiveView(
 
 /** Own-device receipts kept per chat while their messages are not stored. */
 const ORPHAN_RECEIPTS = 64;
+
+/**
+ * Own messages stored up to this many seconds before a read range's boundary
+ * also enter it: the CLI stores its send clock, which can trail the server
+ * stamp other devices see by a second.
+ */
+export const OWN_CLOCK_MARGIN_SECONDS = 2;
+
+/** WhatsApp Web lists at most this many messages in a message range. */
+const MESSAGE_RANGE_LIMIT = 1000;
 
 type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
 
@@ -2502,6 +2513,78 @@ export class Store {
     )
       .all(jid, jid)
       .map((row) => this.visibleMessage(decodeMessage(String(row.json))));
+  }
+
+  /**
+   * The message range of a `read`/`unread` patch, in WhatsApp Web's shape
+   * (`constructMessageRange`): `lastMessageTimestamp` is the newest counted
+   * incoming message, and `messages` lists the counted incoming messages of
+   * that second and every own message from it on. WhatsApp Web discards a
+   * mark whose range its own range encloses, and it stamps our sends with the
+   * server's clock while we store the send clock, up to a second earlier; so
+   * own messages stored up to `OWN_CLOCK_MARGIN_SECONDS` earlier enter too
+   * (an extra one is harmless, a missing one is not). Without counted
+   * incoming messages, the newest own message sets the boundary. Null when
+   * the chat has no message either way.
+   */
+  chatReadRange(
+    jid: string,
+  ): proto.SyncActionValue.ISyncActionMessageRange | null {
+    let last: number | null = null;
+    for (const row of this.statement(
+      'SELECT timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>0 ORDER BY timestamp DESC',
+    ).iterate(jid))
+      if (unreadWeight(this.visibleMessage(decodeMessage(String(row.json))))) {
+        last = Number(row.timestamp);
+        break;
+      }
+    if (last === null)
+      for (const row of this.statement(
+        'SELECT timestamp,json FROM messages WHERE jid=? AND from_me=1 AND timestamp>0 ORDER BY timestamp DESC',
+      ).iterate(jid))
+        if (isOwnRangeMessage(decodeMessage(String(row.json)))) {
+          last = Number(row.timestamp);
+          break;
+        }
+    if (last === null) return null;
+    const incoming: proto.SyncActionValue.ISyncActionMessage[] = [];
+    const own: proto.SyncActionValue.ISyncActionMessage[] = [];
+    for (const row of this.statement(
+      'SELECT id,timestamp,from_me,json FROM messages WHERE jid=? AND timestamp>=? ORDER BY timestamp DESC,rowid DESC',
+    ).all(jid, last - OWN_CLOCK_MARGIN_SECONDS)) {
+      const timestamp = Number(row.timestamp);
+      // Deletion redacts content; an own message keeps its kind for the range.
+      const stored = decodeMessage(String(row.json));
+      const fromMe = Number(row.from_me) === 1;
+      if (
+        fromMe
+          ? !isOwnRangeMessage(stored)
+          : timestamp !== last || !unreadWeight(this.visibleMessage(stored))
+      )
+        continue;
+      const participant = messageParticipant(stored);
+      if (!fromMe && !participant && jid.endsWith('@g.us'))
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'An incoming group message in the read range has no recorded author; nothing was changed',
+          { details: { reason: 'incomplete-message-key' } },
+        );
+      (fromMe ? own : incoming).push({
+        key: {
+          remoteJid: stored.key.remoteJid ?? jid,
+          fromMe,
+          id: String(row.id),
+          ...(participant
+            ? { participant: jidNormalizedUser(participant) }
+            : {}),
+        },
+        timestamp,
+      });
+    }
+    return {
+      lastMessageTimestamp: last,
+      messages: [...incoming, ...own].slice(0, MESSAGE_RANGE_LIMIT),
+    };
   }
 
   search(

@@ -1819,14 +1819,24 @@ export function createRuntime(
                 'A stored last message with timestamp is required',
                 { details: { reason: 'no-timestamped-message' } },
               );
+            // Refuses a group range with an incoming message of unknown author.
+            if (command.command === 'mark-read')
+              store.chatReadRange(command.jid);
           },
           async () => {
-            const lastMessages = store
-              .chatMutationMessages(command.jid)
-              .map(({ key, messageTimestamp }) => ({
-                key,
-                messageTimestamp: toNumber(messageTimestamp ?? 0),
-              }));
+            const boundary = () =>
+              store
+                .chatMutationMessages(command.jid)
+                .map(({ key, messageTimestamp }) => ({
+                  key,
+                  messageTimestamp: toNumber(messageTimestamp ?? 0),
+                }));
+            // read/unread cite WhatsApp Web's range, or it discards the mark
+            // (docs/decisions.md). Archive keeps the newest-second boundary.
+            const lastMessages =
+              command.command === 'archive'
+                ? boundary()
+                : (store.chatReadRange(command.jid) ?? boundary());
             const patch =
               command.command === 'archive'
                 ? { archive: command.value, lastMessages }

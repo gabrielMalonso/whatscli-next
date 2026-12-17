@@ -988,10 +988,16 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         },
       ],
     });
-    const lastKeys = (index: number) =>
-      (
-        f.modifies[index]![0] as { lastMessages: { key: WAMessageKey }[] }
-      ).lastMessages.map(({ key }) => [key.remoteJid, key.id]);
+    // Archive sends a message list, read a ready range (docs/decisions.md).
+    const lastKeys = (index: number) => {
+      const { lastMessages } = f.modifies[index]![0] as {
+        lastMessages:
+          { key: WAMessageKey }[] | { messages: { key: WAMessageKey }[] };
+      };
+      return (
+        Array.isArray(lastMessages) ? lastMessages : lastMessages.messages
+      ).map(({ key }) => [key.remoteJid, key.id]);
+    };
 
     for (const [kind, field] of [
       ['archive', 'archived'],

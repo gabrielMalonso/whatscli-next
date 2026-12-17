@@ -148,6 +148,25 @@ export function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
 }
 
 /**
+ * An own message as WhatsApp Web lists it in a read message range: any own
+ * message except system stubs and reaction, protocol or edit envelopes, which
+ * are not chat messages there. Deleted, failed and automated sends still
+ * enter: the CLI cannot always tell them apart, and an extra own message
+ * never stops WhatsApp Web from accepting the range, while a missing one can.
+ */
+export function isOwnRangeMessage(message: WAMessage): boolean {
+  if (message.key.fromMe !== true || hasStubType(message)) return false;
+  const content = normalizeMessageContent(message.message);
+  return !(
+    content &&
+    (isMessageEdit(message) ||
+      content.protocolMessage ||
+      content.reactionMessage ||
+      content.encReactionMessage)
+  );
+}
+
+/**
  * How an incoming message counts toward unread: a message (as the SDK counts
  * it), an unavailable placeholder, or not at all (reactions, envelopes,
  * system stubs).

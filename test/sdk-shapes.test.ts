@@ -313,6 +313,15 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
           messageTimestamp: T0 - 10,
           message: { conversation: 'Última' },
         });
+        store.observeMessage({
+          key: {
+            remoteJid: jids.anaLid,
+            id: 'FICTIONAL-REPLY',
+            fromMe: true,
+          },
+          messageTimestamp: T0 - 5,
+          message: { conversation: 'Resposta' },
+        });
       },
       // The SDK echoes the CLI's own requestId; replay its events with it.
       chatModify: async (emit, ...args) => {
@@ -366,6 +375,46 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
         [
           ['archive', jids.anaLid, 'fictional-archive'],
           ['markRead', jids.anaLid, 'fictional-mark-read'],
+        ],
+      );
+      // Archive cites the newest second; mark-read the range the fixture
+      // passed through the SDK, in WhatsApp Web's shape.
+      assert.deepEqual(
+        modifies.map(([mod]) =>
+          'lastMessages' in mod ? mod.lastMessages : null,
+        ),
+        [
+          [
+            {
+              key: {
+                remoteJid: jids.anaLid,
+                id: 'FICTIONAL-REPLY',
+                fromMe: true,
+              },
+              messageTimestamp: T0 - 5,
+            },
+          ],
+          {
+            lastMessageTimestamp: T0 - 10,
+            messages: [
+              {
+                key: {
+                  remoteJid: jids.anaLid,
+                  fromMe: false,
+                  id: 'FICTIONAL-LAST',
+                },
+                timestamp: T0 - 10,
+              },
+              {
+                key: {
+                  remoteJid: jids.anaLid,
+                  fromMe: true,
+                  id: 'FICTIONAL-REPLY',
+                },
+                timestamp: T0 - 5,
+              },
+            ],
+          },
         ],
       );
       const chat = await cli.chat(jids.anaLid);

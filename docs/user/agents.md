@@ -85,5 +85,6 @@ Refusals carry a stable `details.reason`, and `details.next` when there is a com
 | `unavailable-incoming`   | Guard: wait for content, then `retry`                                                                         |
 | `recipient-not-allowed`  | Runtime started with `--allow-jid` for another JID; no next step                                              |
 | `no-timestamped-message` | The chat has no stored message with a timestamp to build the patch from; no next step                         |
+| `incomplete-message-key` | `read`/`unread` in a group: an incoming message to cite has no recorded author; nothing changed, no next step |
 
 See [chat state](chat-state.md), [history](history.md), [runtime](../operations/runtime.md), and [backup](../operations/backup.md).
