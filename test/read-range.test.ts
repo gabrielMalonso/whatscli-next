@@ -409,7 +409,7 @@ test('without incoming messages the newest own message sets the boundary', async
   }
 });
 
-test('reactions, envelopes and system stubs stay out; an undecryptable message counts', async () => {
+test('reactions, envelopes and system stubs stay out; undecryptable messages count', async () => {
   const f = fixture(jid, [
     text('in-old', false, T - 30),
     {
@@ -458,11 +458,17 @@ test('reactions, envelopes and system stubs stay out; an undecryptable message c
       messageTimestamp: T + 4,
       messageStubType: proto.WebMessageInfo.StubType.E2E_ENCRYPTED,
     },
+    // Sent from the phone, undecryptable here; WhatsApp Web has its content.
+    {
+      key: { id: 'own-ciphertext', fromMe: true },
+      messageTimestamp: T + 5,
+      messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
+    },
   ]);
   try {
     const range = await f.mark('mark-read', true);
     assert.equal(range.last, T - 10);
-    assert.deepEqual(ids(range), ['in-ciphertext', 'reply']);
+    assert.deepEqual(ids(range), ['in-ciphertext', 'own-ciphertext', 'reply']);
   } finally {
     await f.close();
   }

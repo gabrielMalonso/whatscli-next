@@ -150,12 +150,15 @@ export function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
 /**
  * An own message as WhatsApp Web lists it in a read message range: any own
  * message except system stubs and reaction, protocol or edit envelopes, which
- * are not chat messages there. Deleted, failed and automated sends still
- * enter: the CLI cannot always tell them apart, and an extra own message
- * never stops WhatsApp Web from accepting the range, while a missing one can.
+ * are not chat messages there. Deleted, failed and automated sends, and own
+ * messages from another device that arrived undecryptable, still enter: the
+ * CLI cannot always tell them apart, and an extra own message never stops
+ * WhatsApp Web from accepting the range, while a missing one can.
  */
 export function isOwnRangeMessage(message: WAMessage): boolean {
-  if (message.key.fromMe !== true || hasStubType(message)) return false;
+  if (message.key.fromMe !== true) return false;
+  if (hasStubType(message))
+    return message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
   const content = normalizeMessageContent(message.message);
   return !(
     content &&
