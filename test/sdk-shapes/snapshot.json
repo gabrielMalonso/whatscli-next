@@ -1538,7 +1538,7 @@
     ]
   },
   "app-state-local-echo": {
-    "input": "The CLI's own archive and mark-read through chatModify with a requestId; the fake server accepts each patch at the next version.",
+    "input": "The CLI's own archive (newest-second message list) and mark-read (a ready message range in WhatsApp Web's shape: the newest incoming message and a later own reply) through chatModify with a requestId; the fake server accepts each patch at the next version.",
     "shape": [
       "[0] app-state.update = {}",
       "[0] app-state.update.collection = \"regular_low\"",
@@ -1581,11 +1581,15 @@
       "[3] app-state.update.kind = \"chat-action\"",
       "[3] app-state.update.messageRange = {}",
       "[3] app-state.update.messageRange.lastMessageTimestamp = 1767225590",
-      "[3] app-state.update.messageRange.messages = Array(1)",
+      "[3] app-state.update.messageRange.messages = Array(2)",
       "[3] app-state.update.messageRange.messages[0] = {}",
       "[3] app-state.update.messageRange.messages[0].fromMe = false",
       "[3] app-state.update.messageRange.messages[0].id = \"FICTIONAL-LAST\"",
       "[3] app-state.update.messageRange.messages[0].timestamp = 1767225590",
+      "[3] app-state.update.messageRange.messages[1] = {}",
+      "[3] app-state.update.messageRange.messages[1].fromMe = true",
+      "[3] app-state.update.messageRange.messages[1].id = \"FICTIONAL-REPLY\"",
+      "[3] app-state.update.messageRange.messages[1].timestamp = 1767225595",
       "[3] app-state.update.requestId = \"FICTIONAL-REQUEST-READ\"",
       "[3] app-state.update.source = \"local-echo\"",
       "[3] app-state.update.timestamp = 1767225600000",

@@ -524,7 +524,7 @@ const scenarios: Scenario[] = [
   {
     name: 'app-state-local-echo',
     input:
-      "The CLI's own archive and mark-read through chatModify with a requestId; the fake server accepts each patch at the next version.",
+      "The CLI's own archive (newest-second message list) and mark-read (a ready message range in WhatsApp Web's shape: the newest incoming message and a later own reply) through chatModify with a requestId; the fake server accepts each patch at the next version.",
     run: async (sdk) => {
       await appStateServer(sdk);
       const lastMessages = [
@@ -539,9 +539,34 @@ const scenarios: Scenario[] = [
         }),
       );
       await sdk.run(() =>
-        sdk.sock.chatModify({ markRead: true, lastMessages }, jids.anaLid, {
-          requestId: 'FICTIONAL-REQUEST-READ',
-        }),
+        sdk.sock.chatModify(
+          {
+            markRead: true,
+            lastMessages: {
+              lastMessageTimestamp: T0 - 10,
+              messages: [
+                {
+                  key: {
+                    remoteJid: jids.anaLid,
+                    fromMe: false,
+                    id: 'FICTIONAL-LAST',
+                  },
+                  timestamp: T0 - 10,
+                },
+                {
+                  key: {
+                    remoteJid: jids.anaLid,
+                    fromMe: true,
+                    id: 'FICTIONAL-REPLY',
+                  },
+                  timestamp: T0 - 5,
+                },
+              ],
+            },
+          },
+          jids.anaLid,
+          { requestId: 'FICTIONAL-REQUEST-READ' },
+        ),
       );
     },
   },
