@@ -36,6 +36,23 @@ export function unprovenRoute(
   };
 }
 
+/**
+ * The stanza attributes that tell the account's other devices which phone number
+ * a proven-route send went to, as WhatsApp Web does with `peer_recipient_pn` on a
+ * 1:1 send to a LID (docs/decisions.md). The phone number is the exact PN the
+ * operator named, read from the persisted intent; never one from the SDK's cache,
+ * LID digits or an unproven route. A conflicting pair never reaches here: it
+ * leaves the route `unproven`, on the PN.
+ */
+export function peerRecipientAttributes(
+  operationJid: string,
+  route: SendRoute | undefined,
+): { additionalAttributes: { peer_recipient_pn: string } } | undefined {
+  if (route?.status !== 'proven' || !isPn(operationJid) || !isLid(route.jid))
+    return;
+  return { additionalAttributes: { peer_recipient_pn: operationJid } };
+}
+
 /** Accept only a canonical user/device JID in its own domain, using SDK normalization. */
 export function receiptUserJid(jid: string): string | undefined {
   const decoded = jidDecode(jid);

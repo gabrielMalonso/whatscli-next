@@ -1,10 +1,10 @@
 {
   "repository": "gabrielMalonso/Baileys",
-  "sourceCommit": "8d187506412c537890cb5565ad524db05177d743",
+  "sourceCommit": "b197a56d74dab4442a25d1b2c9106b85c2ff6227",
   "upstreamVersion": "7.2.0",
   "upstreamCommit": "a21a6e4cdc23aaaed7d75ef8435c2279705c307c",
-  "version": "7.2.0-gabriel.8d187506412c",
-  "tag": "sdk-8d187506412c537890cb5565ad524db05177d743",
-  "integrity": "sha512-CKywTzCVuw9+tcO6hKKjpZEXYM0OybPvJC9ZKITKAqCJyEUck81KyzxuXnhFEe0kOr4wf6J4X/GVLGrMLXdrQw==",
-  "tarball": "https://github.com/gabrielMalonso/Baileys/releases/download/sdk-8d187506412c537890cb5565ad524db05177d743/baileys.tgz"
+  "version": "7.2.0-gabriel.b197a56d74da",
+  "tag": "sdk-b197a56d74dab4442a25d1b2c9106b85c2ff6227",
+  "integrity": "sha512-79xeZGIBfaIIP+fITYdTbFDYRS4UQnn8SSMBk2y5Pirhuk6gDOU80pft2YSsDXcDP5Ihvo3uI/P8esrhTOoDGQ==",
+  "tarball": "https://github.com/gabrielMalonso/Baileys/releases/download/sdk-b197a56d74dab4442a25d1b2c9106b85c2ff6227/baileys.tgz"
 }

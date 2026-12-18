@@ -34,6 +34,8 @@ Offline query returning exact identifiers, verification status, contact metadata
 
 Contradictory evidence (including a PN send's USync route query returning a different LID, `source: "baileys.executeUSyncQuery/lid"`) is retained permanently; conflicting PNs route to the exact PN rather than either LID.
 
+A send on a `proven` route tells the account's other devices the PN you named (`peer_recipient_pn`, as WhatsApp Web does), so they show the number on the LID conversation. The CLI never sends a PN it took from a LID, from the SDK's cache or from an unproven route, and a direct send to a LID names none ([sending](sending.md#files-contact-cards-routes-and-downloads)).
+
 ## Look up contacts (`contacts`)
 
 Offline lookup finding candidate PN/LID JIDs by observed `name`, `verifiedName`, `notify` (case/accent-insensitive substring, `>= 2` chars), or phone digits (`>= 3` digits; never matches LID digits or group subjects).

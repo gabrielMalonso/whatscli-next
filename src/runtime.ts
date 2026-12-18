@@ -60,7 +60,7 @@ import { commandFields, resultFields } from './observability-context.js';
 import { observeProcess } from './observability-runtime.js';
 import { CommandError, errorResponse } from './errors.js';
 import { createBackup } from './backup.js';
-import { unprovenRoute } from './send-route.js';
+import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { contactCard } from './contact-card.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
@@ -582,6 +582,9 @@ export function createRuntime(
         diagnostics,
       )
     : pino({ level: 'warn' }, diagnostics);
+  // From the persisted intent: the operator's PN and the route pinned before invocation.
+  const peerRecipient = (record: RequestRecord) =>
+    peerRecipientAttributes(record.operation.jid, record.route);
   const sendPreparation = {
     pending: new Map<string, Promise<void>>(),
     async route(jid: string): Promise<SendRoute> {
@@ -1631,6 +1634,7 @@ export function createRuntime(
                 ...(record.quote
                   ? { quoted: quotedMessage(record.quote) }
                   : {}),
+                ...peerRecipient(record),
               },
             );
           },
@@ -1662,12 +1666,12 @@ export function createRuntime(
             vcard: card.vcard,
           },
           () => validateTarget(command.jid, true),
-          async (messageId, destination) => {
+          async (messageId, destination, record) => {
             if (!messageId) throw new Error('Missing persisted message ID');
             return connected().sendMessage(
               destination,
               { contacts: { displayName: card.displayName, contacts: [card] } },
-              { messageId },
+              { messageId, ...peerRecipient(record) },
             );
           },
           sendPreparation,
@@ -1690,7 +1694,7 @@ export function createRuntime(
           command.key,
           placeholder,
           () => validateTarget(command.jid, true),
-          async (messageId, destination) => {
+          async (messageId, destination, record) => {
             if (!messageId) throw new Error('Missing persisted message ID');
             if (!prepared) throw new Error('Missing prepared file buffer');
             return connected().sendMessage(
@@ -1701,7 +1705,7 @@ export function createRuntime(
                 fileName: basename(command.path),
                 caption: command.caption,
               },
-              { messageId },
+              { messageId, ...peerRecipient(record) },
             );
           },
           {

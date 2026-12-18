@@ -51,3 +51,15 @@ The read/unread gabarito followed a chat where the CLI marked a chat read and th
 | The account reads on the phone                                 | read by its read receipt, no patch  | read (own-device receipt)                        | agrees   | kept                                                         |
 | `read` sends no read receipt                                   | (a person's device sends a receipt) | app-state only                                   | owner    | kept for now: a receipt shows blue ticks to the contact      |
 | Archive with the same range                                    | not observed                        | newest-second range                              | open     | unchanged until WhatsApp Web's archive comparison is read    |
+
+## Third example: first message to a phone number
+
+The gabarito followed a first message the CLI sent to a phone number on a `proven` route. WhatsApp Web, on another device of the same account, showed the new LID conversation as "unknown user" until the person replied. Reading WhatsApp Web's code showed where it learns the phone number of a LID conversation: `WAWebProcessPhoneNumberMapping` records the pair from `peer_recipient_pn` on the account's own messages from other devices, and `WAWebSendMsgCreateFanoutStanza` puts that attribute on every 1:1 send to a LID whose number it knows. In the account's store, every own message WhatsApp Web had sent to a LID conversation arrived with `remoteJidAlt` (the SDK's name for it), and none sent by the CLI did. WhatsApp Web never emits `pnForLidChatAction`; it only applies one that arrives. Times, chats and contents are omitted.
+
+| Scenario                                         | WhatsApp Web                     | CLI before               | Class     | Rule now                                                  |
+| ------------------------------------------------ | -------------------------------- | ------------------------ | --------- | --------------------------------------------------------- |
+| First send to a phone number (route `proven`)    | sends `peer_recipient_pn`        | LID only: "unknown user" | rigidity  | the proven send carries the PN the operator named         |
+| The person replies                               | number shown (`sender_pn`)       | number shown             | agrees    | kept                                                      |
+| Send to a phone number whose route is `unproven` | (sends to the PN)                | sends to the PN          | agrees    | kept: no attribute                                        |
+| Direct send to a LID                             | sends the number it has learned  | no PN                    | guarantee | kept: the CLI sends no PN the operator did not name       |
+| Repair an unknown conversation without a message | never emits `pnForLidChatAction` | nothing                  | agrees    | kept: no app-state write; the next proven send repairs it |

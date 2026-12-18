@@ -1597,7 +1597,7 @@
     ]
   },
   "send-receipts": {
-    "input": "The account sends a text to Ana's LID (the CLI's proven route) through the SDK's own relay: the fake server answers the device and prekey queries with fictional devices (Ana's phone, the account's phone), then acks the stanza, and Ana's phone sends delivery and read receipts.",
+    "input": "The account sends a text to Ana's LID (the CLI's proven route from Ana's PN, with the CLI's peer_recipient_pn) through the SDK's own relay: the fake server answers the device and prekey queries with fictional devices (Ana's phone, the account's phone), then acks the stanza, and Ana's phone sends delivery and read receipts. `stanza` is the relayed <message>: its attributes and the devices its <participants> address, without ciphertext.",
     "shape": [
       "[0] messages.update = Array(1)",
       "[0] messages.update[0] = {}",
@@ -1662,7 +1662,16 @@
       "returned.sendMessage.messageSecret ~ null",
       "returned.sendMessage.messageStubType ~ null",
       "returned.sendMessage.participant ~ null",
-      "returned.sendMessage.pushName ~ null"
+      "returned.sendMessage.pushName ~ null",
+      "returned.stanza = {}",
+      "returned.stanza.attrs = {}",
+      "returned.stanza.attrs.id = \"FICTIONAL-OWN-SEND\"",
+      "returned.stanza.attrs.peer_recipient_pn = \"12025550101@s.whatsapp.net\"",
+      "returned.stanza.attrs.to = \"200000000000101@lid\"",
+      "returned.stanza.attrs.type = \"text\"",
+      "returned.stanza.participants = Array(2)",
+      "returned.stanza.participants[0] = \"200000000000100@lid\"",
+      "returned.stanza.participants[1] = \"200000000000101@lid\""
     ]
   },
   "own-device-read": {
