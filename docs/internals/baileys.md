@@ -4,11 +4,13 @@ SDK source, patches, tests, and compiled releases live in [gabrielMalonso/Bailey
 
 ## Current pin
 
-- **Version**: `7.2.0-gabriel.8d187506412c` (upstream `v7.2.0`, source commit `8d18750`). `baileys.json` is the source of truth.
+- **Version**: `7.2.0-gabriel.b197a56d74da` (upstream `v7.2.0`, source commit `b197a56`). `baileys.json` is the source of truth.
 - **Fork model**: an upstream release tag plus one owned patch, rebuilt on each upstream upgrade. The patch adds:
   - the `app-state.update` event (`ChatAppStateAction` with sources `sync` and `local-echo`, and `AppStatePatchResponse`) and `chatModify(mod, jid, { requestId })`, which [read/unread tracking](read-unread.md) depends on;
   - skipping app-state `REMOVE` records;
-  - an `isRealMessage` fix for encrypted edits.
+  - an `isRealMessage` fix for encrypted edits;
+  - `sendMessage(jid, content, { additionalAttributes })` passing those attributes to the `<message>` stanza, as `relayMessage` already did. The CLI uses it for `peer_recipient_pn` on proven-route sends; the SDK holds no rule about it. Rebuilding `sendMessage` from `generateWAMessage` and `relayMessage` in the CLI would have copied its generation options and every test's fake socket.
+- **Stanza of a proven-route send**: `<message id to=<LID> type peer_recipient_pn=<PN>>` with one `<participants>` holding the `<to>` nodes for the recipient's devices (the message) and the account's own devices (`deviceSentMessage` with `destinationJid=<LID>`, no PN inside, as in WhatsApp Web). The attribute is outside the ciphertext, so encryption and fan-out are unchanged. Retries of the CLI's own sends never happen (outgoing content is withheld), so no resent stanza needs it.
 - **7.2 behaviour the CLI relies on**: the SDK answers top-level `<status>` stanzas itself (receipt once decrypted, otherwise ack or nack); the auth key store implements optional `listIds` (new `message-secret` key type); a code-less `<stream:error>` closes with `408` (connection lost, auto-retried) instead of `500`; a refused `pair code` request fails instead of returning a code; decrypted edits arrive as `messages.update` with `editedMessage`, which the runtime strips so an edit is processed once (the CLI decrypts and validates the raw `secretEncryptedMessage` upsert itself, whose target key the socket has already rewritten into the account's perspective when another person sent it); the SDK's own reconnect applies only with `autoConnect: false`, so it never doubles the daemon's retries.
 
 ## Verify or update
@@ -76,7 +78,7 @@ Most tests build SDK objects by hand, so they keep passing when the SDK changes 
 | `placeholder-resend`, `placeholder-resend-late`                        | the live resend (plain object) and the late one (decoded `WebMessageInfo`, #85)                                                                                                                                             |
 | `history-sync`                                                         | decoded history protos: chats with `pnJid` / `lidJid`, `archived`, own message status, PN-LID mappings                                                                                                                      |
 | `app-state-sync`, `app-state-local-echo`                               | archive, mark-read, unarchive and `pnForLidChatAction` patches from another device; the fork's `app-state.update` responses and local echo for the CLI's own `chatModify` (archive's message list, mark-read's ready range) |
-| `send-receipts`                                                        | `sendMessage`'s return value for a LID send, then delivery and read receipts                                                                                                                                                |
+| `send-receipts`                                                        | `sendMessage`'s return value and relayed stanza (`peer_recipient_pn`, participants) for a proven-route LID send, then delivery and read receipts                                                                            |
 | `own-device-read`                                                      | the account's own device reading an incoming LID 1:1 and group message (`read-self` receipts; in a group the reader is `participant`)                                                                                       |
 
 **When the snapshot changes** (usually an SDK-update PR, red on `Lint, format, types, tests and build`):
@@ -91,6 +93,6 @@ Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestio
 
 - The wire attributes the server adds (`sender_pn`, `sender_lid`, `participant_pn`, `addressing_mode`, `edit`, `category="peer"`, receipt senders) and the server's IQ replies. They follow the protocol as the pinned SDK parses it.
 - The encrypted-edit envelope. The SDK only decrypts edits, so the test encrypts one with the SDK's own primitives.
-- The `pnForLidChatAction` patch. The SDK has no encoder for it, so the patch's index, collection and version are modeled.
+- The `pnForLidChatAction` patch. `chatModify` has no `mod` for it (the public `appPatch` encodes any `syncAction`, but the CLI never emits this one), so the patch's index, collection and version are modeled.
 - Not covered: the noise handshake and pairing, media and external-blob history or app-state snapshots, and a real network's timing. A 1:1 send's server `<ack>` emits no SDK event at all; the CLI's `server-ack` comes from the delivery receipt, which `send-receipts` covers.
 - `app-state.update` reports `macVerified: false` because the runtime keeps the SDK default `appStateMacVerification` (patch and snapshot MACs not verified), as in production.

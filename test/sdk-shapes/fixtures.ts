@@ -20,6 +20,8 @@ import {
   stanza,
 } from './harness.js';
 import type { Captured, Sdk } from './harness.js';
+import { peerRecipientAttributes } from '../../src/send-route.js';
+import type { SendRoute } from '../../src/send-route.js';
 
 /**
  * Each fixture is produced by the pinned SDK from fictional input: a stanza
@@ -39,6 +41,28 @@ export type Fixture = {
 };
 
 const MESSAGE_EDIT = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
+
+/** The route the CLI pins for Ana's PN when the server proves her LID. */
+const PROVEN_ROUTE: SendRoute = {
+  status: 'proven',
+  jid: jids.anaLid,
+  source: 'baileys.executeUSyncQuery/lid',
+  observedAt: T0 * 1000,
+  limit: 'server-association-at-query-time',
+};
+
+/** A relayed stanza's attributes and the devices its <participants> address, without ciphertext. */
+const stanzaOutline = (node: BinaryNode) => {
+  const children = Array.isArray(node.content) ? node.content : [];
+  const participants = children.find((child) => child.tag === 'participants');
+  return {
+    attrs: { ...node.attrs },
+    participants: (Array.isArray(participants?.content)
+      ? participants.content
+      : []
+    ).map((to) => to.attrs.jid),
+  };
+};
 
 /** A fixed message secret, as WhatsApp clients attach one to each message. */
 const SECRET = Buffer.alloc(32, 7);
@@ -573,7 +597,7 @@ const scenarios: Scenario[] = [
   {
     name: 'send-receipts',
     input:
-      "The account sends a text to Ana's LID (the CLI's proven route) through the SDK's own relay: the fake server answers the device and prekey queries with fictional devices (Ana's phone, the account's phone), then acks the stanza, and Ana's phone sends delivery and read receipts.",
+      "The account sends a text to Ana's LID (the CLI's proven route from Ana's PN, with the CLI's peer_recipient_pn) through the SDK's own relay: the fake server answers the device and prekey queries with fictional devices (Ana's phone, the account's phone), then acks the stanza, and Ana's phone sends delivery and read receipts. `stanza` is the relayed <message>: its attributes and the devices its <participants> address, without ciphertext.",
     run: async (sdk) => {
       const ana = new Device();
       const phone = new Device();
@@ -586,13 +610,16 @@ const scenarios: Scenario[] = [
         sdk.sock.sendMessage(
           jids.anaLid,
           { text: 'Olá, Ana' },
-          { messageId: id },
+          {
+            messageId: id,
+            ...peerRecipientAttributes(jids.anaPn, PROVEN_ROUTE),
+          },
         ),
       );
-      if (
-        !sdk.sent.some((node) => node.tag === 'message' && node.attrs.id === id)
-      )
-        throw new Error('The SDK relayed no message stanza');
+      const relayed = sdk.sent.find(
+        (node) => node.tag === 'message' && node.attrs.id === id,
+      );
+      if (!relayed) throw new Error('The SDK relayed no message stanza');
       const t = String(T0 + 5);
       for (const node of [
         { tag: 'ack', attrs: { class: 'message', id, from: jids.anaLid, t } },
@@ -600,7 +627,7 @@ const scenarios: Scenario[] = [
         { tag: 'receipt', attrs: { id, from: jids.anaLid, type: 'read', t } },
       ])
         await sdk.receive(node);
-      return { sendMessage: sent };
+      return { sendMessage: sent, stanza: stanzaOutline(relayed) };
     },
   },
   {

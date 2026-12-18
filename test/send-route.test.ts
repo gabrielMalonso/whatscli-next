@@ -1331,3 +1331,89 @@ test('an interrupted route-chat repair leaves nothing applied, does not block st
     await runtime.close();
   }
 });
+
+test('decision: a proven-route send tells the account’s other devices the PN, as WhatsApp Web does', async () => {
+  const attributes = (f: ReturnType<typeof fixture>) =>
+    f.sends.map(([, , config]) => config?.additionalAttributes);
+  const file = (directory: string) => {
+    const path = join(directory, 'fictional.txt');
+    writeFileSync(path, 'Fictional bytes');
+    return path;
+  };
+  // Text, file and card on a proven route carry the exact PN the operator named.
+  for (const kind of ['send', 'send-file', 'send-contact'] as const) {
+    const f = fixture();
+    try {
+      const input =
+        kind === 'send'
+          ? command
+          : kind === 'send-file'
+            ? {
+                command: kind,
+                key: 'k',
+                jid: pn,
+                path: file(f.directory),
+                mime: 'text/plain',
+                caption: 'Fictional file',
+              }
+            : {
+                command: kind,
+                key: 'k',
+                jid: pn,
+                name: 'Fictional Card',
+                phone: '+12025550103',
+              };
+      const sent = (await f.runtime.execute(input)) as RequestRecord;
+      assert.equal(sent.route?.status, 'proven');
+      assert.equal(f.sends[0]?.[0], lid);
+      assert.deepEqual(attributes(f), [{ peer_recipient_pn: pn }]);
+      // A replay of the same key sends nothing and changes nothing.
+      assert.deepEqual(await f.runtime.execute(input), sent);
+      assert.equal(f.sends.length, 1);
+      assert.equal(f.queries(), 1);
+    } finally {
+      await f.runtime.close();
+    }
+  }
+  // An unproven route stays on the PN without the attribute; so does a
+  // conflicting pair, which leaves the route unproven.
+  const unproven = fixture();
+  unproven.response({ list: [] });
+  try {
+    await unproven.runtime.execute(command);
+    assert.equal(unproven.sends[0]?.[0], pn);
+    assert.deepEqual(attributes(unproven), [undefined]);
+  } finally {
+    await unproven.runtime.close();
+  }
+  const conflict = fixture();
+  conflict.emit('lid-mapping.update', { pn: otherPn, lid });
+  try {
+    const sent = (await conflict.runtime.execute(command)) as RequestRecord;
+    assert.equal(
+      sent.route?.status === 'unproven' && sent.route.reason,
+      'conflicting-identities',
+    );
+    assert.deepEqual(attributes(conflict), [undefined]);
+  } finally {
+    await conflict.runtime.close();
+  }
+  // A direct send to an observed LID or to a group names no PN, even when the
+  // pair is known.
+  for (const jid of [lid, group]) {
+    const directory = temporary();
+    const seed = new Store(directory);
+    seed.observeChat({ id: jid });
+    seed.observeMapping(pn, lid, 'baileys.key-store', null);
+    seed.close();
+    const f = fixture({ directory });
+    try {
+      await f.runtime.execute({ ...command, jid });
+      assert.equal(f.sends[0]?.[0], jid);
+      assert.deepEqual(attributes(f), [undefined]);
+      assert.equal(f.queries(), 0);
+    } finally {
+      await f.runtime.close();
+    }
+  }
+});

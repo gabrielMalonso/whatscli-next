@@ -429,12 +429,26 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
   },
   async 'send-receipts'({ steps, returned }) {
     const sdkReturn = returned?.sendMessage as WAMessage;
+    const stanza = returned?.stanza as {
+      attrs: Record<string, string>;
+      participants: string[];
+    };
+    // The SDK puts the PN on the <message> itself, beside the participants
+    // encrypted to Ana's phone and the account's phone (the DSM).
+    assert.equal(stanza.attrs.to, jids.anaLid);
+    assert.equal(stanza.attrs.peer_recipient_pn, jids.anaPn);
+    assert.deepEqual(
+      [...stanza.participants].sort(),
+      [jids.anaLid, jids.meLid].sort(),
+    );
     const destinations: string[] = [];
+    const attributes: unknown[] = [];
     const cli = cliRuntime({
       seed: (store) => store.observeChat({ id: jids.anaPn }),
       // The CLI generates its own message ID; the SDK returns it in the key.
       sendMessage: async (jid, _content, options) => {
         destinations.push(jid);
+        attributes.push(options?.additionalAttributes);
         return withKeyId(sdkReturn, options?.messageId ?? '');
       },
     });
@@ -445,9 +459,11 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
         jid: jids.anaPn,
         text: 'Olá, Ana',
       })) as RequestRecord;
-      // The proven route sends to the LID the SDK's usync returned.
+      // The proven route sends to the LID the SDK's usync returned, with the
+      // same attributes the fixture gave the SDK.
       assert.deepEqual(destinations, [jids.anaLid]);
       assert.equal(sent.route?.status, 'proven');
+      assert.deepEqual(attributes, [{ peer_recipient_pn: jids.anaPn }]);
       const id = sent.messageId!;
       const request = async () =>
         (await cli.execute({
