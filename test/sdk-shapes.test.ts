@@ -2,47 +2,38 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WAMessage, WASocket } from 'baileys';
 import type { RequestRecord } from '../src/store.js';
-import { generateFixtures } from './sdk-shapes/fixtures.js';
+import { MARK_READ_RANGE, generateFixtures } from './sdk-shapes/fixtures.js';
 import type { Fixture } from './sdk-shapes/fixtures.js';
 import { GROUP, T0, jids } from './sdk-shapes/harness.js';
 import { cliRuntime, withKeyId } from './sdk-shapes/ingest.js';
 import type { MessageView } from './sdk-shapes/ingest.js';
 import {
   UPDATE_GUIDANCE,
-  entryOf,
   readSnapshot,
-  shapeDiff,
+  snapshotDiff,
+  snapshotOf,
 } from './sdk-shapes/snapshot.js';
 
 // Each fixture is what the pinned SDK emitted for fictional input, offline.
 // First: its shape still matches the committed snapshot. Second: the CLI
 // runtime ingests the same live objects into the expected public projection.
 const fixtures = await generateFixtures();
-const committed = readSnapshot();
-const byName = new Map(fixtures.map((fixture) => [fixture.name, fixture]));
+const shapeChanges = snapshotDiff(readSnapshot(), snapshotOf(fixtures));
 
-for (const fixture of fixtures)
-  test(`SDK shape: ${fixture.name}`, () => {
-    const entry = committed[fixture.name];
-    assert.ok(entry, `No committed shape. ${UPDATE_GUIDANCE}`);
-    const generated = entryOf(fixture);
-    const diff = shapeDiff(entry.shape, generated.shape);
+for (const { name } of fixtures)
+  test(`SDK shape: ${name}`, () => {
+    const changes = shapeChanges[name] ?? [];
     assert.deepEqual(
-      diff,
+      changes,
       [],
-      `${fixture.name} changed:\n${diff.join('\n')}\n${UPDATE_GUIDANCE}`,
+      `${name} changed:\n${changes.join('\n')}\n${UPDATE_GUIDANCE}`,
     );
-    assert.equal(
-      generated.shape.join('\n'),
-      entry.shape.join('\n'),
-      `${fixture.name} changed order. ${UPDATE_GUIDANCE}`,
-    );
-    assert.equal(generated.input, entry.input, UPDATE_GUIDANCE);
   });
 
 test('SDK shape: every committed shape still has a fixture', () => {
+  const names = new Set(fixtures.map((fixture) => fixture.name));
   assert.deepEqual(
-    Object.keys(committed).filter((name) => !byName.has(name)),
+    Object.keys(shapeChanges).filter((name) => !names.has(name)),
     [],
     UPDATE_GUIDANCE,
   );
@@ -394,27 +385,7 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
               messageTimestamp: T0 - 5,
             },
           ],
-          {
-            lastMessageTimestamp: T0 - 10,
-            messages: [
-              {
-                key: {
-                  remoteJid: jids.anaLid,
-                  fromMe: false,
-                  id: 'FICTIONAL-LAST',
-                },
-                timestamp: T0 - 10,
-              },
-              {
-                key: {
-                  remoteJid: jids.anaLid,
-                  fromMe: true,
-                  id: 'FICTIONAL-REPLY',
-                },
-                timestamp: T0 - 5,
-              },
-            ],
-          },
+          MARK_READ_RANGE,
         ],
       );
       const chat = await cli.chat(jids.anaLid);

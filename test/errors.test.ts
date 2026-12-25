@@ -380,42 +380,41 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
   const { child, exited, diagnostics } = spawnDaemon(directory, 'error');
   try {
     await once(child, 'message', { signal: AbortSignal.timeout(5000) });
-    for (const mode of ['compact']) {
-      const result = await cli(
-        directory,
-        'send',
-        '--jid',
-        jid,
-        '--key',
-        mode,
-        '--text',
-        'Fictional',
-      );
-      assert.equal(result.status, 1);
-      assert.equal(result.stderr, '');
-      assert.equal(result.data.code, 'LOCAL_STATE');
-      assert.match(
-        String(result.data.error),
-        /completion could not be persisted/,
-      );
-      const record = (await cli(directory, 'request', '--key', mode)).data.data;
-      assert.deepEqual(
-        (
-          await cli(
-            directory,
-            'send',
-            '--jid',
-            jid,
-            '--key',
-            mode,
-            '--text',
-            'Fictional',
-          )
-        ).data.data,
-        record,
-      );
-    }
-    const result = await wire(
+    const result = await cli(
+      directory,
+      'send',
+      '--jid',
+      jid,
+      '--key',
+      'cli-local',
+      '--text',
+      'Fictional',
+    );
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, '');
+    assert.equal(result.data.code, 'LOCAL_STATE');
+    assert.match(
+      String(result.data.error),
+      /completion could not be persisted/,
+    );
+    const record = (await cli(directory, 'request', '--key', 'cli-local')).data
+      .data;
+    assert.deepEqual(
+      (
+        await cli(
+          directory,
+          'send',
+          '--jid',
+          jid,
+          '--key',
+          'cli-local',
+          '--text',
+          'Fictional',
+        )
+      ).data.data,
+      record,
+    );
+    const overWire = await wire(
       directory,
       JSON.stringify({
         id: 'wire-local',
@@ -425,8 +424,8 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
         text: 'Fictional',
       }),
     );
-    assert.equal(result.id, 'wire-local');
-    assert.equal(result.code, 'LOCAL_STATE');
+    assert.equal(overWire.id, 'wire-local');
+    assert.equal(overWire.code, 'LOCAL_STATE');
     const uncertain = await cli(
       directory,
       'send',
@@ -465,7 +464,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
       id: 'jsonl-replay',
       command: 'send',
       jid,
-      key: 'compact',
+      key: 'cli-local',
       text: 'Fictional',
     },
     { id: 'jsonl-unknown', command: 'group', jid: '120363000000000001@g.us' },
@@ -503,7 +502,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
   );
   const store = new Store(directory);
   try {
-    for (const key of ['compact', 'wire-local', 'jsonl-local']) {
+    for (const key of ['cli-local', 'wire-local', 'jsonl-local']) {
       const record = store.request(key);
       assert.ok(record?.messageId);
       assert.equal(record.attempt, 'uncertain');

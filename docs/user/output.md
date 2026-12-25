@@ -43,7 +43,7 @@ Read optional message fields with defaults (`row.status ?? null`):
 
 ## Issues
 
-Each `activeIssues` entry (and full-output `data.issueHistory` entry) is `{code, origin, count, firstAt, lastAt, last24h}`. An issue is active when this runtime process observed it (or, for `connection-stopped-review-required` and `offline-sync-stalled`, while that state holds).
+Each `activeIssues` entry is `{code, origin, count, firstAt, lastAt, last24h}`. An issue is active when this runtime process observed it (or, for `connection-stopped-review-required` and `offline-sync-stalled`, while that state holds).
 
 - `count`, `firstAt`, `lastAt`: totals since the data directory's first recorded occurrence, from the `diagnostic` journal; not a recent rate. `firstAt` and `count` are `null` only for a code recorded by an old build with no journal entry; then `count` covers only occurrences since timing began.
 - `last24h.count`: occurrences in the 24 hours before the response.

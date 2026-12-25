@@ -33,7 +33,6 @@ import type { RequestRecord } from '../src/store.js';
 import { runProbe, spawnDaemon } from './helpers.js';
 
 process.umask(0o077);
-mkdirSync('.tmp', { recursive: true, mode: 0o700 });
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-backup-'));
 const runFile = promisify(execFile);
 const pn = '12025550101@s.whatsapp.net';
@@ -639,7 +638,7 @@ async function cli(directory: string, ...args: string[]) {
   return object(JSON.parse(stdout));
 }
 
-test('offline CLI/socket backup has correlated safe full/compact JSON, errors, and NEW offline daemon recovery', async () => {
+test('offline CLI/socket backup has correlated safe JSON, errors, and NEW offline daemon recovery', async () => {
   const root = temporary();
   const source = join(root, 's');
   const store = new Store(source);

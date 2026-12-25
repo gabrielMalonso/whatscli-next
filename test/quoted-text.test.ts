@@ -131,7 +131,7 @@ function fixture(
             ...args[2],
             upload: async () => assert.fail('No uploads'),
           });
-          // Exercise rc14 generation AND the actual protobuf wire round trip, without makeWASocket.
+          // Exercise SDK generation AND the actual protobuf wire round trip, without makeWASocket.
           const wire = proto.WebMessageInfo.decode(
             proto.WebMessageInfo.encode(message).finish(),
           );
@@ -208,7 +208,7 @@ test('quote wire selector keeps target ID separate from correlation and requires
   );
 });
 
-test('rc14 quoted generation preserves exact direct/group direction and PN/LID authors offline', async (t) => {
+test('SDK quoted generation preserves exact direct/group direction and PN/LID authors offline', async (t) => {
   for (const [jid, fromMe, participant, author] of [
     [pn, false, undefined, pn],
     [pn, false, null, pn],
@@ -519,7 +519,8 @@ test('quoted snapshots retain only the text of the SDK-selected content field', 
 test('missing, deleted, boundary, unsupported, empty and oversized targets fail before route/intent/invoke', async () => {
   const target = original({ remoteJid: pn, id: 'original', fromMe: false });
   const variants: { messages: WAMessage[]; seed?: (store: Store) => void }[] = [
-    { messages: [] },
+    // Missing target still has a valid recipient; failure must originate at quote selection.
+    { messages: [], seed: (store) => store.observeChat({ id: pn }) },
     {
       messages: [target],
       seed: (store) => store.deleteMessages({ keys: [target.key] }),
@@ -543,13 +544,7 @@ test('missing, deleted, boundary, unsupported, empty and oversized targets fail 
     ].map((message) => ({ messages: [{ ...target, message }] })),
   ];
   for (const variant of variants) {
-    const f = fixture(variant.messages, {
-      ...(variant.seed ? { seed: variant.seed } : {}),
-      // Missing target still has a valid recipient; failure must originate at quote selection.
-      ...(!variant.messages.length
-        ? { seed: (store: Store) => store.observeChat({ id: pn }) }
-        : {}),
-    });
+    const f = fixture(variant.messages, variant);
     try {
       await assert.rejects(
         f.runtime.execute({ ...command, jid: pn }),
@@ -997,7 +992,7 @@ test('quote intent rollback prevents invocation; completion failure keeps origin
   }
 });
 
-test('CLI/socket/full/compact and JSONL preserve quote intent and safe classified errors offline', async () => {
+test('CLI/socket and JSONL preserve quote intent and safe classified errors offline', async () => {
   const f = fixture([
     original({
       remoteJid: lid,

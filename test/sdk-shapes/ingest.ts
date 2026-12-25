@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initAuthCreds, makeEventBuffer } from 'baileys';
-import type { BaileysEventMap, WAMessage, WASocket } from 'baileys';
+import type { BaileysEventMap, WASocket } from 'baileys';
 import { pino } from 'pino';
 import type { Command } from '../../src/protocol.js';
 import { createRuntime } from '../../src/runtime.js';
@@ -47,8 +47,6 @@ export function cliRuntime(
       ws: { isClosed: true },
       chatModify: async (...args: Parameters<WASocket['chatModify']>) =>
         options.chatModify?.(replay, ...args),
-      onWhatsApp: async () => [{ jid: jids.anaPn, exists: true }],
-      signalRepository: { lidMapping: {} },
       executeUSyncQuery: async () => ({
         list: [{ id: jids.anaPn, lid: jids.anaLid }],
         sideList: [],
@@ -90,8 +88,6 @@ export type MessageView = {
   fromMe: boolean;
   text: string | null;
   stubType: number | null;
-  deleted?: unknown;
-  edited?: unknown;
   [key: string]: unknown;
 };
 
@@ -125,5 +121,3 @@ export function withKeyId<T extends { key?: unknown }>(
   );
   return copy;
 }
-
-export type { WAMessage };

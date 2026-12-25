@@ -35,7 +35,7 @@ export const RECENT_ISSUE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * WhatsApp's `failure` stanza reason when the announced client version is below its current
- * minimum (rc14 surfaces it as "Connection Failure"). It precedes authentication, so it says
+ * minimum (the SDK surfaces it as "Connection Failure"). It precedes authentication, so it says
  * nothing about the linked device.
  */
 export const CLIENT_VERSION_REJECTED = 405;
@@ -44,7 +44,7 @@ export function reconnectDelay(
   code: number | undefined,
   attempts: number,
 ): number | undefined {
-  // Only rc14's known recoverable reasons authorize retries. Unknown is not transient evidence.
+  // Our policy: only these four reasons retry with backoff here. Unknown is not transient evidence.
   if (
     code !== DisconnectReason.connectionClosed &&
     code !== DisconnectReason.connectionLost &&

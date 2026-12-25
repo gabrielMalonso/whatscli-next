@@ -41,7 +41,6 @@ export const GROUP = '120363000000000099@g.us';
 export const T0 = 1767225600;
 
 export const jids = {
-  mePn: `${ME.pn}@s.whatsapp.net`,
   meLid: `${ME.lid}@lid`,
   meDevicePn: `${ME.pn}:${ME.device}@s.whatsapp.net`,
   meDeviceLid: `${ME.lid}:${ME.device}@lid`,
@@ -257,23 +256,32 @@ export async function offlineSdk() {
       );
     names.push(`CB:${node.tag},,${l2}`, `CB:${node.tag}`);
     const ws = sock.ws as unknown as EventEmitter;
-    let finished = false;
-    const handled = (async () => {
+    await run(async () => {
       for (const name of names)
         await Promise.all(
           ws.listeners(name).map((listener) => listener(node) as unknown),
         );
-    })().finally(() => (finished = true));
-    // A handler may wait on an SDK delay: let mocked time pass in small steps.
+    }, `<${node.tag}> handler`);
+  }
+
+  /** Runs an SDK call, letting mocked time pass while it waits. */
+  async function run<T>(
+    call: () => Promise<T>,
+    label = 'SDK call',
+  ): Promise<T> {
+    let finished = false;
+    const running = call().finally(() => (finished = true));
+    running.catch(() => {});
+    // The call may wait on an SDK delay: let mocked time pass in small steps.
     for (let waited = 0; ; waited += STEP_MS) {
       await settle();
       if (finished) break;
-      if (waited > 60_000)
-        throw new Error(`<${node.tag}> handler never finished`);
+      if (waited > 60_000) throw new Error(`${label} never finished`);
       mock.timers.tick(STEP_MS);
     }
-    await handled;
+    const result = await running;
     await settle();
+    return result;
   }
 
   /** Lets detached SDK work (nextTick, immediates, buffered flushes) finish. */
@@ -315,32 +323,15 @@ export async function offlineSdk() {
     events,
     generatedIds,
     receive,
-    settle,
     bundle,
     device,
     respond: (responder: Responder) => void responders.push(responder),
-    /** Runs an SDK call, letting mocked time pass while it waits. */
-    async run<T>(call: () => Promise<T>): Promise<T> {
-      let finished = false;
-      const running = call().finally(() => (finished = true));
-      running.catch(() => {});
-      for (let waited = 0; ; waited += STEP_MS) {
-        await settle();
-        if (finished) break;
-        if (waited > 60_000) throw new Error('SDK call never finished');
-        mock.timers.tick(STEP_MS);
-      }
-      const result = await running;
-      await settle();
-      return result;
-    },
+    run,
     /** Advances the mocked clock, firing SDK timers that are due. */
     async tick(ms: number) {
       mock.timers.tick(ms);
       await settle();
     },
-    /** Events captured since `from`, in emission order. */
-    since: (from: number) => events.slice(from),
     async close() {
       try {
         await Promise.race([
@@ -372,5 +363,3 @@ export async function stanza(
     ],
   };
 }
-
-export { proto };

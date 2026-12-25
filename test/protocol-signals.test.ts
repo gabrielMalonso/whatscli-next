@@ -64,7 +64,7 @@ function fixture() {
     () => {
       ev = new EventEmitter();
       ws = Object.assign(new EventEmitter(), { isClosed: false });
-      // The SDK's own handlers, as rc14 registers them.
+      // The SDK's own handlers, as it registers them.
       for (const name of [
         'CB:message',
         'CB:ib,,offline',
@@ -92,7 +92,7 @@ function fixture() {
   return { runtime, clock, logs, signals, status, ws: () => ws, ev: () => ev };
 }
 
-test('the handler check matches rc14 callback names exactly', () => {
+test('the handler check matches SDK callback names exactly', () => {
   const ws = new EventEmitter();
   ws.on('CB:ib,,offline', () => {});
   ws.on('CB:iq', () => {});

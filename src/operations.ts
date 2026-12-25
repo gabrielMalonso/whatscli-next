@@ -134,7 +134,7 @@ export async function perform(
       }
     }
     if (quote && route && route.jid !== operation.jid) {
-      // rc14 would emit the original peer JID as a cross-chat context.remoteJid.
+      // The SDK would emit the original peer JID as a cross-chat context.remoteJid.
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Quote transport route differs from the exact stored conversation; cross-domain quotes are unsupported',

@@ -4,6 +4,9 @@ import {
   chatModificationToAppPatch,
   encodeWAMessage,
   encodeSyncdPatch,
+  getAllBinaryNodeChildren,
+  getBinaryNodeChild,
+  getBinaryNodeChildren,
   hmacSign,
   newLTHashState,
   proto,
@@ -40,6 +43,25 @@ export type Fixture = {
   returned?: Record<string, unknown>;
 };
 
+/**
+ * The range `mark-read` cites in WhatsApp Web's shape: the newest incoming
+ * message and a later own reply. The SDK gets it as input here, and the test
+ * expects the CLI to build the same one.
+ */
+export const MARK_READ_RANGE = {
+  lastMessageTimestamp: T0 - 10,
+  messages: [
+    {
+      key: { remoteJid: jids.anaLid, fromMe: false, id: 'FICTIONAL-LAST' },
+      timestamp: T0 - 10,
+    },
+    {
+      key: { remoteJid: jids.anaLid, fromMe: true, id: 'FICTIONAL-REPLY' },
+      timestamp: T0 - 5,
+    },
+  ],
+};
+
 const MESSAGE_EDIT = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
 
 /** The route the CLI pins for Ana's PN when the server proves her LID. */
@@ -53,14 +75,12 @@ const PROVEN_ROUTE: SendRoute = {
 
 /** A relayed stanza's attributes and the devices its <participants> address, without ciphertext. */
 const stanzaOutline = (node: BinaryNode) => {
-  const children = Array.isArray(node.content) ? node.content : [];
-  const participants = children.find((child) => child.tag === 'participants');
+  const participants = getBinaryNodeChild(node, 'participants');
   return {
     attrs: { ...node.attrs },
-    participants: (Array.isArray(participants?.content)
-      ? participants.content
-      : []
-    ).map((to) => to.attrs.jid),
+    participants: participants
+      ? getAllBinaryNodeChildren(participants).map((to) => to.attrs.jid)
+      : [],
   };
 };
 
@@ -566,27 +586,7 @@ const scenarios: Scenario[] = [
         sdk.sock.chatModify(
           {
             markRead: true,
-            lastMessages: {
-              lastMessageTimestamp: T0 - 10,
-              messages: [
-                {
-                  key: {
-                    remoteJid: jids.anaLid,
-                    fromMe: false,
-                    id: 'FICTIONAL-LAST',
-                  },
-                  timestamp: T0 - 10,
-                },
-                {
-                  key: {
-                    remoteJid: jids.anaLid,
-                    fromMe: true,
-                    id: 'FICTIONAL-REPLY',
-                  },
-                  timestamp: T0 - 5,
-                },
-              ],
-            },
+            lastMessages: MARK_READ_RANGE,
           },
           jids.anaLid,
           { requestId: 'FICTIONAL-REQUEST-READ' },
@@ -675,10 +675,6 @@ function keyServer(
   sdk: Sdk,
   users: Record<string, { devices: number[]; device: Device }>,
 ) {
-  const children = (node: BinaryNode | undefined): BinaryNode[] =>
-    Array.isArray(node?.content) ? node.content : [];
-  const child = (node: BinaryNode | undefined, tag: string) =>
-    children(node).find((item) => item.tag === tag);
   const result = (node: BinaryNode, content: BinaryNode[]): BinaryNode => ({
     tag: 'iq',
     attrs: { id: node.attrs.id!, type: 'result', from: 's.whatsapp.net' },
@@ -689,13 +685,14 @@ function keyServer(
     buffer.writeUIntBE(value, 0, length);
     return buffer;
   };
-  sdk.respond((node) => {
+  sdk.respond(async (node) => {
     if (node.tag !== 'iq') return;
-    const usync = child(node, 'usync');
+    const usync = getBinaryNodeChild(node, 'usync');
     if (usync) {
-      const listed = children(child(usync, 'list')).map(
-        (user) => user.attrs.jid!,
-      );
+      const listed = getBinaryNodeChildren(
+        getBinaryNodeChild(usync, 'list'),
+        'user',
+      ).map((user) => user.attrs.jid!);
       return result(node, [
         {
           tag: 'usync',
@@ -732,19 +729,10 @@ function keyServer(
       ]);
     }
     if (node.attrs.xmlns !== 'encrypt' || node.attrs.type !== 'get') return;
-    return undefined;
-  });
-  // Prekey fetches are answered asynchronously: bundles need key generation.
-  sdk.respond(async (node) => {
-    if (
-      node.tag !== 'iq' ||
-      node.attrs.xmlns !== 'encrypt' ||
-      node.attrs.type !== 'get'
-    )
-      return;
-    const requested = children(child(node, 'key')).map(
-      (user) => user.attrs.jid!,
-    );
+    const requested = getBinaryNodeChildren(
+      getBinaryNodeChild(node, 'key'),
+      'user',
+    ).map((user) => user.attrs.jid!);
     const list: BinaryNode[] = [];
     for (const jid of requested) {
       const user = users[jid.split(/[:@]/)[0]!];
@@ -952,12 +940,9 @@ async function phoneAnswers(
 }
 
 /** Runs every scenario on its own fresh offline SDK socket. */
-export async function generateFixtures(
-  only?: (name: string) => boolean,
-): Promise<Fixture[]> {
+export async function generateFixtures(): Promise<Fixture[]> {
   const fixtures: Fixture[] = [];
   for (const scenario of scenarios) {
-    if (only && !only(scenario.name)) continue;
     const sdk = await offlineSdk();
     try {
       const returned = await scenario.run(sdk);

@@ -61,7 +61,7 @@ export function receiptUserJid(jid: string): string | undefined {
     (decoded.server !== 'lid' && decoded.server !== 's.whatsapp.net')
   )
     return;
-  // rc14's Signal address conversion rejects device 99 outside hosted domains.
+  // The SDK's Signal address conversion rejects device 99 outside hosted domains.
   if (
     decoded.device !== undefined &&
     (!Number.isSafeInteger(decoded.device) ||

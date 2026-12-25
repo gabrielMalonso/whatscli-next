@@ -799,11 +799,7 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const location = dirname(fileURLToPath(import.meta.url));
-  const root = resolve(
-    location,
-    location.endsWith('/dist/scripts') ? '../..' : '..',
-  );
+  const root = resolve(import.meta.dirname, '..');
   try {
     switch (process.argv[2]) {
       case 'verify':

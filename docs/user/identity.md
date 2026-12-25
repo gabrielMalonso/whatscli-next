@@ -47,9 +47,9 @@ Offline lookup finding candidate PN/LID JIDs by observed `name`, `verifiedName`,
 
 Shared by `contacts` and `chats --include contact`:
 
-- `phone`: PN digits, or mapped PN while `mapping === "known"`, else `null`.
+- `phone`: `+` followed by the PN digits (of the mapped PN for a LID while `mapping === "known"`), else `null`.
 - `mapping`: `"known" | "unknown" | "conflict"`.
-- `labels`: observed `name`, `verifiedName`, `notify` entries (`{field, value, jid, source, observedAt}`; in `compact`, `observedAt`, `source`, and redundant `jid` are omitted). Alias labels are included only when `mapping === "known"`.
+- `labels`: observed `name`, `verifiedName`, `notify` entries (`{field, value, jid}`; `jid` is omitted when it is the row's own). Alias labels are included only when `mapping === "known"`.
 
 ## Linked peer hint
 
@@ -62,15 +62,14 @@ Because PN and LID histories stay separate, `chat`, `messages`, and `incoming` o
     "jid": "123450001@lid",
     "observedChat": true,
     "hasMessages": true,
-    "activity": { "timestamp": 1700000300, "source": "message.messageTimestamp" },
     "unread": true,
-    "archived": null,
-    "latestIncoming": { "id": "FICTIONAL-IN-009", "timestamp": 1700000300, "available": true }
+    "latestIncoming": { "id": "FICTIONAL-IN-009", "timestamp": 1700000300 },
+    "activityAt": 1700000300
   }
 }
 ```
 
 - When `mapping === "known"` and the peer has messages or activity, read it explicitly with `--jid <linkedPeer.jid>` and guard it with its own `latestIncoming`.
-- When `mapping` is `"unknown"`, `linkedPeer` is omitted. When `"conflict"`, `jid` is `null` and no peer state is shown. When `"known"`, `activity` collapses to `activityAt` and null fields / `available: true` are omitted.
+- When `mapping` is `"unknown"`, `linkedPeer` is omitted. When `"conflict"`, `jid` is `null` and no peer state is shown. When `"known"`, null fields and `available: true` are omitted.
 - Mapping evidence never authorizes sending to the peer JID.
 - `observedChat: true` means a local conversation exists for the peer. When it rests only on your own server-acknowledged send on a proven route, the peer also carries the same `existence` object as `chat` ([sending](sending.md)).

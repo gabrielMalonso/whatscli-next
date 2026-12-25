@@ -3,7 +3,7 @@
 SQLite belongs exclusively to the single runtime. Responsibilities are split across:
 
 - `store.ts`: observations, visibility, identity, intents, and prepared-statement caching.
-- `store-schema.ts`: table/index DDL and `PRAGMA user_version=1` upgrade.
+- `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
 - `store-classify.ts`: pure message/incoming/person-message classification helpers.
 - `store-codec.ts`: pinned Baileys protobuf JSON serialization and enum recovery.
@@ -19,7 +19,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
-  - Chat list filtering (`chats`, `filtered-chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
+  - Chat list filtering (`chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
   - `messages`, `incoming` and `search` load the reactions of a page in one query per chat. A `chats` page is at most 100 rows; each row reads its state, latest message and labels with its own indexed queries.
 
 ## Schema

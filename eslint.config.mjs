@@ -4,8 +4,6 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   globalIgnores([
-    '**/.git/**',
-    '**/node_modules/**',
     '**/dist/**',
     '**/.private/**',
     '**/.tmp/**',
@@ -15,12 +13,6 @@ export default defineConfig(
     '**/state/**',
     '**/media/**',
     '**/backups/**',
-    '**/*.sqlite*',
-    '**/*.db*',
-    '**/*.log',
-    '**/.env*',
-    '**/creds.json',
-    '**/credentials.json',
   ]),
   {
     files: ['eslint.config.mjs'],

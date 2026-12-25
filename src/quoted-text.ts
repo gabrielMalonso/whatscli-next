@@ -58,7 +58,7 @@ export function prepareQuote(
   const self = selfId ? receiptUserJid(selfId) : undefined;
   let author: string;
   if (ref.fromMe) {
-    // rc14 generates own quoted authors from creds.me.id (PN), with an explicit LID TODO.
+    // The SDK generates own quoted authors from creds.me.id (PN), with an explicit LID TODO.
     if (
       !self ||
       !isPn(self) ||
@@ -85,7 +85,7 @@ export function prepareQuote(
   }
   const content = normalizeMessageContent(target.message);
   const contentType = getContentType(content);
-  // rc14 selects one field. Never combine that type with another field's text/caption.
+  // The SDK selects one field. Never combine that type with another field's text/caption.
   let text: string | null | undefined;
   switch (contentType) {
     case 'conversation':

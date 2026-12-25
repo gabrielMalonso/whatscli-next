@@ -204,7 +204,6 @@ function connect(directory: string) {
 const observation = (chat: Record<string, unknown>) =>
   object(chat.readObservation);
 
-// Case 1, 12.
 test('a new conversation becomes read by its own receipt, without an earlier zero, across restart', async () => {
   let f = fixture(null);
   try {
@@ -226,7 +225,7 @@ test('a new conversation becomes read by its own receipt, without an earlier zer
   f = connect(f.directory);
   try {
     assert.equal((await f.chat(peerLid)).unread, false);
-    // Reopen counts from the newer message (case 10).
+    // Reopen counts from the newer message.
     const next = f.incoming(f.message('second', base + 30, peerLid));
     const reopened = await f.chat(peerLid);
     assert.equal(reopened.unread, true);
@@ -238,7 +237,6 @@ test('a new conversation becomes read by its own receipt, without an earlier zer
   }
 });
 
-// Case 2.
 test('a receipt for the newest message reads a chat whose snapshot had a count', async () => {
   const f = fixture(seedChat(5));
   try {
@@ -263,7 +261,6 @@ test('a receipt for the newest message reads a chat whose snapshot had a count',
   }
 });
 
-// Case 3, and duplicates.
 test('a receipt for an older message never reads a newer unread one', async () => {
   const f = fixture();
   try {
@@ -283,7 +280,6 @@ test('a receipt for an older message never reads a newer unread one', async () =
   }
 });
 
-// Case 4.
 test('equal-second messages each need their own receipt', async () => {
   const f = fixture();
   try {
@@ -305,7 +301,6 @@ test('equal-second messages each need their own receipt', async () => {
   }
 });
 
-// Case 5.
 test("a group reads by the account's own receipt, never by another member's", async () => {
   const f = fixture(seedChat(0, group));
   try {
@@ -331,7 +326,6 @@ test("a group reads by the account's own receipt, never by another member's", as
   }
 });
 
-// Case 6.
 test('a manual marker from another device stays through a receipt until app-state reads it', async () => {
   const f = fixture();
   try {
@@ -358,7 +352,6 @@ test('a manual marker from another device stays through a receipt until app-stat
   }
 });
 
-// Case 7, 12.
 test('a newer message replaces a marker from another device, and its receipt reads the chat across restart', async () => {
   let f = fixture();
   try {
@@ -417,7 +410,6 @@ test('an older message delivered late keeps the marker', async () => {
   }
 });
 
-// Case 8.
 test("the CLI's own unread leaves only for a message newer than the server's acceptance", async () => {
   const now = Math.floor(Date.now() / 1000);
   const f = fixture((store) => {
@@ -518,7 +510,6 @@ test("a receipt resolves the CLI's pending read intent; the CLI's read clears an
   }
 });
 
-// Case 9, 12.
 test('a receipt that arrives before its message waits for it, also across restart, and never reads another chat', async () => {
   let f = fixture(seedChat(0, control));
   try {
@@ -557,7 +548,6 @@ test('a waiting receipt older than its message never reads the chat', async () =
   }
 });
 
-// Case 11.
 test('a deleted conversation reads again by the receipt of its first new message, never by an old one', async () => {
   const f = fixture();
   try {
@@ -767,7 +757,6 @@ test('a pending archive stays independent of a receipt that reads the chat', asy
   }
 });
 
-// Case 13.
 test('decision: reading through the CLI never marks read, even after own receipts', async () => {
   const f = fixture();
   try {

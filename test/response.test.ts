@@ -190,7 +190,7 @@ function expandMessage(
   return expanded;
 }
 
-test('messages and search keep data as an array of rows with exact JIDs in both modes', () => {
+test('messages and search keep data as an array of rows with exact JIDs', () => {
   const search = responseFixtures.find((value) => value.action === 'search')!;
   for (const action of ['messages', 'search']) {
     for (const response of [
@@ -558,7 +558,7 @@ test('explicit maxText truncates Unicode code points cleanly in text and quote.t
   assert.equal('textTruncated' in untouched, false);
 });
 
-test('compact status summarizes observability and leaves the timed issue history to full output', () => {
+test('compact status summarizes observability and omits the timed issue history', () => {
   for (const action of ['status', 'start']) {
     const response = liveResponse(
       action === 'start' ? { ...status, alreadyRunning: true } : status,

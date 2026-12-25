@@ -113,7 +113,7 @@ function fixture() {
   };
 }
 
-test('rc14 online and offline incoming messages supersede read/unread pending and SDK reports, including restart and replay', async () => {
+test('SDK online and offline incoming messages supersede read/unread pending and SDK reports, including restart and replay', async () => {
   for (const value of [true, false]) {
     for (const type of ['notify', 'append'] as const) {
       const f = fixture();
@@ -187,7 +187,7 @@ test('rc14 online and offline incoming messages supersede read/unread pending an
   }
 });
 
-test('rc14 buffered read then incoming establishes unread without proving request causality; a later explicit state replaces it', async () => {
+test('SDK buffered read then incoming establishes unread without proving request causality; a later explicit state replaces it', async () => {
   const f = fixture();
   try {
     await f.runtime.execute({
@@ -218,7 +218,7 @@ test('rc14 buffered read then incoming establishes unread without proving reques
   }
 });
 
-test('rc14 buffered incoming followed by an independent read preserves its absolute zero', async () => {
+test('SDK buffered incoming followed by an independent read preserves its absolute zero', async () => {
   const f = fixture();
   try {
     await f.runtime.execute({

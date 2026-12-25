@@ -41,7 +41,7 @@ Counts: any `fromMe: false` message in that exact JID, **except** own messages, 
 node dist/src/cli.js incoming --jid '12025550101@s.whatsapp.net' --after 'FICTIONAL-IN-002' --limit 20
 ```
 
-Returns `{jid, after, afterStored, messages, truncated, latestIncoming, coverage: "local"}`, oldest-stored first, with `available` on each message (omitted in `compact` when `true`).
+Returns `{jid, after, afterStored, messages, truncated, latestIncoming, coverage: "local"}`, oldest-stored first, with `available` on each message (omitted when `true`).
 
 ## After a proven-route send
 

@@ -12,7 +12,7 @@ export type Entry = { input: string; shape: string[] };
 export type Snapshot = Record<string, Entry>;
 
 /** The observable shape of a fixture: every step, then values an SDK call returned. */
-export function entryOf(fixture: Fixture): Entry {
+function entryOf(fixture: Fixture): Entry {
   const shape = fixture.steps.flatMap((step, n) =>
     shapeLines(step.data, fixture.volatile, `[${n}] ${step.event}`),
   );
@@ -41,7 +41,7 @@ export function writeSnapshot(snapshot: Snapshot): void {
 }
 
 /** Lines only in the committed shape (-) or only in the generated one (+). */
-export function shapeDiff(committed: string[], generated: string[]): string[] {
+function shapeDiff(committed: string[], generated: string[]): string[] {
   const before = new Set(committed);
   const after = new Set(generated);
   return [

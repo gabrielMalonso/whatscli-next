@@ -14,7 +14,7 @@ const temporary = () => mkdtempSync(join(tmpdir(), 'whatscli-wire-'));
 const runFile = promisify(execFile);
 const group = '120363000000000001@g.us';
 
-test('CLI/RPC download preserves the exact message identity through parsing in full and compact', async (t) => {
+test('CLI/RPC download preserves the exact message identity through parsing', async (t) => {
   const directory = temporary();
   const parsed: ReturnType<typeof parseRequest>[] = [];
   // Selecting the stored message is the runtime's job, tested in context.test.ts.

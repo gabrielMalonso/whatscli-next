@@ -3339,7 +3339,7 @@ export class Store {
         const expected = notification
           ? this.revocationTarget(notification)
           : undefined;
-        // rc14's derived update drops the embedded target's chat/participant. It cannot
+        // The SDK's derived update drops the embedded target's chat/participant. It cannot
         // override the raw notification's rejection, or establish a target without it.
         if (
           !expected ||

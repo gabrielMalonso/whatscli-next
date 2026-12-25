@@ -31,8 +31,6 @@
     "test": "pnpm build && node --test dist/test/*.test.js",
     "benchmark:output": "pnpm build && node dist/scripts/benchmark-output.js",
     "benchmark:contacts": "pnpm build && node dist/scripts/benchmark-contacts.js",
-    "probe": "node dist/src/probe.js",
-    "whatscli": "node dist/src/cli.js",
     "lint": "eslint --max-warnings 0 \"{src,scripts,test}/**/*.ts\" eslint.config.mjs",
     "format:check": "prettier --check \"{src,scripts,test}/**/*.ts\" eslint.config.mjs .prettierrc.json package.json tsconfig.json pnpm-workspace.yaml \".github/workflows/*.yml\" README.md CONTRIBUTING.md AGENTS.md \"docs/**/*.md\" baileys.json",
     "format": "prettier --write \"{src,scripts,test}/**/*.ts\" eslint.config.mjs .prettierrc.json package.json tsconfig.json pnpm-workspace.yaml \".github/workflows/*.yml\" README.md CONTRIBUTING.md AGENTS.md \"docs/**/*.md\" baileys.json",

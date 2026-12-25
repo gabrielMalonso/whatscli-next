@@ -10,7 +10,6 @@ export const BRANCH_FIELDS = new Set([
   'remoteJidAlt',
   'participant',
   'participantAlt',
-  'addressingMode',
   'fromMe',
   'id',
   'message',
@@ -19,7 +18,6 @@ export const BRANCH_FIELDS = new Set([
   'messageTimestamp',
   'status',
   'userReceipt',
-  'pushName',
   'protocolMessage',
   'type',
   'editedMessage',
@@ -38,9 +36,6 @@ export const BRANCH_FIELDS = new Set([
   'unreadCount',
   'markedAsUnread',
   'archived',
-  'readOnly',
-  'lidJid',
-  'pnJid',
 ]);
 
 /** protobufjs decodes 64-bit fields as Long objects. */

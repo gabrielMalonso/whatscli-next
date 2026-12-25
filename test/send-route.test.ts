@@ -452,7 +452,7 @@ test('allowed recipient is the original PN; SDK cache cannot authorize a PN/LID 
   }
 });
 
-test('installed rc14 direct receipts correlate the pinned route before/after SDK return and remain monotonic', async () => {
+test('installed SDK direct receipts correlate the pinned route before/after SDK return and remain monotonic', async () => {
   const f = fixture();
   const wait = gate();
   f.waitSend(wait.promise);
@@ -646,8 +646,7 @@ test('legacy intents are never backfilled and groups/explicit LIDs do not acquir
 });
 
 test('a crash inside the only invocation retains the pinned route and uncertain intent without a retry', async () => {
-  // Real local Unix transport tests need a short path even in long worktrees.
-  const directory = mkdtempSync(join(tmpdir(), 'whatscli-route-crash-'));
+  const directory = temporary();
   const child = spawnSync(
     process.execPath,
     [

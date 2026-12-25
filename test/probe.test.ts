@@ -486,7 +486,6 @@ test('permissions reject public/symlinked storage and a second writer', () => {
   assert.throws(() => new Store(publicPath), /private path/);
   const target = temporary();
   writeFileSync(join(target, 'existing'), 'Preserve this file');
-  symlinkSync(target, join(temporary(), 'linked'));
   const links = temporary();
   symlinkSync(target, join(links, 'probe.sqlite'));
   assert.throws(() => new Store(links), /private path/);
