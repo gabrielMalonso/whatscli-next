@@ -112,7 +112,7 @@ test('downloads preserve exact bytes, private permissions and existing output wi
       calls++;
       return Readable.from([Buffer.from('Replacement')]);
     }),
-    /EEXIST/,
+    /already exists/,
   );
   assert.equal(calls, 0);
   assert.deepEqual(readFileSync(path), buffer);
@@ -259,4 +259,38 @@ test('a named pipe is refused at once instead of waiting for a writer', async ()
     closeSync(openSync(path, constants.O_RDWR | constants.O_NONBLOCK));
     await outcome;
   }
+});
+
+test('a missing file to send and an unusable download output are named without paths or system errors', async () => {
+  const directory = temporary();
+  const existing = join(directory, 'existing.bin');
+  writeFileSync(existing, 'Kept');
+  const source = async () => assert.fail('No download may start');
+  for (const [attempt, error, reason] of [
+    [
+      () => prepareFile(join(directory, 'missing.pdf')),
+      'File to send does not exist; nothing was sent',
+      'file-not-found',
+    ],
+    [
+      () => saveMedia(existing, source),
+      'Output path already exists and was not changed; choose a new --out',
+      'output-exists',
+    ],
+    [
+      () => saveMedia(join(directory, 'missing', 'out.bin'), source),
+      'Output directory does not exist',
+      'output-directory-missing',
+    ],
+  ] as const)
+    await assert.rejects(attempt(), (cause) => {
+      assert.deepEqual(errorResponse(cause), {
+        ok: false,
+        error,
+        code: 'UNKNOWN',
+        details: { reason },
+      });
+      return true;
+    });
+  assert.equal(readFileSync(existing, 'utf8'), 'Kept');
 });

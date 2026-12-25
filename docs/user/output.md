@@ -67,7 +67,7 @@ Failures return `{ok: false, error, code, details?}` and exit `1` (`start --fore
 | `NOT_RUNNING`         | No runtime: socket `ENOENT`/`ECONNREFUSED`; run `start` (`status`/`stop` return `ok: true, running: false`) |
 | `TIMEOUT`             | Wait expired without cancelling runtime work                                                                |
 | `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                                  |
-| `UNKNOWN`             | Unclassified error                                                                                          |
+| `UNKNOWN`             | Unclassified error; `details.reason` names a known file error                                               |
 
 ### Error details
 

@@ -8,13 +8,47 @@ import { CommandError } from './errors.js';
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 
+const inputFailures: Record<string, [reason: string, message: string]> = {
+  ENOENT: ['file-not-found', 'File to send does not exist; nothing was sent'],
+  EACCES: [
+    'file-not-readable',
+    'File to send is not readable; nothing was sent',
+  ],
+};
+const outputFailures: typeof inputFailures = {
+  EEXIST: [
+    'output-exists',
+    'Output path already exists and was not changed; choose a new --out',
+  ],
+  ENOENT: ['output-directory-missing', 'Output directory does not exist'],
+};
+
+/**
+ * Names a known open() failure without its path or system text. The code stays
+ * UNKNOWN, as before these had a reason (docs/decisions.md, additive output).
+ */
+function openFailure(failures: typeof inputFailures) {
+  return (cause: unknown): never => {
+    const known =
+      cause instanceof Error && 'code' in cause
+        ? failures[String(cause.code)]
+        : undefined;
+    if (!known) throw cause;
+    const [reason, message] = known;
+    throw new CommandError('UNKNOWN', message, { cause, details: { reason } });
+  };
+}
+
 /** Read one bounded immutable byte snapshot, so persisted hashes describe the actual send. */
 export async function prepareFile(path: string) {
   if (!isAbsolute(path))
     throw new CommandError('INVALID_ARGUMENT', 'File path must be absolute');
   // Opening a named pipe without O_NONBLOCK waits for a writer, and that wait
   // would also hold shutdown. Regular files read the same either way.
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  const file = await open(
+    path,
+    constants.O_RDONLY | constants.O_NONBLOCK,
+  ).catch(openFailure(inputFailures));
   try {
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES)
@@ -46,7 +80,7 @@ export async function saveMedia(
 ) {
   if (!isAbsolute(path))
     throw new CommandError('INVALID_ARGUMENT', 'Output path must be absolute');
-  const file = await open(path, 'wx', 0o600);
+  const file = await open(path, 'wx', 0o600).catch(openFailure(outputFailures));
   const hash = createHash('sha256');
   let bytes = 0;
   try {
