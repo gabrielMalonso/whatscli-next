@@ -36,17 +36,19 @@ test('file sends persist an immutable byte manifest and keep failure uncertain a
     bytes: prepared.bytes,
     sha256: prepared.sha256,
   };
+  // perform() catches what the callback throws, so assert on this after it returns.
+  let persisted: string | undefined;
   const result = await perform(
     store,
     'file-key',
     operation,
     () => {},
-    async (id) => {
-      assert.ok(id);
-      assert.equal(store.request('file-key')?.operation.kind, 'send-file');
+    async () => {
+      persisted = store.request('file-key')?.operation.kind;
       throw new Error('Upload completion unknown');
     },
   );
+  assert.equal(persisted, 'send-file');
   assert.equal(result.attempt, 'uncertain');
   store.close();
   const runtime = createRuntime({

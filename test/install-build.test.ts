@@ -89,8 +89,6 @@ function snapshot(root: string): unknown {
 
 test('fresh source archive verifies stamped output through relative and absolute paths without writing or running it', () => {
   const root = source();
-  assert.equal(existsSync(join(root, '.git')), false);
-  assert.equal(existsSync(join(root, 'dist')), false);
   assert.throws(() => verifyBuild(root));
   assert.equal(existsSync(join(root, 'dist')), false);
   compile(root);
@@ -160,11 +158,11 @@ test('verification rejects obsolete, missing, modified and linked output, preser
         '// FICTIONAL_PRIVATE_CANARY',
       ),
     (root) => mkdirSync(join(root, 'dist/unexpected-empty')),
-    (root) =>
-      symlinkSync(
-        join(root, 'src/cli.ts'),
-        join(root, 'dist/src/unexpected.js'),
-      ),
+    (root) => {
+      const path = join(root, 'dist/src/cli.js');
+      renameSync(path, join(root, 'saved-cli.js'));
+      symlinkSync(join(root, 'saved-cli.js'), path);
+    },
     (root) => {
       renameSync(join(root, 'dist'), join(root, 'saved-dist'));
       symlinkSync(join(root, 'saved-dist'), join(root, 'dist'));

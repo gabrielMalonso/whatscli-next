@@ -528,14 +528,9 @@ test(
       ]);
       for (const status of [999, -1, 3.5, NaN])
         f.emit('messages.update', [{ key, update: { status } }]);
-      assert.equal(
-        (
-          (await f.runtime.execute({
-            command: 'request',
-            key: 'card',
-          })) as RequestRecord
-        ).read,
-        'unknown',
+      assert.deepEqual(
+        await f.runtime.execute({ command: 'request', key: 'card' }),
+        intent,
       );
       f.emit('messages.update', [
         { key, update: { status: proto.WebMessageInfo.Status.READ } },

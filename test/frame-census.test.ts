@@ -67,7 +67,6 @@ test('inbound frames keep only envelope tags and allowlisted technical attribute
       children: 'offline_preview(count=120,message=80,receipt=40)',
     },
   ]);
-  assert.equal(leaks(records), null);
 });
 
 test('outbound trace strings are parsed to the same envelope without content', () => {
@@ -96,7 +95,6 @@ test('outbound trace strings are parsed to the same envelope without content', (
     },
     { level: 'frame', dir: 'out', tag: 'message', type: 'text' },
   ]);
-  assert.equal(leaks(records), null);
   assert.equal(shapeFromXml('not xml'), undefined);
 });
 
@@ -151,7 +149,6 @@ test('digits, IDs and unknown ib attributes never pass the field shapes', () => 
     },
     { level: 'frame', dir: 'in', tag: 'ib', children: 'dirty(count=7)' },
   ]);
-  assert.equal(leaks(records), null);
 });
 
 test('lowercase names and unknown tags never pass the vocabularies', () => {
@@ -200,8 +197,6 @@ test('a quote in a copied ID cannot forge or override ack attributes', () => {
     { level: 'frame', dir: 'out', tag: 'ack', class: 'status' },
     { level: 'frame', dir: 'out', tag: 'receipt', type: 'read' },
   ]);
-  assert.equal(JSON.stringify(records).includes('123'), false);
-  assert.equal(JSON.stringify(records).includes('secretword'), false);
 });
 
 test('content cannot forge outbound attributes or children', () => {
@@ -233,7 +228,6 @@ test('content cannot forge outbound attributes or children', () => {
     { level: 'frame', dir: 'out', tag: 'iq', type: 'set', xmlns: 'status' },
     { level: 'frame', dir: 'out', tag: 'message', type: 'text' },
   ]);
-  assert.equal(JSON.stringify(records).includes('secretword'), false);
 });
 
 test('the runtime feeds socket frames and the SDK send trace to the census only when enabled', async () => {

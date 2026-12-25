@@ -427,7 +427,10 @@ test('a send acknowledged only after a later archive (or archive observation) do
 test('a CLI send never creates a chat, replaces an observed false, or applies with keep-archived', () => {
   for (const unarchiveChats of [true, false]) {
     const { store, request, ack } = storeFixture(unarchiveChats);
+    // Keep-archived only shows on a chat that starts archived.
+    const archived = !unarchiveChats;
     try {
+      store.observeChat({ id: group, archived });
       const other = '120363000000000002@g.us';
       request(
         'send-new',
@@ -447,7 +450,7 @@ test('a CLI send never creates a chat, replaces an observed false, or applies wi
       );
       ack('fictional-out-001');
       const chat = store.chatView(group)!;
-      assert.equal(chat.archived, false);
+      assert.equal(chat.archived, archived);
       assert.equal('archivedBasis' in chat, false);
       // A never-observed chat stays unknown until something targets it.
       store.observeChat({ id: '120363000000000003@g.us' });

@@ -56,14 +56,17 @@ function fixture(homeSuffix = '') {
   return { root, base, cli };
 }
 
-test('named accounts resolve below the unchanged platform default with case-independent names', () => {
+test('named accounts resolve below the unchanged platform default with case-independent names', (t) => {
+  const previous = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = '/fictional-state';
+  t.after(() => {
+    if (previous === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previous;
+  });
   const base =
     process.platform === 'darwin'
       ? join(homedir(), 'Library', 'Application Support', 'whatscli-next')
-      : join(
-          process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'),
-          'whatscli-next',
-        );
+      : '/fictional-state/whatscli-next';
   assert.equal(dataDirectory(), base);
   assert.equal(dataDirectory({ path: './example' }), resolve('example'));
   for (const account of ['pessoal', 'central-ES', 'central-RJ', 'Team_01'])

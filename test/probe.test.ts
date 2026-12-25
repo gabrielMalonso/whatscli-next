@@ -107,14 +107,18 @@ test('message secrets survive reopening and are listable for SDK deletion', asyn
   }
 });
 
-test('a failed key batch rolls back every item', () => {
+test('a failed key batch rolls back every item', async () => {
   const store = new Store(temporary());
   try {
-    assert.throws(() =>
-      store.transaction(() => {
-        store.set('session', 'first', Buffer.from([1]));
-        throw new Error('Disk failure simulation');
-      }),
+    const { keys } = sqliteAuth(store).state;
+    store.db.exec(`CREATE TRIGGER fail_second BEFORE INSERT ON values_store
+      WHEN NEW.id='second' BEGIN SELECT RAISE(ABORT,'Disk failure simulation'); END`);
+    await assert.rejects(
+      async () =>
+        keys.set({
+          session: { first: Buffer.from([1]), second: Buffer.from([2]) },
+        }),
+      /Disk failure simulation/,
     );
     assert.equal(store.get('session', 'first'), undefined);
   } finally {
@@ -408,16 +412,21 @@ test('process exit between durable intent and completion preserves uncertainty a
   const store = new Store(path);
   try {
     assert.equal(store.request('crash-key')?.attempt, 'uncertain');
+    // perform() catches what the callback throws, so count the calls instead.
+    let calls = 0;
     await perform(
       store,
       'crash-key',
       { kind: 'send', jid: alice, text: 'Example text' },
       () => {},
       async () => {
-        assert.fail(
-          'A request left uncertain by process exit must not be re-executed',
-        );
+        calls++;
       },
+    );
+    assert.equal(
+      calls,
+      0,
+      'A request left uncertain by process exit must not be re-executed',
     );
   } finally {
     store.close();

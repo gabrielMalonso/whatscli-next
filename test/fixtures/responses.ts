@@ -60,7 +60,7 @@ export function liveResponse(data: unknown): Record<string, unknown> {
   };
 }
 
-export const issueHistory = [
+const issueHistory = [
   {
     code: 'decryption-or-integrity-failure',
     count: 14,
