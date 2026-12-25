@@ -312,7 +312,9 @@ export class Store {
       this.db.exec('COMMIT');
       return result;
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      // SQLite already rolled back on a full disk, for one; a second ROLLBACK
+      // would throw and hide the original error.
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
       throw error;
     }
   }
