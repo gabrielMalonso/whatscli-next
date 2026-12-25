@@ -33,7 +33,9 @@ async function main(): Promise<void> {
   );
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const stopInput = (): void => {
-    void runtime.stop().then(() => input.close());
+    // A failed stop rejects again in runtime.close(), which main() reports safely.
+    const closeInput = (): void => input.close();
+    void runtime.stop().then(closeInput, closeInput);
   };
   process.once('SIGINT', stopInput);
   process.once('SIGTERM', stopInput);

@@ -14,6 +14,8 @@ export function createRuntime(options: RuntimeOptions) {
         ev: events,
         ws: { isClosed: true },
         end: async () => {
+          if (process.env.FICTIONAL_END_FAILURE)
+            throw new Error('FICTIONAL_PRIVATE_SDK_ERROR');
           events.emit('connection.update', { connection: 'close' });
         },
         groupMetadata: async () => {
