@@ -4,7 +4,6 @@ SDK source, patches, tests, and compiled releases live in [gabrielMalonso/Bailey
 
 ## Current pin
 
-- **Version**: `7.2.0-gabriel.b197a56d74da` (upstream `v7.2.0`, source commit `b197a56`). `baileys.json` is the source of truth.
 - **Fork model**: an upstream release tag plus one owned patch, rebuilt on each upstream upgrade. The patch adds:
   - the `app-state.update` event (`ChatAppStateAction` with sources `sync` and `local-echo`, and `AppStatePatchResponse`) and `chatModify(mod, jid, { requestId })`, which [read/unread tracking](read-unread.md) depends on;
   - skipping app-state `REMOVE` records;

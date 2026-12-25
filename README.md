@@ -22,7 +22,7 @@ Most WhatsApp wrappers are built for humans or brittle chatbots. Agents need a d
 - **Safe sends with durable idempotency** — Every `send`, `send-file`, and `send-contact` requires a stable `--key`. The intent and message ID commit to SQLite _before_ calling WhatsApp. Replaying the same key never resends; uncertain sends are never retried automatically.
 - **Race-safe triage** — Mark chats read or archived with `--if-latest-incoming` guards so an agent never swallows a new message that arrived while it was thinking.
 - **Explicit identity & evidence** — Never guesses phone numbers from LIDs or addresses recipients by display name. Keeps command execution, server acceptance (`--wait-ack-ms`), delivery, and read receipts as separate evidence.
-- **Local-first, single-writer architecture** — One background daemon per account directory owns the WhatsApp connection (via pinned [Baileys](https://github.com/WhiskeySockets/Baileys)) and SQLite writes. CLI clients talk to it over a private `0700` Unix socket. No cloud relay, no third-party middleware.
+- **Local-first, single-writer architecture** — One background daemon per account directory owns the WhatsApp connection (via pinned [Baileys](https://github.com/WhiskeySockets/Baileys)) and SQLite writes. CLI clients talk to it over a private Unix socket inside a `0700` directory. No cloud relay, no third-party middleware.
 
 ## How an agent uses it
 
@@ -53,7 +53,7 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'read-2026-00
 ## Architecture
 
 ```text
-Agent / CLI  ──▶  Private Unix Socket (0700)  ──▶  Daemon (single writer)  ──▶  WhatsApp (Baileys)
+Agent / CLI  ──▶  Private Unix Socket (0600)  ──▶  Daemon (single writer)  ──▶  WhatsApp (Baileys)
                                                          │
                                                          ▼
                                                    Local SQLite

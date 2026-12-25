@@ -15,4 +15,3 @@ Observability is a lean, opt-in synchronous JSONL logger (`src/observability.ts`
 - Any oversized line (`> 4096` bytes) or filesystem error increments `dropped` (and sets `degraded = true` on I/O errors) without throwing or affecting any CLI/runtime operation.
 - `status()` returns process-local counters (`degraded`, `dropped`, `captureCompleteness: degraded || dropped > 0 ? "partial" : "unknown"`).
 - `queryObservability()` validates private ancestry, reads segments with `O_RDONLY | O_NOFOLLOW`, skips malformed/oversized files or lines, filters in memory, and paginates with a numeric `nextCursor`.
-- Covered by offline tests in `test/observability.test.ts`.

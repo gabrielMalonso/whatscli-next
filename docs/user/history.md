@@ -21,7 +21,7 @@ node dist/src/cli.js group --jid '120363000000000001@g.us'
 - **Enrichment (`--include`)**:
   - `contact`: adds the [contact summary](identity.md#contact-summary) for PN/LID chats (`null` for groups/broadcasts).
   - `last-message`: adds `lastMessage: {id, fromMe, timestamp, contentType}` (no text) for the newest stored person message in `messages` order, skipping reactions, protocol/edit envelopes, and system stubs. Use `latestIncoming` (always present on every row) — not `lastMessage` alone — to decide if a chat needs attention.
-- **Ordering and pagination**: sorted by `activity.timestamp` descending (`activityAt` in `compact`), then exact JID ascending. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
+- **Ordering and pagination**: sorted by `activityAt` descending, then exact JID ascending. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
 
 PN and LID histories are never merged. `chat`, `messages`, and `incoming` on a PN or LID include an envelope [`linkedPeer`](identity.md#linked-peer-hint) hint when the other half is known.
 

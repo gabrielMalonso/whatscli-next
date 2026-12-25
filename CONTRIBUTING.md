@@ -32,14 +32,7 @@ The [CI workflow](.github/workflows/ci.yml) runs these checks without an account
 
 Keep each PR focused on one problem, with relevant regression tests and usage documentation. Follow existing TypeScript conventions and the pinned Baileys API. Add abstractions or dependencies only when needed.
 
-Preserve the core contracts:
-
-- One writer per data directory.
-- Exact recipient identity.
-- Durable send intent before invocation.
-- No automatic resend of uncertain operations.
-- Separate evidence for SDK return, acceptance, delivery, read, and phone confirmation.
-- JSON responses on stdout and diagnostics on stderr.
+Preserve the invariants in [AGENTS.md](AGENTS.md) and the [product decisions](docs/decisions.md). Changing a decision needs the owner's approval and an update to that file in the same PR.
 
 Explain the problem, resulting behavior, checks run, and anything that remains unverified.
 

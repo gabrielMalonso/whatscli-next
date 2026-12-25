@@ -15,7 +15,7 @@ pnpm verify:build
 node dist/src/cli.js help
 ```
 
-Baileys is pinned in `baileys.json` and `package.json`; keep the lockfile unchanged and leave install scripts disabled. `help`, `--help`, and `-h` (anywhere before `--`) return the JSON command reference with exit code `0`. Use `node dist/src/cli.js ...` when another program parses stdout.
+Baileys is pinned in `baileys.json` and `package.json`; keep the lockfile unchanged and leave install scripts disabled. `help`, `--help`, and `-h` (anywhere before `--`) return the JSON command reference with exit code `0`.
 
 ## Select a data directory
 

@@ -47,11 +47,11 @@ node dist/src/cli.js resync
 `receiveContinuity: {status: "unproven", lastInterruption: {at, reason} | null}` records the most recent interruption (`runtime-start`, `runtime-stop`, `connection-closed`, `manual-reconnect`). An open connection or `receivedPendingNotifications: true` never proves no messages were missed.
 
 - **Contact statuses**: the SDK (Baileys 7.2) answers top-level `<status>` stanzas itself, like messages (a `class="status"` delivery receipt once decrypted, otherwise an ack or nack); the runtime no longer sends its own ack. Status posts arrive as `status@broadcast` messages (chat kind `broadcast`). A stalled offline queue shows as `offline-sync-stalled` below.
-- **Protocol signals** (`status.data.protocol`, `issueHistory`, and `protocol-signal` lifecycle lines):
+- **Protocol signals** (`status.data.protocol`, `activeIssues`, and `protocol-signal` lifecycle lines):
   - `unhandled-stanza`: stanza type with no SDK root listener.
   - `offline-sync-stalled`: server announced pending offline items (`offline_preview`) and delivery did not finish within 2 minutes.
   - `server-demanded-ack`: server ended the stream naming an unreceived ack class.
-- **Issue `origin`**: each `activeIssues`/`issueHistory` entry classifies likely source as `whatsapp-change`, `account`, `local`, `session-sync`, or `unknown` (evidence classification, not proof).
+- **Issue `origin`**: each `activeIssues` entry classifies likely source as `whatsapp-change`, `account`, `local`, `session-sync`, or `unknown` (evidence classification, not proof).
 - **Issue recency**: `count`/`firstAt`/`lastAt` are all-time totals; `last24h` is the recent window, split by chat scope for decryption failures ([issues](../user/output.md#issues)). Failures only on `status@broadcast` are contacts' status stories, not conversations.
 - **Not running**: the runtime does not start by itself after a reboot unless a supervisor starts it. Clients then get `NOT_RUNNING` with `details: {reason: "runtime-not-running", next: "start"}`, and `status` returns `running: false` with `data.next: "start"`.
 - **Stanza census**: set `WHATSCLI_FRAME_CENSUS=1` in the daemon environment and restart to log safe `level: "frame"` stanza metadata (max 3,000 lines/process, no content/JIDs/keys) when diagnosing stalled sessions.
