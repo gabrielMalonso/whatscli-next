@@ -16,6 +16,5 @@
 **/.env*
 **/creds.json
 **/credentials.json
-# Generated files are not formatting inputs.
+# Generated lockfile is not a formatting input.
 pnpm-lock.yaml
-test/sdk-shapes/snapshot.json

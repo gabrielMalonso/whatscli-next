@@ -47,7 +47,7 @@ Offline lookup finding candidate PN/LID JIDs by observed `name`, `verifiedName`,
 
 Shared by `contacts` and `chats --include contact`:
 
-- `phone`: PN digits, or mapped PN while `mapping === "known"`, else `null`.
+- `phone`: `+` followed by the PN digits (of the mapped PN for a LID while `mapping === "known"`), else `null`.
 - `mapping`: `"known" | "unknown" | "conflict"`.
 - `labels`: observed `name`, `verifiedName`, `notify` entries (`{field, value, jid}`; `jid` is omitted when it is the row's own). Alias labels are included only when `mapping === "known"`.
 
