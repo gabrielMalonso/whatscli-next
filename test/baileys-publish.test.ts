@@ -9,7 +9,12 @@ import {
 } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { bot, updateBranch } from '../scripts/baileys.js';
+import {
+  bot,
+  githubLandIo,
+  requiredChecks,
+  updateBranch,
+} from '../scripts/baileys.js';
 import { tempDir } from './helpers.js';
 
 const botEmail = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -129,4 +134,47 @@ test('publish rebuilds its own branch but keeps one a person amended', (t) => {
   assert.match(refused.stderr, /Preserve the human-edited dependency branch/);
   assert.equal(refused.status, 1);
   assert.equal(tip(), amended);
+});
+
+test('the newest dispatched CI run of the exact head decides, whatever the listing order', (t) => {
+  const head = 'c'.repeat(40);
+  const run = (
+    id: number,
+    hour: number,
+    conclusion: string,
+    head_sha = head,
+  ) => ({
+    id,
+    head_sha,
+    conclusion,
+    status: 'completed',
+    html_url: `https://github.example/runs/${id}`,
+    created_at: `2026-01-01T0${hour}:00:00Z`,
+  });
+  const passed = requiredChecks.map((name) => ({
+    name,
+    conclusion: 'success',
+    html_url: name,
+  }));
+  const previousPath = process.env.PATH;
+  t.after(() => (process.env.PATH = previousPath));
+  const select = (...workflow_runs: unknown[]) => {
+    process.env.PATH = fakeGh(
+      t,
+      `console.log(JSON.stringify(args.at(-1).includes('/jobs') ? { jobs: ${JSON.stringify(passed)} } : { workflow_runs: ${JSON.stringify(workflow_runs)} }));`,
+    );
+    const result = githubLandIo().ciRun(head);
+    process.env.PATH = previousPath;
+    return result && [result.status, result.url.split('/').at(-1)];
+  };
+  const other = run(9, 9, 'success', 'd'.repeat(40));
+  assert.deepEqual(select(run(1, 1, 'success'), run(2, 2, 'failure'), other), [
+    'failure',
+    '2',
+  ]);
+  assert.deepEqual(select(other, run(1, 1, 'failure'), run(2, 2, 'success')), [
+    'success',
+    '2',
+  ]);
+  assert.equal(select(other), undefined);
 });
