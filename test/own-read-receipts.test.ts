@@ -574,6 +574,45 @@ test('a deleted conversation reads again by the receipt of its first new message
   }
 });
 
+test('a synced read stays observed when messages of different seconds leave one buffer after it', async () => {
+  for (const chatJid of [jid, group]) {
+    const f = fixture(seedChat(0, chatJid));
+    try {
+      f.ev.buffer();
+      for (const second of [10, 11, 12])
+        await f.notify(
+          f.message(
+            `buffered-${second}`,
+            base + second,
+            chatJid,
+            chatJid === group ? author : undefined,
+          ),
+        );
+      f.manual(true, (base + 20) * 1000, chatJid);
+      assert.equal((await f.chat(chatJid)).unread, false);
+      f.ev.flush();
+      const chat = await f.chat(chatJid);
+      assert.equal(chat.unread, false);
+      assert.equal(chat.unreadCount, 0);
+      // A message the SDK did not count still makes the zero unknown.
+      f.ev.emit('messages.upsert', {
+        messages: [
+          f.message(
+            'uncounted',
+            base + 30,
+            chatJid,
+            chatJid === group ? author : undefined,
+          ),
+        ],
+        type: 'append',
+      });
+      assert.equal((await f.chat(chatJid)).unread, null);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test('deleting a chat retires its read diagnostics', async () => {
   const f = fixture(seedChat(-1));
   try {
