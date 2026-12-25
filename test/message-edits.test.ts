@@ -332,7 +332,7 @@ test('invalid authentication, foreign targets, direction and participant collisi
   }
 });
 
-test('deletion and chat boundaries remain authoritative over edits and upgrade recovery', () => {
+test('deleting a message stays authoritative over earlier and later edits and across a restart', () => {
   for (const before of [true, false]) {
     const f = fixture();
     const message = original();
@@ -436,7 +436,8 @@ for (const foreignTarget of [false, true]) {
 
 test('runtime projects buffered encrypted upserts and keeps automatic resend content withheld', async () => {
   const message = original();
-  const { runtime, ev, lookup } = runtimeFixture([message]);
+  const own = original({ remoteJid: peer, id: 'fictional-own', fromMe: true });
+  const { runtime, ev, lookup } = runtimeFixture([message, own]);
   try {
     ev.buffer();
     ev.emit('messages.upsert', { type: 'notify', messages: [edit(message)] });
@@ -460,8 +461,8 @@ test('runtime projects buffered encrypted upserts and keeps automatic resend con
     assert.equal(history.length, 1);
     assert.equal(history[0]?.id, message.key.id);
     assert.equal(history[0]?.text, 'Fictional correction');
-    assert.ok(lookup);
-    assert.equal(await lookup({ ...message.key, fromMe: true }), undefined);
+    assert.ok(await lookup(message.key));
+    assert.equal(await lookup(own.key), undefined);
     ev.emit('chats.update', [
       {
         id: peer,

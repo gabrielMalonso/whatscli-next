@@ -844,38 +844,66 @@ test('exact deletion keys isolate colliding chats, directions, participants and 
     { ...incoming, fromMe: true },
     { remoteJid: pn, id: 'same-id', fromMe: false },
     { remoteJid: lid, id: 'same-id', fromMe: false },
+    // Its author is unknown, so not even its own key may delete it.
+    { remoteJid: group, id: 'same-id', fromMe: false },
   ];
   try {
     for (const key of keys) store.observeMessage(message(key));
     store.deleteMessages({ keys: [incoming] });
     assert.equal(store.message(incoming)?.message, null);
-    for (const key of keys.slice(1))
-      assert.equal(
-        store.message(key)?.message?.conversation,
-        'Fictional original body',
-      );
+    const othersRemain = () => {
+      for (const key of keys.slice(1))
+        assert.equal(
+          store.message(key)?.message?.conversation,
+          'Fictional original body',
+        );
+    };
+    othersRemain();
     store.deleteMessages({
       keys: [{ remoteJid: group, id: 'same-id', fromMe: false }],
     });
     store.deleteMessages({
       keys: [{ remoteJid: group, id: 'same-id', participant: other }],
     });
-    store.observeMessage({
-      ...message({ ...incoming, id: 'inconsistent-notification' }),
-      message: {
-        protocolMessage: {
-          type: proto.Message.ProtocolMessage.Type.REVOKE,
-          key: { remoteJid: pn, id: 'same-id', fromMe: true },
-        },
-      },
-    });
-    assert.equal(
-      store.message(keys[1]!)?.message?.conversation,
-      'Fictional original body',
-    );
+    othersRemain();
     assert.match(encode(store.events(0)), /message-deletion-unknown/);
   } finally {
     store.close();
+  }
+});
+
+test('download selects the stored message by direction and participant, and refuses an ambiguous ID', async () => {
+  const f = fixture();
+  const key = { remoteJid: group, id: 'same-id', fromMe: false };
+  try {
+    f.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        message({ ...key, fromMe: true }),
+        message({ ...key, participant: pn }),
+        message({ ...key, participant: other }),
+      ],
+    });
+    // The stored messages are text, so a unique selection stops at the media check.
+    for (const [selector, expected] of [
+      [{}, /Ambiguous/],
+      [{ fromMe: false }, /Ambiguous/],
+      [{ fromMe: true }, /no downloadable media/],
+      [{ fromMe: false, participant: pn }, /no downloadable media/],
+      [{ fromMe: false, participant: lid }, /not stored/],
+    ] as const)
+      await assert.rejects(
+        f.runtime.execute({
+          command: 'download',
+          jid: group,
+          messageId: key.id,
+          path: join(f.directory, 'never-created.bin'),
+          ...selector,
+        }),
+        expected,
+      );
+  } finally {
+    await f.runtime.close();
   }
 });
 
@@ -937,7 +965,6 @@ test('deletion does not rewrite immutable intents, receipt evidence or idempoten
     assert.equal(repeated.messageId, sent.messageId);
     assert.equal(repeated.read, 'read');
     assert.equal(reopened.message(key)?.message, null);
-    assert.equal(reopened.messages(lid).length, 0);
   } finally {
     reopened.close();
   }

@@ -125,10 +125,6 @@ test('persisted substring search equals the original Unicode/literal algorithm w
       'one\ntwo',
       'tail',
       '',
-      'EXCLUDED_QUOTE',
-      'EXCLUDED_SECRET',
-      'EXCLUDED_CARD',
-      'EXCLUDED_FILENAME',
       'none',
     ]) {
       for (const jid of [undefined, pn, lid, group])
@@ -145,6 +141,9 @@ test('persisted substring search equals the original Unicode/literal algorithm w
           );
         }
     }
+    // The oracle shares messageText with the index, so check what is searchable directly.
+    assert.deepEqual(store.search('EXCLUDED_', 100, 0), []);
+    assert.equal(store.search('são', 100, 0).length, 3);
   } finally {
     store.close();
   }

@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { parseRequest, RequestError } from '../src/protocol.js';
-import { Store } from '../src/store.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'whatscli-wire-'));
@@ -16,75 +15,17 @@ const group = '120363000000000001@g.us';
 
 test('CLI/RPC download preserves the exact message identity through parsing in full and compact', async (t) => {
   const directory = temporary();
-  const store = new Store(directory);
-  t.after(() => store.close());
-  const identities = [
-    { remoteJid: group, id: 'fictional-document', fromMe: true },
-    {
-      remoteJid: group,
-      id: 'fictional-document',
-      fromMe: false,
-      participant: '123450001@lid',
-    },
-    {
-      remoteJid: group,
-      id: 'fictional-document',
-      fromMe: false,
-      participant: '123450002@lid',
-    },
-    {
-      remoteJid: '120363000000000002@g.us',
-      id: 'fictional-document',
-      fromMe: true,
-    },
-    { remoteJid: group, id: 'other-document', fromMe: true },
-  ];
-  for (const [index, key] of identities.entries())
-    store.observeMessage({
-      key,
-      message: { conversation: `Fictional bytes ${index}` },
-    });
   const parsed: ReturnType<typeof parseRequest>[] = [];
+  // Selecting the stored message is the runtime's job, tested in context.test.ts.
   const server = createServer((socket) => {
     socket.setEncoding('utf8');
     let buffer = '';
     socket.on('data', (chunk) => {
       buffer += chunk;
       if (!buffer.includes('\n')) return;
-      let id: string | null = null;
-      try {
-        const request = parseRequest(buffer.slice(0, buffer.indexOf('\n')));
-        id = request.id;
-        parsed.push(request);
-        const command = request.command;
-        assert.equal(command.command, 'download');
-        if (command.command !== 'download')
-          throw new Error('Expected download');
-        // Exercise real identity selection without fetching or decrypting any media.
-        const message = store.locateMessage({
-          jid: command.jid,
-          id: command.messageId,
-          ...(command.fromMe === undefined ? {} : { fromMe: command.fromMe }),
-          ...(command.participant === undefined
-            ? {}
-            : { participant: command.participant }),
-        });
-        socket.end(
-          JSON.stringify({
-            id,
-            ok: true,
-            data: { key: message.key, fixture: message.message?.conversation },
-          }) + '\n',
-        );
-      } catch (error) {
-        socket.end(
-          JSON.stringify({
-            id: error instanceof RequestError ? error.id : id,
-            ok: false,
-            error: error instanceof Error ? error.message : 'Fixture failed',
-          }) + '\n',
-        );
-      }
+      const request = parseRequest(buffer.slice(0, buffer.indexOf('\n')));
+      parsed.push(request);
+      socket.end(JSON.stringify({ id: request.id, ok: true, data: {} }) + '\n');
     });
   });
   await new Promise<void>((resolve) =>
@@ -97,55 +38,29 @@ test('CLI/RPC download preserves the exact message identity through parsing in f
       ['dist/src/cli.js', '--data-dir', directory, 'download', ...args],
       { timeout: 5000 },
     );
-  for (const [index, key] of identities.entries()) {
-    const out = join(directory, `dl-${index}.bin`);
-    const { stdout } = await invoke(
-      '--jid',
-      key.remoteJid,
-      '--id',
-      key.id,
-      '--from-me',
-      String(key.fromMe),
-      '--out',
-      out,
-      ...(key.participant ? ['--participant', key.participant] : []),
-    );
-    const result: { data: { key: typeof key; fixture: string } } =
-      JSON.parse(stdout);
-    assert.deepEqual(result.data.key, key);
-    assert.equal(result.data.fixture, `Fictional bytes ${index}`);
-    assert.equal(existsSync(out), false, 'fixture never downloads media');
-  }
-  for (const selector of [
-    ['--jid', group, '--id', 'missing-document', '--from-me', 'true'],
-    [
-      '--jid',
-      '120363000000000003@g.us',
-      '--id',
-      'fictional-document',
-      '--from-me',
-      'true',
-    ],
-    ['--jid', group, '--id', 'fictional-document'],
-    ['--jid', group, '--id', 'fictional-document', '--from-me', 'false'],
-    [
+  const path = join(directory, 'download.bin');
+  for (const key of [
+    {},
+    { fromMe: true },
+    { fromMe: false, participant: '123450001@lid' },
+  ]) {
+    await invoke(
       '--jid',
       group,
       '--id',
       'fictional-document',
-      '--from-me',
-      'false',
-      '--participant',
-      '123450003@lid',
-    ],
-  ]) {
-    const out = join(directory, 'must-not-exist.bin');
-    await assert.rejects(invoke(...selector, '--out', out), (error) => {
-      assert.ok(error && typeof error === 'object' && 'stdout' in error);
-      assert.match(String(error.stdout), /not stored|Ambiguous/);
-      return true;
+      '--out',
+      path,
+      ...(key.fromMe === undefined ? [] : ['--from-me', String(key.fromMe)]),
+      ...(key.participant ? ['--participant', key.participant] : []),
+    );
+    assert.deepEqual(parsed.at(-1)?.command, {
+      command: 'download',
+      jid: group,
+      messageId: 'fictional-document',
+      path,
+      ...key,
     });
-    assert.equal(existsSync(out), false);
   }
   assert.equal(
     new Set(parsed.map((request) => request.id)).size,

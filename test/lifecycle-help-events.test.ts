@@ -184,11 +184,7 @@ test('events tail returns the latest matching entries in ascending order', () =>
     assert.deepEqual(indexes(store.events(0, { tail: 3 })), [148, 149, 150]);
     const latest = store.events(0, { tail: 3, kind: 'connection' });
     assert.deepEqual(indexes(latest), [144, 147, 150]);
-    assert.deepEqual(
-      sequences(latest),
-      [...sequences(latest)].sort((a, b) => a - b),
-      'tail output stays ascending',
-    );
+    assert.deepEqual(sequences(latest), [144, 147, 150]);
     assert.deepEqual(
       (latest as { kind: string }[]).map(({ kind }) => kind),
       ['connection', 'connection', 'connection'],

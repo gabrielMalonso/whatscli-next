@@ -6,7 +6,6 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -139,16 +138,7 @@ test(
       join(root, 'src/runtime.ts'),
       '\n// Fictional modified source B\n',
     );
-    // Source changes alone cannot relabel even a newly imported old artifact.
-    assert.match(
-      readFileSync(join(output, 'runtime.js'), 'utf8'),
-      new RegExp(fingerprintA),
-    );
     await compile();
-    assert.match(
-      readFileSync(join(output, 'runtime.js'), 'utf8'),
-      /@build-fingerprint \*\/ null/,
-    );
     const fingerprintB = stampBuild(output);
     assert.notEqual(fingerprintB, fingerprintA);
     const status = await cli('status');

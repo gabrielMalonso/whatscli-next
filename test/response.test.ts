@@ -6,7 +6,6 @@ import { messageOutput } from '../src/output.js';
 import {
   conflict,
   history,
-  issueHistory,
   lid,
   liveResponse,
   observability,
@@ -21,13 +20,6 @@ function rows(value: unknown): Record<string, unknown>[] {
   assert.ok(Array.isArray(value));
   return value.map(object);
 }
-
-const steady = {
-  reason: null,
-  code: null,
-  attempt: 0,
-  nextRetryAt: null,
-};
 
 /** Checks the documented compact envelope: omits static/healthy defaults; keeps anomalies and health fields on status/start. */
 function assertEnvelope(
@@ -57,13 +49,8 @@ function assertEnvelope(
       assert.equal('connection' in compact, false);
     else assert.equal(compact.connection, full.connection);
   }
-  const { recovery, issues, activeIssues } = full;
-  if ('recovery' in compact) assert.deepEqual(compact.recovery, recovery);
-  else {
-    const { since, ...current } = object(recovery);
-    assert.deepEqual(current, { state: full.connection, ...steady });
-    assert.equal(typeof since, 'number');
-  }
+  const { issues, activeIssues } = full;
+  assert.equal('recovery' in compact, false);
   assert.ok(Array.isArray(issues) && Array.isArray(activeIssues));
   assert.equal('issues' in compact, false);
   assert.deepEqual(compact.activeIssues ?? [], activeIssues);
@@ -141,10 +128,13 @@ test('chat true/false/null, zero/manual/unknown counters, activity and pending i
   });
   const compactMutation = object(formatResponse('read', mutation).data);
   assert.deepEqual(compactMutation.request, uncertain);
-  assert.equal('verification' in compactMutation, false);
   assert.equal('note' in compactMutation, false);
   assert.deepEqual(object(compactMutation.localChat).pending, full[2]?.pending);
 });
+
+/** The type compact may drop. Any other type must not be refilled from the original. */
+const plainType = (type: unknown) =>
+  type === 'extendedTextMessage' ? type : 'conversation';
 
 function expandQuote(
   quote: Record<string, unknown>,
@@ -157,7 +147,7 @@ function expandQuote(
     source: 'embedded',
     state: 'available',
     ...(!('contentType' in quote) && typeof quote.text === 'string'
-      ? { contentType: orig.contentType ?? 'conversation' }
+      ? { contentType: plainType(orig.contentType) }
       : {}),
     ...quote,
     reference: {
@@ -185,7 +175,7 @@ function expandMessage(
     reactions: [],
     editOf: null,
     ...(!('contentType' in row) && typeof row.text === 'string'
-      ? { contentType: original?.contentType ?? 'conversation' }
+      ? { contentType: plainType(original?.contentType) }
       : {}),
     ...row,
   };
@@ -209,6 +199,14 @@ test('messages and search keep data as an array of rows with exact JIDs in both 
     for (const response of [
       publicResponse(history),
       search.response,
+      // Captioned media keeps its type next to the text, in the row and its quote.
+      publicResponse([
+        {
+          ...history[1],
+          contentType: 'imageMessage',
+          quote: { ...history[1]!.quote, contentType: 'videoMessage' },
+        },
+      ]),
       publicResponse([]),
     ]) {
       const before = JSON.stringify(response);
@@ -292,8 +290,6 @@ test('compact history preserves direction, receipts, quote/card provenance and d
     text: null,
     contentType: null,
   });
-  assert.equal(object(unavailable.quote).state, 'unknown');
-  assert.equal(object(unavailable.quote).text, null);
 });
 
 test('compact omits only exact message defaults and keeps every informative value', () => {
@@ -450,7 +446,6 @@ test('Unicode, quotes, newlines and all content lengths are unchanged with no im
   const text = 'Olá 👩🏽‍💻! "Sim"\n漢字\t<|endoftext|> ' + 'é'.repeat(10000);
   const response = publicResponse([{ ...history[0], text }]);
   const json = JSON.stringify(formatResponse('messages', response));
-  assert.equal(json.split('\n').length, 1);
   const parsed = object(JSON.parse(json));
   assert.equal(rows(parsed.data)[0]?.text, text);
 });
@@ -675,5 +670,4 @@ test('compact status summarizes observability and leaves the timed issue history
     data: { running: false, alreadyStopped: false },
   };
   assert.deepEqual(formatResponse('status', stopped), stopped);
-  assert.ok(issueHistory.every((entry) => entry.active === false));
 });

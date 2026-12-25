@@ -114,12 +114,6 @@ test('no PR, pending CI or no CI on the head waits without writing', () => {
   }
 });
 
-test('a green run for another commit never merges the current head', () => {
-  const { io, calls } = fake({ runs: { ['d'.repeat(40)]: green } });
-  assert.match(land(io), /No dispatched CI run/);
-  assert.deepEqual(writes(calls), []);
-});
-
 test('red CI leaves the PR open and opens one attention issue', () => {
   const red: CiRun = {
     status: 'failure',

@@ -753,6 +753,7 @@ test('a pending archive stays independent of a receipt that reads the chat', asy
 test('decision: reading through the CLI never marks read, even after own receipts', async () => {
   const f = fixture();
   try {
+    f.receipt({ remoteJid: jid, id: 'previous', fromMe: false }, base + 5);
     f.incoming(f.message('unread', base + 10));
     for (const command of [
       { command: 'chat', jid },

@@ -397,7 +397,7 @@ test('safe text/caption snapshots exclude SDK secrets, media payloads and nested
           context,
           messageOutput(f.generated[0]!),
         ]),
-        /PRIVATE_|mediaKey|fileName|senderKey|messageSecret|directPath|thumbnail/,
+        /PRIVATE_|mediaKey|fileName|senderKey|directPath|secret|thumbnail/i,
       );
       assert.equal(
         messageOutput(f.generated[0]!).quote?.text,

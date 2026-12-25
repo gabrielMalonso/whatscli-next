@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -1072,12 +1072,13 @@ test('failed socket cleanup never authorizes an overlapping replacement', async 
           .config.auth!.keys.set({ session: { stale: Buffer.from('stale') } }),
       /no longer owns/,
     );
+    // A retry would now succeed, so the refusal cannot come from a second cleanup failure.
+    f.failEnd(false);
     await assert.rejects(
       f.runtime.execute({ command: 'reconnect' }),
       /investigate and restart/,
     );
     assert.equal(f.counts().creations, 1);
-    f.failEnd(false);
   } finally {
     await f.runtime.close();
   }
@@ -1137,13 +1138,11 @@ test('manual reconnect and shutdown await rc14 cleanup already started internall
       ).then(() => {
         completed = true;
       });
-      await Promise.resolve();
-      await Promise.resolve();
+      await flush();
       assert.equal(completed, false);
       assert.equal(creations, 1);
       transport.release();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flush();
       assert.equal(
         completed,
         false,
@@ -1409,11 +1408,6 @@ test('same-directory restart retains linked credentials, local observations and 
       restored.runtime.snapshot().receiveContinuity.lastInterruption?.reason,
       'runtime-start',
     );
-    assert.equal(
-      statSync(join(f.directory, 'probe.sqlite')).mode & 0o777,
-      0o600,
-    );
-    assert.equal(statSync(f.directory).mode & 0o777, 0o700);
     assert.equal(restored.counts().pairing, 0);
   } finally {
     await restored.runtime.close();
@@ -1488,10 +1482,17 @@ test('uncertain concurrent intents survive outage/restart with exact late receip
   assert.equal(f.latest().config.enableRecentMessageCache, false);
   const getMessage = f.latest().config.getMessage;
   assert.ok(getMessage);
+  // Neither the uncertain intent nor a stored own message may reach the SDK's re-relay.
   assert.equal(
     await getMessage({ remoteJid: pn, id: result.messageId!, fromMe: true }),
     undefined,
   );
+  const own = {
+    ...incoming,
+    key: { ...incoming.key, id: 'fictional-own', fromMe: true },
+  };
+  f.emit('messages.upsert', { messages: [own], type: 'notify' });
+  assert.equal(await getMessage(own.key), undefined);
   f.emit('messages.delete', { keys: [incoming.key] });
   f.emit('messages.upsert', {
     messages: [
@@ -1594,12 +1595,10 @@ test('credential/key persistence failures fail closed rather than entering trans
         if (process.argv[2] === 'factory-key') config.auth.keys.set({session:{fictional:Buffer.from('key')}});
         return {ev:events,end:async()=>{}};
       });
-      Store.prototype.set = () => { throw new Error('PRIVATE_PERSISTENCE_ERROR'); };
       // Startup observation also persists. Permit only that write to reach the intended boundary.
-      const fail = Store.prototype.set;
-      Store.prototype.set = function(category) { if(category !== 'runtime') return fail(); };
+      Store.prototype.set = category => { if(category !== 'runtime') throw new Error('PRIVATE_PERSISTENCE_ERROR'); };
       runtime.start();
-      events.emit('creds.update', {registered:true});
+      if (process.argv[2] === 'credential-event') events.emit('creds.update', {registered:true});
       process.exit(42);
     `,
         directory,

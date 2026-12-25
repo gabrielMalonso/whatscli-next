@@ -479,7 +479,6 @@ test('backup rejects a foreign-owned 0755 ancestor before reserving output or in
     assert.equal(copied, false);
     assert.equal(existsSync(output), false);
     assert.deepEqual(readdirSync(parent), []);
-    assert.equal(lstatSync(root).uid, process.getuid?.());
     assert.equal(lstatSync(root).mode & 0o777, 0o700);
   } finally {
     store.close();

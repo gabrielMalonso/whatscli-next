@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   configureObservability,
+  OBS_LIMITS,
   Observability,
   obsAction,
   obsCode,
@@ -100,14 +102,18 @@ test('record sanitizes fields, hashes opaque values, and queryObservability filt
   assert.equal(page2.records.length, 1);
   assert.equal(page2.truncated, false);
 
-  const filtered = queryObservability(dir, {
-    origin: 'cli',
-    action: 'status',
-    code: 'NOT_RUNNING',
-    correlation: 'corr-1',
-  });
-  assert.equal(filtered.records.length, 1);
-  assert.equal(filtered.records[0]?.origin, 'cli');
+  // Each filter alone selects only the second record.
+  for (const filter of [
+    { origin: 'cli' },
+    { action: 'status' },
+    { code: 'NOT_RUNNING' },
+    { correlation: 'corr-1' },
+  ])
+    assert.deepEqual(
+      queryObservability(dir, filter).records.map((record) => record.origin),
+      ['cli'],
+      JSON.stringify(filter),
+    );
 });
 
 test('maintain prunes expired segments older than retention window', (t) => {
@@ -124,15 +130,32 @@ test('maintain prunes expired segments older than retention window', (t) => {
   assert.equal(existsSync(oldFile), false);
 });
 
-test('observeProcess starts/stops sampler on toggle and cleans up watcher', (t) => {
+test('observeProcess starts/stops sampler on toggle and stays stopped after stop()', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const dir = tempDir(t);
-  const obs = new Observability(dir, 'runtime');
-  const proc = observeProcess(obs);
+  const proc = observeProcess(new Observability(dir, 'runtime'));
   t.after(() => proc.stop());
-  assert.equal(proc.status().samplerActive, false);
+  const samples = () => {
+    t.mock.timers.tick(OBS_LIMITS.sampleMs);
+    return queryObservability(dir, {}).matched;
+  };
+  assert.equal(samples(), 0);
   configureObservability(dir, true);
+  // status() reconciles on its own, so until a sample appears only the watcher can start it.
+  const deadline = Date.now() + 5000;
+  while (samples() === 0) {
+    assert.ok(Date.now() < deadline, 'the watcher never started the sampler');
+    await delay(10);
+  }
   assert.equal(proc.status().samplerActive, true);
   configureObservability(dir, false);
+  assert.equal(proc.status().samplerActive, false);
+
+  configureObservability(dir, true);
+  assert.equal(proc.status().samplerActive, true);
+  const before = samples();
+  proc.stop();
+  assert.equal(samples(), before);
   assert.equal(proc.status().samplerActive, false);
 });
 

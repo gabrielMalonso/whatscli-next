@@ -346,18 +346,26 @@ test('reactions merge embedded and live evidence, keep each sender latest and dr
     store.deleteMessages({ keys: [live.key] });
     assert.deepEqual(reactionsOf('target-3'), []);
 
-    // Indexed lookup, and the same result after a restart.
-    const plan = store.db
-      .prepare(
-        `EXPLAIN QUERY PLAN SELECT json FROM messages WHERE jid=? AND ${REACTION_TARGET}=? AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
-      )
-      .all(group, 'target-1')
-      .map((row) => String(row.detail))
-      .join('\n');
-    assert.match(plan, /message_reaction_target/);
     store.close();
     store = new Store(directory);
+    // The same result after a restart, and both real lookups use the index.
+    const lookups: string[] = [];
+    const prepare = store.db.prepare.bind(store.db);
+    store.db.prepare = (sql) => {
+      if (sql.includes(REACTION_TARGET)) lookups.push(sql);
+      return prepare(sql);
+    };
     assert.deepEqual(reactionsOf('target-1'), expected);
+    store.messageViews(store.messages(group, 1));
+    assert.equal(lookups.length, 2, 'the single and the batch lookup');
+    for (const sql of lookups)
+      assert.match(
+        prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .all()
+          .map((row) => String(row.detail))
+          .join('\n'),
+        /message_reaction_target \(jid=\? AND <expr>=\?\)/,
+      );
   } finally {
     store.close();
   }
