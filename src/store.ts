@@ -3044,7 +3044,7 @@ export class Store {
   }
 
   /**
-   * The stored message an edit names, or undefined when it names none or itself.
+   * The local key an edit names, stored or not; undefined when it names none or itself.
    * Authors may edit only their own messages. Embedded fromMe is sender-relative;
    * retain the authenticated envelope's exact local chat/direction/participant.
    */
