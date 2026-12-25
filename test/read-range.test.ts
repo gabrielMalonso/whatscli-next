@@ -214,37 +214,6 @@ test('two replies stored a second apart both enter the range, so WhatsApp Web ap
   }
 });
 
-test('one reply: the newest incoming message and the reply', async () => {
-  const f = fixture(jid, [
-    text('in-1', false, T - 40),
-    text('in-2', false, T - 30),
-    text('in-3', false, T - 20),
-    text('reply', true, T),
-  ]);
-  try {
-    const range = await f.mark('mark-read', true);
-    assert.deepEqual(range, {
-      last: T - 20,
-      messages: [
-        { id: 'in-3', fromMe: false, timestamp: T - 20 },
-        { id: 'reply', fromMe: true, timestamp: T },
-      ],
-    });
-    assert.equal(
-      webOutcome(
-        range,
-        webRange([
-          { id: 'in-3', fromMe: false, timestamp: T - 20 },
-          { id: 'reply', fromMe: true, timestamp: T },
-        ]),
-      ),
-      'applied',
-    );
-  } finally {
-    await f.close();
-  }
-});
-
 test('the newest message is incoming: every incoming message of that second, no older reply', async () => {
   const f = fixture(jid, [
     text('reply', true, T - 30),

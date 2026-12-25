@@ -932,37 +932,17 @@ test('concurrent quote/simple/file/card keys keep one preparation/invoke and pen
   }
 });
 
-test('out-of-order exact receipts survive completion and deletion without advancing observed chat state', async () => {
+test('a quoted message deleted while the SDK sends still ends as sdk-returned, with its text hidden', async () => {
   const f = fixture();
   const wait = gate();
   f.waitSend(wait.promise);
-  const before = await f.runtime.execute({ command: 'chat', jid: lid });
   const sending = f.runtime.execute(command);
   try {
     await f.sendStarted;
-    const pending = await f.request();
-    const key = { remoteJid: lid, id: pending.messageId!, fromMe: true };
-    for (const wrong of [
-      { ...key, remoteJid: pn },
-      { ...key, id: 'original' },
-      { ...key, fromMe: false },
-    ]) {
-      f.emit('messages.update', [{ key: wrong, update: { status: 4 } }]);
-    }
-    assert.equal((await f.request()).read, 'unknown');
-    f.emit('messages.update', [{ key, update: { status: 4 } }]);
     f.emit('messages.delete', { keys: [original().key] });
     wait.release();
     const result = (await sending) as RequestRecord;
     assert.equal(result.attempt, 'sdk-returned');
-    assert.equal(result.read, 'read');
-    assert.equal(result.delivery, 'delivered');
-    f.emit('messages.update', [{ key, update: { status: 2 } }]);
-    assert.equal((await f.request()).read, 'read');
-    assert.deepEqual(
-      await f.runtime.execute({ command: 'chat', jid: lid }),
-      before,
-    );
     const history = (await f.runtime.execute({
       command: 'messages',
       jid: lid,

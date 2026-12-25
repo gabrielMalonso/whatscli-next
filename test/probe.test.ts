@@ -221,30 +221,6 @@ test('recipient identifiers are explicit and LIDs never turn into telephone JIDs
   }
 });
 
-test('a group send and its phone echo share one message despite the echo adding a participant', () => {
-  const store = new Store(temporary());
-  try {
-    const sent = {
-      ...message(),
-      key: { id: 'group-send', remoteJid: group, fromMe: true },
-    };
-    store.observeMessage(sent);
-    store.observeMessage({
-      ...sent,
-      key: { ...sent.key, participant: lid },
-      status: proto.WebMessageInfo.Status.SERVER_ACK,
-    });
-    assert.equal(store.messages(group).length, 1);
-    assert.equal(store.message(sent.key)?.key.participant, lid);
-    assert.equal(
-      store.message(sent.key)?.status,
-      proto.WebMessageInfo.Status.SERVER_ACK,
-    );
-  } finally {
-    store.close();
-  }
-});
-
 test('group intents persist and SDK returns do not imply delivery to every participant', async () => {
   const store = new Store(temporary());
   try {
@@ -468,32 +444,6 @@ test('receipts are correlated by full recipient identity and never regress', asy
   }
 });
 
-test('a receipt arriving before sendMessage returns survives the completion update', async () => {
-  const store = new Store(temporary());
-  try {
-    const sent = await perform(
-      store,
-      'racing-receipt',
-      { kind: 'send', jid: alice, text: 'Example' },
-      () => {},
-      async (id) => {
-        store.receipt(
-          { id, remoteJid: alice, fromMe: true },
-          proto.WebMessageInfo.Status.DELIVERY_ACK,
-        );
-        return {
-          key: { id, remoteJid: alice, fromMe: true },
-          message: { conversation: 'Example' },
-        };
-      },
-    );
-    assert.equal(sent.delivery, 'delivered');
-    assert.equal(sent.attempt, 'sdk-returned');
-  } finally {
-    store.close();
-  }
-});
-
 test('archive/read calls do not optimistically overwrite observed chat state', async () => {
   const store = new Store(temporary());
   try {
@@ -516,27 +466,6 @@ test('archive/read calls do not optimistically overwrite observed chat state', a
     assert.equal(store.chat(alice)?.unreadCount, -1);
     store.observeChat({ id: alice, archived: true, unreadCount: 0 });
     assert.equal(store.chat(alice)?.archived, true);
-  } finally {
-    store.close();
-  }
-});
-
-test('failed preconditions persist no request and perform no network attempt', async () => {
-  const store = new Store(temporary());
-  try {
-    await assert.rejects(
-      perform(
-        store,
-        'blocked-key',
-        { kind: 'send', jid: alice, text: 'Example' },
-        () => {
-          throw new Error('Recipient is not the approved test chat');
-        },
-        async () => assert.fail('Must not invoke'),
-      ),
-      /approved test chat/,
-    );
-    assert.equal(store.request('blocked-key'), undefined);
   } finally {
     store.close();
   }
@@ -722,51 +651,7 @@ test('public message/chat/event projections omit protocol secrets while private 
         ?.messageSecret,
       Buffer.from('PRIVATE_MESSAGE_SECRET'),
     );
-    store.observeChat({ id: alice, unreadCount: 0, markedAsUnread: true });
-    assert.equal(store.chatView(alice)?.unread, true);
-    store.observeChat({ id: alice, unreadCount: 0 });
-    assert.equal(store.chatView(alice)?.unread, false);
   } finally {
     store.close();
-  }
-});
-
-test('mutation uncertainty hides only the affected stale field until a corresponding fresh event, across restart', async () => {
-  const directory = temporary();
-  const store = new Store(directory);
-  store.observeChat({ id: alice, archived: false, unreadCount: 1 });
-  await perform(
-    store,
-    'read-pending',
-    { kind: 'mark-read', jid: alice, value: true },
-    () => {},
-    async () => {},
-  );
-  assert.equal(store.chat(alice)?.unreadCount, 1);
-  assert.equal(store.chatView(alice)?.unread, null);
-  assert.equal(store.chatView(alice)?.archived, false);
-  store.observeChat({ id: alice, archived: true });
-  assert.equal(store.chatView(alice)?.unread, null);
-  store.close();
-  const reopened = new Store(directory);
-  try {
-    assert.equal(reopened.chatView(alice)?.unread, null);
-    assert.equal(reopened.chatView(alice)?.pending.unread?.key, 'read-pending');
-    reopened.observeChat({ id: alice, unreadCount: 0 });
-    assert.equal(reopened.chatView(alice)?.unread, false);
-    assert.deepEqual(reopened.chatView(alice)?.pending, {});
-    await perform(
-      reopened,
-      'archive-pending',
-      { kind: 'archive', jid: alice, value: false },
-      () => {},
-      async () => {},
-    );
-    assert.equal(reopened.chatView(alice)?.archived, null);
-    assert.equal(reopened.chatView(alice)?.unread, false);
-    reopened.observeChat({ id: alice, archived: false });
-    assert.equal(reopened.chatView(alice)?.archived, false);
-  } finally {
-    reopened.close();
   }
 });

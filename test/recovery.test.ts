@@ -469,23 +469,6 @@ test('open, close or a pairing QR before the deadline cancels the handshake watc
   }
 });
 
-test('stop while connecting cancels the handshake watchdog', async () => {
-  const f = fixture();
-  f.runtime.start();
-  const watchdog = f.clock.watchdogs()[0]!;
-  f.clock.time += 1_000;
-  await f.runtime.stop();
-  assert.equal(watchdog.cancelled, true);
-  const stopped = f.runtime.snapshot();
-  assert.equal(stopped.recovery.state, 'stopping');
-  assert.equal(stopped.recovery.since, f.clock.time);
-  watchdog.callback();
-  assert.deepEqual(f.runtime.snapshot(), stopped);
-  assert.equal(f.clock.pending().length, 0);
-  assert.equal(f.counts().creations, 1);
-  await f.runtime.close();
-});
-
 test('a stale handshake watchdog never ends or times out a replacement socket', async () => {
   const f = fixture();
   try {
@@ -953,8 +936,12 @@ test('stop while connecting or waiting cancels recovery and ignores every late e
     const f = fixture();
     f.runtime.start();
     if (waiting) f.drop(503);
+    f.clock.time += 1_000;
     await f.runtime.stop();
     const stopped = f.runtime.snapshot();
+    assert.equal(stopped.recovery.state, 'stopping');
+    assert.equal(stopped.recovery.since, f.clock.time);
+    assert.equal(f.clock.pending().length, 0);
     f.emit('connection.update', {
       connection: 'open',
       receivedPendingNotifications: true,

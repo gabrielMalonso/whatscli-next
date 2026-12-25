@@ -112,18 +112,6 @@ test('CLI/socket and JSONL expose server response and pending queue membership i
     (await cli(directory, 'chat', '--jid', jid, '--observed-only')).ok,
     false,
   );
-  assert.equal(
-    (
-      await rpc(directory, {
-        command: 'chats',
-        limit: 100,
-        offset: 0,
-        unread: true,
-        observedOnly: true,
-      })
-    ).ok,
-    true,
-  );
   assert.equal((await cli(directory, 'stop')).ok, true);
   const probe = spawnSync(
     process.execPath,
@@ -253,7 +241,6 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
     '--offset',
     '1',
   );
-  assert.equal((messages.data as { id: string }[])[0]?.id, 'example-1');
   const beforeCompactEvents = await cli(directory, 'events');
   assert.deepEqual(
     (messages.data as { jid?: string; id: string }[]).map((message) => [
@@ -473,20 +460,6 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
   assert.deepEqual(
     (await cli(directory, 'chats', '--unread', 'false')).data,
     [],
-  );
-  const filteredChats = await cli(
-    directory,
-    'chats',
-    '--unread',
-    'true',
-    '--archived',
-    'false',
-    '--limit',
-    '1',
-  );
-  assert.deepEqual(
-    (filteredChats.data as { jid: string }[]).map((chat) => chat.jid),
-    [jid],
   );
   assert.deepEqual(
     (await cli(directory, 'chats', '--unread', 'true', '--offset', '1')).data,

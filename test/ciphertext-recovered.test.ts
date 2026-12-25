@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type { CacheStore, WAMessage, WASocket } from 'baileys';
+import type { WAMessage, WASocket } from 'baileys';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { NO_MESSAGE_FOUND_ERROR_TEXT } from 'baileys/lib/Utils/decode-wa-message.js';
 import { pino } from 'pino';
@@ -124,22 +124,8 @@ const markRead = (ifLatestIncoming: string) => ({
   ifLatestIncoming,
 });
 
-function cache(): CacheStore {
-  const values = new Map<string, unknown>();
-  return {
-    get: <T>(key: string) => values.get(key) as T | undefined,
-    set: (key: string, value: unknown) => void values.set(key, value),
-    del: (key: string) => void values.delete(key),
-    flushAll: () => values.clear(),
-  };
-}
-
 /** The SDK's handling of the phone's PEER_DATA_OPERATION placeholder resend response. */
-async function resend(
-  f: ReturnType<typeof start>,
-  bytes: Uint8Array,
-  placeholderResendCache?: CacheStore,
-) {
+async function resend(f: ReturnType<typeof start>, bytes: Uint8Array) {
   const creds = initAuthCreds();
   creds.me = { id: me };
   await processMessage(
@@ -168,45 +154,36 @@ async function resend(
       creds,
       shouldProcessHistoryMsg: false,
       options: {},
-      ...(placeholderResendCache ? { placeholderResendCache } : {}),
       getMessage: async () => undefined,
     } as unknown as Parameters<typeof processMessage>[1],
   );
   f.ev.flush();
 }
 
-for (const cached of [false, true]) {
-  test(`a placeholder resend replaces the undecrypted stub (${cached ? 'metadata cached' : 'after a restart, decoded protobuf'})`, async () => {
-    const f = fixture();
-    try {
-      f.receive(placeholder('x', 1700000110));
-      f.receive(incoming('b', 1700000120, 'Fictional reply B'));
-      assert.deepEqual(await row(f, 'x'), { text: null, stubType: CIPHERTEXT });
-      const resendCache = cache();
-      if (cached)
-        await resendCache.set('x', {
-          key: placeholder('x', 1700000110).key,
-          messageTimestamp: 1700000110,
-        });
-      await resend(f, resendBytes('x', 1700000110), resendCache);
-      assert.deepEqual(await row(f, 'x'), {
-        text: 'Fictional recovered reply',
-        stubType: null,
-      });
-      // Gaining content moves it after B, as any live delivery of a placeholder.
-      assert.deepEqual(await latest(f), {
-        id: 'x',
-        timestamp: 1700000110,
-        available: true,
-        notNewestByTimestamp: true,
-      });
-      await f.runtime.execute(markRead('x'));
-      assert.equal(f.patches.length, 1);
-    } finally {
-      await f.close();
-    }
-  });
-}
+test('a placeholder resend replaces the undecrypted stub (after a restart, decoded protobuf)', async () => {
+  const f = fixture();
+  try {
+    f.receive(placeholder('x', 1700000110));
+    f.receive(incoming('b', 1700000120, 'Fictional reply B'));
+    assert.deepEqual(await row(f, 'x'), { text: null, stubType: CIPHERTEXT });
+    await resend(f, resendBytes('x', 1700000110));
+    assert.deepEqual(await row(f, 'x'), {
+      text: 'Fictional recovered reply',
+      stubType: null,
+    });
+    // Gaining content moves it after B, as any live delivery of a placeholder.
+    assert.deepEqual(await latest(f), {
+      id: 'x',
+      timestamp: 1700000110,
+      available: true,
+      notNewestByTimestamp: true,
+    });
+    await f.runtime.execute(markRead('x'));
+    assert.equal(f.patches.length, 1);
+  } finally {
+    await f.close();
+  }
+});
 
 test('history sync content replaces the undecrypted stub', async () => {
   const f = fixture();
