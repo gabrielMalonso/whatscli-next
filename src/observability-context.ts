@@ -1,12 +1,7 @@
+import { record } from './protocol.js';
 import type { Command } from './protocol.js';
 import { Observability, obsAction } from './observability.js';
 import type { ObsFields } from './observability.js';
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 /** Hash only selected small selectors, never bodies, file bytes, quotes or entire responses. */
 export function commandFields(

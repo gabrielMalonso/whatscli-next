@@ -114,10 +114,17 @@ export type Command =
       ifLatestIncoming?: string | null;
     };
 
+/** The value as a plain JSON object, or undefined for anything else. */
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 export function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Expected a JSON object');
-  return value as Record<string, unknown>;
+  const result = record(value);
+  if (!result) throw new Error('Expected a JSON object');
+  return result;
 }
 
 function string(value: unknown, label: string): string {
@@ -132,33 +139,30 @@ function string(value: unknown, label: string): string {
 /** Journal kinds are fixed internal labels and SDK event names, e.g. messages.upsert. */
 export const eventKind = /^[A-Za-z0-9._-]{1,64}$/;
 
-function integer(value: unknown, min: number, max: number): number {
+function integer(
+  value: unknown,
+  min: number,
+  max: number,
+  message = `Expected an integer from ${min} to ${max}`,
+): number {
   if (
     typeof value !== 'number' ||
     !Number.isSafeInteger(value) ||
     value < min ||
     value > max
   )
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `Expected an integer from ${min} to ${max}`,
-    );
+    throw new CommandError('INVALID_ARGUMENT', message);
   return value;
 }
 
 function ackWait(value: Record<string, unknown>): AckWaitOption {
   if (value.waitAckMs === undefined) return {};
-  const waitAckMs = value.waitAckMs;
-  if (
-    typeof waitAckMs !== 'number' ||
-    !Number.isSafeInteger(waitAckMs) ||
-    waitAckMs < 0 ||
-    waitAckMs > MAX_WAIT_ACK_MS
-  )
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `waitAckMs must be an integer from 0 to ${MAX_WAIT_ACK_MS}`,
-    );
+  const waitAckMs = integer(
+    value.waitAckMs,
+    0,
+    MAX_WAIT_ACK_MS,
+    `waitAckMs must be an integer from 0 to ${MAX_WAIT_ACK_MS}`,
+  );
   // Zero keeps the exact immediate response; it is not forwarded as a wait.
   return waitAckMs === 0 ? {} : { waitAckMs };
 }
@@ -314,16 +318,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
       return { command: value.command, jid };
     }
     case 'events': {
-      let tail: number | undefined;
-      if (value.tail !== undefined)
-        try {
-          tail = integer(value.tail, 1, 100);
-        } catch {
-          throw new CommandError(
-            'INVALID_ARGUMENT',
-            'tail must be an integer from 1 to 100',
-          );
-        }
+      const tail =
+        value.tail === undefined
+          ? undefined
+          : integer(
+              value.tail,
+              1,
+              100,
+              'tail must be an integer from 1 to 100',
+            );
       let kind: string | undefined;
       if (value.kind !== undefined) {
         if (typeof value.kind !== 'string' || !eventKind.test(value.kind))
@@ -359,16 +362,12 @@ export function parseCommand(value: Record<string, unknown>): Command {
         throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
       let quote: QuoteSelector | undefined;
       if (value.quote !== undefined) {
-        if (
-          !value.quote ||
-          typeof value.quote !== 'object' ||
-          Array.isArray(value.quote)
-        )
+        const ref = record(value.quote);
+        if (!ref)
           throw new CommandError(
             'INVALID_ARGUMENT',
             'quote must be an exact message selector',
           );
-        const ref = object(value.quote);
         if (typeof ref.fromMe !== 'boolean')
           throw new CommandError(
             'INVALID_ARGUMENT',
@@ -490,13 +489,6 @@ export class RequestError extends CommandError {
   }
 }
 
-export function wireRequest(
-  command: Command,
-  expectAccount?: string,
-): Record<string, unknown> {
-  return expectAccount === undefined ? command : { ...command, expectAccount };
-}
-
 type Request = { id: string; command: Command; expectAccount?: string };
 
 export function parseRequest(line: string): Request {
@@ -514,9 +506,9 @@ export function parseRequest(line: string): Request {
     } catch {
       throw new CommandError('INVALID_ARGUMENT', 'Invalid JSON request');
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    const value = record(parsed);
+    if (!value)
       throw new CommandError('INVALID_ARGUMENT', 'Expected a JSON object');
-    const value = object(parsed);
     if (typeof value.command === 'string') action = value.command;
     id = string(value.id, 'id');
     if (id.length > 200)

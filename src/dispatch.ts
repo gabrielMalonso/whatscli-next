@@ -1,4 +1,4 @@
-import { CommandError, errorResponse } from './errors.js';
+import { errorResponse } from './errors.js';
 import { obsAction } from './observability.js';
 import type { ObsFields } from './observability.js';
 import { commandFields, wireFields } from './observability-context.js';
@@ -76,13 +76,4 @@ export async function dispatchRequest(
       fields,
     };
   }
-}
-
-export function stoppingGuard(
-  isStopping: () => boolean,
-): (command: Command) => void {
-  return (command) => {
-    if (isStopping() && command.command !== 'status')
-      throw new CommandError('PRECONDITION_FAILED', 'Daemon is stopping');
-  };
 }

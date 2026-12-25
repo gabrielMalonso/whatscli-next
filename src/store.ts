@@ -134,6 +134,17 @@ const OWN_CLOCK_MARGIN_SECONDS = 2;
 /** WhatsApp Web lists at most this many messages in a message range. */
 const MESSAGE_RANGE_LIMIT = 1000;
 
+/** Joins `d`, the recorded deletion of message `m`; an own one has no participant. */
+const deletionJoin = `LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
+      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END`;
+
+/** Leaves out of a listing each edit envelope `m` already applied to its message. */
+const notResolvedEdit = `NOT EXISTS (
+        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
+        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
+        AND v.json='true'
+      )`;
+
 type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
 
 /** The incoming messages an SDK unread increment carried. */
@@ -342,6 +353,11 @@ export class Store {
         encode(value),
       );
     }
+  }
+
+  /** Per-field chat state: a row with no field left is deleted. */
+  private setOrClear(category: string, id: string, value: object): void {
+    this.set(category, id, Object.keys(value).length ? value : null);
   }
 
   event(kind: string, value: unknown, at = Date.now()): void {
@@ -615,13 +631,8 @@ export class Store {
   lastMessage(jid: string) {
     for (const row of this.statement(
       `SELECT m.json,COALESCE(d.audit_json,m.json) AS original FROM messages m
-      LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
-      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END
-      WHERE m.jid=? AND NOT EXISTS (
-        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
-        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
-        AND v.json='true'
-      ) ORDER BY m.timestamp DESC,m.rowid DESC`,
+      ${deletionJoin}
+      WHERE m.jid=? AND ${notResolvedEdit} ORDER BY m.timestamp DESC,m.rowid DESC`,
     ).iterate(jid)) {
       const rawJson = String(row.json);
       const origJson = String(row.original);
@@ -732,37 +743,17 @@ export class Store {
       this.set(category, jid, null);
   }
 
-  private buildChatView(
-    jid: string,
-    row: Record<string, unknown>,
-    preloaded?: {
-      sdkReported: SdkChatState | undefined;
-      readObservation: unknown;
-      readReconciliation: ReadReconciliation | undefined;
-      existence: ChatExistence | undefined;
-      archiveBasis: ArchiveBasis | undefined;
-    },
-  ) {
+  private buildChatView(jid: string, row: Record<string, unknown>) {
     const chat = decode<Chat>(String(row.json));
-    const pending = this.effectivePending(
+    const pending = this.effectivePending(jid);
+    const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
+    const readObservation = this.get('chat-read-observation', jid);
+    const readReconciliation = this.get<ReadReconciliation>(
+      'read-reconciliation',
       jid,
-      row.pending !== undefined
-        ? row.pending === null
-          ? {}
-          : decode<PendingChatState>(String(row.pending))
-        : undefined,
     );
-    const sdkReported = preloaded
-      ? (preloaded.sdkReported ?? {})
-      : (this.get<SdkChatState>('sdk-chat-state', jid) ?? {});
-    const readObservation = preloaded
-      ? preloaded.readObservation
-      : this.get('chat-read-observation', jid);
-    const readReconciliation = preloaded
-      ? preloaded.readReconciliation
-      : this.get<ReadReconciliation>('read-reconciliation', jid);
-    const existence = preloaded ? preloaded.existence : this.chatExistence(jid);
-    const basis = preloaded ? preloaded.archiveBasis : this.archiveBasis(jid);
+    const existence = this.chatExistence(jid);
+    const basis = this.archiveBasis(jid);
     const output = chatOutput(chat);
     return {
       ...output,
@@ -795,12 +786,8 @@ export class Store {
    * while the PN's mapping to that exact LID is still known. A later conflict
    * or change returns the intent to ordinary pending.
    */
-  private effectivePending(
-    jid: string,
-    preloaded?: PendingChatState,
-  ): PendingChatState {
-    const pending =
-      preloaded ?? this.get<PendingChatState>('pending-chat', jid) ?? {};
+  private effectivePending(jid: string): PendingChatState {
+    const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
     if (!pending.unread?.superseded && !pending.archived?.superseded)
       return pending;
     const peer = this.knownPeer(jid);
@@ -842,11 +829,7 @@ export class Store {
   private hasMessages(jid: string): boolean {
     return (
       this.statement(
-        `SELECT 1 FROM messages m WHERE m.jid=? AND NOT EXISTS (
-          SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
-          AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
-          AND v.json='true'
-        ) LIMIT 1`,
+        `SELECT 1 FROM messages m WHERE m.jid=? AND ${notResolvedEdit} LIMIT 1`,
       ).get(jid) !== undefined
     );
   }
@@ -983,11 +966,7 @@ export class Store {
     const sdkReported =
       this.get<SdkChatState>('sdk-chat-state', operation.jid) ?? {};
     delete sdkReported[operation.kind === 'archive' ? 'archived' : 'unread'];
-    this.set(
-      'sdk-chat-state',
-      operation.jid,
-      Object.keys(sdkReported).length ? sdkReported : null,
-    );
+    this.setOrClear('sdk-chat-state', operation.jid, sdkReported);
   }
 
   private reportSdkChat(
@@ -1120,7 +1099,7 @@ export class Store {
       at: Date.now(),
     };
     delete pending.archived;
-    this.set('pending-chat', jid, Object.keys(pending).length ? pending : null);
+    this.setOrClear('pending-chat', jid, pending);
     this.set('archive-basis', jid, basis);
     this.event('chat-archive-effective', { jid, ...basis });
   }
@@ -1206,20 +1185,12 @@ export class Store {
         reason: 'own-send',
       });
       delete pending.archived;
-      this.set(
-        'pending-chat',
-        jid,
-        Object.keys(pending).length ? pending : null,
-      );
+      this.setOrClear('pending-chat', jid, pending);
     }
     const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
     if (sdkReported.archived) {
       delete sdkReported.archived;
-      this.set(
-        'sdk-chat-state',
-        jid,
-        Object.keys(sdkReported).length ? sdkReported : null,
-      );
+      this.setOrClear('sdk-chat-state', jid, sdkReported);
     }
     this.set('archive-basis', jid, basis);
     this.event('chat-archive-effective', { jid, ...basis });
@@ -1295,11 +1266,11 @@ export class Store {
     const previous = this.chat(jid);
     const merged = { ...previous, ...chat };
     const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
-    let markerReplaced = false;
-    if (
+    const freshUnread =
       isUnreadCount(chat.unreadCount) ||
-      typeof chat.markedAsUnread === 'boolean'
-    ) {
+      typeof chat.markedAsUnread === 'boolean';
+    let markerReplaced = false;
+    if (freshUnread) {
       if (source !== 'buffered')
         markerReplaced = this.trackUnreadObservation(jid, chat, source);
       this.set('chat-read-observation', jid, null);
@@ -1311,9 +1282,6 @@ export class Store {
       typeof chat.archived === 'boolean'
         ? chat.archived
         : (previous?.archived ?? null);
-    const freshUnread =
-      isUnreadCount(chat.unreadCount) ||
-      typeof chat.markedAsUnread === 'boolean';
     merged.unreadCount =
       pending.unread && freshUnread ? null : (previous?.unreadCount ?? null);
     merged.markedAsUnread =
@@ -1356,12 +1324,8 @@ export class Store {
       delete pending.unread;
       delete sdkReported.unread;
     }
-    this.set(
-      'sdk-chat-state',
-      jid,
-      Object.keys(sdkReported).length ? sdkReported : null,
-    );
-    this.set('pending-chat', jid, Object.keys(pending).length ? pending : null);
+    this.setOrClear('sdk-chat-state', jid, sdkReported);
+    this.setOrClear('pending-chat', jid, pending);
     // The same observations that resolve this chat's own pending fields.
     this.supersedeLinkedPending(
       jid,
@@ -1677,10 +1641,7 @@ export class Store {
   private observeUncountedArrival(key: WAMessageKey): void {
     const jid = key.remoteJid;
     if (!jid || !key.id || key.fromMe !== false) return;
-    const row = this.messageRow(key);
-    const message = row
-      ? this.visibleMessage(decodeMessage(String(row.json)))
-      : undefined;
+    const message = this.message(key);
     const weight = message && unreadWeight(message);
     const timestamp = activityTimestamp(message?.messageTimestamp);
     if (
@@ -1890,15 +1851,14 @@ export class Store {
       values.push(...filters.kinds);
     }
     const rows = this.statement(
-      `SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,basis FROM (
+      `SELECT jid,json,observed_at,activity_timestamp,activity_source FROM (
       SELECT jid,json,observed_at,activity_timestamp,activity_source,pending,basis,
         CASE WHEN json_type(pending,'$.unread')='object' THEN NULL ELSE raw_unread END AS unread,
         CASE WHEN json_type(pending,'$.archived')='object' OR basis IS NOT NULL THEN NULL
-          WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived,
+          ELSE raw_archived END AS archived,
         -- The answer shown as archived: accepted or derived state counts here.
         CASE WHEN json_type(pending,'$.archived')='object' THEN NULL
-          WHEN json_type(basis,'$.value') IN ('true','false') THEN json_extract(basis,'$.value')
-          WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived_effective,
+          ELSE COALESCE(basis_archived,raw_archived) END AS archived_effective,
         CASE WHEN json_type(pending,'$.unread')='object' THEN
           -- A superseded intent no longer matches as requested state; the
           -- chat's own observed value is still unknown.
@@ -1908,11 +1868,12 @@ export class Store {
         CASE WHEN json_type(pending,'$.archived')='object' THEN
           CASE WHEN json_extract(pending,'$.archived.superseded.jid')=known_lid THEN NULL
           WHEN json_type(pending,'$.archived.value') IN ('true','false') THEN json_extract(pending,'$.archived.value') ELSE NULL END
-          WHEN json_type(basis,'$.value') IN ('true','false') THEN json_extract(basis,'$.value')
-          WHEN json_type(json,'$.archived') IN ('true','false') THEN json_extract(json,'$.archived') ELSE NULL END AS archived_requested
+          ELSE COALESCE(basis_archived,raw_archived) END AS archived_requested
       FROM (
         SELECT c.jid,c.json,c.observed_at,c.activity_timestamp,c.activity_source,p.json AS pending,b.json AS basis,
           ${chatUnreadSql('c.json')} AS raw_unread,
+          CASE WHEN json_type(c.json,'$.archived') IN ('true','false') THEN json_extract(c.json,'$.archived') END AS raw_archived,
+          CASE WHEN json_type(b.json,'$.value') IN ('true','false') THEN json_extract(b.json,'$.value') END AS basis_archived,
           CASE WHEN json_type(p.json,'$.unread.superseded')='object'
             OR json_type(p.json,'$.archived.superseded')='object'
             THEN ${knownLidSql} END AS known_lid
@@ -1922,27 +1883,9 @@ export class Store {
     ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
     ).all(...values, limit, offset);
-    const jids = rows.map((row) => String(row.jid));
-    const sdkStates = this.getMany<SdkChatState>('sdk-chat-state', jids);
-    const readObs = this.getMany('chat-read-observation', jids);
-    const readRec = this.getMany<ReadReconciliation>(
-      'read-reconciliation',
-      jids,
-    );
-    const existences = this.getMany<ChatExistence>('chat-existence', jids);
     return rows.map((row) => {
-      const basis =
-        row.basis === null
-          ? undefined
-          : decode<ArchiveBasis>(String(row.basis));
       const jid = String(row.jid);
-      const chat = this.buildChatView(jid, row, {
-        sdkReported: sdkStates.get(jid),
-        readObservation: readObs.get(jid),
-        readReconciliation: readRec.get(jid),
-        existence: existences.get(jid),
-        archiveBasis: basis,
-      });
+      const chat = this.buildChatView(jid, row);
       const enrichment = {
         ...(include.includes('contact')
           ? { contact: this.contactSummary(jid) }
@@ -2180,13 +2123,8 @@ export class Store {
   messages(jid: string, limit = 20, offset = 0): WAMessage[] {
     return this.statement(
       `SELECT m.json,d.id IS NOT NULL AS deleted FROM messages m
-      LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
-      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END
-      WHERE m.jid=? AND NOT EXISTS (
-          SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
-          AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
-          AND v.json='true'
-        ) ORDER BY m.timestamp DESC,m.rowid DESC LIMIT ? OFFSET ?`,
+      ${deletionJoin}
+      WHERE m.jid=? AND ${notResolvedEdit} ORDER BY m.timestamp DESC,m.rowid DESC LIMIT ? OFFSET ?`,
     )
       .all(jid, limit, offset)
       .map((row) =>
@@ -2220,15 +2158,10 @@ export class Store {
           ).get(jid, after);
     const rows = this.statement(
       `SELECT m.json,d.id IS NOT NULL AS deleted FROM messages m
-      LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
-      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END
+      ${deletionJoin}
       WHERE m.jid=?
       AND (m.timestamp,m.id,m.from_me,m.participant)>(?,?,?,?)
-      AND NOT EXISTS (
-        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
-        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
-        AND v.json='true'
-      ) ORDER BY m.timestamp,m.id,m.from_me,m.participant LIMIT ?`,
+      AND ${notResolvedEdit} ORDER BY m.timestamp,m.id,m.from_me,m.participant LIMIT ?`,
     ).all(
       jid,
       anchor ? Number(anchor.timestamp) : -1,
@@ -3111,6 +3044,22 @@ export class Store {
   }
 
   /**
+   * The local key an edit names, stored or not; undefined when it names none or itself.
+   * Authors may edit only their own messages. Embedded fromMe is sender-relative;
+   * retain the authenticated envelope's exact local chat/direction/participant.
+   */
+  private localEditTarget(envelope: WAMessage): WAMessageKey | undefined {
+    const raw = messageEditTarget(envelope);
+    const target =
+      raw?.fromMe === true
+        ? this.senderRelativeTarget(envelope, raw)
+        : raw?.fromMe === false
+          ? this.receiverRelativeTarget(envelope, raw)
+          : undefined;
+    return target?.id && target.id !== envelope.key.id ? target : undefined;
+  }
+
+  /**
    * The local target of a plain edit whose original is not stored, so its own
    * envelope is the only evidence of the current content.
    */
@@ -3126,15 +3075,8 @@ export class Store {
       )
     )
       return undefined;
-    const raw = messageEditTarget(message);
-    const target =
-      raw?.fromMe === true
-        ? this.senderRelativeTarget(message, raw)
-        : raw?.fromMe === false
-          ? this.receiverRelativeTarget(message, raw)
-          : undefined;
-    if (!target?.id || target.id === message.key.id) return undefined;
-    return { target, content };
+    const target = this.localEditTarget(message);
+    return target && { target, content };
   }
 
   /** Stored plain edits in this chat standing in for the missing original `id`. */
@@ -3267,16 +3209,8 @@ export class Store {
 
   private observeMessageEdit(envelope: WAMessage): void {
     if (!envelope.key.id) return;
-    const rawTarget = messageEditTarget(envelope);
-    // Authors may edit only their own messages. Embedded fromMe is sender-relative;
-    // retain the authenticated envelope's exact local chat/direction/participant.
-    const target =
-      rawTarget?.fromMe === true
-        ? this.senderRelativeTarget(envelope, rawTarget)
-        : rawTarget?.fromMe === false
-          ? this.receiverRelativeTarget(envelope, rawTarget)
-          : undefined;
-    if (!target?.id || target.id === envelope.key.id) {
+    const target = this.localEditTarget(envelope);
+    if (!target) {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }

@@ -71,14 +71,13 @@ import { isUnreadCount } from './output.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
-import { frameCensus } from './frame-census.js';
+import { frameCensus, protocolTag } from './frame-census.js';
 import {
   awaitedReply,
   demandedAckClass,
   handlesTag,
   OFFLINE_SYNC_STALL_MS,
   offlinePreviewCount,
-  protocolTag,
 } from './protocol-signals.js';
 import type { FrameSink } from './frame-census.js';
 
@@ -981,6 +980,8 @@ export function createRuntime(
       }
       settleAckWaits();
     };
+    const persistAll = (action: () => void): void =>
+      persist(() => store.transaction(action));
     // Local echoes have their own typed event; legacy callbacks are independent.
     // Apply accepted state before buffering can sum absolute actions with deltas.
     const emit = current.ev.emit.bind(current.ev);
@@ -1008,34 +1009,32 @@ export function createRuntime(
       const raw = { ...chat };
       delete raw.conditional;
       const activate = (): void => {
-        persist(() =>
-          store.transaction(() => {
-            const latest = latestCaptures.get(jid) ?? {};
-            const accepted = { ...raw };
-            if (
-              isUnreadCount(raw.unreadCount) ||
-              typeof raw.markedAsUnread === 'boolean'
-            ) {
-              if (order > (latest.unread ?? 0)) latest.unread = order;
-              else {
-                delete accepted.unreadCount;
-                delete accepted.markedAsUnread;
-              }
+        persistAll(() => {
+          const latest = latestCaptures.get(jid) ?? {};
+          const accepted = { ...raw };
+          if (
+            isUnreadCount(raw.unreadCount) ||
+            typeof raw.markedAsUnread === 'boolean'
+          ) {
+            if (order > (latest.unread ?? 0)) latest.unread = order;
+            else {
+              delete accepted.unreadCount;
+              delete accepted.markedAsUnread;
             }
-            if (typeof raw.archived === 'boolean') {
-              if (order > (latest.archived ?? 0)) latest.archived = order;
-              else delete accepted.archived;
-            }
-            latestCaptures.set(jid, latest);
-            store.observeChat(
-              accepted,
-              snapshot ? 'snapshot' : 'update',
-              pendingKeys,
-              failedReplayTimes,
-              peerPendingKeys,
-            );
-          }),
-        );
+          }
+          if (typeof raw.archived === 'boolean') {
+            if (order > (latest.archived ?? 0)) latest.archived = order;
+            else delete accepted.archived;
+          }
+          latestCaptures.set(jid, latest);
+          store.observeChat(
+            accepted,
+            snapshot ? 'snapshot' : 'update',
+            pendingKeys,
+            failedReplayTimes,
+            peerPendingKeys,
+          );
+        });
       };
       const conditional = chat.conditional;
       if (!snapshot && conditional && current.ev.isBuffering())
@@ -1065,22 +1064,17 @@ export function createRuntime(
         );
       if (event === 'chats.update' || event === 'chats.upsert') {
         const chats = value as BaileysEventMap['chats.update' | 'chats.upsert'];
-        persist(() =>
-          store.transaction(() => {
-            for (const chat of chats)
-              captureChat(chat, event === 'chats.upsert');
-          }),
-        );
+        persistAll(() => {
+          for (const chat of chats) captureChat(chat, event === 'chats.upsert');
+        });
       }
       if (event === 'messaging-history.set') {
         const history = value as BaileysEventMap['messaging-history.set'];
-        persist(() =>
-          store.transaction(() => {
-            const replayTimes = store.failedReplayTimes(history.messages);
-            for (const chat of history.chats)
-              if (chat.id) captureChat(chat, true, replayTimes.get(chat.id));
-          }),
-        );
+        persistAll(() => {
+          const replayTimes = store.failedReplayTimes(history.messages);
+          for (const chat of history.chats)
+            if (chat.id) captureChat(chat, true, replayTimes.get(chat.id));
+        });
       }
       return emit(event, value);
     };
@@ -1166,27 +1160,25 @@ export function createRuntime(
         });
     });
     current.ev.on('messaging-history.set', (history) =>
-      persist(() =>
-        store.transaction(() => {
-          for (const chat of history.chats) projectChat(chat);
-          for (const contact of history.contacts)
-            store.observeContact(contact, 'messaging-history.set');
-          for (const mapping of history.lidPnMappings ?? [])
-            store.observeMapping(
-              mapping.pn,
-              mapping.lid,
-              'messaging-history.set',
-            );
-          for (const message of history.messages) store.observeMessage(message);
-          store.event('history-chunk', {
-            chats: history.chats.length,
-            messages: history.messages.length,
-            progress: history.progress ?? null,
-            isLatest: history.isLatest ?? null,
-            syncType: history.syncType ?? null,
-          });
-        }),
-      ),
+      persistAll(() => {
+        for (const chat of history.chats) projectChat(chat);
+        for (const contact of history.contacts)
+          store.observeContact(contact, 'messaging-history.set');
+        for (const mapping of history.lidPnMappings ?? [])
+          store.observeMapping(
+            mapping.pn,
+            mapping.lid,
+            'messaging-history.set',
+          );
+        for (const message of history.messages) store.observeMessage(message);
+        store.event('history-chunk', {
+          chats: history.chats.length,
+          messages: history.messages.length,
+          progress: history.progress ?? null,
+          isLatest: history.isLatest ?? null,
+          syncType: history.syncType ?? null,
+        });
+      }),
     );
     current.ev.on('messaging-history.status', (status) =>
       persist(() => {
@@ -1196,112 +1188,92 @@ export function createRuntime(
       }),
     );
     current.ev.on('chats.upsert', (chats) =>
-      persist(() =>
-        store.transaction(() => {
-          for (const chat of chats) projectChat(chat);
-          store.event(
-            'chats.upsert',
-            chats.map((chat) => ({ id: chat.id })),
-          );
-        }),
-      ),
+      persistAll(() => {
+        for (const chat of chats) projectChat(chat);
+        store.event(
+          'chats.upsert',
+          chats.map((chat) => ({ id: chat.id })),
+        );
+      }),
     );
     current.ev.on('chats.update', (chats) =>
-      persist(() =>
-        store.transaction(() => {
-          for (const chat of chats) projectChat(chat);
-          store.event('chats.update', chats);
-        }),
-      ),
+      persistAll(() => {
+        for (const chat of chats) projectChat(chat);
+        store.event('chats.update', chats);
+      }),
     );
     current.ev.on('app-state.update', (event) => {
-      persist(() =>
-        store.transaction(() => {
-          if (event.kind === 'patch-response')
-            store.recordAppStateResponse(event);
-          else store.recordAppStateChatAction(event);
-        }),
-      );
+      persistAll(() => {
+        if (event.kind === 'patch-response')
+          store.recordAppStateResponse(event);
+        else store.recordAppStateChatAction(event);
+      });
     });
     current.ev.on('chats.delete', (jids) =>
-      persist(() =>
-        store.transaction(() => {
-          // Keep historical records, but signal that their current existence is no longer known.
-          for (const jid of jids) store.observeChatDeletion(jid);
-          store.event('chats.delete', jids);
-        }),
-      ),
+      persistAll(() => {
+        // Keep historical records, but signal that their current existence is no longer known.
+        for (const jid of jids) store.observeChatDeletion(jid);
+        store.event('chats.delete', jids);
+      }),
     );
     current.ev.on('messages.upsert', (event) =>
-      persist(() =>
-        store.transaction(() => {
-          for (const message of event.messages)
-            store.observeMessage(message, true, event.type);
-          // A receipt absorbed into A cannot cover an untracked B later in this batch.
-          for (const message of event.messages) {
-            for (const receipt of message.userReceipt ?? [])
-              observeOwnRead(message.key, receipt);
-          }
-          store.event('messages.upsert', {
-            type: event.type,
-            keys: event.messages.map((message) => message.key),
-          });
-        }),
-      ),
+      persistAll(() => {
+        for (const message of event.messages)
+          store.observeMessage(message, true, event.type);
+        // A receipt absorbed into A cannot cover an untracked B later in this batch.
+        for (const message of event.messages) {
+          for (const receipt of message.userReceipt ?? [])
+            observeOwnRead(message.key, receipt);
+        }
+        store.event('messages.upsert', {
+          type: event.type,
+          keys: event.messages.map((message) => message.key),
+        });
+      }),
     );
     current.ev.on('messages.update', (updates) => {
-      persist(() =>
-        store.transaction(() => {
-          for (const { key, update } of updates) {
-            store.updateMessage({ key, update });
-          }
-          store.event(
-            'messages.update',
-            updates.map(({ key, update }) => ({
-              key,
-              status: update.status ?? null,
-            })),
-          );
-        }),
-      );
+      persistAll(() => {
+        for (const { key, update } of updates) {
+          store.updateMessage({ key, update });
+        }
+        store.event(
+          'messages.update',
+          updates.map(({ key, update }) => ({
+            key,
+            status: update.status ?? null,
+          })),
+        );
+      });
       if (owner !== token) return;
       for (const { key, update } of updates)
         if (update.status !== undefined) observeMessageKey(key, update.status);
     });
     current.ev.on('contacts.upsert', (contacts) =>
-      persist(() =>
-        store.transaction(() => {
-          for (const contact of contacts)
-            store.observeContact(contact, 'contacts.upsert');
-        }),
-      ),
+      persistAll(() => {
+        for (const contact of contacts)
+          store.observeContact(contact, 'contacts.upsert');
+      }),
     );
     current.ev.on('contacts.update', (contacts) =>
-      persist(() =>
-        store.transaction(() => {
-          for (const contact of contacts)
-            store.observeContact(contact, 'contacts.update');
-        }),
-      ),
+      persistAll(() => {
+        for (const contact of contacts)
+          store.observeContact(contact, 'contacts.update');
+      }),
     );
     current.ev.on('lid-mapping.update', (mapping) =>
-      persist(() =>
-        store.transaction(() => {
-          store.observeMapping(mapping.pn, mapping.lid, 'lid-mapping.update');
-          store.event('lid-mapping', { pn: mapping.pn, lid: mapping.lid });
-        }),
-      ),
+      persistAll(() => {
+        store.observeMapping(mapping.pn, mapping.lid, 'lid-mapping.update');
+        store.event('lid-mapping', { pn: mapping.pn, lid: mapping.lid });
+      }),
     );
     current.ev.on('message-receipt.update', (receipts) =>
-      persist(() =>
-        store.transaction(() => {
-          store.event('participant-receipts', receipts);
-          for (const { key, receipt } of receipts) {
-            observeOwnRead(key, receipt);
-            observeMessageKey(key);
-          }
-        }),
-      ),
+      persistAll(() => {
+        store.event('participant-receipts', receipts);
+        for (const { key, receipt } of receipts) {
+          observeOwnRead(key, receipt);
+          observeMessageKey(key);
+        }
+      }),
     );
     function observeOwnRead(
       key: WAMessageKey,

@@ -5,12 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { sqliteAuth } from '../src/auth.js';
 import { accountUser, expectedAccount } from '../src/identity.js';
-import {
-  object,
-  parseCommand,
-  parseRequest,
-  wireRequest,
-} from '../src/protocol.js';
+import { object, parseCommand, parseRequest } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { fakeDaemon, runCli, runProbe } from './helpers.js';
@@ -90,7 +85,7 @@ test('a repeated --expect-account is refused before any request', async () => {
   assert.match(String(result.result.error), /--expect-account once/);
 });
 
-test('wireRequest round-trips expectAccount and rejects invalid values', () => {
+test('parseRequest round-trips expectAccount and rejects invalid values', () => {
   const command = parseCommand({
     command: 'archive',
     jid: chat,
@@ -98,9 +93,7 @@ test('wireRequest round-trips expectAccount and rejects invalid values', () => {
     value: true,
     ifLatestIncoming: 'FICTIONAL-IN-001',
   });
-  assert.equal(wireRequest(command), command);
-  const wire = wireRequest(command, phone);
-  assert.deepEqual(wire, { ...command, expectAccount: phone });
+  const wire = { ...command, expectAccount: phone };
   assert.deepEqual(parseRequest(JSON.stringify({ ...wire, id: 'fictional' })), {
     id: 'fictional',
     command,
@@ -265,7 +258,8 @@ test('the JSONL probe applies the same check before executing', () => {
   seed(directory, true);
   const status = parseCommand({ command: 'status' });
   const line = (id: string, expect?: string) => ({
-    ...wireRequest(status, expect),
+    ...status,
+    expectAccount: expect,
     id,
   });
   const output = runProbe(directory, [

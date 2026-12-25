@@ -1,13 +1,15 @@
-type ErrorCode =
-  | 'INVALID_ARGUMENT'
-  | 'KEY_CONFLICT'
-  | 'PRECONDITION_FAILED'
-  | 'ACCOUNT_MISMATCH'
-  | 'LOCAL_STATE'
-  | 'UNKNOWN'
-  | 'NOT_RUNNING'
-  | 'TIMEOUT'
-  | 'PROTOCOL';
+export const ERROR_CODES = [
+  'INVALID_ARGUMENT',
+  'KEY_CONFLICT',
+  'PRECONDITION_FAILED',
+  'ACCOUNT_MISMATCH',
+  'LOCAL_STATE',
+  'UNKNOWN',
+  'NOT_RUNNING',
+  'TIMEOUT',
+  'PROTOCOL',
+] as const;
+type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** A cause known locally, with a message safe for public JSON. Never classify SDK text. */
 export class CommandError extends Error {

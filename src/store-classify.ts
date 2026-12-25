@@ -64,12 +64,8 @@ function contentKeys(message: Pick<WAMessage, 'message'>): string[] {
     .map(([key]) => key);
 }
 
-/**
- * Incoming protocol envelopes (edits, revokes, ephemeral settings, key
- * shares and the stubs a server emits after own sends) and reactions.
- */
-function isIncomingNoise(message: WAMessage): boolean {
-  if (message.key.fromMe !== false || hasStubType(message)) return false;
+/** Edits, reactions and protocol content (revokes, ephemeral settings, key shares). */
+function isEnvelope(message: WAMessage): boolean {
   const content = normalizeMessageContent(message.message);
   return (
     !!content &&
@@ -80,22 +76,26 @@ function isIncomingNoise(message: WAMessage): boolean {
   );
 }
 
+/** Content other than a group call offer, which the SDK emits as {call}. */
+function hasPersonContent(message: WAMessage): boolean {
+  const keys = contentKeys(message);
+  return keys.length > 0 && !(keys.length === 1 && keys[0] === 'call');
+}
+
 /**
  * A message the other side of the chat may expect an answer to, for the
  * mutation guard. Fails closed on unrecognized content, missed calls, and
  * undecryptable/missing content.
  */
 export function isIncomingUserMessage(message: WAMessage): boolean {
-  if (message.key.fromMe !== false || isIncomingNoise(message)) return false;
+  if (message.key.fromMe !== false) return false;
   if (hasStubType(message))
     return (
       message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT ||
       missedCalls.has(message.messageStubType!)
     );
-  if (!message.key.remoteJid?.endsWith('@g.us')) return true;
-  const keys = contentKeys(message);
-  // The SDK emits {call} for group call offers.
-  return keys.length > 0 && !(keys.length === 1 && keys[0] === 'call');
+  if (isEnvelope(message)) return false;
+  return !message.key.remoteJid?.endsWith('@g.us') || hasPersonContent(message);
 }
 
 /**
@@ -105,18 +105,12 @@ export function isIncomingUserMessage(message: WAMessage): boolean {
  */
 export function isPersonMessage(message: WAMessage): boolean {
   if (message.key.fromMe === false) return isIncomingUserMessage(message);
-  if (message.key.fromMe !== true || hasStubType(message)) return false;
-  const content = normalizeMessageContent(message.message);
-  if (
-    !content ||
-    isMessageEdit(message) ||
-    content.protocolMessage ||
-    content.reactionMessage ||
-    content.encReactionMessage
-  )
-    return false;
-  const keys = contentKeys(message);
-  return keys.length > 0 && !(keys.length === 1 && keys[0] === 'call');
+  return (
+    message.key.fromMe === true &&
+    !hasStubType(message) &&
+    !isEnvelope(message) &&
+    hasPersonContent(message)
+  );
 }
 
 /**
@@ -159,14 +153,7 @@ export function isOwnRangeMessage(message: WAMessage): boolean {
   if (message.key.fromMe !== true) return false;
   if (hasStubType(message))
     return message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
-  const content = normalizeMessageContent(message.message);
-  return !(
-    content &&
-    (isMessageEdit(message) ||
-      content.protocolMessage ||
-      content.reactionMessage ||
-      content.encReactionMessage)
-  );
+  return !isEnvelope(message);
 }
 
 /**

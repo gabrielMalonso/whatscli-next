@@ -1,15 +1,9 @@
-import { object } from './protocol.js';
+import { record } from './protocol.js';
 
 type FormatOptions = {
   maxText?: number | undefined;
   omitJid?: string | undefined;
 };
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? object(value)
-    : undefined;
-}
 
 /** Labels drop observation time and source; a label from the row's own JID also drops its jid. */
 function compactContactSummary(value: unknown, jid: unknown): unknown {
@@ -38,36 +32,43 @@ function compactContactResult(value: unknown): unknown {
   };
 }
 
+/** Content types whose text says it all: compact rows omit them. */
+function isPlainText(contentType: unknown): boolean {
+  return (
+    contentType === 'conversation' || contentType === 'extendedTextMessage'
+  );
+}
+
+/** For a chat and a linked peer: `activity` becomes `activityAt`, and `available: true` is the default. */
+function compactActivity(result: Record<string, unknown>): void {
+  const activity = record(result.activity);
+  if (activity) {
+    delete result.activity;
+    if (activity.timestamp !== null && activity.timestamp !== undefined)
+      result.activityAt = activity.timestamp;
+  }
+  const latest = record(result.latestIncoming);
+  if (latest?.available === true) {
+    const slim = { ...latest };
+    delete slim.available;
+    result.latestIncoming = slim;
+  }
+}
+
 function compactChat(value: unknown): unknown {
   const chat = record(value);
   if (!chat) return value;
   const result = { ...chat };
   if ('contact' in chat)
     result.contact = compactContactSummary(chat.contact, chat.jid);
-  // Activity carries ordering evidence; collapse to scalar timestamp when present.
   delete result.observedAt;
-  const activity = record(chat.activity);
-  if (activity) {
-    delete result.activity;
-    if (activity.timestamp !== null && activity.timestamp !== undefined)
-      result.activityAt = activity.timestamp;
-  }
+  compactActivity(result);
   if (chat.name === null) delete result.name;
   if (chat.unreadCount === null) delete result.unreadCount;
-  const latest = record(chat.latestIncoming);
-  if (latest && latest.available === true) {
-    const slim = { ...latest };
-    delete slim.available;
-    result.latestIncoming = slim;
-  }
   const last = record(chat.lastMessage);
   if (last) {
     const slim = { ...last };
-    if (
-      slim.contentType === 'conversation' ||
-      slim.contentType === 'extendedTextMessage'
-    )
-      delete slim.contentType;
+    if (isPlainText(slim.contentType)) delete slim.contentType;
     result.lastMessage = slim;
   }
   const pending = record(chat.pending);
@@ -107,11 +108,7 @@ function compactQuote(
   }
   if (result.source === 'embedded') delete result.source;
   if (result.state === 'available') delete result.state;
-  if (
-    typeof result.text === 'string' &&
-    (result.contentType === 'conversation' ||
-      result.contentType === 'extendedTextMessage')
-  )
+  if (typeof result.text === 'string' && isPlainText(result.contentType))
     delete result.contentType;
   return result;
 }
@@ -135,11 +132,7 @@ function compactMessage(
     if (result.available === true) delete result.available;
   }
   // Plain text contentType is the default when text is present.
-  if (
-    typeof result.text === 'string' &&
-    (result.contentType === 'conversation' ||
-      result.contentType === 'extendedTextMessage')
-  )
+  if (typeof result.text === 'string' && isPlainText(result.contentType))
     delete result.contentType;
   // Only these optional fields have an absent = null contract in compact output.
   for (const field of [
@@ -242,25 +235,10 @@ function compactLinkedPeer(value: unknown): unknown {
   if (peer.mapping === 'unknown') return undefined;
   if (peer.mapping !== 'known') return peer;
   const result = { ...peer };
-  const activity = record(peer.activity);
-  if (activity) {
-    delete result.activity;
-    if (activity.timestamp !== null && activity.timestamp !== undefined)
-      result.activityAt = activity.timestamp;
-  } else if (peer.activity === null) {
-    delete result.activity;
-  }
-  if (result.unread === null) delete result.unread;
-  if (result.archived === null) delete result.archived;
-  if (result.latestIncoming === null) delete result.latestIncoming;
-  else {
-    const latest = record(result.latestIncoming);
-    if (latest && latest.available === true) {
-      const slim = { ...latest };
-      delete slim.available;
-      result.latestIncoming = slim;
-    }
-  }
+  compactActivity(result);
+  // Unlike a chat row, a linked peer also omits what is not known.
+  for (const field of ['activity', 'unread', 'archived', 'latestIncoming'])
+    if (result[field] === null) delete result[field];
   return result;
 }
 
@@ -369,7 +347,8 @@ export function formatResponse(
       data = compactChat(data);
       break;
     case 'messages':
-    case 'search': {
+    case 'search':
+    case 'incoming': {
       // Same array type as full output; omit repeated JID when caller already filtered by --jid.
       if (Array.isArray(data)) {
         data = data.map((value) =>
@@ -377,18 +356,7 @@ export function formatResponse(
         );
         break;
       }
-      // messages --after: the same listing envelope as incoming; hoist repeated jid.
-      const listing = record(data);
-      if (listing && Array.isArray(listing.messages))
-        data = {
-          ...listing,
-          messages: listing.messages.map((value) =>
-            compactMessage(value, { omitJid: listing.jid, maxText }),
-          ),
-        };
-      break;
-    }
-    case 'incoming': {
+      // incoming and messages --after share one listing envelope; hoist repeated jid.
       const listing = record(data);
       if (listing && Array.isArray(listing.messages))
         data = {
@@ -397,7 +365,7 @@ export function formatResponse(
             compactMessage(value, {
               omitJid: listing.jid,
               maxText,
-              incoming: true,
+              incoming: action === 'incoming',
             }),
           ),
         };
