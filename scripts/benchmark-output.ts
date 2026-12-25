@@ -101,8 +101,9 @@ function triage() {
           message: { conversation: `Fictional message ${i}.${n}, olá!` },
         });
     }
-    const call = (action: string, data: unknown) =>
-      measure(formatResponse(action, publicResponse(data)));
+    // `omitJid` is what the CLI passes for `messages --jid`.
+    const call = (action: string, data: unknown, omitJid?: string) =>
+      measure(formatResponse(action, publicResponse(data), { omitJid }));
     const sum = (values: ReturnType<typeof measure>[]) => ({
       calls: values.length,
       bytes: values.reduce((total, value) => total + value.bytes, 0),
@@ -115,6 +116,7 @@ function triage() {
         call(
           'messages',
           store.messages(jid, 1).map((message) => store.messageView(message)),
+          jid,
         ),
       ),
     ]);
