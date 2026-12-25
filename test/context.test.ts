@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { createCipheriv, createHmac } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   generateWAMessageContent,
+  getMediaKeys,
   initAuthCreds,
   makeEventBuffer,
   proto,
@@ -961,6 +963,75 @@ test('chat-wide deletes hide known rows and old/undated arrivals, while newer me
     assert.equal(reopened.search('original', 100, 0, pn).length, 1);
   } finally {
     reopened.close();
+  }
+});
+
+test('video notes and Lottie stickers show their media, and a video note downloads', async (t) => {
+  const f = fixture();
+  const body = Buffer.from('Fictional video note');
+  const mediaKey = Buffer.alloc(32, 7);
+  const { cipherKey, iv, macKey } = await getMediaKeys(mediaKey, 'ptv');
+  const cipher = createCipheriv('aes-256-cbc', cipherKey, iv);
+  const ciphertext = Buffer.concat([cipher.update(body), cipher.final()]);
+  const mac = createHmac('sha256', macKey!).update(iv).update(ciphertext);
+  const encrypted = Buffer.concat([ciphertext, mac.digest().subarray(0, 10)]);
+  const fetched = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(encrypted),
+  );
+  const received = (id: string, content: proto.IMessage): WAMessage => ({
+    ...message({ remoteJid: pn, id, fromMe: false }),
+    message: content,
+  });
+  const download = (messageId: string) =>
+    f.runtime.execute({
+      command: 'download',
+      jid: pn,
+      messageId,
+      path: join(f.directory, `${messageId}.bin`),
+    });
+  try {
+    f.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        received('note', {
+          ptvMessage: {
+            url: 'https://mmg.whatsapp.net/fictional',
+            directPath: '/fictional',
+            mimetype: 'video/mp4',
+            fileLength: body.length,
+            mediaKey,
+          },
+        }),
+        received('lottie', {
+          lottieStickerMessage: {
+            message: {
+              stickerMessage: { mimetype: 'application/was', fileLength: 9 },
+            },
+          },
+        }),
+      ],
+    });
+    const rows = new Map(
+      (await f.list()).map((row) => [row.id, [row.contentType, row.media]]),
+    );
+    assert.deepEqual(rows.get('note'), [
+      'ptvMessage',
+      { mimetype: 'video/mp4', fileName: null, bytes: body.length },
+    ]);
+    assert.deepEqual(rows.get('lottie'), [
+      'lottieStickerMessage',
+      { mimetype: 'application/was', fileName: null, bytes: 9 },
+    ]);
+    await download('note');
+    assert.deepEqual(readFileSync(join(f.directory, 'note.bin')), body);
+    // The SDK cannot download this one: refused before any file or request.
+    await assert.rejects(download('lottie'), /no downloadable media/);
+    assert.equal(existsSync(join(f.directory, 'lottie.bin')), false);
+    assert.equal(fetched.mock.callCount(), 1);
+  } finally {
+    await f.runtime.close();
   }
 });
 

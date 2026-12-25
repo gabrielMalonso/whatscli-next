@@ -291,8 +291,11 @@ export function messageOutput(
     content?.documentMessage ??
     content?.imageMessage ??
     content?.videoMessage ??
+    content?.ptvMessage ??
     content?.audioMessage ??
-    content?.stickerMessage;
+    content?.stickerMessage ??
+    // The SDK does not unwrap this one.
+    content?.lottieStickerMessage?.message?.stickerMessage;
   return {
     jid: message.key.remoteJid ?? null,
     id: message.key.id ?? null,
