@@ -16,6 +16,6 @@
 **/.env*
 **/creds.json
 **/credentials.json
-# Generated lockfile and historical measurements are not formatting inputs.
+# Generated files are not formatting inputs.
 pnpm-lock.yaml
-docs/*-results.json
+test/sdk-shapes/snapshot.json
