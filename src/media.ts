@@ -8,34 +8,49 @@ import { CommandError } from './errors.js';
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 
-const inputFailures: Record<string, [reason: string, message: string]> = {
-  ENOENT: ['file-not-found', 'File to send does not exist; nothing was sent'],
+type OpenFailures = Record<
+  string,
+  [reason: string, code: CommandError['code'], message: string]
+>;
+const inputFailures: OpenFailures = {
+  ENOENT: [
+    'file-not-found',
+    'INVALID_ARGUMENT',
+    'File to send does not exist; nothing was sent',
+  ],
   EACCES: [
     'file-not-readable',
+    'UNKNOWN',
     'File to send is not readable; nothing was sent',
   ],
 };
-const outputFailures: typeof inputFailures = {
+const outputFailures: OpenFailures = {
   EEXIST: [
     'output-exists',
+    'PRECONDITION_FAILED',
     'Output path already exists and was not changed; choose a new --out',
   ],
-  ENOENT: ['output-directory-missing', 'Output directory does not exist'],
+  ENOENT: [
+    'output-directory-missing',
+    'UNKNOWN',
+    'Output directory does not exist',
+  ],
 };
 
 /**
- * Names a known open() failure without its path or system text. The code stays
- * UNKNOWN, as before these had a reason (docs/decisions.md, additive output).
+ * Names a known open() failure without its path or system text. All were
+ * UNKNOWN before they had a reason; the owner approved a new code only for
+ * file-not-found and output-exists (docs/decisions.md, additive output).
  */
-function openFailure(failures: typeof inputFailures) {
+function openFailure(failures: OpenFailures) {
   return (cause: unknown): never => {
     const known =
       cause instanceof Error && 'code' in cause
         ? failures[String(cause.code)]
         : undefined;
     if (!known) throw cause;
-    const [reason, message] = known;
-    throw new CommandError('UNKNOWN', message, { cause, details: { reason } });
+    const [reason, code, message] = known;
+    throw new CommandError(code, message, { cause, details: { reason } });
   };
 }
 
