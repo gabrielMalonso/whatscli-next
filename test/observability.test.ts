@@ -185,3 +185,13 @@ test('CLI observability enable, status, query and disable work end-to-end', asyn
   assert.equal(disabled.ok, true);
   assert.equal((disabled.data as Record<string, unknown>).enabled, false);
 });
+
+test('an empty --from or --to is refused, never treated as no time filter', async (t) => {
+  const dir = tempDir(t);
+  for (const field of ['from', 'to'])
+    assert.deepEqual(await cli(dir, 'observability', 'query', `--${field}=`), {
+      ok: false,
+      error: `Invalid --${field} ISO timestamp`,
+      code: 'INVALID_ARGUMENT',
+    });
+});

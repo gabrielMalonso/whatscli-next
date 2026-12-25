@@ -453,8 +453,8 @@ export function queryObservability(directory: string, query: ObsQuery = {}) {
     throw new CommandError('INVALID_ARGUMENT', 'Invalid observability action');
   if (query.code !== undefined && !CODES.has(query.code))
     throw new CommandError('INVALID_ARGUMENT', 'Invalid observability code');
-  const fromMs = query.from ? Date.parse(query.from) : undefined;
-  const toMs = query.to ? Date.parse(query.to) : undefined;
+  const fromMs = query.from === undefined ? undefined : Date.parse(query.from);
+  const toMs = query.to === undefined ? undefined : Date.parse(query.to);
   if (query.from !== undefined && Number.isNaN(fromMs))
     throw new CommandError('INVALID_ARGUMENT', 'Invalid --from ISO timestamp');
   if (query.to !== undefined && Number.isNaN(toMs))
