@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connect } from 'node:net';
 import { resolve as resolvePath } from 'node:path';
-import { object, wireRequest } from './protocol.js';
+import { object } from './protocol.js';
 import type { Command } from './protocol.js';
 import { socketPath } from './paths.js';
 import { CommandError, errorResponse } from './errors.js';
@@ -110,8 +110,8 @@ async function exchange(
     }
     throw error;
   }
-  const line =
-    JSON.stringify({ ...wireRequest(command, expectAccount), id }) + '\n';
+  // An absent expectAccount is not serialized.
+  const line = JSON.stringify({ ...command, expectAccount, id }) + '\n';
   if (Buffer.byteLength(line) > 131072)
     throw new CommandError('INVALID_ARGUMENT', 'Request exceeds 128 KiB');
   return new Promise((resolve, reject) => {
