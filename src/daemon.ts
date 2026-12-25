@@ -4,7 +4,7 @@ import type { Socket } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { installConsoleDiagnostics, writeDiagnostic } from './diagnostics.js';
-import { dispatchRequest, stoppingGuard } from './dispatch.js';
+import { dispatchRequest } from './dispatch.js';
 import { dataDirectory, socketPath } from './paths.js';
 import { isMissing } from './private-paths.js';
 import { createRuntime } from './runtime.js';
@@ -19,22 +19,17 @@ const FAILED_SHUTDOWN_EXIT_MS = 5000;
 
 process.umask(0o077);
 
-let lifecycleInstalled = false;
-/** Route dependency console output to stderr diagnostics and record the process exit once. */
-function installLifecycle(): void {
-  if (lifecycleInstalled) return;
-  lifecycleInstalled = true;
-  installConsoleDiagnostics();
-  // A missing exit line after the last entry means the process was killed (for example SIGKILL).
-  process.once('exit', (code) => {
-    writeDiagnostic({
-      level: 'lifecycle',
-      event: 'exit',
-      pid: process.pid,
-      code,
-    });
+// Loading this module means running a daemon: route dependency console output to stderr.
+installConsoleDiagnostics();
+// A missing exit line after the last entry means the process was killed (for example SIGKILL).
+process.once('exit', (code) => {
+  writeDiagnostic({
+    level: 'lifecycle',
+    event: 'exit',
+    pid: process.pid,
+    code,
   });
-}
+});
 
 type DaemonOptions = {
   dataDir: string;
@@ -53,7 +48,6 @@ type StopReason = 'stop-command' | 'SIGINT' | 'SIGTERM';
 export async function runDaemon(
   options: DaemonOptions,
 ): Promise<{ stopped: Promise<StopReason> }> {
-  installLifecycle();
   if (!['linux', 'darwin'].includes(process.platform))
     throw new CommandError(
       'PRECONDITION_FAILED',
@@ -95,7 +89,6 @@ export async function runDaemon(
   // Callers observe cleanup failure; it is also logged as shutdown-failed.
   stopped.catch(() => {});
   let socketInode: number | undefined;
-  const checkStopping = stoppingGuard(() => stopping !== undefined);
   const server = createServer((client) => {
     clients.add(client);
     client.setEncoding('utf8');
@@ -147,7 +140,13 @@ export async function runDaemon(
       const work = (async () => {
         const outcome = await dispatchRequest(runtime, line, {
           extraEnvelope: { running: true, pid: process.pid },
-          beforeExecute: checkStopping,
+          beforeExecute: (command) => {
+            if (stopping && command.command !== 'status')
+              throw new CommandError(
+                'PRECONDITION_FAILED',
+                'Daemon is stopping',
+              );
+          },
         });
         respond(outcome.response, outcome);
         if (outcome.command?.command === 'stop' && outcome.response.ok === true)
@@ -300,7 +299,6 @@ export async function runDaemon(
 
 /** The internal entry used by the background `start`: same lifecycle, stderr to daemon.log. */
 async function main(): Promise<void> {
-  installLifecycle();
   const { values } = parseArgs({
     options: {
       'data-dir': { type: 'string' },

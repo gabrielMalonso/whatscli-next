@@ -5,7 +5,7 @@ import {
   getBinaryNodeChild,
 } from 'baileys';
 import type { BinaryNode } from 'baileys';
-import { protocolTag, protocolValue } from './frame-census.js';
+import { protocolValue } from './frame-census.js';
 
 /**
  * Signals that WhatsApp changed something the pinned SDK does not handle. They are
@@ -64,5 +64,3 @@ export function demandedAckClass(node: BinaryNode): string | null {
     ? protocolValue('class', child.attrs.class)
     : null;
 }
-
-export { protocolTag };
