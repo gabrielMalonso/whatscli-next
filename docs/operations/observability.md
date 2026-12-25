@@ -14,6 +14,7 @@ node dist/src/cli.js --account example observability disable
 - Configuration persists in private `observability.json` (`0600`) inside the data directory and survives restarts.
 - A running daemon watches `observability.json` and reconciles changes automatically (polling on requests if the watcher degrades).
 - `observability status` reports `configured` (`true|false|null`), `enabled`, `effective`, `degraded`, `dropped`, `session`, `generation`, `limits`, `directory`, `scope: "process-counters"`, and `captureCompleteness` (`"partial"` if `degraded || dropped > 0`, else `"unknown"`). `status` returns a compact subset of these fields; `observability status` is never compacted.
+- `configured: null` with `degraded: false` means never configured. `configured: null` with `degraded: true` means `observability.json` exists but is malformed, unreadable, written by a release before [#68](https://github.com/gabrielMalonso/whatscli-next/pull/68), or unsafe (owner or permissions): nothing is recorded, and `enable`/`disable` fail with `LOCAL_STATE` without replacing it, because a new secret would break the link with digests already recorded. Restore it as an owned `0600` file, or move it away to start a new configuration. An unsafe data directory reports the same status, but `enable`/`disable` fail with `PRECONDITION_FAILED`; make it an owned `0700` directory.
 - `observability query` never logs itself.
 
 ## What is recorded
@@ -31,13 +32,13 @@ node dist/src/cli.js --account example observability disable
 
 ## Retention and limits
 
-| Bound       | Value                           |
-| ----------- | ------------------------------- |
-| Max age     | 5 UTC days                      |
-| Total cap   | 8 MiB / 31 segments (32 files)  |
-| Segment cap | 256 KiB (`YYYY-MM-DD-NN.jsonl`) |
-| Line cap    | 4 KiB (oversized lines dropped) |
-| Sample rate | Every 60s while enabled         |
+| Bound       | Value                                                         |
+| ----------- | ------------------------------------------------------------- |
+| Max age     | 5 UTC days                                                    |
+| Total cap   | 8 MiB / 31 segments (32 files)                                |
+| Segment cap | 256 KiB (`YYYY-MM-DD-NN.jsonl`; `NN` goes on to `100` and up) |
+| Line cap    | 4 KiB (oversized lines dropped)                               |
+| Sample rate | Every 60s while enabled                                       |
 
 Maintenance runs during the 60s process sample while enabled, deleting segments older than 5 days or above the file/byte cap. Retention does not apply to SQLite or `daemon.log`. [SQLite backups](backup.md) exclude `observability.json` and `observability/`.
 

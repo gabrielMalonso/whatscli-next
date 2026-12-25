@@ -270,3 +270,25 @@ for (const boundary of ['second-chat', 'journal'] as const) {
     }
   });
 }
+
+test('a transaction SQLite already rolled back reports the original error', () => {
+  const store = new Store(temporary());
+  try {
+    store.db.exec(
+      "CREATE TRIGGER roll_back BEFORE INSERT ON events BEGIN SELECT RAISE(ROLLBACK,'Fictional original failure'); END",
+    );
+    assert.throws(
+      () =>
+        store.transaction(() => {
+          store.set('fictional', 'partial', true);
+          store.event('fictional', {});
+        }),
+      /Fictional original failure/,
+    );
+    assert.equal(store.get('fictional', 'partial'), undefined);
+    store.transaction(() => store.set('fictional', 'next', true));
+    assert.equal(store.get('fictional', 'next'), true);
+  } finally {
+    store.close();
+  }
+});

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -526,5 +526,38 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
     );
   } finally {
     store.close();
+  }
+});
+
+test('a signal to the probe reports a failed stop as one safe line, without the raw error', async () => {
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      './dist/test/fixtures/error-hooks.js',
+      'dist/src/probe.js',
+      '--data-dir',
+      temporary(),
+    ],
+    {
+      stdio: ['pipe', 'ignore', 'pipe', 'ipc'],
+      env: { ...process.env, FICTIONAL_END_FAILURE: '1' },
+    },
+  );
+  let stderr = '';
+  child.stderr!.on('data', (chunk) => (stderr += String(chunk)));
+  const signal = AbortSignal.timeout(10000);
+  try {
+    await once(child, 'message', { signal });
+    child.kill('SIGINT');
+    const [code] = await once(child, 'close', { signal });
+    assert.equal(code, 1);
+    assert.deepEqual(JSON.parse(stderr), {
+      ok: false,
+      error: 'Command failed',
+      code: 'UNKNOWN',
+    });
+  } finally {
+    child.kill('SIGKILL');
   }
 });

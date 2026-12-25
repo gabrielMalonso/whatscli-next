@@ -37,7 +37,7 @@ Read optional message fields with defaults (`row.status ?? null`):
 | `contentType`                                      | Plain text (`conversation` / `extendedTextMessage`) when `text` is string                                                                                                                        |
 | `participant`                                      | `null` (never inferred from chat)                                                                                                                                                                |
 | `reactions`                                        | `[]` (present entries omit `sender: null`, `fromMe: false`)                                                                                                                                      |
-| `status`                                           | `null` (`0` and all numbers kept)                                                                                                                                                                |
+| `status`                                           | `null` (`0` and all numbers kept; an observed `2` or higher never goes back)                                                                                                                     |
 | `deletion`                                         | `{status: "unknown", source: null, observedAt: null}`                                                                                                                                            |
 | `quote`, `contacts`, `media`, `stubType`, `editOf` | `null` (present `media` omits `fileName: null`; present `quote` omits parent `reference.jid`, null `fromMe`/`participant`, `source: "embedded"`, `state: "available"`, plain-text `contentType`) |
 
@@ -67,7 +67,7 @@ Failures return `{ok: false, error, code, details?}` and exit `1` (`start --fore
 | `NOT_RUNNING`         | No runtime: socket `ENOENT`/`ECONNREFUSED`; run `start` (`status`/`stop` return `ok: true, running: false`) |
 | `TIMEOUT`             | Wait expired without cancelling runtime work                                                                |
 | `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                                  |
-| `UNKNOWN`             | Unclassified error                                                                                          |
+| `UNKNOWN`             | Unclassified error; `details.reason` names a known file error                                               |
 
 ### Error details
 

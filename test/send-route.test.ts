@@ -24,6 +24,7 @@ import {
 import type {
   BaileysEventMap,
   BinaryNode,
+  WAMessage,
   WAMessageKey,
   WASocket,
 } from 'baileys';
@@ -494,6 +495,56 @@ test('installed SDK direct receipts correlate the pinned route before/after SDK 
       read,
       'later mapping changes and old statuses cannot retract observed receipts',
     );
+  } finally {
+    wait.release();
+    await f.runtime.close();
+  }
+});
+
+test('a stored message status never goes back to an older one', async () => {
+  const f = fixture();
+  const wait = gate();
+  f.waitSend(wait.promise);
+  const status = async () =>
+    (
+      (await f.runtime.execute({
+        command: 'messages',
+        jid: lid,
+        limit: 10,
+        offset: 0,
+      })) as { status: number | null }[]
+    ).map((row) => row.status);
+  try {
+    const sending = f.runtime.execute(command);
+    await f.sendStarted;
+    const key = {
+      remoteJid: lid,
+      id: (await f.request()).messageId!,
+      fromMe: true,
+    };
+    const copy = (value?: number): WAMessage => ({
+      key,
+      messageTimestamp: 1700000000,
+      message: { conversation: 'Fictional echo' },
+      ...(value === undefined ? {} : { status: value }),
+    });
+    f.emit('messages.upsert', { type: 'append', messages: [copy()] });
+    f.emit('messages.update', [{ key, update: { status: 1 } }]);
+    f.emit('messages.update', [{ key, update: { status: 0 } }]);
+    assert.deepEqual(await status(), [0], 'an error still replaces pending');
+    f.emit('messages.update', [{ key, update: { status: 4 } }]);
+    // The SDK's return for the CLI's own send always carries PENDING.
+    wait.release();
+    await sending;
+    assert.deepEqual(await status(), [4], 'after the SDK return');
+    for (const older of [3, 2, 1, 0]) {
+      f.emit('messages.update', [{ key, update: { status: older } }]);
+      assert.deepEqual(await status(), [4], `after an update to ${older}`);
+      f.emit('messages.upsert', { type: 'append', messages: [copy(older)] });
+      assert.deepEqual(await status(), [4], `after a copy with ${older}`);
+    }
+    f.emit('messages.update', [{ key, update: { status: 5 } }]);
+    assert.deepEqual(await status(), [5]);
   } finally {
     wait.release();
     await f.runtime.close();

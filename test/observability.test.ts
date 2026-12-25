@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,6 +33,7 @@ test('disabled observability does not create files or write records', (t) => {
   obs.record('command', { action: 'status', ok: true, code: 'OK' });
   assert.equal(existsSync(join(dir, 'observability')), false);
   assert.equal(obs.status().configured, null);
+  assert.equal(obs.status().degraded, false);
   assert.equal(obs.status().enabled, false);
 });
 
@@ -184,4 +191,90 @@ test('CLI observability enable, status, query and disable work end-to-end', asyn
   const disabled = await cli(dir, 'observability', 'disable');
   assert.equal(disabled.ok, true);
   assert.equal((disabled.data as Record<string, unknown>).enabled, false);
+});
+
+test('an empty --from or --to is refused, never treated as no time filter', async (t) => {
+  const dir = tempDir(t);
+  for (const field of ['from', 'to'])
+    assert.deepEqual(await cli(dir, 'observability', 'query', `--${field}=`), {
+      ok: false,
+      error: `Invalid --${field} ISO timestamp`,
+      code: 'INVALID_ARGUMENT',
+    });
+});
+
+test('segments keep rotating after number 99, with the newest rows queryable and pruned last', (t) => {
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse('2026-01-02T12:00:00Z'),
+  });
+  const dir = tempDir(t);
+  configureObservability(dir, true);
+  const obs = new Observability(dir, 'runtime');
+  obs.record('lifecycle', { label: 'first' });
+  const segments = join(dir, 'observability');
+  const segment = (index: number) =>
+    join(segments, `2026-01-02-${index}.jsonl`);
+  // Fictional full segments, as a busy day leaves them.
+  for (let index = 70; index <= 99; index++)
+    writeFileSync(segment(index), '\n'.repeat(OBS_LIMITS.segment), {
+      mode: 0o600,
+    });
+  const busy = new Observability(dir, 'runtime');
+  const row = {
+    ...Object.fromEntries(
+      ['operation', 'correlation', 'parent', 'key', 'query', 'resource'].map(
+        (field) => [field, 'x'.repeat(160)],
+      ),
+    ),
+    code: 'TIMEOUT',
+  };
+  for (let count = 0; count < 300; count++) busy.record('execution', row);
+  busy.record('lifecycle', { label: 'newest' });
+  busy.maintain();
+  assert.equal(busy.status().dropped, 0);
+  for (const index of [100, 101])
+    assert.ok(
+      statSync(segment(index)).size <= OBS_LIMITS.segment,
+      `segment ${index}`,
+    );
+  assert.equal(existsSync(segment(70)), false);
+  assert.equal(queryObservability(dir, { code: 'TIMEOUT' }).matched, 300);
+  const all = queryObservability(dir, { limit: 500 });
+  assert.equal(all.records.at(-1)?.label, 'newest');
+  assert.equal(all.records.length, 301);
+});
+
+test('an unsafe or malformed configuration is reported and never replaced', (t) => {
+  const dir = tempDir(t);
+  configureObservability(dir, true);
+  const path = join(dir, 'observability.json');
+  const original = readFileSync(path, 'utf8');
+  const obs = new Observability(dir, 'runtime');
+  const digest = obs.opaque('key', 'fictional');
+  const refused = (expected: string) => {
+    const status = obs.status();
+    assert.equal(status.configured, null);
+    assert.equal(status.enabled, false);
+    assert.equal(status.degraded, true);
+    assert.equal(status.captureCompleteness, 'partial');
+    for (const enabled of [true, false])
+      assert.throws(() => configureObservability(dir, enabled), {
+        code: 'LOCAL_STATE',
+        message: /was not replaced/,
+      });
+    assert.equal(readFileSync(path, 'utf8'), expected);
+  };
+  chmodSync(path, 0o644);
+  refused(original);
+  chmodSync(path, 0o600);
+  for (const malformed of ['{"enabled":tr', '{"enabled":true}', 'null']) {
+    writeFileSync(path, malformed);
+    refused(malformed);
+  }
+  // Restoring the file restores capture with the same digests.
+  writeFileSync(path, original);
+  assert.equal(obs.status().degraded, false);
+  assert.equal(obs.enabled, true);
+  assert.equal(obs.opaque('key', 'fictional'), digest);
 });

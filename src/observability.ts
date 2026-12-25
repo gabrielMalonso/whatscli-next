@@ -197,7 +197,13 @@ function obsDir(directory: string): string {
   return join(directory, 'observability');
 }
 
-function readConfig(directory: string): ObsConfig | null {
+type ConfigRead = {
+  config: ObsConfig | null;
+  /** A configuration exists but is unsafe, malformed or cannot be read. */
+  unreadable: boolean;
+};
+
+function readConfig(directory: string): ConfigRead {
   const path = configPath(directory);
   try {
     checkAncestors(directory);
@@ -210,15 +216,18 @@ function readConfig(directory: string): ObsConfig | null {
       typeof parsed.salt !== 'string' ||
       !Number.isSafeInteger(parsed.generation)
     )
-      return null;
+      return { config: null, unreadable: true };
     return {
-      enabled: parsed.enabled,
-      session: parsed.session,
-      salt: parsed.salt,
-      generation: parsed.generation!,
+      config: {
+        enabled: parsed.enabled,
+        session: parsed.session,
+        salt: parsed.salt,
+        generation: parsed.generation!,
+      },
+      unreadable: false,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    return { config: null, unreadable: !isMissing(error) };
   }
 }
 
@@ -229,7 +238,13 @@ export function configureObservability(
   directory = resolve(directory);
   try {
     ensurePrivateDirectory(directory);
-    const existing = readConfig(directory);
+    const { config: existing, unreadable } = readConfig(directory);
+    // Replacing it would drop the salt that links the digests already recorded.
+    if (unreadable)
+      throw new CommandError(
+        'LOCAL_STATE',
+        'Existing observability.json is unsafe, malformed or unreadable and was not replaced; restore it as an owned 0600 file, or move it away to start a new configuration',
+      );
     const next: ObsConfig = {
       enabled,
       session: existing?.session ?? randomBytes(16).toString('hex'),
@@ -258,38 +273,53 @@ export function configureObservability(
   }
 }
 
-const SEGMENT_RE = /^(\d{4}-\d{2}-\d{2})-(\d{2})\.jsonl$/;
+const SEGMENT_RE = /^(\d{4}-\d{2}-\d{2})-(\d{2,})\.jsonl$/;
 
-function listSegments(
-  dir: string,
-): { name: string; path: string; day: string; size: number }[] {
+type Segment = {
+  name: string;
+  path: string;
+  day: string;
+  index: number;
+  size: number;
+};
+
+/** Oldest first: by day, then by number, since the name order puts 100 before 99. */
+function listSegments(dir: string): Segment[] {
   let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
     return [];
   }
-  const result: { name: string; path: string; day: string; size: number }[] =
-    [];
-  for (const name of names.sort()) {
+  const result: Segment[] = [];
+  for (const name of names) {
     const match = SEGMENT_RE.exec(name);
     if (!match) continue;
     const path = join(dir, name);
     try {
       const stat = lstatSync(path);
       if (stat.isFile())
-        result.push({ name, path, day: match[1]!, size: stat.size });
+        result.push({
+          name,
+          path,
+          day: match[1]!,
+          index: Number(match[2]),
+          size: stat.size,
+        });
     } catch {
       /* Ignore concurrently rotated/deleted segments. */
     }
   }
-  return result;
+  return result.sort((a, b) =>
+    a.day === b.day ? a.index - b.index : a.day < b.day ? -1 : 1,
+  );
 }
 
 export class Observability {
   readonly directory: string;
   readonly origin: ObsOrigin;
   private config: ObsConfig | null = null;
+  private unreadable = false;
   private activeSegment: { day: string; path: string; bytes: number } | null =
     null;
   private degraded = false;
@@ -307,7 +337,9 @@ export class Observability {
   }
 
   refresh(): void {
-    this.config = readConfig(this.directory);
+    ({ config: this.config, unreadable: this.unreadable } = readConfig(
+      this.directory,
+    ));
     if (!this.config?.enabled) this.activeSegment = null;
   }
 
@@ -384,8 +416,8 @@ export class Observability {
       this.activeSegment = { day, path: last.path, bytes: last.size };
       return last.path;
     }
-    const nextIndex = last ? Number(last.name.slice(11, 13)) + 1 : 0;
-    const name = `${day}-${String(nextIndex % 100).padStart(2, '0')}.jsonl`;
+    const nextIndex = last ? last.index + 1 : 0;
+    const name = `${day}-${String(nextIndex).padStart(2, '0')}.jsonl`;
     const path = join(dir, name);
     this.activeSegment = { day, path, bytes: 0 };
     return path;
@@ -418,19 +450,19 @@ export class Observability {
   status() {
     this.refresh();
     const configured = this.config === null ? null : this.config.enabled;
+    const degraded = this.degraded || this.unreadable;
     return {
       configured,
       enabled: this.enabled,
       effective: this.enabled,
-      degraded: this.degraded,
+      degraded,
       dropped: this.dropped,
       session: this.config?.session ?? null,
       generation: this.config?.generation ?? 0,
       limits: { ...OBS_LIMITS },
       directory: obsDir(this.directory),
       scope: 'process-counters',
-      captureCompleteness:
-        this.degraded || this.dropped > 0 ? 'partial' : 'unknown',
+      captureCompleteness: degraded || this.dropped > 0 ? 'partial' : 'unknown',
     };
   }
 
@@ -453,8 +485,8 @@ export function queryObservability(directory: string, query: ObsQuery = {}) {
     throw new CommandError('INVALID_ARGUMENT', 'Invalid observability action');
   if (query.code !== undefined && !CODES.has(query.code))
     throw new CommandError('INVALID_ARGUMENT', 'Invalid observability code');
-  const fromMs = query.from ? Date.parse(query.from) : undefined;
-  const toMs = query.to ? Date.parse(query.to) : undefined;
+  const fromMs = query.from === undefined ? undefined : Date.parse(query.from);
+  const toMs = query.to === undefined ? undefined : Date.parse(query.to);
   if (query.from !== undefined && Number.isNaN(fromMs))
     throw new CommandError('INVALID_ARGUMENT', 'Invalid --from ISO timestamp');
   if (query.to !== undefined && Number.isNaN(toMs))

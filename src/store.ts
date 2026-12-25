@@ -124,6 +124,9 @@ function archiveView(
 /** Own-device receipts kept per chat while their messages are not stored. */
 const ORPHAN_RECEIPTS = 64;
 
+/** Counted messages remembered per chat until the SDK's buffer delivers them. */
+const COUNTED_ARRIVALS = 1000;
+
 /**
  * Own messages stored up to this many seconds before a read range's boundary
  * also enter it: the CLI stores its send clock, which can trail the server
@@ -199,6 +202,12 @@ export class Store {
   readonly db: DatabaseSync;
   private readonly lock: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
+  /**
+   * Messages an SDK increment counted and whose upsert has not arrived yet: the
+   * increment is captured before the SDK's buffer, the message after its flush.
+   * In memory, as that buffer is: without it the read state is only unknown.
+   */
+  private readonly countedArrivals = new Map<string, Set<string>>();
   readonly directory: string;
 
   constructor(directory: string) {
@@ -312,7 +321,9 @@ export class Store {
       this.db.exec('COMMIT');
       return result;
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      // SQLite already rolled back on a full disk, for one; a second ROLLBACK
+      // would throw and hide the original error.
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
       throw error;
     }
   }
@@ -741,6 +752,15 @@ export class Store {
       'read-reconciliation',
     ])
       this.set(category, jid, null);
+    this.countedArrivals.delete(jid);
+    // An unconfirmed archive was for the deleted conversation: a later one with
+    // this JID must not look archived because of it.
+    for (const category of ['pending-chat', 'sdk-chat-state']) {
+      const state = this.get<{ archived?: unknown }>(category, jid);
+      if (!state?.archived) continue;
+      delete state.archived;
+      this.setOrClear(category, jid, state);
+    }
   }
 
   private buildChatView(jid: string, row: Record<string, unknown>) {
@@ -1458,6 +1478,13 @@ export class Store {
     const newest = incoming.reduce((a, b) =>
       b.timestamp > a.timestamp ? b : a,
     );
+    let counted = this.countedArrivals.get(jid);
+    if (!counted) this.countedArrivals.set(jid, (counted = new Set()));
+    for (const { id } of incoming) counted.add(id);
+    for (const id of counted) {
+      if (counted.size <= COUNTED_ARRIVALS) break;
+      counted.delete(id);
+    }
     const ids = incoming
       .filter(({ timestamp }) => timestamp === newest.timestamp)
       .map(({ id }) => id);
@@ -1641,6 +1668,7 @@ export class Store {
   private observeUncountedArrival(key: WAMessageKey): void {
     const jid = key.remoteJid;
     if (!jid || !key.id || key.fromMe !== false) return;
+    if (this.countedArrivals.get(jid)?.delete(key.id)) return;
     const message = this.message(key);
     const weight = message && unreadWeight(message);
     const timestamp = activityTimestamp(message?.messageTimestamp);
@@ -2013,6 +2041,14 @@ export class Store {
     };
     if (previous?.message && !message.message)
       merged.message = previous.message;
+    // A late receipt, an older copy or the SDK's own return cannot take back an
+    // observed acknowledgment, as in receipt().
+    if (
+      previous?.status != null &&
+      previous.status >= proto.WebMessageInfo.Status.SERVER_ACK &&
+      (merged.status ?? 0) < previous.status
+    )
+      merged.status = previous.status;
     if (
       !applyingEdit &&
       previous?.message &&

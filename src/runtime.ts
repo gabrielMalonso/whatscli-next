@@ -1657,7 +1657,9 @@ export function createRuntime(
         });
         let media: ReturnType<typeof assertMediaContent>;
         try {
-          media = assertMediaContent(normalizeMessageContent(message.message));
+          const content = normalizeMessageContent(message.message);
+          // downloadMediaMessage takes a video note; the SDK's check omits it.
+          media = content?.ptvMessage ?? assertMediaContent(content);
         } catch {
           throw new CommandError(
             'PRECONDITION_FAILED',

@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { prepareFile, saveMedia } from '../src/media.js';
 import { perform } from '../src/operations.js';
 import { createRuntime } from '../src/runtime.js';
@@ -102,7 +112,7 @@ test('downloads preserve exact bytes, private permissions and existing output wi
       calls++;
       return Readable.from([Buffer.from('Replacement')]);
     }),
-    /EEXIST/,
+    /already exists/,
   );
   assert.equal(calls, 0);
   assert.deepEqual(readFileSync(path), buffer);
@@ -226,4 +236,61 @@ test('concurrent duplicate send requests share one durable attempt while the fir
     finish?.();
     store.close();
   }
+});
+
+test('a named pipe is refused at once instead of waiting for a writer', async () => {
+  const path = join(temporary(), 'fictional.pipe');
+  execFileSync('mkfifo', [path]);
+  const outcome = prepareFile(path).then(
+    () => 'accepted',
+    (error: unknown) => errorResponse(error),
+  );
+  try {
+    assert.deepEqual(
+      await Promise.race([outcome, delay(2000, 'blocked', { ref: false })]),
+      {
+        ok: false,
+        error: 'Expected a regular file up to 64 MiB',
+        code: 'INVALID_ARGUMENT',
+      },
+    );
+  } finally {
+    // Opening both ends never blocks and releases a reader still waiting.
+    closeSync(openSync(path, constants.O_RDWR | constants.O_NONBLOCK));
+    await outcome;
+  }
+});
+
+test('a missing file to send and an unusable download output are named without paths or system errors', async () => {
+  const directory = temporary();
+  const existing = join(directory, 'existing.bin');
+  writeFileSync(existing, 'Kept');
+  const source = async () => assert.fail('No download may start');
+  for (const [attempt, error, reason] of [
+    [
+      () => prepareFile(join(directory, 'missing.pdf')),
+      'File to send does not exist; nothing was sent',
+      'file-not-found',
+    ],
+    [
+      () => saveMedia(existing, source),
+      'Output path already exists and was not changed; choose a new --out',
+      'output-exists',
+    ],
+    [
+      () => saveMedia(join(directory, 'missing', 'out.bin'), source),
+      'Output directory does not exist',
+      'output-directory-missing',
+    ],
+  ] as const)
+    await assert.rejects(attempt(), (cause) => {
+      assert.deepEqual(errorResponse(cause), {
+        ok: false,
+        error,
+        code: 'UNKNOWN',
+        details: { reason },
+      });
+      return true;
+    });
+  assert.equal(readFileSync(existing, 'utf8'), 'Kept');
 });

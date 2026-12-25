@@ -742,3 +742,55 @@ test('an empty --allow-jid or search --jid is refused, never treated as no restr
     { ok: false, error: '--jid is required', code: 'INVALID_ARGUMENT' },
   );
 });
+
+test('a malformed --limit or --offset and an empty download --participant are refused, never replaced by a default', async (t) => {
+  const directory = temporary();
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  // Refused before any I/O: with no daemon, an accepted command is NOT_RUNNING.
+  const code = async (...args: string[]) =>
+    (await cli(directory, ...args)).code;
+  const jid = ['--jid', '12025550101@s.whatsapp.net'];
+  const commands = [
+    ['chats'],
+    ['contacts', '--query', 'x'],
+    ['messages', ...jid],
+    ['messages', ...jid, '--after', 'none'],
+    ['incoming', ...jid],
+    ['search', '--query', 'x'],
+  ];
+  for (const command of commands) {
+    assert.equal(await code(...command, '--limit', '5'), 'NOT_RUNNING');
+    for (const limit of ['', '1x'])
+      assert.equal(
+        await code(...command, `--limit=${limit}`),
+        'INVALID_ARGUMENT',
+        `${command.join(' ')} --limit=${limit}`,
+      );
+    if (command[0] === 'incoming' || command.includes('--after')) continue;
+    assert.equal(await code(...command, '--offset', '0'), 'NOT_RUNNING');
+    for (const offset of ['', '1x', '9'.repeat(400)])
+      assert.equal(
+        await code(...command, `--offset=${offset}`),
+        'INVALID_ARGUMENT',
+        `${command.join(' ')} --offset=${offset.slice(0, 5)}`,
+      );
+  }
+  assert.deepEqual(
+    await cli(
+      directory,
+      'download',
+      ...jid,
+      '--id',
+      'FICTIONAL',
+      '--out',
+      join(directory, 'never-created.bin'),
+      '--participant',
+      '',
+    ),
+    {
+      ok: false,
+      error: '--participant is required',
+      code: 'INVALID_ARGUMENT',
+    },
+  );
+});

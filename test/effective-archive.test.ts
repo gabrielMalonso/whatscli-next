@@ -27,7 +27,7 @@ function creds(unarchiveChats: boolean): AuthenticationCreds {
   return initial;
 }
 
-function fixture(unarchiveChats: boolean) {
+function fixture(unarchiveChats: boolean, matched = true) {
   const directory = mkdtempSync(join(tmpdir(), 'effective-archive-'));
   const seed = new Store(directory);
   seed.set('auth', 'creds', creds(unarchiveChats));
@@ -62,7 +62,7 @@ function fixture(unarchiveChats: boolean) {
             collection: 'regular_low',
             version,
             requestId: options!.requestId!,
-            status: 'version-matched',
+            status: matched ? 'version-matched' : 'response-received',
             serverVersion: version,
           });
           ev.emit(
@@ -540,5 +540,42 @@ test('decision: never-observed chats stay archived null, with no mass archiving 
     } finally {
       await offline.close();
     }
+  }
+});
+
+test('deleting a chat retires its unconfirmed archive intent, so a new conversation is not hidden', async () => {
+  const f = fixture(false, false);
+  try {
+    await f.runtime.execute(archive('fictional-arch'));
+    const before = await f.chat();
+    assert.equal(object(object(before.pending).archived).value, true);
+    assert.ok(before.sdkReported);
+    f.ev.emit('chats.delete', [group]);
+    f.ev.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: {
+            remoteJid: group,
+            id: 'fictional-after-delete',
+            fromMe: false,
+            participant: member,
+          },
+          messageTimestamp: 1700000100,
+          message: { conversation: 'Fictional new conversation' },
+        },
+      ],
+    });
+    const after = await f.chat();
+    assert.equal(after.archived, null);
+    assert.deepEqual(after.pending, {});
+    assert.equal(after.sdkReported, undefined);
+    assert.deepEqual(
+      (await f.queue({ archived: 'not-true' })).map((row) => row.jid),
+      [group],
+    );
+    assert.deepEqual(await f.queue({ archived: true }), []);
+  } finally {
+    await f.close();
   }
 });
