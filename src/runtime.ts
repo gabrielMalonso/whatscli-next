@@ -258,31 +258,23 @@ export function createRuntime(
    * Once the server has announced pending offline items and the connection is open, expect
    * the end of offline delivery within OFFLINE_SYNC_STALL_MS. Delivery that never ends
    * holds every later message and send ack behind it.
+   *
+   * Callers must own the current socket. Whatever ends the wait (completion, an empty
+   * preview, close, reconnect, intervention, shutdown) cancels the timer, so its callback
+   * runs only while the wait still holds.
    */
-  function armOfflineWatch(current: WASocket, token: object): void {
+  function armOfflineWatch(): void {
     if (
       cancelOfflineWatch ||
       offlineSyncStalled ||
       offlinePending === null ||
       offlinePending <= 0 ||
       connection !== 'open' ||
-      receivedPendingNotifications ||
-      socket !== current ||
-      owner !== token
+      receivedPendingNotifications
     )
       return;
     cancelOfflineWatch = clock.schedule(() => {
       cancelOfflineWatch = undefined;
-      if (
-        stopped ||
-        socket !== current ||
-        owner !== token ||
-        connection !== 'open' ||
-        receivedPendingNotifications ||
-        offlinePending === null ||
-        offlinePending <= 0
-      )
-        return;
       offlineSyncStalled = true;
       // A stall alone is a missed local deadline; with an unhandled stanza or a demanded
       // ack on the same socket it is the shape of a WhatsApp-side change.
@@ -687,16 +679,13 @@ export function createRuntime(
    * Bound the connecting phase of one socket. The SDK may never report open or close
    * (observed after a 503 retry), which would otherwise leave recovery connecting forever.
    */
-  function armWatchdog(current: WASocket, token: object): void {
+  function armWatchdog(current: WASocket): void {
     cancelWatchdog();
     const pending = {};
     watchdogToken = pending;
     cancelWatchdogTimer = clock.schedule(() => {
       if (watchdogToken !== pending) return;
       cancelWatchdog();
-      // Only the socket that armed this watchdog, still owning recovery, can time out.
-      if (stopped || socket !== current || owner !== token) return;
-      if (connection === 'open') return;
       handshakeTimedOut(current);
     }, HANDSHAKE_TIMEOUT_MS);
   }
@@ -952,7 +941,7 @@ export function createRuntime(
           cancelOfflineWatch?.();
           cancelOfflineWatch = undefined;
         }
-        armOfflineWatch(current, token);
+        armOfflineWatch();
       });
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
         if (owner !== token) return;
@@ -965,7 +954,7 @@ export function createRuntime(
           });
       });
     }
-    armWatchdog(current, token);
+    armWatchdog(current);
     let closed!: () => void;
     socketClosed = new Promise<void>((resolve) => {
       closed = resolve;
@@ -1123,7 +1112,7 @@ export function createRuntime(
           qr = undefined;
           attempts = 0;
           versionRetried = false;
-          armOfflineWatch(current, token);
+          armOfflineWatch();
           enterRecovery({
             state: 'open',
             reason: null,

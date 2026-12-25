@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -217,7 +216,7 @@ export function newestSdkCommit(
   return newest;
 }
 
-async function latestRelease(current?: SdkRelease): Promise<SdkRelease> {
+async function latestRelease(current: SdkRelease): Promise<SdkRelease> {
   const values: unknown = await (
     await download(
       `https://api.github.com/repos/${sdkRepository}/releases?per_page=100`,
@@ -249,7 +248,7 @@ async function latestRelease(current?: SdkRelease): Promise<SdkRelease> {
   const commit = newestSdkCommit(
     releases.map((release) => String(release.tag_name).slice(4)),
     mainCommits,
-    current?.sourceCommit,
+    current.sourceCommit,
   );
   const data = sdkRelease(
     await (
@@ -269,22 +268,16 @@ function output(changed: boolean): void {
 }
 
 async function update(root: string): Promise<void> {
-  const current = existsSync(join(root, manifestPath))
-    ? sdkRelease(json(join(root, manifestPath)))
-    : undefined;
+  const current = sdkRelease(json(join(root, manifestPath)));
   const next = await latestRelease(current);
-  if (current) {
-    if (current.sourceCommit === next.sourceCommit) {
-      if (!isDeepStrictEqual(current, next))
-        throw new Error(
-          'An existing owned release changed provenance or integrity',
-        );
-      output(false);
-      process.stdout.write(
-        `Owned SDK ${current.version} is already current.\n`,
+  if (current.sourceCommit === next.sourceCommit) {
+    if (!isDeepStrictEqual(current, next))
+      throw new Error(
+        'An existing owned release changed provenance or integrity',
       );
-      return;
-    }
+    output(false);
+    process.stdout.write(`Owned SDK ${current.version} is already current.\n`);
+    return;
   }
   const bytes = Buffer.from(await (await download(next.tarball)).arrayBuffer());
   if (
@@ -299,26 +292,16 @@ async function update(root: string): Promise<void> {
   const pkg = json(join(stage, 'package.json'));
   record(pkg.dependencies).baileys = next.tarball;
   writeJson(join(stage, 'package.json'), pkg);
-  const configured = run(
+  const patches = run(
     stage,
     'pnpm',
     ['config', 'get', 'patchedDependencies', '--json'],
     true,
   ).trim();
-  if (configured && configured !== 'undefined') {
-    const patches = record(JSON.parse(configured));
-    if (Object.keys(patches).some((k) => !k.startsWith('baileys@')))
-      throw new Error(
-        'Preserve unrelated dependency patches before adopting the owned SDK',
-      );
-    run(stage, 'pnpm', [
-      'config',
-      'delete',
-      '--location',
-      'project',
-      'patchedDependencies',
-    ]);
-  }
+  if (!['', 'undefined', '{}'].includes(patches))
+    throw new Error(
+      'Remove the configured dependency patches before updating the owned SDK',
+    );
   run(stage, 'pnpm', ['install', '--no-frozen-lockfile', '--ignore-scripts']);
   const lockPath = join(stage, 'pnpm-lock.yaml');
   writeFileSync(
@@ -366,62 +349,33 @@ function publish(root: string, input: string): void {
     )
   )
     throw new Error('Dependency update must preserve workspace settings');
-  for (const path of ['package.json', 'pnpm-lock.yaml', manifestPath])
+  for (const path of pinFiles)
     copyFileSync(join(input, path), join(root, path));
-  run(root, 'git', [
-    'add',
-    '--',
-    'package.json',
-    'pnpm-lock.yaml',
-    manifestPath,
-  ]);
+  run(root, 'git', ['add', '--', ...pinFiles]);
   if (!run(root, 'git', ['diff', '--cached', '--name-only'], true).trim()) {
     process.stdout.write('No dependency changes to publish.\n');
     return;
   }
-  const branch = 'automation/baileys-update';
   run(root, 'gh', ['auth', 'setup-git']);
   const remote =
     run(
       root,
       'git',
-      ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`],
+      ['ls-remote', '--heads', 'origin', `refs/heads/${updateBranch}`],
       true,
     ).split(/\s+/)[0] ?? '';
   if (remote) {
-    const c = record(
-      JSON.parse(
-        run(
-          root,
-          'gh',
-          ['api', `repos/${cliRepository}/commits/${remote}`],
-          true,
-        ),
-      ),
-    );
+    const c = record(api('GET', `repos/${cliRepository}/commits/${remote}`));
     // Amending or rebasing keeps the bot as author and changes only the committer.
     if (login(c.author) !== bot || login(c.committer) !== bot)
       throw new Error('Preserve the human-edited dependency branch');
   }
-  const prs: unknown = JSON.parse(
-    run(
-      root,
-      'gh',
-      [
-        'api',
-        `repos/${cliRepository}/pulls?state=open&head=gabrielMalonso:${branch}`,
-      ],
-      true,
-    ),
-  );
-  if (
-    !Array.isArray(prs) ||
-    prs.length > 1 ||
-    (prs.length && record(record(prs[0]).user).login !== 'github-actions[bot]')
-  )
+  const prs = githubLandIo().pullRequests();
+  const pr = prs[0];
+  if (prs.length > 1 || (pr && pr.author !== bot))
     throw new Error('Expected a bot-owned dependency PR');
-  run(root, 'git', ['checkout', '-B', branch]);
-  run(root, 'git', ['config', 'user.name', 'github-actions[bot]']);
+  run(root, 'git', ['checkout', '-B', updateBranch]);
+  run(root, 'git', ['config', 'user.name', bot]);
   run(root, 'git', [
     'config',
     'user.email',
@@ -431,9 +385,9 @@ function publish(root: string, input: string): void {
   run(root, 'git', ['commit', '-m', title]);
   run(root, 'git', [
     'push',
-    `--force-with-lease=refs/heads/${branch}:${remote}`,
+    `--force-with-lease=refs/heads/${updateBranch}:${remote}`,
     'origin',
-    `HEAD:refs/heads/${branch}`,
+    `HEAD:refs/heads/${updateBranch}`,
   ]);
   const body = join(root, '.tmp/baileys-update-body.md');
   mkdirSync(dirname(body), { recursive: true });
@@ -441,11 +395,11 @@ function publish(root: string, input: string): void {
     body,
     `Consume our validated SDK release ${next.version} (previous ${current.version}).\n\nSDK source: https://github.com/${sdkRepository}/commit/${next.sourceCommit}\n\nSDK source maintenance and tests belong to that repository. This PR changes only the pinned CLI dependency and its provenance. The update workflow squash-merges it once both required CLI checks pass on this exact head; otherwise it stays open and an issue explains why.\n`,
   );
-  if (prs.length)
+  if (pr)
     run(root, 'gh', [
       'pr',
       'edit',
-      String(record(prs[0]).number),
+      String(pr.number),
       '--repo',
       cliRepository,
       '--title',
@@ -462,7 +416,7 @@ function publish(root: string, input: string): void {
       '--base',
       'main',
       '--head',
-      branch,
+      updateBranch,
       '--title',
       title,
       '--body-file',
@@ -475,7 +429,7 @@ function publish(root: string, input: string): void {
     '--repo',
     cliRepository,
     '--ref',
-    branch,
+    updateBranch,
   ]);
 }
 

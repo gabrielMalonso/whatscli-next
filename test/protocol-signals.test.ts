@@ -248,6 +248,38 @@ test('no announced backlog, delivery in time, or a close reports nothing', async
   }
 });
 
+test('a retryable close, a reconnect or a stop cancels a pending offline watch', async () => {
+  for (const end of ['close', 'reconnect', 'stop'] as const) {
+    const f = fixture();
+    try {
+      f.runtime.start();
+      f.ws().emit('CB:ib,,offline_preview', {
+        tag: 'ib',
+        attrs: {},
+        content: [{ tag: 'offline_preview', attrs: { count: '3' } }],
+      });
+      f.ev().emit('connection.update', { connection: 'open' });
+      assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
+      let done: Promise<unknown> | undefined;
+      if (end === 'stop') done = f.runtime.stop();
+      else if (end === 'reconnect')
+        done = f.runtime.execute({ command: 'reconnect' });
+      else
+        f.ev().emit('connection.update', {
+          connection: 'close',
+          lastDisconnect: { error: { output: { statusCode: 503 } } },
+        });
+      // Before the old socket has finished closing.
+      assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0, end);
+      await done;
+      assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0, end);
+      assert.deepEqual(f.signals(), []);
+    } finally {
+      await f.runtime.close();
+    }
+  }
+});
+
 test('a stream error naming a missing ack is reported with its class', async () => {
   const f = fixture();
   try {

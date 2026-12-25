@@ -12,6 +12,7 @@ import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { decodeMessage, encode } from '../src/store-codec.js';
 import { Store } from '../src/store.js';
+import { revocation } from './helpers.js';
 
 process.umask(0o077);
 const me = '12025550100@s.whatsapp.net';
@@ -265,10 +266,9 @@ function seedBeforeFix(store: Store): void {
   store.observeMessage(placeholder('x', 1700000110));
   store.observeMessage(placeholder('y', 1700000115));
   store.observeMessage(placeholder('z', 1700000116));
-  store.updateMessage({
-    key: placeholder('z', 1700000116).key,
-    update: { messageStubType: proto.WebMessageInfo.StubType.REVOKE },
-  });
+  const { notification, update } = revocation(placeholder('z', 1700000116).key);
+  store.observeMessage(notification);
+  store.updateMessage(update);
   // A partial decryption failure: one part decrypted, another failed. It
   // keeps the content beside its error and stays unavailable.
   store.observeMessage({
