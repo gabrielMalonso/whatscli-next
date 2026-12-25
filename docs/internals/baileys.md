@@ -46,7 +46,7 @@ If `pnpm test` fails in `sdk-shapes`, the new SDK emits a different shape; follo
 
    Checks from a dispatched run do not count for branch protection, so the job reports those verified results as commit statuses before merging. Pending or missing CI waits. Anything else leaves the PR open and opens or edits one issue, `Owned Baileys update needs attention` (never duplicated); a later successful merge closes it.
 
-2. **Prepare and publish** (daily only): pins the newest validated release, force-updates the bot branch on top of `main`, and dispatches `CI` on it. A rebuilt head also heals an out-of-date or conflicting PR.
+2. **Prepare and publish** (daily only): pins the newest validated release, force-updates the bot branch on top of `main`, and dispatches `CI` on it. A rebuilt head also heals an out-of-date or conflicting PR. It refuses to touch the branch when its last commit was not both authored and committed by `github-actions[bot]`, so a person's added, amended or rebased commit is kept.
 
 The daily land step runs first, so a green PR is merged even if its CI completion did not trigger the workflow. Land uses only the workflow token (no PAT, no auto-merge setting).
 

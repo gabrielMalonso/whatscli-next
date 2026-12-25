@@ -399,7 +399,8 @@ function publish(root: string, input: string): void {
         ),
       ),
     );
-    if (record(c.author).login !== 'github-actions[bot]')
+    // Amending or rebasing keeps the bot as author and changes only the committer.
+    if (login(c.author) !== bot || login(c.committer) !== bot)
       throw new Error('Preserve the human-edited dependency branch');
   }
   const prs: unknown = JSON.parse(
