@@ -4,19 +4,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  chatModificationToAppPatch,
-  getChatAppStateAction,
-  initAuthCreds,
-  makeEventBuffer,
-  proto,
-} from 'baileys';
+import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
 import type { WASocket, WAMessage } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
+import { localEcho } from './fixtures/local-echo.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
@@ -45,20 +40,8 @@ function fixture(
   seed.close();
   const ev = makeEventBuffer(logger);
   let calls = 0;
-  const echo = (mod: Modification, requestId: string, target = jid) => {
-    const patch = chatModificationToAppPatch(mod, target);
-    const action = getChatAppStateAction(
-      { index: patch.index, syncAction: { value: patch.syncAction } },
-      {
-        source: 'local-echo',
-        collection: 'regular_low',
-        version: calls,
-        requestId,
-      },
-    );
-    assert.ok(action);
-    ev.emit('app-state.update', action);
-  };
+  const echo = (mod: Modification, requestId: string) =>
+    ev.emit('app-state.update', localEcho(mod, jid, calls, requestId));
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
     (config) => {
@@ -606,18 +589,10 @@ for (const interrupted of ['archive', 'send'] as const) {
               ...[mod, target, options]: Parameters<WASocket['chatModify']>
             ) => {
               if (first) fail();
-              const patch = chatModificationToAppPatch(mod, target);
-              const action = getChatAppStateAction(
-                { index: patch.index, syncAction: { value: patch.syncAction } },
-                {
-                  source: 'local-echo',
-                  collection: 'regular_low',
-                  version: 1,
-                  requestId: options!.requestId!,
-                },
+              ev.emit(
+                'app-state.update',
+                localEcho(mod, target, 1, options!.requestId!),
               );
-              assert.ok(action);
-              ev.emit('app-state.update', action);
             },
             sendMessage: async (
               ...[, , options]: Parameters<WASocket['sendMessage']>

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   chatModificationToAppPatch,
-  getChatAppStateAction,
   initAuthCreds,
   makeEventBuffer,
   processSyncAction,
@@ -16,6 +15,7 @@ import { pino } from 'pino';
 import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { localEcho } from './fixtures/local-echo.js';
 
 process.umask(0o077);
 const pn = '12025550101@s.whatsapp.net';
@@ -52,18 +52,10 @@ function fixture() {
             lastMessageTimestamp: last.messageTimestamp,
             messages: [{ key: last.key, timestamp: last.messageTimestamp }],
           });
-          const patch = chatModificationToAppPatch(mod, jid);
-          const action = getChatAppStateAction(
-            { index: patch.index, syncAction: { value: patch.syncAction } },
-            {
-              source: 'local-echo',
-              collection: 'regular_low',
-              version: calls,
-              requestId: options!.requestId!,
-            },
+          ev.emit(
+            'app-state.update',
+            localEcho(mod, jid, calls, options!.requestId!),
           );
-          assert.ok(action);
-          ev.emit('app-state.update', action);
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
       } as unknown as WASocket;

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { generateWAMessage } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import { perform } from '../src/operations.js';
@@ -13,10 +11,10 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { LinkedPeer, RequestRecord } from '../src/store.js';
+import { runCli } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'linked-peer-'));
-const runFile = promisify(execFile);
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';
@@ -571,20 +569,8 @@ test('compact output compacts linkedPeer, omits unknown peer, and keeps the supe
   });
 });
 
-async function cli(directory: string, ...args: string[]) {
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return JSON.parse(stdout) as Record<string, unknown>;
-  } catch (error) {
-    if (error && typeof error === 'object' && 'stdout' in error)
-      return JSON.parse(String(error.stdout)) as Record<string, unknown>;
-    throw error;
-  }
-}
+const cli = async (directory: string, ...args: string[]) =>
+  (await runCli(directory, args)).result;
 
 test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays exact', async (t) => {
   const directory = temporary();

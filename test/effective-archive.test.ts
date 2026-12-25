@@ -3,13 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  chatModificationToAppPatch,
-  generateWAMessage,
-  getChatAppStateAction,
-  initAuthCreds,
-  makeEventBuffer,
-} from 'baileys';
+import { generateWAMessage, initAuthCreds, makeEventBuffer } from 'baileys';
 import type { AuthenticationCreds, WAMessage, WASocket } from 'baileys';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { pino } from 'pino';
@@ -18,6 +12,7 @@ import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
+import { localEcho } from './fixtures/local-echo.js';
 
 process.umask(0o077);
 const group = '120363000000000001@g.us';
@@ -70,17 +65,10 @@ function fixture(unarchiveChats: boolean) {
             status: 'version-matched',
             serverVersion: version,
           });
-          const patch = chatModificationToAppPatch(mod, target);
-          const echo = getChatAppStateAction(
-            { index: patch.index, syncAction: { value: patch.syncAction } },
-            {
-              source: 'local-echo',
-              collection: 'regular_low',
-              version,
-              requestId: options!.requestId!,
-            },
+          ev.emit(
+            'app-state.update',
+            localEcho(mod, target, version, options!.requestId!),
           );
-          if (echo) ev.emit('app-state.update', echo);
         },
         sendMessage: async (
           ...[destination, content, config]: Parameters<WASocket['sendMessage']>
@@ -489,36 +477,15 @@ test('an observation captured before the accepted intent does not override it; a
 });
 
 test('a linked peer hint shows the same archive answer and basis', () => {
-  const { store } = storeFixture();
+  const { store, request, respond } = storeFixture();
   const pn = '12025550101@s.whatsapp.net';
   const lid = '123450001@lid';
   try {
     store.observeMapping(pn, lid, 'lid-mapping.update', 100);
     store.observeChat({ id: pn, archived: false });
     store.observeChat({ id: lid, archived: false });
-    store.saveRequest({
-      key: 'arch-lid',
-      operation: { kind: 'archive', jid: lid, value: true },
-      messageId: null,
-      attempt: 'sdk-returned',
-      acceptance: 'unknown',
-      delivery: 'unknown',
-      read: 'unknown',
-      errorObserved: false,
-    });
-    store.invalidateChatState('arch-lid', {
-      kind: 'archive',
-      jid: lid,
-      value: true,
-    });
-    store.recordAppStateResponse({
-      kind: 'patch-response',
-      collection: 'regular_low',
-      version: 2,
-      requestId: 'arch-lid',
-      status: 'version-matched',
-      serverVersion: 2,
-    });
+    request('arch-lid', { kind: 'archive', jid: lid, value: true });
+    respond('arch-lid', 'version-matched');
     const peer = store.linkedPeer(pn);
     assert.equal(peer?.mapping, 'known');
     if (peer?.mapping !== 'known') return;
@@ -538,42 +505,23 @@ test('a linked peer hint shows the same archive answer and basis', () => {
 test('decision: never-observed chats stay archived null, with no mass archiving or backfill', async () => {
   const untouched = '120363000000000009@g.us';
   for (const unarchiveChats of [true, false]) {
-    const directory = mkdtempSync(join(tmpdir(), 'effective-archive-nb-'));
-    const store = new Store(directory);
+    const { store, request, respond, ack } = storeFixture(unarchiveChats);
     try {
-      store.set('auth', 'creds', creds(unarchiveChats));
-      store.observeChat({ id: group, archived: false, unreadCount: 0 });
       store.observeChat({ id: untouched, unreadCount: 0 });
-      const save = (key: string, operation: RequestRecord['operation']) => {
-        store.saveRequest({
-          key,
-          operation,
-          messageId: operation.kind === 'send' ? `${key}-id` : null,
-          attempt: 'sdk-returned',
-          acceptance: 'unknown',
-          delivery: 'unknown',
-          read: 'unknown',
-          errorObserved: false,
-        });
-        store.invalidateChatState(key, operation);
-      };
-      save('arch', { kind: 'archive', jid: group, value: true });
-      store.recordAppStateResponse({
-        kind: 'patch-response',
-        collection: 'regular_low',
-        version: 4,
-        requestId: 'arch',
-        status: 'version-matched',
-        serverVersion: 4,
-      });
-      save('send', { kind: 'send', jid: group, text: 'Fictional reply' });
-      store.receipt({ remoteJid: group, id: 'send-id', fromMe: true }, 2);
+      request('arch', { kind: 'archive', jid: group, value: true });
+      respond('arch', 'version-matched');
+      request(
+        'send',
+        { kind: 'send', jid: group, text: 'Fictional reply' },
+        'send-id',
+      );
+      ack('send-id');
       assert.equal(store.chatView(untouched)?.archived, null);
       assert.equal(store.archiveBasis(untouched), undefined);
     } finally {
       store.close();
     }
-    const offline = createRuntime({ dataDir: directory, connect: false });
+    const offline = createRuntime({ dataDir: store.directory, connect: false });
     try {
       const chat = object(
         await offline.execute({ command: 'chat', jid: untouched }),

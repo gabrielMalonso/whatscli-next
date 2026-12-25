@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { makeEventBuffer, proto } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
@@ -15,11 +12,11 @@ import type { Command } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { fakeDaemon, runCli } from './helpers.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const logger = pino({ level: 'silent' });
-const runFile = promisify(execFile);
 
 const incoming = (id: string, at: number, text = 'Fictional reply') =>
   ({
@@ -236,11 +233,7 @@ test('own messages, protocol stubs, edits, reactions and system stubs do not cou
 test('undecryptable incoming content counts, so the guard fails closed', async () => {
   const f = fixture([incoming('in-1', 1700000000)]);
   try {
-    f.receive({
-      key: { remoteJid: jid, id: 'cipher-1', fromMe: false },
-      messageTimestamp: 1700000030,
-      messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
-    });
+    f.receive(cipher('cipher-1', 1700000030));
     const response = await failure(
       f.runtime.execute(guarded('mark-read', 'cipher', 'in-1')),
     );
@@ -682,11 +675,7 @@ test('a reply stored during the mutation stays visible when history follows it',
 test('a guard naming a message without readable content is refused while it is unavailable', async () => {
   const f = fixture([incoming('in-a', 1700000100)]);
   try {
-    f.receive({
-      key: { remoteJid: jid, id: 'cipher-1', fromMe: false },
-      messageTimestamp: 1700000150,
-      messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
-    });
+    f.receive(cipher('cipher-1', 1700000150));
     const chat = object(await f.runtime.execute({ command: 'chat', jid }));
     const pending = { id: 'cipher-1', timestamp: 1700000150, available: false };
     assert.deepEqual(chat.latestIncoming, pending);
@@ -866,11 +855,7 @@ test('a direct message without content keys is unavailable until content arrives
 test('an earlier undecryptable reply blocks the guard and surfaces as newest once it decrypts', async () => {
   const f = fixture([incoming('in-0', 1700000100)]);
   try {
-    f.receive({
-      key: { remoteJid: jid, id: 'c-1', fromMe: false },
-      messageTimestamp: 1700000110,
-      messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
-    });
+    f.receive(cipher('c-1', 1700000110));
     f.receive(incoming('in-2', 1700000120));
     assert.deepEqual(
       object(await f.runtime.execute({ command: 'chat', jid })).latestIncoming,
@@ -923,12 +908,8 @@ test('a deleted undecryptable reply does not block the guard, and a re-delivery 
   const f = fixture(
     [
       incoming('in-0', 1700000100),
-      {
-        // Deleted while undecryptable: final, so it does not block the guard.
-        key: { remoteJid: jid, id: 'c-del', fromMe: false },
-        messageTimestamp: 1700000105,
-        messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
-      },
+      // Deleted while undecryptable: final, so it does not block the guard.
+      cipher('c-del', 1700000105),
       incoming('in-2', 1700000120),
     ],
     () => during(),
@@ -1030,48 +1011,22 @@ test('the guard parses directly on mark-read and archive, as a message ID or nul
 
 test('CLI maps --if-latest-incoming (none as null) and passes refusal details through', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'incoming-guard-cli-'));
-  const commands: Record<string, unknown>[] = [];
   const details = {
     precondition: 'if-latest-incoming',
     expected: null,
     latestIncoming: { id: 'in-9', timestamp: 1700000090, available: true },
     coverage: 'local',
   };
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      commands.push(command);
-      socket.end(
-        JSON.stringify({
-          id: command.id,
-          ok: false,
-          error: 'Fictional refusal',
-          code: 'PRECONDITION_FAILED',
-          details,
-        }) + '\n',
-      );
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
+  const { requests: commands } = await fakeDaemon(t, directory, () => ({
+    ok: false,
+    error: 'Fictional refusal',
+    code: 'PRECONDITION_FAILED',
+    details,
+  }));
   const run = async (...args: string[]) => {
-    try {
-      await runFile(
-        process.execPath,
-        ['dist/src/cli.js', '--data-dir', directory, ...args],
-        { timeout: 5000 },
-      );
-      assert.fail('Expected a nonzero exit');
-    } catch (error) {
-      assert.ok(error && typeof error === 'object' && 'stdout' in error);
-      return JSON.parse(String(error.stdout)) as Record<string, unknown>;
-    }
+    const { code, result } = await runCli(directory, args);
+    assert.equal(code, 1);
+    return result;
   };
   const none = await run(
     'read',

@@ -11,11 +11,41 @@ import { parseCommand } from '../src/protocol.js';
 import type { ChatStateFilter } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { encode, Store } from '../src/store.js';
+import type { Operation } from '../src/store.js';
 
 process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'pending-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
+// Persists the intent without any SDK call.
+const intend = (store: Store, key: string, operation: Operation) =>
+  perform(
+    store,
+    key,
+    operation,
+    () => {},
+    async () => {},
+  );
+/** A connected socket that records and refuses every other SDK access. */
+const offlineSocket = (events: EventEmitter, sdkAccess: string[] = []) =>
+  new Proxy(
+    {
+      ev: events,
+      ws: { isClosed: true },
+      end: async () => {
+        events.emit('connection.update', { connection: 'close' });
+      },
+    },
+    {
+      get(target, property, receiver) {
+        if (!(property in target)) {
+          sdkAccess.push(String(property));
+          throw new Error(`Unexpected SDK I/O: ${String(property)}`);
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    },
+  ) as unknown as WASocket;
 const ids = (
   store: Store,
   unread?: ChatStateFilter,
@@ -141,13 +171,7 @@ test('not-true filters keep unknown state beside explicit false and report pendi
       ['archive', pendingArchive, true],
       ['unarchive', pendingUnarchive, false],
     ] as const)
-      await perform(
-        store,
-        key,
-        { kind: 'archive', jid: target, value },
-        () => {},
-        async () => {},
-      );
+      await intend(store, key, { kind: 'archive', jid: target, value });
 
     // Existing values keep their meaning.
     assert.deepEqual(
@@ -289,20 +313,8 @@ test('pending state is filtered as unknown across restart until matching fresh f
       unreadCount: 7,
       markedAsUnread: true,
     });
-    await perform(
-      store,
-      'read',
-      { kind: 'mark-read', jid: pn, value: true },
-      () => {},
-      async () => {},
-    );
-    await perform(
-      store,
-      'archive',
-      { kind: 'archive', jid: pn, value: true },
-      () => {},
-      async () => {},
-    );
+    await intend(store, 'read', { kind: 'mark-read', jid: pn, value: true });
+    await intend(store, 'archive', { kind: 'archive', jid: pn, value: true });
     store.observeChat({
       id: pn,
       name: 'Unrelated',
@@ -325,26 +337,18 @@ test('pending state is filtered as unknown across restart until matching fresh f
     store.observeChat({ id: pn, unreadCount: 0 });
     assert.equal(store.chatView(pn)?.unread, false);
     assert.deepEqual(store.chatView(pn)?.pending, {});
-    await perform(
-      store,
-      'unread',
-      { kind: 'mark-read', jid: pn, value: false },
-      () => {},
-      async () => {},
-    );
+    await intend(store, 'unread', { kind: 'mark-read', jid: pn, value: false });
     store.observeChat({ id: pn, unreadCount: 2 });
     assert.equal(store.chatView(pn)?.unread, true);
     assert.deepEqual(store.chatView(pn)?.pending, {});
     store.observeChat({ id: pn, markedAsUnread: true });
     assert.equal(store.chatView(pn)?.unread, true);
     assert.equal(store.chatView(pn)?.unreadCount, null);
-    await perform(
-      store,
-      'unarchive',
-      { kind: 'archive', jid: pn, value: false },
-      () => {},
-      async () => {},
-    );
+    await intend(store, 'unarchive', {
+      kind: 'archive',
+      jid: pn,
+      value: false,
+    });
     store.observeChat({ id: pn, unreadCount: 0 });
     assert.deepEqual(ids(store, false, 'unknown'), [pn]);
     assert.equal(store.chatView(pn)?.pending.archived?.key, 'unarchive');
@@ -360,20 +364,12 @@ test('positive unread observations supersede only unread pending and SDK reports
     const store = new Store(temporary());
     try {
       store.observeChat({ id: pn, archived: false, unreadCount: 0 });
-      const request = await perform(
-        store,
-        'read-state',
-        { kind: 'mark-read', jid: pn, value },
-        () => {},
-        async () => {},
-      );
-      await perform(
-        store,
-        'archive',
-        { kind: 'archive', jid: pn, value: true },
-        () => {},
-        async () => {},
-      );
+      const request = await intend(store, 'read-state', {
+        kind: 'mark-read',
+        jid: pn,
+        value,
+      });
+      await intend(store, 'archive', { kind: 'archive', jid: pn, value: true });
       store.recordAppStateChatAction({
         kind: 'chat-action',
         source: 'local-echo',
@@ -559,25 +555,8 @@ test('filters run before pagination beyond 100 results; stable ties and missing 
 
 test('runtime event queries isolate exact PN/LID identities and perform no SDK I/O or read-state mutation', async () => {
   const events = new EventEmitter();
-  const runtime = createRuntime(
-    { dataDir: temporary(), connect: true },
-    () =>
-      new Proxy(
-        {
-          ev: events,
-          ws: { isClosed: true },
-          end: async () => {
-            events.emit('connection.update', { connection: 'close' });
-          },
-        },
-        {
-          get(target, property, receiver) {
-            if (!(property in target))
-              throw new Error(`Unexpected SDK I/O: ${String(property)}`);
-            return Reflect.get(target, property, receiver);
-          },
-        },
-      ) as unknown as WASocket,
+  const runtime = createRuntime({ dataDir: temporary(), connect: true }, () =>
+    offlineSocket(events),
   );
   runtime.start();
   const emit = <K extends keyof BaileysEventMap>(
@@ -635,27 +614,8 @@ test('runtime event queries isolate exact PN/LID identities and perform no SDK I
 test('decision: reading chat, messages, incoming and search never marks read or calls the SDK', async () => {
   const events = new EventEmitter();
   const sdkAccess: string[] = [];
-  const runtime = createRuntime(
-    { dataDir: temporary(), connect: true },
-    () =>
-      new Proxy(
-        {
-          ev: events,
-          ws: { isClosed: true },
-          end: async () => {
-            events.emit('connection.update', { connection: 'close' });
-          },
-        },
-        {
-          get(target, property, receiver) {
-            if (!(property in target)) {
-              sdkAccess.push(String(property));
-              throw new Error(`Unexpected SDK I/O: ${String(property)}`);
-            }
-            return Reflect.get(target, property, receiver);
-          },
-        },
-      ) as unknown as WASocket,
+  const runtime = createRuntime({ dataDir: temporary(), connect: true }, () =>
+    offlineSocket(events, sdkAccess),
   );
   runtime.start();
   try {

@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { chatKind } from '../src/identity.js';
@@ -12,10 +10,10 @@ import { parseCommand } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import { publicResponse } from './fixtures/responses.js';
+import { runCli } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'chats-triage-'));
-const runFile = promisify(execFile);
 
 // Fictional identities only.
 const pnJoao = '12025550101@s.whatsapp.net';
@@ -392,20 +390,8 @@ test('compact enrichment drops label times and own-JID label jids, never provena
   }
 });
 
-async function cli(directory: string, ...args: string[]) {
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return JSON.parse(stdout) as Record<string, unknown>;
-  } catch (error) {
-    if (error && typeof error === 'object' && 'stdout' in error)
-      return JSON.parse(String(error.stdout)) as Record<string, unknown>;
-    throw error;
-  }
-}
+const cli = async (directory: string, ...args: string[]) =>
+  (await runCli(directory, args)).result;
 
 test('offline CLI triage: kind, include and contacts lookup through the daemon', async (t) => {
   const directory = temporary();

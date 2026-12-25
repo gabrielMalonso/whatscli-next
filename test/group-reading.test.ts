@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import type { WAMessage } from 'baileys';
 import { latestReactions, messageOutput } from '../src/output.js';
 import { object, parseCommand } from '../src/protocol.js';
@@ -15,9 +12,9 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { REACTION_TARGET } from '../src/store-schema.js';
+import { fakeDaemon, runCli } from './helpers.js';
 
 process.umask(0o077);
-const runFile = promisify(execFile);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'group-reading-'));
 // Fictional identities only.
 const group = '120363000000000077@g.us';
@@ -563,57 +560,24 @@ test('messages --after needs its own socket name, rejects offset and never mixes
     );
 });
 
-async function cli(
-  directory: string,
-  ...args: string[]
-): Promise<{ result: Record<string, unknown>; exit: number }> {
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return { result: object(JSON.parse(stdout)), exit: 0 };
-  } catch (error) {
-    const stdout = (error as { stdout?: unknown }).stdout;
-    if (typeof stdout === 'string' && stdout.trim())
-      return {
-        result: object(JSON.parse(stdout)),
-        exit: (error as { code?: number }).code ?? 1,
-      };
-    throw error;
-  }
+async function cli(directory: string, ...args: string[]) {
+  const { code, result } = await runCli(directory, args);
+  return { result, exit: code };
 }
 
 test('CLI messages --after sends afterId on messages and rejects --offset', async (t) => {
   const directory = temporary();
-  const requests: Record<string, unknown>[] = [];
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const request = object(JSON.parse(buffer.trim()));
-      requests.push(request);
-      const response = {
-        ok: true,
-        data: {
-          jid: group,
-          after: request.afterId,
-          afterStored: false,
-          messages: [],
-          truncated: false,
-          coverage: 'local',
-        },
-      };
-      socket.end(JSON.stringify({ ...response, id: request.id }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
+  const { requests } = await fakeDaemon(t, directory, (request) => ({
+    ok: true,
+    data: {
+      jid: group,
+      after: request.afterId,
+      afterStored: false,
+      messages: [],
+      truncated: false,
+      coverage: 'local',
+    },
+  }));
 
   const listed = await cli(
     directory,

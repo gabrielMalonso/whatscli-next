@@ -1,16 +1,3 @@
-import { registerHooks } from 'node:module';
+import { replaceRuntime } from './runtime-hooks.js';
 
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (
-      specifier === './runtime.js' &&
-      context.parentURL === new URL('../../src/daemon.js', import.meta.url).href
-    ) {
-      return {
-        url: new URL('./backup-runtime.js', import.meta.url).href,
-        shortCircuit: true,
-      };
-    }
-    return nextResolve(specifier, context);
-  },
-});
+replaceRuntime('./backup-runtime.js');

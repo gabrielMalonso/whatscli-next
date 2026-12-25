@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -30,11 +30,11 @@ import { createRuntime } from '../src/runtime.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
+import { runProbe, spawnDaemon } from './helpers.js';
 
 process.umask(0o077);
 mkdirSync('.tmp', { recursive: true, mode: 0o700 });
-const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-backup-fixture-'));
-const shortTemporary = () => mkdtempSync(join(tmpdir(), 'wcn-backup-'));
+const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-backup-'));
 const runFile = promisify(execFile);
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
@@ -640,7 +640,7 @@ async function cli(directory: string, ...args: string[]) {
 }
 
 test('offline CLI/socket backup has correlated safe full/compact JSON, errors, and NEW offline daemon recovery', async () => {
-  const root = shortTemporary();
+  const root = temporary();
   const source = join(root, 's');
   const store = new Store(source);
   const record = seed(store);
@@ -718,7 +718,7 @@ test('offline CLI/socket backup has correlated safe full/compact JSON, errors, a
 });
 
 test('JSONL backup preserves correlation and request validation, without a connection or raw state', () => {
-  const root = shortTemporary();
+  const root = temporary();
   const directory = join(root, 'snapshot');
   const requests = [
     { id: 'invalid-path', command: 'backup' },
@@ -727,20 +727,7 @@ test('JSONL backup preserves correlation and request validation, without a conne
     { id: 'repeat', command: 'backup', path: directory },
     { id: 'stop', command: 'stop' },
   ];
-  const child = spawnSync(
-    process.execPath,
-    ['dist/src/probe.js', '--data-dir', join(root, 'source')],
-    {
-      encoding: 'utf8',
-      timeout: 10000,
-      input: requests.map((value) => JSON.stringify(value)).join('\n') + '\n',
-    },
-  );
-  assert.equal(child.status, 0, child.stderr);
-  const responses = child.stdout
-    .trim()
-    .split('\n')
-    .map((line) => object(JSON.parse(line)));
+  const responses = runProbe(join(root, 'source'), requests);
   assert.deepEqual(
     responses.map((value) => value.id),
     requests.map((value) => value.id),
@@ -756,7 +743,7 @@ test('JSONL backup preserves correlation and request validation, without a conne
   assert.equal(responses[3]?.code, 'PRECONDITION_FAILED');
   assert.equal(object(responses[2]?.data).scope, 'sqlite-only');
   assert.doesNotMatch(
-    child.stdout,
+    JSON.stringify(responses),
     /noiseKey|signedIdentityKey|FICTIONAL_AUTH|creds/,
   );
   assert.equal(dirname(String(object(responses[2]?.data).path)), directory);
@@ -766,26 +753,10 @@ test(
   'daemon retains ownership after backup RPC timeout and stop until its own copy finishes',
   { timeout: 15000 },
   async () => {
-    const root = shortTemporary();
+    const root = temporary();
     const directory = join(root, 'source');
     const output = join(root, 'snapshot');
-    const child = spawn(
-      process.execPath,
-      [
-        '--import',
-        './dist/test/fixtures/backup-hooks.js',
-        'dist/src/daemon.js',
-        '--offline',
-        '--data-dir',
-        directory,
-      ],
-      { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-    );
-    let diagnostics = '';
-    child.stderr?.on('data', (chunk) => {
-      diagnostics += String(chunk);
-    });
-    const exited = once(child, 'exit', { signal: AbortSignal.timeout(14000) });
+    const { child, exited, diagnostics } = spawnDaemon(directory, 'backup');
     let stopConfirmed = false;
     try {
       assert.deepEqual(
@@ -826,7 +797,7 @@ test(
       // expected socket close or be rejected while stopping; await our child's exit.
       if (!stopConfirmed) await cli(directory, 'stop');
       const [code, signal] = await exited;
-      assert.equal(code, 0, diagnostics);
+      assert.equal(code, 0, diagnostics());
       assert.equal(signal, null);
     }
     assert.equal(
