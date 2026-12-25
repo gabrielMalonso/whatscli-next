@@ -679,16 +679,13 @@ export function createRuntime(
    * Bound the connecting phase of one socket. The SDK may never report open or close
    * (observed after a 503 retry), which would otherwise leave recovery connecting forever.
    */
-  function armWatchdog(current: WASocket, token: object): void {
+  function armWatchdog(current: WASocket): void {
     cancelWatchdog();
     const pending = {};
     watchdogToken = pending;
     cancelWatchdogTimer = clock.schedule(() => {
       if (watchdogToken !== pending) return;
       cancelWatchdog();
-      // Only the socket that armed this watchdog, still owning recovery, can time out.
-      if (stopped || socket !== current || owner !== token) return;
-      if (connection === 'open') return;
       handshakeTimedOut(current);
     }, HANDSHAKE_TIMEOUT_MS);
   }
@@ -957,7 +954,7 @@ export function createRuntime(
           });
       });
     }
-    armWatchdog(current, token);
+    armWatchdog(current);
     let closed!: () => void;
     socketClosed = new Promise<void>((resolve) => {
       closed = resolve;
