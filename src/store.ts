@@ -2636,60 +2636,10 @@ export class Store {
   }
 
   messageViews(messages: readonly WAMessage[]) {
-    if (messages.length === 0) return [];
-    const reactionsByTarget = this.batchReactionEnvelopes(messages);
-    return messages.map((message) => {
-      const jid = message.key.remoteJid;
-      const id = message.key.id;
-      const key = jid && id ? `${jid}\0${id}` : undefined;
-      return this.messageView(message, {
-        preloadedReactions: key ? (reactionsByTarget.get(key) ?? []) : [],
-      });
-    });
+    return messages.map((message) => this.messageView(message));
   }
 
-  private batchReactionEnvelopes(
-    messages: readonly WAMessage[],
-  ): Map<string, WAMessage[]> {
-    const result = new Map<string, WAMessage[]>();
-    const byJid = new Map<string, Set<string>>();
-    for (const message of messages) {
-      const { remoteJid: jid, id } = message.key;
-      if (!jid || !id) continue;
-      let ids = byJid.get(jid);
-      if (!ids) {
-        ids = new Set();
-        byJid.set(jid, ids);
-      }
-      ids.add(id);
-    }
-    for (const [jid, idSet] of byJid) {
-      const ids = [...idSet];
-      const placeholders = ids.map(() => '?').join(',');
-      const rows = this.db
-        .prepare(
-          `SELECT ${REACTION_TARGET} AS target_id,json FROM messages
-          WHERE jid=? AND ${REACTION_TARGET} IN (${placeholders})
-          AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
-        )
-        .all(jid, ...ids);
-      for (const row of rows) {
-        const key = `${jid}\0${String(row.target_id)}`;
-        let list = result.get(key);
-        if (!list) {
-          list = [];
-          result.set(key, list);
-        }
-        list.push(decodeMessage(String(row.json)));
-      }
-    }
-    return result;
-  }
-
-  messageView(
-    message: WAMessage,
-    options: { reactions?: boolean; preloadedReactions?: WAMessage[] } = {},
-  ) {
+  messageView(message: WAMessage, options: { reactions?: boolean } = {}) {
     const orphan = this.orphanEdit(message);
     // The envelope stands in for its missing original: the original's deletion
     // and reactions are this content's too.
@@ -2715,7 +2665,7 @@ export class Store {
         ? {}
         : {
             reactions: latestReactions(message, [
-              ...this.reactionEnvelopes(message, options.preloadedReactions),
+              ...this.reactionEnvelopes(message),
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
@@ -2731,18 +2681,15 @@ export class Store {
    */
   private reactionEnvelopes(
     message: Pick<WAMessage, 'key' | 'participant'>,
-    preloaded?: WAMessage[],
   ): WAMessage[] {
     const { remoteJid: jid, id } = message.key;
     if (!jid || !id) return [];
-    const envelopes =
-      preloaded ??
-      this.statement(
-        `SELECT json FROM messages WHERE jid=? AND ${REACTION_TARGET}=?
+    const envelopes = this.statement(
+      `SELECT json FROM messages WHERE jid=? AND ${REACTION_TARGET}=?
       AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
-      )
-        .all(jid, id)
-        .map((row) => decodeMessage(String(row.json)));
+    )
+      .all(jid, id)
+      .map((row) => decodeMessage(String(row.json)));
     if (!envelopes.length) return [];
     const shared = Number(
       this.statement(

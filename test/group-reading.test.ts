@@ -285,11 +285,10 @@ test('reactions merge embedded and live evidence, keep each sender latest and dr
         timestamp: base + 40,
       },
     ];
+    // The page projection that messages, search and incoming return.
     const reactionsOf = (id: string) =>
-      store
-        .messages(group, 50)
-        .map((message) => store.messageView(message))
-        .find((row) => row.id === id)?.reactions;
+      store.messageViews(store.messages(group, 50)).find((row) => row.id === id)
+        ?.reactions;
     assert.deepEqual(reactionsOf('target-1'), expected);
     assert.deepEqual(reactionsOf('target-2'), [
       { emoji: '🔥', fromMe: false, sender: alice, timestamp: base + 30 },
@@ -345,7 +344,7 @@ test('reactions merge embedded and live evidence, keep each sender latest and dr
 
     store.close();
     store = new Store(directory);
-    // The same result after a restart, and both real lookups use the index.
+    // The same result after a restart, and the real lookup uses the index.
     const lookups: string[] = [];
     const prepare = store.db.prepare.bind(store.db);
     store.db.prepare = (sql) => {
@@ -353,8 +352,7 @@ test('reactions merge embedded and live evidence, keep each sender latest and dr
       return prepare(sql);
     };
     assert.deepEqual(reactionsOf('target-1'), expected);
-    store.messageViews(store.messages(group, 1));
-    assert.equal(lookups.length, 2, 'the single and the batch lookup');
+    assert.equal(lookups.length, 1, 'one cached statement for every row');
     for (const sql of lookups)
       assert.match(
         prepare(`EXPLAIN QUERY PLAN ${sql}`)
@@ -395,8 +393,7 @@ test('a colliding target ID attaches reactions only to the matching direction an
     );
     const byDirection = Object.fromEntries(
       store
-        .messages(group, 10)
-        .map((message) => store.messageView(message))
+        .messageViews(store.messages(group, 10))
         .filter((row) => row.id === 'same-id')
         .map((row) => [String(row.fromMe), row.reactions.map((r) => r.emoji)]),
     );
