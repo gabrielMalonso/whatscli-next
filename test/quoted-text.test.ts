@@ -19,7 +19,7 @@ import { rpc, RpcError } from '../src/rpc.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { runCli, runProbe } from './helpers.js';
+import { revocation, runCli, runProbe } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => realpathSync(mkdtempSync(join(tmpdir(), 'wcn-quote-')));
@@ -751,14 +751,15 @@ test('target edits/deletions/revokes during asynchronous route preparation abort
         f.emit('messages.delete', { keys: [target.key] });
       else if (change === 'boundary')
         f.emit('messages.delete', { jid: pn, all: true });
-      else
+      else if (change === 'revoke') {
+        const { notification, update } = revocation(target.key);
+        f.emit('messages.upsert', { type: 'notify', messages: [notification] });
+        f.emit('messages.update', [update]);
+      } else
         f.emit('messages.update', [
           {
             key: target.key,
-            update:
-              change === 'edit'
-                ? { message: { conversation: 'Changed body' } }
-                : { messageStubType: proto.WebMessageInfo.StubType.REVOKE },
+            update: { message: { conversation: 'Changed body' } },
           },
         ]);
       wait.release();

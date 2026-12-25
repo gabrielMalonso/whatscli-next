@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
+import { proto } from 'baileys';
+import type { WAMessage, WAMessageKey, WAMessageUpdate } from 'baileys';
 import { object } from '../src/protocol.js';
 
 const runFile = promisify(execFile);
@@ -19,6 +21,38 @@ export function tempDir(t: TestContext, prefix = 'whatscli-test-'): string {
   chmodSync(dir, 0o700);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/**
+ * What the pinned SDK emits when the author of `target` deletes it for
+ * everyone: the raw notification, then an update of the target whose
+ * `update.key` names that notification.
+ */
+export function revocation(
+  target: WAMessageKey,
+  embedded: WAMessageKey = { id: target.id!, fromMe: true },
+): { notification: WAMessage; update: WAMessageUpdate } {
+  const key = { ...target, id: `revoke-${target.id}` };
+  return {
+    notification: {
+      key,
+      messageTimestamp: 1700000000,
+      message: {
+        protocolMessage: {
+          type: proto.Message.ProtocolMessage.Type.REVOKE,
+          key: embedded,
+        },
+      },
+    },
+    update: {
+      key: target,
+      update: {
+        message: null,
+        messageStubType: proto.WebMessageInfo.StubType.REVOKE,
+        key,
+      },
+    },
+  };
 }
 
 function parseLine(stdout: string): Json {

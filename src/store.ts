@@ -3317,25 +3317,23 @@ export class Store {
   private writeMessageUpdate({ key, update }: WAMessageUpdate): void {
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
-      if (update.key) {
-        const notification = this.message(update.key);
-        const expected = notification
-          ? this.revocationTarget(notification)
-          : undefined;
-        // The SDK's derived update drops the embedded target's chat/participant. It cannot
-        // override the raw notification's rejection, or establish a target without it.
-        if (
-          !expected ||
-          encode(this.deletionKey(expected)) !== encode(this.deletionKey(key))
-        ) {
-          this.event('message-deletion-unknown', {
-            jid: key.remoteJid ?? null,
-            id: key.id ?? null,
-            reason: 'unverified-revoke-notification',
-          });
-          if (update.status != null) this.receipt(key, update.status);
-          return;
-        }
+      const notification = update.key ? this.message(update.key) : undefined;
+      const expected = notification
+        ? this.revocationTarget(notification)
+        : undefined;
+      // The SDK's derived update drops the embedded target's chat/participant. It cannot
+      // override the raw notification's rejection, or establish a target without it.
+      if (
+        !expected ||
+        encode(this.deletionKey(expected)) !== encode(this.deletionKey(key))
+      ) {
+        this.event('message-deletion-unknown', {
+          jid: key.remoteJid ?? null,
+          id: key.id ?? null,
+          reason: 'unverified-revoke-notification',
+        });
+        if (update.status != null) this.receipt(key, update.status);
+        return;
       }
       this.markDeleted(key, 'revoke');
     }

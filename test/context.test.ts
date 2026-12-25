@@ -28,6 +28,7 @@ import { messageOutput } from '../src/output.js';
 import { perform } from '../src/operations.js';
 import { createRuntime } from '../src/runtime.js';
 import { decode, encode, Store } from '../src/store.js';
+import { revocation } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'context-'));
@@ -308,17 +309,10 @@ test('legitimate null/status updates preserve content; SDK REVOKE hides it and k
       },
     ]);
     assert.equal((await f.list())[0]?.text, 'Fictional original body');
-    f.emit('messages.update', [
-      {
-        key: message().key,
-        update: {
-          message: null,
-          messageStubType: proto.WebMessageInfo.StubType.REVOKE,
-        },
-      },
-    ]);
-    const output = (await f.list())[0];
-    assert.equal(output?.id, 'same-id');
+    const { notification, update } = revocation(message().key);
+    f.emit('messages.upsert', { type: 'notify', messages: [notification] });
+    f.emit('messages.update', [update]);
+    const output = (await f.list()).find((item) => item.id === 'same-id');
     assert.equal(output?.deletion.status, 'deleted');
     assert.equal(output?.text, null);
     assert.equal(output?.media, null);
@@ -404,50 +398,46 @@ test('delete before/after message, duplicates, late status/edit/history and rest
 });
 
 test('revocation before the original, including protocol wrappers, targets the SDK account-relative key', async () => {
-  for (const raw of [false, true]) {
-    const f = fixture();
-    try {
-      if (raw)
-        f.emit('messages.upsert', {
-          type: 'notify',
-          messages: [
-            {
-              ...message({ ...message().key, id: 'notification' }),
-              message: {
-                ephemeralMessage: {
-                  message: {
-                    protocolMessage: {
-                      type: proto.Message.ProtocolMessage.Type.REVOKE,
-                      key: { remoteJid: pn, id: 'same-id', fromMe: true },
-                    },
-                  },
-                },
-              },
-            },
-          ],
-        });
-      else
-        f.emit('messages.update', [
-          {
-            key: message().key,
-            update: {
-              message: null,
-              messageStubType: proto.WebMessageInfo.StubType.REVOKE,
-            },
-          },
-        ]);
-      f.emit('messages.upsert', { type: 'append', messages: [message()] });
-      assert.equal(
-        (await f.list()).find((item) => item.id === 'same-id')?.text,
-        null,
-      );
-      assert.equal(
-        (await f.list()).find((item) => item.id === 'same-id')?.deletion.source,
-        'revoke',
-      );
-    } finally {
-      await f.runtime.close();
-    }
+  const f = fixture();
+  const { notification } = revocation(message().key);
+  try {
+    f.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          ...notification,
+          message: { ephemeralMessage: { message: notification.message! } },
+        },
+      ],
+    });
+    f.emit('messages.upsert', { type: 'append', messages: [message()] });
+    const target = (await f.list()).find((item) => item.id === 'same-id');
+    assert.equal(target?.text, null);
+    assert.equal(target?.deletion.source, 'revoke');
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('a derived REVOKE before the original deletes it when our identity was learned only after the notification', async () => {
+  const self = '12025550199@s.whatsapp.net';
+  const f = fixture();
+  const { notification, update } = revocation(message().key, {
+    remoteJid: self,
+    id: 'same-id',
+    fromMe: true,
+  });
+  try {
+    // Addressed to us, so it names no target until we know who we are.
+    f.emit('messages.upsert', { type: 'notify', messages: [notification] });
+    f.emit('creds.update', { me: { id: self, name: 'Fictional self' } });
+    f.emit('messages.update', [update]);
+    f.emit('messages.upsert', { type: 'append', messages: [message()] });
+    const target = (await f.list()).find((item) => item.id === 'same-id');
+    assert.equal(target?.text, null);
+    assert.equal(target?.deletion.source, 'revoke');
+  } finally {
+    await f.runtime.close();
   }
 });
 

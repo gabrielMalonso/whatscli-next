@@ -9,6 +9,7 @@ import type { WAMessage } from 'baileys';
 import { messageOutput } from '../src/output.js';
 import { decode, encode, Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
+import { revocation } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'store-query-'));
@@ -232,10 +233,9 @@ test('deletion/revoke/boundary projections stay absent after late edits/history 
     assert.deepEqual(identities(store.search('deleted body', 100, 0)), [
       other.key,
     ]);
-    store.updateMessage({
-      key: other.key,
-      update: { messageStubType: proto.WebMessageInfo.StubType.REVOKE },
-    });
+    const { notification, update } = revocation(other.key);
+    store.observeMessage(notification);
+    store.updateMessage(update);
     assert.deepEqual(store.search('deleted body', 100, 0), []);
     store.observeMessage(message('before', 'Boundary body'));
     store.deleteMessages({ jid: pn, all: true });
@@ -251,7 +251,10 @@ test('deletion/revoke/boundary projections stay absent after late edits/history 
     assert.deepEqual(store.search('boundary body', 100, 0), []);
     assert.equal(store.search('new visible', 100, 0).length, 1);
     assert.equal(
-      store.db.prepare('SELECT COUNT(*) AS n FROM message_text').get()?.n,
+      // The revoke envelope is indexed with no text.
+      store.db
+        .prepare("SELECT COUNT(*) AS n FROM message_text WHERE text<>''")
+        .get()?.n,
       1,
     );
     assert.match(
