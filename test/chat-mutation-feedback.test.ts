@@ -3,22 +3,18 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  chatModificationToAppPatch,
-  makeEventBuffer,
-  getChatAppStateAction,
-} from 'baileys';
+import { makeEventBuffer } from 'baileys';
 import type { AppStatePatchResponse, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
+import { localEcho } from './fixtures/local-echo.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const logger = pino({ level: 'silent' });
-type Modification = Parameters<WASocket['chatModify']>[0];
 type Reply =
   'matched' | 'bare' | 'mismatch' | 'missing' | 'error' | 'commit-error';
 
@@ -45,20 +41,6 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
   seed.close();
   const ev = makeEventBuffer(logger);
   let calls = 0;
-  const apply = (mod: Modification, requestId: string) => {
-    const patch = chatModificationToAppPatch(mod, jid);
-    const action = getChatAppStateAction(
-      { index: patch.index, syncAction: { value: patch.syncAction } },
-      {
-        source: 'local-echo',
-        collection: 'regular_low',
-        version: calls,
-        requestId,
-      },
-    );
-    assert.ok(action);
-    ev.emit('app-state.update', action);
-  };
   const runtime = createRuntime({ dataDir: directory, connect: true }, () => {
     return {
       ev,
@@ -88,7 +70,10 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
           });
         }
         if (reply === 'commit-error') throw new Error('SDK_PRIVATE_FIXTURE');
-        apply(mod, options.requestId);
+        ev.emit(
+          'app-state.update',
+          localEcho(mod, jid, calls, options.requestId),
+        );
       },
       end: () => ev.emit('connection.update', { connection: 'close' }),
     } as unknown as WASocket;

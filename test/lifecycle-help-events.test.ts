@@ -1,40 +1,19 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { writeDiagnostic } from '../src/diagnostics.js';
 import { parseRequest } from '../src/protocol.js';
 import { Store } from '../src/store.js';
+import { fakeDaemon, runCli, spawnDaemon } from './helpers.js';
 
 process.umask(0o077);
-const runFile = promisify(execFile);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-life-'));
 
-async function invoke(
-  directory: string,
-  ...args: string[]
-): Promise<{ code: number; result: Record<string, unknown>; stderr: string }> {
-  try {
-    const { stdout, stderr } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 5000 },
-    );
-    return { code: 0, result: JSON.parse(stdout), stderr };
-  } catch (error) {
-    const failed = error as { code: number; stdout: string; stderr: string };
-    return {
-      code: failed.code,
-      result: JSON.parse(failed.stdout),
-      stderr: failed.stderr,
-    };
-  }
-}
+const invoke = (directory: string, ...args: string[]) =>
+  runCli(directory, args);
 
 test('diagnostic lines are JSON with an ISO-8601 at field first', () => {
   const lines: string[] = [];
@@ -90,22 +69,10 @@ test('--help and -h anywhere return the help reference with exit 0, even beside 
 
 test('events --tail and --kind validate locally and reach the daemon unchanged', async (t) => {
   const directory = temporary();
-  const commands: Record<string, unknown>[] = [];
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      commands.push(command);
-      socket.end(JSON.stringify({ id: command.id, ok: true, data: [] }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
+  const { requests: commands } = await fakeDaemon(t, directory, () => ({
+    ok: true,
+    data: [],
+  }));
 
   for (const [args, message] of [
     [['--tail', '0'], /--tail must be an integer from 1 to 100/],
@@ -209,23 +176,7 @@ test(
   { timeout: 10000 },
   async () => {
     const directory = temporary();
-    const child = spawn(
-      process.execPath,
-      [
-        '--import',
-        './dist/test/fixtures/daemon-hooks.js',
-        'dist/src/daemon.js',
-        '--offline',
-        '--data-dir',
-        directory,
-      ],
-      { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-    );
-    let diagnostics = '';
-    child.stderr?.on('data', (chunk) => {
-      diagnostics += String(chunk);
-    });
-    const exited = once(child, 'exit', { signal: AbortSignal.timeout(9000) });
+    const { child, exited, diagnostics } = spawnDaemon(directory, 'daemon');
     child.on('message', (message) => {
       if (message === 'cleanup-started') child.send('release-cleanup');
     });
@@ -235,14 +186,14 @@ test(
     );
     // The fictional socket reports open on a microtask after start.
     const deadline = Date.now() + 5000;
-    while (!diagnostics.includes('"state":"open"') && Date.now() < deadline)
+    while (!diagnostics().includes('"state":"open"') && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 20));
     child.kill('SIGTERM');
     const [code, signal] = await exited;
-    assert.equal(code, 0, diagnostics);
+    assert.equal(code, 0, diagnostics());
     assert.equal(signal, null);
 
-    const lines = diagnostics
+    const lines = diagnostics()
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -276,6 +227,6 @@ test(
     ]);
     const build = lifecycle[0]?.build;
     assert.ok(build === null || /^sha256:[a-f0-9]{64}$/.test(String(build)));
-    assert.doesNotMatch(diagnostics, /@s\.whatsapp\.net|@lid|creds|Error:/);
+    assert.doesNotMatch(diagnostics(), /@s\.whatsapp\.net|@lid|creds|Error:/);
   },
 );

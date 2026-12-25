@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { generateWAMessage, proto } from 'baileys';
 import type { BaileysEventMap, WAMessage, WASocket } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
@@ -20,10 +19,10 @@ import { rpc, RpcError } from '../src/rpc.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
+import { runCli, runProbe } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => realpathSync(mkdtempSync(join(tmpdir(), 'wcn-quote-')));
-const runFile = promisify(execFile);
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 const other = '12025550102@s.whatsapp.net';
@@ -1030,54 +1029,34 @@ test('CLI/socket/full/compact and JSONL preserve quote intent and safe classifie
   await new Promise<void>((resolve) =>
     server.listen(join(f.directory, 'control.sock'), resolve),
   );
+  const send = (...quote: string[]) =>
+    runCli(f.directory, [
+      'send',
+      '--jid',
+      lid,
+      '--key',
+      'reply',
+      '--text',
+      command.text,
+      ...quote,
+    ]);
   try {
-    {
-      const { stdout } = await runFile(process.execPath, [
-        'dist/src/cli.js',
-        '--data-dir',
-        f.directory,
-        'send',
-        '--jid',
-        lid,
-        '--key',
-        'reply',
-        '--text',
-        command.text,
-        '--quote-id',
-        'original',
-        '--quote-from-me',
-        'false',
-      ]);
-      assert.deepEqual(JSON.parse(stdout).data, intent!);
-    }
+    const sent = await send(
+      '--quote-id',
+      'original',
+      '--quote-from-me',
+      'false',
+    );
+    assert.equal(sent.code, 0);
+    assert.deepEqual(sent.result.data, intent!);
     for (const args of [
       ['--quote-id', 'original'],
       ['--quote-from-me', 'false'],
       ['--quote-id', 'original', '--quote-from-me', '0'],
     ]) {
-      await assert.rejects(
-        runFile(process.execPath, [
-          'dist/src/cli.js',
-          '--data-dir',
-          f.directory,
-          'send',
-          '--jid',
-          lid,
-          '--key',
-          'reply',
-          '--text',
-          command.text,
-          ...args,
-        ]),
-        (error) => {
-          assert.ok(error && typeof error === 'object' && 'stdout' in error);
-          assert.equal(
-            JSON.parse(String(error.stdout)).code,
-            'INVALID_ARGUMENT',
-          );
-          return true;
-        },
-      );
+      const refused = await send(...args);
+      assert.equal(refused.code, 1);
+      assert.equal(refused.result.code, 'INVALID_ARGUMENT');
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -1089,26 +1068,13 @@ test('CLI/socket/full/compact and JSONL preserve quote intent and safe classifie
     { id: 'original', ...command, quote: { fromMe: false } },
     { id: 'stop', command: 'stop' },
   ];
-  const child = spawnSync(
-    process.execPath,
-    ['dist/src/probe.js', '--data-dir', f.directory],
-    {
-      encoding: 'utf8',
-      input: requests.map((value) => JSON.stringify(value)).join('\n') + '\n',
-      timeout: 5000,
-    },
-  );
-  assert.equal(child.status, 0, child.stderr);
-  const responses = child.stdout
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line));
-  assert.deepEqual(responses[0].data, intent!);
-  assert.deepEqual(responses[1].data, intent!);
-  assert.equal(responses[2].code, 'KEY_CONFLICT');
-  assert.equal(responses[3].id, 'original');
-  assert.equal(responses[3].code, 'INVALID_ARGUMENT');
-  assert.equal(responses[4].ok, true);
+  const responses = runProbe(f.directory, requests);
+  assert.deepEqual(responses[0]!.data, intent!);
+  assert.deepEqual(responses[1]!.data, intent!);
+  assert.equal(responses[2]!.code, 'KEY_CONFLICT');
+  assert.equal(responses[3]!.id, 'original');
+  assert.equal(responses[3]!.code, 'INVALID_ARGUMENT');
+  assert.equal(responses[4]!.ok, true);
 });
 
 test('real offline daemon replays a stored group reply through CLI/socket after target deletion', async () => {
@@ -1158,11 +1124,8 @@ test('real offline daemon replays a stored group reply through CLI/socket after 
       await delay(20);
     }
     assert.equal(ready, true);
-    {
-      const args = [
-        'dist/src/cli.js',
-        '--data-dir',
-        f.directory,
+    const send = (participant: string) =>
+      runCli(f.directory, [
         'send',
         '--jid',
         group,
@@ -1175,26 +1138,18 @@ test('real offline daemon replays a stored group reply through CLI/socket after 
         '--quote-from-me',
         'false',
         '--quote-participant',
-        lid,
-      ];
-      const { stdout } = await runFile(process.execPath, args);
-      assert.deepEqual(JSON.parse(stdout).data, intent!);
-      assert.deepEqual(
-        (await rpc(f.directory, { command: 'request', key: 'reply' })).data,
-        intent!,
-      );
-      await assert.rejects(
-        runFile(
-          process.execPath,
-          args.map((arg) => (arg === lid ? pn : arg)),
-        ),
-        (error) => {
-          assert.ok(error && typeof error === 'object' && 'stdout' in error);
-          assert.equal(JSON.parse(String(error.stdout)).code, 'KEY_CONFLICT');
-          return true;
-        },
-      );
-    }
+        participant,
+      ]);
+    const sent = await send(lid);
+    assert.equal(sent.code, 0);
+    assert.deepEqual(sent.result.data, intent!);
+    assert.deepEqual(
+      (await rpc(f.directory, { command: 'request', key: 'reply' })).data,
+      intent!,
+    );
+    const conflict = await send(pn);
+    assert.equal(conflict.code, 1);
+    assert.equal(conflict.result.code, 'KEY_CONFLICT');
   } finally {
     if (ready)
       assert.equal((await rpc(f.directory, { command: 'stop' })).ok, true);

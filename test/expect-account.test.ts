@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { sqliteAuth } from '../src/auth.js';
 import { accountUser, expectedAccount } from '../src/identity.js';
 import {
@@ -16,9 +13,9 @@ import {
 } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { fakeDaemon, runCli, runProbe } from './helpers.js';
 
 process.umask(0o077);
-const runFile = promisify(execFile);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-acct-'));
 // Fictional account: its own PN JID carries a device suffix, as linked companions do.
 const phone = '12025550199';
@@ -43,31 +40,9 @@ function seed(directory: string, linked: boolean): void {
   }
 }
 
-async function cli(
-  directory: string,
-  ...args: string[]
-): Promise<{ result: Record<string, unknown>; exit: number }> {
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return { result: JSON.parse(stdout) as Record<string, unknown>, exit: 0 };
-  } catch (error) {
-    if (
-      error &&
-      typeof error === 'object' &&
-      'stdout' in error &&
-      typeof error.stdout === 'string' &&
-      error.stdout.trim()
-    )
-      return {
-        result: JSON.parse(error.stdout) as Record<string, unknown>,
-        exit: 'code' in error ? Number(error.code) : -1,
-      };
-    throw error;
-  }
+async function cli(directory: string, ...args: string[]) {
+  const { code, result } = await runCli(directory, args);
+  return { result, exit: code };
 }
 
 test('expectations normalize to the PN user part and never accept a LID', () => {
@@ -174,23 +149,12 @@ test('the runtime compares only the linked account user part', async () => {
 
 test('CLI sends expectAccount on the request, keeps output unchanged and refuses invalid values before I/O', async (t) => {
   const directory = temporary();
-  const requests: Record<string, unknown>[] = [];
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const request = object(JSON.parse(buffer.trim()));
-      requests.push(request);
-      const response = { ok: true, data: [], running: true, source: 'local' };
-      socket.end(JSON.stringify({ ...response, id: request.id }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
+  const { requests } = await fakeDaemon(t, directory, () => ({
+    ok: true,
+    data: [],
+    running: true,
+    source: 'local',
+  }));
 
   const plain = await cli(directory, 'chats', '--limit', '5');
   const expected = await cli(
@@ -300,26 +264,15 @@ test('the JSONL probe applies the same check before executing', () => {
   const directory = temporary();
   seed(directory, true);
   const status = parseCommand({ command: 'status' });
-  const line = (id: string, expect?: string) =>
-    JSON.stringify({ ...wireRequest(status, expect), id });
-  const child = spawnSync(
-    process.execPath,
-    ['dist/src/probe.js', '--data-dir', directory],
-    {
-      encoding: 'utf8',
-      input:
-        [
-          line('match', accountJid),
-          line('mismatch', other),
-          JSON.stringify({ command: 'stop', id: 'stop' }),
-        ].join('\n') + '\n',
-    },
-  );
-  assert.equal(child.status, 0, child.stderr);
-  const output = child.stdout
-    .trim()
-    .split('\n')
-    .map((value) => object(JSON.parse(value)));
+  const line = (id: string, expect?: string) => ({
+    ...wireRequest(status, expect),
+    id,
+  });
+  const output = runProbe(directory, [
+    line('match', accountJid),
+    line('mismatch', other),
+    { command: 'stop', id: 'stop' },
+  ]);
   assert.deepEqual(
     output.map(({ id, ok, code }) => [id, ok, code]),
     [

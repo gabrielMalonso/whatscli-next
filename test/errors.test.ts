@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { contactCard } from '../src/contact-card.js';
 import { CommandError, errorResponse } from '../src/errors.js';
 import { perform } from '../src/operations.js';
@@ -14,40 +13,15 @@ import { formatResponse } from '../src/response.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
+import { fakeDaemon, runCli, runProbe, spawnDaemon } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-errors-'));
-const runFile = promisify(execFile);
 const jid = '123450001@lid';
 
 async function cli(directory: string, ...args: string[]) {
-  try {
-    const result = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return {
-      status: 0,
-      stderr: result.stderr,
-      data: JSON.parse(result.stdout) as Record<string, unknown>,
-    };
-  } catch (error) {
-    assert.ok(
-      error &&
-        typeof error === 'object' &&
-        'stdout' in error &&
-        'stderr' in error &&
-        'code' in error,
-    );
-    assert.equal(typeof error.stdout, 'string');
-    assert.equal(String(error.stdout).trim().split('\n').length, 1);
-    return {
-      status: error.code,
-      stderr: error.stderr,
-      data: JSON.parse(String(error.stdout)) as Record<string, unknown>,
-    };
-  }
+  const { code, result, stderr } = await runCli(directory, args);
+  return { status: code, stderr, data: result };
 }
 
 async function wire(
@@ -303,35 +277,23 @@ test('CLI, socket and JSONL agree on validation, key conflicts and preconditions
       'local errors do not invent a correlation id',
     );
     assert.equal((await cli(directory, 'stop')).status, 0);
-    const probe = spawnSync(
-      process.execPath,
-      ['dist/src/probe.js', '--data-dir', directory],
-      {
-        encoding: 'utf8',
-        timeout: 10000,
-        input:
-          [
-            ...failures.map((failure, index) =>
-              JSON.stringify({ ...failure.command, id: `failure-${index}` }),
-            ),
-            malformed,
-            ...commands.map((command, index) =>
-              JSON.stringify({ ...command, id: `replay-${index}` }),
-            ),
-          ].join('\n') + '\n',
-      },
-    );
-    assert.equal(probe.status, 0, probe.stderr);
-    const rows = probe.stdout
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const rows = runProbe(directory, [
+      ...failures.map((failure, index) => ({
+        ...failure.command,
+        id: `failure-${index}`,
+      })),
+      malformed,
+      ...commands.map((command, index) => ({
+        ...command,
+        id: `replay-${index}`,
+      })),
+    ]);
     assert.deepEqual(rows.slice(0, failures.length), expected);
     assert.deepEqual(rows[failures.length], invalid);
     for (const [index, record] of records.entries())
       assert.deepEqual(rows[failures.length + 1 + index]?.data, record);
     assert.doesNotMatch(
-      probe.stdout,
+      JSON.stringify(rows),
       /FICTIONAL_PRIVATE_BODY|FICTIONAL_PRIVATE_SDK_ERROR/,
     );
     const reopened = new Store(directory);
@@ -355,29 +317,14 @@ test('CLI, socket and JSONL agree on validation, key conflicts and preconditions
 
 test('new clients forward legacy and unfamiliar daemon codes verbatim without inventing evidence', async (t) => {
   const directory = temporary();
-  let calls = 0;
   const legacy = {
     ok: false,
     error: 'Idempotency key already used with different arguments',
   };
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    socket.once('data', (line) => {
-      calls++;
-      const request = JSON.parse(String(line)) as { id: string; key: string };
-      socket.end(
-        JSON.stringify({
-          id: request.id,
-          ...legacy,
-          ...(request.key === 'future' ? { code: 'FUTURE_CODE' } : {}),
-        }) + '\n',
-      );
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
+  const { requests } = await fakeDaemon(t, directory, (request) => ({
+    ...legacy,
+    ...(request.key === 'future' ? { code: 'FUTURE_CODE' } : {}),
+  }));
   for (const key of ['legacy', 'future']) {
     const result = await cli(directory, 'request', '--key', key);
     assert.equal(result.status, 1);
@@ -389,7 +336,7 @@ test('new clients forward legacy and unfamiliar daemon codes verbatim without in
       ...(key === 'future' ? { code: 'FUTURE_CODE' } : {}),
     });
   }
-  assert.equal(calls, 2);
+  assert.equal(requests.length, 2);
   await assert.rejects(
     rpc(temporary(), { command: 'request', key: 'absent' }),
     (error) => error instanceof RpcError && error.code === 'NOT_RUNNING',
@@ -430,23 +377,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
     "CREATE TRIGGER fail_completion BEFORE INSERT ON events WHEN NEW.kind='operation-sdk-returned' BEGIN SELECT RAISE(ABORT,'FICTIONAL_PRIVATE_SQL_BODY'); END",
   );
   seed.close();
-  const child = spawn(
-    process.execPath,
-    [
-      '--import',
-      './dist/test/fixtures/error-hooks.js',
-      'dist/src/daemon.js',
-      '--offline',
-      '--data-dir',
-      directory,
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-  );
-  let diagnostics = '';
-  child.stderr?.on('data', (chunk) => {
-    diagnostics += String(chunk);
-  });
-  const exited = once(child, 'exit');
+  const { child, exited, diagnostics } = spawnDaemon(directory, 'error');
   try {
     await once(child, 'message', { signal: AbortSignal.timeout(5000) });
     for (const mode of ['compact']) {
@@ -520,7 +451,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
     assert.equal(unknown.data.error, 'Command failed');
   } finally {
     await cli(directory, 'stop');
-    assert.deepEqual(await exited, [0, null], diagnostics);
+    assert.deepEqual(await exited, [0, null], diagnostics());
   }
   const commands = [
     {
@@ -567,7 +498,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
   assert.equal(rows[1]?.ok, true);
   assert.equal(rows[2]?.code, 'UNKNOWN');
   assert.doesNotMatch(
-    probe.stdout + diagnostics,
+    probe.stdout + diagnostics(),
     /FICTIONAL_PRIVATE_|stack|cause/,
   );
   const store = new Store(directory);

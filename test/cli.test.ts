@@ -10,7 +10,6 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -20,6 +19,7 @@ import { Store } from '../src/store.js';
 import type { WAMessage } from 'baileys';
 import { publicResponse, uncertain } from './fixtures/responses.js';
 import { contactCard } from '../src/contact-card.js';
+import { fakeDaemon, runCli, runProbe } from './helpers.js';
 
 process.umask(0o077);
 mkdirSync('.tmp', { recursive: true, mode: 0o700 });
@@ -28,29 +28,8 @@ const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-cli-'));
 const runFile = promisify(execFile);
 const jid = '12025550101@s.whatsapp.net';
 
-async function cli(
-  directory: string,
-  ...args: string[]
-): Promise<Record<string, unknown>> {
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 15000 },
-    );
-    return JSON.parse(stdout) as Record<string, unknown>;
-  } catch (error) {
-    if (
-      error &&
-      typeof error === 'object' &&
-      'stdout' in error &&
-      typeof error.stdout === 'string' &&
-      error.stdout.trim()
-    )
-      return JSON.parse(error.stdout) as Record<string, unknown>;
-    throw error;
-  }
-}
+const cli = async (directory: string, ...args: string[]) =>
+  (await runCli(directory, args)).result;
 
 test('CLI/socket and JSONL expose server response and pending queue membership in full, compact and observed-only queries', async (t) => {
   const directory = temporary();
@@ -113,38 +92,22 @@ test('CLI/socket and JSONL expose server response and pending queue membership i
     false,
   );
   assert.equal((await cli(directory, 'stop')).ok, true);
-  const probe = spawnSync(
-    process.execPath,
-    ['dist/src/probe.js', '--data-dir', directory],
+  const lines = runProbe(directory, [
+    { id: 'queue', command: 'chats', unread: true, archived: false },
     {
-      input:
-        [
-          { id: 'queue', command: 'chats', unread: true, archived: false },
-          {
-            id: 'observed',
-            command: 'chats',
-            unread: true,
-            observedOnly: true,
-          },
-          {
-            id: 'invalid',
-            command: 'chats',
-            unread: true,
-            observedOnly: 'true',
-          },
-          { id: 'request', command: 'request', key: 'fictional-unread' },
-        ]
-          .map((command) => JSON.stringify(command))
-          .join('\n') + '\n',
-      encoding: 'utf8',
-      timeout: 15000,
+      id: 'observed',
+      command: 'chats',
+      unread: true,
+      observedOnly: true,
     },
-  );
-  assert.equal(probe.status, 0, probe.stderr);
-  const lines = probe.stdout
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
+    {
+      id: 'invalid',
+      command: 'chats',
+      unread: true,
+      observedOnly: 'true',
+    },
+    { id: 'request', command: 'request', key: 'fictional-unread' },
+  ]);
   assert.equal(lines.length, 4);
   assert.deepEqual(
     (lines[0]?.data as Record<string, unknown>[])[0]?.matchedBy,
@@ -507,20 +470,7 @@ test('insecure existing storage is rejected without changing its permissions', a
 
 test('RPC timeout makes one attempt and instructs the caller to inspect the durable key', async (t) => {
   const directory = temporary();
-  let connections = 0;
-  const sockets = new Set<import('node:net').Socket>();
-  const server = createServer((socket) => {
-    connections++;
-    sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => {
-    for (const socket of sockets) socket.destroy();
-    server.close();
-  });
+  const server = await fakeDaemon(t, directory, () => {});
   await assert.rejects(
     rpc(
       directory,
@@ -532,12 +482,11 @@ test('RPC timeout makes one attempt and instructs the caller to inspect the dura
       error.code === 'TIMEOUT' &&
       /idempotency key/.test(error.message),
   );
-  assert.equal(connections, 1);
+  assert.equal(server.connections(), 1);
 });
 
 test('CLI compact sends one unchanged command, keeps JSON/exit codes, and validates output before I/O', async (t) => {
   const directory = temporary();
-  const commands: Record<string, unknown>[] = [];
   const cardName = '名; Fictional, \\name';
   const cardPhone = '+12025550103';
   const card = {
@@ -551,36 +500,21 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
       vcard: contactCard(cardName, cardPhone).vcard,
     },
   };
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      commands.push(command);
+  const { requests: commands } = await fakeDaemon(
+    t,
+    directory,
+    (command, socket) => {
       if (command.key === 'closed') {
         socket.end();
         return;
       }
-      const response =
-        command.key === 'error'
-          ? { ok: false, error: 'Fictional conflict', code: 'CONFLICT' }
-          : publicResponse(command.key === 'card' ? card : uncertain);
-      socket.end(JSON.stringify({ ...response, id: command.id }) + '\n');
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
+      return command.key === 'error'
+        ? { ok: false, error: 'Fictional conflict', code: 'CONFLICT' }
+        : publicResponse(command.key === 'card' ? card : uncertain);
+    },
   );
-  t.after(() => server.close());
-  const invoke = (...args: string[]) =>
-    runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 5000 },
-    );
-  const { stdout, stderr } = await invoke(
+  const invoke = (...args: string[]) => runCli(directory, args);
+  const sent = await invoke(
     'send',
     '--jid',
     jid,
@@ -589,9 +523,9 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     '--text',
     uncertain.operation.kind === 'send' ? uncertain.operation.text : '',
   );
-  assert.equal(stdout.trim().split('\n').length, 1);
-  assert.equal(stderr, '');
-  assert.deepEqual((JSON.parse(stdout) as { data: unknown }).data, uncertain);
+  assert.equal(sent.code, 0);
+  assert.equal(sent.stderr, '');
+  assert.deepEqual(sent.result.data, uncertain);
   assert.equal(commands.length, 1);
   assert.deepEqual(Object.keys(commands[0]!).sort(), [
     'command',
@@ -608,23 +542,10 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     ['error', 'CONFLICT'],
     ['closed', 'PROTOCOL'],
   ]) {
-    await assert.rejects(invoke('request', '--key', key!), (error) => {
-      assert.ok(
-        error &&
-          typeof error === 'object' &&
-          'stdout' in error &&
-          'code' in error,
-      );
-      assert.equal(error.code, 1);
-      assert.equal(typeof error.stdout, 'string');
-      const result = JSON.parse(String(error.stdout)) as {
-        ok: boolean;
-        code: string;
-      };
-      assert.equal(result.ok, false);
-      assert.equal(result.code, code);
-      return true;
-    });
+    const failed = await invoke('request', '--key', key!);
+    assert.equal(failed.code, 1);
+    assert.equal(failed.result.ok, false);
+    assert.equal(failed.result.code, code);
   }
   assert.equal(
     commands.length,
@@ -639,7 +560,7 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
   );
 
   {
-    const { stdout, stderr } = await invoke(
+    const { code, result, stderr } = await invoke(
       'send-contact',
       '--jid',
       jid,
@@ -650,9 +571,9 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
       '--phone',
       cardPhone,
     );
-    assert.equal(stdout.trim().split('\n').length, 1);
+    assert.equal(code, 0);
     assert.equal(stderr, '');
-    assert.deepEqual((JSON.parse(stdout) as { data: unknown }).data, card);
+    assert.deepEqual(result.data, card);
     const { id: _id, ...sent } = commands.at(-1)!;
     assert.deepEqual(sent, {
       command: 'send-contact',
@@ -699,10 +620,10 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
     /--name NAME --phone/,
   );
   {
-    const { stdout } = await invoke('status');
-    const legacy = JSON.parse(stdout) as { data: Record<string, unknown> };
+    const legacy = await invoke('status');
+    assert.equal(legacy.code, 0);
     assert.equal(
-      'build' in legacy.data,
+      'build' in (legacy.result.data as Record<string, unknown>),
       false,
       'a client cannot invent identity for a legacy daemon',
     );
@@ -710,7 +631,6 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
 });
 
 test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating flags', async (t) => {
-  const { runCli } = await import('./helpers.js');
   const dir = temporary();
   const store = new Store(dir);
   const jid = '12025550101@s.whatsapp.net';
@@ -759,24 +679,9 @@ test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating f
 // and the removed WHATSCLI_OUTPUT variable cannot bring back full output.
 test('decision: compact JSON is the only output format; --output is refused and WHATSCLI_OUTPUT is ignored', async (t) => {
   const directory = temporary();
-  const commands: Record<string, unknown>[] = [];
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      commands.push(command);
-      socket.end(
-        JSON.stringify({ ...publicResponse(uncertain), id: command.id }) + '\n',
-      );
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
+  const { requests: commands } = await fakeDaemon(t, directory, () =>
+    publicResponse(uncertain),
   );
-  t.after(() => server.close());
   const invoke = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
     runFile(
       process.execPath,

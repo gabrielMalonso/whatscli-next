@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { parseRequest, RequestError } from '../src/protocol.js';
+import { runProbe } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'whatscli-wire-'));
@@ -109,35 +110,19 @@ test('download wire requires a messageId independently of correlation, including
       RequestError,
     );
   }
-  const child = spawnSync(
-    process.execPath,
-    ['dist/src/probe.js', '--data-dir', directory],
+  const replies = runProbe(directory, [
+    { id: 'no-target', ...command },
     {
-      encoding: 'utf8',
-      timeout: 5000,
-      input:
-        [
-          { id: 'no-target', ...command },
-          {
-            id: 'explicit-target',
-            ...command,
-            messageId: 'fictional-document',
-          },
-          { id: 'stop', command: 'stop' },
-        ]
-          .map((value) => JSON.stringify(value))
-          .join('\n') + '\n',
+      id: 'explicit-target',
+      ...command,
+      messageId: 'fictional-document',
     },
-  );
-  assert.equal(child.status, 0, child.stderr);
-  const replies: { id: string; ok: boolean; error?: string }[] = child.stdout
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line));
+    { id: 'stop', command: 'stop' },
+  ]);
   assert.equal(replies[0]?.id, 'no-target');
-  assert.match(replies[0]?.error ?? '', /messageId/);
+  assert.match(String(replies[0]?.error), /messageId/);
   assert.equal(replies[1]?.id, 'explicit-target');
-  assert.match(replies[1]?.error ?? '', /requires network access/);
+  assert.match(String(replies[1]?.error), /requires network access/);
   assert.equal(replies[2]?.ok, true);
   assert.equal(existsSync(command.path), false);
 });

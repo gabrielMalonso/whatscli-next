@@ -1,46 +1,25 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { Store } from '../src/store.js';
+import { runCli, spawnDaemon } from './helpers.js';
 
 process.umask(0o077);
-const runFile = promisify(execFile);
 
 test(
   'CLI stop waits for delayed SDK cleanup and writer release before reporting stopped',
   { timeout: 10000 },
   async () => {
     const directory = mkdtempSync(join(tmpdir(), 'whatscli-stop-'));
-    const child = spawn(
-      process.execPath,
-      [
-        '--import',
-        './dist/test/fixtures/daemon-hooks.js',
-        'dist/src/daemon.js',
-        '--offline',
-        '--data-dir',
-        directory,
-      ],
-      { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-    );
-    let diagnostics = '';
-    child.stderr?.on('data', (chunk) => {
-      diagnostics += String(chunk);
-    });
-    const exited = once(child, 'exit', { signal: AbortSignal.timeout(9000) });
-    const cli = async (...args: string[]): Promise<Record<string, unknown>> => {
-      const { stdout } = await runFile(
-        process.execPath,
-        ['dist/src/cli.js', '--data-dir', directory, ...args],
-        { timeout: 8000 },
-      );
-      return JSON.parse(stdout) as Record<string, unknown>;
+    const { child, exited, diagnostics } = spawnDaemon(directory, 'daemon');
+    const cli = async (...args: string[]) => {
+      const { code, result } = await runCli(directory, args);
+      assert.equal(code, 0);
+      return result;
     };
     let stop: Promise<Record<string, unknown>> | undefined;
     let released = false;
@@ -94,7 +73,7 @@ test(
       if (!stop && child.connected) stop = cli('stop');
       await stop;
       const [code, signal] = await exited;
-      assert.equal(code, 0, diagnostics);
+      assert.equal(code, 0, diagnostics());
       assert.equal(signal, null);
     }
   },

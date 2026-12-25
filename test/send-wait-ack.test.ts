@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { execFile } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { generateWAMessage, generateWAMessageFromContent } from 'baileys';
 import type { BaileysEventMap, WASocket } from 'baileys';
 import { createRuntime } from '../src/runtime.js';
@@ -17,10 +14,10 @@ import type { RecoveryClock } from '../src/health.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { publicResponse, uncertain } from './fixtures/responses.js';
+import { fakeDaemon, runCli } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wait-ack-'));
-const runFile = promisify(execFile);
 const group = '120363000000000001@g.us';
 const me = '12025550199@s.whatsapp.net';
 type Waited = RequestRecord & { wait: AckWait };
@@ -410,38 +407,11 @@ test('waitAckMs is validated on the wire and zero forwards no wait', () => {
 
 test('CLI forwards --wait-ack-ms only when positive and rejects invalid values before I/O', async (t) => {
   const directory = temporary();
-  const commands: Record<string, unknown>[] = [];
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const command = JSON.parse(buffer.trim()) as Record<string, unknown>;
-      commands.push(command);
-      socket.end(
-        JSON.stringify({ ...publicResponse(uncertain), id: command.id }) + '\n',
-      );
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
+  const { requests: commands } = await fakeDaemon(t, directory, () =>
+    publicResponse(uncertain),
   );
-  t.after(() => server.close());
-  const cli = async (...args: string[]) => {
-    try {
-      const { stdout } = await runFile(
-        process.execPath,
-        ['dist/src/cli.js', '--data-dir', directory, ...args],
-        { timeout: 15000 },
-      );
-      return JSON.parse(stdout) as Record<string, unknown>;
-    } catch (error) {
-      if (error && typeof error === 'object' && 'stdout' in error)
-        return JSON.parse(String(error.stdout)) as Record<string, unknown>;
-      throw error;
-    }
-  };
+  const cli = async (...args: string[]) =>
+    (await runCli(directory, args)).result;
   const send = ['send', '--jid', group, '--key', 'k', '--text', 'Example'];
   assert.equal((await cli(...send, '--wait-ack-ms', '5000')).ok, true);
   assert.equal(commands.at(-1)?.waitAckMs, 5000);

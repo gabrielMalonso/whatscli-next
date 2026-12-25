@@ -11,8 +11,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
-import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -21,6 +19,7 @@ import { CommandError } from '../src/errors.js';
 import { checkAncestors } from '../src/private-paths.js';
 import { rpc } from '../src/rpc.js';
 import { Store } from '../src/store.js';
+import { fakeDaemon } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-private-'));
@@ -194,40 +193,19 @@ for (const kind of ['writable', 'foreign', 'symlink']) {
   });
 }
 
-test('RPC never sends through a missing namespace introduced during validation', async () => {
+test('RPC never sends through a missing namespace introduced during validation', async (t) => {
   const root = temporary();
   const trusted = join(root, 'trusted');
   mkdirSync(trusted, { mode: 0o700 });
   const directory = join(trusted, 'state');
   mkdirSync(directory, { mode: 0o700 });
-  let connections = 0;
-  let bytes = 0;
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    connections++;
-    sockets.add(socket);
-    socket.on('error', () => {});
-    socket.once('close', () => sockets.delete(socket));
-    socket.once('data', (data) => {
-      bytes += data.length;
-      const request: unknown = JSON.parse(data.toString());
-      const id =
-        request && typeof request === 'object' && 'id' in request
-          ? request.id
-          : null;
-      socket.end(JSON.stringify({ id, ok: true }) + '\n');
-    });
-  });
-  await new Promise<void>((done) =>
-    server.listen(join(directory, 'control.sock'), done),
-  );
-  try {
-    const { stdout } = await runFile(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `
+  const server = await fakeDaemon(t, directory, () => ({ ok: true }));
+  const { stdout } = await runFile(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
       import fs from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
       const root = process.argv[1];
@@ -248,85 +226,63 @@ test('RPC never sends through a missing namespace introduced during validation',
       catch (error) { code = error.code; }
       process.stdout.write(JSON.stringify({ inserted, code }));
     `,
-        root,
-      ],
-      { timeout: 5000 },
-    );
-    assert.deepEqual(JSON.parse(stdout), {
-      inserted: true,
-      code: 'NOT_RUNNING',
-    });
-    assert.equal(connections, 0);
-    assert.equal(bytes, 0);
-  } finally {
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((done, reject) =>
-      server.close((error) => (error ? reject(error) : done())),
-    );
-  }
+      root,
+    ],
+    { timeout: 5000 },
+  );
+  assert.deepEqual(JSON.parse(stdout), {
+    inserted: true,
+    code: 'NOT_RUNNING',
+  });
+  assert.equal(server.connections(), 0);
+  assert.deepEqual(server.requests, []);
 });
 
-test('RPC refuses unsafe endpoints before connection/request bytes; owned private endpoint still works', async () => {
+test('RPC refuses unsafe endpoints before connection/request bytes; owned private endpoint still works', async (t) => {
   const root = temporary();
   const directory = join(root, 'state');
   mkdirSync(directory, { mode: 0o700 });
   const path = join(directory, 'control.sock');
-  const sockets = new Set<Socket>();
-  let connections = 0;
-  let bytes = 0;
-  const server = createServer((socket) => {
-    connections++;
-    sockets.add(socket);
-    socket.on('error', () => {});
-    socket.once('close', () => sockets.delete(socket));
-    socket.once('data', (data) => {
-      bytes += data.length;
-      const request: unknown = JSON.parse(data.toString());
-      const id =
-        request && typeof request === 'object' && 'id' in request
-          ? request.id
-          : null;
-      socket.end(JSON.stringify({ id, ok: true, data: 'Fictional' }) + '\n');
-    });
-  });
-  await new Promise<void>((done) => server.listen(path, done));
-  try {
-    chmodSync(path, 0o666);
-    await assert.rejects(
-      rpc(directory, {
-        command: 'send',
-        jid: '123450001@lid',
-        key: 'fictional',
-        text: 'FICTIONAL_PRIVATE_BODY',
-      }),
-      refused,
-    );
-    assert.equal(connections, 0);
-    assert.equal(bytes, 0);
-    chmodSync(path, 0o600);
-    chmodSync(root, 0o777);
-    await assert.rejects(
-      rpc(directory, { command: 'pair-code', phone: '12025550100' }),
-      refused,
-    );
-    assert.equal(connections, 0);
-    assert.equal(bytes, 0);
-    chmodSync(root, 0o700);
-    const alias = join(root, 'alias');
-    symlinkSync(directory, alias);
-    await assert.rejects(rpc(alias, { command: 'status' }), refused);
-    assert.equal(connections, 0);
-    const linked = join(root, 'linked');
-    mkdirSync(linked, { mode: 0o700 });
-    symlinkSync(path, join(linked, 'control.sock'));
-    await assert.rejects(rpc(linked, { command: 'status' }), refused);
-    for (const selected of [root, directory, path]) {
-      const { stdout } = await runFile(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `
+  const server = await fakeDaemon(t, directory, () => ({
+    ok: true,
+    data: 'Fictional',
+  }));
+  chmodSync(path, 0o666);
+  await assert.rejects(
+    rpc(directory, {
+      command: 'send',
+      jid: '123450001@lid',
+      key: 'fictional',
+      text: 'FICTIONAL_PRIVATE_BODY',
+    }),
+    refused,
+  );
+  assert.equal(server.connections(), 0);
+  assert.deepEqual(server.requests, []);
+  chmodSync(path, 0o600);
+  chmodSync(root, 0o777);
+  await assert.rejects(
+    rpc(directory, { command: 'pair-code', phone: '12025550100' }),
+    refused,
+  );
+  assert.equal(server.connections(), 0);
+  assert.deepEqual(server.requests, []);
+  chmodSync(root, 0o700);
+  const alias = join(root, 'alias');
+  symlinkSync(directory, alias);
+  await assert.rejects(rpc(alias, { command: 'status' }), refused);
+  assert.equal(server.connections(), 0);
+  const linked = join(root, 'linked');
+  mkdirSync(linked, { mode: 0o700 });
+  symlinkSync(path, join(linked, 'control.sock'));
+  await assert.rejects(rpc(linked, { command: 'status' }), refused);
+  for (const selected of [root, directory, path]) {
+    const { stdout } = await runFile(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
         import fs from 'node:fs';
         import { syncBuiltinESMExports } from 'node:module';
         const [directory, selected] = process.argv.slice(1);
@@ -340,23 +296,17 @@ test('RPC refuses unsafe endpoints before connection/request bytes; owned privat
         try { await rpc(directory, { command: 'send', jid: '123450001@lid', key: 'fictional', text: 'FICTIONAL_PRIVATE_BODY' }); }
         catch (error) { process.stdout.write(JSON.stringify({ code: error.code })); }
       `,
-          directory,
-          selected,
-        ],
-        { timeout: 5000 },
-      );
-      assert.deepEqual(JSON.parse(stdout), { code: 'PRECONDITION_FAILED' });
-      assert.equal(connections, 0);
-      assert.equal(bytes, 0);
-    }
-    assert.equal((await rpc(directory, { command: 'status' })).ok, true);
-    assert.equal(connections, 1);
-  } finally {
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((done, reject) =>
-      server.close((error) => (error ? reject(error) : done())),
+        directory,
+        selected,
+      ],
+      { timeout: 5000 },
     );
+    assert.deepEqual(JSON.parse(stdout), { code: 'PRECONDITION_FAILED' });
+    assert.equal(server.connections(), 0);
+    assert.deepEqual(server.requests, []);
   }
+  assert.equal((await rpc(directory, { command: 'status' })).ok, true);
+  assert.equal(server.connections(), 1);
 });
 
 test('trusted canonical user/root and sticky-root ancestors work; writable nonsticky ancestors are refused', () => {
