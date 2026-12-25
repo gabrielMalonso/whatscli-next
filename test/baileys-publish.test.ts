@@ -1,32 +1,35 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
   mkdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
   bot,
   githubLandIo,
   requiredChecks,
+  sdkRelease,
   updateBranch,
 } from '../scripts/baileys.js';
 import { tempDir } from './helpers.js';
 
 const botEmail = '41898282+github-actions[bot]@users.noreply.github.com';
 
-/** Put a fake `gh` first on PATH: it runs `body` with `args` and never reaches GitHub. */
-function fakeGh(t: TestContext, body: string): string {
+/** Put a fake `gh` (or `name`) first on PATH: it runs `body` with `args` and never reaches the network. */
+function fakeGh(t: TestContext, body: string, name = 'gh'): string {
   const bin = tempDir(t);
   writeFileSync(
-    join(bin, 'gh'),
+    join(bin, name),
     `#!${process.execPath}\nconst args = process.argv.slice(2);\n${body}\n`,
   );
-  chmodSync(join(bin, 'gh'), 0o700);
+  chmodSync(join(bin, name), 0o700);
   return `${bin}${delimiter}${process.env.PATH}`;
 }
 
@@ -171,6 +174,86 @@ test('publish edits its own open PR and refuses one a person opened or a second 
   assert.equal(updated.status, 0, updated.stderr);
   assert.ok(tip());
   assert.deepEqual(calls().slice(-2), ['pr edit 7', 'workflow run ci.yml']);
+});
+
+test('update pins the newest release, stops when it is current and refuses configured patches', (t) => {
+  const root = tempDir(t);
+  const files = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'];
+  mkdirSync(join(root, 'scripts'));
+  for (const path of [...files, 'baileys.json', 'scripts/baileys.ts'])
+    copyFileSync(path, join(root, path));
+  symlinkSync(resolve('node_modules'), join(root, 'node_modules'));
+  const current = sdkRelease(JSON.parse(readFileSync('baileys.json', 'utf8')));
+  const sourceCommit = 'e'.repeat(40);
+  const tarball = current.tarball.replace(current.sourceCommit, sourceCommit);
+  const next = {
+    ...current,
+    sourceCommit,
+    tarball,
+    version: `${current.upstreamVersion}-gabriel.${sourceCommit.slice(0, 12)}`,
+    tag: `sdk-${sourceCommit}`,
+    integrity: `sha512-${createHash('sha512').update('fictional').digest('base64')}`,
+  };
+  const { repository, upstreamVersion, upstreamCommit, version } = next;
+  const installed = {
+    name: 'baileys',
+    version,
+    baileysFork: { repository, sourceCommit, upstreamVersion, upstreamCommit },
+  };
+  // Every download is fictional, and so is what `pnpm install` writes.
+  const update = (release: typeof current, patches = '') => {
+    writeFileSync(
+      join(root, 'fetch.mjs'),
+      `const release = ${JSON.stringify(release)};
+globalThis.fetch = async (url) => new Response(
+  url.includes('/releases?') ? JSON.stringify([{ draft: false, prerelease: false, tag_name: release.tag }])
+  : url.includes('/commits?') ? JSON.stringify([{ sha: release.sourceCommit }])
+  : url.endsWith('/sdk-release.json') ? JSON.stringify(release)
+  : 'fictional');`,
+    );
+    const PATH = fakeGh(
+      t,
+      `const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+if (args[0] === 'config') console.log(args[1] === 'get' ? ${JSON.stringify(patches)} : '');
+else {
+  const lock = readFileSync('pnpm-lock.yaml', 'utf8');
+  writeFileSync('pnpm-lock.yaml', lock.replaceAll(${JSON.stringify(current.tarball)}, ${JSON.stringify(tarball)}).replace(${JSON.stringify(`integrity: ${current.integrity}, `)}, ''));
+  mkdirSync('node_modules/baileys', { recursive: true });
+  writeFileSync('node_modules/baileys/package.json', ${JSON.stringify(JSON.stringify(installed))});
+}`,
+      'pnpm',
+    );
+    return spawnSync(
+      process.execPath,
+      ['--import', './fetch.mjs', 'scripts/baileys.ts', 'update'],
+      { cwd: root, encoding: 'utf8', env: { PATH }, timeout: 15000 },
+    );
+  };
+  const pinned = () => readFileSync(join(root, 'baileys.json'), 'utf8');
+  const before = pinned();
+
+  const same = update(current);
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.stdout, /is already current/);
+  const tampered = update({ ...current, integrity: next.integrity });
+  assert.equal(tampered.status, 1);
+  assert.match(tampered.stderr, /changed provenance or integrity/);
+  for (const name of ['pino@9.14.0', 'baileys@7.0.0']) {
+    const refused = update(next, JSON.stringify({ [name]: 'fix.patch' }));
+    assert.equal(refused.status, 1, name);
+    assert.match(refused.stderr, /dependency patches/);
+  }
+  assert.equal(pinned(), before);
+
+  const updated = update(next);
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.deepEqual(JSON.parse(pinned()), next);
+  assert.match(readFileSync(join(root, 'package.json'), 'utf8'), /sdk-e{40}/);
+  for (const path of [...files, 'baileys.json'])
+    assert.deepEqual(
+      readFileSync(join(root, '.tmp/baileys-update', path)),
+      readFileSync(join(root, path)),
+    );
 });
 
 test('the newest dispatched CI run of the exact head decides, whatever the listing order', (t) => {

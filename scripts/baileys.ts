@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -217,7 +216,7 @@ export function newestSdkCommit(
   return newest;
 }
 
-async function latestRelease(current?: SdkRelease): Promise<SdkRelease> {
+async function latestRelease(current: SdkRelease): Promise<SdkRelease> {
   const values: unknown = await (
     await download(
       `https://api.github.com/repos/${sdkRepository}/releases?per_page=100`,
@@ -249,7 +248,7 @@ async function latestRelease(current?: SdkRelease): Promise<SdkRelease> {
   const commit = newestSdkCommit(
     releases.map((release) => String(release.tag_name).slice(4)),
     mainCommits,
-    current?.sourceCommit,
+    current.sourceCommit,
   );
   const data = sdkRelease(
     await (
@@ -269,22 +268,16 @@ function output(changed: boolean): void {
 }
 
 async function update(root: string): Promise<void> {
-  const current = existsSync(join(root, manifestPath))
-    ? sdkRelease(json(join(root, manifestPath)))
-    : undefined;
+  const current = sdkRelease(json(join(root, manifestPath)));
   const next = await latestRelease(current);
-  if (current) {
-    if (current.sourceCommit === next.sourceCommit) {
-      if (!isDeepStrictEqual(current, next))
-        throw new Error(
-          'An existing owned release changed provenance or integrity',
-        );
-      output(false);
-      process.stdout.write(
-        `Owned SDK ${current.version} is already current.\n`,
+  if (current.sourceCommit === next.sourceCommit) {
+    if (!isDeepStrictEqual(current, next))
+      throw new Error(
+        'An existing owned release changed provenance or integrity',
       );
-      return;
-    }
+    output(false);
+    process.stdout.write(`Owned SDK ${current.version} is already current.\n`);
+    return;
   }
   const bytes = Buffer.from(await (await download(next.tarball)).arrayBuffer());
   if (
@@ -299,26 +292,16 @@ async function update(root: string): Promise<void> {
   const pkg = json(join(stage, 'package.json'));
   record(pkg.dependencies).baileys = next.tarball;
   writeJson(join(stage, 'package.json'), pkg);
-  const configured = run(
+  const patches = run(
     stage,
     'pnpm',
     ['config', 'get', 'patchedDependencies', '--json'],
     true,
   ).trim();
-  if (configured && configured !== 'undefined') {
-    const patches = record(JSON.parse(configured));
-    if (Object.keys(patches).some((k) => !k.startsWith('baileys@')))
-      throw new Error(
-        'Preserve unrelated dependency patches before adopting the owned SDK',
-      );
-    run(stage, 'pnpm', [
-      'config',
-      'delete',
-      '--location',
-      'project',
-      'patchedDependencies',
-    ]);
-  }
+  if (!['', 'undefined', '{}'].includes(patches))
+    throw new Error(
+      'Remove the configured dependency patches before updating the owned SDK',
+    );
   run(stage, 'pnpm', ['install', '--no-frozen-lockfile', '--ignore-scripts']);
   const lockPath = join(stage, 'pnpm-lock.yaml');
   writeFileSync(
