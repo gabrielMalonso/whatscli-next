@@ -20,7 +20,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
   - Chat list filtering (`chats`, `filtered-chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
-  - Batch queries load reactions, contact summaries, and linked-peer state without per-row N+1 loops.
+  - `messages`, `incoming` and `search` load the reactions of a page in one query per chat. A `chats` page is at most 100 rows; each row reads its state, latest message and labels with its own indexed queries.
 
 ## Schema
 
