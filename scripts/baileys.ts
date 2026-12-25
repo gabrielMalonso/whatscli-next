@@ -366,62 +366,33 @@ function publish(root: string, input: string): void {
     )
   )
     throw new Error('Dependency update must preserve workspace settings');
-  for (const path of ['package.json', 'pnpm-lock.yaml', manifestPath])
+  for (const path of pinFiles)
     copyFileSync(join(input, path), join(root, path));
-  run(root, 'git', [
-    'add',
-    '--',
-    'package.json',
-    'pnpm-lock.yaml',
-    manifestPath,
-  ]);
+  run(root, 'git', ['add', '--', ...pinFiles]);
   if (!run(root, 'git', ['diff', '--cached', '--name-only'], true).trim()) {
     process.stdout.write('No dependency changes to publish.\n');
     return;
   }
-  const branch = 'automation/baileys-update';
   run(root, 'gh', ['auth', 'setup-git']);
   const remote =
     run(
       root,
       'git',
-      ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`],
+      ['ls-remote', '--heads', 'origin', `refs/heads/${updateBranch}`],
       true,
     ).split(/\s+/)[0] ?? '';
   if (remote) {
-    const c = record(
-      JSON.parse(
-        run(
-          root,
-          'gh',
-          ['api', `repos/${cliRepository}/commits/${remote}`],
-          true,
-        ),
-      ),
-    );
+    const c = record(api('GET', `repos/${cliRepository}/commits/${remote}`));
     // Amending or rebasing keeps the bot as author and changes only the committer.
     if (login(c.author) !== bot || login(c.committer) !== bot)
       throw new Error('Preserve the human-edited dependency branch');
   }
-  const prs: unknown = JSON.parse(
-    run(
-      root,
-      'gh',
-      [
-        'api',
-        `repos/${cliRepository}/pulls?state=open&head=gabrielMalonso:${branch}`,
-      ],
-      true,
-    ),
-  );
-  if (
-    !Array.isArray(prs) ||
-    prs.length > 1 ||
-    (prs.length && record(record(prs[0]).user).login !== 'github-actions[bot]')
-  )
+  const prs = githubLandIo().pullRequests();
+  const pr = prs[0];
+  if (prs.length > 1 || (pr && pr.author !== bot))
     throw new Error('Expected a bot-owned dependency PR');
-  run(root, 'git', ['checkout', '-B', branch]);
-  run(root, 'git', ['config', 'user.name', 'github-actions[bot]']);
+  run(root, 'git', ['checkout', '-B', updateBranch]);
+  run(root, 'git', ['config', 'user.name', bot]);
   run(root, 'git', [
     'config',
     'user.email',
@@ -431,9 +402,9 @@ function publish(root: string, input: string): void {
   run(root, 'git', ['commit', '-m', title]);
   run(root, 'git', [
     'push',
-    `--force-with-lease=refs/heads/${branch}:${remote}`,
+    `--force-with-lease=refs/heads/${updateBranch}:${remote}`,
     'origin',
-    `HEAD:refs/heads/${branch}`,
+    `HEAD:refs/heads/${updateBranch}`,
   ]);
   const body = join(root, '.tmp/baileys-update-body.md');
   mkdirSync(dirname(body), { recursive: true });
@@ -441,11 +412,11 @@ function publish(root: string, input: string): void {
     body,
     `Consume our validated SDK release ${next.version} (previous ${current.version}).\n\nSDK source: https://github.com/${sdkRepository}/commit/${next.sourceCommit}\n\nSDK source maintenance and tests belong to that repository. This PR changes only the pinned CLI dependency and its provenance. The update workflow squash-merges it once both required CLI checks pass on this exact head; otherwise it stays open and an issue explains why.\n`,
   );
-  if (prs.length)
+  if (pr)
     run(root, 'gh', [
       'pr',
       'edit',
-      String(record(prs[0]).number),
+      String(pr.number),
       '--repo',
       cliRepository,
       '--title',
@@ -462,7 +433,7 @@ function publish(root: string, input: string): void {
       '--base',
       'main',
       '--head',
-      branch,
+      updateBranch,
       '--title',
       title,
       '--body-file',
@@ -475,7 +446,7 @@ function publish(root: string, input: string): void {
     '--repo',
     cliRepository,
     '--ref',
-    branch,
+    updateBranch,
   ]);
 }
 

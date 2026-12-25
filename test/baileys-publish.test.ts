@@ -34,16 +34,24 @@ function fakeGh(t: TestContext, body: string): string {
 function sandbox(t: TestContext) {
   const root = tempDir(t);
   const origin = tempDir(t);
+  const gh = tempDir(t);
+  const prs = (value: unknown) =>
+    writeFileSync(join(gh, 'prs.json'), JSON.stringify(value));
+  prs([]);
   // Commits are looked up in the local origin, mapping the bot's email to its login as GitHub does.
   const PATH = fakeGh(
     t,
     `const { execFileSync } = require('node:child_process');
+const { appendFileSync, readFileSync } = require('node:fs');
 const path = args.at(-1);
 if (args[0] === 'api' && path.includes('/commits/')) {
   const [author, committer] = execFileSync('git', ['-C', ${JSON.stringify(origin)}, 'show', '-s', '--format=%ae%n%ce', path.split('/').at(-1)], { encoding: 'utf8' }).trim().split('\\n')
     .map((email) => ({ login: email === ${JSON.stringify(botEmail)} ? ${JSON.stringify(bot)} : 'someone' }));
   console.log(JSON.stringify({ author, committer }));
-} else if (args[0] === 'api') console.log('[]');`,
+} else if (args[0] === 'api') {
+  if (!path.endsWith('/pulls?state=open&head=gabrielMalonso:${updateBranch}')) process.exit(1);
+  console.log(readFileSync(${JSON.stringify(join(gh, 'prs.json'))}, 'utf8'));
+} else appendFileSync(${JSON.stringify(join(gh, 'log'))}, args.slice(0, 3).join(' ') + '\\n');`,
   );
   const env = {
     PATH,
@@ -104,7 +112,8 @@ if (args[0] === 'api' && path.includes('/commits/')) {
     );
   };
   const tip = () => git('ls-remote', 'origin', updateBranch).split(/\s/)[0];
-  return { root, git, as, propose, publish, tip };
+  const calls = () => readFileSync(join(gh, 'log'), 'utf8').trim().split('\n');
+  return { root, git, as, propose, publish, tip, prs, calls };
 }
 
 test('publish rebuilds its own branch but keeps one a person amended', (t) => {
@@ -134,6 +143,34 @@ test('publish rebuilds its own branch but keeps one a person amended', (t) => {
   assert.match(refused.stderr, /Preserve the human-edited dependency branch/);
   assert.equal(refused.status, 1);
   assert.equal(tip(), amended);
+});
+
+test('publish edits its own open PR and refuses one a person opened or a second one', (t) => {
+  const { propose, publish, tip, prs, calls } = sandbox(t);
+  const pull = (number: number, login: string) => ({
+    number,
+    title: 'Fictional update',
+    html_url: `https://github.example/pull/${number}`,
+    user: { login },
+    head: {
+      sha: 'c'.repeat(40),
+      repo: { full_name: 'gabrielMalonso/whatscli-next' },
+    },
+    base: { ref: 'main' },
+  });
+  propose('1');
+  for (const open of [[pull(7, 'someone')], [pull(7, bot), pull(8, bot)]]) {
+    prs(open);
+    const refused = publish();
+    assert.match(refused.stderr, /Expected a bot-owned dependency PR/);
+    assert.equal(refused.status, 1);
+    assert.equal(tip(), '');
+  }
+  prs([pull(7, bot)]);
+  const updated = publish();
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.ok(tip());
+  assert.deepEqual(calls().slice(-2), ['pr edit 7', 'workflow run ci.yml']);
 });
 
 test('the newest dispatched CI run of the exact head decides, whatever the listing order', (t) => {
