@@ -28,7 +28,7 @@
     "build": "tsc -p tsconfig.json && node dist/scripts/stamp-build.js",
     "verify:build": "node dist/scripts/verify-build.js",
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm build && node --test dist/test/*.test.js",
+    "test": "pnpm build && node dist/scripts/run-tests.js",
     "benchmark:output": "pnpm build && node dist/scripts/benchmark-output.js",
     "benchmark:contacts": "pnpm build && node dist/scripts/benchmark-contacts.js",
     "lint": "eslint --max-warnings 0 \"{src,scripts,test}/**/*.ts\" eslint.config.mjs",

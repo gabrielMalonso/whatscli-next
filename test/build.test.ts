@@ -6,6 +6,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -49,6 +50,7 @@ test('build fingerprint covers emitted JS deterministically without maps, timest
 test('build scripts started through a symlinked path still run instead of exiting 0', (t) => {
   // A copy, so that stamping cannot touch the build under test.
   const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   cpSync('dist/scripts', join(root, 'dist/scripts'), { recursive: true });
   cpSync('dist/src', join(root, 'dist/src'), { recursive: true });
   const link = join(tempDir(t), 'link');
