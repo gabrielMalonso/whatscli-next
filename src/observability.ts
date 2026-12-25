@@ -258,32 +258,46 @@ export function configureObservability(
   }
 }
 
-const SEGMENT_RE = /^(\d{4}-\d{2}-\d{2})-(\d{2})\.jsonl$/;
+const SEGMENT_RE = /^(\d{4}-\d{2}-\d{2})-(\d{2,})\.jsonl$/;
 
-function listSegments(
-  dir: string,
-): { name: string; path: string; day: string; size: number }[] {
+type Segment = {
+  name: string;
+  path: string;
+  day: string;
+  index: number;
+  size: number;
+};
+
+/** Oldest first: by day, then by number, since the name order puts 100 before 99. */
+function listSegments(dir: string): Segment[] {
   let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
     return [];
   }
-  const result: { name: string; path: string; day: string; size: number }[] =
-    [];
-  for (const name of names.sort()) {
+  const result: Segment[] = [];
+  for (const name of names) {
     const match = SEGMENT_RE.exec(name);
     if (!match) continue;
     const path = join(dir, name);
     try {
       const stat = lstatSync(path);
       if (stat.isFile())
-        result.push({ name, path, day: match[1]!, size: stat.size });
+        result.push({
+          name,
+          path,
+          day: match[1]!,
+          index: Number(match[2]),
+          size: stat.size,
+        });
     } catch {
       /* Ignore concurrently rotated/deleted segments. */
     }
   }
-  return result;
+  return result.sort((a, b) =>
+    a.day === b.day ? a.index - b.index : a.day < b.day ? -1 : 1,
+  );
 }
 
 export class Observability {
@@ -384,8 +398,8 @@ export class Observability {
       this.activeSegment = { day, path: last.path, bytes: last.size };
       return last.path;
     }
-    const nextIndex = last ? Number(last.name.slice(11, 13)) + 1 : 0;
-    const name = `${day}-${String(nextIndex % 100).padStart(2, '0')}.jsonl`;
+    const nextIndex = last ? last.index + 1 : 0;
+    const name = `${day}-${String(nextIndex).padStart(2, '0')}.jsonl`;
     const path = join(dir, name);
     this.activeSegment = { day, path, bytes: 0 };
     return path;

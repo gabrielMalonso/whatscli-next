@@ -31,13 +31,13 @@ node dist/src/cli.js --account example observability disable
 
 ## Retention and limits
 
-| Bound       | Value                           |
-| ----------- | ------------------------------- |
-| Max age     | 5 UTC days                      |
-| Total cap   | 8 MiB / 31 segments (32 files)  |
-| Segment cap | 256 KiB (`YYYY-MM-DD-NN.jsonl`) |
-| Line cap    | 4 KiB (oversized lines dropped) |
-| Sample rate | Every 60s while enabled         |
+| Bound       | Value                                                         |
+| ----------- | ------------------------------------------------------------- |
+| Max age     | 5 UTC days                                                    |
+| Total cap   | 8 MiB / 31 segments (32 files)                                |
+| Segment cap | 256 KiB (`YYYY-MM-DD-NN.jsonl`; `NN` goes on to `100` and up) |
+| Line cap    | 4 KiB (oversized lines dropped)                               |
+| Sample rate | Every 60s while enabled                                       |
 
 Maintenance runs during the 60s process sample while enabled, deleting segments older than 5 days or above the file/byte cap. Retention does not apply to SQLite or `daemon.log`. [SQLite backups](backup.md) exclude `observability.json` and `observability/`.
 

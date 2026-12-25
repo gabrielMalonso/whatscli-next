@@ -195,3 +195,45 @@ test('an empty --from or --to is refused, never treated as no time filter', asyn
       code: 'INVALID_ARGUMENT',
     });
 });
+
+test('segments keep rotating after number 99, with the newest rows queryable and pruned last', (t) => {
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse('2026-01-02T12:00:00Z'),
+  });
+  const dir = tempDir(t);
+  configureObservability(dir, true);
+  const obs = new Observability(dir, 'runtime');
+  obs.record('lifecycle', { label: 'first' });
+  const segments = join(dir, 'observability');
+  const segment = (index: number) =>
+    join(segments, `2026-01-02-${index}.jsonl`);
+  // Fictional full segments, as a busy day leaves them.
+  for (let index = 70; index <= 99; index++)
+    writeFileSync(segment(index), '\n'.repeat(OBS_LIMITS.segment), {
+      mode: 0o600,
+    });
+  const busy = new Observability(dir, 'runtime');
+  const row = {
+    ...Object.fromEntries(
+      ['operation', 'correlation', 'parent', 'key', 'query', 'resource'].map(
+        (field) => [field, 'x'.repeat(160)],
+      ),
+    ),
+    code: 'TIMEOUT',
+  };
+  for (let count = 0; count < 300; count++) busy.record('execution', row);
+  busy.record('lifecycle', { label: 'newest' });
+  busy.maintain();
+  assert.equal(busy.status().dropped, 0);
+  for (const index of [100, 101])
+    assert.ok(
+      statSync(segment(index)).size <= OBS_LIMITS.segment,
+      `segment ${index}`,
+    );
+  assert.equal(existsSync(segment(70)), false);
+  assert.equal(queryObservability(dir, { code: 'TIMEOUT' }).matched, 300);
+  const all = queryObservability(dir, { limit: 500 });
+  assert.equal(all.records.at(-1)?.label, 'newest');
+  assert.equal(all.records.length, 301);
+});
