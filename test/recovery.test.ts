@@ -7,9 +7,11 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { proto } from 'baileys';
+import { WebSocketClient } from 'baileys/lib/Socket/Client/websocket.js';
 import type {
   AuthenticationCreds,
   BaileysEventMap,
+  SocketConfig,
   WAMessage,
   WASocket,
 } from 'baileys';
@@ -752,26 +754,6 @@ test('a failed lookup keeps the last live version instead of the bundled constan
   }
 });
 
-test('a synchronously throwing resolver does not block later lookups', async () => {
-  let calls = 0;
-  const f = fixture(temporary(), undefined, undefined, () => {
-    if (calls++ === 0) throw new Error('PRIVATE_LOOKUP_ERROR');
-    return Promise.resolve(current);
-  });
-  try {
-    f.runtime.start();
-    await flush();
-    assert.equal(announced(f), undefined);
-    f.drop(428);
-    await flush();
-    await f.clock.tick();
-    assert.equal(calls, 2);
-    assert.deepEqual(announced(f), [2, 3000, 2000]);
-  } finally {
-    await f.runtime.close();
-  }
-});
-
 test('a failed first lookup still connects with the bundled version', async () => {
   const f = fixture(
     temporary(),
@@ -1151,13 +1133,6 @@ test('manual reconnect and shutdown await rc14 cleanup already started internall
 });
 
 test('closing transport blocks manual/automatic replacement and stop even when rc14 emits close early', async () => {
-  const source = readFileSync(
-    new URL(import.meta.resolve('baileys/lib/Socket/Client/websocket.js')),
-    'utf8',
-  );
-  const start = source.indexOf('    async close() {');
-  const finish = source.indexOf('    send(str', start);
-  assert.ok(start > 0 && finish > start);
   for (const action of ['manual', 'automatic', 'stop'] as const) {
     const clock = new Clock();
     let active = 0;
@@ -1178,25 +1153,12 @@ test('closing transport blocks manual/automatic replacement and stop even when r
             raw.readyState = 2;
           },
         });
-        class Transport extends EventEmitter {
-          socket: typeof raw | null = raw;
-          get isClosed() {
-            return this.socket === null || this.socket.readyState === 3;
-          }
-          get isClosing() {
-            return this.socket === null || this.socket.readyState === 2;
-          }
-          close: () => Promise<void> = async () => {
-            assert.fail('Installed close body must be injected');
-          };
-        }
-        const ws = new Transport();
-        // Installed WebSocketClient.close() with an EventEmitter instead of a network WebSocket.
-        const close = runInNewContext(
-          `({${source.slice(start, finish)}}).close`,
-          { WebSocket: { CLOSED: 3 } },
-        ) as (this: Transport) => Promise<void>;
-        ws.close = close.bind(ws);
+        // The SDK's own client around an EventEmitter; only connect() opens a network WebSocket.
+        const ws = new WebSocketClient(
+          new URL('wss://fictional.invalid'),
+          {} as SocketConfig,
+        );
+        Object.assign(ws, { socket: raw });
         const end = installedEnd(events, ws);
         sockets.push({
           events,

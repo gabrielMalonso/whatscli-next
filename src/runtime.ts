@@ -317,8 +317,7 @@ export function createRuntime(
     if (!resolve) return Promise.resolve();
     versionLookup ??= (async () => {
       try {
-        // Deferred so a synchronous throw still settles after `versionLookup` is assigned.
-        const next = await Promise.resolve().then(resolve);
+        const next = await resolve();
         if (stopped || (next.source !== 'live' && waVersion?.source === 'live'))
           return;
         const changed =
