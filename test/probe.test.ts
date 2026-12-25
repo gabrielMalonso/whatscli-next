@@ -606,7 +606,7 @@ test('dependency console session objects cannot leak keys or contaminate JSON st
   assert.equal(child.status, 0);
   assert.equal(child.stdout, '');
   assert.doesNotMatch(child.stderr, /DO_NOT_LEAK|privateKey/);
-  assert.match(child.stderr, /Closing session/);
+  assert.match(child.stderr, /Dependency diagnostic/);
 });
 
 test('public message/chat/event projections omit protocol secrets while private storage preserves them', () => {

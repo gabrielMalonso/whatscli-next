@@ -1,4 +1,9 @@
-import { DEF_CALLBACK_PREFIX, DEF_TAG_PREFIX } from 'baileys';
+import {
+  DEF_CALLBACK_PREFIX,
+  DEF_TAG_PREFIX,
+  getAllBinaryNodeChildren,
+  getBinaryNodeChild,
+} from 'baileys';
 import type { BinaryNode } from 'baileys';
 import { protocolTag, protocolValue } from './frame-census.js';
 
@@ -43,15 +48,7 @@ export function awaitedReply(
 
 /** The pending total the server announces in `<ib><offline_preview count=…>`. */
 export function offlinePreviewCount(node: BinaryNode): number | null {
-  const child = Array.isArray(node.content)
-    ? node.content.find(
-        (item): item is BinaryNode =>
-          typeof item === 'object' &&
-          item !== null &&
-          (item as BinaryNode).tag === 'offline_preview',
-      )
-    : undefined;
-  const count = child?.attrs?.count;
+  const count = getBinaryNodeChild(node, 'offline_preview')?.attrs.count;
   return typeof count === 'string' && /^\d{1,6}$/.test(count)
     ? Number(count)
     : null;
@@ -62,14 +59,9 @@ export function offlinePreviewCount(node: BinaryNode): number | null {
  * `<stream:error><ack class="status" …/></stream:error>` (Baileys #2858).
  */
 export function demandedAckClass(node: BinaryNode): string | null {
-  const child = Array.isArray(node.content)
-    ? node.content.find(
-        (item): item is BinaryNode =>
-          typeof item === 'object' && item !== null && 'tag' in item,
-      )
-    : undefined;
+  const [child] = getAllBinaryNodeChildren(node);
   return child?.tag === 'ack'
-    ? protocolValue('class', child.attrs?.class)
+    ? protocolValue('class', child.attrs.class)
     : null;
 }
 

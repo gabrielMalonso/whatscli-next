@@ -443,7 +443,7 @@ test('pinned SDK interpolated diagnostics and console error strings do not expos
     child.stderr + child.stdout,
     /FICTIONAL_PRIVATE_|privateKey|\bstack\b|\bcause\b/,
   );
-  assert.match(child.stderr, /Closing session/);
+  assert.match(child.stderr, /Dependency diagnostic/);
   assert.match(child.stderr, /decryption-or-integrity-failure/);
   assert.match(child.stdout, /decryption-or-integrity-failure/);
 });

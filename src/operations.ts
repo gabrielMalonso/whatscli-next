@@ -77,11 +77,7 @@ export async function perform(
         'KEY_CONFLICT',
         'Idempotency key already used with different arguments',
       );
-    try {
-      observe?.('replay');
-    } catch {
-      /* Observation cannot change an operation. */
-    }
+    observe?.('replay');
     return previous;
   }
   const pending = preparation?.pending.get(key);
@@ -184,11 +180,7 @@ export async function perform(
     | { returned: false };
   try {
     const destination = record.route?.jid ?? operation.jid;
-    try {
-      observe?.('invoke');
-    } catch {
-      /* Observation cannot change an operation. */
-    }
+    observe?.('invoke');
     const message = await invoke(record.messageId, destination, record);
     if (
       isSendOperation(operation) &&

@@ -20,7 +20,7 @@ node dist/src/cli.js --account example observability disable
 
 | Origin                   | Records                                                                                                                                                                                  |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli`                    | Command completion, errors, output mode/bytes, counts, and bounded selectors.                                                                                                            |
+| `cli`                    | Command completion, errors, output bytes, counts, and bounded selectors.                                                                                                                 |
 | `rpc`, `daemon`, `probe` | Wire transport attempts, parser failures, byte counts, and timings.                                                                                                                      |
 | `runtime`                | Execution, invocation vs replay, recovery/lifecycle, sanitized diagnostics, receipts, and 60s process samples (`rssBytes`, `heapUsedBytes`, `cpuUserMs`/`cpuSystemMs`, `uptimeSeconds`). |
 

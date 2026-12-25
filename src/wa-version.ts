@@ -21,15 +21,12 @@ export async function liveWaVersion(): Promise<VersionResolution> {
     const result = await fetchLatestWaWebVersion({
       signal: AbortSignal.timeout(VERSION_LOOKUP_TIMEOUT_MS),
     });
-    if (result.isLatest && validVersion(result.version)) {
-      const [primary, secondary, revision] = result.version;
-      return { version: [primary, secondary, revision], source: 'live' };
-    }
+    if (result.isLatest && validVersion(result.version))
+      return { version: result.version, source: 'live' };
   } catch {
     /* The SDK already falls back on fetch errors; anything else also uses the constant. */
   }
-  const [primary, secondary, revision] = DEFAULT_CONNECTION_CONFIG.version;
-  return { version: [primary, secondary, revision], source: 'bundled' };
+  return { version: DEFAULT_CONNECTION_CONFIG.version, source: 'bundled' };
 }
 
 export function validVersion(version: unknown): version is WAVersion {

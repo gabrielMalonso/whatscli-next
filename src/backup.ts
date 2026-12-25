@@ -37,7 +37,6 @@ type BackupResult = {
 function privatePath(path: string, kind: 'directory' | 'file') {
   const stat = lstatSync(path);
   if (
-    stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
     (stat.mode & 0o777) !== (kind === 'directory' ? 0o700 : 0o600) ||
     !(kind === 'directory' ? stat.isDirectory() : stat.isFile())
