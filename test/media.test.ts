@@ -266,28 +266,31 @@ test('a missing file to send and an unusable download output are named without p
   const existing = join(directory, 'existing.bin');
   writeFileSync(existing, 'Kept');
   const source = async () => assert.fail('No download may start');
-  for (const [attempt, error, reason] of [
+  for (const [attempt, error, reason, code] of [
     [
       () => prepareFile(join(directory, 'missing.pdf')),
       'File to send does not exist; nothing was sent',
       'file-not-found',
+      'INVALID_ARGUMENT',
     ],
     [
       () => saveMedia(existing, source),
       'Output path already exists and was not changed; choose a new --out',
       'output-exists',
+      'PRECONDITION_FAILED',
     ],
     [
       () => saveMedia(join(directory, 'missing', 'out.bin'), source),
       'Output directory does not exist',
       'output-directory-missing',
+      'UNKNOWN',
     ],
   ] as const)
     await assert.rejects(attempt(), (cause) => {
       assert.deepEqual(errorResponse(cause), {
         ok: false,
         error,
-        code: 'UNKNOWN',
+        code,
         details: { reason },
       });
       return true;

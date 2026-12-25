@@ -57,17 +57,17 @@ Truncates `text` (and `quote.text`) to `N` Unicode code points with `textTruncat
 
 Failures return `{ok: false, error, code, details?}` and exit `1` (`start --foreground` uses classified exit codes; see [systemd](../operations/systemd.md)). Branch on `code`:
 
-| Code                  | Meaning                                                                                                     |
-| --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `INVALID_ARGUMENT`    | Bad flags, input, key, JID, card, file size, or socket path                                                 |
-| `KEY_CONFLICT`        | `--key` reused with different kind, recipient, content, quote, or guard                                     |
-| `PRECONDITION_FAILED` | Connection, pairing, allowlist, identity, media, privacy, guard, or shutdown check failed                   |
-| `ACCOUNT_MISMATCH`    | `--expect-account` differs from linked account (nothing touched; key unused)                                |
-| `LOCAL_STATE`         | Local persistence, config, or backup failure                                                                |
-| `NOT_RUNNING`         | No runtime: socket `ENOENT`/`ECONNREFUSED`; run `start` (`status`/`stop` return `ok: true, running: false`) |
-| `TIMEOUT`             | Wait expired without cancelling runtime work                                                                |
-| `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                                  |
-| `UNKNOWN`             | Unclassified error; `details.reason` names a known file error                                               |
+| Code                  | Meaning                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_ARGUMENT`    | Bad flags, input, key, JID, card, missing file to send, file size, or socket path                                   |
+| `KEY_CONFLICT`        | `--key` reused with different kind, recipient, content, quote, or guard                                             |
+| `PRECONDITION_FAILED` | Connection, pairing, allowlist, identity, media, privacy, guard, existing download output, or shutdown check failed |
+| `ACCOUNT_MISMATCH`    | `--expect-account` differs from linked account (nothing touched; key unused)                                        |
+| `LOCAL_STATE`         | Local persistence, config, or backup failure                                                                        |
+| `NOT_RUNNING`         | No runtime: socket `ENOENT`/`ECONNREFUSED`; run `start` (`status`/`stop` return `ok: true, running: false`)         |
+| `TIMEOUT`             | Wait expired without cancelling runtime work                                                                        |
+| `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                                          |
+| `UNKNOWN`             | Unclassified error; `details.reason` names an unreadable file to send or a missing output directory                 |
 
 ### Error details
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -559,5 +559,75 @@ test('a signal to the probe reports a failed stop as one safe line, without the 
     });
   } finally {
     child.kill('SIGKILL');
+  }
+});
+
+test('a missing file to send and an existing download output keep their codes through the daemon, and the key stays unused', async () => {
+  const directory = temporary();
+  const files = temporary();
+  const file = join(files, 'fictional.txt');
+  const existing = join(files, 'existing.bin');
+  writeFileSync(existing, 'Kept');
+  const seed = new Store(directory);
+  seed.observeMessage({
+    key: { remoteJid: jid, id: 'FICTIONAL-IMAGE', fromMe: false },
+    messageTimestamp: 1700000000,
+    message: { imageMessage: { mimetype: 'image/png', fileLength: 4 } },
+  });
+  seed.close();
+  const { child, exited } = spawnDaemon(directory, 'error');
+  try {
+    await once(child, 'message', { signal: AbortSignal.timeout(5000) });
+    const target = ['--jid', jid, '--key', 'file-key'];
+    const missing = await cli(
+      directory,
+      'send-file',
+      ...target,
+      '--file',
+      file,
+    );
+    assert.equal(missing.status, 1);
+    assert.partialDeepStrictEqual(missing.data, {
+      ok: false,
+      error: 'File to send does not exist; nothing was sent',
+      code: 'INVALID_ARGUMENT',
+      details: { reason: 'file-not-found' },
+    });
+    const request = await cli(directory, 'request', '--key', 'file-key');
+    assert.equal(request.data.data, null);
+    // Other arguments would be a KEY_CONFLICT if the refusal had used the key.
+    writeFileSync(file, 'Fictional');
+    const sent = await cli(
+      directory,
+      'send-file',
+      ...target,
+      '--file',
+      file,
+      '--caption',
+      'Other',
+    );
+    assert.equal(sent.data.ok, true);
+    const download = await cli(
+      directory,
+      'download',
+      '--jid',
+      jid,
+      '--id',
+      'FICTIONAL-IMAGE',
+      '--out',
+      existing,
+    );
+    assert.equal(download.status, 1);
+    assert.partialDeepStrictEqual(download.data, {
+      ok: false,
+      error:
+        'Output path already exists and was not changed; choose a new --out',
+      code: 'PRECONDITION_FAILED',
+      details: { reason: 'output-exists' },
+    });
+    assert.equal(readFileSync(existing, 'utf8'), 'Kept');
+  } finally {
+    child.kill('SIGTERM');
+    await exited;
   }
 });

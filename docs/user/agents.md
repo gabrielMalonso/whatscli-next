@@ -75,18 +75,20 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read
 
 Refusals carry a stable `details.reason`, and `details.next` when there is a command to run next (see [error details](output.md#error-details)). `next` is the command after the program and your `--account`/`--data-dir` (plus `--expect-account`, which `start` does not accept), shell-quoted where needed, with placeholders in `<angle brackets>` to replace with one shell word:
 
-| `details.reason`                            | Meaning and next step                                                                                                               |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime-not-running`                       | Code `NOT_RUNNING`; `next: "start"`                                                                                                 |
-| `connection-not-open`                       | `details.connection` and `details.recovery` give the state; `next: "status"`, retry once `connection: "open"`                       |
-| `recipient-not-observed`                    | No observed conversation; for a send to a PN JID, `next: "resolve --phone +DIGITS"` (never offered for a LID)                       |
-| `mapping-conflict`                          | PN/LID associations conflict; `next: "contact --jid JID"`, do not send until resolved                                               |
-| `newer-incoming`                            | Guard: `next` lists what arrived, `retry` decides again                                                                             |
-| `unavailable-incoming`                      | Guard: wait for content, then `retry`                                                                                               |
-| `recipient-not-allowed`                     | Runtime started with `--allow-jid` for another JID; no next step                                                                    |
-| `no-timestamped-message`                    | The chat has no stored message with a timestamp to build the patch from; no next step                                               |
-| `incomplete-message-key`                    | `read`/`unread`/`archive`/`unarchive` in a group: an incoming message to cite has no recorded author; nothing changed, no next step |
-| `file-not-found`, `file-not-readable`       | Code `UNKNOWN`; `send-file` could not open `--file`: nothing was sent, `--key` unused; fix the path or its permissions              |
-| `output-exists`, `output-directory-missing` | Code `UNKNOWN`; `download` could not create `--out`: nothing was downloaded; choose a new path in an existing directory             |
+| `details.reason`           | Meaning and next step                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime-not-running`      | Code `NOT_RUNNING`; `next: "start"`                                                                                                 |
+| `connection-not-open`      | `details.connection` and `details.recovery` give the state; `next: "status"`, retry once `connection: "open"`                       |
+| `recipient-not-observed`   | No observed conversation; for a send to a PN JID, `next: "resolve --phone +DIGITS"` (never offered for a LID)                       |
+| `mapping-conflict`         | PN/LID associations conflict; `next: "contact --jid JID"`, do not send until resolved                                               |
+| `newer-incoming`           | Guard: `next` lists what arrived, `retry` decides again                                                                             |
+| `unavailable-incoming`     | Guard: wait for content, then `retry`                                                                                               |
+| `recipient-not-allowed`    | Runtime started with `--allow-jid` for another JID; no next step                                                                    |
+| `no-timestamped-message`   | The chat has no stored message with a timestamp to build the patch from; no next step                                               |
+| `incomplete-message-key`   | `read`/`unread`/`archive`/`unarchive` in a group: an incoming message to cite has no recorded author; nothing changed, no next step |
+| `file-not-found`           | Code `INVALID_ARGUMENT`; the `send-file` `--file` does not exist: nothing was sent, `--key` unused; fix the path                    |
+| `file-not-readable`        | Code `UNKNOWN`; `send-file` may not read `--file`: nothing was sent, `--key` unused; fix its permissions                            |
+| `output-exists`            | Code `PRECONDITION_FAILED`; the `download` `--out` already exists: nothing was downloaded or overwritten; choose a new path         |
+| `output-directory-missing` | Code `UNKNOWN`; the directory of the `download` `--out` does not exist: nothing was downloaded; choose an existing directory        |
 
 See [chat state](chat-state.md), [history](history.md), [runtime](../operations/runtime.md), and [backup](../operations/backup.md).
