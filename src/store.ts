@@ -2041,6 +2041,14 @@ export class Store {
     };
     if (previous?.message && !message.message)
       merged.message = previous.message;
+    // A late receipt, an older copy or the SDK's own return cannot take back an
+    // observed acknowledgment, as in receipt().
+    if (
+      previous?.status != null &&
+      previous.status >= proto.WebMessageInfo.Status.SERVER_ACK &&
+      (merged.status ?? 0) < previous.status
+    )
+      merged.status = previous.status;
     if (
       !applyingEdit &&
       previous?.message &&
