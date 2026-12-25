@@ -15,7 +15,7 @@ import { open } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { CommandError } from './errors.js';
-import { checkAncestors } from './private-paths.js';
+import { checkAncestors, createPrivateFile } from './private-paths.js';
 
 /** The manifest describes the verified artifact, never later counts from the live Store. */
 type BackupResult = {
@@ -101,14 +101,7 @@ export async function createBackup(
   const startedAt = Date.now();
   try {
     const ownedDirectory = privatePath(directory, 'directory');
-    const fd = openSync(
-      path,
-      constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_WRONLY |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
+    const fd = createPrivateFile(path);
     const reserved = fstatSync(fd);
     closeSync(fd);
     privatePath(path, 'file');
@@ -184,14 +177,7 @@ export async function createBackup(
       ],
     };
     const pending = join(directory, 'backup.pending.json');
-    const manifest = openSync(
-      pending,
-      constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_WRONLY |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
+    const manifest = createPrivateFile(pending);
     try {
       writeFileSync(manifest, JSON.stringify(result) + '\n');
       fsyncSync(manifest);

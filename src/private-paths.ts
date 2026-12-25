@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync } from 'node:fs';
+import { constants, lstatSync, mkdirSync, openSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { CommandError } from './errors.js';
@@ -59,6 +59,18 @@ export function checkPrivatePath(
     );
   }
   return stat;
+}
+
+/** Opens a file that must not exist yet, never through a link. */
+export function createPrivateFile(path: string): number {
+  return openSync(
+    path,
+    constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_WRONLY |
+      constants.O_NOFOLLOW,
+    0o600,
+  );
 }
 
 export function ensurePrivateDirectory(directory: string): void {

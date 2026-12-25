@@ -13,10 +13,11 @@ import {
   writeSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CommandError } from './errors.js';
+import { CommandError, ERROR_CODES } from './errors.js';
 import {
   checkAncestors,
   checkPrivatePath,
+  createPrivateFile,
   ensurePrivateDirectory,
   isMissing,
 } from './private-paths.js';
@@ -67,18 +68,7 @@ const ACTIONS = new Set([
   'unknown',
 ]);
 
-const CODES = new Set([
-  'OK',
-  'INVALID_ARGUMENT',
-  'KEY_CONFLICT',
-  'PRECONDITION_FAILED',
-  'ACCOUNT_MISMATCH',
-  'LOCAL_STATE',
-  'UNKNOWN',
-  'NOT_RUNNING',
-  'TIMEOUT',
-  'PROTOCOL',
-]);
+const CODES = new Set<string>(['OK', ...ERROR_CODES]);
 
 const ORIGINS = new Set(['cli', 'rpc', 'daemon', 'runtime', 'probe'] as const);
 type ObsOrigin = 'cli' | 'rpc' | 'daemon' | 'runtime' | 'probe';
@@ -251,14 +241,7 @@ export function configureObservability(
       directory,
       `.observability.${process.pid}.${randomBytes(4).toString('hex')}.tmp`,
     );
-    const fd = openSync(
-      pending,
-      constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_WRONLY |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
+    const fd = createPrivateFile(pending);
     try {
       writeFileSync(fd, JSON.stringify(next) + '\n');
     } finally {
