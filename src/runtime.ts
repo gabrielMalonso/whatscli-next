@@ -47,7 +47,6 @@ import type {
 import {
   accountUser,
   brazilMobileJids,
-  internationalPhone,
   isLid,
   recipientJid,
   sameBrazilMobile,
@@ -326,11 +325,7 @@ export function createRuntime(
         const changed =
           !sameVersion(next.version, waVersion?.version) ||
           next.source !== waVersion?.source;
-        const [primary, secondary, revision] = next.version;
-        waVersion = {
-          version: [primary, secondary, revision],
-          source: next.source,
-        };
+        waVersion = next;
         if (changed)
           options.lifecycle?.({
             level: 'lifecycle',
@@ -358,13 +353,12 @@ export function createRuntime(
     const startedAt = clock.now();
     return new Promise((resolve, reject) => {
       let cancel = () => {};
-      const settle = (
-        ended: false | 'timeout' | 'interrupted',
-      ): RequestRecord | undefined => {
-        // The same projection request --key returns at this moment.
-        let latest: RequestRecord | undefined;
+      const settle = (ended: false | 'timeout' | 'interrupted'): void => {
+        // The same projection request --key returns at this moment. perform()
+        // persisted it before this wait, and requests are never deleted.
+        let latest: RequestRecord;
         try {
-          latest = store.request(key);
+          latest = store.request(key)!;
         } catch (cause) {
           // Never throw into SDK event delivery or a timer; the committed intent stays authoritative.
           ackWaiters.delete(waiter);
@@ -376,16 +370,15 @@ export function createRuntime(
               { cause },
             ),
           );
-          return undefined;
+          return;
         }
-        if (!latest) return undefined;
         const outcome =
           latest.acceptance === 'server-ack'
             ? 'accepted'
             : latest.errorObserved
               ? 'error'
               : ended;
-        if (!outcome) return latest;
+        if (!outcome) return;
         ackWaiters.delete(waiter);
         cancel();
         const wait: AckWait = {
@@ -394,24 +387,13 @@ export function createRuntime(
           outcome,
         };
         resolve({ ...latest, wait });
-        return latest;
       };
       const waiter = (interrupted: boolean): void => {
         settle(interrupted ? 'interrupted' : false);
       };
       ackWaiters.add(waiter);
-      cancel = clock.schedule(() => {
-        if (ackWaiters.has(waiter)) settle('timeout');
-      }, requestedMs);
-      if (
-        !settle(stopped || connection !== 'open' ? 'interrupted' : false) &&
-        ackWaiters.has(waiter)
-      ) {
-        // No persisted intent means there is nothing to wait for; return what is known.
-        ackWaiters.delete(waiter);
-        cancel();
-        resolve(null);
-      }
+      cancel = clock.schedule(() => settle('timeout'), requestedMs);
+      waiter(stopped || connection !== 'open');
     });
   }
   // `issues` keeps every code ever recorded; `issue-log` adds timing from its build onward.
@@ -600,11 +582,6 @@ export function createRuntime(
       } catch {
         return unprovenRoute(jid, clock.now(), 'query-failed');
       }
-      if (current !== socket || stopped || connection !== 'open')
-        throw new CommandError(
-          'PRECONDITION_FAILED',
-          'Connection changed during route preparation; no send was attempted',
-        );
       const entry =
         result && Array.isArray(result.list) && result.list.length === 1
           ? result.list[0]
@@ -726,13 +703,11 @@ export function createRuntime(
     }, HANDSHAKE_TIMEOUT_MS);
   }
   function handshakeTimedOut(current: WASocket): void {
-    // Same transitions as an observed close. Invalidating ownership first keeps the
-    // close event that end() emits (and any late open) from owning recovery again.
+    // Invalidating ownership first keeps the close event that end() emits (and any
+    // late open) from owning recovery again.
     owner = undefined;
-    qr = undefined;
     receivedPendingNotifications = false;
     connection = 'close';
-    settleAckWaits();
     try {
       store.event('connection', {
         connection,
@@ -751,12 +726,9 @@ export function createRuntime(
       connection,
       recovery: recovery.state,
     });
-    // The handle stays in `socket`; the retry's replacement awaits SDK and transport closure.
-    try {
-      void current.end(new Error('Handshake timed out')).catch(() => undefined);
-    } catch {
-      /* The retry's replacement repeats end() and reports cleanup failure. */
-    }
+    // The handle stays in `socket`; the retry's replacement repeats end(), awaits SDK and
+    // transport closure and reports cleanup failure.
+    void current.end(new Error('Handshake timed out')).catch(() => undefined);
   }
   function intervention(
     reason: Extract<Recovery, { state: 'intervention-required' }>['reason'],
@@ -878,8 +850,6 @@ export function createRuntime(
   }
   function open(): void {
     if (stopped || socket) return;
-    qr = undefined;
-    receivedPendingNotifications = false;
     connection = 'connecting';
     const token = {};
     owner = token;
@@ -894,7 +864,7 @@ export function createRuntime(
           creds: decode<AuthenticationCreds>(encode(auth.state.creds)),
           keys: {
             get(category, ids) {
-              if (stopped || owner !== token)
+              if (owner !== token)
                 throw new Error('Socket no longer owns authentication storage');
               try {
                 return auth.state.keys.get(category, ids);
@@ -903,7 +873,7 @@ export function createRuntime(
               }
             },
             set(data) {
-              if (stopped || owner !== token)
+              if (owner !== token)
                 throw new Error('Socket no longer owns authentication storage');
               try {
                 return auth.state.keys.set(data);
@@ -913,7 +883,7 @@ export function createRuntime(
             },
             // Lets the SDK reach persisted message secrets of cleared or deleted chats.
             async *listIds(category) {
-              if (stopped || owner !== token)
+              if (owner !== token)
                 throw new Error('Socket no longer owns authentication storage');
               const ids: string[] = [];
               try {
@@ -935,7 +905,7 @@ export function createRuntime(
         // The SDK can re-relay outgoing messages on retry receipts. Withhold that content
         // to prevent automatic resend of uncertain requests. Inbound decryption retries remain enabled.
         getMessage: async (key) =>
-          stopped || owner !== token || key.fromMe === true
+          owner !== token || key.fromMe === true
             ? undefined
             : (store.message(key)?.message ?? undefined),
       });
@@ -956,7 +926,7 @@ export function createRuntime(
       // Computed once per tag per socket, after every handler for this socket is registered.
       const handled = new Map<string, boolean>();
       current.ws.on('frame', (frame: unknown) => {
-        if (stopped || socket !== current || owner !== token) return;
+        if (owner !== token) return;
         if (!frame || typeof frame !== 'object') return;
         const tag = (frame as BinaryNode).tag;
         if (typeof tag !== 'string') return;
@@ -977,7 +947,7 @@ export function createRuntime(
         }
       });
       current.ws.on('CB:ib,,offline_preview', (node: BinaryNode) => {
-        if (stopped || socket !== current || owner !== token) return;
+        if (owner !== token) return;
         offlinePending = offlinePreviewCount(node);
         // A later preview announcing nothing (or unreadable) withdraws a pending watch.
         if (offlinePending === null || offlinePending <= 0) {
@@ -987,7 +957,7 @@ export function createRuntime(
         armOfflineWatch(current, token);
       });
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
-        if (stopped || socket !== current || owner !== token) return;
+        if (owner !== token) return;
         const ackClass = demandedAckClass(node);
         if (ackClass) demandedAckOnSocket = true;
         if (ackClass)
@@ -1003,7 +973,7 @@ export function createRuntime(
       closed = resolve;
     });
     const persist = (action: () => void): void => {
-      if (socket !== current || owner !== token || stopped) return;
+      if (owner !== token) return;
       try {
         action();
       } catch {
@@ -1037,10 +1007,7 @@ export function createRuntime(
       const order = ++captureOrder;
       const raw = { ...chat };
       delete raw.conditional;
-      let activated = false;
       const activate = (): void => {
-        if (activated) return;
-        activated = true;
         persist(() =>
           store.transaction(() => {
             const latest = latestCaptures.get(jid) ?? {};
@@ -1079,17 +1046,14 @@ export function createRuntime(
         };
       else activate();
     };
-    const projectChat = (
-      chat: ChatUpdate,
-      source: 'buffered-update' | 'buffered-snapshot',
-    ): void => {
+    const projectChat = (chat: ChatUpdate): void => {
       const metadata = { ...chat };
       // State was already applied at capture, or its condition was not accepted.
       // A consolidated callback cannot apply it again or resolve a newer intent.
       delete metadata.unreadCount;
       delete metadata.markedAsUnread;
       delete metadata.archived;
-      store.observeChat(metadata, source);
+      store.observeChat(metadata, 'buffered');
     };
     current.ev.emit = (event, value) => {
       if (event === 'messages.update')
@@ -1132,7 +1096,7 @@ export function createRuntime(
     current.ev.on('connection.update', (update) => {
       // Observe SDK cleanup separately from the transport: rc14 can emit this while
       // ws.isClosing, or return early from end() while another end is still running.
-      const admitted = socket === current && owner === token && !stopped;
+      const admitted = owner === token;
       if (update.connection === 'close') closed();
       persist(() => {
         // Open, close or a pairing QR all end the handshake phase this watchdog bounds.
@@ -1204,8 +1168,7 @@ export function createRuntime(
     current.ev.on('messaging-history.set', (history) =>
       persist(() =>
         store.transaction(() => {
-          for (const chat of history.chats)
-            projectChat(chat, 'buffered-snapshot');
+          for (const chat of history.chats) projectChat(chat);
           for (const contact of history.contacts)
             store.observeContact(contact, 'messaging-history.set');
           for (const mapping of history.lidPnMappings ?? [])
@@ -1235,7 +1198,7 @@ export function createRuntime(
     current.ev.on('chats.upsert', (chats) =>
       persist(() =>
         store.transaction(() => {
-          for (const chat of chats) projectChat(chat, 'buffered-snapshot');
+          for (const chat of chats) projectChat(chat);
           store.event(
             'chats.upsert',
             chats.map((chat) => ({ id: chat.id })),
@@ -1246,7 +1209,7 @@ export function createRuntime(
     current.ev.on('chats.update', (chats) =>
       persist(() =>
         store.transaction(() => {
-          for (const chat of chats) projectChat(chat, 'buffered-update');
+          for (const chat of chats) projectChat(chat);
           store.event('chats.update', chats);
         }),
       ),
@@ -1301,7 +1264,7 @@ export function createRuntime(
           );
         }),
       );
-      if (socket !== current || owner !== token || stopped) return;
+      if (owner !== token) return;
       for (const { key, update } of updates)
         if (update.status !== undefined) observeMessageKey(key, update.status);
     });
@@ -1437,7 +1400,7 @@ export function createRuntime(
           command.offset,
         );
       case 'resolve': {
-        const phone = internationalPhone(command.phone);
+        const { phone } = command;
         const current = connected();
         let jid = `${phone.slice(1)}@s.whatsapp.net`;
         let status: RecipientCheck['status'] = 'unknown';
@@ -1548,10 +1511,7 @@ export function createRuntime(
         };
       }
       case 'events':
-        return store.events(command.after, {
-          ...(command.tail === undefined ? {} : { tail: command.tail }),
-          ...(command.kind === undefined ? {} : { kind: command.kind }),
-        });
+        return store.events(command.after, command);
       case 'request':
         return store.request(command.key) ?? null;
       case 'pair-qr': {
@@ -1582,11 +1542,7 @@ export function createRuntime(
       case 'resync':
         await connected().resyncAppState([...ALL_WA_PATCH_NAMES], false);
         store.event('resync-call-returned', { verification: 'unknown' });
-        return {
-          sdkReturned: true,
-          verification: 'unknown',
-          note: 'Inspect subsequent events and the phone; the SDK can swallow collection failures',
-        };
+        return { sdkReturned: true, verification: 'unknown' };
       case 'drop-connection':
         // Exercise the normal close/reconnect path without explicitly reopening the socket.
         await connected().ws.close();
@@ -1877,7 +1833,6 @@ export function createRuntime(
                   ? 'available'
                   : 'unknown',
           },
-          note: 'A server response and local SDK echo do not confirm phone application. Pending refers to a conversation-state observation; do not repeat an uncertain operation.',
           localChat,
         };
       }
@@ -1895,26 +1850,17 @@ export function createRuntime(
     status?: number | null,
   ): void {
     if (!observability.enabled) return;
-    const message = key.id
-      ? observability.opaque('message', key.id)
-      : undefined;
-    const destination = key.remoteJid
-      ? observability.opaque('resource', key.remoteJid)
-      : undefined;
-    const participant = key.participant
-      ? observability.opaque('resource', key.participant)
-      : undefined;
     observability.record('diagnostic', {
       label: 'receipt',
-      ...(message ? { message } : {}),
-      ...(destination ? { destination } : {}),
-      ...(participant ? { participant } : {}),
-      ...(typeof key.fromMe === 'boolean' ? { fromMe: key.fromMe } : {}),
+      message: observability.opaque('message', key.id ?? ''),
+      destination: observability.opaque('resource', key.remoteJid ?? ''),
+      participant: observability.opaque('resource', key.participant ?? ''),
+      fromMe: key.fromMe ?? undefined,
       // rc14 status is evidence only; participant receipt events remain separate and unclassified.
-      ...(status === 2 ? { acceptance: 'server-ack' as const } : {}),
-      ...(status === 3 ? { delivery: 'delivered' as const } : {}),
-      ...(status === 4 ? { read: 'read' as const } : {}),
-      ...(status === 0 ? { errorObserved: true } : {}),
+      acceptance: status === 2 ? 'server-ack' : undefined,
+      delivery: status === 3 ? 'delivered' : undefined,
+      read: status === 4 ? 'read' : undefined,
+      errorObserved: status === 0 ? true : undefined,
     });
   }
   function fatal(): never {
@@ -2036,12 +1982,11 @@ export function createRuntime(
         // perform() commits its final state outside persist(), so wake waiters here.
         if (sending) settleAckWaits();
         if (sending && command.waitAckMs && result)
-          result = (await waitForAck(command.key, command.waitAckMs)) ?? result;
+          result = await waitForAck(command.key, command.waitAckMs);
         if (envelope && state.envelope) Object.assign(envelope, state.envelope);
         return result;
       } catch (error) {
         code = errorResponse(error).code;
-        if (sending) settleAckWaits();
         throw error;
       } finally {
         observability.record('execution', {

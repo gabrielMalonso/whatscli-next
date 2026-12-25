@@ -221,11 +221,7 @@ export function frameCensus(
     if (written === limit - 1) {
       written++;
       write({ level: 'frame', event: 'census-limit-reached', limit });
-      try {
-        onExhausted();
-      } catch {
-        /* Diagnostics never change connection handling. */
-      }
+      onExhausted();
       return;
     }
     const shape = project();

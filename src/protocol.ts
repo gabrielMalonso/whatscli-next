@@ -356,10 +356,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'send': {
       const text = string(value.text, 'text');
       if (Buffer.byteLength(text) > 65536)
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'Text exceeds the probe limit (64 KiB)',
-        );
+        throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
       let quote: QuoteSelector | undefined;
       if (value.quote !== undefined) {
         if (
@@ -500,7 +497,7 @@ export function wireRequest(
   return expectAccount === undefined ? command : { ...command, expectAccount };
 }
 
-export type Request = { id: string; command: Command; expectAccount?: string };
+type Request = { id: string; command: Command; expectAccount?: string };
 
 export function parseRequest(line: string): Request {
   let id: string | null = null;

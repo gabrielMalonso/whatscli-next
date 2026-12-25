@@ -94,8 +94,6 @@ type ObsCategory =
 const ALLOWED_FIELDS = new Set([
   'action',
   'operation',
-  'phase',
-  'output',
   'correlation',
   'parent',
   'key',
@@ -229,8 +227,7 @@ function readConfig(directory: string): ObsConfig | null {
       salt: parsed.salt,
       generation: parsed.generation!,
     };
-  } catch (error) {
-    if (isMissing(error)) return null;
+  } catch {
     return null;
   }
 }
@@ -297,7 +294,7 @@ function listSegments(
     const path = join(dir, name);
     try {
       const stat = lstatSync(path);
-      if (stat.isFile() && !stat.isSymbolicLink())
+      if (stat.isFile())
         result.push({ name, path, day: match[1]!, size: stat.size });
     } catch {
       /* Ignore concurrently rotated/deleted segments. */
@@ -412,31 +409,26 @@ export class Observability {
   }
 
   maintain(): void {
-    try {
-      const dir = obsDir(this.directory);
-      const segments = listSegments(dir);
-      if (segments.length === 0) return;
-      const cutoff = new Date(Date.now() - OBS_LIMITS.days * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
-      let totalBytes = segments.reduce((sum, s) => sum + s.size, 0);
-      let remaining = segments.length;
-      for (const seg of segments) {
-        const expired = seg.day < cutoff;
-        const overLimit =
-          remaining > OBS_LIMITS.segments || totalBytes > OBS_LIMITS.bytes;
-        if (!expired && !overLimit) break;
-        try {
-          unlinkSync(seg.path);
-          totalBytes -= seg.size;
-          remaining--;
-          if (this.activeSegment?.path === seg.path) this.activeSegment = null;
-        } catch {
-          this.degraded = true;
-        }
+    const segments = listSegments(obsDir(this.directory));
+    if (segments.length === 0) return;
+    const cutoff = new Date(Date.now() - OBS_LIMITS.days * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    let totalBytes = segments.reduce((sum, s) => sum + s.size, 0);
+    let remaining = segments.length;
+    for (const seg of segments) {
+      const expired = seg.day < cutoff;
+      const overLimit =
+        remaining > OBS_LIMITS.segments || totalBytes > OBS_LIMITS.bytes;
+      if (!expired && !overLimit) break;
+      try {
+        unlinkSync(seg.path);
+        totalBytes -= seg.size;
+        remaining--;
+        if (this.activeSegment?.path === seg.path) this.activeSegment = null;
+      } catch {
+        this.degraded = true;
       }
-    } catch {
-      this.degraded = true;
     }
   }
 
@@ -461,7 +453,6 @@ export class Observability {
 
   async close(): Promise<void> {
     this.closed = true;
-    this.activeSegment = null;
   }
 }
 

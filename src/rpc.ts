@@ -83,7 +83,6 @@ export async function rpc(
         },
         'rpc',
       );
-      if (!context) await observer.close();
     }
   }
 }

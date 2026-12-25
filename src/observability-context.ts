@@ -15,18 +15,11 @@ export function commandFields(
 ): ObsFields {
   const fields: ObsFields = { action: obsAction(command.command) };
   if (!observer.enabled) return fields;
-  if ('jid' in command) {
-    const id = observer.opaque('resource', command.jid);
-    if (id) fields.resource = id;
-  }
-  if ('key' in command) {
-    const id = observer.opaque('key', command.key);
-    if (id) fields.key = id;
-  }
-  if ('query' in command) {
-    const id = observer.opaque('query', command.query);
-    if (id) fields.query = id;
-  }
+  if ('jid' in command)
+    fields.resource = observer.opaque('resource', command.jid);
+  if ('key' in command) fields.key = observer.opaque('key', command.key);
+  if ('query' in command)
+    fields.query = observer.opaque('query', command.query);
   if ('limit' in command) fields.limit = command.limit;
   if ('offset' in command) fields.offset = command.offset;
   if ('after' in command) fields.after = command.after;
@@ -53,15 +46,12 @@ export function resultFields(
   if (intent?.attempt === 'uncertain' || intent?.attempt === 'sdk-returned') {
     fields.attempt = intent.attempt;
     if (observer && typeof intent.messageId === 'string') {
-      const message = observer.opaque('message', intent.messageId);
-      if (message) fields.message = message;
+      fields.message = observer.opaque('message', intent.messageId);
       const operation = record(intent.operation);
       const route = record(intent.route);
       const jid = typeof route?.jid === 'string' ? route.jid : operation?.jid;
-      if (typeof jid === 'string') {
-        const destination = observer.opaque('resource', jid);
-        if (destination) fields.destination = destination;
-      }
+      if (typeof jid === 'string')
+        fields.destination = observer.opaque('resource', jid);
     }
     if (typeof intent.errorObserved === 'boolean')
       fields.errorObserved = intent.errorObserved;
@@ -84,10 +74,8 @@ export function wireFields(
 ): ObsFields {
   if (!id) return {};
   const root = /^[a-f0-9]{32}\.[a-f0-9]{32}$/.test(id) ? id.slice(0, 32) : id;
-  const correlation = observer.opaque('correlation', root);
-  const parent = observer.opaque('correlation', id);
   return {
-    ...(correlation ? { correlation } : {}),
-    ...(parent ? { parent } : {}),
+    correlation: observer.opaque('correlation', root),
+    parent: observer.opaque('correlation', id),
   };
 }

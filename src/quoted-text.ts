@@ -1,7 +1,7 @@
 import { getContentType, normalizeMessageContent } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
-import { contactJid, isLid, isPn } from './identity.js';
+import { isLid, isPn } from './identity.js';
 import { messageParticipant } from './output.js';
 import type { QuoteSelector } from './protocol.js';
 import { receiptUserJid } from './send-route.js';
@@ -83,7 +83,6 @@ export function prepareQuote(
       );
     }
   }
-  contactJid(author);
   const content = normalizeMessageContent(target.message);
   const contentType = getContentType(content);
   // rc14 selects one field. Never combine that type with another field's text/caption.

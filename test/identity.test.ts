@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { BaileysEventMap, WASocket } from 'baileys';
+import { sqliteAuth } from '../src/auth.js';
 import { internationalPhone, sameBrazilMobile } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
@@ -169,6 +170,41 @@ test('mapping lookup preserves unknown, known, forward and reverse conflicts acr
     assert.equal(reopened.contactView(pn).historical, true);
   } finally {
     reopened.close();
+  }
+});
+
+test('the SDK key store records both directions of a PN/LID pair and nothing malformed', async () => {
+  const store = new Store(temporary());
+  try {
+    const pairs = () =>
+      store.db
+        .prepare('SELECT pn,lid,source FROM identity_mappings ORDER BY pn')
+        .all()
+        .map((row) => ({ ...row }));
+    const { keys } = sqliteAuth(store).state;
+    const set = (entries: Record<string, unknown>) =>
+      keys.set({ 'lid-mapping': entries as Record<string, string> });
+    await set({
+      '012025550101': '123450001',
+      '12025550101:7': '123450001',
+      '12025550103': 123450003,
+      '12025550104': ['123450004'],
+      '12025550105': '0123450005',
+      '12025550106': null,
+      '123450007_reverse': { user: '12025550107' },
+      _reverse: '12025550108',
+    });
+    assert.deepEqual(pairs(), []);
+    await set({
+      '12025550101': '123450001',
+      '123450002_reverse': '12025550102',
+    });
+    assert.deepEqual(pairs(), [
+      { pn, lid, source: 'baileys.key-store' },
+      { pn: otherPn, lid: otherLid, source: 'baileys.key-store' },
+    ]);
+  } finally {
+    store.close();
   }
 });
 

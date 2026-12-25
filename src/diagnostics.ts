@@ -1,16 +1,3 @@
-// Exact static messages from the pinned libsignal. Other arguments and dynamic strings
-// can contain sessions, identifiers or interpolated exceptions; never forward them.
-const consoleMessages = new Set([
-  'Closing session:',
-  'Opening session:',
-  'Session already closed',
-  'Session already open',
-  'Removing old closed session:',
-  'Closing open session in favor of incoming prekey bundle',
-  'Failed to decrypt message with any known session...',
-  'Decrypted message with closed session.',
-]);
-
 /** A diagnostic value that is safe to log: fixed labels, codes, counters and booleans. */
 export type LogValue = string | number | boolean | null;
 
@@ -26,7 +13,10 @@ export function writeDiagnostic(
   write(JSON.stringify({ at: now().toISOString(), ...record }) + '\n');
 }
 
-/** Project dependency console calls to known labels, never arbitrary strings/objects. */
+/**
+ * Project dependency console calls to one fixed label. Their arguments can contain sessions,
+ * identifiers or interpolated exceptions; never forward them.
+ */
 export function installConsoleDiagnostics(observe?: () => void): () => void {
   const previous = {
     log: console.log,
@@ -35,19 +25,9 @@ export function installConsoleDiagnostics(observe?: () => void): () => void {
     warn: console.warn,
     error: console.error,
   };
-  const diagnostic = (first: unknown): void => {
-    const message =
-      typeof first === 'string' && consoleMessages.has(first)
-        ? first
-        : typeof first === 'string' && first.startsWith('Session error:')
-          ? 'Session decryption error'
-          : 'Dependency diagnostic';
-    try {
-      observe?.();
-    } catch {
-      /* Optional telemetry never changes diagnostics. */
-    }
-    writeDiagnostic({ level: 'diagnostic', message });
+  const diagnostic = (): void => {
+    observe?.();
+    writeDiagnostic({ level: 'diagnostic', message: 'Dependency diagnostic' });
   };
   console.log =
     console.info =
@@ -65,7 +45,6 @@ export function installConsoleDiagnostics(observe?: () => void): () => void {
 }
 
 const sdkMessages = new Set([
-  'failed to decrypt message',
   'failed to process sender key distribution message',
   'stream errored out',
   'error in validating connection',

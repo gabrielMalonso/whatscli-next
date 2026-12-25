@@ -30,7 +30,7 @@ PN and LID histories are never merged. `chat`, `messages`, and `incoming` on a P
 - `messages --jid JID [--limit 20] [--offset 0]`: newest first by sender timestamp.
 - `messages --jid JID --after MESSAGE_ID|none [--limit 20]`: oldest first by sender timestamp after the anchor, including own messages (`--offset` not allowed). Page with `--after <last-id>` while `truncated: true`. For incoming messages in **storage arrival order**, use [`incoming --after`](chat-state.md#read-what-arrived-after-a-message).
 - `search --query TEXT [--jid JID]`: literal Unicode case-folded substring match on current message text and captions (`%` and `_` are literal). Excludes quotes, contact cards, deleted bodies, and private audit data.
-- `--max-text N` (or `WHATSCLI_MAX_TEXT=N`): truncates `text` and `quote.text` to `N` Unicode code points with `textTruncated: true` on `chats`, `messages`, `incoming`, and `search`.
+- `--max-text N` (or `WHATSCLI_MAX_TEXT=N`): truncates `text` and `quote.text` to `N` Unicode code points with `textTruncated: true` on `messages`, `incoming`, and `search`; `chats` accepts it, but its rows carry no message text.
 
 ## Message fields
 
