@@ -10,7 +10,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 export const sdkRepository = 'gabrielMalonso/Baileys';
@@ -400,7 +399,8 @@ function publish(root: string, input: string): void {
         ),
       ),
     );
-    if (record(c.author).login !== 'github-actions[bot]')
+    // Amending or rebasing keeps the bot as author and changes only the committer.
+    if (login(c.author) !== bot || login(c.committer) !== bot)
       throw new Error('Preserve the human-edited dependency branch');
   }
   const prs: unknown = JSON.parse(
@@ -577,7 +577,7 @@ export function landBlocker(
   if (files.length)
     return `PR #${pr.number} changes files outside the SDK pin: ${files.map((f) => `\`${f.path}\` (${f.status})`).join(', ')}.`;
   if (comparison.behindBy > 0)
-    return `PR #${pr.number} is ${comparison.behindBy} commit(s) behind main (out of date or conflicting); the next daily update run rebuilds it on main.`;
+    return `PR #${pr.number} is ${comparison.behindBy} commit(s) behind main (out of date or conflicting); the next daily update run rebuilds it on main, unless main already pins the newest SDK release. In that case close the PR and this issue by hand.`;
   return undefined;
 }
 
@@ -795,10 +795,7 @@ export function dryRunLand(io: LandIo, log: (line: string) => void): LandIo {
   };
 }
 
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (import.meta.main) {
   const root = resolve(import.meta.dirname, '..');
   try {
     switch (process.argv[2]) {

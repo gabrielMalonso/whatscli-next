@@ -255,6 +255,15 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
       assert.equal(archived?.unread, false);
       // The history's mappings and chat pnJid are evidence for the CLI.
       assert.equal((await mapping(cli, jids.anaLid)).pn, jids.anaPn);
+      // The SDK reports an explicit completion, which is not an issue.
+      const status = await cli.execute({ command: 'status' });
+      const { issueHistory } = status as { issueHistory: { code: string }[] };
+      assert.deepEqual(
+        issueHistory.filter(
+          ({ code }) => code === 'history-completion-not-explicit',
+        ),
+        [],
+      );
     } finally {
       await cli.close();
     }
