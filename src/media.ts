@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { constants, open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { Transform } from 'node:stream';
 import type { Readable } from 'node:stream';
@@ -12,7 +12,9 @@ export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export async function prepareFile(path: string) {
   if (!isAbsolute(path))
     throw new CommandError('INVALID_ARGUMENT', 'File path must be absolute');
-  const file = await open(path, 'r');
+  // Opening a named pipe without O_NONBLOCK waits for a writer, and that wait
+  // would also hold shutdown. Regular files read the same either way.
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES)

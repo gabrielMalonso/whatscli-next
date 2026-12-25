@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { prepareFile, saveMedia } from '../src/media.js';
 import { perform } from '../src/operations.js';
 import { createRuntime } from '../src/runtime.js';
@@ -225,5 +235,28 @@ test('concurrent duplicate send requests share one durable attempt while the fir
   } finally {
     finish?.();
     store.close();
+  }
+});
+
+test('a named pipe is refused at once instead of waiting for a writer', async () => {
+  const path = join(temporary(), 'fictional.pipe');
+  execFileSync('mkfifo', [path]);
+  const outcome = prepareFile(path).then(
+    () => 'accepted',
+    (error: unknown) => errorResponse(error),
+  );
+  try {
+    assert.deepEqual(
+      await Promise.race([outcome, delay(2000, 'blocked', { ref: false })]),
+      {
+        ok: false,
+        error: 'Expected a regular file up to 64 MiB',
+        code: 'INVALID_ARGUMENT',
+      },
+    );
+  } finally {
+    // Opening both ends never blocks and releases a reader still waiting.
+    closeSync(openSync(path, constants.O_RDWR | constants.O_NONBLOCK));
+    await outcome;
   }
 });
