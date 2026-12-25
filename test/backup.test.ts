@@ -33,7 +33,6 @@ import type { RequestRecord } from '../src/store.js';
 import { runProbe, spawnDaemon } from './helpers.js';
 
 process.umask(0o077);
-mkdirSync('.tmp', { recursive: true, mode: 0o700 });
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-backup-'));
 const runFile = promisify(execFile);
 const pn = '12025550101@s.whatsapp.net';

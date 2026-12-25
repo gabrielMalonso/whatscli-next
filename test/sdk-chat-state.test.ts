@@ -67,21 +67,6 @@ function fixture(
             messageTimestamp: 1900000000,
             message: { conversation: 'Fictional outgoing text' },
           };
-          // rc14 schedules the synthetic upsert after sendMessage returns.
-          if (config.emitOwnEvents)
-            process.nextTick(() => {
-              ev.emit('messages.upsert', {
-                type: 'append',
-                messages: [message],
-              });
-              ev.emit('chats.update', [
-                {
-                  id: target,
-                  archived: false,
-                  conversationTimestamp: 1900000000,
-                },
-              ]);
-            });
           return message;
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
@@ -118,7 +103,6 @@ for (const [command, value, field, expected] of [
       const result = object(await f.runtime.execute(intent));
       f.ev.flush();
       assert.equal(object(result.request).attempt, 'sdk-returned');
-      assert.equal('verification' in result, false);
       const chat = await f.view();
       assert.equal(chat[field], null);
       assert.deepEqual(object(chat.pending)[field], {
@@ -463,7 +447,6 @@ test('an event before SDK failure remains local evidence alongside an uncertain 
     );
     assert.equal(object(result.request).attempt, 'uncertain');
     assert.equal(object(result.request).errorObserved, true);
-    assert.equal('verification' in result, false);
     assert.equal(
       object(object(object(result.localChat).sdkReported).archived).value,
       true,

@@ -646,8 +646,7 @@ test('legacy intents are never backfilled and groups/explicit LIDs do not acquir
 });
 
 test('a crash inside the only invocation retains the pinned route and uncertain intent without a retry', async () => {
-  // Real local Unix transport tests need a short path even in long worktrees.
-  const directory = mkdtempSync(join(tmpdir(), 'whatscli-route-crash-'));
+  const directory = temporary();
   const child = spawnSync(
     process.execPath,
     [

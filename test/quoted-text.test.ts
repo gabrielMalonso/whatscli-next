@@ -519,7 +519,8 @@ test('quoted snapshots retain only the text of the SDK-selected content field', 
 test('missing, deleted, boundary, unsupported, empty and oversized targets fail before route/intent/invoke', async () => {
   const target = original({ remoteJid: pn, id: 'original', fromMe: false });
   const variants: { messages: WAMessage[]; seed?: (store: Store) => void }[] = [
-    { messages: [] },
+    // Missing target still has a valid recipient; failure must originate at quote selection.
+    { messages: [], seed: (store) => store.observeChat({ id: pn }) },
     {
       messages: [target],
       seed: (store) => store.deleteMessages({ keys: [target.key] }),
@@ -543,13 +544,7 @@ test('missing, deleted, boundary, unsupported, empty and oversized targets fail 
     ].map((message) => ({ messages: [{ ...target, message }] })),
   ];
   for (const variant of variants) {
-    const f = fixture(variant.messages, {
-      ...(variant.seed ? { seed: variant.seed } : {}),
-      // Missing target still has a valid recipient; failure must originate at quote selection.
-      ...(!variant.messages.length
-        ? { seed: (store: Store) => store.observeChat({ id: pn }) }
-        : {}),
-    });
+    const f = fixture(variant.messages, variant);
     try {
       await assert.rejects(
         f.runtime.execute({ ...command, jid: pn }),

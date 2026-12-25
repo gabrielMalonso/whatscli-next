@@ -3,7 +3,6 @@ import { execFile, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -22,7 +21,6 @@ import { contactCard } from '../src/contact-card.js';
 import { fakeDaemon, runCli, runProbe } from './helpers.js';
 
 process.umask(0o077);
-mkdirSync('.tmp', { recursive: true, mode: 0o700 });
 // Keep real Unix socket paths below the platform limit, including in long worktree paths.
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-cli-'));
 const runFile = promisify(execFile);
