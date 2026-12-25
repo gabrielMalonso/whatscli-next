@@ -130,7 +130,7 @@ test('maintain prunes expired segments older than retention window', (t) => {
   assert.equal(existsSync(oldFile), false);
 });
 
-test('observeProcess starts/stops sampler on toggle and cleans up watcher', async (t) => {
+test('observeProcess starts/stops sampler on toggle and stays stopped after stop()', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const dir = tempDir(t);
   const proc = observeProcess(new Observability(dir, 'runtime'));

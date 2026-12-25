@@ -1482,6 +1482,11 @@ test('uncertain concurrent intents survive outage/restart with exact late receip
   assert.equal(f.latest().config.enableRecentMessageCache, false);
   const getMessage = f.latest().config.getMessage;
   assert.ok(getMessage);
+  // Neither the uncertain intent nor a stored own message may reach the SDK's re-relay.
+  assert.equal(
+    await getMessage({ remoteJid: pn, id: result.messageId!, fromMe: true }),
+    undefined,
+  );
   const own = {
     ...incoming,
     key: { ...incoming.key, id: 'fictional-own', fromMe: true },
