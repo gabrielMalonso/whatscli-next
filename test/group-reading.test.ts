@@ -537,7 +537,7 @@ test('messages --after lists later messages oldest first, own included, and page
   }
 });
 
-test('messages --after needs its own socket name, rejects offset and never mixes with a plain listing', () => {
+test('messages with afterId keeps the anchor, defaults limit and offset, and rejects a nonzero offset or an empty ID', () => {
   const after: Command = {
     command: 'messages',
     jid: group,

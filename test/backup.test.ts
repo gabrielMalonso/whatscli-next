@@ -638,7 +638,7 @@ async function cli(directory: string, ...args: string[]) {
   return object(JSON.parse(stdout));
 }
 
-test('offline CLI/socket backup has correlated safe full/compact JSON, errors, and NEW offline daemon recovery', async () => {
+test('offline CLI/socket backup has correlated safe JSON, errors, and NEW offline daemon recovery', async () => {
   const root = temporary();
   const source = join(root, 's');
   const store = new Store(source);

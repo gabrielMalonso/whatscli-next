@@ -452,7 +452,7 @@ test('allowed recipient is the original PN; SDK cache cannot authorize a PN/LID 
   }
 });
 
-test('installed rc14 direct receipts correlate the pinned route before/after SDK return and remain monotonic', async () => {
+test('installed SDK direct receipts correlate the pinned route before/after SDK return and remain monotonic', async () => {
   const f = fixture();
   const wait = gate();
   f.waitSend(wait.promise);

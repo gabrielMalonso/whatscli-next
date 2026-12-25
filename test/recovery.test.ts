@@ -1054,9 +1054,9 @@ test('failed socket cleanup never authorizes an overlapping replacement', async 
   assert.equal(f.latest().active, false);
 });
 
-test('manual reconnect and shutdown await rc14 cleanup already started internally by the SDK', async () => {
+test('manual reconnect and shutdown await cleanup already started internally by the SDK', async () => {
   // Run only the installed end closure with fictional dependencies, never makeWASocket.
-  // rc14 marks closed before awaiting transport cleanup; a second end returns immediately.
+  // The SDK marks closed before awaiting transport cleanup; a second end returns immediately.
   for (const action of ['reconnect', 'stop'] as const) {
     const transport = gate();
     const handlers = gate();
@@ -1132,7 +1132,7 @@ test('manual reconnect and shutdown await rc14 cleanup already started internall
   }
 });
 
-test('closing transport blocks manual/automatic replacement and stop even when rc14 emits close early', async () => {
+test('closing transport blocks manual/automatic replacement and stop even when the SDK emits close early', async () => {
   for (const action of ['manual', 'automatic', 'stop'] as const) {
     const clock = new Clock();
     let active = 0;

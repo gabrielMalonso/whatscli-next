@@ -331,7 +331,7 @@ test('trusted canonical user/root and sticky-root ancestors work; writable nonst
   }
 });
 
-test('CLI full/compact start/status/stop and offline daemon/probe refuse unsafe ancestry without creating log, lock or state', () => {
+test('CLI start/status/stop and offline daemon/probe refuse unsafe ancestry without creating log, lock or state', () => {
   const root = temporary();
   chmodSync(root, 0o777);
   const directory = join(root, 'new', 'state');

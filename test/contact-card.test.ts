@@ -172,7 +172,7 @@ test('builder matches the WhatsApp client card layout with waid from the explici
   );
 });
 
-test('builder escapes vCard properties, keeps long UTF-8 lines unfolded and generates a real rc14 contactMessage offline', async () => {
+test('builder escapes vCard properties, keeps long UTF-8 lines unfolded and generates a real SDK contactMessage offline', async () => {
   const name = '名; Fictional, \\name: 👩🏽‍💻 ' + 'é'.repeat(60);
   const card = contactCard(name, command.phone);
   assert.equal(card.displayName, name);

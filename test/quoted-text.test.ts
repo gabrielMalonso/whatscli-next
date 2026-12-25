@@ -131,7 +131,7 @@ function fixture(
             ...args[2],
             upload: async () => assert.fail('No uploads'),
           });
-          // Exercise rc14 generation AND the actual protobuf wire round trip, without makeWASocket.
+          // Exercise SDK generation AND the actual protobuf wire round trip, without makeWASocket.
           const wire = proto.WebMessageInfo.decode(
             proto.WebMessageInfo.encode(message).finish(),
           );
@@ -208,7 +208,7 @@ test('quote wire selector keeps target ID separate from correlation and requires
   );
 });
 
-test('rc14 quoted generation preserves exact direct/group direction and PN/LID authors offline', async (t) => {
+test('SDK quoted generation preserves exact direct/group direction and PN/LID authors offline', async (t) => {
   for (const [jid, fromMe, participant, author] of [
     [pn, false, undefined, pn],
     [pn, false, null, pn],
@@ -992,7 +992,7 @@ test('quote intent rollback prevents invocation; completion failure keeps origin
   }
 });
 
-test('CLI/socket/full/compact and JSONL preserve quote intent and safe classified errors offline', async () => {
+test('CLI/socket and JSONL preserve quote intent and safe classified errors offline', async () => {
   const f = fixture([
     original({
       remoteJid: lid,

@@ -29,7 +29,7 @@ const jid = '12025550101@s.whatsapp.net';
 const cli = async (directory: string, ...args: string[]) =>
   (await runCli(directory, args)).result;
 
-test('CLI/socket and JSONL expose server response and pending queue membership in full, compact and observed-only queries', async (t) => {
+test('CLI/socket and JSONL expose server response and pending queue membership in normal and observed-only queries', async (t) => {
   const directory = temporary();
   const seed = new Store(directory);
   seed.observeChat({ id: jid, unreadCount: 0, archived: false });
@@ -483,7 +483,7 @@ test('RPC timeout makes one attempt and instructs the caller to inspect the dura
   assert.equal(server.connections(), 1);
 });
 
-test('CLI compact sends one unchanged command, keeps JSON/exit codes, and validates output before I/O', async (t) => {
+test('CLI compact sends one unchanged command, keeps JSON/exit codes, and validates options before I/O', async (t) => {
   const directory = temporary();
   const cardName = '名; Fictional, \\name';
   const cardPhone = '+12025550103';
