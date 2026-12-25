@@ -743,6 +743,14 @@ export class Store {
       'read-reconciliation',
     ])
       this.set(category, jid, null);
+    // An unconfirmed archive was for the deleted conversation: a later one with
+    // this JID must not look archived because of it.
+    for (const category of ['pending-chat', 'sdk-chat-state']) {
+      const state = this.get<{ archived?: unknown }>(category, jid);
+      if (!state?.archived) continue;
+      delete state.archived;
+      this.setOrClear(category, jid, state);
+    }
   }
 
   private buildChatView(jid: string, row: Record<string, unknown>) {
