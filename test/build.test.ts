@@ -6,6 +6,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { stampBuild } from '../scripts/stamp-build.js';
+import { tempDir } from './helpers.js';
 
 const runFile = promisify(execFile);
 process.umask(0o077);
@@ -42,6 +44,27 @@ test('build fingerprint covers emitted JS deterministically without maps, timest
     () => stampBuild(directory),
     /one runtime build fingerprint marker/,
   );
+});
+
+test('build scripts started through a symlinked path still run instead of exiting 0', (t) => {
+  // A copy, so that stamping cannot touch the build under test.
+  const root = fixture();
+  cpSync('dist/scripts', join(root, 'dist/scripts'), { recursive: true });
+  cpSync('dist/src', join(root, 'dist/src'), { recursive: true });
+  const link = join(tempDir(t), 'link');
+  symlinkSync(root, link);
+  const run = (script: string, ...args: string[]) =>
+    spawnSync(process.execPath, [join(link, 'dist/scripts', script), ...args], {
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+  assert.match(run('stamp-build.js').stdout, /^Build fingerprint: sha256:/);
+  const verify = run('verify-build.js', root);
+  assert.match(verify.stderr, /Cannot read tsconfig\.json/);
+  assert.equal(verify.status, 1);
+  const baileys = run('baileys.js', 'fictional-command');
+  assert.match(baileys.stderr, /^Expected verify, update/);
+  assert.equal(baileys.status, 1);
 });
 
 test(

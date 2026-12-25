@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const marker = /\/\* @build-fingerprint \*\/ (?:null|"sha256:[a-f0-9]{64}")/g;
@@ -47,10 +47,7 @@ export function stampBuild(directory: string): string {
   return stamped.fingerprint;
 }
 
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (import.meta.main) {
   const fingerprint = stampBuild(
     fileURLToPath(new URL('../src/', import.meta.url)),
   );

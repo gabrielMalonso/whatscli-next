@@ -10,7 +10,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 export const sdkRepository = 'gabrielMalonso/Baileys';
@@ -795,10 +794,7 @@ export function dryRunLand(io: LandIo, log: (line: string) => void): LandIo {
   };
 }
 
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (import.meta.main) {
   const root = resolve(import.meta.dirname, '..');
   try {
     switch (process.argv[2]) {
