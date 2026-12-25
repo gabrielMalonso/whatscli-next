@@ -577,7 +577,7 @@ export function landBlocker(
   if (files.length)
     return `PR #${pr.number} changes files outside the SDK pin: ${files.map((f) => `\`${f.path}\` (${f.status})`).join(', ')}.`;
   if (comparison.behindBy > 0)
-    return `PR #${pr.number} is ${comparison.behindBy} commit(s) behind main (out of date or conflicting); the next daily update run rebuilds it on main.`;
+    return `PR #${pr.number} is ${comparison.behindBy} commit(s) behind main (out of date or conflicting); the next daily update run rebuilds it on main, unless main already pins the newest SDK release. In that case close the PR and this issue by hand.`;
   return undefined;
 }
 

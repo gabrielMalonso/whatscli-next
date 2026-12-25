@@ -198,6 +198,14 @@ test('out-of-date, conflicting, foreign or wider PRs are never merged', () => {
   }
 });
 
+test('a PR behind main is told to be closed when no update run will rebuild it', () => {
+  const { io } = fake({ comparison: { ...clean, behindBy: 1 } });
+  assert.match(
+    land(io),
+    /rebuilds it on main, unless main already pins the newest SDK release\. In that case close the PR/,
+  );
+});
+
 test('more than one open update PR is refused', () => {
   const { io } = fake({ prs: [pull, { ...pull, number: 8 }] });
   assert.throws(() => land(io), /at most one/);

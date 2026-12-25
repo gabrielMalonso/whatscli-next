@@ -46,7 +46,7 @@ If `pnpm test` fails in `sdk-shapes`, the new SDK emits a different shape; follo
 
    Checks from a dispatched run do not count for branch protection, so the job reports those verified results as commit statuses before merging. Pending or missing CI waits. Anything else leaves the PR open and opens or edits one issue, `Owned Baileys update needs attention` (never duplicated); a later successful merge closes it.
 
-2. **Prepare and publish** (daily only): pins the newest validated release, force-updates the bot branch on top of `main`, and dispatches `CI` on it. A rebuilt head also heals an out-of-date or conflicting PR. It refuses to touch the branch when its last commit was not both authored and committed by `github-actions[bot]`, so a person's added, amended or rebased commit is kept.
+2. **Prepare and publish** (daily only): pins the newest validated release, force-updates the bot branch on top of `main`, and dispatches `CI` on it. A rebuilt head also heals an out-of-date or conflicting PR. It refuses to touch the branch when its last commit was not both authored and committed by `github-actions[bot]`, so a person's added, amended or rebased commit is kept. When `main` already pins the newest release, nothing is rebuilt: close a leftover bot PR and its attention issue by hand.
 
 The daily land step runs first, so a green PR is merged even if its CI completion did not trigger the workflow. Land uses only the workflow token (no PAT, no auto-merge setting).
 
@@ -84,7 +84,7 @@ Most tests build SDK objects by hand, so they keep passing when the SDK changes 
 
 1. Check out the update, install, and run `pnpm sdk:shapes`. It prints a summary to stdout and the changed lines to stderr, by fixture (`-` committed, `+` new).
 2. For each changed line, find the CLI code that reads that field (`src/store-classify.ts`, `src/message-edits.ts`, `src/store.ts`, `src/runtime.ts`) and decide whether its branch still holds. Check 2 often fails too and points at the branch.
-3. Fix the CLI if needed, then run `pnpm sdk:shapes --update` and commit the snapshot with the pin and the fix in a PR a person reviews. The bot's PR may change only the pin files, so it never carries a snapshot update and never lands a shape change by itself.
+3. Fix the CLI if needed, then run `pnpm sdk:shapes --update` and commit the snapshot with the pin and the fix in a PR a person reviews. The bot's PR may change only the pin files, so it never carries a snapshot update and never lands a shape change by itself. After merging yours, close the bot's PR and the attention issue: the update run has nothing left to rebuild.
 
 Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestion` in `test/sdk-shapes.test.ts`, then run `pnpm sdk:shapes --update`. The test fails if a fixture has no CLI check or a snapshot entry has no fixture.
 
