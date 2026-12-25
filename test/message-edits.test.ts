@@ -731,6 +731,31 @@ test('a plain edit whose original is not stored stands in for it until the origi
   }
 });
 
+test('applying an edit does not refresh the PN/LID identity evidence of the original key', () => {
+  const { store } = fixture();
+  const message = original({
+    remoteJid: peer,
+    remoteJidAlt: '12025550101@s.whatsapp.net',
+    id: 'fictional-direct',
+    fromMe: false,
+    participant: '',
+  });
+  const evidence = () =>
+    store.db.prepare('SELECT * FROM identity_mappings').all();
+  try {
+    store.observeMessage(message);
+    // Older than any clock reading the edit could take.
+    store.db.prepare('UPDATE identity_mappings SET observed_at=1').run();
+    const before = evidence();
+    assert.equal(before.length, 1);
+    store.observeMessage(received(edit(message)));
+    assert.equal(text(store, message.key), 'Fictional correction');
+    assert.deepEqual(evidence(), before);
+  } finally {
+    store.close();
+  }
+});
+
 test('an account-perspective edit applies to a stored original only from its own author', () => {
   for (const author of [peer, '900000000000102@lid']) {
     const { store } = fixture();
