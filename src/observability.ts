@@ -197,7 +197,13 @@ function obsDir(directory: string): string {
   return join(directory, 'observability');
 }
 
-function readConfig(directory: string): ObsConfig | null {
+type ConfigRead = {
+  config: ObsConfig | null;
+  /** A configuration exists but is unsafe, malformed or cannot be read. */
+  unreadable: boolean;
+};
+
+function readConfig(directory: string): ConfigRead {
   const path = configPath(directory);
   try {
     checkAncestors(directory);
@@ -210,15 +216,18 @@ function readConfig(directory: string): ObsConfig | null {
       typeof parsed.salt !== 'string' ||
       !Number.isSafeInteger(parsed.generation)
     )
-      return null;
+      return { config: null, unreadable: true };
     return {
-      enabled: parsed.enabled,
-      session: parsed.session,
-      salt: parsed.salt,
-      generation: parsed.generation!,
+      config: {
+        enabled: parsed.enabled,
+        session: parsed.session,
+        salt: parsed.salt,
+        generation: parsed.generation!,
+      },
+      unreadable: false,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    return { config: null, unreadable: !isMissing(error) };
   }
 }
 
@@ -229,7 +238,13 @@ export function configureObservability(
   directory = resolve(directory);
   try {
     ensurePrivateDirectory(directory);
-    const existing = readConfig(directory);
+    const { config: existing, unreadable } = readConfig(directory);
+    // Replacing it would drop the salt that links the digests already recorded.
+    if (unreadable)
+      throw new CommandError(
+        'LOCAL_STATE',
+        'Existing observability.json is unsafe, malformed or unreadable and was not replaced; restore it as an owned 0600 file, or move it away to start a new configuration',
+      );
     const next: ObsConfig = {
       enabled,
       session: existing?.session ?? randomBytes(16).toString('hex'),
@@ -304,6 +319,7 @@ export class Observability {
   readonly directory: string;
   readonly origin: ObsOrigin;
   private config: ObsConfig | null = null;
+  private unreadable = false;
   private activeSegment: { day: string; path: string; bytes: number } | null =
     null;
   private degraded = false;
@@ -321,7 +337,9 @@ export class Observability {
   }
 
   refresh(): void {
-    this.config = readConfig(this.directory);
+    ({ config: this.config, unreadable: this.unreadable } = readConfig(
+      this.directory,
+    ));
     if (!this.config?.enabled) this.activeSegment = null;
   }
 
@@ -432,19 +450,19 @@ export class Observability {
   status() {
     this.refresh();
     const configured = this.config === null ? null : this.config.enabled;
+    const degraded = this.degraded || this.unreadable;
     return {
       configured,
       enabled: this.enabled,
       effective: this.enabled,
-      degraded: this.degraded,
+      degraded,
       dropped: this.dropped,
       session: this.config?.session ?? null,
       generation: this.config?.generation ?? 0,
       limits: { ...OBS_LIMITS },
       directory: obsDir(this.directory),
       scope: 'process-counters',
-      captureCompleteness:
-        this.degraded || this.dropped > 0 ? 'partial' : 'unknown',
+      captureCompleteness: degraded || this.dropped > 0 ? 'partial' : 'unknown',
     };
   }
 

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,6 +33,7 @@ test('disabled observability does not create files or write records', (t) => {
   obs.record('command', { action: 'status', ok: true, code: 'OK' });
   assert.equal(existsSync(join(dir, 'observability')), false);
   assert.equal(obs.status().configured, null);
+  assert.equal(obs.status().degraded, false);
   assert.equal(obs.status().enabled, false);
 });
 
@@ -236,4 +243,38 @@ test('segments keep rotating after number 99, with the newest rows queryable and
   const all = queryObservability(dir, { limit: 500 });
   assert.equal(all.records.at(-1)?.label, 'newest');
   assert.equal(all.records.length, 301);
+});
+
+test('an unsafe or malformed configuration is reported and never replaced', (t) => {
+  const dir = tempDir(t);
+  configureObservability(dir, true);
+  const path = join(dir, 'observability.json');
+  const original = readFileSync(path, 'utf8');
+  const obs = new Observability(dir, 'runtime');
+  const digest = obs.opaque('key', 'fictional');
+  const refused = (expected: string) => {
+    const status = obs.status();
+    assert.equal(status.configured, null);
+    assert.equal(status.enabled, false);
+    assert.equal(status.degraded, true);
+    assert.equal(status.captureCompleteness, 'partial');
+    for (const enabled of [true, false])
+      assert.throws(() => configureObservability(dir, enabled), {
+        code: 'LOCAL_STATE',
+        message: /was not replaced/,
+      });
+    assert.equal(readFileSync(path, 'utf8'), expected);
+  };
+  chmodSync(path, 0o644);
+  refused(original);
+  chmodSync(path, 0o600);
+  for (const malformed of ['{"enabled":tr', '{"enabled":true}', 'null']) {
+    writeFileSync(path, malformed);
+    refused(malformed);
+  }
+  // Restoring the file restores capture with the same digests.
+  writeFileSync(path, original);
+  assert.equal(obs.status().degraded, false);
+  assert.equal(obs.enabled, true);
+  assert.equal(obs.opaque('key', 'fictional'), digest);
 });

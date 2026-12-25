@@ -14,6 +14,7 @@ node dist/src/cli.js --account example observability disable
 - Configuration persists in private `observability.json` (`0600`) inside the data directory and survives restarts.
 - A running daemon watches `observability.json` and reconciles changes automatically (polling on requests if the watcher degrades).
 - `observability status` reports `configured` (`true|false|null`), `enabled`, `effective`, `degraded`, `dropped`, `session`, `generation`, `limits`, `directory`, `scope: "process-counters"`, and `captureCompleteness` (`"partial"` if `degraded || dropped > 0`, else `"unknown"`). `status` returns a compact subset of these fields; `observability status` is never compacted.
+- `configured: null` with `degraded: false` means never configured. `configured: null` with `degraded: true` means `observability.json` exists but is unsafe (owner or permissions), malformed or unreadable: nothing is recorded, and `enable`/`disable` fail with `LOCAL_STATE` without replacing it, because a new secret would break the link with digests already recorded. Restore it as an owned `0600` file, or move it away to start a new configuration.
 - `observability query` never logs itself.
 
 ## What is recorded
