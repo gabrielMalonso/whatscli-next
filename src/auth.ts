@@ -24,7 +24,6 @@ export function sqliteAuth(store: Store): {
   const keys: SignalKeyStore = {
     get<T extends keyof SignalDataTypeMap>(category: T, ids: string[]) {
       const result: Record<string, SignalDataTypeMap[T]> = {};
-      if (ids.length === 0) return result;
       const entries = store.getMany<SignalDataTypeMap[T]>(category, ids);
       for (const [id, value] of entries) {
         // The SDK requires a protobuf instance for this one persisted key category.

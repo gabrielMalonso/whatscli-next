@@ -670,6 +670,36 @@ test('own messages and reactions are neutral: they neither count nor block a rec
   }
 });
 
+test('a reaction stored after its own deletion neither reopens a read chat nor proves a read', () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'own-read-')));
+  try {
+    const reaction = (id: string): WAMessage => ({
+      key: { remoteJid: jid, id, fromMe: false },
+      messageTimestamp: base + 30,
+      message: {
+        reactionMessage: {
+          key: { remoteJid: jid, id: 'previous', fromMe: false },
+          text: '👍',
+        },
+      },
+    });
+    const early = reaction('early-receipt').key;
+    seedChat()(store);
+    // Its body is cleared on arrival, so the stored row looks like a placeholder.
+    store.deleteMessages({ keys: [reaction('deleted').key] });
+    store.observeMessage(reaction('deleted'), true, 'notify');
+    assert.equal(store.chatView(jid)?.unread, false);
+    // The same once a deletion follows a receipt that arrived before the reaction.
+    store.observeOwnReadReceipt(early, base + 40);
+    store.observeMessage(reaction('early-receipt'), true, 'notify');
+    store.deleteMessages({ keys: [early] });
+    store.updateMessage({ key: early, update: { status: 4 } });
+    assert.equal(store.get('own-read', jid), undefined);
+  } finally {
+    store.close();
+  }
+});
+
 test('an unavailable placeholder covered by the read time counts as read; a newer one keeps the chat unread', async () => {
   const placeholder = (id: string, timestamp: number): WAMessage => ({
     key: { remoteJid: jid, id, fromMe: false },

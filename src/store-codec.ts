@@ -7,21 +7,9 @@ export const encode = (value: unknown): string =>
 export const decode = <T>(value: string): T =>
   JSON.parse(value, BufferJSON.reviver) as T;
 
-/** Protobuf toJSON writes enum names. Restore the enum values without dropping extended SDK keys. */
+/** Nested protobufs serialize through toJSON, which writes enum names. Restore the values read here. */
 export function decodeMessage(value: string): WAMessage {
   const message = decode<WAMessage>(value);
-  if (
-    typeof message.messageStubType === 'string' ||
-    typeof message.status === 'string'
-  ) {
-    const enums = proto.WebMessageInfo.fromObject({
-      messageStubType: message.messageStubType,
-      status: message.status,
-    });
-    if (message.messageStubType != null)
-      message.messageStubType = enums.messageStubType ?? null;
-    if (message.status != null) message.status = enums.status ?? null;
-  }
   const normalized = normalizeMessageContent(message.message);
   const protocol = normalized?.protocolMessage;
   if (protocol && typeof protocol.type === 'string')

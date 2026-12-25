@@ -27,6 +27,7 @@ import type {
   WAMessageKey,
   WASocket,
 } from 'baileys';
+import { CommandError } from '../src/errors.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
@@ -400,6 +401,33 @@ test('forward/reverse conflicts, including an edge arriving during lookup, never
       wait.release();
       await f.runtime.close();
     }
+  }
+});
+
+test('a connection lost during route lookup refuses the send with the documented reason and next step', async () => {
+  const f = fixture();
+  const wait = gate();
+  f.waitQuery(wait.promise);
+  try {
+    const sending = f.runtime.execute(command);
+    await f.queryStarted;
+    f.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: undefined, date: new Date() },
+    });
+    wait.release();
+    await assert.rejects(sending, (error: unknown) => {
+      assert.ok(error instanceof CommandError);
+      assert.equal(error.code, 'PRECONDITION_FAILED');
+      assert.equal(error.details?.reason, 'connection-not-open');
+      assert.equal(error.details?.next, 'status');
+      return true;
+    });
+    assert.equal(f.sends.length, 0);
+    assert.equal(await f.request(), null);
+  } finally {
+    wait.release();
+    await f.runtime.close();
   }
 });
 
