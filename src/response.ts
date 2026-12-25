@@ -1,6 +1,9 @@
 import { object } from './protocol.js';
 
-type FormatOptions = { maxText?: number; omitJid?: string };
+type FormatOptions = {
+  maxText?: number | undefined;
+  omitJid?: string | undefined;
+};
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -35,7 +38,7 @@ function compactContactResult(value: unknown): unknown {
   };
 }
 
-function compactChat(value: unknown, maxText?: number): unknown {
+function compactChat(value: unknown): unknown {
   const chat = record(value);
   if (!chat) return value;
   const result = { ...chat };
@@ -59,13 +62,12 @@ function compactChat(value: unknown, maxText?: number): unknown {
   }
   const last = record(chat.lastMessage);
   if (last) {
-    const slim = truncateText({ ...last }, maxText);
+    const slim = { ...last };
     if (
       slim.contentType === 'conversation' ||
       slim.contentType === 'extendedTextMessage'
     )
       delete slim.contentType;
-    if (slim.text === null) delete slim.text;
     result.lastMessage = slim;
   }
   const pending = record(chat.pending);
@@ -100,7 +102,6 @@ function compactQuote(
     const slimRef = { ...ref };
     if (typeof parentJid === 'string' && slimRef.jid === parentJid)
       delete slimRef.jid;
-    if (slimRef.fromMe === null) delete slimRef.fromMe;
     if (slimRef.participant === null) delete slimRef.participant;
     result.reference = slimRef;
   }
@@ -127,11 +128,7 @@ function compactMessage(
   const message = record(value);
   if (!message) return value;
   const result = truncateText({ ...message }, options?.maxText);
-  if (
-    options?.omitJid !== undefined &&
-    typeof options.omitJid === 'string' &&
-    result.jid === options.omitJid
-  )
+  if (typeof options?.omitJid === 'string' && result.jid === options.omitJid)
     delete result.jid;
   if (options?.incoming) {
     if (result.fromMe === false) delete result.fromMe;
@@ -297,27 +294,12 @@ function compactEnvelope(
   }
   if (steadyRecovery(response.recovery, response.connection))
     delete result.recovery;
-  const issues = response.issues;
-  if (
-    !Array.isArray(issues) ||
-    !issues.every((code) => typeof code === 'string')
-  )
-    return result;
-  const active = response.activeIssues;
-  const codes = Array.isArray(active)
-    ? active.map((value) => record(value)?.code)
-    : [];
-  const recorded = new Set(issues);
-  if (
-    !Array.isArray(active) ||
-    !codes.every((code) => typeof code === 'string' && recorded.has(code)) ||
-    new Set(codes).size !== codes.length
-  )
-    return result;
+  const { issues, activeIssues: active } = response;
+  if (!Array.isArray(issues) || !Array.isArray(active)) return result;
   delete result.issues;
   if (active.length === 0) delete result.activeIssues;
   else result.activeIssues = active.map(compactIssue);
-  const inactive = recorded.size - codes.length;
+  const inactive = issues.length - active.length;
   if (healthCommand && inactive > 0) result.inactiveIssues = inactive;
   return result;
 }
@@ -381,11 +363,10 @@ export function formatResponse(
       data = compactStatus(data);
       break;
     case 'chats':
-      if (Array.isArray(data))
-        data = data.map((value) => compactChat(value, maxText));
+      if (Array.isArray(data)) data = data.map(compactChat);
       break;
     case 'chat':
-      data = compactChat(data, maxText);
+      data = compactChat(data);
       break;
     case 'messages':
     case 'search': {
@@ -442,23 +423,8 @@ export function formatResponse(
     case 'read':
     case 'unread': {
       const mutation = record(data);
-      if (mutation) {
-        const result: Record<string, unknown> = {
-          ...mutation,
-          localChat: compactChat(mutation.localChat),
-        };
-        delete result.note;
-        data = result;
-      }
-      break;
-    }
-    case 'resync': {
-      const resync = record(data);
-      if (resync) {
-        const result = { ...resync };
-        delete result.note;
-        data = result;
-      }
+      if (mutation)
+        data = { ...mutation, localChat: compactChat(mutation.localChat) };
       break;
     }
   }

@@ -17,7 +17,7 @@ export type QuoteReference = {
  * reaction whose content this runtime does not read; timestamp is the sender's
  * clock in seconds.
  */
-export type Reaction = {
+type Reaction = {
   emoji: string | null;
   fromMe: boolean | null;
   sender: string | null;
@@ -258,7 +258,7 @@ function quoteOutput(
     ? undefined
     : normalizeMessageContent(context.quotedMessage);
   return {
-    reference: { ...reference, fromMe: null },
+    reference,
     source: context.quotedMessage ? 'embedded' : null,
     state: hidden ?? (getContentType(quoted) ? 'available' : 'unknown'),
     text: messageText(quoted),

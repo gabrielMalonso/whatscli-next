@@ -291,19 +291,8 @@ async function main(): Promise<Record<string, unknown>> {
   const response = await execute(values, positionals, directory);
   Object.assign(fields, resultFields(response.data));
   const omitJid =
-    (action === 'messages' || action === 'search') && values.jid
-      ? values.jid
-      : undefined;
-  return formatResponse(
-    action,
-    response,
-    maxText === undefined && omitJid === undefined
-      ? undefined
-      : {
-          ...(maxText === undefined ? {} : { maxText }),
-          ...(omitJid === undefined ? {} : { omitJid }),
-        },
-  );
+    action === 'messages' || action === 'search' ? values.jid : undefined;
+  return formatResponse(action, response, { maxText, omitJid });
 }
 
 async function execute(
@@ -387,18 +376,7 @@ async function execute(
         'INVALID_ARGUMENT',
         'Use observability enable, disable, status or query',
       );
-    if (
-      subcommand === 'enable' ||
-      subcommand === 'disable' ||
-      subcommand === 'status'
-    )
-      fields.operation = subcommand;
-    if (subcommand === 'disable')
-      observer?.record('command', {
-        action: 'observability',
-        operation: 'disable',
-        phase: 'requested',
-      });
+    fields.operation = subcommand;
     if (subcommand !== 'status')
       configureObservability(directory, subcommand === 'enable');
     const local = new Observability(directory, 'cli').status();
@@ -913,26 +891,21 @@ async function execute(
   return response;
 }
 
-async function finish(
-  result: Record<string, unknown>,
-  error?: unknown,
-): Promise<void> {
+function finish(result: Record<string, unknown>, error?: unknown): void {
   const line = JSON.stringify(result) + '\n';
   process.stdout.write(line);
   if (result.ok === false)
     process.exitCode = foreground ? runtimeExitCode(error) : 1;
   if (!suppress && observer) {
-    const correlation = observer.opaque('correlation', root);
     observer.record('command', {
       ...fields,
-      ...(correlation ? { correlation } : {}),
+      correlation: observer.opaque('correlation', root),
       durationMs: performance.now() - started,
       stdoutBytes: Buffer.byteLength(line),
       ok: result.ok === true,
       code: result.ok === true ? 'OK' : obsCode(result.code),
     });
     if (!observer.enabled) observer.maintain();
-    await observer.close();
   }
 }
 main()

@@ -123,12 +123,10 @@ test('chat true/false/null, zero/manual/unknown counters, activity and pending i
   assert.deepEqual(formatResponse('chat', publicResponse(null)).data, null);
   const mutation = publicResponse({
     request: uncertain,
-    note: 'sdkReported is local SDK evidence; independent observation and phone confirmation remain separate.',
     localChat: full[2],
   });
   const compactMutation = object(formatResponse('read', mutation).data);
   assert.deepEqual(compactMutation.request, uncertain);
-  assert.equal('note' in compactMutation, false);
   assert.deepEqual(object(compactMutation.localChat).pending, full[2]?.pending);
 });
 
@@ -153,7 +151,6 @@ function expandQuote(
     reference: {
       jid: parentJid ?? null,
       participant: null,
-      fromMe: null,
       ...ref,
     },
   };
@@ -518,21 +515,6 @@ test('compact lists active issues with timing and counts inactive history on sta
     [
       { issues: ['decryption-or-integrity-failure'], activeIssues: [active] },
       { activeIssues: [active] },
-    ],
-    // Inconsistent or malformed activity is never trusted to hide history.
-    [
-      { issues: ['initial-sync-timed-out'], activeIssues: [active] },
-      { issues: ['initial-sync-timed-out'], activeIssues: [active] },
-    ],
-    [
-      {
-        issues: ['decryption-or-integrity-failure'],
-        activeIssues: [active, active],
-      },
-      {
-        issues: ['decryption-or-integrity-failure'],
-        activeIssues: [active, active],
-      },
     ],
     [
       { issues: ['decryption-or-integrity-failure'], activeIssues: null },

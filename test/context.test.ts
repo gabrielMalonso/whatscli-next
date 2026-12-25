@@ -170,7 +170,6 @@ test('quotes expose only one embedded text/caption level through SDK wrappers, w
       jid: group,
       id: 'quoted-id',
       participant: other,
-      fromMe: null,
     });
     assert.equal(output.quote?.source, 'embedded');
     assert.equal(output.quote?.state, 'available');
