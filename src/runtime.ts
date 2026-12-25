@@ -258,31 +258,23 @@ export function createRuntime(
    * Once the server has announced pending offline items and the connection is open, expect
    * the end of offline delivery within OFFLINE_SYNC_STALL_MS. Delivery that never ends
    * holds every later message and send ack behind it.
+   *
+   * Callers must own the current socket. Whatever ends the wait (completion, an empty
+   * preview, close, reconnect, intervention, shutdown) cancels the timer, so its callback
+   * runs only while the wait still holds.
    */
-  function armOfflineWatch(current: WASocket, token: object): void {
+  function armOfflineWatch(): void {
     if (
       cancelOfflineWatch ||
       offlineSyncStalled ||
       offlinePending === null ||
       offlinePending <= 0 ||
       connection !== 'open' ||
-      receivedPendingNotifications ||
-      socket !== current ||
-      owner !== token
+      receivedPendingNotifications
     )
       return;
     cancelOfflineWatch = clock.schedule(() => {
       cancelOfflineWatch = undefined;
-      if (
-        stopped ||
-        socket !== current ||
-        owner !== token ||
-        connection !== 'open' ||
-        receivedPendingNotifications ||
-        offlinePending === null ||
-        offlinePending <= 0
-      )
-        return;
       offlineSyncStalled = true;
       // A stall alone is a missed local deadline; with an unhandled stanza or a demanded
       // ack on the same socket it is the shape of a WhatsApp-side change.
@@ -952,7 +944,7 @@ export function createRuntime(
           cancelOfflineWatch?.();
           cancelOfflineWatch = undefined;
         }
-        armOfflineWatch(current, token);
+        armOfflineWatch();
       });
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
         if (owner !== token) return;
@@ -1123,7 +1115,7 @@ export function createRuntime(
           qr = undefined;
           attempts = 0;
           versionRetried = false;
-          armOfflineWatch(current, token);
+          armOfflineWatch();
           enterRecovery({
             state: 'open',
             reason: null,
