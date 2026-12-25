@@ -166,8 +166,9 @@ function options() {
   }
 }
 
-// A string option written without `=` consumes the next argument as its value,
-// so `--text -h` sends the text "-h" rather than requesting help.
+// -h or --help right after a string option sits where its value belongs: let
+// parseArgs refuse it instead of answering with help. Use --text=-h to send
+// that text.
 const helpRequested = (() => {
   for (let index = 0; index < argumentsBeforeTerminator.length; index++) {
     const arg = argumentsBeforeTerminator[index]!;

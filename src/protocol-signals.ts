@@ -19,8 +19,8 @@ type Listeners = { eventNames(): (string | symbol)[] };
 
 /**
  * Whether any root listener is registered for a stanza tag. This is a root-tag observation,
- * narrower than rc14's full dispatch: a listener scoped to other attributes or another first
- * child counts as handling the tag. rc14 routes every stanza through
+ * narrower than the SDK's full dispatch: a listener scoped to other attributes or another first
+ * child counts as handling the tag. The SDK routes every stanza through
  * `CB:<tag>` events, optionally narrowed by attributes or the first child; a tag with no such
  * event at all is one the SDK cannot process, ack or answer.
  */
@@ -35,7 +35,7 @@ export function handlesTag(ws: Listeners, tag: string): boolean {
     );
 }
 
-/** Whether a frame answers a query that is still waiting for it (rc14's `TAG:<id>` waiters). */
+/** Whether a frame answers a query that is still waiting for it (the SDK's `TAG:<id>` waiters). */
 export function awaitedReply(
   ws: { listenerCount(name: string): number },
   frame: BinaryNode,

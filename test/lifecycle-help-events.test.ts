@@ -52,7 +52,7 @@ test('--help and -h anywhere return the help reference with exit 0, even beside 
     assert.equal(stderr, '');
     assert.deepEqual(result, reference.result, args.join(' '));
   }
-  // A string option's separate value is data, not a help request.
+  // Right after a string option, -h sits where its value belongs: refused, not help.
   for (const args of [
     ['send', '--jid', 'x', '--key', 'k', '--text', '-h'],
     ['search', '--query', '--help'],

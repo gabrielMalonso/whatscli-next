@@ -249,7 +249,7 @@ function compactEnvelope(
 ): Record<string, unknown> {
   const result = { ...response };
   const healthCommand = action === 'status' || action === 'start';
-  // Internal RPC correlation ID and static provenance invariants belong in full output.
+  // Drop the internal RPC correlation ID and provenance that never varies.
   delete result.id;
   if (result.source === 'local') delete result.source;
   if (result.coverage === 'partial') delete result.coverage;
@@ -293,7 +293,7 @@ function compactIssue(value: unknown): unknown {
   return { ...issue, last24h: slim };
 }
 
-/** Status keeps capture health and loss counters; full detail stays in full output and `observability status`. */
+/** Status keeps capture health and loss counters; `observability status` has the full detail. */
 function compactObservability(value: unknown): unknown {
   const observability = record(value);
   if (!observability) return value;
@@ -321,7 +321,7 @@ function compactStatus(value: unknown): unknown {
   const result = { ...status };
   if ('observability' in status)
     result.observability = compactObservability(status.observability);
-  // Active issues stay in the envelope; the timed history of every code is in full output.
+  // The envelope carries the active issues and, as `inactiveIssues`, a count of the others.
   if (Array.isArray(status.issueHistory)) delete result.issueHistory;
   return result;
 }
@@ -349,7 +349,7 @@ export function formatResponse(
     case 'messages':
     case 'search':
     case 'incoming': {
-      // Same array type as full output; omit repeated JID when caller already filtered by --jid.
+      // Data stays an array; omit repeated JID when caller already filtered by --jid.
       if (Array.isArray(data)) {
         data = data.map((value) =>
           compactMessage(value, { omitJid: options?.omitJid, maxText }),

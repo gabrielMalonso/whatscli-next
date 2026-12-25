@@ -856,7 +856,7 @@ export function createRuntime(
     try {
       current = socketFactory({
         ...(announced ? { version: announced } : {}),
-        // rc14 mutates its creds object before emitting/handling updates. Isolate each
+        // The SDK mutates its creds object before emitting/handling updates. Isolate each
         // socket, and copy only updates from the current owner into durable auth state.
         auth: {
           creds: decode<AuthenticationCreds>(encode(auth.state.creds)),
@@ -1087,7 +1087,7 @@ export function createRuntime(
       }),
     );
     current.ev.on('connection.update', (update) => {
-      // Observe SDK cleanup separately from the transport: rc14 can emit this while
+      // Observe SDK cleanup separately from the transport: the SDK can emit this while
       // ws.isClosing, or return early from end() while another end is still running.
       const admitted = owner === token;
       if (update.connection === 'close') closed();
@@ -1827,7 +1827,7 @@ export function createRuntime(
       destination: observability.opaque('resource', key.remoteJid ?? ''),
       participant: observability.opaque('resource', key.participant ?? ''),
       fromMe: key.fromMe ?? undefined,
-      // rc14 status is evidence only; participant receipt events remain separate and unclassified.
+      // The SDK's status is evidence only; participant receipt events remain separate and unclassified.
       acceptance: status === 2 ? 'server-ack' : undefined,
       delivery: status === 3 ? 'delivered' : undefined,
       read: status === 4 ? 'read' : undefined,

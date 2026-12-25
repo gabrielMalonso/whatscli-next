@@ -23,7 +23,7 @@ export function activityTimestamp(
 ): number | null {
   if (value == null) return null;
   // Persisted protobuf Longs can be decimal text or plain {low,high,unsigned} objects.
-  // rc14's toNumber alone reads only low from a plain object; restore the full value.
+  // The SDK's toNumber alone reads only low from a plain object; restore the full value.
   const timestamp = toNumber(
     proto.Conversation.fromObject({ conversationTimestamp: value })
       .conversationTimestamp ?? 0,
