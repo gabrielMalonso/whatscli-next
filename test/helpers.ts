@@ -30,7 +30,7 @@ function parseLine(stdout: string): Json {
 export async function runCli(
   directory: string | undefined,
   args: readonly string[],
-  options: { timeout?: number; env?: NodeJS.ProcessEnv } = {},
+  options: { env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ code: number; result: Json; stderr: string }> {
   const cliArgs =
     directory === undefined
@@ -38,7 +38,7 @@ export async function runCli(
       : ['dist/src/cli.js', '--data-dir', directory, ...args];
   try {
     const { stdout, stderr } = await runFile(process.execPath, cliArgs, {
-      timeout: options.timeout ?? 15000,
+      timeout: 15000,
       env: options.env ?? process.env,
     });
     return { code: 0, result: parseLine(stdout), stderr };
