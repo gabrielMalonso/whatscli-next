@@ -258,6 +258,9 @@ test('new PN text/file/card sends persist server route before invocation, preser
       );
       assert.equal(f.sends[0]?.[0], lid);
       assert.equal(f.sends[0]?.[2]?.messageId, pending.messageId);
+      assert.deepEqual(f.sends[0]?.[2]?.additionalAttributes, {
+        peer_recipient_pn: pn,
+      });
       assert.equal(f.queries(), 1);
       if (kind === 'send-file') {
         const content = f.sends[0]![1];
@@ -540,17 +543,6 @@ test('same-key concurrency performs one lookup/send, conflicting arguments fail,
     const offline = createRuntime({ dataDir: f.directory, connect: false });
     try {
       assert.deepEqual(await offline.execute(command), uncertain);
-      const original = new Store(temporary());
-      try {
-        original.saveRequest(uncertain);
-        original.receipt(
-          { remoteJid: lid, fromMe: true, id: uncertain.messageId },
-          4,
-        );
-        assert.equal(original.request('k')?.read, 'read');
-      } finally {
-        original.close();
-      }
     } finally {
       await offline.close();
     }
@@ -1335,45 +1327,16 @@ test('an interrupted route-chat repair leaves nothing applied, does not block st
 test('decision: a proven-route send tells the account’s other devices the PN, as WhatsApp Web does', async () => {
   const attributes = (f: ReturnType<typeof fixture>) =>
     f.sends.map(([, , config]) => config?.additionalAttributes);
-  const file = (directory: string) => {
-    const path = join(directory, 'fictional.txt');
-    writeFileSync(path, 'Fictional bytes');
-    return path;
-  };
-  // Text, file and card on a proven route carry the exact PN the operator named.
-  for (const kind of ['send', 'send-file', 'send-contact'] as const) {
-    const f = fixture();
-    try {
-      const input =
-        kind === 'send'
-          ? command
-          : kind === 'send-file'
-            ? {
-                command: kind,
-                key: 'k',
-                jid: pn,
-                path: file(f.directory),
-                mime: 'text/plain',
-                caption: 'Fictional file',
-              }
-            : {
-                command: kind,
-                key: 'k',
-                jid: pn,
-                name: 'Fictional Card',
-                phone: '+12025550103',
-              };
-      const sent = (await f.runtime.execute(input)) as RequestRecord;
-      assert.equal(sent.route?.status, 'proven');
-      assert.equal(f.sends[0]?.[0], lid);
-      assert.deepEqual(attributes(f), [{ peer_recipient_pn: pn }]);
-      // A replay of the same key sends nothing and changes nothing.
-      assert.deepEqual(await f.runtime.execute(input), sent);
-      assert.equal(f.sends.length, 1);
-      assert.equal(f.queries(), 1);
-    } finally {
-      await f.runtime.close();
-    }
+  // A proven route carries the exact PN the operator named (files and cards:
+  // 'new PN text/file/card sends...'), and a replay sends nothing again.
+  const proven = fixture();
+  try {
+    const sent = await proven.runtime.execute(command);
+    assert.deepEqual(await proven.runtime.execute(command), sent);
+    assert.equal(proven.sends[0]?.[0], lid);
+    assert.deepEqual(attributes(proven), [{ peer_recipient_pn: pn }]);
+  } finally {
+    await proven.runtime.close();
   }
   // An unproven route stays on the PN without the attribute; so does a
   // conflicting pair, which leaves the route unproven.

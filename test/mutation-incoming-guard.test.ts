@@ -918,7 +918,7 @@ test('an earlier undecryptable reply blocks the guard and surfaces as newest onc
   }
 });
 
-test('a reply decrypted while the SDK sends the patch is reported as changed', async () => {
+test('a deleted undecryptable reply does not block the guard, and a re-delivery during the patch is no change', async () => {
   let during = () => {};
   const f = fixture(
     [
@@ -939,24 +939,11 @@ test('a reply decrypted while the SDK sends the patch is reported as changed', a
     });
     during = () =>
       f.receive(incoming('in-0', 1700000100, 'Fictional re-delivery'));
-    let result = object(
+    const result = object(
       await f.runtime.execute(guarded('mark-read', 'quiet', 'in-2')),
     );
     // A re-delivery of already readable content keeps its position.
     assert.equal(object(result.feedback).latestIncomingChanged, false);
-    during = () =>
-      f.receive({
-        key: { remoteJid: jid, id: 'c-late', fromMe: false },
-        messageTimestamp: 1700000130,
-        message: { conversation: 'Fictional decrypted during the call' },
-      });
-    result = object(
-      await f.runtime.execute(guarded('archive', 'changed', 'in-2')),
-    );
-    assert.equal(object(result.feedback).latestIncomingChanged, true);
-    assert.deepEqual(object(result.feedback).newerIncoming, [
-      { id: 'c-late', timestamp: 1700000130, available: true },
-    ]);
   } finally {
     await f.close();
   }
@@ -997,7 +984,7 @@ test('a reply stored while the SDK sends the patch is reported, not hidden', asy
   );
   receive = f.receive;
   try {
-    const intent = guarded('mark-read', 'during', 'in-a');
+    const intent = guarded('archive', 'during', 'in-a');
     const result = object(await f.runtime.execute(intent));
     assert.equal(object(result.request).attempt, 'sdk-returned');
     assert.equal(object(result.feedback).latestIncomingChanged, true);

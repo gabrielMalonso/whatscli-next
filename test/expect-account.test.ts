@@ -100,25 +100,6 @@ test('expectations normalize to the PN user part and never accept a LID', () => 
   assert.equal(accountUser(undefined), null);
 });
 
-test('wireRequest attaches expectAccount directly to guarded commands', () => {
-  const guarded = parseCommand({
-    command: 'archive',
-    jid: chat,
-    key: 'fictional-key',
-    value: true,
-    ifLatestIncoming: 'FICTIONAL-IN-001',
-  });
-  const wire = wireRequest(guarded, phone);
-  assert.equal(wire.command, 'archive');
-  assert.equal(wire.expectAccount, phone);
-  assert.deepEqual(parseRequest(JSON.stringify({ ...wire, id: 'fictional' })), {
-    id: 'fictional',
-    command: guarded,
-    expectAccount: phone,
-  });
-  assert.equal(wireRequest(guarded), guarded);
-});
-
 test('a repeated --expect-account is refused before any request', async () => {
   const directory = temporary();
   const result = await cli(
@@ -135,7 +116,13 @@ test('a repeated --expect-account is refused before any request', async () => {
 });
 
 test('wireRequest round-trips expectAccount and rejects invalid values', () => {
-  const command = parseCommand({ command: 'chats', limit: 5 });
+  const command = parseCommand({
+    command: 'archive',
+    jid: chat,
+    key: 'fictional-key',
+    value: true,
+    ifLatestIncoming: 'FICTIONAL-IN-001',
+  });
   assert.equal(wireRequest(command), command);
   const wire = wireRequest(command, phone);
   assert.deepEqual(wire, { ...command, expectAccount: phone });

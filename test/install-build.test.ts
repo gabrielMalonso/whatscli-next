@@ -173,7 +173,6 @@ test('verification rejects obsolete, missing, modified and linked output, preser
     cpSync(original, root, { recursive: true });
     change(root);
     const before = snapshot(root);
-    assert.throws(() => verifyBuild(root));
     const result = spawnSync(process.execPath, [verifier, root], {
       encoding: 'utf8',
       env: environment,

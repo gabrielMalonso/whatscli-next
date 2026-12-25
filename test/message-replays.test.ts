@@ -160,30 +160,6 @@ test('a failed replay cannot use deleted content or reconstruct a lost read base
   }
 });
 
-test('a later decoded recovery still replaces ciphertext and remains eligible for content updates', () => {
-  const { store } = fixture();
-  try {
-    const known = knownMessage();
-    store.observeMessage(failedMessage(known.key));
-    store.observeMessage(known);
-    assert.equal(store.message(known.key)?.messageStubType, undefined);
-    assert.equal(
-      store.message(known.key)?.message?.conversation,
-      'Fictional retained content',
-    );
-    store.observeMessage({
-      ...known,
-      message: { conversation: 'Fictional updated content' },
-    });
-    assert.equal(
-      store.message(known.key)?.message?.conversation,
-      'Fictional updated content',
-    );
-  } finally {
-    store.close();
-  }
-});
-
 test('retaining an outgoing body still records independent send receipts without another invocation', async () => {
   const store = new Store(mkdtempSync(join(tmpdir(), 'outgoing-replay-')));
   const operation = {

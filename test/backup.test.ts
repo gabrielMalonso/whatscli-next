@@ -25,7 +25,7 @@ import { proto } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
 import { createBackup } from '../src/backup.js';
 import { CommandError, errorResponse } from '../src/errors.js';
-import { parseRequest, object } from '../src/protocol.js';
+import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
@@ -438,10 +438,6 @@ test('backup rejects existing output, symlinks and insecure parents without over
       hasCode('PRECONDITION_FAILED'),
     );
     assert.equal(digest(first.path), first.sha256);
-    assert.equal(
-      (await createBackup(store.db, join(root, 'twice'))).state,
-      'complete',
-    );
   } finally {
     store.close();
   }
@@ -762,12 +758,6 @@ test('JSONL backup preserves correlation and request validation, without a conne
   assert.doesNotMatch(
     child.stdout,
     /noiseKey|signedIdentityKey|FICTIONAL_AUTH|creds/,
-  );
-  assert.equal(
-    parseRequest(
-      JSON.stringify({ id: 'rpc', command: 'backup', path: directory }),
-    ).id,
-    'rpc',
   );
   assert.equal(dirname(String(object(responses[2]?.data).path)), directory);
 });

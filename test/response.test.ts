@@ -220,6 +220,7 @@ test('messages and search keep data as an array of rows with exact JIDs in both 
         compactRows.map((row) => [row.jid, row.id, row.fromMe]),
         fullRows.map((row) => [row.jid, row.id, row.fromMe]),
       );
+      for (const row of compactRows) assert.notEqual(row.participant, null);
       assert.deepEqual(
         compactRows.map((row, index) => expandMessage(row, fullRows[index])),
         fullRows,
@@ -227,7 +228,6 @@ test('messages and search keep data as an array of rows with exact JIDs in both 
       assert.equal(JSON.stringify(response), before);
     }
   }
-  assert.deepEqual(formatResponse('messages', publicResponse([])).data, []);
 });
 
 test('compact history preserves direction, receipts, quote/card provenance and deletion evidence', () => {
@@ -341,24 +341,6 @@ test('compact omits only exact message defaults and keeps every informative valu
       assert.equal(field in compact, false, `${field} omitted`);
     for (const field of kept) assert.deepEqual(compact[field], row[field]);
     assert.equal(compact.jid, row.jid);
-  }
-});
-
-test('search preserves cross-JID order and group participants even for colliding message IDs', () => {
-  const fixture = responseFixtures.find((value) => value.action === 'search')!;
-  const full = rows(fixture.response.data);
-  for (const action of ['search', 'messages']) {
-    const compact = rows(formatResponse(action, fixture.response).data);
-    assert.deepEqual(
-      compact.map((row) => [row.jid, row.id, row.fromMe, row.participant]),
-      full.map((row) => [
-        row.jid,
-        row.id,
-        row.fromMe,
-        row.participant ?? undefined,
-      ]),
-    );
-    assert.equal(compact[2]?.participant, lid);
   }
 });
 

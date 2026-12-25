@@ -450,91 +450,9 @@ test('revocation before the original, including protocol wrappers, targets the S
   }
 });
 
-test('real SDK REVOKE processing/buffering cannot override an inconsistent raw chat or participant target', async () => {
-  for (const mode of ['immediate', 'buffered', 'merged'])
-    for (const conflict of ['participant', 'chat', 'none']) {
-      const events = makeEventBuffer(pino({ level: 'silent' }));
-      const f = fixture(temporary(), events);
-      const actorKey = {
-        remoteJid: group,
-        id: 'collision',
-        fromMe: false,
-        participant: pn,
-      };
-      const otherKey = { ...actorKey, participant: other };
-      const chatKey = { ...actorKey, remoteJid: '120363000000000002@g.us' };
-      const notification: WAMessage = {
-        ...message({ ...actorKey, id: 'notification' }),
-        message: {
-          protocolMessage: {
-            type: proto.Message.ProtocolMessage.Type.REVOKE,
-            key: {
-              id: 'collision',
-              fromMe: true,
-              remoteJid: conflict === 'chat' ? chatKey.remoteJid : group,
-              participant: conflict === 'participant' ? other : pn,
-            },
-          },
-        },
-      };
-      try {
-        f.emit('messages.upsert', {
-          type: 'notify',
-          messages: [message(actorKey), message(otherKey), message(chatKey)],
-        });
-        if (mode !== 'immediate') events.buffer();
-        if (mode === 'merged')
-          f.emit('messages.upsert', {
-            type: 'append',
-            messages: [message(actorKey), message(otherKey), message(chatKey)],
-          });
-        f.emit('messages.upsert', { type: 'notify', messages: [notification] });
-        await sdkRevocation(events, notification);
-        events.flush();
-        const output = await f.list(group);
-        assert.equal(
-          output.find(
-            (item) => item.id === 'collision' && item.participant === pn,
-          )?.text,
-          conflict === 'none' ? null : 'Fictional original body',
-          `${mode}/${conflict}`,
-        );
-        assert.equal(
-          output.find(
-            (item) => item.id === 'collision' && item.participant === other,
-          )?.text,
-          'Fictional original body',
-        );
-        assert.equal(
-          (await f.list(chatKey.remoteJid))[0]?.text,
-          'Fictional original body',
-        );
-      } finally {
-        await f.runtime.close();
-        events.destroy();
-      }
-      const reopened = new Store(f.directory);
-      try {
-        assert.equal(
-          reopened.message(actorKey)?.message?.conversation ?? null,
-          conflict === 'none' ? null : 'Fictional original body',
-        );
-        assert.equal(
-          reopened.message(otherKey)?.message?.conversation,
-          'Fictional original body',
-        );
-        assert.equal(
-          reopened.message(chatKey)?.message?.conversation,
-          'Fictional original body',
-        );
-      } finally {
-        reopened.close();
-      }
-    }
-});
-
-test('real SDK administrative revocations preserve exact directions and require an identifiable original author', async () => {
+test('real SDK administrative revocations preserve exact directions, require an identifiable original author and refuse a conflicting chat or participant target', async () => {
   const self = '12025550199@s.whatsapp.net';
+  const elsewhere = '120363000000000002@g.us';
   const cases: {
     own: boolean;
     target: WAMessageKey;
@@ -557,6 +475,17 @@ test('real SDK administrative revocations preserve exact directions and require 
       target: { fromMe: false, participant: other },
       deleted: null,
     },
+    // The raw notification names another participant, or another chat.
+    {
+      own: false,
+      target: { fromMe: true, participant: other },
+      deleted: null,
+    },
+    {
+      own: false,
+      target: { remoteJid: elsewhere, fromMe: true, participant: pn },
+      deleted: null,
+    },
     { own: true, target: {}, deleted: null },
     { own: true, target: { fromMe: false, participant: self }, deleted: null },
   ];
@@ -572,6 +501,9 @@ test('real SDK administrative revocations preserve exact directions and require 
       };
       const own = { ...incoming, fromMe: true, participant: self };
       const another = { ...incoming, participant: other };
+      const foreign = { ...incoming, remoteJid: elsewhere };
+      const seeds = () =>
+        [incoming, own, another, foreign].map((key) => message(key));
       const content = await generateWAMessageContent(
         { delete: { remoteJid: group, id: 'collision', ...entry.target } },
         {
@@ -592,20 +524,20 @@ test('real SDK administrative revocations preserve exact directions and require 
       try {
         f.emit('messages.upsert', {
           type: 'notify',
-          messages: [message(incoming), message(own), message(another)],
+          messages: seeds(),
         });
         if (mode !== 'immediate') events.buffer();
         if (mode === 'merged')
           f.emit('messages.upsert', {
             type: 'append',
-            messages: [message(incoming), message(own), message(another)],
+            messages: seeds(),
           });
         f.emit('messages.upsert', { type: 'notify', messages: [notification] });
         await sdkRevocation(events, notification);
         events.flush();
         f.emit('messages.upsert', {
           type: 'append',
-          messages: [message(incoming), message(own), message(another)],
+          messages: seeds(),
         });
         const output = await f.list(group);
         assert.equal(
@@ -628,6 +560,10 @@ test('real SDK administrative revocations preserve exact directions and require 
           )?.text,
           'Fictional original body',
         );
+        assert.equal(
+          (await f.list(elsewhere))[0]?.text,
+          'Fictional original body',
+        );
       } finally {
         await f.runtime.close();
         events.destroy();
@@ -644,6 +580,10 @@ test('real SDK administrative revocations preserve exact directions and require 
         );
         assert.equal(
           reopened.message(another)?.message?.conversation,
+          'Fictional original body',
+        );
+        assert.equal(
+          reopened.message(foreign)?.message?.conversation,
           'Fictional original body',
         );
       } finally {

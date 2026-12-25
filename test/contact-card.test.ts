@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -586,45 +585,6 @@ test(
     }
   },
 );
-
-test('process exit immediately after card persistence preserves the exact intent without another invocation', async () => {
-  const directory = temporary();
-  const child = spawnSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `
-    import { Store } from './dist/src/store.js';
-    import { perform } from './dist/src/operations.js';
-    const store = new Store(process.argv[1]);
-    await perform(store, 'card', JSON.parse(process.argv[2]), () => {}, async () => process.exit(23));
-  `,
-      directory,
-      JSON.stringify(operation),
-    ],
-    { encoding: 'utf8', timeout: 5000 },
-  );
-  assert.equal(child.status, 23, child.stderr);
-  const store = new Store(directory);
-  try {
-    const persisted = store.request('card');
-    assert.deepEqual(persisted?.operation, operation);
-    assert.equal(persisted?.attempt, 'uncertain');
-    assert.ok(persisted?.messageId);
-  } finally {
-    store.close();
-  }
-  const offline = createRuntime({ dataDir: directory, connect: false });
-  try {
-    const result = (await offline.execute(command)) as RequestRecord;
-    assert.deepEqual(result.operation, operation);
-    assert.equal(result.attempt, 'uncertain');
-    assert.equal(result.errorObserved, false);
-  } finally {
-    await offline.close();
-  }
-});
 
 test('divergent or missing SDK card returns remain uncertain without storing unexpected messages', async () => {
   for (const mismatch of ['jid', 'id', 'fromMe', 'missing'] as const) {

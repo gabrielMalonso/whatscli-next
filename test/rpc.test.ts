@@ -135,7 +135,8 @@ test('RPC rejects malformed, mismatched and incomplete fragmented responses with
       return;
     }
     socket.end(
-      JSON.stringify(mode === 'mismatch' ? 'different-id' : request.id) +
+      // A message ID cannot be accepted as the response's RPC correlation.
+      JSON.stringify(mode === 'mismatch' ? request.messageId : request.id) +
         ',"ok":' +
         (mode === 'wrong-ok' ? '"true"' : 'true') +
         '}\n',
@@ -143,7 +144,12 @@ test('RPC rejects malformed, mismatched and incomplete fragmented responses with
   });
   for (mode of ['malformed', 'mismatch', 'wrong-ok', 'closed']) {
     await assert.rejects(
-      rpc(server.directory, { command: 'request', key: 'fictional-uncertain' }),
+      rpc(server.directory, {
+        command: 'download',
+        jid: '123450001@lid',
+        messageId: 'fictional-download-id',
+        path: '/fictional/output',
+      }),
       (error) => error instanceof RpcError && error.code === 'PROTOCOL',
     );
   }

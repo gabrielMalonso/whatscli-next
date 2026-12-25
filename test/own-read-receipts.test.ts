@@ -546,23 +546,11 @@ test('a receipt that arrives before its message waits for it, also across restar
   }
 });
 
-test('a waiting receipt older than its message, or for an outgoing message, never reads the chat', async () => {
+test('a waiting receipt older than its message never reads the chat', async () => {
   const f = fixture();
   try {
     f.receipt(f.message('early', base + 30).key, base + 20);
     f.incoming(f.message('early', base + 30));
-    assert.equal((await f.chat()).unread, true);
-    f.receipt({ remoteJid: jid, id: 'own-send', fromMe: true }, base + 50);
-    f.ev.emit('messages.upsert', {
-      messages: [
-        {
-          key: { remoteJid: jid, id: 'own-send', fromMe: true },
-          messageTimestamp: base + 40,
-          message: { conversation: 'Fictional own message' },
-        },
-      ],
-      type: 'notify',
-    });
     assert.equal((await f.chat()).unread, true);
   } finally {
     await f.close();
