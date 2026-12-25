@@ -473,3 +473,48 @@ test('reactions, envelopes and system stubs stay out; undecryptable messages cou
     await f.close();
   }
 });
+
+test('archive names a history-sync author too, and refuses an unknown one before any intent', async () => {
+  const named = fixture(group, [
+    {
+      ...text('g-history', false, T),
+      participant: '200000000000302:4@lid',
+    },
+  ]);
+  try {
+    for (const value of [true, false])
+      assert.deepEqual(await named.mark('archive', value), {
+        last: T,
+        messages: [
+          {
+            id: 'g-history',
+            fromMe: false,
+            timestamp: T,
+            participant: '200000000000302@lid',
+          },
+        ],
+      });
+  } finally {
+    await named.close();
+  }
+  const anonymous = fixture(group, [text('g-anonymous', false, T)]);
+  try {
+    await assert.rejects(
+      anonymous.mark('archive', true),
+      (error) =>
+        error instanceof CommandError &&
+        error.code === 'PRECONDITION_FAILED' &&
+        error.details?.reason === 'incomplete-message-key',
+    );
+    assert.equal(anonymous.sent.length, 0);
+    assert.equal(
+      await anonymous.runtime.execute({
+        command: 'request',
+        key: 'fictional-archive-1',
+      }),
+      null,
+    );
+  } finally {
+    await anonymous.close();
+  }
+});

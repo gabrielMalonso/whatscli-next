@@ -767,3 +767,41 @@ test('decision: reading through the CLI never marks read, even after own receipt
     await f.close();
   }
 });
+
+// Deleted content is an unavailable placeholder: reading up to it, or a receipt
+// for it, reads the chat (docs/internals/read-unread.md, Settling).
+for (const kind of ['1:1', 'group'] as const)
+  for (const how of ['revoke', 'delete for me'] as const)
+    for (const read of ['deleted', 'earlier'] as const)
+      test(`${kind}: after a ${how} of the newest message, a receipt for the ${read} one reads the chat`, async () => {
+        const chatJid = kind === 'group' ? group : jid;
+        const sender = kind === 'group' ? author : undefined;
+        const f = fixture(seedChat(0, chatJid));
+        try {
+          const earlier = f.incoming(
+            f.message('earlier', base + 10, chatJid, sender),
+          );
+          const deleted = f.incoming(
+            f.message('deleted', base + 20, chatJid, sender),
+            2,
+          );
+          assert.equal((await f.chat(chatJid)).unread, true);
+          if (how === 'revoke')
+            await f.notify({
+              key: { ...deleted.key, id: 'revocation' },
+              messageTimestamp: base + 30,
+              message: {
+                protocolMessage: {
+                  type: proto.Message.ProtocolMessage.Type.REVOKE,
+                  key: { remoteJid: chatJid, id: 'deleted', fromMe: true },
+                },
+              },
+            });
+          else f.ev.emit('messages.delete', { keys: [deleted.key] });
+          assert.equal((await f.chat(chatJid)).unread, true);
+          f.receipt((read === 'deleted' ? deleted : earlier).key, base + 40);
+          assert.equal((await f.chat(chatJid)).unread, false);
+        } finally {
+          await f.close();
+        }
+      });

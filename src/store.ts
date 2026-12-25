@@ -158,6 +158,18 @@ function incrementMessages(
   });
 }
 
+/** The author a chat mutation range names; a group cannot cite an unknown one. */
+function rangeAuthor(jid: string, message: WAMessage): string | null {
+  const participant = messageParticipant(message);
+  if (!message.key.fromMe && !participant && jid.endsWith('@g.us'))
+    throw new CommandError(
+      'PRECONDITION_FAILED',
+      'An incoming group message in the message range has no recorded author; nothing was changed',
+      { details: { reason: 'incomplete-message-key' } },
+    );
+  return participant ? jidNormalizedUser(participant) : null;
+}
+
 /**
  * Receipts are cumulative: reading the newest receipted messages reads
  * everything older. Every counted message at that second needs its own
@@ -1612,9 +1624,16 @@ export class Store {
           found.set(id, {
             id,
             timestamp: frontier.timestamp,
-            placeholder: false,
+            // Its increment counted it; a deletion since makes it unavailable.
+            placeholder: this.incomingDeleted(jid, id),
           });
     return [...found.values()];
+  }
+
+  private incomingDeleted(jid: string, id: string): boolean {
+    return !!this.statement(
+      'SELECT 1 FROM message_deletions WHERE jid=? AND id=? AND from_me=0',
+    ).get(jid, id);
   }
 
   private newestIncomingTimestamp(jid: string): number | null {
@@ -1678,7 +1697,15 @@ export class Store {
       timestamp <= 0 ||
       readAt < timestamp ||
       timestamp <= (this.get<number>('chat-deleted-through', jid) ?? 0) ||
-      !isIncomingUserMessage(decodeMessage(String(row.json)))
+      // A deleted row no longer looks like a person's message; the increment
+      // that counted it proves it was one.
+      !(
+        isIncomingUserMessage(decodeMessage(String(row.json))) ||
+        (this.get<CounterFrontier>('counter-frontier', jid)?.ids.includes(
+          key.id,
+        ) &&
+          this.incomingDeleted(jid, key.id))
+      )
     )
       return;
     const current = this.get<OwnReadCoverage>('own-read', jid);
@@ -2144,6 +2171,18 @@ export class Store {
       // The all:true event carries no server time/range. A late old/undated arrival is uncertain.
       this.markDeleted(message.key, 'chat-delete-boundary', barrier);
     }
+    // A deletion names the author; this history copy carries it only on the message.
+    const author = fromMe || participant ? null : messageParticipant(message);
+    const authored =
+      author && !this.deletion(message.key)
+        ? this.deletion({ ...message.key, participant: author })
+        : undefined;
+    if (authored?.source)
+      this.redactStored(
+        message.key,
+        authored.source,
+        authored.observedAt ?? Date.now(),
+      );
     // Classify before a deletion clears the body.
     const deleted = !!this.deletion(message.key);
     const level = fromMe ? 0 : incomingLevel(merged, deleted);
@@ -2516,6 +2555,23 @@ export class Store {
   }
 
   /**
+   * The message range of an `archive` patch: every message of the newest
+   * second. History sync can carry a group author only on the message, and
+   * the SDK refuses to build a patch without it.
+   */
+  chatArchiveRange(jid: string) {
+    return this.chatMutationMessages(jid).map((message) => {
+      const { key } = message;
+      const participant =
+        key.fromMe || !jid.endsWith('@g.us') ? null : rangeAuthor(jid, message);
+      return {
+        key: participant ? { ...key, participant } : key,
+        messageTimestamp: toNumber(message.messageTimestamp ?? 0),
+      };
+    });
+  }
+
+  /**
    * The message range of a `read`/`unread` patch, in WhatsApp Web's shape
    * (`constructMessageRange`): `lastMessageTimestamp` is the newest counted
    * incoming message, and `messages` lists the counted incoming messages of
@@ -2562,21 +2618,13 @@ export class Store {
           : timestamp !== last || !unreadWeight(this.visibleMessage(stored))
       )
         continue;
-      const participant = messageParticipant(stored);
-      if (!fromMe && !participant && jid.endsWith('@g.us'))
-        throw new CommandError(
-          'PRECONDITION_FAILED',
-          'An incoming group message in the read range has no recorded author; nothing was changed',
-          { details: { reason: 'incomplete-message-key' } },
-        );
+      const participant = rangeAuthor(jid, stored);
       (fromMe ? own : incoming).push({
         key: {
           remoteJid: stored.key.remoteJid ?? jid,
           fromMe,
           id: String(row.id),
-          ...(participant
-            ? { participant: jidNormalizedUser(participant) }
-            : {}),
+          ...(participant ? { participant } : {}),
         },
         timestamp,
       });
@@ -2867,6 +2915,20 @@ export class Store {
     return this.redactDeleted(message, Boolean(this.deletion(message.key)));
   }
 
+  /**
+   * The stored copy of an incoming group message whose author is only on the
+   * message, not its key (group history sync): it lives in the empty slot.
+   */
+  private historySlot(key: WAMessageKey): WAMessageKey | undefined {
+    if (key.fromMe !== false || !key.participant) return undefined;
+    const slot = { ...key, participant: '' };
+    const row = this.messageRow(slot);
+    return row &&
+      messageParticipant(decodeMessage(String(row.json))) === key.participant
+      ? slot
+      : undefined;
+  }
+
   private retainAudit(key: WAMessageKey, message: WAMessage): void {
     const identity = this.deletionKey(key);
     if (!identity || !message.message) return;
@@ -2898,12 +2960,10 @@ export class Store {
       });
       return;
     }
-    this.statement(
-      `INSERT INTO message_deletions VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(jid,id,from_me,participant)
-      DO UPDATE SET at=CASE WHEN source='chat-delete-boundary' THEN excluded.at ELSE at END,
-      source=CASE WHEN source='chat-delete-boundary' THEN excluded.source ELSE source END`,
-    ).run(...identity, at, source);
-    const [jid, id, fromMe, participant] = identity;
+    this.redactStored(key, source, at);
+    const slot = this.historySlot(key);
+    if (slot) this.redactStored(slot, source, at);
+    const [jid, id] = identity;
     // An edit standing in for this missing original loses its searchable text too.
     // A whole-chat deletion already reaches every envelope row itself.
     if (!entireChat)
@@ -2912,6 +2972,22 @@ export class Store {
           this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
             orphan.rowid,
           );
+  }
+
+  /** Records the deletion of one exact slot and clears the content stored in it. */
+  private redactStored(
+    key: WAMessageKey,
+    source: Exclude<Deletion['source'], null>,
+    at: number,
+  ): void {
+    const identity = this.deletionKey(key);
+    if (!identity) return;
+    this.statement(
+      `INSERT INTO message_deletions VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(jid,id,from_me,participant)
+      DO UPDATE SET at=CASE WHEN source='chat-delete-boundary' THEN excluded.at ELSE at END,
+      source=CASE WHEN source='chat-delete-boundary' THEN excluded.source ELSE source END`,
+    ).run(...identity, at, source);
+    const [jid, id, fromMe, participant] = identity;
     const rows = fromMe
       ? this.statement(
           'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=1',
@@ -3114,12 +3190,7 @@ export class Store {
       participant: direct ? (envelope.key.participant ?? null) : author,
     };
     if (direct || this.messageRow(exact)) return exact;
-    // History sync stores a group author only on the message, in the empty slot.
-    const slot = { ...exact, participant: '' };
-    const row = this.messageRow(slot);
-    return row && messageParticipant(decodeMessage(String(row.json))) === author
-      ? slot
-      : exact;
+    return this.historySlot(exact) ?? exact;
   }
 
   /**

@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -736,8 +737,8 @@ test('CLI compact sends one unchanged command, keeps JSON/exit codes, and valida
 });
 
 test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating flags', async (t) => {
-  const { runCli, tempDir } = await import('./helpers.js');
-  const dir = tempDir(t, 'whatscli-env-');
+  const { runCli } = await import('./helpers.js');
+  const dir = temporary();
   const store = new Store(dir);
   const jid = '12025550101@s.whatsapp.net';
   store.observeChat({
@@ -751,8 +752,12 @@ test('WHATSCLI_* env defaults and --max-text work end-to-end without repeating f
     message: { conversation: '0123456789abcdefghij' },
   });
   store.close();
+  // One hook, in this order: removing the directory first hides the control
+  // socket, so `stop` reports success and the daemon outlives the suite.
   t.after(async () => {
-    await runCli(dir, ['stop']);
+    const stopped = await runCli(dir, ['stop']);
+    rmSync(dir, { recursive: true, force: true });
+    assert.deepEqual(stopped.result.data, { stopping: true });
   });
   const env = {
     ...process.env,
@@ -834,4 +839,30 @@ test('decision: compact JSON is the only output format; --output is refused and 
   for (const field of ['id', 'source', 'coverage', 'appState', 'issues'])
     assert.equal(field in output, false, field);
   assert.equal(commands.length, 2);
+});
+
+test('an empty --allow-jid or search --jid is refused, never treated as no restriction', async (t) => {
+  const directory = temporary();
+  t.after(async () => {
+    await cli(directory, 'stop');
+    rmSync(directory, { recursive: true, force: true });
+  });
+  assert.deepEqual(
+    await cli(directory, 'start', '--offline', '--allow-jid', ''),
+    {
+      ok: false,
+      error: '--allow-jid is required',
+      code: 'INVALID_ARGUMENT',
+    },
+  );
+  assert.equal(existsSync(join(directory, 'control.sock')), false);
+  // Refused before any I/O: with no daemon, an accepted search is NOT_RUNNING.
+  assert.equal(
+    (await cli(directory, 'search', '--query', 'x')).code,
+    'NOT_RUNNING',
+  );
+  assert.deepEqual(
+    await cli(directory, 'search', '--query', 'x', '--jid', ''),
+    { ok: false, error: '--jid is required', code: 'INVALID_ARGUMENT' },
+  );
 });

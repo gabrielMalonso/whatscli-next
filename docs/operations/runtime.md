@@ -58,7 +58,7 @@ node dist/src/cli.js resync
 
 ## Daemon log
 
-Background `start` appends stderr to private `daemon.log` (no rotation/cap). [`start --foreground`](systemd.md) writes the same JSON lines to stderr instead. Lifecycle lines carry `level: "lifecycle"` and `event`: `startup`, `ready`, `wa-version`, `connection`, `signal`, `shutdown-started`, `shutdown-complete`, `shutdown-failed`, `exit`. A log ending without `exit` indicates an abrupt kill (`SIGKILL`/OOM).
+Background `start` appends stderr to private `daemon.log` (no rotation/cap). [`start --foreground`](systemd.md) writes the same JSON lines to stderr instead. Lifecycle lines carry `level: "lifecycle"` and `event`: `startup`, `ready`, `wa-version`, `connection`, `signal`, `shutdown-started`, `shutdown-complete`, `shutdown-failed`, `exit`. After `shutdown-failed` (SDK or SQLite cleanup failed) the process stops serving requests and exits with code `1` within seconds, which frees the writer lock. A log ending without `exit` indicates an abrupt kill (`SIGKILL`/OOM).
 
 ## Shutdown and upgrades
 

@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { CommandError, runtimeExitCode } from '../src/errors.js';
 import { Store } from '../src/store.js';
@@ -310,3 +311,62 @@ test('runtime exit codes classify startup failures', () => {
     77,
   );
 });
+
+test(
+  'a cleanup failure ends the daemon with exit status 1 instead of leaving it running',
+  { timeout: 20000 },
+  async () => {
+    const failures = [
+      {
+        // A write that fails while closing SQLite.
+        hooks: false,
+        breakCleanup: (directory: string) => {
+          const db = new DatabaseSync(join(directory, 'probe.sqlite'));
+          db.exec(
+            "CREATE TRIGGER fictional_failure BEFORE INSERT ON values_store BEGIN SELECT RAISE(ABORT, 'fictional disk failure'); END",
+          );
+          db.close();
+        },
+      },
+      {
+        // An SDK socket that fails to end and still holds the event loop.
+        hooks: true,
+        breakCleanup: (_directory: string, child: ChildProcess) =>
+          child.send('fail-cleanup'),
+      },
+    ];
+    await Promise.all(
+      failures.map(async ({ hooks, breakCleanup }) => {
+        const directory = temporary();
+        const { child, output, exited } = foreground(
+          directory,
+          hooks,
+          '--offline',
+        );
+        try {
+          await until(
+            () => output.stderr.includes('"event":"ready"'),
+            'the ready line',
+          );
+          breakCleanup(directory, child);
+          child.kill('SIGTERM');
+          const [code, signal] = await exited;
+          assert.equal(code, 1, output.stderr);
+          assert.equal(signal, null);
+        } finally {
+          if (child.exitCode === null) child.kill('SIGKILL');
+        }
+        assert.equal(single(output.stdout).ok, false);
+        assert.deepEqual(
+          lifecycle(output.stderr)
+            .map(({ event }) => event)
+            .slice(-3),
+          ['shutdown-started', 'shutdown-failed', 'exit'],
+        );
+        assert.equal(existsSync(join(directory, 'control.sock')), false);
+        // The writer lock is free for a supervisor's restart.
+        new Store(directory).close();
+      }),
+    );
+  },
+);
