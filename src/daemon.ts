@@ -14,6 +14,9 @@ import { CommandError, errorResponse, errorSummary } from './errors.js';
 import { obsCode } from './observability.js';
 import type { ObsFields } from './observability.js';
 
+/** How long a failed shutdown may take to end by itself before the process exits. */
+const FAILED_SHUTDOWN_EXIT_MS = 5000;
+
 process.umask(0o077);
 
 let lifecycleInstalled = false;
@@ -184,6 +187,13 @@ export async function runDaemon(
           event: 'shutdown-complete',
           reason,
         });
+      } catch (error) {
+        // A failed cleanup must still end the process: nothing serves requests
+        // any more, and only its exit frees the writer lock.
+        await Promise.allSettled([...active]);
+        if (server.listening) server.close();
+        for (const client of clients) client.destroy();
+        throw error;
       } finally {
         for (const [signal, handler] of signalHandlers)
           process.off(signal, handler);
@@ -199,6 +209,8 @@ export async function runDaemon(
         event: 'shutdown-failed',
       });
       process.exitCode = 1;
+      // An SDK socket that failed to end can hold the event loop open.
+      setTimeout(() => process.exit(), FAILED_SHUTDOWN_EXIT_MS).unref();
     });
     return stopping;
   }

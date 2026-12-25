@@ -5,11 +5,19 @@ import type { RuntimeOptions } from '../../src/runtime.js';
 
 export function createRuntime(options: RuntimeOptions) {
   let release = () => {};
-  const cleanup = new Promise<void>((resolve) => {
+  let fail = () => {};
+  const cleanup = new Promise<void>((resolve, reject) => {
     release = resolve;
+    fail = () => {
+      reject(new Error('Fictional SDK cleanup failure'));
+      // The unfinished socket keeps the event loop alive.
+      setInterval(() => {}, 1000);
+    };
   });
+  cleanup.catch(() => {});
   process.on('message', (message) => {
     if (message === 'release-cleanup') release();
+    if (message === 'fail-cleanup') fail();
   });
   // The daemon starts --offline; exercise cleanup only with this in-memory socket.
   const runtime = actualRuntime({ ...options, connect: true }, () => {

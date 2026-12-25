@@ -1131,3 +1131,71 @@ test('a new reply with no quote ID cannot expose a cleared chat snapshot through
     reopened.close();
   }
 });
+
+test('a group deletion reaches a history copy whose author is only on the message, in either order', async () => {
+  const author = '900000000000201@lid';
+  const history = (id: string, participant = author): WAMessage => ({
+    key: { remoteJid: group, id, fromMe: false },
+    participant,
+    messageTimestamp: 1700000000,
+    message: { conversation: 'Fictional original body' },
+  });
+  const f = fixture(temporary(), makeEventBuffer(pino({ level: 'silent' })));
+  const store = (messages: WAMessage[]) =>
+    f.emit('messages.upsert', { messages, type: 'append' });
+  const revoke = (id: string) =>
+    f.emit('messages.upsert', {
+      messages: [
+        {
+          key: {
+            remoteJid: group,
+            id: `revoke-${id}`,
+            fromMe: false,
+            participant: author,
+          },
+          messageTimestamp: 1700000001,
+          message: {
+            protocolMessage: {
+              type: proto.Message.ProtocolMessage.Type.REVOKE,
+              key: { remoteJid: group, id, fromMe: true },
+            },
+          },
+        },
+      ],
+      type: 'notify',
+    });
+  const remove = (id: string) =>
+    f.emit('messages.delete', {
+      keys: [{ remoteJid: group, id, fromMe: false, participant: author }],
+    });
+  try {
+    store([history('revoked'), history('removed')]);
+    revoke('revoked');
+    remove('removed');
+    revoke('revoked-first');
+    remove('removed-first');
+    store([history('revoked-first'), history('removed-first')]);
+    // Another author's message with a deleted ID is not that message.
+    store([history('kept', '900000000000202@lid')]);
+    remove('kept');
+    const rows = await f.list(group);
+    for (const id of ['revoked', 'removed', 'revoked-first', 'removed-first']) {
+      const row = rows.find((message) => message.id === id);
+      assert.equal(row?.participant, author, id);
+      assert.equal(row?.text, null, id);
+      assert.equal(row?.deletion.status, 'deleted', id);
+    }
+    const found = (await f.runtime.execute({
+      command: 'search',
+      query: 'Fictional original body',
+      limit: 20,
+      offset: 0,
+    })) as { id: string }[];
+    assert.deepEqual(
+      found.map(({ id }) => id),
+      ['kept'],
+    );
+  } finally {
+    await f.runtime.close();
+  }
+});

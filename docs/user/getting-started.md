@@ -78,5 +78,5 @@ node dist/src/cli.js --account example start
 
 - Stopping preserves credentials. Wait for `stop` to succeed and the recorded PID to exit before starting a new build; a timeout never kills the daemon.
 - `start` with `alreadyRunning: true` returns the existing daemon without upgrading it. Compare `status.data.build.fingerprint` against the target build; see [builds and upgrades](../operations/release.md).
-- Use `start --offline` for local inspection without network access, and `start --allow-jid EXACT_JID` to restrict operations to one exact JID. Changing mode or allowlist requires a normal stop first.
+- Use `start --offline` for local inspection without network access, and `start --allow-jid EXACT_JID` to restrict operations to one exact JID; an empty value is refused, never read as no restriction. Changing mode or allowlist requires a normal stop first.
 - For `systemd --user` supervision, use `start --foreground`; see [running under a supervisor](../operations/systemd.md).

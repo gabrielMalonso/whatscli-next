@@ -1763,6 +1763,12 @@ export function createRuntime(
           value: command.value,
           ...(guard === undefined ? {} : { ifLatestIncoming: guard }),
         };
+        // read/unread cite WhatsApp Web's range, or it discards the mark
+        // (docs/decisions.md). Archive keeps the newest-second boundary.
+        const messageRange = () =>
+          (command.command === 'mark-read'
+            ? store.chatReadRange(command.jid)
+            : null) ?? store.chatArchiveRange(command.jid);
         const request = await perform(
           state,
           store,
@@ -1824,23 +1830,10 @@ export function createRuntime(
                 { details: { reason: 'no-timestamped-message' } },
               );
             // Refuses a group range with an incoming message of unknown author.
-            if (command.command === 'mark-read')
-              store.chatReadRange(command.jid);
+            messageRange();
           },
           async () => {
-            const boundary = () =>
-              store
-                .chatMutationMessages(command.jid)
-                .map(({ key, messageTimestamp }) => ({
-                  key,
-                  messageTimestamp: toNumber(messageTimestamp ?? 0),
-                }));
-            // read/unread cite WhatsApp Web's range, or it discards the mark
-            // (docs/decisions.md). Archive keeps the newest-second boundary.
-            const lastMessages =
-              command.command === 'archive'
-                ? boundary()
-                : (store.chatReadRange(command.jid) ?? boundary());
+            const lastMessages = messageRange();
             const patch =
               command.command === 'archive'
                 ? { archive: command.value, lastMessages }

@@ -442,6 +442,9 @@ async function execute(
   }
   if (action === 'start') {
     only('offline', 'allow-jid', 'foreground');
+    // An empty value (an unset shell variable) must not start without the guardrail.
+    if (values['allow-jid'] !== undefined)
+      required(values['allow-jid'], 'allow-jid');
     socketPath(directory);
     if (values.foreground) {
       // The writer lock refuses a second runtime exactly as for the background daemon.
@@ -709,7 +712,7 @@ async function execute(
       command = {
         command: action,
         query: required(values.query, 'query'),
-        ...(values.jid ? { jid: values.jid } : {}),
+        ...(values.jid === undefined ? {} : { jid: jid() }),
         limit: Number(values.limit ?? 20),
         offset: Number(values.offset ?? 0),
       };
