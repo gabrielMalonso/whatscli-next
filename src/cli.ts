@@ -537,6 +537,18 @@ async function execute(
   let command: Command;
   const jid = (): string => required(values.jid, 'jid');
   const key = (): string => required(values.key, 'key');
+  // JSON would turn NaN into null, which the runtime reads as the default page.
+  // The runtime checks the range.
+  const count = (name: 'limit' | 'offset', fallback: number): number => {
+    const value = values[name];
+    if (value === undefined) return fallback;
+    if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        `--${name} must be an integer`,
+      );
+    return Number(value);
+  };
   // Response option only. Zero or absence sends the unchanged command.
   const waitAck = (): AckWaitOption => {
     const value = values['wait-ack-ms'];
@@ -611,8 +623,8 @@ async function execute(
       const include = listOption('include', chatIncludes);
       command = {
         command: 'chats',
-        limit: Number(values.limit ?? 100),
-        offset: Number(values.offset ?? 0),
+        limit: count('limit', 100),
+        offset: count('offset', 0),
         ...(values['observed-only'] === undefined
           ? {}
           : { observedOnly: values['observed-only'] }),
@@ -645,8 +657,8 @@ async function execute(
       command = {
         command: action,
         query: required(values.query, 'query'),
-        limit: Number(values.limit ?? 20),
-        offset: Number(values.offset ?? 0),
+        limit: count('limit', 20),
+        offset: count('offset', 0),
       };
       break;
     case 'resolve':
@@ -659,7 +671,7 @@ async function execute(
         command = {
           command: action,
           jid: jid(),
-          limit: Number(values.limit ?? 20),
+          limit: count('limit', 20),
           offset: 0,
           afterId:
             values.after === 'none' ? null : required(values.after, 'after'),
@@ -670,8 +682,8 @@ async function execute(
       command = {
         command: action,
         jid: jid(),
-        limit: Number(values.limit ?? 20),
-        offset: Number(values.offset ?? 0),
+        limit: count('limit', 20),
+        offset: count('offset', 0),
       };
       break;
     case 'incoming':
@@ -683,7 +695,7 @@ async function execute(
           values.after === undefined || values.after === 'none'
             ? null
             : required(values.after, 'after'),
-        limit: Number(values.limit ?? 20),
+        limit: count('limit', 20),
       };
       break;
     case 'search':
@@ -692,8 +704,8 @@ async function execute(
         command: action,
         query: required(values.query, 'query'),
         ...(values.jid === undefined ? {} : { jid: jid() }),
-        limit: Number(values.limit ?? 20),
-        offset: Number(values.offset ?? 0),
+        limit: count('limit', 20),
+        offset: count('offset', 0),
       };
       break;
     case 'send': {
@@ -780,7 +792,9 @@ async function execute(
         ...(values['from-me'] === undefined
           ? {}
           : { fromMe: values['from-me'] === 'true' }),
-        ...(values.participant ? { participant: values.participant } : {}),
+        ...(values.participant === undefined
+          ? {}
+          : { participant: required(values.participant, 'participant') }),
       };
       break;
     case 'archive':
