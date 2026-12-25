@@ -57,6 +57,7 @@ const EVENTS = [
   'messages.delete',
   'message-receipt.update',
   'messaging-history.set',
+  'messaging-history.status',
   'chats.upsert',
   'chats.update',
   'chats.delete',
