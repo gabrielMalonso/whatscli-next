@@ -144,6 +144,12 @@ function text(store: Store, key: WAMessageKey) {
   return messageOutput(message).text;
 }
 
+function editEvents(store: Store) {
+  return (store.events(0) as { kind: string; data: unknown }[])
+    .filter(({ kind }) => kind.startsWith('message-edit'))
+    .map(({ kind, data }) => ({ kind, data }));
+}
+
 test('resolved edits do not consume history/search pages and remain privately available', () => {
   const { store } = fixture();
   const message = original();
@@ -250,9 +256,21 @@ test('edits arriving before the original or its secret are recovered without a n
           .filter((row) => row.message?.secretEncryptedMessage).length,
         2,
       );
+      const waiting = {
+        jid: peer,
+        id: message.key.id,
+        reason: `missing-${missing}`,
+      };
+      assert.deepEqual(editEvents(store), [
+        { kind: 'message-edit-unavailable', data: waiting },
+        { kind: 'message-edit-unavailable', data: waiting },
+      ]);
       store.close();
       store = new Store(f.directory);
       store.observeMessage(message);
+      assert.deepEqual(editEvents(store).slice(2), [
+        { kind: 'message-edited', data: { jid: peer, id: message.key.id } },
+      ]);
       assert.equal(text(store, message.key), 'Fictional latest');
       assert.equal(store.search('latest', 10, 0).length, 1);
       assert.deepEqual(
@@ -594,6 +612,16 @@ test('a 7.2-normalized encrypted edit still cannot claim another author or chat'
       store.observeMessage(message);
       store.observeMessage(envelope);
       assert.equal(text(store, message.key), 'Fictional typo', change);
+      assert.deepEqual(
+        editEvents(store),
+        [
+          {
+            kind: 'message-edit-unavailable',
+            data: { reason: 'inconsistent-target' },
+          },
+        ],
+        change,
+      );
     } finally {
       store.close();
     }

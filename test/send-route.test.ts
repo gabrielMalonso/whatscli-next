@@ -847,6 +847,19 @@ const chat = async (
   )) as ChatRow | null;
   return { data, envelope };
 };
+const routeEvents = async (f: ReturnType<typeof fixture>) =>
+  (
+    (await f.runtime.execute({ command: 'events', after: 0 })) as {
+      at: number;
+      kind: string;
+      data: unknown;
+    }[]
+  )
+    .filter(({ kind }) => /^route-chat|^messages\.update$/.test(kind))
+    .map(({ at, kind, data }) => {
+      assert.ok(Number.isSafeInteger(at));
+      return { kind, data };
+    });
 const mark = (
   command: 'archive' | 'mark-read',
   key: string,
@@ -872,6 +885,21 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
     );
     assert.equal(f.modifies.length, 0);
     ack(f, sent.messageId);
+    assert.deepEqual(await routeEvents(f), [
+      {
+        kind: 'route-chat-established',
+        data: { jid: lid, key: 'k', messageId: sent.messageId },
+      },
+      {
+        kind: 'messages.update',
+        data: [
+          {
+            key: { remoteJid: lid, id: sent.messageId, fromMe: true },
+            status: proto.WebMessageInfo.Status.SERVER_ACK,
+          },
+        ],
+      },
+    ]);
     const established = await chat(f, lid);
     const existence = {
       source: 'send-route-server-ack',
@@ -963,6 +991,10 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
     ack(early, sent.messageId);
     assert.equal((await early.request()).acceptance, 'server-ack');
     assert.equal((await chat(early, lid)).data, null);
+    assert.deepEqual((await routeEvents(early))[0], {
+      kind: 'route-chat-not-established',
+      data: { key: 'k', jid: lid, reason: 'conflicting-identities' },
+    });
     await assert.rejects(
       early.runtime.execute(mark('archive', 'a')),
       /observed conversation/,
@@ -985,6 +1017,23 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
     assert.equal(late.modifies.length, 0);
   } finally {
     await late.runtime.close();
+  }
+  // A conversation the SDK already observed keeps its own state and provenance.
+  const observed = fixture();
+  try {
+    observed.emit('chats.upsert', [{ id: lid, archived: true }]);
+    const sent = (await observed.runtime.execute(command)) as RequestRecord;
+    ack(observed, sent.messageId);
+    assert.equal((await observed.request()).acceptance, 'server-ack');
+    const { data } = await chat(observed, lid);
+    assert.equal(data?.archived, true);
+    assert.equal(data?.existence, undefined);
+    assert.deepEqual(
+      (await routeEvents(observed)).map(({ kind }) => kind),
+      ['messages.update'],
+    );
+  } finally {
+    await observed.runtime.close();
   }
   // An observed deletion is not undone by a later receipt.
   const deleted = fixture();

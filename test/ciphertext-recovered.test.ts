@@ -232,6 +232,37 @@ test('a decoded resend without readable content keeps the placeholder unavailabl
   }
 });
 
+test('an update without content keeps an undecrypted or partially decrypted message unavailable', async () => {
+  const f = fixture();
+  try {
+    f.receive(placeholder('x', 1700000110));
+    // One part of the stanza decrypted, another failed: content beside its error.
+    f.receive({
+      ...incoming('p', 1700000120, 'Fictional partial'),
+      messageStubType: CIPHERTEXT,
+      messageStubParameters: ['Fictional decryption failure'],
+    });
+    const status = proto.WebMessageInfo.Status.READ;
+    for (const id of ['x', 'p'])
+      f.ev.emit('messages.update', [
+        { key: { remoteJid: jid, id, fromMe: false }, update: { status } },
+      ]);
+    f.ev.flush();
+    assert.deepEqual(await row(f, 'x'), { text: null, stubType: CIPHERTEXT });
+    assert.deepEqual(await row(f, 'p'), {
+      text: 'Fictional partial',
+      stubType: CIPHERTEXT,
+    });
+    assert.deepEqual(await latest(f), {
+      id: 'p',
+      timestamp: 1700000120,
+      available: false,
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 /**
  * The stored result of the pre-fix merge: the decoded protobuf's null stub type
  * lives on its prototype, so spreading it kept the stored CIPHERTEXT, and the
