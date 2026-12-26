@@ -129,25 +129,6 @@ export function createRuntime(
       ? undefined
       : recipientJid(options.allowedJid);
   const store = new Store(options.dataDir);
-  try {
-    store.repairEncryptedEditTargets();
-  } catch {
-    // Rolled back whole; local projection only, so it never blocks the connection.
-    // No error text: it could quote stored content. A later start retries it.
-    store.event('message-edits-repair-failed', {});
-  }
-  try {
-    store.repairRecoveredCiphertextStubs();
-  } catch {
-    // Same contract as above: rolled back whole, no details, retried next start.
-    store.event('ciphertext-stubs-repair-failed', {});
-  }
-  try {
-    store.repairRouteChatExistence();
-  } catch {
-    // Same contract as above: rolled back whole, no details, retried next start.
-    store.event('route-chats-repair-failed', {});
-  }
   const auth = sqliteAuth(store);
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);

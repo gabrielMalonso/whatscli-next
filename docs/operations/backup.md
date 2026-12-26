@@ -55,3 +55,5 @@ node dist/src/cli.js --data-dir "$new_data" stop
 ```
 
 Missing keys in an older snapshot do not prove actions never ran or authorize resending.
+
+A backup made before 2026-12-10 is no longer repaired when this or a later version opens it.

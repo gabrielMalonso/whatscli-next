@@ -10,7 +10,6 @@ import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync } from 'node:sqlite';
 import {
   getContentType,
-  isEncryptedMessageEdit,
   jidNormalizedUser,
   normalizeMessageContent,
   proto,
@@ -3078,118 +3077,6 @@ export class Store {
       });
   }
 
-  /**
-   * One-off repair, run once per data directory when the runtime starts. Before
-   * the Baileys 7.2 fix (#79), an inbound encrypted edit whose target the socket
-   * had rewritten into this account's perspective (`fromMe: false`) was rejected
-   * as `inconsistent-target`: its envelope stayed stored and visible, unresolved
-   * and never pending. Replays exactly those envelopes through the live edit path,
-   * which keeps every binding (same chat, the envelope author's own message,
-   * decryption bound to that author). Edits that still cannot be applied keep
-   * their envelope and honest diagnostics; missing originals become pending as
-   * a live edit would. One transaction with its completion marker, so a crash
-   * leaves nothing half-applied and a later start retries it from scratch.
-   */
-  repairEncryptedEditTargets(): void {
-    const marker = 'encrypted-edit-targets';
-    if (this.get<unknown>('store-repair', marker) !== undefined) return;
-    this.transaction(() => {
-      let repaired = 0;
-      let unresolved = 0;
-      const rows = this.statement(
-        `SELECT json FROM messages WHERE from_me=0
-          AND instr(json,'"secretEncryptedMessage"')>0 ORDER BY rowid`,
-      ).all();
-      for (const row of rows) {
-        const envelope = decodeMessage(String(row.json));
-        if (
-          !isEncryptedMessageEdit(normalizeMessageContent(envelope.message)) ||
-          messageEditTarget(envelope)?.fromMe !== false
-        )
-          continue;
-        const identity = encode(this.deletionKey(envelope.key));
-        if (this.get<boolean>('resolved-message-edit', identity)) continue;
-        this.observeMessageEdit(envelope);
-        if (this.get<boolean>('resolved-message-edit', identity)) repaired++;
-        else unresolved++;
-      }
-      if (repaired || unresolved)
-        this.event('message-edits-repaired', { repaired, unresolved });
-      this.set('store-repair', marker, {
-        at: Date.now(),
-        repaired,
-        unresolved,
-      });
-    });
-  }
-
-  /**
-   * Before this repair, content delivered for an undecrypted placeholder as a
-   * decoded protobuf (the SDK's placeholder resend, history sync) kept the
-   * stored CIPHERTEXT stub (with the copy's empty stub parameters): the row
-   * showed its text, yet the guard kept it unavailable. A partial decryption
-   * failure (content plus its error) is not one of them. Clears that stub on
-   * exactly those rows, as the live path now
-   * does, and moves their arrival forward as for a live delivery. Rows still
-   * without content stay unavailable; deleted rows are final and left as they
-   * are. No chat, read, archive or identity state changes. One transaction
-   * with its completion marker, so a crash leaves nothing half-applied.
-   */
-  repairRecoveredCiphertextStubs(): void {
-    const marker = 'recovered-ciphertext-stubs';
-    if (this.get<unknown>('store-repair', marker) !== undefined) return;
-    this.transaction(() => {
-      let repaired = 0;
-      let undecrypted = 0;
-      // Protobuf toJSON can store the enum name instead of its value.
-      const rows = this.statement(
-        `SELECT rowid,jid,id,from_me,participant,json FROM messages
-          WHERE json_extract(json,'$.messageStubType') IN (?,'CIPHERTEXT') ORDER BY rowid`,
-      ).all(proto.WebMessageInfo.StubType.CIPHERTEXT);
-      for (const row of rows) {
-        const message = decodeMessage(String(row.json));
-        if (
-          message.messageStubType !==
-            proto.WebMessageInfo.StubType.CIPHERTEXT ||
-          this.deletion(message.key)
-        )
-          continue;
-        // The old merge spread the decoded copy's own empty stub parameters over
-        // the stored ones. A real decryption failure always names its error, and
-        // its row can keep content another part of the stanza decrypted.
-        if (
-          message.messageStubParameters?.length ||
-          !replacesPlaceholder({ message: message.message ?? null })
-        ) {
-          undecrypted++;
-          continue;
-        }
-        delete message.messageStubType;
-        delete message.messageStubParameters;
-        // Text was indexed when the content arrived; the stub never affected it.
-        this.statement('UPDATE messages SET json=? WHERE rowid=?').run(
-          encode(message),
-          Number(row.rowid),
-        );
-        if (Number(row.from_me) === 0)
-          this.recordArrival(
-            String(row.jid),
-            String(row.id),
-            String(row.participant),
-            incomingLevel(message, false),
-          );
-        repaired++;
-      }
-      if (repaired || undecrypted)
-        this.event('ciphertext-stubs-repaired', { repaired, undecrypted });
-      this.set('store-repair', marker, {
-        at: Date.now(),
-        repaired,
-        undecrypted,
-      });
-    });
-  }
-
   private observeMessageEdit(envelope: WAMessage): void {
     if (!envelope.key.id) return;
     const target = this.localEditTarget(envelope);
@@ -3482,16 +3369,16 @@ export class Store {
     messageId: string,
     pn: string,
     route: { jid: string; source: 'baileys.executeUSyncQuery/lid' },
-    establishedAt = Date.now(),
-  ): 'established' | 'conflicting' | 'existing' {
+  ): void {
     if (this.hasMappingConflict(pn, route.jid)) {
       this.event('route-chat-not-established', {
         key,
         jid: route.jid,
         reason: 'conflicting-identities',
       });
-      return 'conflicting';
+      return;
     }
+    const establishedAt = Date.now();
     const inserted = this.statement(
       'INSERT INTO chats(jid,json,observed_at) VALUES (?,?,?) ON CONFLICT(jid) DO NOTHING',
     ).run(
@@ -3504,7 +3391,7 @@ export class Store {
       }),
       establishedAt,
     );
-    if (Number(inserted.changes) === 0) return 'existing';
+    if (Number(inserted.changes) === 0) return;
     const existence: ChatExistence = {
       source: 'send-route-server-ack',
       key,
@@ -3515,155 +3402,5 @@ export class Store {
     };
     this.set('chat-existence', route.jid, existence);
     this.event('route-chat-established', { jid: route.jid, key, messageId });
-    return 'established';
-  }
-
-  /**
-   * One-off repair, run once per data directory when the runtime starts. A send
-   * on a proven PN->LID route acknowledged before #81 never reached the hook
-   * that establishes the LID conversation at its first `server-ack`, so `chat`
-   * and marks still treat that LID as unobserved. Replays that hook for every
-   * stored request already at `server-ack` (or beyond), earliest recorded
-   * acknowledgment first, with the same rules: an existing chat row is never
-   * touched and a conflicting pair establishes nothing. The journal cannot
-   * always place the first acknowledgment (an own-message upsert carries it
-   * without its status), so any `chats.delete` of the LID recorded after the
-   * send's `operation-attempt` (or at all, without one) is treated as a
-   * deletion after it and is not undone. Such an upsert also created the chat
-   * row, so a request still without one was acknowledged by `messages.update`:
-   * `establishedAt` is the first one recorded, otherwise the repair time. Never sends, marks, or changes
-   * archive/read state. One transaction with its completion marker, so a
-   * crash leaves nothing half-applied and a later start retries it whole.
-   */
-  repairRouteChatExistence(): void {
-    const marker = 'route-chat-existence';
-    if (this.get<unknown>('store-repair', marker) !== undefined) return;
-    this.transaction(() => {
-      const counts = {
-        established: 0,
-        conflicting: 0,
-        deleted: 0,
-        existing: 0,
-      };
-      const now = Date.now();
-      const candidates = this.statement(
-        `SELECT json FROM requests WHERE json_extract(json,'$.acceptance')='server-ack'
-          AND json_extract(json,'$.route.status')='proven' ORDER BY key`,
-      )
-        .all()
-        .flatMap((row) => {
-          const request = decode<RequestRecord>(String(row.json));
-          const route = request.route;
-          if (
-            !isSendOperation(request.operation) ||
-            route?.status !== 'proven' ||
-            !request.messageId
-          )
-            return [];
-          return [{ request, route, messageId: request.messageId }];
-        });
-      // Only requests without a chat row need the journal.
-      const open = candidates.filter(({ route }) => {
-        if (!this.chat(route.jid)) return true;
-        counts.existing++;
-        return false;
-      });
-      const journal = this.routeAckJournal(open);
-      const ack = (messageId: string) => journal.acks.get(messageId);
-      // Earliest acknowledgment first, as live receipts would have; unrecorded last, by key.
-      open.sort(
-        (a, b) =>
-          (ack(a.messageId)?.sequence ?? Infinity) -
-            (ack(b.messageId)?.sequence ?? Infinity) || 0,
-      );
-      for (const { request, route, messageId } of open) {
-        const attempt = journal.attempts.get(request.key) ?? 0;
-        const recorded = ack(messageId);
-        if (this.chat(route.jid)) counts.existing++;
-        else if (
-          journal.deletions.some(
-            (d) => d.jid === route.jid && d.sequence > attempt,
-          )
-        )
-          counts.deleted++;
-        else
-          counts[
-            this.establishRouteChat(
-              request.key,
-              messageId,
-              request.operation.jid,
-              route,
-              recorded?.at ?? now,
-            )
-          ]++;
-      }
-      if (candidates.length) this.event('route-chats-repaired', counts);
-      this.set('store-repair', marker, { at: now, ...counts });
-    });
-  }
-
-  /**
-   * The journal evidence the route-chat repair needs, filtered in SQLite in one
-   * pass per event kind: each send's first `operation-attempt`, its first
-   * `messages.update` acknowledgment (matched as `receipt` matches it), and
-   * every `chats.delete` of a route LID.
-   */
-  private routeAckJournal(
-    requests: {
-      request: RequestRecord;
-      route: { jid: string };
-      messageId: string;
-    }[],
-  ) {
-    const acks = new Map<string, { sequence: number; at: number }>();
-    const attempts = new Map<string, number>();
-    if (!requests.length) return { acks, attempts, deletions: [] };
-    const keys = JSON.stringify(requests.map(({ request }) => request.key));
-    const ids = JSON.stringify(requests.map(({ messageId }) => messageId));
-    const lids = JSON.stringify(requests.map(({ route }) => route.jid));
-    const routes = new Map(requests.map((r) => [r.messageId, r.route.jid]));
-    for (const row of this.statement(
-      `SELECT json_extract(json,'$.key') AS key,MIN(sequence) AS sequence FROM events
-        WHERE kind='operation-attempt' AND json_valid(json)
-        AND json_extract(json,'$.key') IN (SELECT value FROM json_each(?)) GROUP BY 1`,
-    ).all(keys))
-      attempts.set(String(row.key), Number(row.sequence));
-    // Nothing about these sends precedes their attempts.
-    const from = requests.every(({ request }) => attempts.has(request.key))
-      ? Math.min(...attempts.values())
-      : 0;
-    for (const row of this.statement(
-      `SELECT e.sequence,e.at,json_extract(e.json,u.fullkey||'.key.id') AS id,
-          json_extract(e.json,u.fullkey||'.key.remoteJid') AS jid,
-          json_extract(e.json,u.fullkey||'.key.fromMe') AS fromMe,
-          json_extract(e.json,u.fullkey||'.key.participant') AS participant,
-          json_extract(e.json,u.fullkey||'.status') AS status
-        FROM events e, json_each(e.json) u
-        WHERE e.kind='messages.update' AND e.sequence>=? AND json_valid(e.json)
-        AND json_extract(e.json,u.fullkey||'.key.id') IN (SELECT value FROM json_each(?))
-        ORDER BY e.sequence`,
-    ).all(from, ids)) {
-      const id = String(row.id);
-      const status = row.status;
-      if (
-        !acks.has(id) &&
-        row.fromMe === 1 &&
-        !row.participant &&
-        typeof row.jid === 'string' &&
-        receiptUserJid(row.jid) === routes.get(id) &&
-        typeof status === 'number' &&
-        status >= proto.WebMessageInfo.Status.SERVER_ACK &&
-        status <= proto.WebMessageInfo.Status.PLAYED
-      )
-        acks.set(id, { sequence: Number(row.sequence), at: Number(row.at) });
-    }
-    const deletions = this.statement(
-      `SELECT e.sequence,d.value AS jid FROM events e, json_each(e.json) d
-        WHERE e.kind='chats.delete' AND json_valid(e.json)
-        AND d.value IN (SELECT value FROM json_each(?))`,
-    )
-      .all(lids)
-      .map((row) => ({ sequence: Number(row.sequence), jid: String(row.jid) }));
-    return { acks, attempts, deletions };
   }
 }
