@@ -817,6 +817,16 @@ test('content delivered by message update replaces a placeholder and moves it', 
       ids: ['u'],
       truncated: false,
     });
+    const events = (await f.runtime.execute({
+      command: 'events',
+      after: 0,
+      kind: 'messages.update',
+    })) as { data: unknown }[];
+    // The journal names the update; it never repeats the content.
+    assert.deepEqual(
+      events.map(({ data }) => data),
+      [[{ key: { remoteJid: jid, id: 'u', fromMe: false }, status: null }]],
+    );
   } finally {
     await f.close();
   }
