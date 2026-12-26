@@ -361,24 +361,35 @@ test('resolve persists exact verification; first send has no invented chat or al
 test('missing, partial, ambiguous, alternate and negative SDK replies cannot authorize a first send', async () => {
   const f = fixture();
   try {
-    for (const response of [
-      undefined,
-      [],
-      [{ jid: lid, exists: true }],
-      [{ jid: otherPn, exists: true }],
+    const partial = 'missing-or-partial-response';
+    const alternate = 'alternate-jid-not-accepted';
+    const cases: [Parameters<typeof f.response>[0], string][] = [
+      [undefined, partial],
+      // What the SDK returns for a number without WhatsApp.
+      [[], partial],
+      [[{ jid: lid, exists: true }], alternate],
+      [[{ jid: otherPn, exists: true }], alternate],
       [
-        { jid: pn, exists: true },
-        { jid: pn, exists: false },
+        [
+          { jid: pn, exists: true },
+          { jid: pn, exists: false },
+        ],
+        partial,
       ],
-      [{ jid: pn, exists: false }],
-    ]) {
+      // Not returned by the pinned SDK, which filters these out.
+      [[{ jid: pn, exists: false }], partial],
+    ];
+    for (const [response, reason] of cases) {
+      f.response([{ jid: pn, exists: true }]);
+      await f.runtime.execute({ command: 'resolve', phone });
       f.response(response);
       const result = (await f.runtime.execute({
         command: 'resolve',
         phone,
-      })) as { jid: string | null; status: string };
+      })) as { jid: string | null; status: string; reason: string };
       assert.equal(result.jid, null);
-      assert.notEqual(result.status, 'confirmed');
+      assert.equal(result.status, 'unknown');
+      assert.equal(result.reason, reason);
       await assert.rejects(
         f.runtime.execute({
           command: 'send',
@@ -702,18 +713,28 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
         text: 'Example',
       });
       assert.deepEqual(sent, [returned]);
-      // A later inconclusive lookup revokes the verification under either spelling.
-      response = undefined;
-      await runtime.execute({ command: 'resolve', phone: query });
-      await assert.rejects(
-        runtime.execute({
-          command: 'send',
-          jid: returned,
-          key: 'after-revoke',
-          text: 'Example',
-        }),
-        /observed conversation|verification/,
-      );
+      // A later lookup without an affirmative match revokes it under either spelling.
+      for (const inconclusive of [[], [{ jid: returned, exists: false }]]) {
+        response = [{ jid: returned, exists: true }];
+        await runtime.execute({ command: 'resolve', phone: query });
+        response = inconclusive;
+        const revoked = (await runtime.execute({
+          command: 'resolve',
+          phone: query,
+        })) as { jid: string | null; status: string; reason: string };
+        assert.equal(revoked.jid, null);
+        assert.equal(revoked.status, 'unknown');
+        assert.equal(revoked.reason, 'missing-or-partial-response');
+        await assert.rejects(
+          runtime.execute({
+            command: 'send',
+            jid: returned,
+            key: 'after-revoke',
+            text: 'Example',
+          }),
+          /observed conversation|verification/,
+        );
+      }
     } finally {
       await runtime.close();
     }

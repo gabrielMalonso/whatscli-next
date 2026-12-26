@@ -1350,26 +1350,22 @@ export function createRuntime(
           const result = await current.onWhatsApp(phone);
           const entry = result?.length === 1 ? result[0] : undefined;
           // Exact PN, or the Brazilian ninth-digit spelling WhatsApp returned for this
-          // exact query. Missing, other alternate, ambiguous or malformed responses
-          // confer no authority.
-          const canonical =
-            entry !== undefined && entry.jid !== jid
-              ? sameBrazilMobile(phone, entry.jid)
-              : false;
+          // exact query. Missing, other alternate, ambiguous, malformed or non-affirmative
+          // responses confer no authority. The SDK drops negative answers, so a number
+          // without WhatsApp arrives as an empty list.
           if (
             entry !== undefined &&
-            (entry.jid === jid || canonical) &&
-            typeof entry.exists === 'boolean'
+            entry.jid !== jid &&
+            !sameBrazilMobile(phone, entry.jid)
           ) {
-            if (canonical) jid = entry.jid;
-            status = entry.exists ? 'confirmed' : 'not-found';
-            reason = entry.exists
-              ? canonical
-                ? 'whatsapp-confirmed-brazil-ninth-digit'
-                : 'whatsapp-confirmed'
-              : 'whatsapp-not-found';
-          } else if (entry !== undefined) {
             reason = 'alternate-jid-not-accepted';
+          } else if (entry?.exists === true) {
+            status = 'confirmed';
+            reason =
+              entry.jid === jid
+                ? 'whatsapp-confirmed'
+                : 'whatsapp-confirmed-brazil-ninth-digit';
+            jid = entry.jid;
           }
         } catch {
           reason = 'sdk-query-failed';

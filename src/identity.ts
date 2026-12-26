@@ -75,7 +75,7 @@ export type IdentitySource =
   // The server's answer to a send-route USync LID query, recorded as it was given.
   | 'baileys.executeUSyncQuery/lid';
 export type RecipientCheck = {
-  status: 'confirmed' | 'not-found' | 'unknown';
+  status: 'confirmed' | 'unknown';
   source: 'baileys.onWhatsApp';
   observedAt: number;
 };

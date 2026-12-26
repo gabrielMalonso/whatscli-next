@@ -16,11 +16,11 @@ Requires an open connection and `+` followed by 8–15 digits (nonzero start; no
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `confirmed`   | One affirmative SDK result matched the requested PN JID (or the alternate Brazilian 8/9-digit mobile spelling when WhatsApp itself returned it). Returns a usable `data.jid`. |
 | `unknown`     | Missing, partial, ambiguous, mismatched, or failed SDK response (`data.jid: null`).                                                                                           |
-| `not-found`   | Explicit negative result (`data.jid: null`).                                                                                                                                  |
 
 - Always check `data.status`, not just `ok: true`.
+- A number without WhatsApp also returns `unknown` (`reason: "missing-or-partial-response"`), because the SDK drops negative answers. `unknown` never proves that a number has no WhatsApp.
 - Confirmed verification persists locally and authorizes first contact to that **exact** PN JID (never to an unobserved LID alias, and never bypassing `--allow-jid`).
-- A later inconclusive or negative lookup revokes prior verification (for Brazilian mobiles, under both 8- and 9-digit spellings). Verification never creates an observed chat.
+- A later lookup without an affirmative match revokes prior verification (for Brazilian mobiles, under both 8- and 9-digit spellings). Verification never creates an observed chat.
 
 ## Inspect identity and mappings (`contact`)
 
