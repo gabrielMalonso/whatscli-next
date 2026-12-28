@@ -186,7 +186,7 @@ export class MediaStream {
     readonly data: { mimetype: string | null; bytes: number | null },
     cancel: AbortSignal | undefined,
     onEnd: () => void,
-    private readonly limits: { idle: number; phone: number; bytes: number },
+    private readonly limits: { idle: number; phone: number },
   ) {
     this.signal = cancel
       ? AbortSignal.any([cancel, this.end.signal])
@@ -217,7 +217,6 @@ export class MediaStream {
       {
         idle: IDLE_MS,
         phone: REUPLOAD_MS,
-        bytes: MAX_FILE_BYTES,
         ...options.limits,
       },
     );
@@ -265,7 +264,7 @@ export class MediaStream {
         clearTimeout(this.timer);
         if (next.done) return;
         bytes += next.value.length;
-        if (bytes > this.limits.bytes)
+        if (bytes > MAX_FILE_BYTES)
           throw new CommandError(
             'PRECONDITION_FAILED',
             'Media exceeds the 64 MiB limit',
@@ -335,7 +334,7 @@ export class MediaStream {
  */
 export async function writeMedia(
   media: MediaStream,
-  id: string | null,
+  id: string,
   write: (data: Buffer | string) => Promise<void>,
 ): Promise<unknown> {
   const hash = createHash('sha256');

@@ -324,6 +324,16 @@ test('media says its size, length and kind only when the sender did, and preview
     height: 1600,
     viewOnce: true,
   });
+  const note = { ptvMessage: { viewOnce: true, jpegThumbnail: thumbnail } };
+  const wrapped = {
+    associatedChildMessage: {
+      message: { viewOnceMessageV2: { message: photo } },
+    },
+  };
+  for (const hidden of [note, wrapped]) {
+    const { viewOnce, thumbnail: preview } = media(hidden, true)!;
+    assert.deepEqual([viewOnce, preview], [true, undefined]);
+  }
   const large = { imageMessage: { jpegThumbnail: Buffer.alloc(33 * 1024) } };
   assert.deepEqual(media(large, true), plain);
 });

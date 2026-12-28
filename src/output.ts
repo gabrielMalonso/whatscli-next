@@ -54,28 +54,31 @@ function byteCount(value: unknown): number | null {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
-/** WhatsApp shows this content once, on the phone only. */
+/**
+ * WhatsApp shows this content once, on the phone only. Looks inside every wrapper, also one
+ * this version does not know: missing a wrapper would hand out what must not be.
+ */
 export function isViewOnce(
   message: proto.IMessage | null | undefined,
 ): boolean {
-  let content = message;
-  // As deep as the SDK's own normalizeMessageContent goes.
-  for (let depth = 0; content && depth < 5; depth++) {
-    if (
-      content.viewOnceMessage ||
-      content.viewOnceMessageV2 ||
-      content.viewOnceMessageV2Extension ||
-      content.imageMessage?.viewOnce ||
-      content.videoMessage?.viewOnce ||
-      content.audioMessage?.viewOnce
-    )
-      return true;
-    content =
-      content.ephemeralMessage?.message ??
-      content.editedMessage?.message ??
-      content.documentWithCaptionMessage?.message;
-  }
-  return false;
+  if (!message) return false;
+  if (
+    message.viewOnceMessage ||
+    message.viewOnceMessageV2 ||
+    message.viewOnceMessageV2Extension
+  )
+    return true;
+  return Object.values(message).some((part: unknown) => {
+    if (part === null || typeof part !== 'object') return false;
+    const { viewOnce, message: inner } = part as {
+      viewOnce?: unknown;
+      message?: unknown;
+    };
+    return (
+      viewOnce === true ||
+      (typeof inner === 'object' && isViewOnce(inner as proto.IMessage | null))
+    );
+  });
 }
 
 /** The largest preview sent with a row; WhatsApp's own are a few KiB. */
@@ -116,11 +119,11 @@ function mediaDetails(
       media.isAnimated === true || media.gifPlayback === true || undefined,
     viewOnce: viewOnce || undefined,
   };
-  const thumbnail =
-    preview && !viewOnce
-      ? (bytesOf(media.jpegThumbnail) ?? bytesOf(media.pngThumbnail))
-      : undefined;
-  const waveform = preview ? bytesOf(media.waveform) : undefined;
+  const shown = preview && !viewOnce;
+  const thumbnail = shown
+    ? (bytesOf(media.jpegThumbnail) ?? bytesOf(media.pngThumbnail))
+    : undefined;
+  const waveform = shown ? bytesOf(media.waveform) : undefined;
   return Object.fromEntries(
     Object.entries({
       ...details,

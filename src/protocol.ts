@@ -498,6 +498,11 @@ export function parseCommand(value: Record<string, unknown>): Command {
           'INVALID_ARGUMENT',
           'reupload must be a boolean',
         );
+      if (value.reupload !== undefined && !value.stream)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'reupload is only for stream; a path always asks the phone',
+        );
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),

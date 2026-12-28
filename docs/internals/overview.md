@@ -24,7 +24,7 @@ Any client of the socket can receive a file without writing it to disk. The CLI 
 - **Limits**: 3 streams at once per runtime (`too-many-media-streams`), 64 MiB per file, 60 s for the phone, 60 s without a byte from WhatsApp (`media-stalled`). View-once messages are refused (`view-once`).
 - **Pace and end**: the runtime reads from WhatsApp only as fast as the client reads, and holds a few blocks at most. Closing the connection cancels the transfer and nothing else; stopping the runtime ends them all. A client that reads nothing for 150 s is disconnected, as in any command.
 - **Nothing is kept**: no content, thumbnail or file name goes to disk, to the log or to observability.
-- **Previews**: `messages` with `"include": ["media-preview"]` adds `thumbnail` (base64 JPEG, or PNG for a sticker, up to 32 KiB, never for view-once) and `waveform` (base64, one level per byte) to `media`.
+- **Previews**: `messages` with `"include": ["media-preview"]` adds `thumbnail` (base64 JPEG, or PNG for a sticker, up to 32 KiB) and `waveform` (base64, one level per byte) to `media`, never for a view-once message.
 
 ## Persistence and evidence
 
