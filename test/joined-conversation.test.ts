@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { generateWAMessage, makeEventBuffer } from 'baileys';
+import { generateWAMessage, makeEventBuffer, proto } from 'baileys';
 import type { ChatUpdate, WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { CommandError } from '../src/errors.js';
@@ -900,6 +900,238 @@ test('a proven person is one contacts result', () =>
     conflict(store);
     assert.deepEqual(found('fictional').sort(), [pn, lid].sort());
   }));
+
+const changes = (store: Store) =>
+  (store.events(0) as { kind: string; data: unknown }[])
+    .filter(({ kind }) => kind === 'message-joined-change')
+    .map(({ data }) => data);
+const protocol = proto.Message.ProtocolMessage.Type;
+/** The author's "delete for everyone", as it arrives in `jid`. */
+const revoke = (jid: string, id: string, fromMe = false): WAMessage =>
+  message(jid, `revoke-${id}`, base + 200, {
+    fromMe,
+    message: {
+      protocolMessage: { type: protocol.REVOKE, key: { id, fromMe: true } },
+    },
+  });
+const body = (store: Store, jid: string, id: string) =>
+  store.messageView(store.messages(jid).find(({ key }) => key.id === id)!).text;
+
+test('decision: a deletion that arrives under the LID deletes its message stored under the PN, and stays after a conflict', () => {
+  for (const [id, fromMe] of [
+    ['p1', false],
+    ['p2', true],
+  ] as const)
+    withStore((store) => {
+      moved(store);
+      store.observeMessage(
+        message(lid, 'quoting', base + 150, {
+          message: {
+            extendedTextMessage: {
+              text: 'Fictional reply',
+              contextInfo: {
+                stanzaId: id,
+                participant: lid,
+                quotedMessage: { conversation: `Quoted ${id}` },
+              },
+            },
+          },
+        }),
+      );
+      const quoted = () =>
+        JSON.stringify(
+          store.messageView(
+            store.messages(lid).find(({ key }) => key.id === 'quoting')!,
+          ).quote,
+        );
+      assert.match(quoted(), /Quoted/);
+      const latest = store.latestIncoming(lid);
+      const notification = revoke(lid, id, fromMe);
+      store.observeMessage(notification);
+      // The SDK also derives an update that names the notification's chat.
+      store.updateMessage({
+        key: { remoteJid: lid, id, fromMe },
+        update: {
+          message: null,
+          messageStubType: proto.WebMessageInfo.StubType.REVOKE,
+          key: notification.key,
+        },
+      });
+      const deleted = () => {
+        assert.equal(body(store, pn, id), null);
+        assert.equal(
+          store.deletion({ remoteJid: pn, id, fromMe })?.source,
+          'revoke',
+        );
+        assert.deepEqual(store.search(`fictional ${id}`, 10, 0), []);
+      };
+      deleted();
+      assert.doesNotMatch(quoted(), /Quoted/);
+      assert.deepEqual(store.latestIncoming(lid), latest);
+      // Traceable: where it arrived, and the private copy of what it cleared.
+      assert.deepEqual(changes(store), [
+        {
+          change: 'deletion',
+          jid: pn,
+          id,
+          arrivedJid: lid,
+          envelopeId: notification.key.id,
+        },
+      ]);
+      const audit = store.db
+        .prepare('SELECT jid,audit_json FROM message_deletions WHERE id=?')
+        .all(id);
+      assert.equal(audit.length, 1);
+      assert.equal(audit[0]!.jid, pn);
+      assert.match(String(audit[0]!.audit_json), new RegExp(`Fictional ${id}`));
+      conflict(store);
+      deleted();
+    });
+});
+
+test('a "delete for me" under the LID deletes its message stored under the PN', () =>
+  withStore((store) => {
+    moved(store);
+    store.deleteMessages({
+      keys: [{ remoteJid: lid, id: 'p1', fromMe: false }],
+    });
+    assert.equal(body(store, lid, 'p1'), null);
+    assert.equal(body(store, lid, 'p3'), 'Fictional p3');
+    assert.equal(changes(store).length, 1);
+  }));
+
+test('a deletion under the LID changes nothing in the PN half without one exact message of a known pair', () => {
+  const cases: [string, (store: Store) => void, WAMessage][] = [
+    ['unknown', () => {}, revoke(lid, 'p1')],
+    [
+      'conflict',
+      (store) => {
+        known(store);
+        conflict(store);
+      },
+      revoke(lid, 'p1'),
+    ],
+    ['direction', known, revoke(lid, 'p1', true)],
+    [
+      'both halves',
+      (store) => {
+        known(store);
+        store.observeMessage(message(lid, 'p1', base + 90));
+      },
+      revoke(lid, 'p1'),
+    ],
+  ];
+  for (const [name, prepare, change] of cases)
+    withStore((store) => {
+      store.observeMessage(message(pn, 'p1', base));
+      prepare(store);
+      store.observeMessage(change);
+      assert.equal(
+        store.deletion({ remoteJid: pn, id: 'p1', fromMe: false }),
+        undefined,
+        name,
+      );
+      assert.deepEqual(changes(store), [], name);
+    });
+});
+
+test('a reaction under either JID shows on the message of the other half, and separates on a conflict', () => {
+  const reaction = (jid: string, id: string, target: string, text: string) =>
+    message(jid, id, base + 200, {
+      message: {
+        reactionMessage: {
+          key: { remoteJid: jid, id: target, fromMe: true },
+          text,
+          senderTimestampMs: (base + 200) * 1000 + text.length,
+        },
+      },
+    });
+  withStore((store) => {
+    moved(store);
+    const shown = (id: string) => {
+      const row = store.messages(pn).concat(store.messages(lid));
+      return store
+        .messageView(row.find(({ key }) => key.id === id)!)
+        .reactions.map(({ emoji }) => emoji);
+    };
+    store.observeMessage(reaction(lid, 'r1', 'p2', '👍'));
+    store.observeMessage(reaction(pn, 'r2', 'l2', '🎉'));
+    assert.deepEqual([shown('p2'), shown('l2')], [['👍'], ['🎉']]);
+    // The same person's later reaction replaces the one under the other JID.
+    store.observeMessage(reaction(pn, 'r3', 'p2', '❤️‍🔥'));
+    assert.deepEqual(shown('p2'), ['❤️‍🔥']);
+    conflict(store);
+    assert.deepEqual([shown('p2'), shown('l2')], [['❤️‍🔥'], []]);
+  });
+});
+
+test('a read receipt under the LID reads the person by the message stored under the PN', () => {
+  const receipt = (store: Store, id: string) =>
+    store.observeOwnReadReceipt(
+      { remoteJid: lid, id, fromMe: false },
+      base + 500,
+    );
+  const unread = (store: Store, expected: boolean) => {
+    for (const jid of [pn, lid])
+      assert.equal(store.chatView(jid)?.unread, expected);
+    assert.equal(
+      store.chats(100, 0, { unread: true }).length,
+      Number(expected),
+    );
+  };
+  const arrive = (store: Store, jid: string, id: string, at: number) => {
+    const incoming = message(jid, id, at);
+    store.observeMessage(incoming, true, 'notify');
+    store.observeChat({
+      id: jid,
+      unreadCount: 1,
+      messages: [{ message: incoming }],
+    });
+  };
+  // Messages only under the PN.
+  withStore((store) => {
+    known(store);
+    arrive(store, pn, 'p1', base);
+    arrive(store, pn, 'p2', base + 1);
+    receipt(store, 'p1');
+    unread(store, true);
+    receipt(store, 'p2');
+    unread(store, false);
+  });
+  // Moved: only the newest message of both halves reads the person.
+  for (const [first, second] of [
+    [pn, lid],
+    [lid, pn],
+  ] as const)
+    withStore((store) => {
+      known(store);
+      arrive(store, first, 'older', base);
+      arrive(store, second, 'newer', base + 10);
+      receipt(store, 'older');
+      unread(store, true);
+      receipt(store, 'newer');
+      unread(store, false);
+      // An older message delivered late to the other half is unread until read.
+      arrive(store, first, 'late', base + 5);
+      unread(store, true);
+      receipt(store, 'late');
+      unread(store, false);
+    });
+  // A manual unread mark on the half that answers stays.
+  withStore((store) => {
+    known(store);
+    arrive(store, lid, 'l1', base);
+    arrive(store, pn, 'p1', base + 10);
+    store.set('unread-marker', lid, { source: 'sdk-counter', at: base + 20 });
+    store.observeChat({ id: lid, unreadCount: -1 });
+    receipt(store, 'p1');
+    unread(store, true);
+    assert.equal(
+      store.chatView(pn)?.readReconciliation?.reason,
+      'manual-unread-marker-unconfirmed',
+    );
+  });
+});
 
 test('a list of 6,000 chats stays fast with every mapping known', () =>
   withStore((store) => {

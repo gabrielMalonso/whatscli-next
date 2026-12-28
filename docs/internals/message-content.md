@@ -36,6 +36,16 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - Derived `REVOKE` updates require a consistent raw notification; lossy SDK projections cannot authorize cross-direction deletion.
 - Explicit `REVOKE` stubs and protocol revocations update body redaction, `message_text`, tombstones, and journals in one transaction.
 
+## Changes that arrive under the other JID
+
+For a `known` PN/LID pair, a change can arrive under one JID for a message stored under the other.
+
+- **Target** (`Store.storedHalf`): the other JID is used only when both halves together store exactly one message with that ID, direction and author, and it is there. Otherwise the key stays as given. An embedded `remoteJid` or `participant` may name either JID of the pair; every other authorship check is unchanged.
+- **Edits and deletions** are written to the row of the stored message and remain after a later conflict ([decision](../decisions.md#identity-and-lid)). `message-joined-change` journals `{change, jid, id, arrivedJid, envelopeId}`: `jid` stores the message and `arrivedJid` is where the change arrived. A quote of the deleted message is hidden in both halves.
+- **Reactions** are never written across: `reactionEnvelopes` reads both halves, except when the other half stores the same ID.
+- **Waiting**: an edit that arrives before its message is applied when the message is stored in either half. A deletion or an own read receipt does not wait for a message of the other half.
+- **Limits**: a chat cleared on the phone clears only the JID the event names. Edits, deletions and receipts processed by builds before this rule are not repaired.
+
 ## Activity derivation
 
 - Computes the max safe positive timestamp (seconds) from `conversationTimestamp`, `lastMsgTimestamp`, `lastMessageRecvTimestamp`, embedded chat message, or independently observed `messageTimestamp` (ties break lexically by source name; missing/invalid yields `{timestamp: null, source: null}`).
