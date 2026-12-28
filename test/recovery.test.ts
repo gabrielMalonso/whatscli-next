@@ -222,6 +222,7 @@ function installedEnd(
     `(() => {
     let closed = false; let destroying = false; let closingPromise;
     let keepAliveReq; let qrTimer; let refreshPairingQR; let status = 'open';
+    let keepAliveGeneration = 0;
     const connectionEndHandlers = [];
     const runHandlers = async (list, error) => {
       for (const handler of list) {

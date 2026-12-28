@@ -439,6 +439,12 @@ test('archive names a history-sync author too, and refuses an unusable one befor
       ...text('g-history', false, T),
       participant: '200000000000302:4@lid',
     },
+    // A late placeholder resend since Baileys 7.3.
+    {
+      ...text('g-resent', false, T),
+      key: { id: 'g-resent', fromMe: false, participant: '' },
+      participant: '200000000000303:4@lid',
+    },
     // The SDK sends a ready range as it is: the CLI drops the device itself.
     {
       ...text('g-own', true, T),
@@ -459,6 +465,12 @@ test('archive names a history-sync author too, and refuses an unusable one befor
             fromMe: true,
             timestamp: T,
             participant: '200000000000399@lid',
+          },
+          {
+            id: 'g-resent',
+            fromMe: false,
+            timestamp: T,
+            participant: '200000000000303@lid',
           },
           {
             id: 'g-history',
