@@ -63,3 +63,15 @@ The gabarito followed a first message the CLI sent to a phone number on a `prove
 | Send to a phone number whose route is `unproven` | (sends to the PN)                | sends to the PN          | agrees    | kept: no attribute                                        |
 | Direct send to a LID                             | sends the number it has learned  | no PN                    | guarantee | kept: the CLI sends no PN the operator did not name       |
 | Repair an unknown conversation without a message | never emits `pnForLidChatAction` | nothing                  | agrees    | kept: no app-state write; the next proven send repairs it |
+
+## Fourth example: one person, two chats
+
+Two accounts were compared with WhatsApp Web, by totals only, from backups. 41 people on one and 11 on the other had messages under both the PN and the LID, all with a `known` mapping. In every pair the PN part ended before the LID part began and, in the last 100 messages of each half, no message ID was in both: WhatsApp had moved one conversation once. The halves often disagreed on read or archive.
+
+| Scenario                                                 | WhatsApp Web                | CLI before                   | Class     | Rule now                                                |
+| -------------------------------------------------------- | --------------------------- | ---------------------------- | --------- | ------------------------------------------------------- |
+| A person with a PN part and a LID part                   | one chat, under the LID     | two chats, each with half    | rigidity  | one conversation while the mapping is `known`           |
+| Archive or read of that person                           | one state                   | two states, the PN one stale | rigidity  | the half whose state changed last answers               |
+| Mark on that person                                      | one chat to patch           | one patch per half           | rigidity  | one patch, to the half with the newest message          |
+| A person with messages only under the PN, marked archive | archived where it was found | patch to the PN              | agrees    | kept: the patch goes to the PN (8 cases, weak evidence) |
+| Mapping `unknown` or `conflict`                          | not compared                | two chats                    | guarantee | kept: never joined by name or by guess                  |

@@ -23,7 +23,7 @@ node dist/src/cli.js group --jid '120363000000000001@g.us'
   - `last-message`: adds `lastMessage: {id, fromMe, timestamp, contentType}` (no text) for the newest stored person message in `messages` order, skipping reactions, protocol/edit envelopes, and system stubs. Use `latestIncoming` (always present on every row) — not `lastMessage` alone — to decide if a chat needs attention.
 - **Ordering and pagination**: sorted by `activityAt` descending, then exact JID ascending. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
 
-PN and LID histories are never merged. `chat`, `messages`, and `incoming` on a PN or LID include an envelope [`linkedPeer`](identity.md#linked-peer-hint) hint when the other half is known.
+A person proven to have both a PN and a LID is [one row and one history](identity.md#one-person-one-conversation), under either JID, with `joined` naming both. Filters, pages, `--after`, `search --jid` and `lastMessage` cover both halves. `unknown` and `conflict` mappings stay two chats.
 
 ## Reading messages (`messages`, `search`)
 

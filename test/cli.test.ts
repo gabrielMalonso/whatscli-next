@@ -320,6 +320,7 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
   const directory = temporary();
   const store = new Store(directory);
   const lid = '123450001@lid';
+  const unknown = '123450002@lid';
   const key = { remoteJid: jid, id: 'deleted', fromMe: false };
   const message = {
     key,
@@ -338,8 +339,10 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
   });
   store.observeMessage(message);
   store.deleteMessages({ keys: [key] });
+  // The same person's empty LID chat adds no row; the unmapped LID is another one.
   store.observeChat({ id: lid });
   store.observeMapping(jid, lid, 'lid-mapping.update');
+  store.observeChat({ id: unknown });
   store.close();
   t.after(async () => {
     await cli(directory, 'stop');
@@ -389,7 +392,7 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
         )
       ).data as { jid: string }[]
     ).map((chat) => chat.jid),
-    [lid],
+    [unknown],
   );
   assert.deepEqual(
     (
@@ -400,7 +403,7 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
     ).map(({ jid, archived }) => [jid, archived]),
     [
       [jid, false],
-      [lid, null],
+      [unknown, null],
     ],
   );
   assert.deepEqual(
@@ -416,7 +419,7 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
         )
       ).data as { jid: string }[]
     ).map((chat) => chat.jid),
-    [lid],
+    [unknown],
   );
   assert.deepEqual(
     (await cli(directory, 'chats', '--unread', 'false')).data,

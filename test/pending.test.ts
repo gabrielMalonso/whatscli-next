@@ -550,7 +550,7 @@ test('filters run before pagination beyond 100 results; stable ties and missing 
   }
 });
 
-test('runtime event queries isolate exact PN/LID identities and perform no SDK I/O or read-state mutation', async () => {
+test('runtime event queries give a proven person one state, separate halves in conflict, and perform no SDK I/O or read-state mutation', async () => {
   const events = new EventEmitter();
   const runtime = createRuntime({ dataDir: temporary(), connect: true }, () =>
     offlineSocket(events),
@@ -572,6 +572,16 @@ test('runtime event queries isolate exact PN/LID identities and perform no SDK I
     emit('chats.upsert', [
       { id: lid, archived: true, unreadCount: 0, conversationTimestamp: 100 },
     ]);
+    // One conversation: the last observation answers under either JID.
+    for (const jid of [pn, lid]) {
+      const chat = (await runtime.execute({ command: 'chat', jid })) as {
+        archived: boolean;
+        unread: boolean;
+      };
+      assert.deepEqual([chat.archived, chat.unread], [true, false]);
+    }
+    // Contradictory evidence: each half keeps its own state.
+    emit('lid-mapping.update', { pn: '12025550109@s.whatsapp.net', lid });
     emit('messaging-history.set', {
       chats: [{ id: pn, conversationTimestamp: 20, name: 'Old chunk' }],
       contacts: [],

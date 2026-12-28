@@ -11,6 +11,7 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { LinkedPeer, RequestRecord } from '../src/store.js';
+import type { PendingChatState } from '../src/store-types.js';
 import { runCli } from './helpers.js';
 
 process.umask(0o077);
@@ -120,15 +121,22 @@ test('a proven send route is persisted as mapping evidence with its exact source
     );
     assert.match(events, /route-mapping/);
 
-    // Empty-history trap: the PN history is empty, the send lives under the
-    // LID, and the hint says so without merging anything.
+    // The send lives under the LID; the PN answers with the same conversation.
     const messages = await withEnvelope(f.runtime, {
       command: 'messages',
       jid: pn,
       limit: 20,
       offset: 0,
     });
-    assert.deepEqual(messages.data, []);
+    assert.deepEqual(
+      (messages.data as { jid: string; id: string }[]).map((row) => [
+        row.jid,
+        row.id,
+      ]),
+      [[lid, result.messageId]],
+    );
+    // Until the server acknowledges it, the LID half has no chat of its own.
+    assert.deepEqual(messages.envelope.joined, { jid: pn, jids: [lid, pn] });
     const peer = messages.envelope.linkedPeer as LinkedPeer;
     assert.equal(peer.mapping, 'known');
     assert.equal(peer.jid, lid);
@@ -147,14 +155,17 @@ test('a proven send route is persisted as mapping evidence with its exact source
       [[lid, result.messageId]],
     );
 
-    // Lookup by phone now reaches the LID through the known mapping.
+    // Lookup by phone finds the person once.
     const lookup = (await f.runtime.execute({
       command: 'contacts',
       query: '+1 202 555 0101',
       limit: 20,
       offset: 0,
     })) as { jid: string; contact: { phone: string; mapping: string } }[];
-    assert.deepEqual(lookup.map((row) => row.jid).sort(), [lid, pn].sort());
+    assert.deepEqual(
+      lookup.map((row) => row.jid),
+      [pn],
+    );
     for (const row of lookup) {
       assert.equal(row.contact.mapping, 'known');
       assert.equal(row.contact.phone, '+12025550101');
@@ -235,7 +246,7 @@ test('unproven routes record nothing; a conflicting server answer is retained as
   }
 });
 
-test('linkedPeer exposes only the known peer’s own local values and never merges histories', () => {
+test('linkedPeer describes the known peer’s own half, with the state and guard of the whole conversation', () => {
   const store = new Store(temporary());
   try {
     store.observeChat({
@@ -252,6 +263,13 @@ test('linkedPeer exposes only the known peer’s own local values and never merg
     assert.equal(store.linkedPeer(group), undefined);
 
     store.observeMapping(pn, lid, 'lid-mapping.update', 100);
+    // The guard goes by stored order, across both halves.
+    const latestIncoming = {
+      id: 'in-pn',
+      timestamp: 100,
+      available: true,
+      notNewestByTimestamp: true,
+    };
     assert.deepEqual(store.linkedPeer(pn), {
       mapping: 'known',
       jid: lid,
@@ -260,32 +278,46 @@ test('linkedPeer exposes only the known peer’s own local values and never merg
       activity: { timestamp: 500, source: 'chat.conversationTimestamp' },
       unread: true,
       archived: false,
-      latestIncoming: { id: 'in-lid', timestamp: 500, available: true },
+      latestIncoming,
     });
-    // The other direction: the PN's own chat, with no observed read state.
+    // The other direction: the PN half's own activity, and the same answers.
     assert.deepEqual(store.linkedPeer(lid), {
       mapping: 'known',
       jid: pn,
       observedChat: true,
       hasMessages: true,
       activity: { timestamp: 100, source: 'message.messageTimestamp' },
-      unread: null,
-      archived: null,
-      latestIncoming: { id: 'in-pn', timestamp: 100, available: true },
+      unread: true,
+      archived: false,
+      latestIncoming,
     });
-    // Histories and guards stay under their own exact JIDs.
-    assert.deepEqual(
-      store.messages(pn).map((row) => row.key.id),
-      ['in-pn'],
-    );
-    assert.deepEqual(store.latestIncoming(pn)?.id, 'in-pn');
-    assert.equal(store.chatView(pn)?.activity.timestamp, 100);
-    assert.equal(store.chatView(lid)?.activity.timestamp, 500);
+    // Either JID gives the whole history, guard and activity.
+    for (const jid of [pn, lid]) {
+      assert.deepEqual(
+        store.messages(jid).map((row) => row.key.id),
+        ['in-lid', 'in-pn'],
+      );
+      assert.deepEqual(store.latestIncoming(jid), latestIncoming);
+      assert.equal(store.chatView(jid)?.activity.timestamp, 500);
+    }
 
     // A contradictory edge removes every peer value.
     store.observeMapping(otherPn, lid, 'message-key', 200);
     assert.deepEqual(store.linkedPeer(pn), { mapping: 'conflict', jid: null });
     assert.deepEqual(store.linkedPeer(lid), { mapping: 'conflict', jid: null });
+    // And separates the histories, guards and state, with nothing lost.
+    assert.deepEqual(
+      [pn, lid].map((jid) => [
+        store.messages(jid).map((row) => row.key.id),
+        store.latestIncoming(jid)?.id,
+        store.chatView(jid)?.unread,
+        store.chatView(jid)?.activity.timestamp,
+      ]),
+      [
+        [['in-pn'], 'in-pn', null, 100],
+        [['in-lid'], 'in-lid', true, 500],
+      ],
+    );
   } finally {
     store.close();
   }
@@ -321,7 +353,7 @@ const queue = (store: Store, observedOnly = false) =>
     .chats(100, 0, { unread: true, archived: 'not-true', observedOnly })
     .map((row) => row.jid);
 
-test('an independent LID observation supersedes the known PN peer’s pending intent without inventing PN state', async () => {
+test('an independent LID observation answers for the person and supersedes the PN half’s pending intent', async () => {
   const store = new Store(temporary());
   try {
     await ghost(store);
@@ -337,34 +369,33 @@ test('an independent LID observation supersedes the known PN peer’s pending in
     assert.equal(store.chatView(pn)?.pending.unread?.superseded, undefined);
     assert.deepEqual(queue(store), [pn]);
 
-    // The LID's own read state, observed independently.
+    // The LID's own read state, observed independently, is the newer answer.
     store.observeChat({ id: lid, unreadCount: 0 });
     const chat = store.chatView(pn)!;
-    assert.deepEqual(chat.pending.unread, {
+    assert.equal(chat.unread, false);
+    assert.equal(chat.unreadCount, 0);
+    assert.equal(chat.pending.unread, undefined);
+    // The intent keeps its record, marked, in case the pair stops being proven.
+    const stored = store.get<PendingChatState>('pending-chat', pn)!;
+    assert.deepEqual(stored.unread, {
       key: 'pn-unread',
       value: true,
       superseded: {
         jid: lid,
         source: 'linked-peer-observation',
         mapping: 'known',
-        observedAt: chat.pending.unread?.superseded?.observedAt,
+        observedAt: stored.unread?.superseded?.observedAt,
       },
     });
-    assert.ok(
-      Number.isSafeInteger(chat.pending.unread?.superseded?.observedAt),
-    );
+    assert.ok(Number.isSafeInteger(stored.unread?.superseded?.observedAt));
     // Archive was not observed on the LID, so that intent stays pending.
     assert.deepEqual(chat.pending.archived, {
       key: 'pn-unarchive',
       value: false,
     });
-    // The PN's own state stays unknown; nothing was copied from the LID.
-    assert.equal(chat.unread, null);
-    assert.equal(chat.unreadCount, null);
     assert.deepEqual(queue(store), []);
-    assert.ok(
-      store.chats(100, 0, { unread: 'unknown' }).some((row) => row.jid === pn),
-    );
+    assert.deepEqual(store.chats(100, 0, { unread: 'unknown' }), []);
+    // Without a message under the LID, the person still goes by the number.
     assert.equal(
       store.chats(100, 0, { archived: false }).find((row) => row.jid === pn)
         ?.matchedBy?.archived,
@@ -379,10 +410,13 @@ test('an independent LID observation supersedes the known PN peer’s pending in
     assert.match(JSON.stringify(store.events(0)), /chat-pending-superseded/);
 
     store.observeChat({ id: lid, archived: false });
-    assert.equal(store.chatView(pn)?.pending.archived?.superseded?.jid, lid);
-    assert.equal(
-      store.chats(100, 0, { archived: false }).some((row) => row.jid === pn),
-      false,
+    assert.equal(store.chatView(pn)?.archived, false);
+    assert.deepEqual(store.chatView(pn)?.pending, {});
+    assert.deepEqual(
+      store
+        .chats(100, 0, { archived: false })
+        .map((row) => [row.jid, row.matchedBy]),
+      [[pn, undefined]],
     );
 
     // A later contradictory edge returns both intents to ordinary pending.
@@ -431,9 +465,13 @@ test('unknown and conflicting mappings never supersede; new PN intents and PN ob
       async () => {},
     );
     store.observeChat({ id: lid, unreadCount: 0 });
-    assert.equal(store.chatView(pn)?.pending.unread?.superseded?.jid, lid);
-    // The LID's own pending read was resolved by its own observation.
-    assert.deepEqual(store.chatView(lid)?.pending, {});
+    // Only the unarchive, which nothing observed on the LID, is still pending.
+    for (const jid of [pn, lid]) {
+      assert.equal(store.chatView(jid)?.unread, false);
+      assert.deepEqual(store.chatView(jid)?.pending, {
+        archived: { key: 'pn-unarchive', value: false },
+      });
+    }
 
     // A new PN intent replaces the superseded one and is pending again.
     await perform(
@@ -447,7 +485,7 @@ test('unknown and conflicting mappings never supersede; new PN intents and PN ob
       key: 'pn-unread-2',
       value: true,
     });
-    assert.deepEqual(queue(store), [pn]);
+    assert.deepEqual(queue(store), [lid]);
 
     // An observation captured before that intent cannot supersede it.
     store.observeChat(
@@ -461,7 +499,8 @@ test('unknown and conflicting mappings never supersede; new PN intents and PN ob
         archived: 'pn-unarchive',
       },
     );
-    assert.equal(store.chatView(pn)?.pending.unread?.superseded, undefined);
+    const newer = { key: 'pn-unread-2', value: true };
+    assert.deepEqual(store.chatView(pn)?.pending.unread, newer);
     // Nor can one captured while no PN peer was known.
     store.observeChat(
       { id: lid, unreadCount: 0 },
@@ -470,7 +509,7 @@ test('unknown and conflicting mappings never supersede; new PN intents and PN ob
       undefined,
       null,
     );
-    assert.equal(store.chatView(pn)?.pending.unread?.superseded, undefined);
+    assert.deepEqual(store.chatView(lid)?.pending.unread, newer);
 
     // The PN's own observation resolves it, as before.
     store.observeChat({ id: pn, unreadCount: 0 });
@@ -491,11 +530,11 @@ test('runtime chat updates for a LID supersede the PN peer intent captured with 
   try {
     f.events.emit('chats.update', [{ id: lid, unreadCount: 0 }]);
     const chat = (await f.runtime.execute({ command: 'chat', jid: pn })) as {
-      pending: Record<string, { superseded?: { jid: string } }>;
+      pending: Record<string, unknown>;
       unread: unknown;
     };
-    assert.equal(chat.pending.unread?.superseded?.jid, lid);
-    assert.equal(chat.unread, null);
+    assert.equal(chat.pending.unread, undefined);
+    assert.equal(chat.unread, false);
     const rows = (await f.runtime.execute({
       command: 'chats',
       unread: true,
@@ -572,7 +611,7 @@ test('compact output compacts linkedPeer, omits unknown peer, and keeps the supe
 const cli = async (directory: string, ...args: string[]) =>
   (await runCli(directory, args)).result;
 
-test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays exact', async (t) => {
+test('offline daemon: either JID answers for the joined conversation on chat, messages and incoming', async (t) => {
   const directory = temporary();
   const store = new Store(directory);
   store.observeChat({ id: pn, unreadCount: 0, conversationTimestamp: 100 });
@@ -604,18 +643,43 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     assert.equal(response.ok, true, args.join(' '));
     assert.deepEqual(response.linkedPeer, expectedCompact, args.join(' '));
   }
-  const messages = await cli(directory, 'messages', '--jid', pn);
-  assert.deepEqual(
-    (messages.data as { id: string }[]).map((row) => row.id),
-    ['in-pn'],
-  );
+  // Each row names the JID it is stored under when it is not the one asked for.
+  const joined = { jid: lid, jids: [lid, pn] };
+  for (const [jid, ...stored] of [
+    [pn, lid, undefined],
+    [lid, undefined, pn],
+  ]) {
+    const messages = await cli(directory, 'messages', '--jid', jid!);
+    assert.deepEqual(
+      (messages.data as { id: string; jid?: string }[]).map((row) => [
+        row.id,
+        row.jid,
+      ]),
+      [
+        ['in-lid', stored[0]],
+        ['in-pn', stored[1]],
+      ],
+    );
+    assert.deepEqual(messages.joined, joined);
+    const chat = await cli(directory, 'chat', '--jid', jid!);
+    assert.deepEqual((chat.data as { joined: unknown }).joined, joined);
+  }
   const groupChat = await cli(directory, 'chat', '--jid', group);
   assert.equal(groupChat.ok, true);
   assert.equal('linkedPeer' in groupChat, false);
   const chats = await cli(directory, 'chats');
   assert.equal('linkedPeer' in chats, false);
-  // The guard compares only the exact PN chat: the newer LID reply does not
-  // block it, and linkedPeer.latestIncoming is how a caller sees that reply.
+  assert.deepEqual(
+    (chats.data as { jid: string; joined?: unknown }[]).map((row) => [
+      row.jid,
+      row.joined,
+    ]),
+    [
+      [lid, joined],
+      [group, undefined],
+    ],
+  );
+  // The guard covers both halves: the newer LID reply blocks one naming 'in-pn'.
   const incoming = await cli(
     directory,
     'incoming',
@@ -624,7 +688,12 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     '--after',
     'in-pn',
   );
-  assert.deepEqual((incoming.data as { messages: unknown[] }).messages, []);
+  assert.deepEqual(
+    (incoming.data as { messages: { id: string }[] }).messages.map(
+      (row) => row.id,
+    ),
+    ['in-lid'],
+  );
   const lidIncoming = await cli(
     directory,
     'incoming',
@@ -637,7 +706,7 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     (lidIncoming.data as { messages: { id: string }[] }).messages.map(
       (row) => row.id,
     ),
-    ['in-lid'],
+    ['in-pn', 'in-lid'],
   );
   assert.deepEqual(lidIncoming.linkedPeer, {
     mapping: 'known',
@@ -645,12 +714,12 @@ test('offline daemon: linkedPeer on chat, messages and incoming; the guard stays
     observedChat: true,
     hasMessages: true,
     activityAt: 100,
-    unread: false,
-    latestIncoming: { id: 'in-pn', timestamp: 100 },
+    unread: true,
+    latestIncoming: { id: 'in-lid', timestamp: 300 },
   });
   const help = (await cli(directory, 'help')).data as {
     commands: Record<string, string>;
     linkedPeerField?: string;
   };
-  assert.match(help.linkedPeerField ?? '', /never merged/);
+  assert.match(help.linkedPeerField ?? '', /other half/);
 });
