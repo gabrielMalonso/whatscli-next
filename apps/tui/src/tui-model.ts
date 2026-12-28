@@ -134,8 +134,11 @@ export type Menu = MenuTarget & {
 };
 
 export const filters: readonly Filter[] = ['all', 'unread', 'archived'];
-/** Keys of messages typed in this program; every other recorded key is an agent's. */
+/** Keys of messages typed in this program. */
 export const ownKey = 'whatscli-tui-';
+/** The owner also types in the desktop app (apps/desktop). Every other key is an agent's. */
+const byOwner = (key: string): boolean =>
+  key.startsWith(ownKey) || key.startsWith('whatscli-desktop-');
 /** The emoji WhatsApp offers first, in the form phones send. */
 export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 /** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
@@ -165,7 +168,7 @@ const refused = new Set([
   'NOT_RUNNING',
 ]);
 
-export const plainSearch = (value: string): string =>
+const plainSearch = (value: string): string =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
@@ -215,7 +218,7 @@ export const jidsOf = ({ jid, joined }: Conversation): readonly string[] =>
   joined?.jids ?? [jid];
 
 /** Whether this chat has what is stored under that JID. */
-export const covers = (chat: Conversation, jid: string): boolean =>
+const covers = (chat: Conversation, jid: string): boolean =>
   jidsOf(chat).includes(jid);
 
 /** Whether sends to this JID go on to the person's LID. */
@@ -294,7 +297,7 @@ export const messageKey = (message: Message): string =>
   `${message.jid} ${message.fromMe} ${message.participant} ${message.id}`;
 
 /** The emoji this account reacted to a message with, as the runtime reports it. */
-export const ownReaction = (message: Message): string | null =>
+const ownReaction = (message: Message): string | null =>
   message.reactions.find(({ fromMe }) => fromMe)?.emoji ?? null;
 
 /** The same emoji with or without its presentation selector. */
@@ -681,11 +684,12 @@ export class Model {
       ? this.byMessage.get(message.id ?? '')
       : undefined;
     if (!attempt) return 'device';
-    return attempt.key.startsWith(ownKey) ? 'here' : 'agent';
+    if (attempt.key.startsWith(ownKey)) return 'here';
+    return byOwner(attempt.key) ? 'device' : 'agent';
   }
 
   get agentAttempts(): Attempt[] {
-    return this.attempts.filter((attempt) => !attempt.key.startsWith(ownKey));
+    return this.attempts.filter((attempt) => !byOwner(attempt.key));
   }
 
   /** Whether this chat's messages are open and drawn. */

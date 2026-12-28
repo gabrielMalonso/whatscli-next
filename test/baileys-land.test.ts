@@ -248,8 +248,16 @@ test('automation only touches GitHub: hosted runners, trusted main, no deploy', 
   );
   for (const workflow of workflows)
     for (const job of Object.values(
-      workflow.jobs as Record<string, { 'runs-on': string; steps: unknown }>,
+      workflow.jobs as Record<
+        string,
+        { 'runs-on': string; steps: unknown; uses?: string }
+      >,
     )) {
+      // A called workflow is one of these files, so this loop reads its jobs too.
+      if (job.uses) {
+        assert.match(job.uses, /^\.\/\.github\/workflows\/[\w-]+\.yml$/);
+        continue;
+      }
       // A GitHub-hosted runner cannot reach the machine running the daemons.
       assert.match(String(job['runs-on']), /^(ubuntu|macos)-\d/);
       for (const step of job.steps as { run?: string }[])

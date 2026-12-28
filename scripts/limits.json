@@ -1,0 +1,25 @@
+{
+  "newFileLines": 800,
+  "lines": {
+    "apps/desktop/crates/fictional-server/src/lib.rs": 1100,
+    "apps/tui/src/tui-model.ts": 2100,
+    "apps/tui/src/tui-view.ts": 1700,
+    "scripts/baileys.ts": 900,
+    "src/cli.ts": 1000,
+    "src/runtime.ts": 2300,
+    "src/store.ts": 4900
+  },
+  "tokens": {
+    "help": 968,
+    "triage": 1178,
+    "chats-states-pending": 209,
+    "history-quotes-cards-deletions": 345,
+    "search-exact-jids": 129,
+    "contact-conflict": 205,
+    "request-uncertain": 80,
+    "status-connected-historical-issues": 176,
+    "messages-empty-connected": 8,
+    "request-null-connected": 9,
+    "history-connected": 341
+  }
+}

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { perform } from '../src/operations.js';
+import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
 
@@ -152,7 +153,7 @@ test('an acceptance that arrives before the SDK returns still moves the chat', (
     );
     assert.equal(activity(store).timestamp, base + 20);
     await send(store, group, base + 21, undefined, (key) =>
-      store.observeGroupSendReceipt({ ...key, participant: member }),
+      store.ownSendActivity.groupReceipt({ ...key, participant: member }),
     );
     assert.equal(activity(store, group).timestamp, base + 21);
   }));
@@ -161,9 +162,9 @@ test("any participant's receipt moves a group, and the send stays unconfirmed", 
   withStore(async (store) => {
     const key = await send(store, group);
     // A receipt for a message this CLI did not send proves nothing.
-    store.observeGroupSendReceipt({ ...key, id: 'unknown' });
+    store.ownSendActivity.groupReceipt({ ...key, id: 'unknown' });
     assert.deepEqual(activity(store, group), unmoved);
-    store.observeGroupSendReceipt({ ...key, participant: member });
+    store.ownSendActivity.groupReceipt({ ...key, participant: member });
     assert.deepEqual(activity(store, group), {
       timestamp: base + 20,
       source: 'own-send',
@@ -187,7 +188,7 @@ test('the first start fills the activity older builds left behind, once', () =>
         "UPDATE chats SET activity_timestamp=?,activity_source='message.messageTimestamp' WHERE jid=?",
       )
       .run(base, jid);
-    store.fillOwnSendActivity();
+    store.ownSendActivity.fill();
     assert.equal(activity(store).timestamp, base + 20);
     assert.equal(activity(store, group).timestamp, base + 21);
     assert.equal(activity(store, other).timestamp, base + 10);
@@ -196,6 +197,97 @@ test('the first start fills the activity older builds left behind, once', () =>
         .filter(({ kind }) => kind === 'own-send-activity-filled')
         .map(({ data }) => data);
     assert.deepEqual(filled(), [{ sends: 2, chats: 2 }]);
-    store.fillOwnSendActivity();
+    store.ownSendActivity.fill();
     assert.equal(filled().length, 1);
   }));
+
+test('a proven route: a receipt from one device of the recipient moves the LID chat', () =>
+  withStore(async (store) => {
+    const lid = '123450001@lid';
+    store.observeMapping(jid, lid, 'lid-mapping.update', 1);
+    const record = await perform(
+      store,
+      'routed',
+      { kind: 'send', jid, text: 'Fictional answer' },
+      () => {},
+      async (id, to) => ({
+        key: { remoteJid: to, id: id!, fromMe: true },
+        messageTimestamp: base + 20,
+        status: PENDING,
+        message: { conversation: 'Fictional answer' },
+      }),
+      {
+        pending: new Map(),
+        route: async () => ({
+          status: 'proven',
+          jid: lid,
+          source: 'baileys.executeUSyncQuery/lid',
+          limit: 'server-association-at-query-time',
+          observedAt: 1,
+        }),
+      },
+    );
+    assert.equal(record.route?.jid, lid);
+    store.updateMessage({
+      key: {
+        remoteJid: '123450001:29@lid',
+        id: record.messageId!,
+        fromMe: true,
+      },
+      update: { status: DELIVERY_ACK },
+    });
+    for (const half of [jid, lid])
+      assert.equal(activity(store, half).timestamp, base + 20);
+  }));
+
+test('a late receipt does not move a chat deleted since and started again', () =>
+  withStore(async (store) => {
+    const key = await send(store, group);
+    store.observeChatDeletion(group);
+    store.observeChat({ id: group, unreadCount: 0 });
+    store.ownSendActivity.groupReceipt({ ...key, participant: member });
+    assert.equal(activity(store, group).timestamp, null);
+  }));
+
+test('the start seeds the unread numbers, then fills the activity, and a failed fill stops nothing', async () => {
+  for (const fails of [false, true]) {
+    const directory = mkdtempSync(join(tmpdir(), 'own-send-activity-'));
+    const start = async () => {
+      const runtime = createRuntime({ dataDir: directory, connect: false });
+      await runtime.close();
+      return new Store(directory);
+    };
+    const before = new Store(directory);
+    before.observeMessage(incoming(jid, 'in', base));
+    before.observeChat({ id: jid, unreadCount: 0 });
+    const key = await send(before);
+    before.updateMessage({ key, update: { status: SERVER_ACK } });
+    before.db.exec(`UPDATE chats SET activity_timestamp=${base},
+        activity_source='message.messageTimestamp';
+      DELETE FROM values_store WHERE category='unread-base'`);
+    if (fails)
+      before.db.exec(`CREATE TRIGGER fictional_failure BEFORE UPDATE ON chats
+        BEGIN SELECT RAISE(ABORT, 'fictional disk failure'); END`);
+    before.close();
+
+    let store = await start();
+    if (fails) {
+      assert.ok(
+        (store.events(0) as { kind: string }[]).some(
+          ({ kind }) => kind === 'own-send-activity-fill-failed',
+        ),
+      );
+      assert.equal(activity(store).timestamp, base);
+      store.db.exec('DROP TRIGGER fictional_failure');
+      store.close();
+      store = await start();
+    }
+    assert.equal(activity(store).timestamp, base + 20);
+    // The number starts at the other person's message, not at the send.
+    assert.equal(
+      store.get<{ timestamp: number }>('unread-base', jid)?.timestamp,
+      base,
+    );
+    store.close();
+  }
+});

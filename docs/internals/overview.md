@@ -18,7 +18,7 @@ agent → CLI → private Unix socket → daemon → dispatch → runtime → Ba
 
 Any client of the socket can receive a file without writing it to disk. The CLI has no command for it: its stdout is JSON.
 
-- **Request**: `{"command": "download", "jid", "messageId", "stream": true}` in place of `path`. `"reupload": true` lets the runtime ask the phone for a file WhatsApp no longer has; without it the answer is `PRECONDITION_FAILED`, `media-expired`, and the phone is not asked.
+- **Request**: `{"command": "download", "jid", "messageId", "stream": true}` in place of `path`. `"reupload": true` lets the runtime ask the phone for a file WhatsApp no longer has; without it the answer is `PRECONDITION_FAILED`, `media-expired`, and the phone is not asked. WhatsApp's servers say that they no longer have a file with HTTP 404, 410 or, for older ones, 403. The phone is asked once at most: when WhatsApp still does not have the file after its answer, the reason is `media-unavailable`.
 - **Answer**: the usual JSON line, with `data: {mimetype, bytes}` as the sender declared them, or a refusal and nothing else. After an `ok: true` line come blocks: a 4-byte big-endian length and that many bytes. An empty block ends them, and one last JSON line follows: `{id, ok: true, data: {bytes, sha256}}`, or an error.
 - **Only the last line vouches for the file.** WhatsApp's integrity check covers the whole file, so it can fail after every byte was sent. A connection closed without that line also means the file is not whole.
 - **Limits**: 3 streams at once per runtime (`too-many-media-streams`), 64 MiB per file, 60 s for the phone, 60 s without a byte from WhatsApp (`media-stalled`). View-once messages are refused (`view-once`).

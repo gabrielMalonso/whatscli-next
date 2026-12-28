@@ -4,7 +4,7 @@
  * default). Those resolutions are part of the shape only for these names, so
  * an unrelated field added to WAProto does not change a snapshot.
  */
-export const BRANCH_FIELDS = new Set([
+const BRANCH_FIELDS = new Set([
   'key',
   'remoteJid',
   'remoteJidAlt',

@@ -40,7 +40,12 @@ import {
   publicResponse,
 } from '../../../test/fixtures/responses.js';
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** On a busy machine the time can pass before any drawing, so the event loop also turns. */
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  for (let turn = 0; turn < 10; turn++)
+    await new Promise((resolve) => setImmediate(resolve));
+};
 /** Until a rested search text was asked for and answered. */
 const searched = () =>
   new Promise((resolve) => setTimeout(resolve, searchDelayMs + 50));
@@ -258,6 +263,28 @@ test('Enter sends once with an own key and shows the message as written here', a
   const text = screen().canvas.plain().join('\n');
   assert.equal(text.match(/oi, tudo certo\? {2}16:42/g)?.length, 1);
   assert.ok(!model.agentAttempts.some(({ key }) => key.startsWith(ownKey)));
+});
+
+test('what the desktop app sent is the owner’s, not an agent’s', async () => {
+  const sentBy = (prefix: string) =>
+    open(async (command) => {
+      const response = await demoCall(command);
+      if (command.command !== 'events') return response;
+      const rows = response.data as { data: { key?: string } }[];
+      const data = rows.map((row) =>
+        row.data.key
+          ? { ...row, data: { ...row.data, key: prefix + row.data.key } }
+          : row,
+      );
+      return { ...response, data };
+    });
+  const bubble = /Combinado: quinta, entre 9h e 11h\. .*agente {2}16:03/;
+  const agents = await sentBy('');
+  assert.match(agents.screen().canvas.plain().join('\n'), bubble);
+  assert.ok(agents.model.agentAttempts.length > 0);
+  const app = await sentBy('whatscli-desktop-');
+  assert.doesNotMatch(app.screen().canvas.plain().join('\n'), bubble);
+  assert.deepEqual(app.model.agentAttempts, []);
 });
 
 test('an unconfirmed send stays marked and is never repeated', async () => {

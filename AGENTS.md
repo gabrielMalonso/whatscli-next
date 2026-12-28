@@ -16,7 +16,9 @@
 
 ## Verification, docs, and private state
 
-- Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing, `pnpm lint` and `pnpm format:check` for code quality, `pnpm check` for types, and `pnpm test` for meaningful behavior checks. Run `pnpm verify:build` after the final build/test. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
+- Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing. While you work, run only the tests of what you change. Before a PR, run `pnpm verify` once: it runs every check that the branch can break, in the CLI and both apps, and prints only failures. Repeat one step with `pnpm verify STEP`. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
+- A bug fix needs a test that fails without it. Run `pnpm prove` and put its result in the PR.
+- Known debt is listed in `eslint-suppressions.json`, the `ignoreIssues` of each `knip.json`, and `scripts/limits.json`. Those lists only shrink: fix new findings instead of adding them. See [checks](CONTRIBUTING.md#what-the-checks-look-for).
 - Update `docs/user/output.md`, `docs/user/agents.md`, and affected `docs/operations/*` or `docs/internals/*` guides in the same PR whenever CLI flags, env vars, compact output shapes, or architecture change.
 - Automated tests must use fictional fixtures and injected I/O. They must not depend on real WhatsApp.
 - Keep credentials, private databases, messages, logs, and pairing images out of source directories and commits. `.private/`, `.tmp/`, `node_modules/`, and `dist/` remain local and ignored.

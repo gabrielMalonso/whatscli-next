@@ -66,7 +66,7 @@ const EVENTS = [
   'lid-mapping.update',
 ] as const satisfies readonly (keyof BaileysEventMap)[];
 /** `onAppState` is the fork's callback; the rest are SDK events. */
-export type CapturedEvent = (typeof EVENTS)[number] | 'onAppState';
+type CapturedEvent = (typeof EVENTS)[number] | 'onAppState';
 export type Captured = { event: CapturedEvent; data: unknown };
 
 type Store = Record<string, Record<string, unknown>>;

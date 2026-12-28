@@ -61,6 +61,10 @@
   --bubble-width: 600px;
   --bubble-radius: 8px;
   --detail-radius: 4px;
+  --writing-radius: 20px;
+  /* About six lines; then it scrolls. */
+  --writing-height: 140px;
+  --send: 38px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 66px;

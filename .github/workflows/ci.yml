@@ -16,14 +16,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides which optional jobs a pull request needs. A skipped job reports
-  # success, so it never blocks a merge; a path filter on a workflow would.
+  # Decides which optional jobs a change needs, by the same rules as `pnpm verify`.
+  # `All checks` accepts a job skipped here; a path filter on a workflow would leave it waiting.
   changes:
     name: Find what changed
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      tui: ${{ steps.paths.outputs.tui }}
+      tui: ${{ steps.areas.outputs.tui }}
+      desktop: ${{ steps.areas.outputs.desktop }}
     steps:
       - name: Check out the merge result and its base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,22 +32,26 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Compare a pull request with its base
-        id: paths
-        if: github.event_name == 'pull_request'
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+
+      # A manual run, such as the SDK update's, checks all but the desktop app,
+      # which uses no SDK and has its own manual run.
+      - name: Compare with the base
+        id: areas
         run: |
-          # The terminal interface compiles modules of src/ and the shared fixtures.
-          if git diff --quiet HEAD^1 HEAD -- apps/tui src test/fixtures/responses.ts \
-            package.json pnpm-lock.yaml tsconfig.json eslint.config.mjs .prettierrc.json \
-            .github/workflows/ci.yml
-          then echo "tui=false" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]
+          then echo "tui=true" >> "$GITHUB_OUTPUT"
+          else node scripts/verify.ts --areas HEAD^1 >> "$GITHUB_OUTPUT"
           fi
 
   tui:
     name: Terminal interface
     needs: changes
-    # Runs unless the job above proved that nothing it uses changed.
-    if: ${{ !cancelled() && needs.changes.outputs.tui != 'false' }}
+    if: needs.changes.outputs.tui == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -75,6 +80,9 @@ jobs:
       - name: Lint
         run: pnpm --dir apps/tui lint
 
+      - name: Find unused code
+        run: pnpm --dir apps/tui knip
+
       - name: Check formatting
         run: pnpm --dir apps/tui format:check
 
@@ -83,6 +91,15 @@ jobs:
 
       - name: Build and test offline fixtures
         run: pnpm --dir apps/tui test
+
+      - name: Compare the CLI's responses with the desktop app's copy
+        run: pnpm health:contract
+
+  desktop:
+    name: Desktop app
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop.yml
 
   sdk:
     name: Owned Baileys package
@@ -138,6 +155,12 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Find unused code
+        run: pnpm knip
+
+      - name: Check documentation, imports and file sizes
+        run: pnpm health
+
       - name: Check formatting
         run: pnpm format:check
 
@@ -147,5 +170,26 @@ jobs:
       - name: Build and test offline fixtures
         run: pnpm test
 
+      - name: Check the size of help and compact responses
+        run: pnpm health:tokens
+
       - name: Verify final build
         run: pnpm verify:build
+
+  # The one job that can stand for all of them in branch protection.
+  all:
+    name: All checks
+    needs: [changes, tui, desktop, sdk, verify]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job that this change needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e '
+            all(.changes, .sdk, .verify; .result == "success") and
+            all(.tui, .desktop; .result | IN("success", "skipped"))
+          ' > /dev/null

@@ -80,16 +80,16 @@ Two accounts were compared with WhatsApp Web, by totals only, from backups. 41 p
 
 On 21 chats where WhatsApp Web showed a number, the raw count the CLI had stored from the history snapshot was the same in 19 of the 20 without a read point (values 1 to 7) and missing in one. The only chat with a read point had the same count of stored messages after it. In 7 of the 21 the CLI had stored fewer incoming messages than the number, so counting rows alone would be wrong. Totals only; chats and contents are omitted.
 
-| Scenario                                    | WhatsApp Web | CLI before | Class    | Rule now                                                 |
-| ------------------------------------------- | ------------ | ---------- | -------- | -------------------------------------------------------- |
-| History snapshot with a count               | that number  | no number  | rigidity | the phone's total, exact until something may be missing  |
-| Messages after a known read point           | their number | no number  | rigidity | stored messages after it                                 |
-| An unread message is deleted for everyone   | not observed | no number  | open     | provisional: it stops counting; none left, no number     |
-| An unread message that cannot be decrypted  | not observed | no number  | open     | provisional: not counted, `atLeast`                      |
-| A missed call                               | not observed | no number  | open     | provisional: not counted, `atLeast`                      |
-| A chat with 3 unread, marked unread by hand | not observed | no number  | open     | provisional: no number while the mark stands             |
-| The phone reads only part of the messages   | not observed | no number  | open     | provisional: what is left after the newest receipted one |
-| The largest number shown                    | not observed | no number  | open     | provisional: counting stops at 1,000, `atLeast`          |
+| Scenario                                    | WhatsApp Web | CLI before | Class    | Rule now                                                                           |
+| ------------------------------------------- | ------------ | ---------- | -------- | ---------------------------------------------------------------------------------- |
+| History snapshot with a count               | that number  | no number  | rigidity | the phone's total, exact until something may be missing                            |
+| Messages after a known read point           | their number | no number  | rigidity | stored messages after it                                                           |
+| An unread message is deleted for everyone   | not observed | no number  | open     | provisional: it stops counting; none left, no number                               |
+| An unread message that cannot be decrypted  | not observed | no number  | open     | provisional: not counted, `atLeast`                                                |
+| A missed call                               | not observed | no number  | open     | provisional: not counted, `atLeast`                                                |
+| A chat with 3 unread, marked unread by hand | not observed | no number  | open     | provisional: no number while the mark stands                                       |
+| The phone reads only part of the messages   | not observed | no number  | open     | provisional: what is left after the newest receipted one, `atLeast` inside a total |
+| The largest number shown                    | not observed | no number  | open     | provisional: counting stops at 1,000, `atLeast`                                    |
 
 ## Sixth example: order and list of chats
 

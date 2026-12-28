@@ -1,15 +1,19 @@
 //! Invented accounts that answer like a whatscli-next runtime. No name, number or message
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
+mod sending;
+
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
+
+pub use sending::Mood;
 
 const NAMES: [&str; 20] = [
     "Astronauta Pipoca",
@@ -62,6 +66,10 @@ pub struct World {
     chats: Vec<Chat>,
     journal: Vec<Value>,
     received: usize,
+    /// Every recorded send, by key.
+    requests: Vec<Value>,
+    mood: Mood,
+    online: bool,
 }
 
 struct Chat {
@@ -117,6 +125,9 @@ impl World {
             chats: Vec::new(),
             journal: Vec::new(),
             received: 0,
+            requests: Vec::new(),
+            mood: Mood::Normal,
+            online: true,
         };
         for (index, person) in NAMES.iter().enumerate() {
             let jid = pn(base + 1 + index as u32);
@@ -233,6 +244,9 @@ impl World {
 
     /// What was recorded for a key, with its message.
     fn request(&self, key: &str) -> Option<Value> {
+        if let Some(request) = self.requests.iter().find(|row| row["key"] == key) {
+            return Some(request.clone());
+        }
         let attempt = &self.journal.iter().find(|row| row["data"]["key"] == key)?["data"];
         let chat = self.chats.iter().find(|chat| attempt["jid"] == chat.jid)?;
         let sent = |message: &&Value| message["id"] == attempt["messageId"];
@@ -719,7 +733,7 @@ impl World {
             "data": data,
             "running": true,
             "pid": std::process::id(),
-            "connection": "open",
+            "connection": if self.online { "open" } else { "close" },
             "recovery": {
                 "state": "open", "reason": null, "code": null, "attempt": 0,
                 "nextRetryAt": null, "since": self.journal[0]["at"],
@@ -1013,11 +1027,28 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
     BufReader::new((&mut stream).take(128 * 1024))
         .read_line(&mut line)
         .await?;
-    let mut answer = world
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .answer(&line)
-        .to_string();
-    answer.push('\n');
-    stream.write_all(answer.as_bytes()).await
+    let request: Value = serde_json::from_str(&line).unwrap_or_default();
+    let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
+    let answer = if request["command"] == "send" {
+        let (answer, mood) = {
+            let mut world = lock();
+            (world.send(&request), world.mood)
+        };
+        let world = world.clone();
+        tokio::spawn(async move {
+            for status in [2, 3] {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                let mut world = world.lock().unwrap_or_else(PoisonError::into_inner);
+                world.progress(status);
+            }
+        });
+        if let Mood::Slow(seconds) = mood {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+        }
+        answer
+    } else {
+        Some(lock().answer(&line))
+    };
+    let Some(answer) = answer else { return Ok(()) };
+    stream.write_all(format!("{answer}\n").as_bytes()).await
 }

@@ -1,16 +1,22 @@
-//! The window. It gives the interface three commands over the bridge, and nothing else.
+//! The window. It gives the interface four commands over the bridge, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tauri::ipc::Channel;
-use tauri::{Manager, RunEvent, State, WebviewWindowBuilder};
-use whatscli_bridge::{AccountState, Bridge, Event, Options, settings};
+use tauri::{Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent};
+use whatscli_bridge::{AccountState, Bridge, Event, Failed, Fault, Options, Sent, settings};
+
+/// How long the end of the app waits for actions on their way, before the tunnels close.
+const LAST_ACTIONS: Duration = Duration::from_secs(2);
+/// How long a second request to close counts as the answer to the notice.
+const WARNED: Duration = Duration::from_secs(10);
 
 /// What the interface hears. `accounts` comes first, with all of them.
 #[derive(Clone, Serialize)]
@@ -19,6 +25,10 @@ enum Message {
     Accounts {
         r#type: &'static str,
         accounts: Vec<AccountState>,
+    },
+    /// The window was asked to close while an action is on its way.
+    Closing {
+        r#type: &'static str,
     },
     Event(Event),
 }
@@ -36,6 +46,8 @@ struct Shell {
     /// Or why there are no accounts.
     bridge: Result<Bridge, String>,
     listener: Arc<Listener>,
+    /// When the person heard that closing now means not seeing how an action ends.
+    warned: Mutex<Option<Instant>>,
 }
 
 #[derive(Serialize)]
@@ -71,11 +83,39 @@ async fn call(
             Ok(data) => return Ok(data),
             Err(fault) => fault,
         },
-        Err(_) => whatscli_bridge::Fault::UnknownAccount,
+        Err(_) => Fault::UnknownAccount,
     };
     Err(Failure {
         code: fault.code(),
         message: fault.message(),
+    })
+}
+
+#[derive(Serialize)]
+struct ActionFailure {
+    code: &'static str,
+    message: &'static str,
+    sent: Sent,
+    reason: Option<&'static str>,
+}
+
+/// Does one action in one account, at most once. The bridge refuses anything that is not in
+/// its list of actions.
+#[tauri::command]
+async fn act(
+    shell: State<'_, Shell>,
+    account: String,
+    command: Value,
+) -> Result<Box<RawValue>, ActionFailure> {
+    let result = match &shell.bridge {
+        Ok(bridge) => bridge.act(&account, command).await,
+        Err(_) => Err(Failed::unsent(Fault::UnknownAccount)),
+    };
+    result.map_err(|failed| ActionFailure {
+        code: failed.fault.code(),
+        message: failed.fault.message(),
+        sent: failed.sent,
+        reason: failed.reason,
     })
 }
 
@@ -111,7 +151,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 Bridge::start(accounts, Options::default(), sink)
             })
         });
-    app.manage(Shell { bridge, listener });
+    app.manage(Shell {
+        bridge,
+        listener,
+        warned: Mutex::default(),
+    });
     let config = &app.config().app.windows[0];
     WebviewWindowBuilder::from_config(app.handle(), config)?
         // The window shows only the app itself, wherever a link points.
@@ -123,10 +167,36 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Holds the first request to close while an action is on its way, so its end is seen. The
+/// runtime finishes what it was asked to do also without the app.
+fn may_close(shell: &Shell) -> bool {
+    let acting = shell.bridge.as_ref().is_ok_and(Bridge::is_acting);
+    let mut warned = shell.warned.lock().unwrap_or_else(PoisonError::into_inner);
+    if !acting || warned.is_some_and(|at| at.elapsed() < WARNED) {
+        return true;
+    }
+    *warned = Some(Instant::now());
+    let listener = shell.listener.lock();
+    // Without a page to say it, closing must still work.
+    listener.as_ref().is_none_or(|channel| {
+        channel
+            .send(Message::Closing { r#type: "closing" })
+            .is_err()
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(setup)
-        .invoke_handler(tauri::generate_handler![subscribe, call, set_visible])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && let Some(shell) = window.try_state::<Shell>()
+                && !may_close(&shell)
+            {
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![subscribe, call, act, set_visible])
         .build(tauri::generate_context!())
         .expect("the window can open")
         .run(|app, event| {
@@ -134,7 +204,7 @@ fn main() {
                 && let Some(shell) = app.try_state::<Shell>()
                 && let Ok(bridge) = &shell.bridge
             {
-                tauri::async_runtime::block_on(bridge.shutdown());
+                tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
             }
         });
 }
