@@ -1,4 +1,11 @@
 import type { ReadCommand } from '../bridge.ts';
+import { record as fields } from '../json.ts';
+import { mediaKinds } from '../list/previews.ts';
+import type { MediaIcon } from '../list/previews.ts';
+import { list, number, text as string } from '../list/rows.ts';
+import { safeText } from '../list/text.ts';
+
+export type Fields = Record<string, unknown>;
 
 /** The most messages the runtime gives at once. */
 export const pageSize = 100;
@@ -40,17 +47,6 @@ export type Message = {
   media: { fileName: string | null; bytes: number | null } | null;
   reactions: { emoji: string; count: number }[];
 };
-
-export type Fields = Record<string, unknown>;
-export const fields = (value: unknown): Fields | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Fields)
-    : null;
-export const string = (value: unknown): string | null =>
-  typeof value === 'string' ? value : null;
-const number = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** A list from the runtime, or an error when the answer is something else. */
 export function rows(answer: unknown): Fields[] {
@@ -157,18 +153,7 @@ export function place(
   ]);
 }
 
-// The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-view.ts,
-// tui-model.ts and tui-screen.ts.
-
-/** Without control characters, nor invisible ones that reorder text. Emoji keep theirs. */
-export const safeText = (value: string): string =>
-  value
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\p{Cc}\p{Cf}]/gu, (character) =>
-      '\n\t\u200c\u200d'.includes(character) ? character : '',
-    );
-export const oneLine = (value: string): string =>
-  safeText(value).replace(/\s+/g, ' ').trim();
+// The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-view.ts.
 
 const hiddenTypes = new Set([
   'reactionMessage',
@@ -190,23 +175,6 @@ export function kindOf(
   return hiddenTypes.has(message.contentType) ? 'hidden' : 'normal';
 }
 
-export type MediaIcon =
-  'image' | 'video' | 'audio' | 'file' | 'contact' | 'place' | 'poll';
-const mediaKinds: Record<string, [MediaIcon, string]> = {
-  imageMessage: ['image', 'Foto'],
-  videoMessage: ['video', 'Vídeo'],
-  ptvMessage: ['video', 'Recado de vídeo'],
-  audioMessage: ['audio', 'Áudio'],
-  documentMessage: ['file', 'Documento'],
-  stickerMessage: ['image', 'Figurinha'],
-  lottieStickerMessage: ['image', 'Figurinha'],
-  contactMessage: ['contact', 'Contato'],
-  contactsArrayMessage: ['contact', 'Contatos'],
-  locationMessage: ['place', 'Localização'],
-  liveLocationMessage: ['place', 'Localização em tempo real'],
-  pollCreationMessage: ['poll', 'Enquete'],
-  pollCreationMessageV3: ['poll', 'Enquete'],
-};
 /** Icon and name of what a message carries besides text; null for text. */
 export const mediaKind = (type: string | null): [MediaIcon, string] | null =>
   type !== null && Object.hasOwn(mediaKinds, type) ? mediaKinds[type]! : null;

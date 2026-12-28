@@ -1,13 +1,13 @@
 import type { Call } from '../bridge.ts';
+import { record as fields } from '../json.ts';
+import { strange, text as string } from '../list/rows.ts';
 import {
-  fields,
   kindOf,
   messagesQuery,
   pageSize,
   place,
   readMessages,
   reuse,
-  string,
 } from './message.ts';
 import type { Message } from './message.ts';
 import type { People } from './people.ts';
@@ -51,7 +51,7 @@ function joinedOf(value: unknown): string[] {
 const explain = (error: unknown): string =>
   string(fields(error)?.code)
     ? (string(fields(error)?.message) ?? '')
-    : 'O runtime respondeu algo que o aplicativo não entende.';
+    : strange;
 
 /**
  * The messages of one open chat. One read at a time: the newest ones after each change,
@@ -110,7 +110,7 @@ export class History {
 
   readonly refresh = (): void => {
     this.stale = true;
-    void this.people.update();
+    this.people.start();
     void this.work();
   };
 

@@ -24,23 +24,26 @@ body {
 }
 
 .accounts {
-  overflow-y: auto;
+  overflow: hidden auto;
   background: var(--surface);
   border-right: var(--separator) solid var(--line);
 }
 
 .account {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--space) / 2);
   width: 100%;
-  padding: var(--space) var(--space-large);
+  padding: var(--space-large) calc(var(--space) / 2);
   border: 0;
   border-bottom: var(--separator) solid var(--line);
   background: none;
   color: inherit;
   font: inherit;
-  text-align: left;
+  font-size: var(--font-size-small);
+  text-align: center;
 }
 
 .account:hover,
@@ -53,14 +56,39 @@ body {
   outline-offset: calc(-1 * var(--separator));
 }
 
+.tile {
+  display: grid;
+  place-items: center;
+  width: var(--avatar-small);
+  height: var(--avatar-small);
+  border: var(--separator) solid var(--line);
+  color: var(--text-soft);
+  font-size: var(--font-size);
+  font-weight: 600;
+}
+
+.account[aria-current='true'] .tile {
+  border-color: var(--text-soft);
+  color: var(--text);
+}
+
 .name {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .unread {
+  position: absolute;
+  top: calc(var(--space) * 1.25);
+  left: calc(50% + var(--avatar-small) / 4);
+  min-width: var(--icon);
+  padding: 0 calc(var(--space) / 2);
+  background: var(--good);
+  color: var(--background);
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .state {
@@ -71,8 +99,7 @@ body {
 }
 
 .account .state {
-  grid-column: 1 / -1;
-  font-size: var(--font-size-small);
+  gap: calc(var(--space) / 2);
 }
 
 .state::before {
@@ -92,6 +119,69 @@ body {
 
 .bad {
   --tone: var(--bad);
+}
+
+.chats {
+  display: grid;
+  grid-template-columns: var(--list-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.reading-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.back {
+  display: none;
+}
+
+.empty {
+  margin: auto;
+  padding: var(--space-page);
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+/* One pane at a time. The other keeps its place and size, so its scrolling stays. */
+@media (max-width: 760px) {
+  .chats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chats > * {
+    grid-area: 1 / 1;
+  }
+
+  .chats:not(.reading) > .reading-pane,
+  .chats.reading > .list {
+    visibility: hidden;
+  }
+
+  .back {
+    display: flex;
+    align-items: center;
+    gap: var(--space);
+    padding: var(--space) var(--space-large);
+    border: 0;
+    border-bottom: var(--separator) solid var(--line);
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+  }
+
+  .back:hover {
+    background: var(--selected);
+  }
+
+  .back:focus-visible {
+    outline: var(--separator) solid var(--focus);
+    outline-offset: calc(-1 * var(--separator));
+  }
 }
 
 .details {

@@ -8,48 +8,38 @@ import {
 } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
+import { hue, unnamed } from '../list/text.ts';
 import { History } from './history.ts';
 import { itemsOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
-import { People, isPerson, unnamed } from './people.ts';
-import { Row, toneOf } from './Row.tsx';
+import { isPerson } from './people.ts';
+import type { People } from './people.ts';
+import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import './conversation.css';
 
-/** One per account, never shared between them. */
-const everyone = new Map<string, People>();
-function peopleOf(account: string): People {
-  const people = everyone.get(account) ?? new People(call, account);
-  everyone.set(account, people);
-  return people;
-}
-
 type Props = {
   account: AccountView;
+  people: People;
   jid: string;
+  /** What the list calls it, until its own name is read. */
+  title: string;
   /** The message to open at, or null for the newest. */
   messageId: string | null;
   /** Changes when the same message is chosen again. */
-  turn?: number;
+  turn: number;
 };
 
 /** One chat, read only: opening it marks nothing read and sends nothing. */
-export function Conversation({ account, jid, messageId, turn = 0 }: Props) {
-  const id = account.account;
-  const create = () => new History(call, peopleOf(id), id, jid);
+export function Conversation({ jid, ...props }: Props) {
+  const { people } = props;
+  const id = props.account.account;
+  const create = () => new History(call, people, id, jid);
   const [history, setHistory] = useState(create);
   // Another chat is another history: what the last one loaded is let go.
   const current = history.covers(id, jid) ? history : create();
   if (current !== history) setHistory(current);
-  return (
-    <Open
-      key={`${id} ${current.jid}`}
-      account={account}
-      history={current}
-      messageId={messageId}
-      turn={turn}
-    />
-  );
+  return <Open key={`${id} ${current.jid}`} {...props} history={current} />;
 }
 
 function late({ status, online, reason }: AccountView): string | null {
@@ -62,13 +52,14 @@ function late({ status, online, reason }: AccountView): string | null {
 
 function Open({
   account,
+  people,
   history,
+  title: listed,
   messageId,
   turn,
-}: Omit<Props, 'jid'> & { history: History; turn: number }) {
+}: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
-  const people = peopleOf(id);
   const view = useSyncExternalStore(history.subscribe, history.snapshot);
   const version = useSyncExternalStore(people.subscribe, people.snapshot);
   const connected = account.status === 'connected';
@@ -89,7 +80,11 @@ function Open({
   // Not only `people`: its answers change with each version.
   const senderOf = useCallback(
     (message: Message): Sender =>
-      !message.fromMe ? 'other' : people.isAgent(message) ? 'agent' : 'own',
+      !message.fromMe
+        ? 'other'
+        : message.id !== null && people.isAgent(message.id)
+          ? 'agent'
+          : 'own',
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [people, version],
   );
@@ -125,7 +120,7 @@ function Open({
                 ? people.name(quoted)
                 : 'Mensagem'
         }
-        quotedTone={quoted && !own ? toneOf(quoted) : null}
+        quotedTone={quoted && !own ? hue(quoted) : null}
         target={item.key === view.target}
         onLanded={history.landed}
       />
@@ -145,8 +140,9 @@ function Open({
   );
   useLayoutEffect(() => people.want([jid]), [people, jid]);
 
-  const title =
-    group && !view.loaded ? unnamed.reading : people.name(jid, view.chat?.name);
+  const title = (group ? view.loaded : people.answered(jid))
+    ? people.name(jid, view.chat?.name)
+    : listed;
   const phone = isPerson(jid) ? people.phone(jid) : null;
   const detail = people.conflict(jid)
     ? 'número em conflito'
@@ -162,11 +158,7 @@ function Open({
   return (
     <section className="conversation" aria-label={title}>
       <header>
-        <h2
-          className={
-            Object.values(unnamed).includes(title) ? 'unnamed' : undefined
-          }
-        >
+        <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
           <bdi>{title}</bdi>
         </h2>
         {detail && <span className="detail">{detail}</span>}

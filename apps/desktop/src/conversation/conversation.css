@@ -1,19 +1,9 @@
 .conversation {
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr);
+  flex: 1;
   min-width: 0;
-  height: 100%;
-
-  .icon {
-    flex: none;
-    width: var(--icon);
-    height: var(--icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.4;
-    stroke-linecap: square;
-    vertical-align: text-bottom;
-  }
+  min-height: 0;
 
   > header {
     display: flex;
@@ -97,7 +87,7 @@
   }
 
   .top,
-  .notice,
+  .event,
   .day {
     color: var(--text-soft);
     font-size: var(--font-size-small);
@@ -110,7 +100,7 @@
     padding: var(--space-large);
   }
 
-  .rows {
+  .entries {
     display: flow-root;
     max-width: var(--conversation-width);
     margin: 0 auto;
@@ -118,7 +108,7 @@
     list-style: none;
   }
 
-  .row {
+  .entry {
     /* Padding, not margin: the scroller measures rows. */
     padding-top: var(--space);
     user-select: text;
@@ -143,7 +133,7 @@
     content: '';
   }
 
-  .notice {
+  .event {
     user-select: none;
   }
 
@@ -165,8 +155,8 @@
   }
 
   .agent .bubble {
-    border-left-color: var(--agent-text);
-    background: var(--agent);
+    border-left-color: var(--agent);
+    background: var(--by-agent);
   }
 
   .target .bubble {
@@ -198,6 +188,10 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     white-space: pre-line;
+  }
+
+  .bubble .icon {
+    vertical-align: text-bottom;
   }
 
   .attachment {
@@ -236,13 +230,13 @@
     text-decoration-thickness: var(--separator);
   }
 
-  .note {
+  .aside {
     color: var(--message-soft);
     font-style: italic;
   }
 
   ul,
-  ol:not(.rows) {
+  ol:not(.entries) {
     margin: calc(var(--space) / 2) 0;
     padding-left: calc(var(--space) * 3);
   }
@@ -280,19 +274,9 @@
     user-select: none;
   }
 
-  .mark {
-    color: var(--agent-text);
+  .by {
+    color: var(--agent);
     font-weight: 600;
-  }
-
-  .read,
-  .failed {
-    display: flex;
-    color: var(--read);
-  }
-
-  .failed {
-    color: var(--bad);
   }
 
   .reactions {
@@ -312,31 +296,31 @@
   }
 
   .tone-0 {
-    --tone: var(--person-0);
+    --tone: var(--person-0-text);
   }
 
   .tone-1 {
-    --tone: var(--person-1);
+    --tone: var(--person-1-text);
   }
 
   .tone-2 {
-    --tone: var(--person-2);
+    --tone: var(--person-2-text);
   }
 
   .tone-3 {
-    --tone: var(--person-3);
+    --tone: var(--person-3-text);
   }
 
   .tone-4 {
-    --tone: var(--person-4);
+    --tone: var(--person-4-text);
   }
 
   .tone-5 {
-    --tone: var(--person-5);
+    --tone: var(--person-5-text);
   }
 
   .tone-6 {
-    --tone: var(--person-6);
+    --tone: var(--person-6-text);
   }
 }
 

@@ -6,10 +6,10 @@ import {
   kindOf,
   place,
   readMessages,
-  safeText,
   size,
 } from './message.ts';
 import type { Message } from './message.ts';
+import { safeText } from '../list/text.ts';
 
 const chat = '12025550101@s.whatsapp.net';
 const read = (...items: Record<string, unknown>[]): Message[] =>

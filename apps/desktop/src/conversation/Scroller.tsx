@@ -1,6 +1,6 @@
 import { Component, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { Icon } from './icons.tsx';
+import { Icon } from '../list/icons.tsx';
 import type { Item } from './message.ts';
 import { extendDown, extendUp, most, rangeOf, windowAround } from './window.ts';
 import type { Window } from './window.ts';
@@ -210,7 +210,7 @@ export class Scroller extends Component<Props, State> {
           onKeyDown={this.onKeyDown}
         >
           {start === 0 && top}
-          <ol ref={this.list} className="rows">
+          <ol ref={this.list} className="entries">
             {items.slice(start, end).map(row)}
           </ol>
         </div>

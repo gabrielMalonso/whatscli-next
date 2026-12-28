@@ -1,6 +1,17 @@
-import type { Call } from '../bridge.ts';
-import { fields, oneLine, rows, string } from './message.ts';
-import type { Fields, Message } from './message.ts';
+import { isChange } from '../bridge.ts';
+import type { BridgeEvent, Call } from '../bridge.ts';
+import { record as fields } from '../json.ts';
+import { list, readLabels, text as string } from '../list/rows.ts';
+import {
+  addressPhone,
+  formatPhone,
+  labelName,
+  oneLine,
+  unnamed,
+} from '../list/text.ts';
+import type { Label } from '../list/text.ts';
+import { rows } from './message.ts';
+import type { Fields } from './message.ts';
 
 /** Sends of the CLI's terminal interface are the owner's own (apps/tui/src/tui-model.ts). */
 const ownerKey = 'whatscli-tui-';
@@ -10,7 +21,7 @@ const readsAtOnce = 2;
 const staleAfter = 5 * 60_000;
 
 type Person = {
-  labels: { field: string; value: string; jid: string }[];
+  labels: readonly Label[];
   phone: string | null;
   conflict: boolean;
   readAt: number;
@@ -18,21 +29,8 @@ type Person = {
   answered: boolean;
 };
 
-/** Shown in the place of a name. A raw identifier says nothing to the owner. */
-export const unnamed = {
-  person: 'Contato sem nome',
-  group: 'Grupo sem nome',
-  reading: 'Carregando o nome…',
-};
-
 export const isPerson = (jid: string): boolean =>
   jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
-
-/** Grouped as WhatsApp writes it, for display only (apps/tui/src/tui-model.ts). */
-export const formatPhone = (phone: string): string =>
-  phone
-    .replace(/^\+55(\d\d)(\d{4,5})(\d{4})$/, '+55 $1 $2-$3')
-    .replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2-$3');
 
 /**
  * Who is who in one account: contact names, its own identifiers, and which messages agents
@@ -54,6 +52,7 @@ export class People {
   /** The oldest and newest recorded actions read, or null before the first read. */
   private range: { oldest: number; newest: number; key: unknown } | null = null;
   private complete = false;
+  private started = false;
   private work: Promise<void> | undefined;
   /** Something changed while reading. */
   private again = false;
@@ -79,8 +78,9 @@ export class People {
     return this.complete;
   }
 
-  isAgent({ fromMe, id }: Message): boolean {
-    const key = fromMe && id !== null ? this.sends.get(id) : undefined;
+  /** Whether an agent sent this message of the account. */
+  isAgent(id: string): boolean {
+    const key = this.sends.get(id);
     return key !== undefined && !key.startsWith(ownerKey);
   }
 
@@ -90,48 +90,45 @@ export class People {
     );
   }
 
-  /**
-   * The name of a person or chat. The account's saved name wins, and a name people gave
-   * themselves is marked "~". Without one, a phone number, or that there is no name:
-   * a number is never guessed from a LID.
-   */
-  name(jid: string, title: string | null = null): string {
+  /** The name of a person or chat, or null. `title` is the chat's own. */
+  known(jid: string, title: string | null = null): string | null {
     const person = this.people.get(jid);
-    const value = (field: string) =>
-      person?.labels.find(
-        (label) =>
-          label.field === field && (!person.conflict || label.jid === jid),
-      )?.value;
-    const notify = value('notify');
-    return (
-      value('name') ||
-      oneLine(title ?? '') ||
-      value('verifiedName') ||
-      (notify && `~${notify}`) ||
-      (person?.phone && !person.conflict && formatPhone(person.phone)) ||
-      (jid.endsWith('@s.whatsapp.net')
-        ? formatPhone(`+${jid.split('@')[0]}`)
-        : !isPerson(jid)
-          ? unnamed.group
-          : person?.answered
-            ? unnamed.person
-            : unnamed.reading)
+    return labelName(
+      person?.labels ?? [],
+      jid,
+      person?.conflict ?? false,
+      title,
     );
+  }
+
+  /** What to show for a person or chat, as the list says it (`readRow` in list/rows.ts). */
+  name(jid: string, title: string | null = null): string {
+    return (
+      this.known(jid, title) ??
+      this.phone(jid) ??
+      addressPhone(jid) ??
+      (this.answered(jid) ? unnamed(jid) : 'Carregando o nome…')
+    );
+  }
+
+  /** Whether the runtime already said what it knows about a person. */
+  answered(jid: string): boolean {
+    return !isPerson(jid) || (this.people.get(jid)?.answered ?? false);
   }
 
   phone(jid: string): string | null {
     const phone = this.people.get(jid)?.phone;
-    return phone ? formatPhone(phone) : null;
+    return phone ? formatPhone(oneLine(phone)) : null;
   }
 
   conflict(jid: string): boolean {
     return this.people.get(jid)?.conflict ?? false;
   }
 
-  /** Reads the contacts on screen that are not known, or were read long ago. */
+  /** Reads these contacts, unless they were read a short time ago. */
   want(jids: Iterable<string>): void {
     const now = Date.now();
-    this.wanted = [...new Set(jids)].filter((jid) => {
+    this.wanted = [...new Set([...this.wanted, ...jids])].filter((jid) => {
       const known = this.people.get(jid);
       return isPerson(jid) && (!known || now - known.readAt > staleAfter);
     });
@@ -175,6 +172,17 @@ export class People {
       }
     }
     this.reading--;
+  }
+
+  /** Knows what agents did from now on. Again after a failure, it tries again. */
+  start(): void {
+    this.started = true;
+    if (!this.complete && !this.work) void this.update();
+  }
+
+  /** The account changed, or came back. */
+  change(): void {
+    if (this.started) void this.update();
   }
 
   /** Reads what agents did since the last time, and once everything from before. */
@@ -290,22 +298,42 @@ const sequence = (row: Fields): number =>
 
 function readPerson(answer: unknown): Person {
   const view = fields(answer);
-  const contacts = Array.isArray(view?.contacts) ? view.contacts : [];
   return {
-    labels: contacts.flatMap((item: unknown) => {
+    labels: list(view?.contacts).flatMap((item) => {
       const contact = fields(item);
-      return Object.entries(fields(contact?.metadata) ?? {}).flatMap(
-        ([field, entry]) => {
-          const value = oneLine(string(fields(entry)?.value) ?? '');
-          return value
-            ? [{ field, value, jid: string(contact?.jid) ?? '' }]
-            : [];
-        },
+      return readLabels(
+        Object.entries(fields(contact?.metadata) ?? {}).map(
+          ([field, entry]) => ({
+            field,
+            value: fields(entry)?.value,
+            jid: contact?.jid,
+          }),
+        ),
       );
     }),
     phone: string(view?.phone),
     conflict: fields(view?.mapping)?.status === 'conflict',
     readAt: Date.now(),
     answered: true,
+  };
+}
+
+/** One for each account, shared by its list and its conversation. */
+export class Everyone {
+  private readonly accounts = new Map<string, People>();
+  private readonly call: Call;
+
+  constructor(call: Call) {
+    this.call = call;
+  }
+
+  of(account: string): People {
+    const people = this.accounts.get(account) ?? new People(this.call, account);
+    this.accounts.set(account, people);
+    return people;
+  }
+
+  readonly receive = (event: BridgeEvent): void => {
+    if (isChange(event)) this.accounts.get(event.account)?.change();
   };
 }

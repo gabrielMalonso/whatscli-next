@@ -1,29 +1,14 @@
 import { memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { Icon } from '../list/icons.tsx';
+import { hue, oneLine, safeText } from '../list/text.ts';
 import { parseInline, parseText } from './format.ts';
 import type { Inline } from './format.ts';
-import { Icon } from './icons.tsx';
-import {
-  clock,
-  kindOf,
-  mediaKind,
-  oneLine,
-  safeText,
-  size,
-} from './message.ts';
+import { clock, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 
 /** Quotes show two lines, so there is no reason to read more. */
 const quotedLength = 300;
-const personTones = 7;
-
-/** One of the authors' colors, always the same for a person. */
-export function toneOf(jid: string): number {
-  let hash = 0;
-  for (const character of jid) hash = (hash * 31 + character.charCodeAt(0)) | 0;
-  return Math.abs(hash) % personTones;
-}
-
 const inline = (nodes: readonly Inline[]): ReactNode[] =>
   nodes.map((node, index) => {
     if (typeof node === 'string') return node;
@@ -106,20 +91,11 @@ function Attachment({ message }: { message: Message }) {
 
 function Tick({ status }: { status: number | null }) {
   if (status === null) return null;
-  if (status <= 0)
-    return (
-      <span className="failed">
-        <Icon name="failed" label="Falha no envio" />
-      </span>
-    );
-  if (status === 1) return <Icon name="waiting" label="Enviando" />;
+  if (status <= 0) return <Icon name="alert" label="Não enviada" tone="bad" />;
+  if (status === 1) return <Icon name="clock" label="Enviando" />;
   if (status === 2) return <Icon name="sent" label="Enviada" />;
   if (status === 3) return <Icon name="delivered" label="Entregue" />;
-  return (
-    <span className="read">
-      <Icon name="delivered" label="Lida" />
-    </span>
-  );
+  return <Icon name="delivered" label="Lida" tone="read" />;
 }
 
 export type Author = { name: string; tone: number | null };
@@ -152,7 +128,7 @@ function QuoteBox({ message, author }: { message: Message; author: Author }) {
 function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
-      <span className="note">
+      <span className="aside">
         <Icon name="blocked" />{' '}
         {message.deletion === 'chat-delete-boundary'
           ? 'Conteúdo indisponível'
@@ -161,12 +137,12 @@ function Body({ message }: { message: Message }) {
     );
   if (kindOf(message) === 'waiting')
     return (
-      <span className="note">
-        <Icon name="waiting" /> Aguardando esta mensagem
+      <span className="aside">
+        <Icon name="clock" /> Aguardando esta mensagem
       </span>
     );
   if (!message.text && !mediaKind(message.contentType))
-    return <span className="note">Abra no celular para ver</span>;
+    return <span className="aside">Abra no celular para ver</span>;
   return (
     <>
       <Attachment message={message} />
@@ -197,7 +173,7 @@ type RowProps = {
 export const Row = memo(function Row(props: RowProps) {
   const { message, day, joined, sender, author, quoted, quotedTone, target } =
     props;
-  const classes = ['row', sender, joined && 'joined', target && 'target'];
+  const classes = ['entry', sender, joined && 'joined', target && 'target'];
   return (
     <li
       className={classes.filter(Boolean).join(' ')}
@@ -208,7 +184,7 @@ export const Row = memo(function Row(props: RowProps) {
       {message ? (
         <div className="bubble">
           {author !== null && message.participant && (
-            <div className={`author tone-${toneOf(message.participant)}`}>
+            <div className={`author tone-${hue(message.participant)}`}>
               <bdi>{author}</bdi>
             </div>
           )}
@@ -221,7 +197,7 @@ export const Row = memo(function Row(props: RowProps) {
           <Body message={message} />
           <span className="meta">
             {message.edit && <span>editada</span>}
-            {sender === 'agent' && <span className="mark">agente</span>}
+            {sender === 'agent' && <span className="by">agente</span>}
             <time
               title={
                 message.timestamp ? fullTime(message.timestamp) : undefined
@@ -243,7 +219,7 @@ export const Row = memo(function Row(props: RowProps) {
           )}
         </div>
       ) : (
-        <p className="notice">Atualização da conversa</p>
+        <p className="event">Atualização da conversa</p>
       )}
     </li>
   );

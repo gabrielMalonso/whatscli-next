@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
-import { readMessages } from './message.ts';
-import { People } from './people.ts';
+import { readPage } from '../list/rows.ts';
+import { Everyone, People } from './people.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -60,8 +60,6 @@ const sent = (sequence: number, sender = 'agente'): Event => ({
   sequence,
   data: { key: `${sender}-${sequence}`, messageId: `m${sequence}` },
 });
-const own = (id: string, fromMe = true) =>
-  readMessages([{ id, fromMe }], pn)[0]!;
 
 test('names come from the runtime, never from a LID', async () => {
   const { state, people } = setup();
@@ -115,11 +113,10 @@ test('agents are told from the owner, also far back, and only then it is known',
   state.fail = false;
   await people.update();
   assert.equal(people.agentsKnown, true);
-  assert.ok(people.isAgent(own('m4')));
-  assert.ok(people.isAgent(own('m1048')));
-  assert.ok(!people.isAgent(own('m1')));
-  assert.ok(!people.isAgent(own('m4', false)));
-  assert.ok(!people.isAgent(own('outra')));
+  assert.ok(people.isAgent('m4'));
+  assert.ok(people.isAgent('m1048'));
+  assert.ok(!people.isAgent('m1'));
+  assert.ok(!people.isAgent('outra'));
 });
 
 test('later it reads only what is new, or everything of another journal', async () => {
@@ -129,10 +126,78 @@ test('later it reads only what is new, or everything of another journal', async 
   for (let sequence = 6; sequence < 260; sequence++)
     state.events.push(sent(sequence));
   await people.update();
-  assert.ok(people.isAgent(own('m259')));
+  assert.ok(people.isAgent('m259'));
   assert.ok(state.asked.length <= 4);
   state.events = [sent(259, 'outro'), sent(300)];
   await people.update();
-  assert.ok(people.isAgent(own('m300')));
-  assert.ok(!people.isAgent(own('m100')));
+  assert.ok(people.isAgent('m300'));
+  assert.ok(!people.isAgent('m100'));
+});
+
+test('a person has the same name in the list and in the conversation', async () => {
+  const cases: [string, Record<string, string>, string | null, string][] = [
+    [pn, { name: ' Pipa ', verifiedName: 'Loja', notify: 'pi' }, null, 'known'],
+    [pn, { verifiedName: 'Loja\nAzul', notify: 'pi' }, null, 'known'],
+    [pn, { notify: 'pi' }, null, 'unknown'],
+    [pn, {}, null, 'unknown'],
+    [pn, { notify: 'pi' }, null, 'conflict'],
+    [lid, { name: 'Pipa' }, '+12025550101', 'known'],
+    [lid, {}, '+12025550101', 'known'],
+    [lid, {}, null, 'unknown'],
+    ['1@g.us', {}, null, 'unknown'],
+  ];
+  for (const title of [null, 'Título'])
+    for (const [jid, metadata, phone, status] of cases) {
+      const { state, people } = setup();
+      state.contacts.set(
+        jid,
+        contact(metadata, { jid: pn, phone: phone ?? null, status }),
+      );
+      people.want([jid]);
+      await settle();
+      const { rows } = readPage([
+        {
+          jid,
+          name: title,
+          lastMessage: { id: 'a' },
+          contact: {
+            phone,
+            mapping: status,
+            labels: Object.entries(metadata).map(([field, value]) => ({
+              field,
+              value,
+              jid: pn,
+            })),
+          },
+        },
+      ]);
+      assert.equal(people.name(jid, title), rows[0]!.title);
+    }
+});
+
+test('the list and the conversation read an account journal once for each change', async () => {
+  const { state } = setup([sent(5)]);
+  const calls: string[] = [];
+  const everyone = new Everyone(async (_account, { command }) => {
+    calls.push(command);
+    return command === 'events' ? state.events : {};
+  });
+  const people = everyone.of('1');
+  assert.equal(everyone.of('1'), people);
+  assert.notEqual(everyone.of('2'), people);
+  everyone.receive({ type: 'changed', account: '1' });
+  await settle();
+  assert.deepEqual(calls, []);
+  people.start();
+  people.start();
+  await settle();
+  assert.deepEqual(calls, ['status', 'events']);
+  calls.length = 0;
+  everyone.receive({ type: 'changed', account: '1' });
+  people.start();
+  await settle();
+  assert.deepEqual(
+    calls.filter((command) => command === 'events'),
+    ['events'],
+  );
 });

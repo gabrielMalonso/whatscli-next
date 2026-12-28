@@ -83,6 +83,7 @@ const source = {
   // src/store.ts: lastMessage and contactSummary.
   chats: [
     {
+      joined: { jid: '', jids: [''] },
       lastMessage: { id: '', fromMe: true, timestamp: 0, contentType: '' },
       contact: {
         phone: '',
@@ -96,6 +97,8 @@ const source = {
     phone: '',
     mapping: { status: '', pn: '', lid: null, evidence: [] },
   },
+  // src/store.ts: joined, of a proven person's two chats.
+  chat: { joined: { jid: '', jids: [''] } },
   // src/output.ts: messageOutput. An edit without its original, a file of unknown size, and
   // a quote of something deleted or not embedded.
   messages: [
@@ -183,6 +186,8 @@ for (const name of [...new Set(samples.map(([action]) => action))].sort()) {
       data: { ...data, contacts: [{ ...data.contacts[0], metadata: {} }] },
     });
   }
+  if (name === 'messages')
+    responses.push({ ...responses[0], joined: { jid: '', jids: [''] } });
   if (name === 'chat' || name === 'messages')
     for (const linkedPeer of linkedPeers)
       responses.push({ ...responses[0], linkedPeer });

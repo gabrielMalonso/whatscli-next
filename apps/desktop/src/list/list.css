@@ -1,0 +1,335 @@
+.icon {
+  flex: none;
+  width: var(--icon);
+  height: var(--icon);
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: square;
+  stroke-width: 1.4;
+}
+
+.icon.read {
+  color: var(--read);
+}
+
+.icon.agent {
+  color: var(--agent);
+}
+
+.icon.bad {
+  color: var(--bad);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: var(--separator) solid var(--line);
+}
+
+.list > header {
+  padding: var(--space-large) var(--space-large) 0;
+}
+
+.list h1 {
+  overflow: hidden;
+  font-size: var(--font-size-title);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list > header p {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  margin: var(--space-large) var(--space-large) var(--space);
+  padding: 0 var(--space);
+  border: var(--separator) solid var(--line);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.search:focus-within {
+  border-color: var(--focus);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space) 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.search input::placeholder {
+  color: var(--text-soft);
+  opacity: 1;
+}
+
+.search button {
+  display: flex;
+  padding: calc(var(--space) / 2);
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.search button:hover {
+  color: var(--text);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
+  padding: 0 var(--space-large) var(--space-large);
+  border-bottom: var(--separator) solid var(--line);
+}
+
+.filters button,
+.notice button {
+  padding: calc(var(--space) / 4) var(--space);
+  border: var(--separator) solid var(--line);
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: var(--font-size-small);
+}
+
+.filters button:hover,
+.notice button:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.filters button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.list button:focus-visible,
+.rows:focus-visible {
+  outline: var(--separator) solid var(--focus);
+  outline-offset: calc(-1 * var(--separator));
+}
+
+/* The chosen row already shows where the keyboard is. */
+.rows:focus-visible:has(> .all > .active) {
+  outline: 0;
+}
+
+.number {
+  margin-left: calc(var(--space) / 2);
+  color: var(--good);
+  font-variant-numeric: tabular-nums;
+}
+
+.notice {
+  padding: var(--space) var(--space-large);
+  border-bottom: var(--separator) solid var(--line);
+  background: var(--surface);
+  color: var(--waiting);
+  font-size: var(--font-size-small);
+}
+
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* The list itself keeps its place when rows change. */
+  overflow-anchor: none;
+}
+
+.all {
+  position: relative;
+}
+
+.heading,
+.note,
+.row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  padding: 0 var(--space-large);
+}
+
+.heading,
+.note {
+  display: flex;
+  align-items: center;
+  font-size: var(--font-size-small);
+}
+
+.heading {
+  border-bottom: var(--separator) solid var(--line);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.note {
+  color: var(--text-soft);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: calc(var(--space) / 4) var(--space);
+  border-bottom: var(--separator) solid var(--line);
+}
+
+/* A chat, with its initials on the left of both lines. */
+.row:has(> .avatar) {
+  grid-template-columns: var(--avatar) minmax(0, 1fr) auto;
+  column-gap: calc(var(--space) * 1.5);
+}
+
+.row:hover {
+  background: var(--surface);
+}
+
+.row[aria-selected='true'] {
+  background: var(--selected);
+}
+
+.list:focus-within .row.active {
+  outline: var(--separator) solid var(--focus);
+  outline-offset: calc(-1 * var(--separator));
+}
+
+.avatar {
+  display: grid;
+  grid-row: 1 / 3;
+  place-items: center;
+  width: var(--avatar);
+  height: var(--avatar);
+  font-weight: 600;
+}
+
+.title,
+.preview > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-weight: 600;
+}
+
+/* Not a name: it only says that there is none. */
+.title.unnamed {
+  color: var(--text-soft);
+  font-weight: 400;
+}
+
+.row time,
+.filed {
+  align-self: center;
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.row time {
+  text-align: right;
+}
+
+.row time.fresh {
+  color: var(--good);
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space) / 2);
+  min-width: 0;
+  color: var(--text-soft);
+}
+
+.note-text {
+  font-style: italic;
+}
+
+.preview mark {
+  background: none;
+  color: var(--good);
+  font-weight: 600;
+}
+
+.filed {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space) / 2);
+}
+
+/* Where WhatsApp has a dot: the runtime does not know how many are unread. */
+.mark {
+  align-self: center;
+  justify-self: end;
+  width: var(--mark);
+  height: var(--mark);
+  background: var(--good);
+}
+
+.bold {
+  font-weight: 600;
+}
+
+.italic {
+  font-style: italic;
+}
+
+.strike {
+  text-decoration: line-through;
+}
+
+.person-0 {
+  background: var(--person-0);
+  color: var(--person-0-text);
+}
+
+.person-1 {
+  background: var(--person-1);
+  color: var(--person-1-text);
+}
+
+.person-2 {
+  background: var(--person-2);
+  color: var(--person-2-text);
+}
+
+.person-3 {
+  background: var(--person-3);
+  color: var(--person-3-text);
+}
+
+.person-4 {
+  background: var(--person-4);
+  color: var(--person-4-text);
+}
+
+.person-5 {
+  background: var(--person-5);
+  color: var(--person-5-text);
+}
+
+.person-6 {
+  background: var(--person-6);
+  color: var(--person-6-text);
+}
