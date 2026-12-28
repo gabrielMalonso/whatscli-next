@@ -1016,12 +1016,28 @@ const staysUnread: [string, (f: Live) => unknown, ((store: Store) => void)?][] =
       },
     ],
     [
+      'a newer message captured just before a stop',
+      (f) => {
+        f.receipt(stuck(f).key);
+        f.ev.buffer();
+        f.incoming(f.message('lost', base + 20));
+      },
+      // Only the message in the chat row tells.
+      (store) => store.db.exec('UPDATE chats SET observed_at=0'),
+    ],
+    [
+      'a snapshot captured just before a stop',
+      async (f) => {
+        f.receipt(stuck(f).key);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        f.ev.buffer();
+        f.ev.emit('chats.upsert', [{ id: jid, unreadCount: 3 }]);
+      },
+    ],
+    [
       'a marker still in the stored counters',
       (f) => f.receipt(stuck(f).key),
-      (store) => {
-        store.observeChat({ id: jid, unreadCount: -1 });
-        store.set('unread-marker', jid, null);
-      },
+      (store) => count(store, -1),
     ],
     [
       'a journaled marker whose counter was replaced',

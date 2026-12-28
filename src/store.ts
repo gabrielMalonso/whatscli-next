@@ -1955,11 +1955,18 @@ export class Store {
     receipts: ReadonlyMap<string, readonly JournaledRead[]>,
   ): Map<string, number> {
     if (!receipts.size) return new Map();
+    const chunkAt = Number(
+      this.statement(
+        `SELECT MAX(at) AS at FROM events
+          WHERE kind='history-chunk' AND json_extract(json,'$.chats')>0`,
+      ).get()?.at ?? 0,
+    );
     const chats = [...receipts].map(([jid, reads]) => ({
       jid,
       reads,
       newest: this.newestIncomingTimestamp(jid),
       after: 0,
+      journaledAt: chunkAt,
       blocked: false,
     }));
     type Doubted = (typeof chats)[number];
@@ -2007,11 +2014,23 @@ export class Store {
       )
         chat.blocked = true;
     };
+    const lostFrom = (chat: Doubted, { messages }: ChatUpdate): void => {
+      for (const { message } of messages ?? [])
+        if (message?.key?.id && message.key.fromMe === false)
+          lost(
+            chat,
+            message.key.id,
+            activityTimestamp(message.messageTimestamp),
+          );
+    };
     for (const chat of chats)
       for (const { id, timestamp } of this.get<
         { id: string; timestamp: number | null }[]
       >('unpaired-upserts', chat.jid) ?? [])
         lost(chat, id, timestamp);
+    // The chat row is written before the SDK's buffer, the journal and messages
+    // after it: a stop in between leaves the last increment only in the row.
+    for (const chat of chats) lostFrom(chat, this.chat(chat.jid)!);
 
     // WhatsApp can deliver a message again after its receipt (undecryptable
     // first, for one). Neutral only when receipted messages explain the whole
@@ -2055,14 +2074,13 @@ export class Store {
           !redelivered(chat, update, sequence))
       )
         chat.after = Math.max(chat.after, sequence);
-      for (const { message } of update.messages ?? [])
-        if (message?.key?.id && message.key.fromMe === false)
-          lost(
-            chat,
-            message.key.id,
-            activityTimestamp(message.messageTimestamp),
-          );
+      chat.journaledAt = Math.max(chat.journaledAt, Number(row.at));
+      lostFrom(chat, update);
     }
+    // Likewise a snapshot's count, which names no message: an observation newer
+    // than its journal is one the repair cannot see.
+    for (const chat of chats)
+      if (this.observedAt(chat.jid) > chat.journaledAt) chat.blocked = true;
     for (const row of this.statement(
       `SELECT sequence,at,jid FROM (
         SELECT sequence,at,d.value AS jid FROM events e,json_each(e.json) d
@@ -2093,6 +2111,13 @@ export class Store {
       chats
         .filter(({ blocked }) => !blocked)
         .map(({ jid, after }) => [jid, after]),
+    );
+  }
+
+  private observedAt(jid: string): number {
+    return Number(
+      this.statement('SELECT observed_at FROM chats WHERE jid=?').get(jid)
+        ?.observed_at ?? 0,
     );
   }
 
