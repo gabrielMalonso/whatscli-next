@@ -11,7 +11,7 @@ import type { View } from './tui-view.js';
 // Keep the title where the terminal can, alternate screen, no line wrap, mouse
 // clicks and wheel, bracketed paste, and the window background in the same
 // color as the panels.
-export const enterTerminal = `\x1b[22;2t\x1b[?1049h\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b]11;#${color.panel.toString(16).padStart(6, '0')}\x07\x1b[6 q\x1b[2J`;
+const enterTerminal = `\x1b[22;2t\x1b[?1049h\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b]11;#${color.panel.toString(16).padStart(6, '0')}\x07\x1b[6 q\x1b[2J`;
 /** An empty title makes Ghostty, which keeps none, choose its own again. */
 export const leaveTerminal =
   '\x1b[?1004l\x1b]2;\x07\x1b[23;2t\x1b[0m\x1b[0 q\x1b]111\x07\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l';

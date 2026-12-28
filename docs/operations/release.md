@@ -8,7 +8,7 @@ Requires **Node.js 24.18+ (24.x)** and **pnpm 10.24.0** (no npm package publishe
 pnpm lint && pnpm format:check && pnpm check && pnpm test && pnpm verify:build
 ```
 
-`pnpm verify:build` recompiles source in memory and checks every file/byte in `dist/` (catching stale or unstamped output). Use a fresh directory when upgrading because `tsc` does not prune deleted files.
+`pnpm verify:build` recompiles source in memory and checks every file/byte in `dist/` (catching stale or unstamped output). `pnpm build` removes compiled files whose source is gone, and nothing else. Still use a fresh directory when upgrading, so that a running daemon keeps its own files.
 
 ## SDK updates that change a shape
 

@@ -6,8 +6,5 @@
     "test/*.test.ts",
     "test/fixtures/*.ts"
   ],
-  "project": ["{src,scripts,test}/**/*.ts"],
-  "ignoreIssues": {
-    "test/sdk-shapes/{shape,harness,ingest,snapshot}.ts": ["exports", "types"]
-  }
+  "project": ["{src,scripts,test}/**/*.ts"]
 }

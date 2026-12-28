@@ -87,7 +87,9 @@ export async function runDaemon(
   let stopping: Promise<void> | undefined;
   let settleStopped!: (reason: StopReason, done: Promise<void>) => void;
   const stopped = new Promise<StopReason>((resolve, reject) => {
-    settleStopped = (reason, done) => done.then(() => resolve(reason), reject);
+    settleStopped = (reason, done) => {
+      void done.then(() => resolve(reason), reject);
+    };
   });
   // Callers observe cleanup failure; it is also logged as shutdown-failed.
   stopped.catch(() => {});

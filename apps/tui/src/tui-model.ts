@@ -168,7 +168,7 @@ const refused = new Set([
   'NOT_RUNNING',
 ]);
 
-export const plainSearch = (value: string): string =>
+const plainSearch = (value: string): string =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
@@ -218,7 +218,7 @@ export const jidsOf = ({ jid, joined }: Conversation): readonly string[] =>
   joined?.jids ?? [jid];
 
 /** Whether this chat has what is stored under that JID. */
-export const covers = (chat: Conversation, jid: string): boolean =>
+const covers = (chat: Conversation, jid: string): boolean =>
   jidsOf(chat).includes(jid);
 
 /** Whether sends to this JID go on to the person's LID. */
@@ -297,7 +297,7 @@ export const messageKey = (message: Message): string =>
   `${message.jid} ${message.fromMe} ${message.participant} ${message.id}`;
 
 /** The emoji this account reacted to a message with, as the runtime reports it. */
-export const ownReaction = (message: Message): string | null =>
+const ownReaction = (message: Message): string | null =>
   message.reactions.find(({ fromMe }) => fromMe)?.emoji ?? null;
 
 /** The same emoji with or without its presentation selector. */
