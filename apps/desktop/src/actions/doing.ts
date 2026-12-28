@@ -1,0 +1,242 @@
+import type { Act, ActionCommand } from '../bridge.ts';
+import { selectorIn, writable } from '../conversation/address.ts';
+import type { ChatAddress, Selector } from '../conversation/address.ts';
+import type { Message } from '../conversation/message.ts';
+import { record as fields } from '../json.ts';
+import type { ChatRow } from '../list/rows.ts';
+import { newKey } from './key.ts';
+import { explain, refusalOf } from './refusals.ts';
+
+// The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
+
+/** The emoji WhatsApp offers first, in the form phones send. */
+export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
+/** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
+const reactionAckMs = 5000;
+const confirmedMs = 2500;
+
+/** Content that acts on another message, or that nobody reads as one. */
+const unreactable = new Set([
+  'reactionMessage',
+  'encReactionMessage',
+  'protocolMessage',
+  'pollUpdateMessage',
+  'encEventResponseMessage',
+  'encCommentMessage',
+  'pinInChatMessage',
+  'keepInChatMessage',
+  'secretEncryptedMessage',
+]);
+
+/** The same emoji with or without its presentation selector. */
+export const sameEmoji = (a: string | null, b: string | null): boolean =>
+  a?.replaceAll('\ufe0f', '') === b?.replaceAll('\ufe0f', '');
+
+/**
+ * The exact selector of a message the runtime could react to, else null. One stored under a
+ * number known to continue in a LID takes none: devices would look for it under the LID.
+ */
+export function reactable(
+  message: Message,
+  chat: ChatAddress,
+): Selector | null {
+  const { jid, fromMe, participant, status, contentType } = message;
+  const group = jid.endsWith('@g.us');
+  if (
+    contentType === null ||
+    unreactable.has(contentType) ||
+    // Refused by WhatsApp, or on its way. A group never reports that it left.
+    (fromMe && (status === 0 || (status === 1 && !group))) ||
+    (group && !fromMe && !participant)
+  )
+    return null;
+  const person =
+    participant !== null &&
+    !participant.endsWith('@g.us') &&
+    writable(participant);
+  return selectorIn(message, chat, group && !fromMe && person);
+}
+
+export type Mark = 'archive' | 'mark-read';
+/** What the owner sees of the last action: a passing word, or a problem until it is closed. */
+export type Word = { readonly text: string; readonly problem: boolean };
+
+/** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
+export class Doing {
+  private readonly act: Act;
+  private readonly account: string;
+  private readonly listeners = new Set<() => void>();
+  /** What each message is being reacted with, by its key; null removes. */
+  private reactions: ReadonlyMap<string, string | null> = new Map();
+  private readonly marking = new Set<string>();
+  private said: Word | null = null;
+
+  constructor(act: Act, account: string) {
+    this.act = act;
+    this.account = account;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  private changed(): void {
+    for (const listener of this.listeners) listener();
+  }
+
+  /** The same map until something changes. */
+  readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
+  readonly word = (): Word | null => this.said;
+
+  readonly dismiss = (): void => {
+    this.said = null;
+    this.changed();
+  };
+
+  readonly warn = (text: string): void => {
+    this.said = { text, problem: true };
+    this.changed();
+  };
+
+  readonly confirm = (text: string): void => {
+    const word = { text, problem: false };
+    this.said = word;
+    this.changed();
+    setTimeout(() => {
+      if (this.said === word) this.dismiss();
+    }, confirmedMs);
+  };
+
+  /** Asks once. Says why when nothing was done, or that nobody knows. */
+  private async ask(
+    command: ActionCommand,
+    verb: string,
+    unconfirmed: string,
+  ): Promise<Record<string, unknown> | null> {
+    try {
+      return fields(await this.act(this.account, command)) ?? {};
+    } catch (error) {
+      const refusal = refusalOf(error);
+      const why = refusal && explain(refusal, 'o runtime recusou o pedido.');
+      this.warn(why ? `Não deu para ${verb}: ${why}` : unconfirmed);
+      return null;
+    }
+  }
+
+  private setReaction(key: string, emoji: string | null | undefined): void {
+    const reactions = new Map(this.reactions);
+    if (emoji === undefined) reactions.delete(key);
+    else reactions.set(key, emoji);
+    this.reactions = reactions;
+    this.changed();
+  }
+
+  /**
+   * Reacts, or removes the reaction with null. The bubble changes only when the runtime
+   * reports it, which `reread` waits for. One message has one reaction on its way at a time,
+   * so none overtakes another.
+   */
+  async react(
+    message: Message,
+    target: Selector,
+    emoji: string | null,
+    online: boolean,
+    reread: () => Promise<void>,
+  ): Promise<void> {
+    const { key, jid } = message;
+    const verb = emoji === null ? 'remover a reação' : 'reagir';
+    if (this.reactions.has(key))
+      return this.warn(
+        'A reação anterior a esta mensagem ainda está a caminho.',
+      );
+    if (!online)
+      return this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
+    this.said = null;
+    this.setReaction(key, emoji);
+    const unconfirmed = 'Sem confirmação ao reagir. Confira no celular.';
+    const answer = await this.ask(
+      {
+        command: 'react',
+        key: newKey(),
+        jid,
+        target,
+        ...(emoji === null ? { remove: true } : { emoji }),
+        waitAckMs: reactionAckMs,
+      },
+      verb,
+      unconfirmed,
+    );
+    if (answer && answer.acceptance !== 'server-ack') this.warn(unconfirmed);
+    // The accepted reaction and the end of the pending one show together.
+    await reread();
+    this.setReaction(key, undefined);
+  }
+
+  /**
+   * Archives a chat, marks it read, or the reverse, only if nothing arrived after what the
+   * row showed when its menu opened. Null when the row cannot say what that was.
+   */
+  async mark(
+    chat: ChatRow,
+    command: Mark,
+    value: boolean,
+    online: boolean,
+  ): Promise<void> {
+    const { jid, jids, latestIncoming } = chat;
+    if (latestIncoming === undefined) return;
+    const state = value ? 'lida' : 'não lida';
+    const [verb, done] =
+      command === 'mark-read'
+        ? [`marcar como ${state}`, `marcada como ${state}`]
+        : value
+          ? ['arquivar', 'arquivada']
+          : ['desarquivar', 'desarquivada'];
+    // The row of a person can take the other address meanwhile.
+    if (jids.some((item) => this.marking.has(item)))
+      return this.warn(
+        'A mudança anterior desta conversa ainda está a caminho.',
+      );
+    if (!online)
+      return this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
+    this.said = null;
+    this.changed();
+    for (const item of jids) this.marking.add(item);
+    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
+    const answer = await this.ask(
+      {
+        command,
+        key: newKey(),
+        jid,
+        value,
+        ifLatestIncoming: latestIncoming,
+      },
+      verb,
+      unconfirmed,
+    );
+    for (const item of jids) this.marking.delete(item);
+    if (!answer) return;
+    if (fields(answer.request)?.attempt !== 'sdk-returned')
+      this.warn(unconfirmed);
+    else if (fields(answer.feedback)?.latestIncomingChanged === true)
+      this.warn(`Conversa ${done}, mas chegou mensagem nova depois.`);
+    else this.confirm(`Conversa ${done}`);
+  }
+}
+
+/** One for each account. */
+export class Doings {
+  private readonly accounts = new Map<string, Doing>();
+  private readonly act: Act;
+
+  constructor(act: Act) {
+    this.act = act;
+  }
+
+  of(account: string): Doing {
+    const known = this.accounts.get(account);
+    if (known) return known;
+    const doing = new Doing(this.act, account);
+    this.accounts.set(account, doing);
+    return doing;
+  }
+}

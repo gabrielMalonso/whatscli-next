@@ -1063,10 +1063,11 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         .await?;
     let request: Value = serde_json::from_str(&line).unwrap_or_default();
     let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
-    let answer = if request["command"] == "send" {
+    let acts = ["send", "react", "archive", "mark-read"];
+    let answer = if acts.iter().any(|name| request["command"] == *name) {
         let (answer, mood) = {
             let mut world = lock();
-            (world.send(&request), world.mood)
+            (world.act(&request), world.mood)
         };
         let world = world.clone();
         tokio::spawn(async move {

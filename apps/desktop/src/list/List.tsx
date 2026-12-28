@@ -9,6 +9,11 @@ import {
 } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
+import { copyText } from '../actions/copy.ts';
+import type { Doing, Mark } from '../actions/doing.ts';
+import { Menu } from '../actions/Menu.tsx';
+import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import { writable } from '../conversation/address.ts';
 import type { Writing } from '../conversation/writing.ts';
 import { unreadText } from '../unread.ts';
 import { Icon } from './icons.tsx';
@@ -51,6 +56,7 @@ export function List({
   account,
   model,
   writing,
+  doing,
   box,
   onOpen,
   onSearch,
@@ -58,6 +64,7 @@ export function List({
   account: AccountView;
   model: ListModel;
   writing: Writing;
+  doing: Doing;
   /** The rows, for whoever gives them the keyboard back. */
   box: RefObject<HTMLDivElement | null>;
   onOpen: () => void;
@@ -142,8 +149,30 @@ export function List({
     model.pick(item.key);
     onOpen();
   };
+  const [menu, setMenu] = useState<{
+    items: readonly MenuItem[];
+    at: MenuPlace;
+  } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const online = account.status === 'connected' && !!account.online;
+  /** Opening it changes nothing. It names what the row shows now, not later. */
+  const openMenu = (item: Item | undefined, at: MenuPlace) => {
+    if (item?.type !== 'chat') return;
+    const items = chatItems(item.chat, model, doing, online);
+    if (items.length) setMenu({ items, at });
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
+    if (
+      event.target === box.current &&
+      (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+    ) {
+      event.preventDefault();
+      const row = document.getElementById(`item-${active}`);
+      const { left, bottom } = (row ?? box.current).getBoundingClientRect();
+      openMenu(items[active], { x: left, y: bottom });
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const inBox = event.target === box.current;
     const page = Math.max(1, Math.floor(height / heights.chat) - 1);
@@ -300,9 +329,30 @@ export function List({
                 aria-posinset={index + 1}
                 style={place}
                 onClick={() => pick(item)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  openMenu(item, { x: event.clientX, y: event.clientY });
+                }}
               >
                 {item.type === 'chat' ? (
-                  <Chat chat={item.chat} model={model} writing={writing} />
+                  <>
+                    <Chat chat={item.chat} model={model} writing={writing} />
+                    <button
+                      type="button"
+                      className="more"
+                      tabIndex={-1}
+                      aria-label="Abrir menu da conversa"
+                      aria-haspopup="menu"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const { left, bottom } =
+                          event.currentTarget.getBoundingClientRect();
+                        openMenu(item, { x: left, y: bottom });
+                      }}
+                    >
+                      <Icon name="menu" />
+                    </button>
+                  </>
                 ) : (
                   <FoundMessage found={item.found} model={model} />
                 )}
@@ -311,8 +361,53 @@ export function List({
           })}
         </div>
       </div>
+      {menu && (
+        <Menu
+          label="Conversa"
+          items={menu.items}
+          at={menu.at}
+          onClose={closeMenu}
+        />
+      )}
     </section>
   );
+}
+
+function chatItems(
+  chat: ChatRow,
+  model: ListModel,
+  doing: Doing,
+  online: boolean,
+): MenuItem[] {
+  const items: MenuItem[] = [];
+  const { phone } = chat;
+  const mark = (command: Mark, value: boolean) => () =>
+    // The row also shows what became of it when nothing changed.
+    void doing.mark(chat, command, value, online).then(() => model.change());
+  // Without the newest incoming message there is nothing to guard with.
+  if (writable(chat.jid) && chat.latestIncoming !== undefined) {
+    const read = chat.unread !== false;
+    const archive = chat.archived !== true;
+    items.push(
+      {
+        icon: read ? 'opened' : 'unopened',
+        label: read ? 'Marcar como lida' : 'Marcar como não lida',
+        run: mark('mark-read', read),
+      },
+      {
+        icon: archive ? 'archive' : 'unarchive',
+        label: archive ? 'Arquivar' : 'Desarquivar',
+        run: mark('archive', archive),
+      },
+    );
+  }
+  if (phone && !chat.conflict)
+    items.push({
+      icon: 'copy',
+      label: 'Copiar número',
+      run: () => void copyText(phone, doing),
+    });
+  return items;
 }
 
 /** Without a name, the identifier is only in the hint: it tells two of them apart. */

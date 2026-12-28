@@ -2,30 +2,21 @@ import type { Act, BridgeEvent, Call } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
+import { newKey } from '../actions/key.ts';
+import { explain, refusalOf } from '../actions/refusals.ts';
+import type { Refusal } from '../actions/refusals.ts';
+import { isLid, isPn, selectorIn, writable } from './address.ts';
+import type { ChatAddress, Selector } from './address.ts';
 import type { Message } from './message.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
 
-/** Starts every key of this app, so that its sends count as the owner's (people.ts). */
-const ownKey = 'whatscli-desktop-';
 /** What the runtime takes in one message, in bytes. */
 const longest = 64 * 1024;
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
 
 const separated = 'Os dois endereços desta pessoa se separaram.';
 const mayBeForEither = `${separated} Confira o rascunho antes de enviar.`;
-
-/** Why the runtime refused, for the owner. A refusal changes nothing. */
-const refusals: Record<string, string> = {
-  'connection-not-open': 'sem conexão com o WhatsApp.',
-  'mapping-conflict': 'o número desta conversa está em conflito.',
-  'recipient-not-allowed': 'este runtime não pode mexer nesta conversa.',
-  'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
-  NOT_CONNECTED: 'esta conta não está conectada.',
-  NOT_RUNNING: 'o runtime não está rodando.',
-  ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
-  TIMEOUT: 'o runtime demorou demais para aceitar o pedido.',
-};
 
 /** Text not sent yet. It belongs to one address, and never moves to another. */
 export type Draft = {
@@ -36,9 +27,6 @@ export type Draft = {
   /** It was sent and came back. */
   readonly refused: boolean;
 };
-
-/** One exact message, as the runtime names it. */
-export type Selector = { id: string; fromMe: boolean; participant?: string };
 
 /** A message written here, shown until the runtime lists it. */
 export type Outgoing = {
@@ -65,36 +53,15 @@ const quotableTypes = new Set([
   'videoMessage',
   'documentMessage',
 ]);
-const isPn = (jid: string) => jid.endsWith('@s.whatsapp.net');
-const isLid = (jid: string) => jid.endsWith('@lid');
-
-/** The chats WhatsApp lets this account write to. */
-export const writable = (jid: string): boolean =>
-  isPn(jid) || isLid(jid) || jid.endsWith('@g.us');
-
 /**
  * The exact selector of a message the runtime can quote, else null. It quotes text and
  * captions, and own messages only where they carry the account's number. A message stored
  * under a number known to continue in a LID cannot be quoted: the answer would go to the
  * LID, which does not have it.
  */
-export function quotable(
-  message: Message,
-  chat: {
-    account: string;
-    jids: readonly string[];
-    movedOn: (jid: string) => boolean;
-  },
-): Selector | null {
-  const { id, jid, fromMe, participant, text } = message;
+export function quotable(message: Message, chat: ChatAddress): Selector | null {
+  const { jid, fromMe, participant, text } = message;
   if (
-    !chat.jids.includes(jid) ||
-    !writable(jid) ||
-    (isPn(jid) && (chat.jids.length > 1 || chat.movedOn(jid))) ||
-    !id ||
-    message.deletion ||
-    message.stubType ||
-    message.edit ||
     !quotableTypes.has(message.contentType ?? '') ||
     !text ||
     bytes(text) > longest
@@ -112,7 +79,7 @@ export function quotable(
         : author !== jid)
   )
     return null;
-  return { id, fromMe, ...(participant ? { participant } : {}) };
+  return selectorIn(message, chat, true);
 }
 
 /** What is written and on its way in one account. It lives in memory only. */
@@ -295,7 +262,7 @@ export class Writing {
       return false;
     }
     const item: Outgoing = {
-      key: `${ownKey}${crypto.randomUUID()}`,
+      key: newKey(),
       jid: draft.quote?.jid ?? jid,
       from: jid,
       writtenFor: this.addressOf(jid),
@@ -327,13 +294,13 @@ export class Writing {
   private async deliver(jid: string): Promise<void> {
     const line = this.lines.get(jid)!;
     for (let next; (next = line[0]);) {
-      const failure = await this.ask(next.item, next.quote);
+      const refusal = await this.ask(next.item, next.quote);
       line.shift();
       // The ones behind it were never asked for, and must not go without it.
-      if (failure)
+      if (refusal)
         this.refuse(
           [next.item, ...line.splice(0).map(({ item }) => item)],
-          failure,
+          refusal,
         );
     }
     this.lines.delete(jid);
@@ -343,7 +310,7 @@ export class Writing {
   private async ask(
     item: Outgoing,
     quote: Selector | null,
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<Refusal | null> {
     try {
       const answer = fields(
         await this.act(this.account, {
@@ -356,9 +323,8 @@ export class Writing {
       );
       this.learn(item.key, answer);
     } catch (error) {
-      const failure = fields(error);
-      // Only an explicit "no" gives the text back. Anything else may have been sent.
-      if (failure?.sent === 'no') return failure;
+      const refusal = refusalOf(error);
+      if (refusal) return refusal;
       this.update(item.key, { state: 'uncertain' });
       // The runtime may have finished it, and its change was heard before this failure.
       await this.check();
@@ -391,10 +357,7 @@ export class Writing {
   }
 
   /** Puts messages of one chat back where they were written, in order, before anything newer. */
-  private refuse(
-    items: readonly Outgoing[],
-    failure: Record<string, unknown>,
-  ): void {
+  private refuse(items: readonly Outgoing[], refusal: Refusal): void {
     const [{ from, quote }] = items as [Outgoing];
     const keys = new Set(items.map(({ key }) => key));
     this.outgoing = this.outgoing.filter(({ key }) => !keys.has(key));
@@ -410,13 +373,12 @@ export class Writing {
       if (!this.draft(from) && jids.includes(item.writtenFor))
         this.boxes.set(from, item.writtenFor);
     }
-    const reason = string(failure.reason);
-    const code = string(failure.code) ?? '';
+    const others = items.length > 1 ? 'Não enviadas' : 'Não enviada';
     // The runtime names no reason when it refuses the quote itself.
     const problem =
-      quote && code === 'PRECONDITION_FAILED' && !reason
+      quote && refusal.code === 'PRECONDITION_FAILED' && !refusal.reason
         ? 'Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.'
-        : `${items.length > 1 ? 'Não enviadas' : 'Não enviada'}: ${refusals[reason ?? ''] ?? refusals[code] ?? 'o runtime recusou a mensagem.'}`;
+        : `${others}: ${explain(refusal, 'o runtime recusou a mensagem.')}`;
     this.notices.set(from, problem);
     // The two addresses can have separated while it was on its way.
     if (this.shown !== null)
@@ -537,6 +499,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   cards: [],
   media: null,
   reactions: [],
+  reaction: null,
 });
 const drawn = new WeakMap<Outgoing, Message>();
 

@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
+import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import type { Writing, Writings } from './conversation/writing.ts';
@@ -105,10 +106,12 @@ function Chats({
   account,
   model,
   writing,
+  doing,
 }: {
   account: AccountView;
   model: ListModel;
   writing: Writing;
+  doing: Doing;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(false);
@@ -129,6 +132,7 @@ function Chats({
         account={account}
         model={model}
         writing={writing}
+        doing={doing}
         box={rows}
         onOpen={() => {
           // The chosen chat is drawn before it gets the keyboard, so what is typed from now
@@ -161,13 +165,33 @@ function Chats({
             shown={reading || !onePane}
             people={model.people}
             writing={writing}
+            doing={doing}
             box={box}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>
         )}
       </main>
+      <LastWord doing={doing} />
     </div>
+  );
+}
+
+/** What the last action did. A problem stays until it is closed. */
+function LastWord({ doing }: { doing: Doing }) {
+  const word = useSyncExternalStore(doing.subscribe, doing.word);
+  if (!word) return null;
+  return word.problem ? (
+    <div className="word problem" role="alert">
+      <span>{word.text}</span>
+      <button type="button" onClick={doing.dismiss}>
+        Fechar
+      </button>
+    </div>
+  ) : (
+    <p className="word" role="status">
+      {word.text}
+    </p>
   );
 }
 
@@ -175,11 +199,13 @@ export function App({
   accounts,
   lists,
   writings,
+  doings,
   closing,
 }: {
   accounts: Accounts;
   lists: Lists;
   writings: Writings;
+  doings: Doings;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
@@ -216,6 +242,7 @@ export function App({
           account={current}
           model={model}
           writing={writings.of(current.account)}
+          doing={doings.of(current.account)}
         />
       ) : (
         <Details account={current} />

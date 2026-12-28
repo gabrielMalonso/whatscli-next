@@ -33,10 +33,11 @@ const noKey = () => undefined;
 
 /** Every send waits until the test answers it. */
 function setup() {
-  const asked: ActionCommand[] = [];
+  const asked: Extract<ActionCommand, { command: 'send' }>[] = [];
   const answers: { ok(data: unknown): void; fail(error: unknown): void }[] = [];
   const act: Act = (_account, command) => {
-    asked.push(command);
+    assert.equal(command.command, 'send');
+    asked.push(command as (typeof asked)[number]);
     return new Promise((ok, fail) => answers.push({ ok, fail }));
   };
   const requests = new Map<string, unknown>();

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
 import { App, Problem } from './App.tsx';
 import { act, call, setVisible, subscribe } from './bridge.ts';
+import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
@@ -17,6 +18,7 @@ const accounts = new Accounts(call);
 const everyone = new Everyone(call);
 const lists = new Lists(call, everyone);
 const writings = new Writings(act, call);
+const doings = new Doings(act);
 const closing = new Closing();
 
 document.addEventListener('visibilitychange', () => {
@@ -36,6 +38,7 @@ subscribe((event) => {
           accounts={accounts}
           lists={lists}
           writings={writings}
+          doings={doings}
           closing={closing}
         />
       </StrictMode>,

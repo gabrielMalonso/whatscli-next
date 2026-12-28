@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { Selector } from './conversation/address.ts';
 
 export type Status = 'connecting' | 'connected' | 'offline' | 'wrong-account';
 /** As in the Rust bridge. `account` is the expected number and names it everywhere. */
@@ -43,13 +44,22 @@ export type ReadCommand =
   | { command: 'request'; key: string };
 
 /** What the owner does here. The Rust side has its own closed list and checks each one. */
-export type ActionCommand = {
-  command: 'send';
-  key: string;
-  jid: string;
-  text: string;
-  quote?: { id: string; fromMe: boolean; participant?: string };
-};
+export type ActionCommand = { key: string; jid: string } & (
+  | { command: 'send'; text: string; quote?: Selector }
+  | {
+      command: 'react';
+      target: Selector;
+      emoji?: string;
+      remove?: true;
+      waitAckMs: number;
+    }
+  | {
+      command: 'archive' | 'mark-read';
+      value: boolean;
+      /** The newest incoming message on screen; null when there was none. */
+      ifLatestIncoming: string | null;
+    }
+);
 
 /** Whether an account has, or can have, something that was not read yet. */
 export const isChange = (
