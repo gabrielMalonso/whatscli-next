@@ -76,7 +76,7 @@ enum Trouble {
 /// Said by the caption, so that whoever tries it sees which one it is.
 fn trouble_of(message: &Value) -> Option<Trouble> {
     match message["text"].as_str()? {
-        "Só o celular ainda tem esta" => Some(Trouble::Expired),
+        "Só o celular ainda tem esta" | "Só o celular ainda tem este" => Some(Trouble::Expired),
         "Esta não existe mais" => Some(Trouble::Gone),
         "Esta falha no meio" => Some(Trouble::Cut),
         "Esta demora" => Some(Trouble::Slow),

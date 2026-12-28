@@ -389,7 +389,7 @@ impl World {
             (false, captioned(media::paper("lento.pdf"), "Esta demora")),
             (
                 false,
-                captioned(media::paper("antigo.pdf"), "Só o celular ainda tem esta"),
+                captioned(media::paper("antigo.pdf"), "Só o celular ainda tem este"),
             ),
             (false, media::pretender()),
             (false, media::sheet()),
