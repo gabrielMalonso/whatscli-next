@@ -18,7 +18,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 
 - **Bridge** (`crates/bridge`, Rust, no Tauri dependency): accounts, the system's `ssh` forwarding each control socket, the newline JSON protocol, the allowed commands, later media files.
 - **Shell** (`src-tauri`): window, permissions, commands and events over the bridge.
-- **Interface** (`src`, React and TypeScript): accounts, later chats and conversation. List rules, guards and wording follow the terminal interface.
+- **Interface** (`src`, React and TypeScript): accounts and chat list, later the conversation. List rules, guards and wording follow the terminal interface.
 - **Fictional server** (`crates/fictional-server`): answers the same socket commands with invented accounts, for development, tests and screenshots.
 
 ## Steps

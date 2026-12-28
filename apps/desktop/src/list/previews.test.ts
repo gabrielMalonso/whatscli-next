@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { preview, readLatest } from './previews.ts';
+import { readPage } from './rows.ts';
+
+const chat = (extra: object = {}) =>
+  readPage([
+    {
+      jid: '1@g.us',
+      name: 'Clube',
+      pending: {},
+      activity: { timestamp: 100 },
+      lastMessage: { id: 'm', fromMe: false, contentType: 'conversation' },
+      ...extra,
+    },
+  ]).rows[0]!;
+const message = (extra: object = {}) => ({
+  id: 'm',
+  fromMe: false,
+  participant: '7@lid',
+  timestamp: 90,
+  contentType: 'conversation',
+  text: 'Vamos <b>já</b>',
+  reactions: [],
+  ...extra,
+});
+const line = (rows: object[], row = chat()) => {
+  const result = preview(
+    row,
+    readLatest(rows, row),
+    () => 'Dona Marmota',
+    () => false,
+  );
+  return { ...result, text: result.text.map(({ text }) => text).join('') };
+};
+
+test('says who, the kind and the text, as text', () => {
+  assert.equal(line([message()]).text, 'Dona: Vamos <b>já</b>');
+  const file = { contentType: 'documentMessage', text: null };
+  const named = line([message({ ...file, media: { fileName: 'a\nb.pdf' } })]);
+  assert.deepEqual([named.icon, named.text], ['file', 'Dona: a b.pdf']);
+  assert.equal(line([message(file)]).text, 'Dona: Documento');
+  const gone = line([message({ deletion: { source: 'revoke' } })]);
+  assert.deepEqual(
+    [gone.icon, gone.note, gone.text],
+    ['blocked', true, 'Dona: Mensagem apagada'],
+  );
+  assert.equal(
+    line([message({ contentType: null, text: null, stubType: 2 })]).text,
+    'Dona: Aguardando esta mensagem',
+  );
+});
+
+test('a reaction names its emoji and message only when that is proven', () => {
+  const reaction = message({
+    id: 'r',
+    contentType: 'reactionMessage',
+    text: null,
+    timestamp: 100,
+  });
+  const mark = { emoji: '❤️', fromMe: false, sender: '7@lid', timestamp: 101 };
+  assert.equal(
+    line([reaction, message({ reactions: [mark] })]).text,
+    'Dona reagiu com ❤️ a: "Vamos <b>já</b>"',
+  );
+  for (const reactions of [[], [{ ...mark, sender: '8@lid' }], [mark, mark]])
+    assert.equal(
+      line([reaction, message({ reactions })]).text,
+      'Dona atualizou uma reação',
+    );
+});
+
+test('a pending intent is shown unless something newer retired it', () => {
+  const pending = { unread: { value: true }, archived: { value: true } };
+  const asked = chat({ unread: false, archived: false, pending });
+  assert.deepEqual([asked.unread, asked.archived], [true, true]);
+  const retired = { unread: { value: true, superseded: true } };
+  assert.equal(chat({ unread: false, pending: retired }).unread, false);
+});
+
+test('an identifier is never a title, and only a phone-number address gives a number', () => {
+  const titles = ['9001@lid', '12025550101@s.whatsapp.net', '1@g.us'].map(
+    (jid) => {
+      const { title, named } = chat({ jid, name: null });
+      return [title, named];
+    },
+  );
+  assert.deepEqual(titles, [
+    ['Contato sem nome', false],
+    ['+1 202 555-0101', true],
+    ['Grupo sem nome', false],
+  ]);
+});
+
+test('system notices and status posts are not listed; anything else is refused', () => {
+  const page = readPage([
+    { jid: '1@lid', lastMessage: null },
+    { jid: 'status@broadcast', lastMessage: { id: 'x' } },
+  ]);
+  assert.deepEqual(page, { rows: [], size: 2, edge: 'status@broadcast' });
+  for (const data of [null, {}, [1], [{ jid: 1 }]])
+    assert.throws(() => readPage(data));
+});

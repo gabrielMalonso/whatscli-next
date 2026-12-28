@@ -12,7 +12,7 @@
   "scripts": {
     "app": "tauri dev",
     "app:build": "tauri build --no-bundle",
-    "fictional": "cargo run --quiet -p fictional-server",
+    "fictional": "cargo run --quiet -p fictional-server --",
     "dev": "vite",
     "build": "vite build",
     "check": "tsc",

@@ -11,7 +11,25 @@
   --good: #7fb894;
   --waiting: #d0b06c;
   --bad: #dd8a80;
+  --read: #6fb7d9;
+  --agent: #8fd0f0;
   --focus: #88a9c9;
+
+  /* Behind and on the initials of a chat without a photo. */
+  --person-0: #123d2b;
+  --person-0-text: #5fd69a;
+  --person-1: #3d2b12;
+  --person-1-text: #f0b660;
+  --person-2: #3f1d2b;
+  --person-2-text: #f58fb0;
+  --person-3: #1b2f4d;
+  --person-3-text: #8ab8f5;
+  --person-4: #33234d;
+  --person-4-text: #bfa0f7;
+  --person-5: #12393d;
+  --person-5-text: #62cfd9;
+  --person-6: #43241a;
+  --person-6-text: #f79a78;
 
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
@@ -26,6 +44,16 @@
 
   --separator: 1px;
   --mark: 8px;
-  --accounts-width: 220px;
+  --accounts-width: 104px;
+  --list-width: 350px;
+  --icon: 16px;
+  --avatar: 42px;
+  --avatar-small: 36px;
   --reading-width: 560px;
+
+  /* The list reads these heights to draw only the rows on screen: in px. */
+  --row-chat: 66px;
+  --row-found: 58px;
+  --row-heading: 34px;
+  --row-note: 40px;
 }
