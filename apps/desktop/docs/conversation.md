@@ -18,12 +18,13 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - It opens at the newest 100 messages, and reads 100 older ones when scrolling gets near the top.
 - With `messageId` it goes back up to 20 pages, about 2000 messages. When the message is not reached, or has nothing to show, it says so and stays at the newest.
 - It reads again when the bridge says that the account changed: the newest page, more until something known, and the page on screen. There are no timers.
-- At the end it follows new messages. Elsewhere it keeps the place, and a button goes to the newest ones.
+- At the end it follows new messages, and stays there when the window changes size. Elsewhere it keeps the place, and a button goes to the newest ones.
+- Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
 - A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting, reacting and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
 
 ## Speed and memory
 
-Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller.tsx` keeps the place while rows come and go, since WebKit has no scroll anchoring. All the messages read stay in memory until the chat closes. Contact names and the keys of recorded sends stay for each account.
+Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller.tsx` keeps the place while rows come and go, since WebKit has no scroll anchoring. All the messages read stay in memory until another chat is opened in that account. Contact names and the keys of recorded sends stay for each account.
 
 ## Limits
 

@@ -11,6 +11,7 @@ import {
 } from './message.ts';
 import type { Message } from './message.ts';
 import type { People } from './people.ts';
+import type { Window } from './window.ts';
 
 /** How far a page goes over what is known, since messages can arrive while reading. */
 const overlap = 10;
@@ -24,6 +25,14 @@ export type Chat = {
   joined: readonly string[];
 };
 export type Target = { readonly key: string };
+/** Where the person is reading: the rows in the document, and one of them on screen. */
+export type Place = Window & {
+  key: string;
+  /** Its lower edge, from the top of the visible area. */
+  bottom: number;
+  /** The newest row when the person left the end. */
+  leftAt: string | null;
+};
 export type HistoryView = {
   /** Newest first, as the runtime gives them. */
   messages: readonly Message[];
@@ -80,8 +89,10 @@ export class History {
   private stale = false;
   private wantsOlder = false;
   private sought: { id: string; pages: number } | null = null;
-  /** A message on screen while the person is not at the end. */
-  private shown: string | null = null;
+  /** The last choice in the list that `seek` answered. */
+  private turn: number | null = null;
+  /** Kept while the chat is not on screen; null at the end. */
+  place: Place | null = null;
 
   constructor(call: Call, people: People, account: string, jid: string) {
     this.call = call;
@@ -104,9 +115,10 @@ export class History {
     );
   }
 
-  /** Reads stop when the chat closes. React can close and open the same one again. */
+  /** Reads stop while the chat is not on screen, and so does the highlight. */
   setOpen(open: boolean): void {
     this.open = open;
+    if (!open) this.landed();
   }
 
   readonly refresh = (): void => {
@@ -122,8 +134,10 @@ export class History {
     void this.work();
   };
 
-  /** Goes back to a message, within `pageLimit` pages. */
-  seek(id: string): void {
+  /** Goes back to a message, within `pageLimit` pages, once for each `turn`. */
+  seek(id: string, turn: number): void {
+    if (turn === this.turn) return;
+    this.turn = turn;
     this.sought = { id, pages: 0 };
     this.show({ target: null, notice: null });
     void this.work();
@@ -133,8 +147,8 @@ export class History {
   readonly landed = (): void => this.show({ target: null });
   readonly dismiss = (): void => this.show({ notice: null });
 
-  readonly place = (key: string | null): void => {
-    this.shown = key;
+  readonly keep = (place: Place | null): void => {
+    this.place = place;
   };
 
   private show(change: Partial<HistoryView>): void {
@@ -207,9 +221,8 @@ export class History {
     }
     messages ??= reuse(known, page);
     // What is on screen can also have changed: ticks, reactions, deletions.
-    const index = this.shown
-      ? messages.findIndex(({ key }) => key === this.shown)
-      : -1;
+    const shown = this.place?.key;
+    const index = shown ? messages.findIndex(({ key }) => key === shown) : -1;
     if (index >= pageSize / 2) {
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
@@ -275,5 +288,24 @@ export class History {
     this.show({ reading: 'message' });
     sought.pages++;
     await this.readOlder();
+  }
+}
+
+/** The chat open in each account, kept with its place while another account is on screen. */
+export class Histories {
+  private readonly open = new Map<string, History>();
+  private readonly call: Call;
+
+  constructor(call: Call) {
+    this.call = call;
+  }
+
+  /** Another chat is another history: what the last one loaded is let go. */
+  of(people: People, account: string, jid: string): History {
+    const known = this.open.get(account);
+    if (known?.covers(account, jid)) return known;
+    const history = new History(this.call, people, account, jid);
+    this.open.set(account, history);
+    return history;
   }
 }

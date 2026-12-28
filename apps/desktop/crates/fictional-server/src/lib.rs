@@ -33,6 +33,10 @@ const NAMES: [&str; 20] = [
     "Visconde Azulejo",
     "Zelador da Lua",
 ];
+const LONG_NAMES: [&str; 2] = [
+    "Supercalifragilisticoexpialidocioso_da_Silva_Sem_Nenhum_Espaco_No_Nome_Inteiro_Para_Ver_Se_Passa_Da_Janela_Do_Aplicativo",
+    "Dona Maria das Dores Imaginárias do Perpétuo Socorro dos Botões Perdidos de Santo Antônio do Farol de Chocolate e Companhia Limitada",
+];
 const TEXTS: [&str; 10] = [
     "Oi! O pedido de estrelas de papel já chegou?",
     "Chegou sim, pode buscar quando quiser.",
@@ -116,6 +120,12 @@ impl World {
         };
         for (index, person) in NAMES.iter().enumerate() {
             let jid = pn(base + 1 + index as u32);
+            // Names of the longest kind, only in the second account.
+            let person = match index {
+                0 if base != 100 => LONG_NAMES[0],
+                1 if base != 100 => LONG_NAMES[1],
+                _ => person,
+            };
             let label = label("name", person, &jid);
             // The first person also has a LID chat, below.
             let mapping = if index == 0 { "known" } else { "unknown" };
@@ -170,7 +180,11 @@ impl World {
         world.add(&lid, None, contact(None, "unknown", vec![]), 6, 33);
         let first = pn(base + 1);
         let linked = format!("9000{base}002@lid");
-        let labels = vec![label("name", NAMES[0], &first)];
+        let labels = vec![label(
+            "name",
+            if base == 100 { NAMES[0] } else { LONG_NAMES[0] },
+            &first,
+        )];
         world.add(
             &linked,
             None,
