@@ -56,7 +56,7 @@ Copying uses the terminal's clipboard sequence (OSC 52), also over SSH; some ter
 | Esc, Tab                  | Back to the list; switch between list and text box           |
 | Ctrl+K or `/`             | Search chats by name or number                               |
 | `m`                       | Menu of the chosen chat; Up, Down, Enter and Esc work in it  |
-| `1` to `4`                | All, unread, groups, archived (in the list)                  |
+| `1` to `3`                | All, unread, archived (in the list)                          |
 | Page Up, Page Down, wheel | Scroll; older messages load at the top                       |
 | Ctrl+O                    | Agents panel                                                 |
 | `q`, Ctrl+C               | Quit (`q` in the list)                                       |

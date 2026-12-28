@@ -79,7 +79,7 @@ export type Outgoing = {
   state: 'sending' | 'sent' | 'uncertain';
   request: RequestRecord | null;
 };
-export type Filter = 'all' | 'unread' | 'group' | 'archived';
+export type Filter = 'all' | 'unread' | 'archived';
 export type Action =
   | { do: 'open'; jid: string }
   | { do: 'filter'; filter: Filter }
@@ -109,12 +109,7 @@ export type Menu = MenuTarget & {
   selected: number;
 };
 
-export const filters: readonly Filter[] = [
-  'all',
-  'unread',
-  'group',
-  'archived',
-];
+export const filters: readonly Filter[] = ['all', 'unread', 'archived'];
 /** Keys of messages typed in this program; every other recorded key is an agent's. */
 export const ownKey = 'whatscli-tui-';
 const chatPage = 100;
@@ -573,7 +568,6 @@ export class Model {
       include: ['contact', 'last-message'],
       archived: filter === 'archived' ? true : 'not-true',
       ...(filter === 'unread' ? { unread: true } : {}),
-      ...(filter === 'group' ? { kinds: ['group'] } : {}),
     };
   }
 
@@ -1391,7 +1385,7 @@ export class Model {
         else if (name === 'm') {
           const row = this.painted.get(this.current?.jid ?? '');
           if (row) this.openMenu({ chat: row.chat }, row.at, 0);
-        } else if (/^[1-4]$/.test(name))
+        } else if (/^[1-3]$/.test(name))
           this.setFilter(filters[Number(name) - 1]!);
       } else if (name === 'escape') {
         if (this.quote) this.quote = null;

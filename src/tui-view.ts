@@ -691,7 +691,6 @@ function preview(model: Model, chat: ChatRow): Span[] {
 const filterNames: Record<Filter, string> = {
   all: 'Tudo',
   unread: 'Não lidas',
-  group: 'Grupos',
   archived: 'Arquivadas',
 };
 
