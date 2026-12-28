@@ -267,7 +267,9 @@
   .meta {
     display: flex;
     float: right;
-    gap: calc(var(--space) / 2);
+    flex-wrap: wrap;
+    gap: 0 calc(var(--space) / 2);
+    justify-content: flex-end;
     align-items: center;
     margin: calc(var(--space) / 2) 0 0 var(--space-large);
     color: var(--message-soft);
@@ -275,6 +277,10 @@
     font-variant-numeric: tabular-nums;
     line-height: var(--icon);
     user-select: none;
+  }
+
+  time {
+    white-space: nowrap;
   }
 
   .unconfirmed {

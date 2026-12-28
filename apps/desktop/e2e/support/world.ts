@@ -1,0 +1,191 @@
+import {
+  accessSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Account } from './account.ts';
+import { Page } from './page.ts';
+import { Processes } from './processes.ts';
+import { until } from './until.ts';
+
+const target = resolve(
+  import.meta.dirname,
+  '../..',
+  process.env.CARGO_TARGET_DIR ?? 'target',
+);
+const app = join(target, 'release/whatscli-desktop');
+const server = join(target, 'debug/fictional-server');
+const driver = process.env.WEBKIT_WEBDRIVER ?? '/usr/bin/WebKitWebDriver';
+
+function check(file: string, help: string): void {
+  try {
+    accessSync(file);
+  } catch {
+    throw new Error(`${file} is missing: ${help}`);
+  }
+}
+
+/** Again at the end of the process, for a test that was stopped. */
+const remove = (root: string): void =>
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => probe.close(done));
+  return port;
+}
+
+type Settings = { name: string; expectAccount: string; dataDir: string };
+
+/**
+ * The built app in a screen of its own, over two invented accounts. A third one is in its
+ * settings, with a directory and no runtime. Nothing here can reach a real account: the home
+ * directory and every path are inside a temporary directory, which goes at the end.
+ */
+export class World {
+  readonly accounts: readonly [Account, Account];
+  readonly stopped = 'Papelaria Exemplo';
+  private readonly root: string;
+  private readonly processes: Processes;
+  private window: Page | null = null;
+
+  private constructor(
+    root: string,
+    processes: Processes,
+    accounts: readonly [Account, Account],
+  ) {
+    this.root = root;
+    this.processes = processes;
+    this.accounts = accounts;
+  }
+
+  /** The accounts are there, and the app is not open yet. */
+  static async start(): Promise<World> {
+    if (process.platform !== 'linux')
+      throw new Error('Only Linux has a WebDriver for this app.');
+    check(app, 'run `pnpm e2e:build`');
+    check(server, 'run `pnpm e2e:build`');
+    check(driver, 'install `webkit2gtk-driver`, or set WEBKIT_WEBDRIVER');
+    // Short on purpose: a socket path must fit in 100 bytes.
+    const root = mkdtempSync(join(tmpdir(), 'wn-e2e-'));
+    const processes = new Processes();
+    process.once('exit', () => remove(root));
+    try {
+      const runtime = processes.start(server, [`${root}/s`], {});
+      await until('the fictional server', () =>
+        runtime.output().includes('Two invented accounts'),
+      );
+      const served = JSON.parse(readFileSync(`${root}/s/accounts.json`, 'utf8'))
+        .accounts as [Settings, Settings];
+      const accounts = [
+        new Account(1, served[0], `${root}/1`, runtime),
+        new Account(2, served[1], `${root}/2`, runtime),
+      ] as const;
+      for (const account of accounts) await account.up();
+      return new World(root, processes, accounts);
+    } catch (error) {
+      processes.end();
+      remove(root);
+      throw new Error(`The test could not start\n${processes.log}`, {
+        cause: error,
+      });
+    }
+  }
+
+  /** Opens the app and waits for the chats of the first account. */
+  async open(): Promise<Page> {
+    const { root, processes } = this;
+    const stopped = join(root, '3');
+    mkdirSync(stopped, { mode: 0o700 });
+    writeFileSync(join(root, 'accounts.json'), this.settings(stopped), {
+      mode: 0o600,
+    });
+    const screen = processes.start(
+      'Xvfb',
+      ['-displayfd', '3', '-screen', '0', '1600x1000x24', '-nolisten', 'tcp'],
+      { PATH: process.env.PATH },
+    );
+    const display = await until(
+      'the screen',
+      () => /^(\d+)\n/.exec(screen.output())?.[1],
+    );
+    const port = await freePort();
+    processes.start(driver, [`--port=${port}`, '--host=127.0.0.1'], {
+      PATH: process.env.PATH,
+      LANG: 'C.UTF-8',
+      HOME: root,
+      TMPDIR: root,
+      XDG_DATA_HOME: `${root}/data`,
+      XDG_CACHE_HOME: `${root}/cache`,
+      XDG_CONFIG_HOME: `${root}/config`,
+      XDG_RUNTIME_DIR: root,
+      DISPLAY: `:${display}`,
+      GDK_BACKEND: 'x11',
+      // Without a desktop session, asking for its services takes 25 seconds to fail.
+      DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
+      TAURI_WEBVIEW_AUTOMATION: 'true',
+      WHATSCLI_DESKTOP_SETTINGS: `${root}/accounts.json`,
+    });
+    const url = `http://127.0.0.1:${port}`;
+    await until(
+      'the WebDriver',
+      async () => (await fetch(`${url}/status`)).ok,
+      undefined,
+      /fetch failed/,
+    );
+    this.window = await Page.open(url, app);
+    await this.window.find('option', /./);
+    return this.window;
+  }
+
+  private settings(stopped: string): string {
+    const entry = (name: string, expectAccount: string, dataDir: string) => ({
+      name,
+      expectAccount,
+      dataDir,
+    });
+    return JSON.stringify({
+      accounts: [
+        ...this.accounts.map(({ name, number, directory }) =>
+          entry(name, number, directory),
+        ),
+        entry(this.stopped, '+12025550199', stopped),
+      ],
+    });
+  }
+
+  /** What the programs wrote, and every command each account got. */
+  get log(): string {
+    const commands = this.accounts.map(
+      ({ name, commands }) =>
+        `${name}:\n${commands.map((command) => `  ${JSON.stringify(command)}\n`).join('')}`,
+    );
+    return `${this.processes.log}\n${commands.join('\n')}`;
+  }
+
+  /** Nothing when the app is not there: it may be what failed. */
+  async screenshot(): Promise<Buffer | null> {
+    return (await this.window?.screenshot().catch(() => null)) ?? null;
+  }
+
+  /** Closes the window as a person does, and then all the rest. */
+  async close(): Promise<void> {
+    try {
+      await this.window?.close();
+    } finally {
+      this.window = null;
+      this.processes.end();
+      for (const account of this.accounts) await account.down();
+      remove(this.root);
+    }
+  }
+}
