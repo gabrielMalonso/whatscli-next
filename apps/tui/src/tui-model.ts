@@ -77,11 +77,14 @@ export type Attempt = {
   jid: string;
   messageId: string | null;
 };
+/** Text left unsent, and whether both JIDs of a person were one chat then. */
+type Draft = { text: string; quote: Message | null; joined: boolean };
 /** A message typed here, shown until the runtime lists it in this chat. */
 export type Outgoing = {
   jid: string;
   /** The JID its text was written for; an answer can go to the other one. */
   writtenFor: string;
+  joined: boolean;
   text: string;
   quote: Message | null;
   at: number;
@@ -352,6 +355,8 @@ const unreactable = new Set([
   'secretEncryptedMessage',
 ]);
 
+const separated = 'Os dois endereços desta pessoa se separaram.';
+
 /** Why the runtime refused, for the owner. Refusals change nothing. */
 const refusals: Record<string, string> = {
   'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
@@ -488,12 +493,11 @@ export class Model {
   /** The latest row of every chat read so far, in any filter or search. */
   private readonly seen = new Map<string, ChatRow>();
   /** Unsent text, under the JID it was written for. */
-  private readonly drafts = new Map<
-    string,
-    { text: string; quote: Message | null }
-  >();
+  private readonly drafts = new Map<string, Draft>();
   /** The JID the text in the box was written for, since the box was empty. */
   private draftFor = '';
+  /** Whether the text comes from when both JIDs were one chat. */
+  private draftJoined = false;
   /** The JIDs whose messages are loaded. */
   private loaded = '';
   private shown: string[] = [];
@@ -818,13 +822,14 @@ export class Model {
     this.current = chat;
     if (!this.draft && !this.quote) return;
     // The two JIDs separated: the text stays with the one it was written for.
-    const apart = 'Os dois endereços desta pessoa se separaram.';
     if (!covers(chat, this.draftFor)) {
       this.putAway();
-      this.warn(`${apart} O rascunho ficou na outra conversa.`);
+      this.warn(`${separated} O rascunho ficou na outra conversa.`);
     } else if (this.quote?.jid && !covers(chat, this.quote.jid)) {
       this.quote = null;
-      this.warn(`${apart} A resposta foi cancelada, e o texto continua aqui.`);
+      this.warn(
+        `${separated} A resposta foi cancelada${this.draft ? ', e o texto continua aqui' : ''}.`,
+      );
     }
   }
 
@@ -835,6 +840,7 @@ export class Model {
       this.drafts.set(this.draftFor, {
         text: [left?.text, this.draft].filter(Boolean).join('\n'),
         quote: this.quote ?? left?.quote ?? null,
+        joined: !!this.current?.joined || !!left?.joined,
       });
     }
     this.draft = '';
@@ -847,9 +853,10 @@ export class Model {
     if (this.draft || this.quote) return;
     const jid = jids.find((item) => this.drafts.has(item));
     if (jid === undefined) return;
-    const { text, quote } = this.drafts.get(jid)!;
+    const { text, quote, joined } = this.drafts.get(jid)!;
     this.drafts.delete(jid);
     this.draftFor = jid;
+    this.draftJoined = joined;
     this.draft = text;
     this.quote = quote;
     this.cursor = text.length;
@@ -949,7 +956,12 @@ export class Model {
     this.messages = [...kept, ...page];
     this.loaded = loaded;
     // Only now is it known which other JID's text belongs here.
-    if (this.loadingMessages) this.takeDraft(jidsOf({ jid, joined }));
+    if (this.loadingMessages) {
+      this.takeDraft(jidsOf({ jid, joined }));
+      // They separated while this text was put away: it may be for either.
+      if (this.draft && this.draftJoined && !joined && !this.notice)
+        this.warn(`${separated} Confira o rascunho antes de enviar.`);
+    }
     this.loadingMessages = false;
     const ids = new Set(page.map((message) => message.id));
     this.outbox = this.outbox.filter(
@@ -1785,9 +1797,10 @@ export class Model {
 
   /**
    * Puts a refused message back in its chat's text box, before anything newer
-   * written for the same JID. Else it waits with the drafts.
+   * written for the same JID. Else it waits with the drafts, and this is false.
    */
-  private restore({ writtenFor: jid, text, quote }: Outgoing): void {
+  private restore(item: Outgoing): boolean {
+    const { writtenFor: jid, text, quote } = item;
     const empty = !this.draft && !this.quote;
     const current = this.has(jid) && (empty || this.draftFor === jid);
     if (current) this.draftFor = jid;
@@ -1797,12 +1810,15 @@ export class Model {
     const draft = {
       text: newer?.text ? `${text}\n${newer.text}` : text,
       quote: quote ?? newer?.quote ?? null,
+      joined: item.joined,
     };
     if (current) {
       this.draft = draft.text;
       this.quote = draft.quote;
       this.cursor = draft.text.length;
+      this.draftJoined = draft.joined;
     } else this.drafts.set(jid, draft);
+    return current;
   }
 
   /** Sends once. The key is never reused and an unconfirmed message is never sent again. */
@@ -1826,6 +1842,7 @@ export class Model {
     const item: Outgoing = {
       jid,
       writtenFor: this.draftFor,
+      joined: !!this.current.joined,
       text,
       quote,
       at: Math.floor(this.now() / 1000),
@@ -1853,14 +1870,16 @@ export class Model {
     } catch (error) {
       if (error instanceof CommandError && refused.has(error.code)) {
         this.outbox = this.outbox.filter((other) => other !== item);
-        this.restore(item);
+        const kept = this.restore(item)
+          ? ''
+          : ' O texto ficou guardado como rascunho.';
         this.warn(
           // The runtime names no reason when it refuses the quote itself.
           quote &&
             error.code === 'PRECONDITION_FAILED' &&
             !error.details?.reason
-            ? 'Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.'
-            : `Não enviada: ${refusal(error)}`,
+            ? `Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.${kept}`
+            : `Não enviada: ${refusal(error)}${kept}`,
         );
       } else item.state = 'uncertain';
     }
@@ -1870,7 +1889,9 @@ export class Model {
 
   /** Text is for the JID of the message it answers, else of the open chat. */
   private startDraft(): void {
-    if (!this.draft) this.draftFor = this.quote?.jid ?? this.current?.jid ?? '';
+    if (this.draft) return;
+    this.draftFor = this.quote?.jid ?? this.current?.jid ?? '';
+    this.draftJoined = false;
   }
 
   private insert(text: string): void {

@@ -2290,6 +2290,25 @@ test('a conflict splits the person in two, and no draft moves to the other one',
     assert.equal(app.model.quote, null);
   }
 
+  // Text for both, put away before the split, says so when it is taken up.
+  helena.pair = 'before';
+  const mixed = await open();
+  mixed.model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  helena.pair = 'joined';
+  await mixed.model.refresh(true);
+  mixed.rightClick(helenaPn, question);
+  mixed.choose('Responder');
+  mixed.press('para o LID \x1b');
+  mixed.press('para o número');
+  mixed.model.act({ do: 'open', jid: marina });
+  helena.pair = 'conflict';
+  await mixed.model.refresh(true);
+  mixed.model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  assert.equal(mixed.model.draft, 'para o LID para o número');
+  assert.match(mixed.model.notice ?? '', /se separaram.*Confira o rascunho/);
+
   // A refused answer does not join text written for the other JID.
   helena.pair = 'before';
   let refuse!: () => void;
@@ -2312,6 +2331,7 @@ test('a conflict splits the person in two, and no draft moves to the other one',
   refuse();
   await settle();
   assert.equal(refused.model.draft, 'para o número');
+  assert.match(refused.model.notice ?? '', /guardado como rascunho/);
   helena.pair = 'conflict';
   await refused.model.refresh(true);
   assert.equal(refused.model.draft, 'para o número');
