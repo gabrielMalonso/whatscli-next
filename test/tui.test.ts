@@ -5,12 +5,19 @@ import test from 'node:test';
 import { CommandError } from '../src/errors.js';
 import { runTui, leaveTerminal } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
-import { Model, ownKey } from '../src/tui-model.js';
+import { Model, formatPhone, ownKey } from '../src/tui-model.js';
 import type { TuiCall, TuiCommand } from '../src/tui-model.js';
 import { textWidth, wrapSpans } from '../src/tui-screen.js';
 import { tunnelArguments } from '../src/tui-ssh.js';
 import { render } from '../src/tui-view.js';
-import { demoCall, demoNow, group, marina } from './fixtures/tui-demo.js';
+import {
+  demoCall,
+  demoNow,
+  group,
+  helenaLid,
+  helenaPn,
+  marina,
+} from './fixtures/tui-demo.js';
 import { publicResponse } from './fixtures/responses.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -43,9 +50,12 @@ async function open(call: TuiCall = demoCall) {
 test('conversations, bubbles and agent-sent messages are shown, and reading sends nothing', async () => {
   const { model, commands, screen, press } = await open();
   const text = screen().canvas.plain().join('\n');
-  assert.match(text, /Entregas da semana +16:35/);
-  assert.match(text, /Otávio: Terminei a Vila Nova/);
+  assert.match(text, /Entregas da semana +16:37/);
+  assert.match(text, /Bruno reagiu com ✅ a: "Rota/);
   assert.match(text, /Combinado: quinta, entre 9h e 11h\. .*agente {2}16:03/);
+  // Formatting marks are applied in the list and in quotes, not shown.
+  assert.match(text, /na cor carvalho claro,/);
+  assert.match(text, /▌ Tem 2,40 m de ponta/);
   // The same account wrote this one on a phone.
   assert.match(text, /portaria avisada\./);
   assert.doesNotMatch(text, /agente {2}16:30/);
@@ -74,6 +84,117 @@ test('an unchanged journal costs one read per refresh', async () => {
   commands.length = 0;
   await model.refresh();
   assert.deepEqual(commands, [{ command: 'events', after: 0, tail: 1 }]);
+});
+
+test('the list hides system-only chats and status posts, reading on past them', async () => {
+  const { model, commands, screen, press } = await open();
+  const pages = commands.filter(
+    (command) => command.command === 'chats' && !command.unread,
+  );
+  // The first page of 100 rows is almost only hidden ones.
+  assert.equal(pages.length, 2);
+  assert.equal(model.chats.length, 12);
+  assert.ok(model.chats.every(({ lastMessage }) => lastMessage));
+  assert.match(screen().canvas.plain().join('\n'), /Não lidas 3/);
+  for (const query of ['98765', 'status']) {
+    press(`/${query}`);
+    await settle();
+    assert.deepEqual(model.visibleChats, []);
+    press('\x1b');
+  }
+});
+
+test('the unread chip has no number when a full page cannot prove it', async () => {
+  const { model, screen } = await open(async (command) => {
+    const response = await demoCall(command);
+    if (command.command !== 'chats' || !command.unread) return response;
+    const [row] = response.data as { jid: string }[];
+    return publicResponse(
+      Array.from({ length: 100 }, (_, index) => ({ ...row, jid: `${index}` })),
+    );
+  });
+  assert.equal(model.unread, null);
+  assert.match(screen().canvas.plain().join('\n'), /Não lidas\ue0b4/);
+});
+
+test('one person with a proven mapping is one row, and the header opens the other chat', async () => {
+  const { model, screen } = await open(async (command) => {
+    const response = await demoCall(command);
+    if (command.command !== 'chats') return response;
+    return publicResponse(
+      (response.data as { jid: string }[]).map((chat) =>
+        chat.jid === helenaPn ? { ...chat, unread: true } : chat,
+      ),
+    );
+  });
+  const shown = model.chats.map(({ jid }) => jid);
+  assert.ok(shown.includes(helenaLid) && !shown.includes(helenaPn));
+  model.act({ do: 'open', jid: helenaLid });
+  model.draft = 'rascunho';
+  await settle();
+  const view = screen();
+  assert.match(view.canvas.plain()[2]!, /outra conversa deste número ●/);
+  const link = view.hits.find(
+    ({ action }) => action.do === 'open' && action.jid === helenaPn,
+  );
+  model.act(link!.action);
+  await settle();
+  assert.equal(model.current?.jid, helenaPn);
+  assert.equal(model.draft, '');
+  assert.ok(model.messages.every(({ jid }) => jid === helenaPn));
+  // The person's row stays selected.
+  assert.equal(model.chats[model.position(model.chats)]?.jid, helenaLid);
+
+  for (const mapping of ['unknown', 'conflict']) {
+    const apart = await open(async (command) => {
+      const response = await demoCall(command);
+      if (command.command !== 'chats') return response;
+      return publicResponse(
+        (response.data as { contact: object | null }[]).map((chat) => ({
+          ...chat,
+          contact: chat.contact && { ...chat.contact, mapping },
+        })),
+      );
+    });
+    const jids = apart.model.chats.map(({ jid }) => jid);
+    assert.ok(jids.includes(helenaLid) && jids.includes(helenaPn));
+    apart.model.act({ do: 'open', jid: helenaLid });
+    assert.equal(apart.model.otherChat, undefined);
+  }
+});
+
+test('a reaction names its emoji and message only when one message proves them', async () => {
+  const own = await open();
+  assert.match(
+    own.screen().canvas.plain().join('\n'),
+    /Você reagiu com 👍 a: "Segue o/,
+  );
+  const unproven = await open(async (command) => {
+    const response = await demoCall(command);
+    if (command.command !== 'messages') return response;
+    return publicResponse(
+      (response.data as object[]).map((row) => ({ ...row, reactions: [] })),
+    );
+  });
+  const text = unproven.screen().canvas.plain().join('\n');
+  assert.match(text, /Você atualizou uma reação/);
+  assert.match(text, /Bruno atualizou uma reação/);
+});
+
+test('phone numbers are grouped for display and still found by their digits', async () => {
+  assert.equal(formatPhone('+5561990000101'), '+55 61 99000-0101');
+  assert.equal(formatPhone('+556130000101'), '+55 61 3000-0101');
+  assert.equal(formatPhone('+351912345678'), '+351912345678');
+  const { model, press } = await open();
+  for (const query of ['61990000101', '99000-0101', '+55 61 99000-0101']) {
+    press(`/${query}`);
+    await settle();
+    assert.deepEqual(
+      model.visibleChats.map(({ jid }) => jid),
+      ['5561990000101@s.whatsapp.net'],
+    );
+    press('\x1b');
+  }
 });
 
 test('Enter sends once with an own key and shows the message as written here', async () => {

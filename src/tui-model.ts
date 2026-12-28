@@ -33,6 +33,19 @@ export type ChatRow = {
     contentType: string | null;
   } | null;
 };
+/** What a list row shows under the name. */
+export type Preview = {
+  /** The last message and activity it was read for. */
+  key: string;
+  message: Message | undefined;
+  reaction: LatestReaction | undefined;
+};
+/** `target` is null when no loaded message proves what the reaction was for. */
+export type LatestReaction = {
+  row: Message;
+  emoji: string | null;
+  target: Message | null;
+};
 /** One mutation the runtime recorded before invoking WhatsApp. */
 export type Attempt = {
   sequence: number;
@@ -65,6 +78,8 @@ export const filters: readonly Filter[] = [
 /** Keys of messages typed in this program; every other recorded key is an agent's. */
 export const ownKey = 'whatscli-tui-';
 const chatPage = 100;
+/** Rows the list asks for at a time, more than any screen shows. */
+const listPage = 50;
 const messagePage = 60;
 const idleRefreshMs = 15000;
 /** Runtime answers that prove nothing was sent. */
@@ -78,6 +93,88 @@ const refused = new Set([
 
 export const plainSearch = (value: string): string =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Grouped as WhatsApp writes it, for display only: identifiers keep their digits. */
+export function formatPhone(phone: string): string {
+  return phone
+    .replace(/^\+55(\d\d)(\d{4,5})(\d{4})$/, '+55 $1 $2-$3')
+    .replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2-$3');
+}
+
+/** The PN and LID chats of one person, only while that mapping is proven. */
+function samePerson(a: ChatRow, b: ChatRow): boolean {
+  return (
+    a.contact?.mapping === 'known' &&
+    b.contact?.mapping === 'known' &&
+    a.contact.phone !== null &&
+    a.contact.phone === b.contact.phone
+  );
+}
+
+/** WhatsApp Web lists no chat that holds only system notices, and no status posts. */
+const isListed = (chat: ChatRow): boolean =>
+  chat.lastMessage !== null && chat.jid !== 'status@broadcast';
+
+/** The rows to show, newest first: of one person's two chats, only the newest. */
+function listed(rows: readonly ChatRow[]): ChatRow[] {
+  const result: ChatRow[] = [];
+  const phones = new Set<string>();
+  const jids = new Set<string>();
+  for (const row of rows) {
+    if (!isListed(row) || jids.has(row.jid)) continue;
+    const phone = row.contact?.mapping === 'known' ? row.contact.phone : null;
+    if (phone !== null && phones.has(phone)) continue;
+    if (phone !== null) phones.add(phone);
+    jids.add(row.jid);
+    result.push(row);
+  }
+  return result;
+}
+
+const previewKey = (chat: ChatRow): string =>
+  `${chat.lastMessage?.id} ${chat.timestamp}`;
+
+const isReaction = ({ contentType }: Message): boolean =>
+  contentType === 'reactionMessage' || contentType === 'encReactionMessage';
+
+/**
+ * The reaction newer than the chat's last message. Its row names no emoji and
+ * no target, so both come from the one loaded message that lists a reaction by
+ * the same person at the same time. Anything ambiguous stays unknown.
+ */
+function latestReaction(
+  rows: readonly Message[],
+  lastId: string,
+): LatestReaction | undefined {
+  const last = rows.findIndex(({ id }) => id === lastId);
+  const row = rows.slice(0, last < 0 ? undefined : last).find(isReaction);
+  if (!row) return undefined;
+  const group = row.jid?.endsWith('@g.us');
+  const matches = (
+    fromMe: boolean | null,
+    sender: string | null,
+    timestamp: number | null,
+  ) =>
+    fromMe === row.fromMe &&
+    (fromMe || !group || (!!sender && sender === row.participant)) &&
+    timestamp !== null &&
+    row.timestamp !== null &&
+    // One clock is the sender's and the other is the server's.
+    Math.abs(timestamp - row.timestamp) <= 5;
+  const found = rows.flatMap((target) =>
+    target.reactions
+      .filter((item) => matches(item.fromMe, item.sender, item.timestamp))
+      .map(({ emoji }) => ({ emoji, target })),
+  );
+  const events = rows.filter(
+    (item) =>
+      isReaction(item) &&
+      matches(item.fromMe, item.participant, item.timestamp),
+  );
+  return found.length === 1 && events.length === 1
+    ? { row, ...found[0]! }
+    : { row, emoji: null, target: null };
+}
 
 const messageKey = (message: Message): string =>
   `${message.fromMe} ${message.participant} ${message.id}`;
@@ -115,7 +212,9 @@ export class Model {
   /** Newest first. */
   attempts: Attempt[] = [];
   requests = new Map<string, RequestRecord>();
-  previews = new Map<string, Message>();
+  previews = new Map<string, Preview>();
+  /** Chats the unread filter lists, or null when that is not completely known. */
+  unread: number | null = null;
   filter: Filter = 'all';
   focus: 'list' | 'search' | 'composer' = 'list';
   query = '';
@@ -144,6 +243,8 @@ export class Model {
     string,
     { name: string | null; at: number }
   >();
+  /** The latest row of every chat read so far, in any filter or search. */
+  private readonly seen = new Map<string, ChatRow>();
   private readonly drafts = new Map<string, string>();
   private shown: string[] = [];
   private again = false;
@@ -153,10 +254,9 @@ export class Model {
   private dirty = true;
   /** The selected chat changed: only its messages are needed. */
   private opened = false;
-  private readonly missing = new Map<string, string>();
   private backfilled = false;
   private hasMoreChats = false;
-  private chatPages = 1;
+  private wanted = listPage;
   private work: Promise<void> | undefined;
   private side: Promise<void> | undefined;
   private older: Promise<void> | undefined;
@@ -191,11 +291,43 @@ export class Model {
     const query = plainSearch(this.query.trim());
     if (!query) return this.chats;
     const digits = query.replace(/\D/g, '');
-    return (this.pool ?? this.chats).filter(
-      (chat) =>
-        plainSearch(this.title(chat)).includes(query) ||
-        (digits.length > 3 && (chat.contact?.phone ?? '').includes(digits)),
+    const number = /^[\d\s+().-]+$/.test(query) || digits.length > 3;
+    return listed(
+      (this.pool ?? this.chats).filter(
+        (chat) =>
+          plainSearch(this.title(chat)).includes(query) ||
+          (number && !!digits && (chat.contact?.phone ?? '').includes(digits)),
+      ),
     );
+  }
+
+  /** The row of the open chat, or the one shown for the same person; else -1. */
+  position(chats: readonly ChatRow[]): number {
+    const { current } = this;
+    if (!current) return -1;
+    const exact = chats.findIndex(({ jid }) => jid === current.jid);
+    return exact < 0
+      ? chats.findIndex((chat) => samePerson(chat, current))
+      : exact;
+  }
+
+  /** The other chat of the open chat's person, once any list or search read it. */
+  get otherChat(): ChatRow | undefined {
+    const { current } = this;
+    return current
+      ? [...this.seen.values()].find(
+          (chat) =>
+            chat.jid !== current.jid &&
+            isListed(chat) &&
+            samePerson(chat, current),
+        )
+      : undefined;
+  }
+
+  /** The chat's newest activity when that is a reaction. */
+  newestReaction(chat: ChatRow): LatestReaction | undefined {
+    const known = this.previews.get(chat.jid);
+    return known?.key === previewKey(chat) ? known.reaction : undefined;
   }
 
   title(chat: ChatRow): string {
@@ -207,20 +339,21 @@ export class Model {
         chat.name,
       ) ??
       this.names.get(chat.jid)?.name ??
-      chat.contact?.phone ??
-      this.address(chat.jid)
+      (chat.contact?.phone
+        ? formatPhone(chat.contact.phone)
+        : this.address(chat.jid))
     );
   }
 
   /** A name for any JID, without guessing a phone number from a LID. */
   personName(jid: string): string {
-    const chat = this.chats.find((row) => row.jid === jid);
+    const chat = this.seen.get(jid);
     if (chat) return this.title(chat);
     return this.names.get(jid)?.name ?? this.address(jid);
   }
 
   private address(jid: string): string {
-    return isPn(jid) ? `+${jid.split('@')[0]}` : jid;
+    return isPn(jid) ? formatPhone(`+${jid.split('@')[0]}`) : jid;
   }
 
   isSelf(jid: string): boolean {
@@ -290,7 +423,11 @@ export class Model {
             ? `+${status.accountJid.split(/[:@]/)[0]}`
             : null;
         }
-        await Promise.all([this.loadChats(), this.loadAttempts()]);
+        await Promise.all([
+          this.loadChats(),
+          this.loadUnread(),
+          this.loadAttempts(),
+        ]);
         await this.loadMessages();
         this.sequence = sequence;
         this.loadedAt = this.now();
@@ -314,15 +451,15 @@ export class Model {
       this.changed();
   }
 
-  private chatQuery(offset: number): TuiCommand {
+  private chatQuery(filter: Filter, offset = 0): TuiCommand {
     return {
       command: 'chats',
       limit: chatPage,
       offset,
       include: ['contact', 'last-message'],
-      archived: this.filter === 'archived' ? true : 'not-true',
-      ...(this.filter === 'unread' ? { unread: true } : {}),
-      ...(this.filter === 'group' ? { kinds: ['group'] } : {}),
+      archived: filter === 'archived' ? true : 'not-true',
+      ...(filter === 'unread' ? { unread: true } : {}),
+      ...(filter === 'group' ? { kinds: ['group'] } : {}),
     };
   }
 
@@ -332,7 +469,7 @@ export class Model {
         activity: { timestamp: number | null };
       })[]
     >(command);
-    return rows.map((row) => ({
+    const chats = rows.map((row) => ({
       jid: row.jid,
       name: row.name,
       contact: row.contact,
@@ -342,33 +479,46 @@ export class Model {
       timestamp: row.activity.timestamp,
       lastMessage: row.lastMessage,
     }));
+    for (const chat of chats) this.seen.set(chat.jid, chat);
+    return chats;
   }
 
   private async loadChats(): Promise<void> {
-    const filter = this.filter;
-    const chats: ChatRow[] = [];
+    const { filter } = this;
+    const rows: ChatRow[] = [];
+    let chats: ChatRow[] = [];
     let more = true;
-    for (let page = 0; page < this.chatPages && more; page++) {
-      const rows = await this.readChats(this.chatQuery(page * chatPage));
+    // Rows the list hides still take room in the runtime's pages.
+    for (
+      let offset = 0;
+      more && chats.length < this.wanted;
+      offset += chatPage
+    ) {
+      const page = await this.readChats(this.chatQuery(filter, offset));
       if (filter !== this.filter) return;
-      const known = new Set(chats.map((chat) => chat.jid));
-      chats.push(...rows.filter((row) => !known.has(row.jid)));
-      more = rows.length === chatPage;
+      rows.push(...page);
+      chats = listed(rows);
+      more = page.length === chatPage;
     }
     this.hasMoreChats = more;
     this.chats = chats;
-    const jid = this.current?.jid;
-    this.current =
-      chats.find((chat) => chat.jid === jid) ??
-      this.current ??
-      chats[0] ??
-      null;
+    if (filter === 'unread') this.unread = more ? null : chats.length;
+    this.current = this.current
+      ? (this.seen.get(this.current.jid) ?? this.current)
+      : (chats[0] ?? null);
+  }
+
+  /** One page of the unread filter, so its count is right under any other filter. */
+  private async loadUnread(): Promise<void> {
+    if (this.filter === 'unread') return;
+    const page = await this.readChats(this.chatQuery('unread'));
+    this.unread = page.length < chatPage ? listed(page).length : null;
   }
 
   moreChats(): void {
     if (!this.hasMoreChats || this.query) return;
     this.hasMoreChats = false;
-    this.chatPages++;
+    this.wanted = this.chats.length + listPage;
     void this.refresh(true);
   }
 
@@ -480,24 +630,28 @@ export class Model {
       for (const chat of this.visibleChats) {
         if (!this.shown.includes(chat.jid)) continue;
         const { lastMessage: last, jid } = chat;
-        if (!last || this.missing.get(jid) === last.id) continue;
+        if (!last) continue;
+        const key = previewKey(chat);
         const known = this.previews.get(jid);
         // A recent own message can still gain its delivery and read marks.
         const settled =
           !last.fromMe ||
-          (known?.status ?? 0) > 3 ||
-          this.now() / 1000 - (known?.timestamp ?? 0) > 3600;
-        if (known?.id !== last.id || !settled)
+          !known?.message ||
+          (known.message.status ?? 0) > 3 ||
+          this.now() / 1000 - (known.message.timestamp ?? 0) > 3600;
+        if (known?.key !== key || !settled)
           jobs.push(async () => {
             const rows = await this.ask<Message[]>({
               command: 'messages',
               jid,
-              limit: 10,
+              limit: 20,
               offset: 0,
             });
-            const found = rows.find((row) => row.id === last.id);
-            if (found) this.previews.set(jid, found);
-            else this.missing.set(jid, last.id);
+            this.previews.set(jid, {
+              key,
+              message: rows.find((row) => row.id === last.id),
+              reaction: latestReaction(rows, last.id),
+            });
           });
       }
       await this.run(jobs);
@@ -507,8 +661,10 @@ export class Model {
         if (quote?.reference.participant)
           people.add(quote.reference.participant);
       }
-      for (const { participant, fromMe } of this.previews.values())
-        if (!fromMe && participant) people.add(participant);
+      for (const { message, reaction } of this.previews.values())
+        for (const row of [message, reaction?.row])
+          if (row && !row.fromMe && row.participant)
+            people.add(row.participant);
       const recent = this.agentAttempts.slice(0, 60);
       if (this.agents) for (const { jid } of recent) people.add(jid);
       for (const jid of people) {
@@ -603,9 +759,7 @@ export class Model {
   open(jid: string): void {
     if (this.current?.jid === jid) return;
     if (this.current) this.drafts.set(this.current.jid, this.draft);
-    this.current = [...this.chats, ...(this.pool ?? [])].find(
-      (chat) => chat.jid === jid,
-    ) ?? {
+    this.current = this.seen.get(jid) ?? {
       jid,
       name: null,
       contact: null,
@@ -630,7 +784,7 @@ export class Model {
     if (this.filter === filter) return;
     this.filter = filter;
     this.listScroll = 0;
-    this.chatPages = 1;
+    this.wanted = listPage;
     this.chats = [];
     void this.refresh(true);
   }
@@ -638,8 +792,8 @@ export class Model {
   private move(delta: number): void {
     const chats = this.visibleChats;
     if (!chats.length) return;
-    const index = chats.findIndex((chat) => chat.jid === this.current?.jid);
-    const next = Math.max(0, Math.min(chats.length - 1, index + delta));
+    const index = this.position(chats) + delta;
+    const next = Math.max(0, Math.min(chats.length - 1, index));
     this.open(chats[next]!.jid);
     if (next > chats.length - 10) this.moreChats();
   }
@@ -835,8 +989,7 @@ export class Model {
           this.focus = 'list';
         } else if (name === 'enter') {
           const chats = this.visibleChats;
-          const chosen =
-            chats.find((chat) => chat.jid === this.current?.jid) ?? chats[0];
+          const chosen = chats[this.position(chats)] ?? chats[0];
           if (chosen) this.act({ do: 'open', jid: chosen.jid });
         } else if (name === 'up' || name === 'down')
           this.move(name === 'up' ? -1 : 1);
