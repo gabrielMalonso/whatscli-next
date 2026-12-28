@@ -2,9 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { CommandError } from './errors.js';
 import { isLid, isPn } from './identity.js';
 import { record } from './protocol.js';
-import type { Command } from './protocol.js';
+import type { Command, QuoteSelector } from './protocol.js';
 import type { messageOutput } from './output.js';
-import type { ContactSummary, RequestRecord } from './store-types.js';
+import type {
+  ContactSummary,
+  PendingChatState,
+  RequestRecord,
+} from './store-types.js';
 import { graphemes, safeText } from './tui-screen.js';
 import type { InputEvent } from './tui-input.js';
 
@@ -14,7 +18,15 @@ export type TuiCommand =
       Command,
       {
         command:
-          'chats' | 'contact' | 'messages' | 'events' | 'request' | 'send';
+          | 'chats'
+          | 'chat'
+          | 'contact'
+          | 'messages'
+          | 'events'
+          | 'request'
+          | 'send'
+          | 'archive'
+          | 'mark-read';
       }
     >;
 export type TuiCall = (command: TuiCommand) => Promise<Record<string, unknown>>;
@@ -23,9 +35,12 @@ export type ChatRow = {
   jid: string;
   name: string | null;
   contact: ContactSummary | null;
+  /** Read and archive state as last asked for here or by an agent, else as observed. */
   unread: boolean | null;
   unreadCount: number | null;
   archived: boolean | null;
+  /** The newest incoming message ID, null without one; undefined while not read. */
+  latestIncoming: string | null | undefined;
   timestamp: number | null;
   lastMessage: {
     id: string;
@@ -59,6 +74,7 @@ export type Attempt = {
 export type Outgoing = {
   jid: string;
   text: string;
+  quote: Message | null;
   at: number;
   state: 'sending' | 'sent' | 'uncertain';
   request: RequestRecord | null;
@@ -67,7 +83,31 @@ export type Filter = 'all' | 'unread' | 'group' | 'archived';
 export type Action =
   | { do: 'open'; jid: string }
   | { do: 'filter'; filter: Filter }
-  | { do: 'search' | 'compose' | 'bottom' | 'agents' | 'send' };
+  | { do: 'choose'; index: number }
+  | {
+      do:
+        | 'search'
+        | 'compose'
+        | 'bottom'
+        | 'agents'
+        | 'send'
+        | 'unquote'
+        | 'close-menu';
+    };
+/** What a right click is about: a chat, or one message of the open chat. */
+export type MenuTarget = { chat: ChatRow; message?: Message };
+export type Point = { x: number; y: number };
+export type MenuItem = {
+  icon: 'opened' | 'unopened' | 'archive' | 'unarchive' | 'copy' | 'reply';
+  label: string;
+  run: () => void;
+};
+export type Menu = MenuTarget & {
+  at: Point;
+  items: MenuItem[];
+  /** -1 while nothing is highlighted. */
+  selected: number;
+};
 
 export const filters: readonly Filter[] = [
   'all',
@@ -176,8 +216,65 @@ function latestReaction(
     : { row, emoji: null, target: null };
 }
 
-const messageKey = (message: Message): string =>
+export const messageKey = (message: Message): string =>
   `${message.fromMe} ${message.participant} ${message.id}`;
+
+/** The chats WhatsApp lets this account write to, archive or mark. */
+const writable = (jid: string): boolean =>
+  isPn(jid) || isLid(jid) || jid.endsWith('@g.us');
+
+type ChatState = Pick<
+  ChatRow,
+  'name' | 'unread' | 'unreadCount' | 'archived'
+> & {
+  pending: PendingChatState;
+  latestIncoming: { id: string } | null;
+  activity: { timestamp: number | null };
+};
+
+/** A pending intent is what was last asked for, unless a newer state retired it. */
+function chatState(row: ChatState) {
+  const { unread, archived } = row.pending;
+  const asked = unread && !unread.superseded ? unread.value : undefined;
+  const filed = archived && !archived.superseded ? archived.value : undefined;
+  return {
+    name: row.name,
+    unread: asked ?? row.unread,
+    unreadCount: row.unreadCount,
+    archived: filed ?? row.archived,
+    latestIncoming: row.latestIncoming?.id ?? null,
+    timestamp: row.activity.timestamp,
+  };
+}
+
+const quotable = new Set([
+  'conversation',
+  'extendedTextMessage',
+  'imageMessage',
+  'videoMessage',
+  'documentMessage',
+]);
+
+/** Why the runtime refused, for the owner. Refusals change nothing. */
+const refusals: Record<string, string> = {
+  'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
+  'unavailable-incoming':
+    'uma mensagem recebida ainda está sem conteúdo. Espere ela chegar.',
+  'incomplete-message-key':
+    'falta o autor de uma mensagem recente. Faça no celular.',
+  'no-timestamped-message':
+    'nenhuma mensagem com data foi guardada. Faça no celular.',
+  'connection-not-open': 'sem conexão com o WhatsApp.',
+  'mapping-conflict': 'o número desta conversa está em conflito.',
+  'recipient-not-allowed': 'este runtime não pode mexer nesta conversa.',
+  'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
+  NOT_RUNNING: 'o runtime não está rodando.',
+  ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
+};
+const refusal = (error: CommandError): string =>
+  refusals[String(error.details?.reason)] ??
+  refusals[error.code] ??
+  error.message;
 
 /** The account's saved name wins; a name people gave themselves is marked "~" as in WhatsApp. */
 function labelName(
@@ -219,7 +316,10 @@ export class Model {
   focus: 'list' | 'search' | 'composer' = 'list';
   query = '';
   draft = '';
+  /** The message the draft answers. It belongs to the chat, like the draft. */
+  quote: Message | null = null;
   cursor = 0;
+  menu: Menu | null = null;
   agents = false;
   agentScroll = 0;
   listScroll = 0;
@@ -234,6 +334,10 @@ export class Model {
   /** One pane at a time; set by the screen. */
   narrow = false;
   notice: string | null = null;
+  /** A short confirmation, shown over the notice for a moment. */
+  toast: string | null = null;
+  /** The chat rows as last drawn, and where; set by the screen. */
+  painted = new Map<string, { chat: ChatRow; at: Point }>();
   loadingMessages = false;
   hasOlder = false;
 
@@ -245,7 +349,10 @@ export class Model {
   >();
   /** The latest row of every chat read so far, in any filter or search. */
   private readonly seen = new Map<string, ChatRow>();
-  private readonly drafts = new Map<string, string>();
+  private readonly drafts = new Map<
+    string,
+    { text: string; quote: Message | null }
+  >();
   private shown: string[] = [];
   private again = false;
   private pool: ChatRow[] | null = null;
@@ -261,11 +368,14 @@ export class Model {
   private side: Promise<void> | undefined;
   private older: Promise<void> | undefined;
   private stopped = false;
+  /** Archive and read marks waiting for their answer. */
+  private changing = 0;
 
   constructor(
     private readonly call: TuiCall,
     private readonly changed: () => void,
     private readonly now: () => number = Date.now,
+    private readonly copy: (text: string) => void = () => {},
   ) {}
 
   stop(): void {
@@ -280,6 +390,7 @@ export class Model {
           ? (response.code as CommandError['code'])
           : 'UNKNOWN',
         typeof response.error === 'string' ? response.error : 'Falha',
+        { details: record(response.details) ?? {} },
       );
     if (typeof response.connection === 'string')
       this.connection = response.connection;
@@ -293,11 +404,15 @@ export class Model {
     const digits = query.replace(/\D/g, '');
     const number = /^[\d\s+().-]+$/.test(query) || digits.length > 3;
     return listed(
-      (this.pool ?? this.chats).filter(
-        (chat) =>
-          plainSearch(this.title(chat)).includes(query) ||
-          (number && !!digits && (chat.contact?.phone ?? '').includes(digits)),
-      ),
+      (this.pool ?? this.chats)
+        .map((chat) => this.seen.get(chat.jid) ?? chat)
+        .filter(
+          (chat) =>
+            plainSearch(this.title(chat)).includes(query) ||
+            (number &&
+              !!digits &&
+              (chat.contact?.phone ?? '').includes(digits)),
+        ),
     );
   }
 
@@ -374,8 +489,7 @@ export class Model {
   }
 
   get canWrite(): boolean {
-    const jid = this.current?.jid ?? '';
-    return isPn(jid) || isLid(jid) || jid.endsWith('@g.us');
+    return writable(this.current?.jid ?? '');
   }
 
   /** One cheap journal read; everything else is read only when something changed. */
@@ -396,7 +510,7 @@ export class Model {
     try {
       if (this.opened && this.reachable) {
         this.opened = false;
-        await this.loadMessages();
+        await Promise.all([this.loadCurrent(), this.loadMessages()]);
         this.changed();
         this.loadDetails();
         return;
@@ -428,7 +542,7 @@ export class Model {
           this.loadUnread(),
           this.loadAttempts(),
         ]);
-        await this.loadMessages();
+        await Promise.all([this.loadCurrent(), this.loadMessages()]);
         this.sequence = sequence;
         this.loadedAt = this.now();
         this.reachable = true;
@@ -464,20 +578,15 @@ export class Model {
   }
 
   private async readChats(command: TuiCommand): Promise<ChatRow[]> {
-    const rows = await this.ask<
-      (Omit<ChatRow, 'timestamp'> & {
-        activity: { timestamp: number | null };
-      })[]
-    >(command);
+    const rows =
+      await this.ask<
+        (ChatState & Pick<ChatRow, 'jid' | 'contact' | 'lastMessage'>)[]
+      >(command);
     const chats = rows.map((row) => ({
       jid: row.jid,
-      name: row.name,
       contact: row.contact,
-      unread: row.unread,
-      unreadCount: row.unreadCount,
-      archived: row.archived,
-      timestamp: row.activity.timestamp,
       lastMessage: row.lastMessage,
+      ...chatState(row),
     }));
     for (const chat of chats) this.seen.set(chat.jid, chat);
     return chats;
@@ -506,6 +615,23 @@ export class Model {
     this.current = this.current
       ? (this.seen.get(this.current.jid) ?? this.current)
       : (chats[0] ?? null);
+  }
+
+  /** Reads one chat's own state, for a chat the loaded list does not have. */
+  private async readChat(jid: string): Promise<void> {
+    const state = await this.ask<ChatState | null>({ command: 'chat', jid });
+    const before =
+      this.seen.get(jid) ?? (this.current?.jid === jid ? this.current : null);
+    if (!state || !before) return;
+    const chat = { ...before, ...chatState(state) };
+    this.seen.set(jid, chat);
+    if (this.current?.jid === jid) this.current = chat;
+  }
+
+  private async loadCurrent(): Promise<void> {
+    const jid = this.current?.jid;
+    if (jid && !this.chats.some((chat) => chat.jid === jid))
+      await this.readChat(jid);
   }
 
   /** One page of the unread filter, so its count is right under any other filter. */
@@ -758,7 +884,11 @@ export class Model {
 
   open(jid: string): void {
     if (this.current?.jid === jid) return;
-    if (this.current) this.drafts.set(this.current.jid, this.draft);
+    if (this.current)
+      this.drafts.set(this.current.jid, {
+        text: this.draft,
+        quote: this.quote,
+      });
     this.current = this.seen.get(jid) ?? {
       jid,
       name: null,
@@ -766,10 +896,13 @@ export class Model {
       unread: null,
       unreadCount: null,
       archived: null,
+      latestIncoming: undefined,
       timestamp: null,
       lastMessage: null,
     };
-    this.draft = this.drafts.get(jid) ?? '';
+    const { text, quote } = this.drafts.get(jid) ?? { text: '', quote: null };
+    this.draft = text;
+    this.quote = quote;
     this.cursor = this.draft.length;
     this.messages = [];
     this.scroll = 0;
@@ -799,6 +932,7 @@ export class Model {
   }
 
   wheel(area: 'list' | 'messages' | 'agents', direction: -1 | 1): void {
+    if (this.menu) return this.closeMenu();
     if (area === 'messages')
       this.scroll = Math.max(0, this.scroll - direction * 3);
     else if (area === 'agents') this.agentScroll += direction;
@@ -836,8 +970,220 @@ export class Model {
       case 'send':
         void this.send();
         break;
+      case 'unquote':
+        this.quote = null;
+        break;
+      case 'choose': {
+        const item = this.menu?.items[action.index];
+        this.menu = null;
+        item?.run();
+        break;
+      }
+      case 'close-menu':
+        this.menu = null;
+        break;
     }
     this.changed();
+  }
+
+  /** Opens the menu for what was drawn there, with the state drawn there. */
+  openMenu(target: MenuTarget, at: Point, selected = -1): void {
+    const items = target.message
+      ? this.messageItems(target.message)
+      : this.chatItems(target.chat);
+    if (!items.length) return;
+    this.menu = { ...target, at, items, selected };
+    this.changed();
+  }
+
+  closeMenu(): void {
+    if (!this.menu) return;
+    this.menu = null;
+    this.changed();
+  }
+
+  /** Highlights the item under the pointer. */
+  point(index: number): void {
+    if (!this.menu || this.menu.selected === index) return;
+    this.menu.selected = index;
+    this.changed();
+  }
+
+  private chatItems(chat: ChatRow): MenuItem[] {
+    const items: MenuItem[] = [];
+    // Without the newest incoming message there is nothing to guard with.
+    if (writable(chat.jid) && chat.latestIncoming !== undefined) {
+      const read = chat.unread !== false;
+      const archive = chat.archived !== true;
+      items.push(
+        {
+          icon: read ? 'opened' : 'unopened',
+          label: read ? 'Marcar como lida' : 'Marcar como não lida',
+          run: () => void this.change(chat, 'mark-read', read),
+        },
+        {
+          icon: archive ? 'archive' : 'unarchive',
+          label: archive ? 'Arquivar' : 'Desarquivar',
+          run: () => void this.change(chat, 'archive', archive),
+        },
+      );
+    }
+    const phone = chat.contact?.phone;
+    if (phone && chat.contact?.mapping !== 'conflict')
+      items.push({
+        icon: 'copy',
+        label: 'Copiar número',
+        run: () => this.copyText(phone),
+      });
+    return items;
+  }
+
+  private messageItems(message: Message): MenuItem[] {
+    const items: MenuItem[] = [];
+    if (this.quoteSelector(message))
+      items.push({
+        icon: 'reply',
+        label: 'Responder',
+        run: () => {
+          this.quote = message;
+          this.focus = 'composer';
+        },
+      });
+    const { text } = message;
+    if (text)
+      items.push({
+        icon: 'copy',
+        label: 'Copiar texto',
+        run: () => this.copyText(text),
+      });
+    return items;
+  }
+
+  /**
+   * The exact selector of a message the runtime can quote, else null. It quotes
+   * text and captions, and own messages only where they carry the account's
+   * phone number. A phone chat known to continue in a LID chat cannot quote.
+   */
+  private quoteSelector(message: Message): QuoteSelector | null {
+    const chat = this.current;
+    const { id, fromMe, text } = message;
+    if (
+      !chat ||
+      !this.canWrite ||
+      (isPn(chat.jid) && chat.contact?.mapping === 'known') ||
+      !id ||
+      fromMe === null ||
+      message.deletion.source ||
+      message.stubType ||
+      message.editOf ||
+      !quotable.has(message.contentType ?? '') ||
+      !text ||
+      Buffer.byteLength(text) > 65536
+    )
+      return null;
+    const participant = message.participant || null;
+    const group = chat.jid.endsWith('@g.us');
+    const own = this.phone && `${this.phone.slice(1)}@s.whatsapp.net`;
+    const author = participant ?? (group ? null : fromMe ? own : chat.jid);
+    if (
+      !author ||
+      (fromMe
+        ? author !== own || isLid(chat.jid)
+        : group
+          ? !isPn(author) && !isLid(author)
+          : author !== chat.jid)
+    )
+      return null;
+    return { id, fromMe, ...(participant ? { participant } : {}) };
+  }
+
+  private copyText(text: string): void {
+    this.copy(safeText(text));
+    this.confirm('Copiado');
+  }
+
+  private confirm(text: string): void {
+    this.toast = text;
+    setTimeout(() => {
+      if (this.toast !== text) return;
+      this.toast = null;
+      this.changed();
+    }, 2500).unref();
+  }
+
+  private warn(text: string): void {
+    this.toast = null;
+    this.notice = text;
+  }
+
+  /**
+   * One archive or read mark, guarded by the newest incoming message the menu
+   * was opened over. The key is never reused and nothing is tried again.
+   */
+  private async change(
+    chat: ChatRow,
+    command: 'archive' | 'mark-read',
+    value: boolean,
+  ): Promise<void> {
+    const { jid } = chat;
+    const state = value ? 'lida' : 'não lida';
+    const [verb, done] =
+      command === 'mark-read'
+        ? [`marcar como ${state}`, `marcada como ${state}`]
+        : value
+          ? ['arquivar', 'arquivada']
+          : ['desarquivar', 'desarquivada'];
+    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
+    if (this.connection !== 'open') {
+      this.warn(`Não deu para ${verb}: ${refusals['connection-not-open']}`);
+      return;
+    }
+    this.notice = null;
+    this.changing++;
+    try {
+      const { request, feedback } = await this.ask<{
+        request: RequestRecord;
+        feedback: { latestIncomingChanged?: boolean };
+      }>({
+        command,
+        key: `${ownKey}${randomUUID()}`,
+        jid,
+        value,
+        ifLatestIncoming: chat.latestIncoming ?? null,
+      });
+      if (request.attempt !== 'sdk-returned') this.warn(unconfirmed);
+      else if (feedback.latestIncomingChanged)
+        this.warn(`Conversa ${done}, mas chegou mensagem nova depois.`);
+      else this.confirm(`Conversa ${done}`);
+    } catch (error) {
+      this.warn(
+        error instanceof CommandError && refused.has(error.code)
+          ? `Não deu para ${verb}: ${refusal(error)}`
+          : unconfirmed,
+      );
+    }
+    this.changing--;
+    this.changed();
+    // The row must also be right where the loaded list no longer has it.
+    await this.readChat(jid).catch(() => {});
+    void this.refresh(true);
+  }
+
+  /** Puts a refused message back in its chat's text box, before anything newer. */
+  private restore({ jid, text, quote }: Outgoing): void {
+    const current = this.current?.jid === jid;
+    const newer = current
+      ? { text: this.draft, quote: this.quote }
+      : this.drafts.get(jid);
+    const draft = {
+      text: newer?.text ? `${text}\n${newer.text}` : text,
+      quote: quote ?? newer?.quote ?? null,
+    };
+    if (current) {
+      this.draft = draft.text;
+      this.quote = draft.quote;
+      this.cursor = draft.text.length;
+    } else this.drafts.set(jid, draft);
   }
 
   /** Sends once. The key is never reused and an unconfirmed message is never sent again. */
@@ -846,19 +1192,28 @@ export class Model {
     const text = this.draft.trim();
     if (!jid || !text || !this.canWrite) return;
     if (this.connection !== 'open') {
-      this.notice = 'Sem conexão com o WhatsApp. A mensagem continua aqui.';
+      this.warn('Sem conexão com o WhatsApp. A mensagem continua aqui.');
+      this.changed();
+      return;
+    }
+    const { quote } = this;
+    const selector = quote && this.quoteSelector(quote);
+    if (quote && !selector) {
+      this.warn('Esta mensagem não pode mais ser citada. Cancele a resposta.');
       this.changed();
       return;
     }
     const item: Outgoing = {
       jid,
       text,
+      quote,
       at: Math.floor(this.now() / 1000),
       state: 'sending',
       request: null,
     };
     this.outbox.push(item);
     this.draft = '';
+    this.quote = null;
     this.cursor = 0;
     this.drafts.delete(jid);
     this.scroll = 0;
@@ -870,17 +1225,22 @@ export class Model {
         key: `${ownKey}${randomUUID()}`,
         jid,
         text,
+        ...(selector ? { quote: selector } : {}),
       });
       item.state =
         item.request.attempt === 'sdk-returned' ? 'sent' : 'uncertain';
     } catch (error) {
       if (error instanceof CommandError && refused.has(error.code)) {
         this.outbox = this.outbox.filter((other) => other !== item);
-        if (this.current?.jid === jid && !this.draft) {
-          this.draft = text;
-          this.cursor = text.length;
-        } else this.drafts.set(jid, text);
-        this.notice = `Não enviada: ${error.message}`;
+        this.restore(item);
+        this.warn(
+          // The runtime names no reason when it refuses the quote itself.
+          quote &&
+            error.code === 'PRECONDITION_FAILED' &&
+            !error.details?.reason
+            ? 'Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.'
+            : `Não enviada: ${refusal(error)}`,
+        );
       } else item.state = 'uncertain';
     }
     this.changed();
@@ -948,15 +1308,32 @@ export class Model {
 
   /** A message on its way holds the first request to close, so its result is seen. */
   private mayClose(): boolean {
-    const closing = 'Enviando uma mensagem. Repita para fechar assim mesmo.';
+    const closing = this.outbox.some((item) => item.state === 'sending')
+      ? 'Enviando uma mensagem. Repita para fechar assim mesmo.'
+      : 'Aguardando o WhatsApp. Repita para fechar assim mesmo.';
     if (
       this.notice === closing ||
-      !this.outbox.some((item) => item.state === 'sending')
+      (!this.changing && !this.outbox.some((item) => item.state === 'sending'))
     )
       return true;
-    this.notice = closing;
+    this.warn(closing);
     this.changed();
     return false;
+  }
+
+  /** An open menu takes every key and paste, except closing the program. */
+  private menuKey(
+    menu: Menu,
+    event: Exclude<InputEvent, { type: 'mouse' }>,
+  ): void {
+    if (event.type === 'paste') return;
+    const { length } = menu.items;
+    if (event.name === 'escape') this.closeMenu();
+    else if (event.name === 'down') this.point((menu.selected + 1) % length);
+    else if (event.name === 'up')
+      this.point(menu.selected > 0 ? menu.selected - 1 : length - 1);
+    else if (event.name === 'enter' && menu.selected >= 0)
+      this.act({ do: 'choose', index: menu.selected });
   }
 
   /** Returns true when the person asked to close the program. */
@@ -965,6 +1342,13 @@ export class Model {
     pageRows: number,
   ): boolean {
     const before = this.query;
+    if (
+      this.menu &&
+      !(event.type === 'key' && event.ctrl && event.name === 'c')
+    ) {
+      this.menuKey(this.menu, event);
+      return false;
+    }
     if (event.type === 'paste') {
       if (this.focus === 'search')
         this.query += safeText(event.text).replace(/\n/g, ' ');
@@ -1004,10 +1388,15 @@ export class Model {
         else if (name === 'down' || name === 'j') this.move(1);
         else if (name === 'enter' || name === 'right') this.focus = 'composer';
         else if (name === '/') this.focus = 'search';
-        else if (/^[1-4]$/.test(name))
+        else if (name === 'm') {
+          const row = this.painted.get(this.current?.jid ?? '');
+          if (row) this.openMenu({ chat: row.chat }, row.at, 0);
+        } else if (/^[1-4]$/.test(name))
           this.setFilter(filters[Number(name) - 1]!);
-      } else if (name === 'escape') this.focus = 'list';
-      else if (name === 'enter') {
+      } else if (name === 'escape') {
+        if (this.quote) this.quote = null;
+        else this.focus = 'list';
+      } else if (name === 'enter') {
         if (shift || alt) this.insert('\n');
         else void this.send();
       } else if (ctrl && name === 'w') this.edit('backspace', true);

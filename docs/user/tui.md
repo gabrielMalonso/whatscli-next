@@ -29,6 +29,23 @@ It follows WhatsApp Web's main list, over what the runtime stored:
 - When the newest activity is a reaction, the preview names its emoji and message only if one of the chat's latest messages lists that person's reaction at that time. Otherwise it says "atualizou uma reação", which can also be a removed reaction.
 - Phone numbers are grouped for display; search still finds them by digits. A LID without a name stays as its raw identifier, in gray.
 
+## Menus
+
+Right-click a chat in the list, or the header of the open chat, or press `m` in the list:
+
+- **Marcar como lida / Marcar como não lida**. This changes the chat for you on every device. It sends no read receipt: the contact does not see blue ticks.
+- **Arquivar / Desarquivar**.
+- **Copiar número**, only when the chat's phone number is proven.
+
+Right-click a message:
+
+- **Responder** quotes it above the text box; `✕` or Esc cancels. The quote stays with the chat, like its draft, and a refused send keeps both. It is offered only where the runtime can quote: text or a caption, not your own messages in a LID chat, and not a phone-number chat known to continue in a LID chat.
+- **Copiar texto**.
+
+An archive or read mark acts on that exact chat, never on the person's other chat, and only if no message arrived after the one on screen when the menu opened. If one did, or a message is still waiting for its content, nothing changes and the notice says why ([guard](chat-state.md#guard-against-new-incoming-messages)). An unconfirmed action is never repeated. The list shows what was last asked for, here or by an agent, while [WhatsApp's own answer](chat-state.md#feedback-pending-state-and-observations) is pending.
+
+Copying uses the terminal's clipboard sequence (OSC 52), also over SSH; some terminals and tmux need it enabled. Some terminals keep the right click for themselves: use `m`.
+
 ## Keys
 
 | Key                       | Action                                                       |
@@ -38,6 +55,7 @@ It follows WhatsApp Web's main list, over what the runtime stored:
 | Shift+Enter or Alt+Enter  | New line (Ctrl+J where the terminal does not report it)      |
 | Esc, Tab                  | Back to the list; switch between list and text box           |
 | Ctrl+K or `/`             | Search chats by name or number                               |
+| `m`                       | Menu of the chosen chat; Up, Down, Enter and Esc work in it  |
 | `1` to `4`                | All, unread, groups, archived (in the list)                  |
 | Page Up, Page Down, wheel | Scroll; older messages load at the top                       |
 | Ctrl+O                    | Agents panel                                                 |
@@ -47,7 +65,7 @@ The mouse works on chats, filters, search, the text box and the panel. Hold Shif
 
 ## Limits
 
-- Opening a chat never marks it read, here or for agents. Only an explicit `read` does.
-- Text only: media appears as a labeled line, and files, replies, reactions, archive and read marks still need the CLI or a phone.
+- Opening a chat never marks it read, here or for agents. Only the menu or an explicit `read` does.
+- Text only: media appears as a labeled line, and files and reactions still need the CLI or a phone.
 - PN and LID chats stay separate, even when the list shows one row. A message sent to a phone number on a [proven route](sending.md) is stored in the LID chat.
 - Each second it reads the latest journal entry, and reloads the chats, messages and agent actions only when that changed, or every 15 seconds. With [observability](../operations/observability.md) enabled, the runtime logs these requests with the agents', within the same size limit.

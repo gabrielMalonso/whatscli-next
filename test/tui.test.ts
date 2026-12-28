@@ -3,10 +3,15 @@ import { EventEmitter } from 'node:events';
 import type { ReadStream, WriteStream } from 'node:tty';
 import test from 'node:test';
 import { CommandError } from '../src/errors.js';
-import { runTui, leaveTerminal } from '../src/tui.js';
+import { mouse, runTui, leaveTerminal } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
 import { Model, formatPhone, ownKey } from '../src/tui-model.js';
-import type { TuiCall, TuiCommand } from '../src/tui-model.js';
+import type {
+  ChatRow,
+  Message,
+  TuiCall,
+  TuiCommand,
+} from '../src/tui-model.js';
 import { textWidth, wrapSpans } from '../src/tui-screen.js';
 import { tunnelArguments } from '../src/tui-ssh.js';
 import { render } from '../src/tui-view.js';
@@ -24,6 +29,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 async function open(call: TuiCall = demoCall) {
   const commands: TuiCommand[] = [];
+  const copied: string[] = [];
   const model = new Model(
     (command) => {
       commands.push(command);
@@ -31,6 +37,7 @@ async function open(call: TuiCall = demoCall) {
     },
     () => {},
     () => demoNow,
+    (text) => copied.push(text),
   );
   await model.refresh();
   const screen = (width = 150, height = 44) => {
@@ -44,8 +51,64 @@ async function open(call: TuiCall = demoCall) {
     for (const event of parseInput(keys, true).events)
       if (event.type !== 'mouse') model.input(event, 10);
   };
-  return { model, commands, screen, press };
+  /** Right-clicks the drawn chat, or its message with this text. */
+  const rightClick = (jid: string, text?: string) => {
+    const view = screen();
+    const hit = view.hits.find(
+      ({ menu }) => menu?.chat.jid === jid && menu.message?.text === text,
+    )!;
+    mouse(model, view, {
+      type: 'mouse',
+      action: 'menu',
+      x: hit.x,
+      y: hit.y + (hit.h >> 1),
+    });
+  };
+  const choose = (label: string) => {
+    const index = model.menu!.items.findIndex((item) => item.label === label);
+    model.act({ do: 'choose', index });
+  };
+  const labels = () => model.menu?.items.map(({ label }) => label);
+  const changes = () =>
+    commands.flatMap((command) =>
+      command.command === 'archive' || command.command === 'mark-read'
+        ? [command]
+        : [],
+    );
+  return {
+    model,
+    commands,
+    copied,
+    screen,
+    press,
+    rightClick,
+    choose,
+    labels,
+    changes,
+  };
 }
+
+/** The demo with some fields of its chat rows replaced. */
+const withChats =
+  (patch: (jid: string) => object): TuiCall =>
+  async (command) => {
+    const response = await demoCall(command);
+    return command.command === 'chats'
+      ? {
+          ...response,
+          data: (response.data as { jid: string }[]).map((chat) => ({
+            ...chat,
+            ...patch(chat.jid),
+          })),
+        }
+      : response;
+  };
+
+const accepted = (command: TuiCommand) =>
+  publicResponse({
+    request: { ...command, attempt: 'sdk-returned' },
+    feedback: { latestIncomingChanged: false },
+  });
 
 test('conversations, bubbles and agent-sent messages are shown, and reading sends nothing', async () => {
   const { model, commands, screen, press } = await open();
@@ -135,9 +198,9 @@ test('one person with a proven mapping is one row, and the header opens the othe
   const view = screen();
   assert.match(view.canvas.plain()[2]!, /outra conversa deste número ●/);
   const link = view.hits.find(
-    ({ action }) => action.do === 'open' && action.jid === helenaPn,
+    ({ action }) => action?.do === 'open' && action.jid === helenaPn,
   );
-  model.act(link!.action);
+  model.act(link!.action!);
   await settle();
   assert.equal(model.current?.jid, helenaPn);
   assert.equal(model.draft, '');
@@ -353,6 +416,10 @@ test('input split across chunks, mouse and modified keys decode', () => {
     'press 4,6',
     'up 0,0',
   ]);
+  assert.deepEqual(
+    names('\x1b[<2;5;7M\x1b[<2;5;7m\x1b[<35;6;8M\x1b[<1;1;1M\x1b[<65;1;1M'),
+    ['menu 4,6', 'move 5,7', 'down 0,0'],
+  );
 });
 
 test('an unreachable runtime is explained and recovers', async () => {
@@ -413,4 +480,423 @@ test('the SSH tunnel forwards only the private socket and treats the host as a n
     '-oProxyCommand=x',
   ]);
   assert.ok(args.includes('StreamLocalBindMask=0177'));
+});
+
+test('a menu choice sends one command, guarded by what was on screen when it opened', async () => {
+  let incoming: string | null = 'FICTIONAL-SEEN';
+  const { model, changes, screen, press, rightClick, choose, labels } =
+    await open(async (command) =>
+      command.command === 'archive' || command.command === 'mark-read'
+        ? { ...accepted(command), connection: 'open' }
+        : withChats(() => ({
+            latestIncoming: incoming === null ? null : { id: incoming },
+          }))(command),
+    );
+  rightClick(group);
+  assert.equal(model.current?.jid, marina);
+  assert.deepEqual(labels(), ['Marcar como lida', 'Arquivar']);
+  // A message arrives while the menu is open: the guard stays the older one.
+  incoming = 'FICTIONAL-NEWER';
+  await model.refresh(true);
+  screen();
+  choose('Marcar como lida');
+  await settle();
+  incoming = null;
+  await model.refresh(true);
+  screen();
+  // The same menu from the keyboard, for the selected chat.
+  press('m\x1b[B\r');
+  await settle();
+  assert.deepEqual(
+    changes().map(({ key: _key, ...command }) => command),
+    [
+      {
+        command: 'mark-read',
+        jid: group,
+        value: true,
+        ifLatestIncoming: 'FICTIONAL-SEEN',
+      },
+      {
+        command: 'archive',
+        jid: marina,
+        value: true,
+        ifLatestIncoming: null,
+      },
+    ],
+  );
+  const keys = changes().map(({ key }) => key);
+  assert.ok(keys.every((key) => key.startsWith(ownKey)));
+  assert.equal(new Set(keys).size, 2);
+});
+
+test('the menu offers what fits the state, on the exact chat, and copies only proven numbers', async () => {
+  const { model, copied, rightClick, choose, labels, changes } = await open(
+    withChats((jid) =>
+      jid === marina
+        ? { unread: false, archived: true }
+        : jid === group
+          ? { unread: null, archived: null }
+          : {},
+    ),
+  );
+  rightClick(marina);
+  assert.deepEqual(labels(), [
+    'Marcar como não lida',
+    'Desarquivar',
+    'Copiar número',
+  ]);
+  choose('Copiar número');
+  assert.deepEqual(copied, ['+12025550101']);
+  assert.equal(model.toast, 'Copiado');
+  rightClick(group);
+  assert.deepEqual(labels(), ['Marcar como lida', 'Arquivar']);
+  model.closeMenu();
+  rightClick('123450001@lid');
+  assert.ok(!labels()?.includes('Copiar número'));
+  model.closeMenu();
+  assert.deepEqual(changes(), []);
+  // The list shows Helena's LID chat; the header is the phone one.
+  model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  rightClick(helenaPn);
+  assert.equal(model.menu?.chat.jid, helenaPn);
+});
+
+test('refused and unconfirmed actions say so, change nothing and are never repeated', async () => {
+  const outcomes: [TuiCall, RegExp][] = [
+    ...Object.entries({
+      'newer-incoming': /chegou mensagem nova/,
+      'unavailable-incoming': /sem conteúdo/,
+      'incomplete-message-key': /falta o autor/,
+      'no-timestamped-message': /nenhuma mensagem com data/,
+      'connection-not-open': /sem conexão/,
+      'mapping-conflict': /em conflito/,
+    }).map(([reason, expected]): [TuiCall, RegExp] => [
+      async () => ({
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        error: 'x',
+        details: { reason },
+      }),
+      new RegExp(`Não deu para arquivar: .*${expected.source}`),
+    ]),
+    ...(['TIMEOUT', 'PROTOCOL', 'LOCAL_STATE'] as const).map(
+      (code): [TuiCall, RegExp] => [
+        async () => {
+          throw new CommandError(code, 'x');
+        },
+        /Sem confirmação ao arquivar/,
+      ],
+    ),
+    [
+      async () =>
+        publicResponse({ request: { attempt: 'uncertain' }, feedback: {} }),
+      /Sem confirmação ao arquivar/,
+    ],
+  ];
+  for (const [answer, expected] of outcomes) {
+    const { model, changes, rightClick, choose, screen } = await open(
+      (command) =>
+        command.command === 'archive' ? answer(command) : demoCall(command),
+    );
+    rightClick(group);
+    choose('Arquivar');
+    await settle();
+    await model.refresh(true);
+    assert.equal(changes().length, 1);
+    assert.match(model.notice ?? '', expected);
+    assert.ok(model.chats.some(({ jid }) => jid === group));
+    // Readable also with one pane, where the list has the notice.
+    assert.match(screen(60, 30).canvas.plain().join('\n'), /arquivar/);
+  }
+  const offline = await open(async (command) => ({
+    ...(await demoCall(command)),
+    connection: 'offline',
+  }));
+  offline.rightClick(group);
+  offline.choose('Arquivar');
+  assert.deepEqual(offline.changes(), []);
+  assert.match(offline.model.notice ?? '', /sem conexão/);
+});
+
+test('a pending intent shows in the list and the unread chip until it is superseded', async () => {
+  const row = (chats: ChatRow[], jid: string) =>
+    chats.find((chat) => chat.jid === jid);
+  const pending = (value: boolean, superseded = false) => ({
+    unread: null,
+    unreadCount: null,
+    archived: null,
+    pending: {
+      unread: {
+        key: 'agent-1',
+        value,
+        ...(superseded ? { superseded: {} } : {}),
+      },
+      archived: { key: 'agent-2', value: false },
+    },
+  });
+  const { model } = await open(
+    withChats((jid) =>
+      jid === group
+        ? pending(false)
+        : jid === marina
+          ? pending(true)
+          : jid === helenaLid
+            ? pending(true, true)
+            : {},
+    ),
+  );
+  assert.equal(row(model.chats, group)?.unread, false);
+  assert.equal(row(model.chats, marina)?.unread, true);
+  assert.equal(row(model.chats, marina)?.archived, false);
+  assert.equal(row(model.chats, helenaLid)?.unread, null);
+
+  // The whole path over a runtime that keeps read marks pending.
+  const demo = await open();
+  demo.rightClick(group);
+  demo.choose('Marcar como lida');
+  await settle();
+  demo.rightClick(helenaLid);
+  demo.choose('Arquivar');
+  await settle();
+  const text = demo.screen().canvas.plain().join('\n');
+  assert.match(text, /Não lidas 1/);
+  assert.equal(row(demo.model.chats, group)?.unread, false);
+  assert.ok(!row(demo.model.chats, helenaLid));
+  assert.ok(
+    !demo.model.agentAttempts.some(({ key }) => key.startsWith(ownKey)),
+  );
+  // An open chat the list no longer has keeps its state and guard current.
+  demo.model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  demo.rightClick(helenaLid);
+  assert.equal(demo.labels()?.[1], 'Desarquivar');
+  demo.choose('Desarquivar');
+  await settle();
+  assert.ok(row(demo.model.chats, helenaLid));
+});
+
+test('a reply sends the exact quote of a direct or group message, and a refused one is kept', async () => {
+  const { model, commands, press, rightClick, choose, screen } = await open();
+  const reply = async (jid: string, text: string) => {
+    model.act({ do: 'open', jid });
+    await settle();
+    rightClick(jid, text);
+    choose('Responder');
+    assert.equal(model.focus, 'composer');
+    const { id } = model.quote!;
+    press('certo\r');
+    await settle();
+    assert.equal(model.quote, null);
+    const sent = commands.findLast((command) => command.command === 'send');
+    return { id, quote: sent?.quote };
+  };
+  const direct = await reply(marina, 'Boa tarde! Consegui medir a parede');
+  assert.deepEqual(direct.quote, { id: direct.id, fromMe: false });
+  const own = await reply(marina, 'Combinado: quinta, entre 9h e 11h.');
+  assert.deepEqual(own.quote, { id: own.id, fromMe: true });
+  const inGroup = await reply(group, 'Centro com trânsito parado');
+  assert.deepEqual(inGroup.quote, {
+    id: inGroup.id,
+    fromMe: false,
+    participant: '12025550107@s.whatsapp.net',
+  });
+
+  // The quote belongs to its chat; Esc or the cross cancels it.
+  rightClick(group, 'Centro com trânsito parado');
+  choose('Responder');
+  assert.match(screen().canvas.plain().join('\n'), /▌ Bruno Sá .*✕/);
+  model.act({ do: 'open', jid: marina });
+  assert.equal(model.quote, null);
+  model.act({ do: 'open', jid: group });
+  assert.ok(model.quote);
+  press('\x1b');
+  assert.equal(model.quote, null);
+  assert.equal(model.focus, 'composer');
+
+  const refused = await open(async (command) =>
+    command.command === 'send'
+      ? { ok: false, code: 'PRECONDITION_FAILED', error: 'x' }
+      : demoCall(command),
+  );
+  refused.rightClick(marina, 'Ótimo, muito obrigada!');
+  refused.choose('Responder');
+  refused.press('guarde isto\r');
+  await settle();
+  assert.equal(refused.model.draft, 'guarde isto');
+  assert.equal(refused.model.quote?.text, 'Ótimo, muito obrigada!');
+  assert.match(refused.model.notice ?? '', /não pode ser citada/);
+});
+
+test('a reply is offered only where the runtime can quote', async () => {
+  const deleted = { status: 'deleted', source: 'revoke', observedAt: 1 };
+  const cases: [string, Partial<Message>, boolean][] = [
+    [marina, {}, true],
+    [marina, { deletion: deleted } as Partial<Message>, false],
+    [marina, { stubType: 2, contentType: null, text: null }, false],
+    [marina, { contentType: 'audioMessage', text: null }, false],
+    [marina, { editOf: { jid: marina, id: 'x', participant: null } }, false],
+    // Phone chat of a proven pair: its sends continue in the LID chat.
+    [helenaPn, {}, false],
+    [helenaLid, {}, true],
+    [helenaLid, { fromMe: true }, false],
+    [group, { fromMe: false, participant: null }, false],
+    [group, { fromMe: true, participant: '1@lid' }, false],
+    [group, { fromMe: true, participant: '12025550199@s.whatsapp.net' }, true],
+  ];
+  for (const [jid, patch, expected] of cases) {
+    const { model, labels } = await open();
+    model.act({ do: 'open', jid });
+    await settle();
+    const message = {
+      ...model.messages[0]!,
+      fromMe: false,
+      participant: jid === group ? '12025550107@s.whatsapp.net' : null,
+      ...patch,
+    };
+    model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
+    assert.equal(
+      labels()?.includes('Responder') ?? false,
+      expected,
+      JSON.stringify([jid, patch]),
+    );
+  }
+});
+
+test('an open menu takes every key and click, and closes outside, on scroll or with its chat', async () => {
+  const { model, press, screen, rightClick, changes, commands } = await open();
+  const at = (action: 'press' | 'move' | 'up', x: number, y: number) =>
+    mouse(model, screen(), { type: 'mouse', action, x, y });
+  rightClick(group);
+  press('q/1x\x1b[200~colado\x1b[201~\x0f\t');
+  assert.ok(model.menu);
+  assert.equal(model.current?.jid, marina);
+  assert.deepEqual(
+    [model.focus, model.query, model.draft, model.agents],
+    ['list', '', '', false],
+  );
+  const item = screen().hits.findLast(({ action }) => action?.do === 'choose')!;
+  at('move', item.x + 2, item.y);
+  assert.equal(model.menu.selected, 1);
+  press('\x1b');
+  assert.equal(model.menu, null);
+  rightClick(group);
+  at('press', 10, 40);
+  assert.equal(model.menu, null);
+  assert.equal(model.current?.jid, marina);
+  rightClick(group);
+  at('up', 100, 20);
+  assert.deepEqual([model.menu, model.scroll], [null, 0]);
+  rightClick(group);
+  model.chats = model.chats.filter(({ jid }) => jid !== group);
+  screen();
+  assert.equal(model.menu, null);
+  rightClick(marina, 'Ótimo, muito obrigada!');
+  model.messages = model.messages.filter(
+    ({ text }) => text !== 'Ótimo, muito obrigada!',
+  );
+  screen();
+  assert.equal(model.menu, null);
+  assert.deepEqual(changes(), []);
+  assert.ok(!commands.some(({ command }) => command === 'send'));
+});
+
+test('a menu is whole inside the window wherever it opens', async () => {
+  const { model, screen } = await open();
+  for (const [width, height] of [
+    [44, 16],
+    [70, 30],
+    [96, 30],
+    [150, 44],
+  ] as const)
+    for (const x of [0, 7, 20, 43, width - 1])
+      for (const y of [0, 8, 13, height - 1]) {
+        model.focus = 'list';
+        model.openMenu({ chat: model.chats[0]! }, { x, y });
+        const view = screen(width, height);
+        const plain = view.canvas.plain();
+        for (const row of plain) assert.equal(textWidth(row), width);
+        for (const label of [
+          'Marcar como não lida',
+          'Arquivar',
+          'Copiar número',
+        ])
+          assert.ok(plain.join('\n').includes(label), `${width} ${x},${y}`);
+        for (const hit of view.hits.filter(
+          ({ action }) => action?.do === 'choose',
+        ))
+          assert.ok(hit.x >= 0 && hit.x + hit.w <= width && hit.y < height - 1);
+      }
+});
+
+test('copied text cannot end the clipboard sequence, and pointer motion is asked for only with a menu', async () => {
+  const hostile = 'linha um\nlinha dois\x07\x1b]0;tomado\x07\x1b[2J';
+  let written = '';
+  const input = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode() {},
+    setEncoding() {},
+    resume() {},
+    pause() {},
+  });
+  const output = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    columns: 120,
+    rows: 30,
+    destroyed: false,
+    write(data: string, done?: () => void) {
+      written += data;
+      done?.();
+      return true;
+    },
+  });
+  const running = runTui({
+    call: async (command) => {
+      const response = await demoCall(command);
+      return command.command === 'messages'
+        ? {
+            ...response,
+            data: (response.data as object[]).slice(0, 1).map((row) => ({
+              ...row,
+              fromMe: false,
+              quote: null,
+              text: hostile,
+            })),
+          }
+        : response;
+    },
+    label: 'exemplo',
+    input: input as unknown as ReadStream,
+    output: output as unknown as WriteStream,
+    now: () => demoNow,
+  });
+  try {
+    await settle();
+    assert.ok(!written.includes('\x1b[?1003h'));
+    // The only bubble ends just above the text box.
+    input.emit('data', '\x1b[<2;52;25M');
+    await settle();
+    assert.ok(written.includes('\x1b[?1003h'));
+    input.emit('data', '\x1b[A\r');
+    await settle();
+    // eslint-disable-next-line no-control-regex
+    const [, payload] = /\x1b\]52;c;([A-Za-z0-9+/=]+)\x07/.exec(written)!;
+    assert.equal(
+      Buffer.from(payload!, 'base64').toString(),
+      'linha um\nlinha dois',
+    );
+    assert.ok(
+      written.lastIndexOf('\x1b[?1000h') > written.lastIndexOf('\x1b[?1003l'),
+    );
+    input.emit('data', '\x1b[<2;52;25M');
+    await settle();
+    written = '';
+    output.emit('resize');
+    await settle();
+    assert.ok(written.includes('\x1b[?1003l'));
+  } finally {
+    input.emit('data', '\x03');
+    await running;
+  }
 });

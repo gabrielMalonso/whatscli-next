@@ -8,7 +8,14 @@ export type InputEvent =
       shift: boolean;
     }
   | { type: 'paste'; text: string }
-  | { type: 'mouse'; action: 'press' | 'up' | 'down'; x: number; y: number };
+  | {
+      type: 'mouse';
+      /** `menu` is the right button; `up` and `down` are the wheel. */
+      action: 'press' | 'menu' | 'move' | 'up' | 'down';
+      x: number;
+      y: number;
+    };
+export type MouseEvent = Extract<InputEvent, { type: 'mouse' }>;
 
 const letters: Record<string, string> = {
   A: 'up',
@@ -73,9 +80,15 @@ export function parseInput(
           ? 'up'
           : button === 65
             ? 'down'
-            : button === 0 && mouse[4] === 'M'
-              ? 'press'
-              : null;
+            : button === 35
+              ? 'move'
+              : mouse[4] === 'm'
+                ? null
+                : button === 0
+                  ? 'press'
+                  : button === 2
+                    ? 'menu'
+                    : null;
       if (action)
         events.push({
           type: 'mouse',
