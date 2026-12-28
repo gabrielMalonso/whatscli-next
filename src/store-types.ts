@@ -291,7 +291,9 @@ export type ActivitySource =
   | 'chat.conversationTimestamp'
   | 'chat.lastMsgTimestamp'
   | 'chat.lastMessageRecvTimestamp'
-  | 'message.messageTimestamp';
+  | 'message.messageTimestamp'
+  /** This CLI's own message, once accepted; its time, not the acceptance's. */
+  | 'own-send';
 
 export type ContactMetadata = Partial<
   Record<

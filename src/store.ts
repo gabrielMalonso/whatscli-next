@@ -3590,15 +3590,16 @@ export class Store {
     jid: string,
     value: Chat['conversationTimestamp'],
     source: ActivitySource,
-  ): void {
+  ): boolean {
     const timestamp = activityTimestamp(value);
-    if (timestamp === null) return;
+    if (timestamp === null) return false;
     // Preserve the maximum event time; late history and metadata arrival time cannot bump it.
     // Equal timestamps choose a stable field provenance regardless of observation order.
-    this.statement(
+    const { changes } = this.statement(
       `UPDATE chats SET activity_timestamp=?,activity_source=? WHERE jid=? AND
       (activity_timestamp IS NULL OR activity_timestamp<? OR (activity_timestamp=? AND activity_source>?))`,
     ).run(timestamp, source, jid, timestamp, timestamp, source);
+    return Number(changes) > 0;
   }
 
   failedReplayTimes(
@@ -4018,6 +4019,96 @@ export class Store {
     }
     if (message.status !== null && message.status !== undefined)
       this.receipt(message.key, message.status);
+    // After the receipt, which may establish the chat.
+    if (fromMe && !chatObserved) this.observeOwnSendActivity(message.key);
+  }
+
+  /** The send requests, reactions aside, whose message this is. */
+  private sendRequests(jid: string, id: string): RequestRecord[] {
+    return this.statement(
+      "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
+    )
+      .all(id)
+      .map((row) => decode<RequestRecord>(String(row.json)))
+      .filter(
+        ({ operation, route }) =>
+          isSendOperation(operation) &&
+          operation.kind !== 'react' &&
+          (route?.status === 'proven' ? route.jid : operation.jid) === jid,
+      );
+  }
+
+  /**
+   * A message this CLI sent moves its chat, as in WhatsApp, once there is
+   * evidence that the server accepted it: to the message's own time, never
+   * backwards. The SDK's return is not evidence. Needs the stored message and an
+   * existing chat, and returns whether the chat moved.
+   */
+  private observeOwnSendActivity(key: WAMessageKey, proven = false): boolean {
+    const { remoteJid: jid, id, fromMe } = key;
+    if (!jid || !id || fromMe !== true) return false;
+    const waiting = `${jid} ${id}`;
+    const accepted =
+      proven ||
+      this.get('group-send-receipt', waiting) === true ||
+      this.sendRequests(jid, id).some(
+        ({ acceptance }) => acceptance === 'server-ack',
+      );
+    if (!accepted) return false;
+    const row = this.statement(
+      `SELECT m.timestamp,COALESCE(d.audit_json,m.json) AS original FROM messages m
+        ${deletionJoin} WHERE m.jid=? AND m.id=? AND m.from_me=1`,
+    ).get(jid, id);
+    if (!row || !isPersonMessage(decodeMessage(String(row.original))))
+      return false;
+    this.set('group-send-receipt', waiting, null);
+    return this.observeActivity(jid, Number(row.timestamp), 'own-send');
+  }
+
+  /**
+   * One-off, when the runtime starts: older builds left a chat's activity as it
+   * was after a send. Only sends with recorded acceptance count, and activity
+   * only grows. A group send has no acceptance of its own: a participant's
+   * journaled receipt is its evidence.
+   */
+  fillOwnSendActivity(): void {
+    const marker = 'own-send-activity';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      const received = new Set(
+        this.statement(
+          `SELECT DISTINCT json_extract(r.value,'$.key.remoteJid')||' '||
+              json_extract(r.value,'$.key.id') AS message
+            FROM events e,json_each(e.json) r WHERE e.kind='participant-receipts'
+              AND json_extract(r.value,'$.key.fromMe')=1`,
+        )
+          .all()
+          .map((row) => String(row.message)),
+      );
+      const filled = { sends: 0, chats: 0 };
+      const moved = new Set<string>();
+      for (const row of this.statement('SELECT json FROM requests').all()) {
+        const { operation, route, messageId, acceptance } =
+          decode<RequestRecord>(String(row.json));
+        if (
+          !messageId ||
+          !isSendOperation(operation) ||
+          operation.kind === 'react'
+        )
+          continue;
+        const jid = route?.status === 'proven' ? route.jid : operation.jid;
+        const proven =
+          acceptance === 'server-ack' ||
+          (chatKind(jid) === 'group' && received.has(`${jid} ${messageId}`));
+        if (!proven) continue;
+        filled.sends++;
+        const key = { remoteJid: jid, id: messageId, fromMe: true };
+        if (this.observeOwnSendActivity(key, true)) moved.add(jid);
+      }
+      filled.chats = moved.size;
+      this.event('own-send-activity-filled', filled);
+      this.set('store-repair', marker, { at: Date.now(), ...filled });
+    });
   }
 
   private messageRow(key: WAMessageKey) {
@@ -5411,13 +5502,14 @@ export class Store {
 
   /**
    * A group reports only per-participant receipts, never a message status. Any
-   * device's receipt for a reaction this CLI sent proves the server accepted
-   * it, which is when it may show; it says nothing about the other members.
+   * device's receipt for a message this CLI sent proves the server accepted
+   * it, and says nothing about the other members. A reaction may then show. A
+   * message moves the chat's activity; the request's `acceptance` stays unknown.
    */
-  observeReactionReceipt(key: WAMessageKey): void {
+  observeGroupSendReceipt(key: WAMessageKey): void {
     const { remoteJid, id, fromMe } = key;
     if (fromMe !== true || !id || !remoteJid?.endsWith('@g.us')) return;
-    const waiting = this.statement(
+    const reaction = this.statement(
       "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
     )
       .all(id)
@@ -5428,11 +5520,16 @@ export class Store {
           operation.jid === remoteJid &&
           acceptance === 'unknown',
       );
-    if (waiting)
+    if (reaction)
       this.updateMessage({
         key: { remoteJid, id, fromMe },
         update: { status: proto.WebMessageInfo.Status.SERVER_ACK },
       });
+    if (!this.sendRequests(remoteJid, id).length) return;
+    // Kept while the receipt is ahead of the SDK's return.
+    if (!this.message({ remoteJid, id, fromMe }))
+      this.set('group-send-receipt', `${remoteJid} ${id}`, true);
+    else this.observeOwnSendActivity({ remoteJid, id, fromMe }, true);
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */

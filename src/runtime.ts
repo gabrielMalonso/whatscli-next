@@ -161,6 +161,12 @@ export function createRuntime(
   }
   try {
     store.seedUnreadBases();
+    // After the seed, which reads activity as a chat's newest known message.
+    try {
+      store.fillOwnSendActivity();
+    } catch {
+      store.event('own-send-activity-fill-failed', {});
+    }
   } catch {
     // Rolled back whole, like the archive repair above.
     store.event('unread-bases-seed-failed', {});
@@ -1348,7 +1354,7 @@ export function createRuntime(
         store.event('participant-receipts', receipts);
         for (const { key, receipt } of receipts) {
           observeOwnRead(key, receipt);
-          store.observeReactionReceipt(key);
+          store.observeGroupSendReceipt(key);
           observeMessageKey(key);
         }
       }),
