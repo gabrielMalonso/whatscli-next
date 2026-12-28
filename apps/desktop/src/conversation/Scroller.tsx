@@ -1,7 +1,7 @@
 import { Component, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
-import type { Target } from './history.ts';
+import type { Place, Target } from './history.ts';
 import type { Item } from './message.ts';
 import { extendDown, extendUp, most, rangeOf, windowAround } from './window.ts';
 import type { Window } from './window.ts';
@@ -15,8 +15,10 @@ type Props = {
   top: ReactNode;
   row: (item: Item) => ReactNode;
   onOlder: () => void;
-  /** The first row on screen, or null at the end of the conversation. */
-  onPlace: (key: string | null) => void;
+  /** Where to start, or null for the end. */
+  place: Place | null;
+  /** Where the person is, or null at the end of the conversation. */
+  onPlace: (place: Place | null) => void;
   /** The rows in the document changed. */
   onRows: (items: readonly Item[]) => void;
 };
@@ -25,8 +27,7 @@ type State = Window & {
   /** The newest row when the person left the end; null while there. */
   leftAt: string | null;
 };
-/** The lower edge of one row, from the top of the visible area. */
-type Anchor = { key: string; bottom: number };
+type Anchor = Pick<Place, 'key' | 'bottom'>;
 
 /** Closer than this to the end is at the end. */
 const nearEnd = 8;
@@ -38,21 +39,24 @@ const nearEnd = 8;
  */
 export class Scroller extends Component<Props, State> {
   override state: State = {
-    first: null,
-    last: null,
+    first: this.props.place?.first ?? null,
+    last: this.props.place?.last ?? null,
     target: null,
-    leftAt: null,
+    leftAt: this.props.place?.leftAt ?? null,
   };
   private readonly area = createRef<HTMLDivElement>();
   private readonly list = createRef<HTMLOListElement>();
-  private readonly sizes = new ResizeObserver(() => {
-    // Its own changes are already in place, and the person may have scrolled since.
-    if (this.sizesNow() === this.arranged) return;
-    this.restore(this.anchor);
+  /**
+   * The person scrolled, or a size changed. A scroll can be told before the change of size
+   * that came with it, so sizes come first: the place moved, not the person.
+   */
+  private readonly check = (): void => {
+    if (this.sizesNow() !== this.arranged) this.restore(this.anchor);
     this.settle();
-  });
+  };
+  private readonly sizes = new ResizeObserver(this.check);
   /** Where the person is, or null at the end. */
-  private anchor: Anchor | null = null;
+  private anchor: Anchor | null = this.props.place;
   private arranged = '';
 
   static getDerivedStateFromProps(
@@ -73,7 +77,7 @@ export class Scroller extends Component<Props, State> {
   override componentDidMount(): void {
     this.sizes.observe(this.area.current!);
     this.sizes.observe(this.list.current!);
-    this.arrange(null, this.state.target !== null);
+    this.arrange(this.anchor, this.state.target !== null);
   }
 
   override componentWillUnmount(): void {
@@ -160,7 +164,8 @@ export class Scroller extends Component<Props, State> {
     const below = area.scrollHeight - above - area.clientHeight;
     const atEnd = end === items.length && below <= nearEnd;
     this.anchor = atEnd ? null : this.find();
-    onPlace(this.anchor?.key ?? null);
+    const { first, last, leftAt } = this.state;
+    onPlace(this.anchor && { first, last, leftAt, ...this.anchor });
     if (atEnd !== (this.state.leftAt === null))
       this.setState(
         atEnd
@@ -207,7 +212,7 @@ export class Scroller extends Component<Props, State> {
           tabIndex={0}
           role="region"
           aria-label="Mensagens"
-          onScroll={this.settle}
+          onScroll={this.check}
           onKeyDown={this.onKeyDown}
         >
           {start === 0 && top}
