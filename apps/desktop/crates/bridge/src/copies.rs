@@ -72,25 +72,30 @@ impl Copies {
             return;
         };
         let start = Instant::now();
-        for folder in entries(folder).filter(|path| is_viewers(path)) {
+        for folder in entries(folder).into_iter().filter(|path| is_viewers(path)) {
+            let mut removed = false;
             for file in entries(&folder) {
                 if start.elapsed() > limit {
                     return;
                 }
                 if seen.is_copy(&file).unwrap_or(false) {
                     // What cannot be removed stays, and there is nobody left to tell.
-                    let _ = fs::remove_file(file);
+                    removed |= fs::remove_file(file).is_ok();
                 }
             }
-            // Fails when anything is left inside.
-            let _ = fs::remove_dir(folder);
+            // An empty folder where no copy was can be of another app that still runs.
+            if removed {
+                // Fails when anything is left inside.
+                let _ = fs::remove_dir(folder);
+            }
         }
     }
 }
 
-fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> {
+/// Listed whole at once, because removing while a listing goes on can hide the rest of it.
+fn entries(folder: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|entry| entry.path())
+    entries.map(|entry| entry.path()).collect()
 }
 
 fn own_user() -> u32 {
@@ -213,6 +218,8 @@ mod tests {
             b"%PDF-1.7 Fictional",
         ));
         stay.push(write(root.join("Another-app/Unknown.pdf"), PDF));
+        fs::create_dir(root.join("WebKitPDFs-empty")).unwrap();
+        stay.push(root.join("WebKitPDFs-empty"));
         // Links to a document of the person, as the file and as the folder.
         let kept = write(root.join("Documents/kept.pdf"), PDF);
         let link = root.join("WebKitPDFs-a/link.pdf");
