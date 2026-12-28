@@ -41,6 +41,7 @@ import type { ChatFilters, ChatInclude } from './protocol.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import { REACTION_TARGET, createSchema } from './store-schema.js';
 import {
+  countsAsUnread,
   activityTimestamp,
   chatUnreadSql,
   contentMissing,
@@ -80,7 +81,9 @@ import type {
   OrphanReceipt,
   OwnReadCoverage,
   UnreadBasisOutput,
+  UnreadBase,
   UnreadMarker,
+  UnreadMessages,
 } from './store-types.js';
 import { ownRead } from './own-read.js';
 import { receiptUserJid } from './send-route.js';
@@ -144,6 +147,9 @@ function unreadView(
 
 /** Own-device receipts kept per chat while their messages are not stored. */
 const ORPHAN_RECEIPTS = 64;
+
+/** Unread messages counted per chat; more than that is a lower bound. */
+const UNREAD_MESSAGES_LIMIT = 1000;
 
 /** Counted messages remembered per chat until the SDK's buffer delivers them. */
 const COUNTED_ARRIVALS = 1000;
@@ -243,6 +249,14 @@ function covers(coverage: OwnReadCoverage, message: UnreadCandidate): boolean {
     (message.timestamp === coverage.timestamp &&
       coverage.ids.includes(message.id)) ||
     (message.placeholder && message.timestamp <= coverage.readAt)
+  );
+}
+
+/** Whether a message is at or before the position of an unread base. */
+function within(base: UnreadBase, id: string, timestamp: number): boolean {
+  return (
+    timestamp < base.timestamp ||
+    (timestamp === base.timestamp && (base.ids?.includes(id) ?? true))
   );
 }
 
@@ -812,6 +826,17 @@ export class Store {
       ),
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
+    this.set(
+      'unread-base',
+      jid,
+      through > 0
+        ? ({
+            total: 0,
+            timestamp: through,
+            at: Date.now(),
+          } satisfies UnreadBase)
+        : null,
+    );
     for (const category of [
       'chat-existence',
       'archive-basis',
@@ -987,8 +1012,10 @@ export class Store {
     const state = (half: string) => {
       const pending = this.effectivePending(half);
       const sdkReported = this.get<SdkChatState>('sdk-chat-state', half) ?? {};
+      const chat = decode<Chat>(String(rows.get(half)!.json));
       return {
-        output: chatOutput(decode<Chat>(String(rows.get(half)!.json))),
+        chat,
+        output: chatOutput(chat),
         pending,
         sdkReported,
       };
@@ -1046,6 +1073,7 @@ export class Store {
       ...(readObservation ? { readObservation } : {}),
       ...(readReconciliation ? { readReconciliation } : {}),
       ...(Object.keys(sdkReported).length ? { sdkReported } : {}),
+      ...this.unreadMessages(jid, conversation.unread, unread),
       latestIncoming: this.latestIncoming(jid),
       observedAt: Math.max(
         ...[...rows.values()].map((row) => Number(row.observed_at)),
@@ -1055,6 +1083,355 @@ export class Store {
         source: activity.activity_source,
       },
     };
+  }
+
+  /** `unreadMessages` of an unread chat; nothing when unknown or marked by hand. */
+  private unreadMessages(
+    jid: string,
+    answering: string,
+    {
+      chat,
+      output,
+      pending,
+    }: {
+      chat: Chat;
+      output: { unread: boolean | null };
+      pending: PendingChatState;
+    },
+  ): { unreadMessages?: UnreadMessages } {
+    if (
+      !output.unread ||
+      pending.unread ||
+      chat.markedAsUnread === true ||
+      chat.unreadCount === -1 ||
+      this.unreadBasis(answering)
+    )
+      return {};
+    const halves = this.halves(jid);
+    const start = this.unreadBase(halves, answering);
+    if (!start || this.get<UnreadMarker>('unread-marker', answering)) return {};
+    const { half, base } = start;
+    const later = new Set<string>();
+    let atLeast = base.doubt === true;
+    const rows = this.statement(
+      `SELECT m.id,m.timestamp,m.json,a.unavailable FROM messages m
+        JOIN message_arrivals a ON a.jid=m.jid AND a.id=m.id
+          AND a.participant=m.participant AND a.excluded=0
+        WHERE m.jid IN (?1,?2) AND m.from_me=0 AND m.timestamp>=?3
+          AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.jid=m.jid
+            AND d.id=m.id AND d.from_me=0 AND d.participant=m.participant)`,
+    ).iterate(halves[0]!, halves[1] ?? null, base.timestamp);
+    for (const row of rows) {
+      if (later.size === UNREAD_MESSAGES_LIMIT) {
+        atLeast = true;
+        break;
+      }
+      const id = String(row.id);
+      if (within(base, id, Number(row.timestamp))) continue;
+      const json = String(row.json);
+      if (!row.unavailable && countsAsUnread(json)) later.add(id);
+      // Whether WhatsApp Web counts these is not observed (web-parity.md).
+      else if (row.unavailable || unreadWeight(decodeMessage(json)) === null)
+        atLeast = true;
+    }
+    let count = base.total + later.size;
+    if (base.total > 0) {
+      const deleted = Number(
+        this.statement(
+          `SELECT COUNT(*) AS n FROM message_deletions d
+            JOIN messages m ON m.jid=d.jid AND m.id=d.id AND m.from_me=0
+              AND m.participant=d.participant
+            WHERE d.jid=? AND d.from_me=0 AND d.at>? AND m.timestamp<=?`,
+        ).get(half, base.at, base.timestamp)?.n,
+      );
+      // Each may have been one of the total, or already read.
+      if (deleted) atLeast = true;
+      count -= deleted;
+    }
+    atLeast ||=
+      count < 1 ||
+      halves.some((one) =>
+        this.missesUnread(one, one === answering ? chat : this.chat(one), base),
+      );
+    return {
+      unreadMessages: {
+        count: Math.max(count, 1),
+        ...(atLeast ? { atLeast: true as const } : {}),
+      },
+    };
+  }
+
+  /** Whether a message was announced or counted after `base` and never stored. */
+  private missesUnread(
+    jid: string,
+    chat: Chat | null | undefined,
+    base: UnreadBase,
+  ): boolean {
+    const frontier = this.get<CounterFrontier>('counter-frontier', jid);
+    return (
+      this.statement(
+        `SELECT 1 FROM values_store WHERE category='unstored-arrival'
+          AND id>?1||' ' AND id<?1||'!'
+          AND (json='true' OR CAST(json AS INTEGER)>=?2) LIMIT 1`,
+      ).get(jid, base.timestamp) !== undefined ||
+      this.unstoredInState(jid, chat ?? {}).some(
+        ({ id, timestamp }) =>
+          timestamp === null || !within(base, id, timestamp),
+      ) ||
+      (frontier?.ids.some(
+        (id) =>
+          !within(base, id, frontier.timestamp) && !this.hasIncoming(jid, id),
+      ) ??
+        false)
+    );
+  }
+
+  /** The base with the newest position in either half, else the newest learned. */
+  private unreadBase(
+    halves: readonly string[],
+    answering = halves[0],
+  ): { half: string; base: UnreadBase } | undefined {
+    return halves
+      .flatMap((half) => {
+        const base = this.get<UnreadBase>('unread-base', half);
+        return base ? [{ half, base }] : [];
+      })
+      .sort(
+        (a, b) =>
+          b.base.timestamp - a.base.timestamp ||
+          b.base.at - a.base.at ||
+          Number(b.half === answering) - Number(a.half === answering),
+      )[0];
+  }
+
+  /** The newest counted incoming message of these chats, up to `until` (seconds). */
+  private newestCounted(
+    jids: readonly string[],
+    until = Number.MAX_SAFE_INTEGER,
+  ): { timestamp: number; ids: string[] } | null {
+    const newest = { timestamp: 1, ids: [] as string[] };
+    const add = (timestamp: number, ids: string[]): void => {
+      if (timestamp > until || timestamp < newest.timestamp) return;
+      if (timestamp > newest.timestamp) newest.ids = [];
+      newest.timestamp = timestamp;
+      newest.ids.push(...ids);
+    };
+    for (const jid of jids) {
+      for (const row of this.statement(
+        `SELECT m.id,m.timestamp FROM messages m
+          JOIN message_arrivals a ON a.jid=m.jid AND a.id=m.id
+            AND a.participant=m.participant AND a.excluded=0
+          WHERE m.jid=? AND m.from_me=0 AND m.timestamp<=?
+          ORDER BY m.timestamp DESC`,
+      ).iterate(jid, until)) {
+        if (Number(row.timestamp) < newest.timestamp) break;
+        add(Number(row.timestamp), [String(row.id)]);
+      }
+      const frontier = this.get<CounterFrontier>('counter-frontier', jid);
+      if (frontier) add(frontier.timestamp, frontier.ids);
+    }
+    return newest.ids.length ? newest : null;
+  }
+
+  /**
+   * Restarts the number of unread messages from an observed zero, or from the
+   * total of a history snapshot. An SDK `+1` is never a total.
+   */
+  private observeUnreadBase(
+    jid: string,
+    chat: ChatUpdate,
+    source: 'history' | 'snapshot' | 'update' | 'buffered',
+  ): void {
+    const now = Date.now();
+    const current = this.get<UnreadBase>('unread-base', jid);
+    if (source === 'history') {
+      if (!isUnreadCount(chat.unreadCount) || chat.unreadCount < 0) return;
+      const position = Math.max(
+        ...[
+          chat.conversationTimestamp,
+          chat.lastMsgTimestamp,
+          ...(chat.messages ?? []).map(
+            ({ message }) => message?.messageTimestamp,
+          ),
+        ].map((value) => activityTimestamp(value) ?? 0),
+      );
+      const timestamp = position || (this.newestCounted([jid])?.timestamp ?? 0);
+      // An older chunk cannot take back a later read point.
+      if (current && current.timestamp > timestamp) return;
+      this.set('unread-base', jid, {
+        total: chat.unreadCount,
+        timestamp,
+        at: now,
+        ...(position ? {} : { doubt: true }),
+      } satisfies UnreadBase);
+      return;
+    }
+    if (chat.unreadCount !== 0) return;
+    // A read synced from another device reads up to its own time.
+    const action =
+      source === 'update'
+        ? this.get<{ read?: boolean; timestamp?: number }>(
+            'chat-read-action',
+            jid,
+          )
+        : undefined;
+    const readAt =
+      action?.read && action.timestamp && action.timestamp > (current?.at ?? 0)
+        ? Math.min(action.timestamp, now)
+        : now;
+    const until = Math.floor(readAt / 1000);
+    const read: { timestamp: number; ids?: string[] } = this.newestCounted(
+      this.halves(jid),
+      readAt === now ? undefined : until,
+    ) ?? { timestamp: until };
+    // A zero reads at least what was already read, or was in the total.
+    const behind = current && current.timestamp > read.timestamp;
+    this.set('unread-base', jid, {
+      total: 0,
+      timestamp: behind ? current.timestamp : read.timestamp,
+      ...((ids) => (ids ? { ids } : {}))(behind ? current.ids : read.ids),
+      at: now,
+    } satisfies UnreadBase);
+  }
+
+  /** Moves the read point to a message this account read, never backwards. */
+  private advanceReadPoint(
+    jid: string,
+    { timestamp, ids }: { timestamp: number; ids: string[] },
+    at: number,
+  ): void {
+    const current = this.get<UnreadBase>('unread-base', jid);
+    let doubt = false;
+    if (current?.total) {
+      if (at < current.at) return;
+      // Part of the total is left, and its messages may not all be stored.
+      doubt = timestamp < current.timestamp;
+    } else if (current) {
+      if (timestamp < current.timestamp) return;
+      if (timestamp === current.timestamp) {
+        if (!current.ids) return;
+        ids = [...new Set([...current.ids, ...ids])];
+        doubt = current.doubt === true;
+      }
+    }
+    this.set('unread-base', jid, {
+      total: 0,
+      timestamp,
+      ids,
+      at,
+      ...(doubt ? { doubt: true } : {}),
+    } satisfies UnreadBase);
+  }
+
+  /**
+   * A live message announced after the base was learned, yet older than it, may
+   * be unread and is not counted: the number becomes a lower bound.
+   */
+  private doubtLateArrival(message: WAMessage): void {
+    const { remoteJid: jid, id } = message.key;
+    if (!jid || !id) return;
+    const start = this.unreadBase(this.halves(jid));
+    if (!start || start.base.doubt) return;
+    const timestamp = activityTimestamp(message.messageTimestamp);
+    if (timestamp !== null && !within(start.base, id, timestamp)) return;
+    const coverage = this.get<OwnReadCoverage>('own-read', jid);
+    if (
+      coverage &&
+      timestamp !== null &&
+      covers(coverage, { id, timestamp, placeholder: false })
+    )
+      return;
+    this.set('unread-base', start.half, {
+      ...start.base,
+      doubt: true,
+    } satisfies UnreadBase);
+  }
+
+  /**
+   * One-off, when the runtime starts: gives chats of older builds a base from
+   * what is stored. A positive count is a history total only when nothing in the
+   * journal could have counted it: older builds stored sums of increments too,
+   * and an increment inside a history chunk leaves a 1. Any other positive count
+   * is a lower bound.
+   */
+  seedUnreadBases(): void {
+    const marker = 'unread-bases';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      const chunkAt = Number(
+        this.statement(
+          `SELECT MAX(at) AS at FROM events
+            WHERE kind='history-chunk' AND json_extract(json,'$.chats')>0`,
+        ).get()?.at ?? 0,
+      );
+      const counted = new Set<string>();
+      const zeroAt = new Map<string, number>();
+      for (const row of this.statement(
+        `SELECT json_extract(c.value,'$.id') AS jid,
+            json_extract(c.value,'$.unreadCount') AS count,MAX(e.at) AS at
+          FROM events e,json_each(e.json) c
+          WHERE e.kind IN ('chats.update','chats.upsert') AND (e.kind='chats.upsert'
+            OR json_type(c.value,'$.unreadCount')='integer')
+          GROUP BY 1,2`,
+      ).iterate()) {
+        counted.add(String(row.jid));
+        if (row.count === 0) zeroAt.set(String(row.jid), Number(row.at));
+      }
+      const seeded = { read: 0, total: 0, atLeast: 0 };
+      const at = Date.now();
+      for (const row of this.statement(
+        'SELECT jid,json,activity_timestamp FROM chats',
+      ).all()) {
+        const jid = String(row.jid);
+        if (this.get('unread-base', jid)) continue;
+        const chat = decode<Chat>(String(row.json));
+        const read = this.get<CliRead>('cli-read', jid);
+        const coverage = this.get<OwnReadCoverage>('own-read', jid);
+        const { unread } = chatOutput(chat);
+        const newest = this.newestCounted([jid]);
+        let base: UnreadBase | undefined;
+        if (read?.accepted)
+          base = { total: 0, timestamp: read.timestamp, ids: read.ids, at };
+        else if (unread === false)
+          base = {
+            total: 0,
+            ...(newest ?? { timestamp: Math.floor(at / 1000) }),
+            at,
+          };
+        else if (!unread) continue;
+        else if (
+          coverage &&
+          coverage.readAt * 1000 >= Math.max(chunkAt, zeroAt.get(jid) ?? 0)
+        )
+          base = {
+            total: 0,
+            timestamp: coverage.timestamp,
+            ids: coverage.ids,
+            at,
+          };
+        else if (isUnreadCount(chat.unreadCount) && chat.unreadCount > 0) {
+          const total =
+            chat.unreadCount > 1 &&
+            chunkAt > 0 &&
+            !counted.has(jid) &&
+            this.unavailableIncoming(jid, 1).messages.length === 0;
+          base = {
+            total: chat.unreadCount,
+            timestamp: Math.max(
+              newest?.timestamp ?? 0,
+              Number(row.activity_timestamp ?? 0),
+            ),
+            at,
+            ...(total ? {} : { doubt: true }),
+          };
+        }
+        if (!base) continue;
+        this.set('unread-base', jid, base);
+        seeded[base.doubt ? 'atLeast' : base.total ? 'total' : 'read']++;
+      }
+      this.event('unread-bases-seeded', seeded);
+      this.set('store-repair', marker, { at, ...seeded });
+    });
   }
 
   /**
@@ -1463,6 +1840,7 @@ export class Store {
     delete pending.unread;
     this.setOrClear('pending-chat', jid, pending);
     this.set('cli-read', jid, { ...read, accepted } satisfies CliRead);
+    this.advanceReadPoint(jid, read, accepted.at);
     this.event('chat-read-effective', { jid, ...this.unreadBasis(jid) });
     return true;
   }
@@ -1541,7 +1919,7 @@ export class Store {
    * Messages as the SDK announces them, before its buffer can hold them back:
    * a chat must not count as read meanwhile, or after a stop that loses them.
    */
-  announceMessages(messages: readonly WAMessage[]): void {
+  announceMessages(messages: readonly WAMessage[], live = false): void {
     for (const message of messages) {
       const { remoteJid: jid, id, fromMe } = message.key ?? {};
       if (!jid || !id || this.isFailedReplay(message)) continue;
@@ -1549,10 +1927,16 @@ export class Store {
         fromMe === false &&
         unreadWeight(message) &&
         !this.hasIncoming(jid, id)
-      )
+      ) {
         // Kept on disk until stored: the SDK acknowledges a message before its
         // buffer delivers it, so one lost in a stop may never come again.
-        this.set('unstored-arrival', `${jid} ${id}`, true);
+        this.set(
+          'unstored-arrival',
+          `${jid} ${id}`,
+          activityTimestamp(message.messageTimestamp) ?? true,
+        );
+        if (live) this.doubtLateArrival(message);
+      }
       this.checkCliRead(message);
     }
   }
@@ -1813,7 +2197,7 @@ export class Store {
 
   observeChat(
     chat: ChatUpdate,
-    source: 'snapshot' | 'update' | 'buffered' = 'snapshot',
+    source: 'history' | 'snapshot' | 'update' | 'buffered' = 'snapshot',
     pendingKeys?: Partial<Record<keyof PendingChatState, string | null>>,
     failedReplayTimes?: ReadonlySet<number>,
     peerPendingKeys?: PeerPendingKeys | null,
@@ -1878,7 +2262,7 @@ export class Store {
     }
     const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
     const basis = this.archiveBasis(jid);
-    const stateChange = (field: keyof PendingChatState): void => {
+    const stateChange = (field: keyof PendingChatState): boolean => {
       // Captured without the PN half's current intent: not newer than it.
       const pn =
         peerPendingKeys !== undefined && isLid(jid)
@@ -1891,9 +2275,10 @@ export class Store {
           : this.readIntentKey(pn));
       const captured =
         peerPendingKeys?.jid === pn ? peerPendingKeys?.[field] : null;
-      if (intent && intent !== captured) return;
-      if (this.observationCounts(chat, source))
-        this.markStateChange(jid, field);
+      if (intent && intent !== captured) return false;
+      if (!this.observationCounts(chat, source)) return false;
+      this.markStateChange(jid, field);
+      return true;
     };
     if (
       typeof chat.archived === 'boolean' &&
@@ -1915,7 +2300,7 @@ export class Store {
       if (newer) {
         delete pending.unread;
         delete sdkReported.unread;
-        stateChange('unread');
+        if (stateChange('unread')) this.observeUnreadBase(jid, chat, source);
       }
       // Unread ends this CLI's `read` in any order; only a newer zero replaces it.
       if (newer || chatOutput(chat).unread) this.set('cli-read', jid, null);
@@ -2025,7 +2410,7 @@ export class Store {
   private trackUnreadObservation(
     jid: string,
     chat: ChatUpdate,
-    source: 'snapshot' | 'update',
+    source: 'history' | 'snapshot' | 'update',
   ): boolean {
     if (chat.unreadCount === -1 || chat.markedAsUnread === true) {
       const marker = this.get<UnreadMarker>('unread-marker', jid);
@@ -2243,6 +2628,8 @@ export class Store {
             readAt: Math.max(readAt, current.readAt),
           };
     this.set('own-read', jid, coverage);
+    // To the end of that second: a receipt has no milliseconds.
+    this.advanceReadPoint(jid, coverage, readAt * 1000 + 999);
     this.settleOwnRead(jid, coverage, { id: key.id, timestamp }, readAt);
   }
 
@@ -2499,11 +2886,14 @@ export class Store {
    * chat row is written before the SDK's buffer, the journal and messages after
    * it: a stop in between leaves the last increment only in the row.
    */
-  private unstoredInState(jid: string): UnstoredMessage[] {
+  private unstoredInState(
+    jid: string,
+    chat: ChatUpdate = this.chat(jid) ?? {},
+  ): UnstoredMessage[] {
     const unpaired = this.get<UnstoredMessage[]>('unpaired-upserts', jid) ?? [];
     return [
       ...unpaired.filter(({ id }) => !this.hasIncoming(jid, id)),
-      ...this.unstoredMessages(jid, this.chat(jid) ?? {}),
+      ...this.unstoredMessages(jid, chat),
     ];
   }
 

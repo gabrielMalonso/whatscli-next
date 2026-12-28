@@ -224,6 +224,23 @@ export type OwnReadCoverage = {
   readAt: number;
 };
 
+/**
+ * Where the number of unread messages starts: `total` were unread up to and
+ * including `timestamp` (seconds), 0 for a read point. At that exact second only
+ * `ids` are included, or every message when absent. `at` is when this was
+ * learned (milliseconds). `doubt` makes the number a lower bound.
+ */
+export type UnreadBase = {
+  total: number;
+  timestamp: number;
+  ids?: string[];
+  at: number;
+  doubt?: true;
+};
+
+/** Unread messages of a chat; `atLeast` when some may be missing from `count`. */
+export type UnreadMessages = { count: number; atLeast?: true };
+
 /** An own-device receipt whose incoming message is not stored yet. */
 export type OrphanReceipt = {
   id: string;

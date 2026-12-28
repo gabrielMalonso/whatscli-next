@@ -159,6 +159,12 @@ export function createRuntime(
     // Rolled back whole, like the archive repair above.
     store.event('accepted-reads-repair-failed', {});
   }
+  try {
+    store.seedUnreadBases();
+  } catch {
+    // Rolled back whole, like the archive repair above.
+    store.event('unread-bases-seed-failed', {});
+  }
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
   type ExecutionState = {
@@ -1065,7 +1071,7 @@ export function createRuntime(
     let captureOrder = 0;
     const captureChat = (
       chat: ChatUpdate,
-      snapshot: boolean,
+      source: 'history' | 'snapshot' | 'update',
       failedReplayTimes?: ReadonlySet<number>,
     ): void => {
       if (!chat.id) return;
@@ -1101,7 +1107,7 @@ export function createRuntime(
           latestCaptures.set(jid, latest);
           store.observeChat(
             accepted,
-            snapshot ? 'snapshot' : 'update',
+            source,
             pendingKeys,
             failedReplayTimes,
             peerPendingKeys,
@@ -1109,7 +1115,7 @@ export function createRuntime(
         });
       };
       const conditional = chat.conditional;
-      if (!snapshot && conditional && current.ev.isBuffering())
+      if (source === 'update' && conditional && current.ev.isBuffering())
         chat.conditional = (data) => {
           const matched = conditional(data);
           if (matched === true) activate();
@@ -1137,7 +1143,8 @@ export function createRuntime(
       if (event === 'chats.update' || event === 'chats.upsert') {
         const chats = value as BaileysEventMap['chats.update' | 'chats.upsert'];
         persistAll(() => {
-          for (const chat of chats) captureChat(chat, event === 'chats.upsert');
+          for (const chat of chats)
+            captureChat(chat, event === 'chats.upsert' ? 'snapshot' : 'update');
         });
       }
       if (event === 'messaging-history.set') {
@@ -1145,13 +1152,13 @@ export function createRuntime(
         persistAll(() => {
           const replayTimes = store.failedReplayTimes(history.messages);
           for (const chat of history.chats)
-            if (chat.id) captureChat(chat, true, replayTimes.get(chat.id));
+            if (chat.id) captureChat(chat, 'history', replayTimes.get(chat.id));
           store.announceMessages(history.messages);
         });
       }
       if (event === 'messages.upsert') {
         const { messages } = value as BaileysEventMap['messages.upsert'];
-        persistAll(() => store.announceMessages(messages));
+        persistAll(() => store.announceMessages(messages, true));
       }
       return emit(event, value);
     };

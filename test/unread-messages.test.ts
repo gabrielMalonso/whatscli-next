@@ -1,0 +1,464 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { makeEventBuffer, proto } from 'baileys';
+import type { WAMessage, WASocket } from 'baileys';
+import { pino } from 'pino';
+import { createRuntime } from '../src/runtime.js';
+import { Store } from '../src/store.js';
+
+// How many unread messages a chat has: docs/internals/read-unread.md.
+
+process.umask(0o077);
+const temporary = () => mkdtempSync(join(tmpdir(), 'unread-messages-'));
+
+// Fictional identities only.
+const pn = '12025550101@s.whatsapp.net';
+const lid = '123450001@lid';
+const otherPn = '12025550102@s.whatsapp.net';
+const me = '12025550199@s.whatsapp.net';
+const base = 1700000000;
+
+const message = (
+  jid: string,
+  id: string,
+  timestamp: number,
+  extra: Partial<WAMessage> = {},
+): WAMessage => ({
+  key: { remoteJid: jid, id, fromMe: false },
+  messageTimestamp: timestamp,
+  message: { conversation: `Fictional ${id}` },
+  ...extra,
+});
+
+/** A live message: announced, stored, and counted as an SDK `+1`. */
+const arrive = (store: Store, msg: WAMessage, counted = true) => {
+  store.announceMessages([msg], true);
+  store.observeMessage(msg, true, 'notify');
+  if (counted)
+    store.observeChat(
+      { id: msg.key.remoteJid!, unreadCount: 1, messages: [{ message: msg }] },
+      'update',
+    );
+};
+const zero = (store: Store, jid = pn) =>
+  store.observeChat({ id: jid, unreadCount: 0 }, 'update');
+/** A history snapshot: the phone's own total, up to `timestamp`. */
+const snapshot = (store: Store, unreadCount: number, timestamp: number) =>
+  store.observeChat(
+    { id: pn, unreadCount, conversationTimestamp: timestamp },
+    'history',
+  );
+const receipt = (store: Store, id: string, readAt = base + 500, jid = pn) =>
+  store.observeOwnReadReceipt({ remoteJid: jid, id, fromMe: false }, readAt);
+const count = (store: Store, jid = pn) => store.chatView(jid)?.unreadMessages;
+const exactly = (n: number) => ({ count: n });
+const atLeast = (n: number) => ({ count: n, atLeast: true });
+
+function withStore(use: (store: Store) => void): void {
+  const store = new Store(temporary());
+  try {
+    use(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** Read up to m0, then m1..mN unread. */
+function unread(store: Store, n: number, jid = pn): void {
+  arrive(store, message(jid, 'm0', base));
+  zero(store, jid);
+  for (let i = 1; i <= n; i++) arrive(store, message(jid, `m${i}`, base + i));
+}
+
+test('counts what arrived after an observed zero, until the newest is read', () =>
+  withStore((store) => {
+    unread(store, 0);
+    assert.equal(count(store), undefined);
+    for (const n of [1, 2, 3]) {
+      arrive(store, message(pn, `m${n}`, base + n));
+      assert.deepEqual(count(store), exactly(n));
+    }
+    assert.equal(store.chatView(pn)?.unreadCount, null);
+    assert.deepEqual(
+      store.chats(100, 0, { unread: true }).map((row) => row.unreadMessages),
+      [exactly(3)],
+    );
+    receipt(store, 'm1');
+    assert.deepEqual(count(store), exactly(2));
+    // An older receipt takes nothing back.
+    receipt(store, 'm0', base + 600);
+    assert.deepEqual(count(store), exactly(2));
+    receipt(store, 'm3', base + 700);
+    assert.equal(store.chatView(pn)?.unread, false);
+    assert.equal(count(store), undefined);
+    arrive(store, message(pn, 'm4', base + 1000));
+    assert.deepEqual(count(store), exactly(1));
+  }));
+
+test('messages of the read second count unless they were read', () =>
+  withStore((store) => {
+    unread(store, 0);
+    arrive(store, message(pn, 'same-second', base));
+    assert.deepEqual(count(store), exactly(1));
+  }));
+
+test('a history total is exact, and only later messages add to it', () =>
+  withStore((store) => {
+    snapshot(store, 4, base + 50);
+    assert.deepEqual(count(store), exactly(4));
+    // The chunk's messages are inside the total, however few are stored.
+    store.observeMessage(message(pn, 'h1', base + 49));
+    store.observeMessage(message(pn, 'h2', base + 50));
+    assert.deepEqual(count(store), exactly(4));
+    arrive(store, message(pn, 'm1', base + 60));
+    arrive(store, message(pn, 'm2', base + 61));
+    assert.deepEqual(count(store), exactly(6));
+    // A receipt from before the total was learned is already in it.
+    receipt(store, 'h1');
+    assert.deepEqual(count(store), exactly(6));
+    const now = Math.ceil(Date.now() / 1000);
+    // A receipt inside the total leaves an unknown part of it.
+    receipt(store, 'h1', now);
+    assert.deepEqual(count(store), atLeast(3));
+    receipt(store, 'm1', now);
+    assert.deepEqual(count(store), exactly(1));
+    // An older snapshot does not take back the read point; a newer one does.
+    snapshot(store, 9, base + 55);
+    assert.deepEqual(count(store), exactly(1));
+    snapshot(store, 9, base + 70);
+    assert.deepEqual(count(store), exactly(9));
+  }));
+
+test('an SDK increment is never a total', () => {
+  withStore((store) => {
+    arrive(store, message(pn, 'm1', base));
+    assert.equal(store.chatView(pn)?.unread, true);
+    assert.equal(count(store), undefined);
+  });
+  // Nor is the count of a chat upsert.
+  withStore((store) => {
+    store.observeChat({ id: pn, unreadCount: 3 }, 'snapshot');
+    assert.equal(count(store), undefined);
+  });
+});
+
+test('only messages with their own bubble count', () =>
+  withStore((store) => {
+    unread(store, 2);
+    const key = { remoteJid: pn, id: 'm1', fromMe: false };
+    const type = proto.Message.ProtocolMessage.Type;
+    const extras: proto.IMessage[] = [
+      { reactionMessage: { key, text: '👍' } },
+      { pinInChatMessage: { key, type: 1 } },
+      { pollUpdateMessage: { pollCreationMessageKey: key } },
+      { protocolMessage: { type: type.EPHEMERAL_SETTING } },
+      {
+        protocolMessage: {
+          type: type.MESSAGE_EDIT,
+          key,
+          editedMessage: { conversation: 'Fictional edit' },
+        },
+      },
+    ];
+    for (const [i, content] of extras.entries())
+      arrive(
+        store,
+        message(pn, `extra${i}`, base + 10 + i, {
+          message: proto.Message.fromObject(content),
+        }),
+        false,
+      );
+    arrive(
+      store,
+      message(pn, 'own', base + 20, {
+        key: { remoteJid: pn, id: 'own', fromMe: true },
+      }),
+      false,
+    );
+    store.observeChat({ id: pn, archived: true }, 'update');
+    assert.deepEqual(count(store), exactly(2));
+  }));
+
+test('what may be missing makes the number a lower bound', () => {
+  const stub = proto.WebMessageInfo.StubType;
+  for (const [name, change, expected] of [
+    [
+      'undecryptable',
+      (store: Store) =>
+        arrive(
+          store,
+          message(pn, 'x', base + 10, {
+            message: null,
+            messageStubType: stub.CIPHERTEXT,
+          }),
+          false,
+        ),
+      atLeast(2),
+    ],
+    [
+      'missed call',
+      (store: Store) =>
+        arrive(
+          store,
+          message(pn, 'x', base + 10, {
+            message: null,
+            messageStubType: stub.CALL_MISSED_VOICE,
+          }),
+          false,
+        ),
+      atLeast(2),
+    ],
+    [
+      'announced and never stored',
+      (store: Store) =>
+        store.announceMessages([message(pn, 'x', base + 10)], true),
+      atLeast(2),
+    ],
+    [
+      'counted and never stored',
+      (store: Store) =>
+        store.observeChat(
+          {
+            id: pn,
+            unreadCount: 1,
+            messages: [{ message: message(pn, 'x', base + 10) }],
+          },
+          'update',
+        ),
+      atLeast(2),
+    ],
+    [
+      'late, older than the read point',
+      (store: Store) => arrive(store, message(pn, 'x', base - 10)),
+      atLeast(2),
+    ],
+    [
+      'history older than the read point',
+      (store: Store) => store.observeMessage(message(pn, 'x', base - 10)),
+      exactly(2),
+    ],
+  ] as const)
+    withStore((store) => {
+      unread(store, 2);
+      change(store);
+      assert.deepEqual(count(store), expected, name);
+    });
+});
+
+test('a deleted message stops counting', () => {
+  const revoke = (id: string) =>
+    message(pn, `revoke-${id}`, base + 200, {
+      message: proto.Message.fromObject({
+        protocolMessage: {
+          type: proto.Message.ProtocolMessage.Type.REVOKE,
+          key: { id, fromMe: true },
+        },
+      }),
+    });
+  withStore((store) => {
+    unread(store, 3);
+    arrive(store, revoke('m2'), false);
+    assert.deepEqual(count(store), exactly(2));
+  });
+  // Inside a total, whether it was one of the unread is not known.
+  withStore((store) => {
+    store.observeMessage(message(pn, 'h1', base));
+    snapshot(store, 3, base + 1);
+    arrive(store, revoke('h1'), false);
+    assert.deepEqual(count(store), atLeast(2));
+  });
+});
+
+test('a manual mark has no number; a newer message counts from the last read point', () =>
+  withStore((store) => {
+    unread(store, 2);
+    store.observeChat({ id: pn, unreadCount: -1 }, 'update');
+    assert.equal(store.chatView(pn)?.unread, true);
+    assert.equal(count(store), undefined);
+    store.observeChat({ id: pn, markedAsUnread: false }, 'update');
+    arrive(store, message(pn, 'm3', base + 3));
+    const { unread: state } = store.chatView(pn)!;
+    assert.equal(state, true);
+    assert.deepEqual(count(store), exactly(3));
+  }));
+
+test('a pending mark has no number', () =>
+  withStore((store) => {
+    unread(store, 2);
+    store.set('pending-chat', pn, { unread: { key: 'k', value: false } });
+    assert.equal(count(store), undefined);
+  }));
+
+test('a joined person has one number over both halves', () =>
+  withStore((store) => {
+    unread(store, 2);
+    store.observeMapping(pn, lid, 'lid-mapping.update', 1);
+    arrive(store, message(lid, 'l1', base + 10));
+    // The same message under both halves counts once.
+    store.observeMessage(message(lid, 'm2', base + 2), true);
+    for (const jid of [pn, lid])
+      assert.deepEqual(count(store, jid), exactly(3));
+    assert.deepEqual(
+      store.chats(100).map((row) => row.unreadMessages),
+      [exactly(3)],
+    );
+    receipt(store, 'l1', base + 500, lid);
+    for (const jid of [pn, lid]) assert.equal(count(store, jid), undefined);
+    arrive(store, message(lid, 'l2', base + 20));
+    for (const jid of [pn, lid])
+      assert.deepEqual(count(store, jid), exactly(1));
+    // After a conflict each chat answers with what it knows alone.
+    store.observeMapping(otherPn, lid, 'message-key', 2);
+    assert.deepEqual(count(store, lid), exactly(1));
+  }));
+
+test('counting stops at 1,000', () =>
+  withStore((store) => {
+    unread(store, 1);
+    store.transaction(() => {
+      for (let i = 0; i < 1005; i++)
+        store.observeMessage(message(pn, `n${i}`, base + 5 + i));
+    });
+    assert.deepEqual(count(store), atLeast(1000));
+  }));
+
+/** A runtime on a data directory, through the SDK's own event names. */
+function connect(directory: string) {
+  const ev = makeEventBuffer(pino({ level: 'silent' }));
+  const runtime = createRuntime(
+    { dataDir: directory, connect: true },
+    () =>
+      ({
+        ev,
+        ws: { isClosed: true },
+        end: () => ev.emit('connection.update', { connection: 'close' }),
+      }) as unknown as WASocket,
+  );
+  runtime.start();
+  ev.emit('connection.update', { connection: 'open' });
+  return {
+    ev,
+    chat: async () =>
+      (await runtime.execute({ command: 'chat', jid: pn })) as Record<
+        string,
+        unknown
+      >,
+    close: async () => {
+      await runtime.close();
+      ev.destroy();
+    },
+  };
+}
+
+test('the runtime tells a history total from live increments, across restart', async () => {
+  const directory = temporary();
+  let f = connect(directory);
+  const live = (id: string, at: number) => {
+    const msg = message(pn, id, at);
+    f.ev.buffer();
+    f.ev.emit('messages.upsert', { messages: [msg], type: 'notify' });
+    f.ev.emit('chats.update', [
+      { id: pn, unreadCount: 1, messages: [{ message: msg }] },
+    ]);
+    f.ev.flush();
+  };
+  try {
+    live('early', base);
+    assert.equal((await f.chat()).unreadMessages, undefined);
+    f.ev.emit('messaging-history.set', {
+      chats: [{ id: pn, unreadCount: 5, conversationTimestamp: base + 10 }],
+      contacts: [],
+      messages: [message(pn, 'h', base + 10)],
+    });
+    assert.deepEqual((await f.chat()).unreadMessages, exactly(5));
+    live('m1', base + 20);
+    live('m2', base + 21);
+    assert.deepEqual((await f.chat()).unreadMessages, exactly(7));
+  } finally {
+    await f.close();
+  }
+  f = connect(directory);
+  try {
+    assert.deepEqual((await f.chat()).unreadMessages, exactly(7));
+    f.ev.emit('message-receipt.update', [
+      {
+        key: { remoteJid: pn, id: 'm1', fromMe: false },
+        receipt: { userJid: me, readTimestamp: Math.ceil(Date.now() / 1000) },
+      },
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('the first start gives existing chats a number once, never more exact than the proof', async () => {
+  for (const [name, seed, expected] of [
+    [
+      'a history total',
+      (store: Store) => {
+        store.event('history-chunk', { chats: 1 });
+        store.observeChat({ id: pn, unreadCount: 3 });
+      },
+      exactly(3),
+    ],
+    [
+      'a total without a chunk',
+      (store: Store) => store.observeChat({ id: pn, unreadCount: 3 }),
+      atLeast(3),
+    ],
+    [
+      'a 1, which may be an increment',
+      (store: Store) => {
+        store.event('history-chunk', { chats: 1 });
+        store.observeChat({ id: pn, unreadCount: 1 });
+      },
+      atLeast(1),
+    ],
+    [
+      'a journaled count',
+      (store: Store) => {
+        store.event('history-chunk', { chats: 1 });
+        store.event('chats.update', [{ id: pn, unreadCount: 2 }]);
+        store.observeChat({ id: pn, unreadCount: 2 });
+      },
+      atLeast(2),
+    ],
+    [
+      'a manual mark',
+      (store: Store) => store.observeChat({ id: pn, unreadCount: -1 }),
+      undefined,
+    ],
+    [
+      'a receipt for part of them',
+      (store: Store) => {
+        store.observeChat({ id: pn, unreadCount: 3 });
+        for (const n of [1, 2, 3])
+          store.observeMessage(message(pn, `m${n}`, base + n));
+        receipt(store, 'm1');
+      },
+      exactly(2),
+    ],
+  ] as const) {
+    const directory = temporary();
+    const store = new Store(directory);
+    seed(store);
+    // Older builds kept no base.
+    store.db.exec("DELETE FROM values_store WHERE category='unread-base'");
+    store.close();
+    for (const start of ['first start', 'second start']) {
+      const f = connect(directory);
+      try {
+        assert.deepEqual(
+          (await f.chat()).unreadMessages,
+          expected,
+          `${name}, ${start}`,
+        );
+      } finally {
+        await f.close();
+      }
+    }
+  }
+});

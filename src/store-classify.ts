@@ -1,3 +1,4 @@
+import { decodeMessage } from './store-codec.js';
 import { normalizeMessageContent, proto, toNumber } from 'baileys';
 import type { Chat, WAMessage } from 'baileys';
 import { isMessageEdit } from './message-edits.js';
@@ -203,6 +204,24 @@ export function unreadWeight(
   if (!isIncomingUserMessage(message)) return null;
   if (contentMissing(message)) return 'placeholder';
   return hasStubType(message) ? null : 'message';
+}
+
+const unusualContent = new RegExp(
+  `"(?:messageStubType|${[...addonKeys].join('|')})"`,
+);
+
+/**
+ * Whether an unread message has its own bubble, as WhatsApp Web's number counts.
+ * `json` is a stored row that `incomingLevel` rated 2: without a stub or an
+ * add-on key anywhere, it needs no decoding.
+ */
+export function countsAsUnread(json: string): boolean {
+  if (!unusualContent.test(json)) return true;
+  const message = decodeMessage(json);
+  return (
+    unreadWeight(message) === 'message' &&
+    !contentKeys(message).some((key) => addonKeys.has(key))
+  );
 }
 
 /** Case-, width- and accent-insensitive comparison form for contact lookup. */

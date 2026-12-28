@@ -106,6 +106,18 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 - **Newer wins**: a manual unread mark on any device, this CLI's `unread`, an unread count or a chat deletion ends it. An SDK observation of the read state replaces it and drops `unreadBasis`.
 - **Accepted but still pending**: if such a message arrived before the response, or one was already known but not stored, `serverResponse` is `"version-matched"` and `stateObservation` is `"pending"`. Read what arrived (`incoming --after`), then decide on a new `read` with a new key.
 
+### How many unread messages
+
+`unreadMessages` is on `chats` and `chat` rows with `unread: true`, when the CLI knows where the unread part starts:
+
+- `{count: 3}`: exactly three. `{count: 3, atLeast: true}`: three or more.
+- **Absent**: the number is unknown, the chat was marked unread by hand, or it is not `unread: true`. Never read absence as zero; `unread` stays the read answer.
+- **Where it starts**: the last message known to be read (an own-device receipt, an observed read, or this CLI's accepted `read`), or the total the phone sent in a history snapshot. The newer one wins. Reading only part of the messages on the phone lowers the number to what is left.
+- **What counts**: incoming messages with their own bubble. Your own messages, reactions, edits, pins, poll votes and system notices do not, and a deleted message stops counting. Archiving changes nothing.
+- **Why `atLeast`**: after that start there is a message that could not be decrypted, a missed call, or one the CLI learned of and never stored; a message arrived late; part of a phone total was read or deleted; there are more than 1,000; or the chat's count comes from an older build that could not prove it.
+- A [person with two JIDs](#a-person-with-two-jids) has one number, under either JID.
+- `unreadCount` is not this number: it stays `0`, `-1` or `null`.
+
 ## Reading observations and own-device receipts
 
 - **Unread counters**: `0` establishes read, `-1` establishes manually unread, and any positive counter establishes `unread: true` with `unreadCount: null` (SDK reports deltas, not reliable totals). `markedAsUnread: true` establishes unread; `markedAsUnread: false` only clears the manual marker.
