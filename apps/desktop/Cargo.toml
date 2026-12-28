@@ -1,0 +1,30 @@
+[workspace]
+members = ["crates/bridge", "crates/fictional-server", "src-tauri"]
+# What CI builds: the app itself needs system web libraries.
+default-members = ["crates/bridge", "crates/fictional-server"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+libc = "=0.2.192"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+tokio = { version = "=1.55.0", default-features = false }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

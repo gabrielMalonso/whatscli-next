@@ -1,0 +1,26 @@
+# Working on the desktop app
+
+The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) before changing behavior: changing one of its decisions needs the owner's approval and an update there in the same PR.
+
+## Invariants
+
+- The app is a client. It never opens a WhatsApp connection, reads a runtime's SQLite file, or starts, stops, restarts or upgrades a runtime.
+- One runtime per account. The app shows many and never mixes their data: every message, draft, action, cache entry and notification carries its account.
+- The Rust side owns SSH, sockets and files, and accepts only an explicit list of socket commands. The web side never gets a general shell, file system or network permission.
+- Opening a chat marks nothing read and sends nothing.
+- When sending arrives: one key per action, never reused, never resent when the result is uncertain, and archive or read marks always name the newest message on screen.
+- Unknown is shown as unknown. Never merge two chats without a mapping the runtime calls known.
+- Message text, names and files are untrusted input. No remote content, no HTML from messages.
+- What the app needs from the runtime becomes a normal CLI feature, useful for agents too, never something for the app alone.
+
+## Privacy
+
+- Develop and test only against the fictional server. Never connect a test to a real runtime, socket or data directory, and never put real names, numbers, messages, screenshots or account settings in code, tests, commits, PRs or logs.
+- Downloaded media lives in a private temporary directory and is deleted when the app closes.
+
+## Checks and style
+
+- `pnpm verify` runs every check. It is separate from the CLI's, and so are the dependencies: nothing here is installed or checked from the repository root.
+- Interface text in Brazilian Portuguese; code, docs and commits in simple English.
+- Square shapes, thin separators, calm dark colors. Colors, font size and spacing come from `src/theme.css`, never from literals in components.
+- Lightness is a feature: justify each dependency, and measure memory and idle CPU when a change can affect them.

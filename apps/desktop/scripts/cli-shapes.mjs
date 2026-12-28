@@ -1,0 +1,179 @@
+/**
+ * Writes the shape (field names and types, no values) of the CLI's responses, which the
+ * fictional server must match. Run it when the CLI changes them:
+ *
+ *   node scripts/cli-shapes.mjs [checkout]   # this repository, after `pnpm build` at its root
+ *
+ * The checkout needs the demo of the terminal interface (#119).
+ * It only imports the CLI's demo and response fixtures: no runtime, socket or database.
+ */
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const cli = resolve(
+  process.argv[2] ?? fileURLToPath(new URL('../../..', import.meta.url)),
+);
+const load = (name) =>
+  import(pathToFileURL(`${cli}/dist/test/fixtures/${name}.js`).href);
+const { demoCall, marina, group, helenaLid } = await load('tui-demo');
+const { responseFixtures } = await load('responses');
+
+/** Merges examples: every type seen, and each field as required only if always there. */
+function shape(values) {
+  const objects = values.filter(
+    (value) => value && typeof value === 'object' && !Array.isArray(value),
+  );
+  const lists = values.filter(Array.isArray);
+  const types = values.map((value) =>
+    value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
+  );
+  const result = { types: [...new Set(types)].sort() };
+  if (objects.length) {
+    result.fields = {};
+    for (const name of [...new Set(objects.flatMap(Object.keys))].sort()) {
+      const having = objects.filter((value) => value[name] !== undefined);
+      result.fields[name] = {
+        ...(having.length === objects.length ? {} : { optional: true }),
+        ...shape(having.map((value) => value[name])),
+      };
+    }
+  }
+  if (lists.some((list) => list.length)) result.items = shape(lists.flat());
+  return result;
+}
+
+const chats = {
+  command: 'chats',
+  limit: 100,
+  offset: 0,
+  include: ['contact', 'last-message'],
+};
+/** A chat of the demo with nothing but a system notice. */
+const noticeOnly = '987650000@lid';
+const samples = [
+  ['chats', await demoCall(chats)],
+  ['chat', await demoCall({ command: 'chat', jid: marina })],
+  ['chat', await demoCall({ command: 'chat', jid: '120255501999@lid' })],
+  ['contact', await demoCall({ command: 'contact', jid: helenaLid })],
+  ['request', await demoCall({ command: 'request', key: 'agent-read-1' })],
+  ['events', await demoCall({ command: 'events', after: 0, tail: 1 })],
+  [
+    'events',
+    await demoCall({ command: 'events', after: 0, kind: 'operation-attempt' }),
+  ],
+  ...responseFixtures.map(({ action, response }) => [action, response]),
+];
+// `chat` answers with the same row as `chats` (src/store.ts: buildChatView).
+for (const { action, response } of responseFixtures)
+  if (action === 'chats')
+    for (const data of response.data)
+      samples.push(['chat', { ...response, data }]);
+for (const jid of [marina, group, helenaLid, noticeOnly]) {
+  const query = { command: 'messages', jid, limit: 100, offset: 0 };
+  // `search` answers with the same rows (src/runtime.ts).
+  samples.push(['messages', await demoCall(query)]);
+  samples.push(['search', await demoCall(query)]);
+}
+
+/** What the runtime also sends and those fixtures leave out, from its source. */
+const source = {
+  // src/store.ts: lastMessage and contactSummary.
+  chats: [
+    {
+      lastMessage: { id: '', fromMe: true, timestamp: 0, contentType: '' },
+      contact: {
+        phone: '',
+        mapping: '',
+        labels: [{ field: '', value: '', jid: '', source: '', observedAt: 0 }],
+      },
+    },
+  ],
+  // src/store.ts: resolveMapping and contactView; either side can be the unknown one.
+  contact: {
+    phone: '',
+    mapping: { status: '', pn: '', lid: null, evidence: [] },
+  },
+  // src/runtime.ts: status.
+  status: {
+    protocol: {
+      unhandledStanzas: {},
+      demandedAcks: {},
+      offlinePending: null,
+      offlineSyncStalled: false,
+    },
+    waVersion: null,
+  },
+};
+/** The demo keeps a whole message there; the runtime sends these (src/store-types.ts). */
+for (const [action, { data }] of samples)
+  if (action === 'chat' || action === 'chats')
+    for (const row of [data].flat())
+      if (row?.latestIncoming)
+        row.latestIncoming = {
+          id: row.latestIncoming.id,
+          timestamp: row.latestIncoming.timestamp,
+          available: true,
+        };
+// src/runtime.ts: linkPeer, beside the data of `chat` and `messages` of a person.
+const linkedPeers = [
+  undefined,
+  { mapping: '', jid: null },
+  {
+    mapping: '',
+    jid: '',
+    observedChat: true,
+    hasMessages: true,
+    activity: { timestamp: 0, source: '' },
+    unread: true,
+    archived: true,
+    latestIncoming: { id: '', timestamp: 0, available: true },
+  },
+  { mapping: '', jid: '', unread: null, archived: null, latestIncoming: null },
+];
+
+/** Puts those fields over a whole example, so the others stay required. */
+function over(example, extra) {
+  if (Array.isArray(extra)) return extra.map((item) => over(example[0], item));
+  if (!extra || typeof extra !== 'object' || !example) return extra;
+  const fields = Object.entries(extra);
+  return {
+    ...example,
+    ...Object.fromEntries(
+      fields.map(([name, value]) => [name, over(example[name], value)]),
+    ),
+  };
+}
+
+const commands = {};
+for (const name of [...new Set(samples.map(([action]) => action))].sort()) {
+  const responses = samples
+    .filter(([action]) => action === name)
+    .map(([, response]) => response);
+  // The demo's `data` of an event depends on its kind; only the row is fixed.
+  if (name === 'events')
+    for (const { data } of responses) for (const row of data) row.data = {};
+  if (source[name] !== undefined)
+    responses.push(over(responses.at(-1), { data: source[name] }));
+  if (name === 'contact') {
+    // Every label is optional (src/store-types.ts: ContactMetadata).
+    const { data, ...rest } = responses.at(-1);
+    responses.push({
+      ...rest,
+      data: { ...data, contacts: [{ ...data.contacts[0], metadata: {} }] },
+    });
+  }
+  if (name === 'chat' || name === 'messages')
+    for (const linkedPeer of linkedPeers)
+      responses.push({ ...responses[0], linkedPeer });
+  commands[name] = shape(responses);
+}
+const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: cli })
+  .toString()
+  .trim();
+const target = new URL(
+  '../crates/fictional-server/tests/cli-shapes.json',
+  import.meta.url,
+);
+writeFileSync(target, `${JSON.stringify({ commit, commands })}\n`);

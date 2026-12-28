@@ -1,0 +1,49 @@
+# Desktop app
+
+A light desktop window for several WhatsApp accounts, on top of the CLI in this repository.
+
+The CLI's runtime keeps the WhatsApp connection and the messages. This app only shows them: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
+
+Status: early work. It connects to the accounts and shows their state and unread chats; it only reads. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+
+## Requirements
+
+This app is a companion of the CLI, not a product by itself. For each account you need, on the machine where it runs:
+
+- the [CLI installed](../../README.md#quick-start), and the account [paired](../../docs/user/getting-started.md#pair-your-account), with its runtime running;
+- for an account on another machine, `ssh HOST` working without a password prompt. That machine does not need the app, and this one does not need the CLI.
+
+The app does not include the CLI, pair accounts, or start, stop or upgrade a runtime. When an account cannot connect, it says why and shows a command you can run.
+
+To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK (`libwebkit2gtk-4.1-dev` on Debian and Ubuntu); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+## Install and use
+
+List your accounts in a [private settings file](docs/accounts.md), then:
+
+```sh
+cd apps/desktop
+pnpm install --frozen-lockfile
+pnpm app:build
+./target/release/whatscli-desktop
+```
+
+This installs nothing for the CLI, and installing the CLI installs nothing for the app.
+
+## Develop
+
+Use the invented accounts, never a real one:
+
+```sh
+pnpm fictional   # serves two invented accounts and prints how to open the app with them
+pnpm verify      # every check: web, bridge and app
+```
+
+| Path                       | What it is                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| `crates/bridge`            | Accounts, SSH, sockets and the list of allowed commands. No Tauri                        |
+| `crates/fictional-server`  | Two invented accounts behind real sockets, with the CLI's response shapes                |
+| `src-tauri`                | The window and its three commands: `subscribe`, `call`, `set_visible`                    |
+| `src`                      | The interface                                                                            |
+| `scripts/cli-shapes.mjs`   | Updates the response shapes from the CLI's fixtures                                      |
+| `scripts/measure-macos.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]` |

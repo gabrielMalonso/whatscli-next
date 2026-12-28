@@ -85,6 +85,8 @@ node dist/src/cli.js --account personal pair qr
 
 See [Getting started](docs/user/getting-started.md) for data directories, pairing confirmation, systemd supervision, and environment defaults (`WHATSCLI_ACCOUNT`, `WHATSCLI_DATA_DIR`, `WHATSCLI_EXPECT_ACCOUNT`, `WHATSCLI_MAX_TEXT`).
 
+The optional [desktop app](apps/desktop/README.md) is a window for people over running accounts, with its own install; nothing here installs it.
+
 ## Capabilities
 
 | Area              | What you can do                                                                                                                                   |

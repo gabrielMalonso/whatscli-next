@@ -251,7 +251,7 @@ test('automation only touches GitHub: hosted runners, trusted main, no deploy', 
       workflow.jobs as Record<string, { 'runs-on': string; steps: unknown }>,
     )) {
       // A GitHub-hosted runner cannot reach the machine running the daemons.
-      assert.match(String(job['runs-on']), /^ubuntu-\d/);
+      assert.match(String(job['runs-on']), /^(ubuntu|macos)-\d/);
       for (const step of job.steps as { run?: string }[])
         assert.doesNotMatch(
           step.run ?? '',

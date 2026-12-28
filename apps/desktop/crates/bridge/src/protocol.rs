@@ -1,0 +1,257 @@
+//! One command per connection: a JSON line out, a JSON line back (the CLI's `src/rpc.ts`).
+
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+
+use crate::private::check_socket;
+
+const MAX_REQUEST: usize = 128 * 1024;
+const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+
+/// Everything the app may ask a runtime. A command that is not here cannot be written to a
+/// socket. All of them only read.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(
+    tag = "command",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ReadCommand {
+    Status {},
+    Chats {
+        limit: u32,
+        offset: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        include: Vec<Include>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unread: Option<StateFilter>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archived: Option<StateFilter>,
+    },
+    Chat {
+        jid: String,
+    },
+    Contact {
+        jid: String,
+    },
+    Messages {
+        jid: String,
+        limit: u32,
+        offset: u64,
+    },
+    Events {
+        after: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tail: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+    },
+    Search {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jid: Option<String>,
+        limit: u32,
+        offset: u64,
+    },
+    Request {
+        key: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Include {
+    Contact,
+    LastMessage,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StateFilter {
+    Is(bool),
+    Other(OtherState),
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OtherState {
+    Unknown,
+    NotTrue,
+}
+
+/// Why there is no answer. Messages never carry what the runtime or a socket said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Not in the list of read commands, or with arguments it does not have.
+    NotAllowed,
+    UnknownAccount,
+    /// The account is not confirmed right now, so nothing was asked.
+    NotConnected,
+    NotRunning,
+    /// The link was closed without an answer.
+    Closed,
+    Timeout,
+    /// The socket exists but is not private, or could not be used.
+    Unusable,
+    /// The answer is malformed, too large, or for another request.
+    Protocol,
+    /// Another runtime process answered: the account must be confirmed again.
+    Restarted,
+    WrongAccount,
+    /// The runtime holds no account yet.
+    NotPaired,
+    /// The runtime lacks something the app reads.
+    Outdated,
+    /// The runtime refused; a code of the CLI, or `UNKNOWN`.
+    Refused(&'static str),
+}
+
+impl Fault {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotAllowed => "NOT_ALLOWED",
+            Self::UnknownAccount => "UNKNOWN_ACCOUNT",
+            Self::NotConnected | Self::Restarted | Self::NotPaired | Self::Outdated => {
+                "NOT_CONNECTED"
+            }
+            Self::NotRunning | Self::Closed => "NOT_RUNNING",
+            Self::Timeout => "TIMEOUT",
+            Self::Unusable => "PRECONDITION_FAILED",
+            Self::Protocol => "PROTOCOL",
+            Self::WrongAccount => "ACCOUNT_MISMATCH",
+            Self::Refused(code) => code,
+        }
+    }
+
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::NotAllowed => "O aplicativo não pode fazer este pedido.",
+            Self::UnknownAccount => "Esta conta não está no arquivo de contas.",
+            Self::NotConnected => "Esta conta não está conectada.",
+            Self::NotRunning => "Nenhum runtime está rodando nesta conta.",
+            Self::Closed => "O runtime não respondeu. Veja se ele está rodando nesta conta.",
+            Self::Timeout => "O runtime demorou demais para responder.",
+            Self::Unusable => {
+                "O socket da conta não pôde ser usado. Ele e a pasta dele devem ser seus e privados."
+            }
+            Self::Protocol => {
+                "O runtime respondeu algo que o aplicativo não entende. Pode ser outra versão do CLI, mas daqui não dá para saber."
+            }
+            Self::Restarted => "O runtime reiniciou. Confirmando a conta de novo.",
+            Self::WrongAccount => "O número conectado neste runtime não é o esperado.",
+            Self::NotPaired => "Nenhum número foi pareado neste runtime.",
+            Self::Outdated => "O runtime é antigo demais para este aplicativo.",
+            Self::Refused(_) => "O runtime recusou o pedido.",
+        }
+    }
+}
+
+/// Codes of the CLI's `src/errors.ts`. Anything else is unknown.
+fn known_code(code: Option<&str>) -> &'static str {
+    [
+        "INVALID_ARGUMENT",
+        "PRECONDITION_FAILED",
+        "LOCAL_STATE",
+        "TIMEOUT",
+        "PROTOCOL",
+    ]
+    .into_iter()
+    .find(|known| Some(*known) == code)
+    .unwrap_or("UNKNOWN")
+}
+
+#[derive(Debug)]
+pub struct Answer {
+    /// The process that answered.
+    pub pid: Option<u64>,
+    /// Whether the runtime itself is connected to WhatsApp.
+    pub online: bool,
+    pub data: Box<RawValue>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Request<'a> {
+    #[serde(flatten)]
+    command: &'a ReadCommand,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expect_account: Option<&'a str>,
+    id: &'a str,
+}
+
+#[derive(Deserialize)]
+struct Response {
+    id: Option<String>,
+    ok: bool,
+    data: Option<Box<RawValue>>,
+    code: Option<String>,
+    connection: Option<String>,
+    pid: Option<u64>,
+}
+
+/// Asks once. With `expect`, the runtime itself refuses if it holds another account.
+/// The caller sets the time limit.
+pub async fn exchange(
+    socket: &Path,
+    command: &ReadCommand,
+    expect: Option<&str>,
+) -> Result<Answer, Fault> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let id = format!(
+        "desktop-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let mut line = serde_json::to_vec(&Request {
+        command,
+        expect_account: expect,
+        id: &id,
+    })
+    .map_err(|_| Fault::NotAllowed)?;
+    line.push(b'\n');
+    if line.len() > MAX_REQUEST {
+        return Err(Fault::NotAllowed);
+    }
+    let refused = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => Fault::NotRunning,
+        _ => Fault::Unusable,
+    };
+    check_socket(socket).map_err(refused)?;
+    let mut stream = UnixStream::connect(socket).await.map_err(refused)?;
+    stream.write_all(&line).await.map_err(|_| Fault::Closed)?;
+    let mut answer = Vec::new();
+    BufReader::new(stream)
+        .take(MAX_RESPONSE as u64 + 1)
+        .read_until(b'\n', &mut answer)
+        .await
+        .map_err(|_| Fault::Closed)?;
+    if answer.pop_if(|last| *last == b'\n').is_none() {
+        return Err(if answer.len() > MAX_RESPONSE {
+            Fault::Protocol
+        } else {
+            Fault::Closed
+        });
+    }
+    let response: Response = serde_json::from_slice(&answer).map_err(|_| Fault::Protocol)?;
+    if response.id.as_deref() != Some(&id) {
+        return Err(Fault::Protocol);
+    }
+    if !response.ok {
+        return Err(match response.code.as_deref() {
+            Some("ACCOUNT_MISMATCH") => Fault::WrongAccount,
+            code => Fault::Refused(known_code(code)),
+        });
+    }
+    Ok(Answer {
+        pid: response.pid,
+        online: response.connection.as_deref() == Some("open"),
+        data: response.data.unwrap_or_else(|| RawValue::NULL.to_owned()),
+    })
+}
