@@ -8,7 +8,7 @@ pnpm e2e                 # all of them
 pnpm e2e send.test.ts    # one file
 ```
 
-Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. In CI they run after the app is built, with that same build.
+Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The test of audio needs GStreamer's `base` and `good` plugins, which play it without a sound. In CI they run after the app is built, with that same build.
 
 ## Rules
 
@@ -39,6 +39,9 @@ scenario(
 
 - `order('refuse')`, `order('uncertain')` and the others that `pnpm fictional` lists: how the runtime takes the next actions;
 - `loseAnswerTo('send')`: the runtime does it, and the app never hears;
+- `holdAnswersTo('send')`: the app hears only when the test calls the function that this returns;
 - `down()` and `up()`: the runtime goes away and comes back.
 
-`account.commands` has everything the app asked for, in order, such as the downloads of a photo. A new command that only reads goes in the list of `support/account.ts`.
+`world.pressClose()` is the close button of the window.
+
+`account.commands` has everything the app asked for, in order, such as the downloads of a photo. A `download` that asks the phone for the file counts as an action. A new command that only reads goes in the list of `support/account.ts`.
