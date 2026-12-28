@@ -151,10 +151,17 @@ export function subscribe(
   onEvent: (event: BridgeEvent) => void,
   /** The window was asked to close while an action is on its way, and stayed open. */
   onClosing: () => void,
+  /** The notification of a chat was clicked. */
+  onOpen: (account: string, jid: string) => void,
 ): Promise<void> {
-  const channel = new Channel<BridgeEvent | { type: 'closing' }>();
+  const channel = new Channel<
+    | BridgeEvent
+    | { type: 'closing' }
+    | { type: 'open'; account: string; jid: string }
+  >();
   channel.onmessage = (event) => {
     if (event.type === 'closing') return onClosing();
+    if (event.type === 'open') return onOpen(event.account, event.jid);
     onEvent(event);
     if (event.type === 'changed')
       changeListeners.get(event.account)?.forEach((listener) => listener());
@@ -164,3 +171,8 @@ export function subscribe(
 
 export const setVisible = (visible: boolean): Promise<void> =>
   invoke('set_visible', { visible });
+
+/** The chat on screen, which the system does not notify while the window has the keyboard. */
+export const setOpenChat = (
+  open: [account: string, jid: string] | null,
+): Promise<void> => invoke('set_open_chat', { open });

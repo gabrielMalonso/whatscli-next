@@ -2,6 +2,7 @@
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
 mod media;
+mod phone;
 mod sending;
 
 use std::io;
