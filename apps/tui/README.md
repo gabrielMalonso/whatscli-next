@@ -3,11 +3,17 @@
 `whatscli-tui` shows a running account the way WhatsApp Web does: chats on the left, bubbles on the right, a text box below. It is for the account's owner; agents keep using the JSON CLI. It is one more client of the runtime's private socket: it never starts, stops or reconnects a runtime, and closing it changes nothing.
 
 ```sh
-pnpm build
-node dist/src/tui-cli.js --account example
-node dist/src/tui-cli.js --account example --ssh linux-host   # runtime on another machine
-node dist/test/fixtures/tui-demo-cli.js                       # fictional account, no connection
+# In a clean clone, from the root of the repository
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm --dir apps/tui install --frozen-lockfile --ignore-scripts
+pnpm --dir apps/tui build
+
+node apps/tui/dist/apps/tui/src/tui-cli.js --account example
+node apps/tui/dist/apps/tui/src/tui-cli.js --account example --ssh linux-host   # runtime on another machine
+pnpm --dir apps/tui demo                                                        # fictional account, no connection
 ```
+
+It is not part of the CLI, which neither installs nor builds it. It uses some of the CLI's modules from the same checkout and compiles its own build of them, so the first install is needed and the CLI's own build is not. After updating the checkout, repeat these commands.
 
 - `--account`, `--data-dir`, `--expect-account` and their `WHATSCLI_*` variables work as in the CLI.
 - `--ssh HOST` runs `ssh` with your existing configuration and keys (no password prompt), forwards only that account's control socket to a private temporary directory, reconnects if the link drops, and closes with the program. `--account` resolves to the Linux state directory of `HOST`; otherwise give an absolute `--data-dir` there.
@@ -34,7 +40,7 @@ It follows WhatsApp Web's main list, over what the runtime stored:
 Ctrl+K or `/` searches as WhatsApp Web does, in every chat whatever the filter:
 
 - **Conversas**: chats by name or number. Accents and case do not matter.
-- **Mensagens**: message text and captions, newest first, from the runtime's own [`search`](history.md#reading-messages-messages-search). Case does not matter but **accents do**: `manha` finds the contact "Manhã", not a message that says "manhã". Archived chats' messages appear marked "arquivada".
+- **Mensagens**: message text and captions, newest first, from the runtime's own [`search`](../../docs/user/history.md#reading-messages-messages-search). Case does not matter but **accents do**: `manha` finds the contact "Manhã", not a message that says "manhã". Archived chats' messages appear marked "arquivada".
 
 Messages are searched from 2 characters on, once typing rests for a quarter of a second; spaces around the text do not count. More results load on scrolling. They are a snapshot: type again to include what arrived since.
 
@@ -56,7 +62,7 @@ While the program is open, a new message in a direct chat sends a desktop notifi
 To try it without an account, open the demo and switch to another window; a fictional message arrives after 8 seconds:
 
 ```sh
-node dist/test/fixtures/tui-demo-cli.js --new-message
+pnpm --dir apps/tui demo --new-message
 ```
 
 On exit the title is cleared, or restored where the terminal can keep the previous one. Ghostty cannot, so your shell's next prompt sets it.
@@ -79,14 +85,14 @@ Right-click a message:
 
 - The account's current reaction is marked in green in the row, and choosing it again removes it. Another emoji replaces it. A current reaction outside these six is not marked, and is removed on the phone or with the CLI.
 - Only an emoji's own four cells send. Opening the menu, moving over the row, its border and a click that closes the menu send nothing. Typing or pasting while the menu is open clears the highlight, so the next Enter sends nothing either.
-- The row is offered only where the runtime could accept it: not for system notices, deleted, unreadable or still sending messages, and not in a phone-number chat known to continue in a LID chat. The runtime can still [refuse](sending.md#reactions-react), and the notice says why. A runtime older than `react` is named as such.
+- The row is offered only where the runtime could accept it: not for system notices, deleted, unreadable or still sending messages, and not in a phone-number chat known to continue in a LID chat. The runtime can still [refuse](../../docs/user/sending.md#reactions-react), and the notice says why. A runtime older than `react` is named as such.
 - Until the runtime answers, the bubble says "reagindo…" or "removendo…" in gray, without the emoji. The reaction itself changes only when the runtime reports it accepted, for up to 5 seconds of waiting.
 - Without that acceptance the notice says "Sem confirmação ao reagir. Confira no celular.", and it is never sent again. If the acceptance comes later, the bubble still changes, for an old message once the chat is opened again.
 - A second reaction to the same message is refused while the first is on its way.
 
 ### Archive and read marks
 
-An archive or read mark acts on that exact chat, never on the person's other chat, and only if no message arrived after the one on screen when the menu opened. If one did, or a message is still waiting for its content, nothing changes and the notice says why ([guard](chat-state.md#guard-against-new-incoming-messages)). An unconfirmed action is never repeated. The list shows what was last asked for, here or by an agent, while [WhatsApp's own answer](chat-state.md#feedback-pending-state-and-observations) is pending.
+An archive or read mark acts on that exact chat, never on the person's other chat, and only if no message arrived after the one on screen when the menu opened. If one did, or a message is still waiting for its content, nothing changes and the notice says why ([guard](../../docs/user/chat-state.md#guard-against-new-incoming-messages)). An unconfirmed action is never repeated. The list shows what was last asked for, here or by an agent, while [WhatsApp's own answer](../../docs/user/chat-state.md#feedback-pending-state-and-observations) is pending.
 
 ### Copying
 
@@ -113,5 +119,5 @@ The mouse works on chats, filters, search, the text box and the panel. Hold Shif
 
 - Opening a chat never marks it read, here or for agents. Only the menu or an explicit `read` does.
 - Text only: media appears as a labeled line, and files, and reactions with other emoji, still need the CLI or a phone.
-- PN and LID chats stay separate, even when the list shows one row. A message sent to a phone number on a [proven route](sending.md) is stored in the LID chat.
-- Each second it reads the latest journal entry, and reloads the chats, messages and agent actions only when that changed, or every 15 seconds. With [observability](../operations/observability.md) enabled, the runtime logs these requests with the agents', within the same size limit.
+- PN and LID chats stay separate, even when the list shows one row. A message sent to a phone number on a [proven route](../../docs/user/sending.md) is stored in the LID chat.
+- Each second it reads the latest journal entry, and reloads the chats, messages and agent actions only when that changed, or every 15 seconds. With [observability](../../docs/operations/observability.md) enabled, the runtime logs these requests with the agents', within the same size limit.

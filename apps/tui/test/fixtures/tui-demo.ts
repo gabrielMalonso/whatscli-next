@@ -1,9 +1,12 @@
 /** Fictional account for the TUI: no session, database, socket or WhatsApp connection. */
 import type { WAMessage } from 'baileys';
-import { messageOutput } from '../../src/output.js';
-import type { PendingChatState, RequestRecord } from '../../src/store-types.js';
+import { messageOutput } from '../../../../src/output.js';
+import type {
+  PendingChatState,
+  RequestRecord,
+} from '../../../../src/store-types.js';
 import type { Attempt, Message, TuiCall } from '../../src/tui-model.js';
-import { liveResponse } from './responses.js';
+import { liveResponse } from '../../../../test/fixtures/responses.js';
 
 /** 2024-03-12, a Tuesday, at 16:42 local time. */
 export const demoNow = new Date(2024, 2, 12, 16, 42).getTime();

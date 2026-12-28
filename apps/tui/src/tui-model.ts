@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { CommandError } from './errors.js';
-import { isLid, isPn } from './identity.js';
-import { record } from './protocol.js';
-import type { Command, MessageSelector } from './protocol.js';
-import type { messageOutput } from './output.js';
+import { CommandError } from '../../../src/errors.js';
+import { isLid, isPn } from '../../../src/identity.js';
+import { record } from '../../../src/protocol.js';
+import type { Command, MessageSelector } from '../../../src/protocol.js';
+import type { messageOutput } from '../../../src/output.js';
 import type {
   ContactSummary,
   PendingChatState,
   RequestRecord,
-} from './store-types.js';
+} from '../../../src/store-types.js';
 import { graphemes, safeText } from './tui-screen.js';
 import type { TypedEvent } from './tui-input.js';
 import type { Arrival } from './tui-notify.js';

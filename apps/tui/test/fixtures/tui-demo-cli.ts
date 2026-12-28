@@ -1,5 +1,5 @@
 /**
- * Opens the real TUI over the fictional account: node dist/test/fixtures/tui-demo-cli.js
+ * Opens the real TUI over the fictional account: node dist/apps/tui/test/fixtures/tui-demo-cli.js
  * With --new-message, a fictional message arrives after 8 seconds.
  */
 import { parseArgs } from 'node:util';

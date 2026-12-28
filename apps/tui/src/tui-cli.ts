@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { basename, isAbsolute } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CommandError, errorResponse } from './errors.js';
-import { expectedAccount } from './identity.js';
-import { dataDirectory, socketPath } from './paths.js';
-import { rpc } from './rpc.js';
+import { CommandError, errorResponse } from '../../../src/errors.js';
+import { expectedAccount } from '../../../src/identity.js';
+import { dataDirectory, socketPath } from '../../../src/paths.js';
+import { rpc } from '../../../src/rpc.js';
 import { runTui } from './tui.js';
 import { openTunnel, remoteDirectory } from './tui-ssh.js';
 

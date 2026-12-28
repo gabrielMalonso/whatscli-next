@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { CommandError } from './errors.js';
-import { socketPath } from './paths.js';
+import { CommandError } from '../../../src/errors.js';
+import { socketPath } from '../../../src/paths.js';
 
 const retryMs = 3000;
 const openMs = 15000;

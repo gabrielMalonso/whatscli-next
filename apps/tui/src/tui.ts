@@ -1,5 +1,5 @@
 import type { ReadStream, WriteStream } from 'node:tty';
-import { CommandError } from './errors.js';
+import { CommandError } from '../../../src/errors.js';
 import { parseInput } from './tui-input.js';
 import type { InputEvent, MouseEvent } from './tui-input.js';
 import { Model } from './tui-model.js';

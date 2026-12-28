@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { ReadStream, WriteStream } from 'node:tty';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { CommandError } from '../src/errors.js';
+import { CommandError } from '../../../src/errors.js';
 import { mouse, runTui, leaveTerminal, reportFocus } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
 import {
@@ -33,7 +33,10 @@ import {
   helenaPn,
   marina,
 } from './fixtures/tui-demo.js';
-import { liveResponse, publicResponse } from './fixtures/responses.js';
+import {
+  liveResponse,
+  publicResponse,
+} from '../../../test/fixtures/responses.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** Until a rested search text was asked for and answered. */

@@ -9,7 +9,6 @@
 - [Sending, replies, media, and evidence](user/sending.md): `send`, quotes, files, cards, durable keys, `--wait-ack-ms`, PN routes, and `download`.
 - [History and search](user/history.md): `chats`, `messages`, `search`, edits, reactions, and deletions.
 - [Chat state](user/chat-state.md): `--if-latest-incoming`, `incoming --after`, pending intents, and observations.
-- [Terminal interface](user/tui.md): `whatscli-tui`, a WhatsApp-like screen for the account's owner, locally or over SSH.
 - [Recipient identity](user/identity.md): exact JIDs, `resolve`, `contact`, `contacts`, and `linkedPeer`.
 
 ## Operations

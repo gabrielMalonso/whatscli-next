@@ -29,7 +29,7 @@ import type {
   Model,
   Outgoing,
 } from './tui-model.js';
-import type { RequestRecord } from './store-types.js';
+import type { RequestRecord } from '../../../src/store-types.js';
 
 /** WhatsApp Web's dark colors, plus one for what agents sent. */
 export const color = {
