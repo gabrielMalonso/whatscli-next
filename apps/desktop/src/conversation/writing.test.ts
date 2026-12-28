@@ -327,6 +327,25 @@ test('a draft never changes person when the two addresses separate', () => {
   assert.match(answering.notice(pn)!, /A resposta foi cancelada/);
 });
 
+test('a text refused after the two addresses separated is checked like any other', async () => {
+  const { writing, answers, rest } = setup();
+  const chat = { account, jids: both, movedOn: () => false };
+  writing.settle(pn, both);
+  writing.write(pn, 'Certo');
+  writing.quote(pn, message({ jid: lid }));
+  assert.ok(writing.send(pn, true, (quoted) => quotable(quoted, chat)));
+  await rest();
+  writing.settle(pn, [pn]);
+  answers[0]!.fail({ sent: 'no', reason: 'connection-not-open' });
+  await rest();
+  assert.equal(writing.draft(pn)!.text, 'Certo');
+  assert.equal(writing.draft(pn)!.quote, null);
+  assert.match(
+    writing.notice(pn)!,
+    /se separaram. A resposta foi cancelada.*Não enviada: sem conexão/,
+  );
+});
+
 test('two accounts with the same contact share nothing', async () => {
   const asked: string[] = [];
   const act: Act = async (from) => {
