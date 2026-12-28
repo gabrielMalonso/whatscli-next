@@ -16,6 +16,8 @@ import {
   githubLandIo,
   requiredChecks,
   sdkRelease,
+  sdkRepository,
+  type SdkRelease,
   updateBranch,
 } from '../scripts/baileys.js';
 import { tempDir } from './helpers.js';
@@ -31,6 +33,59 @@ function fakeGh(t: TestContext, body: string, name = 'gh'): string {
   );
   chmodSync(join(bin, name), 0o700);
   return `${bin}${delimiter}${process.env.PATH}`;
+}
+
+const sha512 = (text: string) =>
+  `sha512-${createHash('sha512').update(text).digest('base64')}`;
+
+function release(sourceCommit: string): SdkRelease {
+  const tag = `sdk-${sourceCommit}`;
+  return sdkRelease({
+    repository: sdkRepository,
+    sourceCommit,
+    upstreamVersion: '7.0.0',
+    upstreamCommit: 'b'.repeat(40),
+    version: `7.0.0-gabriel.${sourceCommit.slice(0, 12)}`,
+    tag,
+    integrity: sha512(sourceCommit),
+    tarball: `https://github.com/${sdkRepository}/releases/download/${tag}/baileys.tgz`,
+  });
+}
+
+/** Fictional manifests that pin `sdk`: the checkout's own may point at an unpublished SDK file. */
+function writeManifests(root: string, sdk: SdkRelease): void {
+  const { tarball, integrity } = sdk;
+  const files = {
+    'baileys.json': JSON.stringify(sdk, null, 2) + '\n',
+    'package.json':
+      JSON.stringify(
+        {
+          name: 'fictional-cli',
+          type: 'module',
+          dependencies: { baileys: tarball },
+        },
+        null,
+        2,
+      ) + '\n',
+    'pnpm-lock.yaml': `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      baileys:
+        specifier: ${tarball}
+        version: ${tarball}
+
+packages:
+
+  baileys@${tarball}:
+    resolution: {integrity: ${integrity}, tarball: ${tarball}}
+`,
+    'pnpm-workspace.yaml': 'packages:\n  - .\n',
+  };
+  for (const [path, text] of Object.entries(files))
+    writeFileSync(join(root, path), text);
 }
 
 /** The real publish step in a fictional checkout whose origin is a local bare repository. */
@@ -77,9 +132,7 @@ if (args[0] === 'api' && path.includes('/commits/')) {
   git('init', '-q', '-b', 'main');
   git('remote', 'add', 'origin', origin);
   writeFileSync(join(root, '.gitignore'), '.tmp/\n');
-  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'])
-    copyFileSync(path, join(root, path));
-  copyFileSync('baileys.json', join(root, 'baileys.json'));
+  writeManifests(root, release('a'.repeat(40)));
   mkdirSync(join(root, 'scripts'));
   copyFileSync('scripts/baileys.ts', join(root, 'scripts/baileys.ts'));
   as('Ana', 'ana@example.invalid');
@@ -88,24 +141,8 @@ if (args[0] === 'api' && path.includes('/commits/')) {
 
   const input = join(root, '.tmp/proposal');
   mkdirSync(input, { recursive: true });
-  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'])
-    copyFileSync(path, join(input, path));
-  const propose = (digit: string) => {
-    const text = readFileSync('baileys.json', 'utf8');
-    const { sourceCommit, tarball } = JSON.parse(text) as Record<
-      string,
-      string
-    >;
-    const next = text
-      .replaceAll(sourceCommit!, digit.repeat(40))
-      .replaceAll(sourceCommit!.slice(0, 12), digit.repeat(12));
-    writeFileSync(join(input, 'baileys.json'), next);
-    const pkg = readFileSync('package.json', 'utf8');
-    writeFileSync(
-      join(input, 'package.json'),
-      pkg.replace(tarball!, tarball!.replace(sourceCommit!, digit.repeat(40))),
-    );
-  };
+  const propose = (digit: string) =>
+    writeManifests(input, release(digit.repeat(40)));
   const publish = () => {
     git('checkout', '-q', '-f', 'main');
     return spawnSync(
@@ -178,33 +215,27 @@ test('publish edits its own open PR and refuses one a person opened or a second 
 
 test('update pins the newest release, stops when it is current and refuses configured patches', (t) => {
   const root = tempDir(t);
-  const files = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'];
   mkdirSync(join(root, 'scripts'));
-  for (const path of [...files, 'baileys.json', 'scripts/baileys.ts'])
-    copyFileSync(path, join(root, path));
+  copyFileSync('scripts/baileys.ts', join(root, 'scripts/baileys.ts'));
   symlinkSync(resolve('node_modules'), join(root, 'node_modules'));
-  const current = sdkRelease(JSON.parse(readFileSync('baileys.json', 'utf8')));
-  const sourceCommit = 'e'.repeat(40);
-  const tarball = current.tarball.replace(current.sourceCommit, sourceCommit);
+  const current = release('a'.repeat(40));
+  writeManifests(root, current);
   const next = {
-    ...current,
-    sourceCommit,
-    tarball,
-    version: `${current.upstreamVersion}-gabriel.${sourceCommit.slice(0, 12)}`,
-    tag: `sdk-${sourceCommit}`,
-    integrity: `sha512-${createHash('sha512').update('fictional').digest('base64')}`,
+    ...release('e'.repeat(40)),
+    integrity: sha512('fictional'),
   };
-  const { repository, upstreamVersion, upstreamCommit, version } = next;
+  const { repository, sourceCommit, upstreamVersion, upstreamCommit, version } =
+    next;
   const installed = {
     name: 'baileys',
     version,
     baileysFork: { repository, sourceCommit, upstreamVersion, upstreamCommit },
   };
   // Every download is fictional, and so is what `pnpm install` writes.
-  const update = (release: typeof current, patches = '') => {
+  const update = (latest: SdkRelease, patches = '') => {
     writeFileSync(
       join(root, 'fetch.mjs'),
-      `const release = ${JSON.stringify(release)};
+      `const release = ${JSON.stringify(latest)};
 globalThis.fetch = async (url) => new Response(
   url.includes('/releases?') ? JSON.stringify([{ draft: false, prerelease: false, tag_name: release.tag }])
   : url.includes('/commits?') ? JSON.stringify([{ sha: release.sourceCommit }])
@@ -217,7 +248,7 @@ globalThis.fetch = async (url) => new Response(
 if (args[0] === 'config') console.log(args[1] === 'get' ? ${JSON.stringify(patches)} : '');
 else {
   const lock = readFileSync('pnpm-lock.yaml', 'utf8');
-  writeFileSync('pnpm-lock.yaml', lock.replaceAll(${JSON.stringify(current.tarball)}, ${JSON.stringify(tarball)}).replace(${JSON.stringify(`integrity: ${current.integrity}, `)}, ''));
+  writeFileSync('pnpm-lock.yaml', lock.replaceAll(${JSON.stringify(current.tarball)}, ${JSON.stringify(next.tarball)}).replace(${JSON.stringify(`integrity: ${current.integrity}, `)}, ''));
   mkdirSync('node_modules/baileys', { recursive: true });
   writeFileSync('node_modules/baileys/package.json', ${JSON.stringify(JSON.stringify(installed))});
 }`,
@@ -249,7 +280,12 @@ else {
   assert.equal(updated.status, 0, updated.stderr);
   assert.deepEqual(JSON.parse(pinned()), next);
   assert.match(readFileSync(join(root, 'package.json'), 'utf8'), /sdk-e{40}/);
-  for (const path of [...files, 'baileys.json'])
+  for (const path of [
+    'package.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'baileys.json',
+  ])
     assert.deepEqual(
       readFileSync(join(root, '.tmp/baileys-update', path)),
       readFileSync(join(root, path)),
