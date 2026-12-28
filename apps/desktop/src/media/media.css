@@ -1,12 +1,13 @@
 .conversation {
   /* As wide as the photo, so a caption wraps under it. */
   .bubble.photo-in,
+  .bubble.video-in,
   .bubble.sticker-in {
     position: relative;
     width: min-content;
   }
 
-  .photo-in :is(.author, .quoted) {
+  :is(.photo-in, .video-in) :is(.author, .quoted) {
     /* A long name must not make it wider. */
     width: 0;
     min-width: 100%;
@@ -38,7 +39,7 @@
     cursor: pointer;
   }
 
-  .photo img {
+  .photo :is(img, video) {
     display: block;
     width: 100%;
     height: 100%;
@@ -49,6 +50,109 @@
     position: absolute;
     inset: 0;
     filter: blur(var(--space));
+  }
+
+  .video .start {
+    position: relative;
+    display: grid;
+    gap: calc(var(--space) / 2);
+    place-content: center;
+    justify-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  .video .start .icon {
+    box-sizing: content-box;
+    width: calc(var(--icon) * 1.5);
+    height: calc(var(--icon) * 1.5);
+    padding: var(--space-large);
+    border-radius: 50%;
+    background: var(--over-photo);
+    fill: currentcolor;
+  }
+
+  .video .start .size {
+    padding: 0 var(--space);
+    border-radius: var(--bubble-radius);
+    background: var(--over-photo);
+    color: var(--text);
+  }
+
+  .arriving {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--space);
+    align-items: center;
+    width: var(--progress-width);
+    max-width: 100%;
+    padding: var(--space);
+    border-radius: var(--bubble-radius);
+    background: var(--over-photo);
+    color: var(--text);
+    user-select: none;
+  }
+
+  .arriving progress {
+    width: 100%;
+    accent-color: var(--read);
+  }
+
+  .arriving .size {
+    grid-row: 2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .arriving button {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  .document {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 var(--space);
+    align-items: center;
+    width: var(--audio-width);
+    max-width: 100%;
+    user-select: none;
+  }
+
+  .document > .icon {
+    grid-row: span 2;
+    width: calc(var(--icon) * 2);
+    height: calc(var(--icon) * 2);
+  }
+
+  .document .file {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .document .actions {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: var(--space);
+    align-items: center;
+    padding: var(--space) 0;
+  }
+
+  .save {
+    display: inline-flex;
+    gap: var(--space);
+    align-items: center;
+  }
+
+  .save button {
+    display: inline-flex;
+    gap: calc(var(--space) / 2);
+    align-items: center;
   }
 
   .sticker {
@@ -162,6 +266,7 @@
 
   .track {
     position: relative;
+    touch-action: none;
     width: 100%;
     height: calc(var(--icon) * 1.75);
     border-radius: var(--detail-radius);
@@ -189,7 +294,7 @@
     stroke: var(--read);
   }
 
-  /* The bars are the picture of it; it brings the pointer and the keyboard. */
+  /* The bars are the picture of it, and take the pointer; it brings the keyboard. */
   .track input {
     position: absolute;
     inset: 0;
@@ -197,6 +302,7 @@
     height: 100%;
     margin: 0;
     opacity: 0;
+    pointer-events: none;
   }
 
   .audio > :last-child {
@@ -271,7 +377,29 @@
     user-select: text;
   }
 
-  .viewer button:disabled {
+  .viewer.reading {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .viewer.reading header {
+    width: 100%;
+  }
+
+  .viewer.reading header .file {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .viewer iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .viewer:not(.reading) button:disabled {
     visibility: hidden;
   }
 }

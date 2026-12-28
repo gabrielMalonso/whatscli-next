@@ -1,6 +1,7 @@
 //! Files for the invented messages, all generated: patterns, a drawn face and plain tones.
 
 use std::io;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -14,11 +15,50 @@ const STICKER: &[u8] = include_bytes!("../media/sticker.webp");
 const VOICE: &[u8] = include_bytes!("../media/voice.ogg");
 const SHORT: &[u8] = include_bytes!("../media/short.ogg");
 const SONG: &[u8] = include_bytes!("../media/song.mp3");
+const CLIP: &[u8] = include_bytes!("../media/clip.mp4");
+/// Without sound, as a GIF is sent.
+const LOOP: &[u8] = include_bytes!("../media/loop.mp4");
+/// The same video, with 40 MB that say nothing between its index and its frames.
+static LARGE: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let empty: u32 = 40 * 1024 * 1024;
+    let mut bytes = CLIP.to_vec();
+    let find = |bytes: &[u8], name: &[u8], from: usize| {
+        let found = bytes[from..].windows(4).position(|four| four == name);
+        found.map(|at| from + at)
+    };
+    let number = |bytes: &[u8], at: usize| {
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    };
+    // Each track says where its frames are, from the start of the file.
+    let mut from = 0;
+    while let Some(table) = find(&bytes, b"stco", from) {
+        let count = number(&bytes, table + 8) as usize;
+        for at in (0..count).map(|index| table + 12 + index * 4) {
+            let moved = number(&bytes, at) + empty;
+            bytes[at..at + 4].copy_from_slice(&moved.to_be_bytes());
+        }
+        from = table + 12 + count * 4;
+    }
+    let frames = find(&bytes, b"mdat", from).map_or(bytes.len(), |name| name - 4);
+    let mut filler = [&empty.to_be_bytes()[..], b"free"].concat();
+    filler.resize(empty as usize, 0);
+    bytes.splice(frames..frames, filler);
+    bytes
+});
 /// It arrives whole, and no system can play it.
 const BROKEN: &[u8] = b"OggS and nothing that follows";
-/// Base64 of `tall-thumb.jpg` and `wide-thumb.jpg`, as the runtime gives a thumbnail.
+/// Two pages, with a link to a site on the first.
+const PAPER: &[u8] = include_bytes!("../media/paper.pdf");
+/// Named as a PDF, and it is not one.
+const PRETENDER: &[u8] = b"<!doctype html><title>Not a PDF</title>";
+const SHEET: &[u8] = b"fruta;caixas\nlimao;12\nabacaxi;7\n";
+/// 40 MB, to see how a save goes and to stop it.
+static LONG_SHEET: LazyLock<Vec<u8>> = LazyLock::new(|| SHEET.repeat(40_000_000 / SHEET.len()));
+const BROKEN_CLIP: &[u8] = b"\0\0\0\x20ftyp and nothing that follows";
+/// Base64 of a tiny JPEG of each, as the runtime gives a thumbnail.
 const TALL_THUMB: &str = include_str!("../media/tall-thumb.txt");
 const WIDE_THUMB: &str = include_str!("../media/wide-thumb.txt");
+const CLIP_THUMB: &str = include_str!("../media/clip-thumb.txt");
 
 /// How a file fails, to try what the app does.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,6 +135,60 @@ pub fn broken_voice() -> Value {
     })
 }
 
+fn moving(kind: &str, bytes: &[u8], details: Value) -> Value {
+    json!({ "contentType": kind, "media": media("video/mp4", bytes, details) })
+}
+
+pub fn clip() -> Value {
+    let details = json!({ "width": 640, "height": 360, "seconds": 12 });
+    moving("videoMessage", CLIP, details)
+}
+
+pub fn large_clip() -> Value {
+    let details = json!({ "width": 640, "height": 360, "seconds": 12 });
+    moving("videoMessage", &LARGE, details)
+}
+
+pub fn gif() -> Value {
+    let details = json!({ "width": 320, "height": 320, "seconds": 3, "animated": true });
+    moving("videoMessage", LOOP, details)
+}
+
+/// The short video that a phone records as a circle.
+pub fn video_note() -> Value {
+    let details = json!({ "width": 640, "height": 360, "seconds": 12 });
+    moving("ptvMessage", CLIP, details)
+}
+
+pub fn broken_clip() -> Value {
+    moving("videoMessage", BROKEN_CLIP, json!({ "seconds": 5 }))
+}
+
+fn document(name: &str, mimetype: &str, bytes: &[u8], pages: Option<u32>) -> Value {
+    let mut details = json!({ "fileName": name });
+    if let Some(pages) = pages {
+        details["pages"] = json!(pages);
+    }
+    json!({ "contentType": "documentMessage", "media": media(mimetype, bytes, details) })
+}
+
+pub fn paper(name: &str) -> Value {
+    document(name, "application/pdf", PAPER, Some(2))
+}
+
+pub fn pretender() -> Value {
+    document("parece-um.pdf", "application/pdf", PRETENDER, None)
+}
+
+/// Its declared name tries to leave the folder and to hide how it ends.
+pub fn sheet() -> Value {
+    document("../caixas\u{202e}vsc.csv", "text/csv", SHEET, None)
+}
+
+pub fn long_sheet() -> Value {
+    document("caixas-de-muitos-anos.csv", "text/csv", &LONG_SHEET, None)
+}
+
 fn is(message: &Value, kind: &str) -> bool {
     message["contentType"] == kind && message["media"]["viewOnce"].is_null()
 }
@@ -105,6 +199,8 @@ pub fn preview(message: &mut Value) {
         let wide = message["media"]["width"] == 1280;
         let thumbnail = if wide { WIDE_THUMB } else { TALL_THUMB };
         message["media"]["thumbnail"] = json!(thumbnail.trim_end());
+    } else if is(message, "videoMessage") && message["media"]["width"] == 640 {
+        message["media"]["thumbnail"] = json!(CLIP_THUMB.trim_end());
     } else if is(message, "audioMessage") && message["media"]["voice"] == true {
         // Base64 of 64 levels from 0 to 63, which rise and fall.
         let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -120,7 +216,7 @@ pub fn preview(message: &mut Value) {
     }
 }
 
-/// The bytes behind a message. Videos and documents have none yet.
+/// The bytes behind a message.
 fn bytes_of(message: &Value) -> Option<&'static [u8]> {
     [
         ("imageMessage", TALL),
@@ -130,6 +226,15 @@ fn bytes_of(message: &Value) -> Option<&'static [u8]> {
         ("audioMessage", SHORT),
         ("audioMessage", SONG),
         ("audioMessage", BROKEN),
+        ("videoMessage", CLIP),
+        ("videoMessage", LOOP),
+        ("videoMessage", LARGE.as_slice()),
+        ("videoMessage", BROKEN_CLIP),
+        ("ptvMessage", CLIP),
+        ("documentMessage", PAPER),
+        ("documentMessage", PRETENDER),
+        ("documentMessage", SHEET),
+        ("documentMessage", LONG_SHEET.as_slice()),
     ]
     .into_iter()
     .find(|(kind, bytes)| is(message, kind) && message["media"]["bytes"] == bytes.len())
@@ -195,7 +300,8 @@ pub async fn stream(
     } else {
         bytes
     };
-    for block in sent.chunks(16 * 1024) {
+    // A slow file takes about ten seconds, or less when it is small.
+    for block in sent.chunks((bytes.len() / 40).max(16 * 1024)) {
         if trouble == Some(Trouble::Slow) {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }

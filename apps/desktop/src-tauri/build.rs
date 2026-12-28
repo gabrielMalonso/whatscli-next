@@ -6,6 +6,8 @@ fn main() {
         "act",
         "media",
         "cancel_media",
+        "save_media",
+        "open_document",
         "set_visible",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))

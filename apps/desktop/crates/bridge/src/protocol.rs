@@ -182,7 +182,7 @@ impl Fault {
             Self::MediaExpired => "Não está mais no servidor.",
             Self::MediaGone => "Não está mais disponível.",
             Self::MediaLate => "O celular não respondeu a tempo. O arquivo ainda pode chegar.",
-            Self::MediaType => "Este formato não abre aqui. Veja no celular.",
+            Self::MediaType => "Este formato não abre aqui.",
             Self::ViewOnce => "Abra no celular para ver.",
             Self::Refused(_) => "O runtime recusou o pedido.",
         }

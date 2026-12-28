@@ -313,12 +313,6 @@ impl World {
                 "deletion": { "status": if source == "revoke" { "deleted" } else { "unknown" }, "source": source, "observedAt": now() * 1000 },
             })
         };
-        let media = |kind: &str, mimetype: &str, file: Option<&str>, bytes: Option<u64>| {
-            json!({
-                "contentType": kind,
-                "media": { "mimetype": mimetype, "fileName": file, "bytes": bytes },
-            })
-        };
         let card = |name: &str| {
             json!({
                 "displayName": name, "name": name,
@@ -373,29 +367,41 @@ impl World {
                     "media": { "mimetype": "image/jpeg", "fileName": null, "bytes": 90_000, "viewOnce": true },
                 }),
             ),
+            (true, media::clip()),
             (
-                true,
-                media("videoMessage", "video/mp4", None, Some(5_200_000)),
+                false,
+                captioned(media::large_clip(), "Um vídeo de 40 MB, com *legenda*"),
             ),
-            (false, media("ptvMessage", "video/mp4", None, Some(900_000))),
+            (false, captioned(media::clip(), "Esta demora")),
+            (false, media::gif()),
+            (false, media::video_note()),
+            (false, media::broken_clip()),
             (false, media::voice(false)),
             (false, media::voice(true)),
             (true, media::song()),
             (false, media::broken_voice()),
             (
                 true,
-                media(
-                    "documentMessage",
-                    "application/pdf",
-                    Some("relatorio-ficticio-com-um-nome-de-arquivo-bem-comprido-para-quebrar.pdf"),
-                    Some(1_240_000),
+                media::paper(
+                    "relatorio-ficticio-com-um-nome-de-arquivo-bem-comprido-para-quebrar.pdf",
                 ),
             ),
+            (false, captioned(media::paper("lento.pdf"), "Esta demora")),
+            (
+                false,
+                captioned(media::paper("antigo.pdf"), "Só o celular ainda tem esta"),
+            ),
+            (false, media::pretender()),
+            (false, media::sheet()),
+            (false, captioned(media::long_sheet(), "Esta demora")),
             (false, media::sticker()),
             (true, media::sticker()),
             (
                 false,
-                media("lottieStickerMessage", "application/was", None, None),
+                json!({
+                    "contentType": "lottieStickerMessage",
+                    "media": { "mimetype": "application/was", "fileName": null, "bytes": null },
+                }),
             ),
             (
                 false,
@@ -514,13 +520,6 @@ impl World {
         let author = jid
             .ends_with("@g.us")
             .then(|| pn(self.base + if own { 0 } else { 1 + index as u32 % 7 }));
-        let media = |kind: &str, mimetype: &str, file: Option<&str>, bytes: u64, text: Value| {
-            json!({
-                "contentType": kind,
-                "text": text,
-                "media": { "mimetype": mimetype, "fileName": file, "bytes": bytes },
-            })
-        };
         let content = match index % 17 {
             4 => {
                 let mut photo = if index.is_multiple_of(2) {
@@ -534,14 +533,8 @@ impl World {
                 photo
             }
             7 => media::voice(index.is_multiple_of(2)),
-            10 => media(
-                "documentMessage",
-                "application/pdf",
-                Some("catalogo-ficticio.pdf"),
-                1_240_000,
-                Value::Null,
-            ),
-            13 => media("videoMessage", "video/mp4", None, 5_200_000, Value::Null),
+            10 => media::paper("catalogo-ficticio.pdf"),
+            13 => media::clip(),
             15 => media::sticker(),
             5 | 11 => {
                 let quoted = &before[1];

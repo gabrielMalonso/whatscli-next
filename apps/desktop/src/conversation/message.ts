@@ -20,13 +20,17 @@ export const messagesQuery = (jid: string, offset: number): ReadCommand => ({
 
 /** What the sender declared about a file. An older runtime tells only the first two. */
 export type MediaInfo = {
+  mimetype: string | null;
   fileName: string | null;
   bytes: number | null;
   width: number | null;
   height: number | null;
   seconds: number | null;
+  pages: number | null;
   /** A voice message, not an audio file. */
   voice: boolean;
+  /** A video sent as a GIF: short, silent, over and over. */
+  animated: boolean;
   viewOnce: boolean;
   /** Base64: a tiny JPEG, and one level per byte. */
   thumbnail: string | null;
@@ -128,12 +132,15 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
           string(fields(card)?.displayName) ?? string(fields(card)?.name) ?? [],
       ),
       media: media && {
+        mimetype: string(media.mimetype),
         fileName: string(media.fileName),
         bytes: number(media.bytes),
         width: number(media.width),
         height: number(media.height),
         seconds: number(media.seconds),
+        pages: number(media.pages),
         voice: media.voice === true,
+        animated: media.animated === true,
         viewOnce: media.viewOnce === true,
         thumbnail: string(media.thumbnail),
         waveform: string(media.waveform),
