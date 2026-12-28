@@ -5,24 +5,17 @@
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
 
 use crate::account::{Account, AccountState, Status};
+use crate::journal::{Beat, Journal, journal, read, read_one};
 use crate::protocol::{Fault, Include, OtherState, ReadCommand, StateFilter};
 use crate::settings::Detail;
-use crate::wording::{Message, Person, Row, is_group};
+use crate::wording::{Message, Person, Row, is_group, without_mentions};
 
-/// After this long without the journal, what arrived meanwhile is no longer news.
-const MISSED_MS: i64 = 60_000;
 /// A chat is quiet this long before it makes itself heard again.
 const QUIET_MS: i64 = 30_000;
 /// Chats read at once, as the interface does.
 const PAGE: u32 = 100;
-/// Journal entries the runtime gives at once.
-const ENTRIES: usize = 100;
 /// The newest messages of a chat among which the ones that arrived are looked for.
 const MESSAGES: u32 = 20;
 
@@ -49,31 +42,6 @@ pub struct Notice {
 }
 
 pub type NewsSink = Arc<dyn Fn(News) + Send + Sync>;
-
-/// The journal's position, and when it was read, in milliseconds of the wall clock: other
-/// clocks stop while the computer sleeps.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Beat {
-    pub sequence: u64,
-    pub at: i64,
-}
-
-impl Beat {
-    pub fn now(sequence: u64) -> Self {
-        let since = SystemTime::now().duration_since(UNIX_EPOCH);
-        Self {
-            sequence,
-            at: since.map_or(0, |time| time.as_millis() as i64),
-        }
-    }
-
-    /// From where to read on, unless too much time passed or the journal is another one.
-    fn after(self, heard: Option<Self>) -> Option<Self> {
-        heard.filter(|heard| {
-            heard.sequence <= self.sequence && self.at.abs_diff(heard.at) <= MISSED_MS as u64
-        })
-    }
-}
 
 /// Unread chats of one account, as far as it is known.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -116,6 +84,7 @@ struct Shown {
     jids: Vec<String>,
     /// The message it is about.
     id: String,
+    title: String,
     body: String,
 }
 
@@ -148,6 +117,8 @@ struct Update {
     jids: Vec<String>,
     /// The newest message that is news, or the one on show when it was read again.
     message: Option<Told>,
+    /// All of its messages were deleted.
+    cleared: bool,
 }
 
 struct Told {
@@ -283,6 +254,10 @@ impl Newsroom {
             self.withdraw(desk, jids);
             return;
         }
+        if update.cleared {
+            self.withdraw(desk, jids);
+            return;
+        }
         let (Some(row), Some(told)) = (update.row, update.message) else {
             return;
         };
@@ -290,18 +265,19 @@ impl Newsroom {
             self.withdraw(desk, jids);
             return;
         };
-        let mut alert = false;
+        let (mut alert, mut title) = (false, row.title());
         if told.is_new {
             // The chat can have had the person's other JID as name.
             let last = jids.iter().filter_map(|jid| desk.bursts.remove(jid)).max();
             desk.bursts.insert(row.jid.clone(), now);
             alert = last.is_none_or(|last| now - last >= QUIET_MS);
-        } else if !desk
-            .shown
-            .iter()
-            .any(|shown| shown.id == told.id && shown.body != body)
-        {
-            return;
+        } else {
+            let mut shown = desk.shown.iter();
+            match shown.find(|shown| shown.id == told.id && shown.body != body) {
+                // The row of one chat, unlike the list's, does not say its name.
+                Some(shown) => title.clone_from(&shown.title),
+                None => return,
+            }
         }
         for old in desk
             .shown
@@ -318,11 +294,12 @@ impl Newsroom {
             chat: row.jid.clone(),
             jids: jids.clone(),
             id: told.id,
+            title: title.clone(),
             body: body.clone(),
         });
         (self.sink)(News::Show(Notice {
             account: account.to_owned(),
-            title: row.title(),
+            title,
             chat: row.jid,
             body,
             alert,
@@ -330,93 +307,10 @@ impl Newsroom {
     }
 }
 
-#[derive(Default)]
-struct Journal {
-    /// When each message was stored, by the JID and ID it is stored under.
-    arrived: HashMap<String, HashMap<String, i64>>,
-    /// Chats where anything happened, also an edit or a deletion.
-    touched: HashSet<String>,
-}
-
-/// People and groups: not status posts or channels.
-fn is_chat(jid: &str) -> bool {
-    jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid") || is_group(jid)
-}
-
 /// Whether a chat of the main list notifies. A muted one does too, for now: the runtime does
 /// not know which chats are muted. When its rows say so, they are left out here.
 fn notifies(row: &Row) -> bool {
     row.is_listed()
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    sequence: u64,
-    at: i64,
-    data: Upsert,
-}
-
-#[derive(Deserialize)]
-struct Upsert {
-    r#type: Option<String>,
-    #[serde(default)]
-    keys: Vec<Key>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Key {
-    remote_jid: Option<String>,
-    id: Option<String>,
-    from_me: Option<bool>,
-}
-
-async fn read<T: DeserializeOwned>(account: &Account, command: ReadCommand) -> Result<T, Fault> {
-    let answer = account.call(&command).await?;
-    serde_json::from_str(answer.get()).map_err(|_| Fault::Protocol)
-}
-
-/// What the journal recorded after `heard`, up to `beat`: the next beat tells the rest.
-async fn journal(account: &Account, heard: Beat, beat: Beat) -> Result<Journal, Fault> {
-    let mut journal = Journal::default();
-    let mut after = heard.sequence;
-    while after < beat.sequence {
-        let command = ReadCommand::Events {
-            after,
-            tail: None,
-            kind: Some("messages.upsert".to_owned()),
-        };
-        let entries: Vec<Entry> = read(account, command).await?;
-        let full = entries.len() >= ENTRIES;
-        for entry in entries {
-            if entry.sequence <= after {
-                return Err(Fault::Protocol);
-            }
-            after = entry.sequence;
-            if after > beat.sequence {
-                break;
-            }
-            // `append` is history, own sends and what waited for a reconnection.
-            let live = entry.data.r#type.as_deref() == Some("notify");
-            for key in entry.data.keys {
-                let (Some(jid), Some(id)) = (key.remote_jid, key.id) else {
-                    continue;
-                };
-                if !is_chat(&jid) {
-                    continue;
-                }
-                if live && key.from_me == Some(false) {
-                    let ids = journal.arrived.entry(jid.clone()).or_default();
-                    ids.insert(id, entry.at);
-                }
-                journal.touched.insert(jid);
-            }
-        }
-        if !full {
-            break;
-        }
-    }
-    Ok(journal)
 }
 
 async fn chats(account: &Account, unread: Option<StateFilter>) -> Result<Vec<Row>, Fault> {
@@ -430,6 +324,7 @@ async fn chats(account: &Account, unread: Option<StateFilter>) -> Result<Vec<Row
     read(account, command).await
 }
 
+/// Nothing when the runtime refuses the chat.
 async fn messages(account: &Account, jid: &str) -> Result<Vec<Message>, Fault> {
     let command = ReadCommand::Messages {
         jid: jid.to_owned(),
@@ -437,7 +332,7 @@ async fn messages(account: &Account, jid: &str) -> Result<Vec<Message>, Fault> {
         offset: 0,
         include: Vec::new(),
     };
-    read(account, command).await
+    Ok(read_one(account, command).await?.unwrap_or_default())
 }
 
 /// What the notification says about a message: in a group, also who wrote it.
@@ -454,13 +349,9 @@ async fn tell(
     } else if let Some(jid) = message.participant.as_ref().filter(|_| is_group(chat)) {
         let command = ReadCommand::Contact { jid: jid.clone() };
         // Someone the runtime does not know, or cannot look up, still wrote the message.
-        let person = match read::<Option<Person>>(account, command).await {
-            Ok(person) => person,
-            Err(Fault::Refused(_)) => None,
-            Err(fault) => return Err(fault),
-        };
-        let name = person.unwrap_or_default().title(jid);
-        Some(format!("{name}: {}", message.body()))
+        let person: Option<Option<Person>> = read_one(account, command).await?;
+        let name = person.flatten().unwrap_or_default().title(jid);
+        Some(format!("{name}: {}", without_mentions(&message.body())))
     } else {
         Some(message.body())
     };
@@ -479,8 +370,11 @@ async fn look(
     beat: Beat,
 ) -> Result<(), Fault> {
     let number = account.number();
+    let on_show = room.shown(number);
     let journal = match heard {
-        Some(heard) if account.detail() != Detail::Off => journal(account, heard, beat).await?,
+        Some(heard) if account.detail() != Detail::Off => {
+            journal(account, heard, beat, !on_show.is_empty()).await?
+        }
         _ => Journal::default(),
     };
     let unread = chats(account, Some(StateFilter::Is(true))).await?;
@@ -511,10 +405,11 @@ async fn look(
                 message: Some(tell(account, &row.jid, message, true).await?),
                 row: Some(row),
                 jids,
+                cleared: false,
             });
         }
     }
-    for Shown { id, jids, .. } in room.shown(number) {
+    for Shown { id, jids, .. } in on_show {
         if updates.iter().any(|update| overlap(&update.jids, &jids)) {
             continue;
         }
@@ -523,18 +418,25 @@ async fn look(
         let row = match listed {
             Some(row) => Some(row.clone()),
             // Not known to be unread is not the same as read.
-            None => read(account, ReadCommand::Chat { jid: jid.clone() }).await?,
+            None => {
+                let command = ReadCommand::Chat { jid: jid.clone() };
+                match read_one(account, command).await? {
+                    Some(row) => row,
+                    None => continue,
+                }
+            }
         };
         let mut told = None;
         if jids.iter().any(|jid| journal.touched.contains(jid)) {
             let messages = messages(account, jid).await?;
-            let on_show = |message: &&Message| message.id.as_ref() == Some(&id);
-            if let Some(message) = messages.iter().find(on_show) {
+            let same = |message: &&Message| message.id.as_ref() == Some(&id);
+            if let Some(message) = messages.iter().find(same) {
                 told = Some(tell(account, jid, message, false).await?);
             }
         }
         updates.push(Update {
             row,
+            cleared: jids.iter().any(|jid| journal.cleared.contains(jid)),
             jids,
             message: told,
         });
@@ -626,6 +528,7 @@ mod tests {
                     body: Some(id.to_owned()),
                     is_new: true,
                 }),
+                cleared: false,
             };
             self.room.update(account, update, now);
         }
@@ -650,18 +553,6 @@ mod tests {
             account: account.to_owned(),
             chat: chat.to_owned(),
         }
-    }
-
-    #[test]
-    fn what_came_during_a_minute_without_the_journal_is_no_news() {
-        let beat = |sequence, at| Beat { sequence, at };
-        let heard = Some(beat(5, 100_000));
-        assert_eq!(beat(9, 160_000).after(heard), heard);
-        assert_eq!(beat(9, 160_001).after(heard), None);
-        // The clock was changed, the journal is another one, or the app has just opened.
-        assert_eq!(beat(9, 30_000).after(heard), None);
-        assert_eq!(beat(4, 101_000).after(heard), None);
-        assert_eq!(beat(9, 101_000).after(None), None);
     }
 
     #[test]
@@ -753,5 +644,80 @@ mod tests {
         assert!(desktop.take().is_empty());
         desktop.count(ONE, known(0));
         assert_eq!(desktop.take(), [News::Badge(None)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_came_during_a_long_gap_is_counted_and_not_told() {
+        use crate::Options;
+        use crate::settings::{AccountSettings, Place};
+        use std::sync::atomic::AtomicBool;
+        use std::time::Duration;
+
+        let directory = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("wn-gap-{}", std::process::id()));
+        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+            .create(&directory)
+            .unwrap();
+        let [world, _] = fictional_server::World::pair();
+        let world = Arc::new(Mutex::new(world));
+        let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
+        tokio::spawn(fictional_server::serve(listener, world.clone()));
+        let settings = AccountSettings {
+            name: "A".to_owned(),
+            number: ONE.to_owned(),
+            account: None,
+            place: Place::Local(directory.clone()),
+            notifications: Detail::Text,
+        };
+        // It reads the journal once, and the beats after that are the test's.
+        let options = Options {
+            interval: Duration::from_secs(600),
+            ..Options::default()
+        };
+        let visible = Arc::new(AtomicBool::new(true));
+        let account = Account::new(settings, Arc::new(options), visible, Arc::new(|_| {}));
+        let account = Arc::new(account);
+        let desktop = Desktop::new();
+        let told = desktop.told.clone();
+        let room = Arc::new(desktop.room);
+        tokio::spawn(follow(account.clone(), room.clone()));
+        let running = account.clone();
+        tokio::spawn(async move { match running.run().await {} });
+        let until = async |done: &dyn Fn() -> bool| {
+            for _ in 0..500 {
+                if done() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("it never happens");
+        };
+        until(&|| room.is_counted(ONE)).await;
+        let first = *account.beats.borrow();
+        let mut beat = first;
+        let bodies = || -> Vec<String> {
+            let told = told.lock().unwrap();
+            let shown = told.iter().filter_map(|news| match news {
+                News::Show(notice) => Some(notice.body.clone()),
+                _ => None,
+            });
+            shown.collect()
+        };
+        for (text, gap) in [("missed", 60_001), ("heard", 60_000)] {
+            let chat = "12025550103@s.whatsapp.net";
+            let content = json!({ "text": text });
+            world.lock().unwrap().bring(chat, content, "notify");
+            beat = Beat {
+                sequence: beat.sequence + 1,
+                at: beat.at + gap,
+            };
+            room.set_count(&mut room.lock(), ONE, Count::Unknown);
+            account.beats.send_replace(beat);
+            until(&|| room.is_counted(ONE)).await;
+        }
+        assert_eq!(bodies(), ["heard"]);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

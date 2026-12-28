@@ -328,6 +328,29 @@ fn line(text: &str) -> Option<String> {
     (!result.is_empty()).then_some(result)
 }
 
+/// A mention comes in the text as `@` and digits, which can be a LID's or a number's: nothing
+/// tells which. WhatsApp shows a name, and the runtime does not say whose it is.
+pub fn without_mentions(text: &str) -> String {
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('@') {
+        let (before, after) = rest.split_at(at);
+        let digits = after[1..]
+            .bytes()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        let inside_word = before.ends_with(|letter: char| letter.is_alphanumeric());
+        result.push_str(before);
+        if digits >= 8 && !inside_word {
+            result.push_str("@contato");
+        } else {
+            result.push_str(&after[..=digits]);
+        }
+        rest = &after[1 + digits..];
+    }
+    result + rest
+}
+
 /// Grouped as WhatsApp writes it, for display only.
 fn format_phone(phone: &str) -> String {
     let digits = phone.strip_prefix('+').unwrap_or_default();
@@ -472,6 +495,17 @@ mod tests {
             person(lid, json!("+12025550101"), json!({})),
             "+1 202 555-0101"
         );
+    }
+
+    #[test]
+    fn a_mention_shows_no_digits() {
+        for (text, shown) in [
+            ("@9000100001 vem?", "@contato vem?"),
+            ("Oi @12025550101, @9000100001", "Oi @contato, @contato"),
+            ("bia@12345678.example @7 @ é", "bia@12345678.example @7 @ é"),
+        ] {
+            assert_eq!(without_mentions(text), shown);
+        }
     }
 
     #[test]

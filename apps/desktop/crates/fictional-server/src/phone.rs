@@ -24,6 +24,13 @@ impl World {
         }
     }
 
+    /// Nobody knows whether the chat was read.
+    pub fn forget_unread(&mut self, jid: &str) {
+        if let Some(chat) = self.chat_mut(jid) {
+            chat.unread = None;
+        }
+    }
+
     pub fn archive(&mut self, jid: &str) {
         if let Some(chat) = self.chat_mut(jid) {
             chat.archived = Some(true);
@@ -49,6 +56,24 @@ impl World {
             message["text"] = Value::Null;
             message["contentType"] = Value::Null;
         });
+    }
+
+    /// The owner deletes the newest message only for themselves.
+    pub fn delete_here(&mut self, jid: &str) {
+        let Some(message) = self
+            .chat_mut(jid)
+            .and_then(|chat| chat.messages.first_mut())
+        else {
+            return;
+        };
+        message["deletion"]["source"] = json!("messages.delete");
+        let key = json!({ "remoteJid": jid, "id": message["id"], "fromMe": false });
+        self.log("messages.delete", json!({ "keys": [key] }));
+    }
+
+    /// The owner clears a chat, or deletes it.
+    pub fn clear(&mut self, jid: &str) {
+        self.log("messages.delete", json!({ "jid": jid, "all": true }));
     }
 
     pub fn edit(&mut self, jid: &str, text: &str) {

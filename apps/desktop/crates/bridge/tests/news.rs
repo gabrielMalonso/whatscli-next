@@ -196,7 +196,9 @@ async fn it_goes_away_when_read_archived_or_deleted_elsewhere() {
     let read: fn(&mut World) = |world| world.read(PERSON);
     let archive: fn(&mut World) = |world| world.archive(PERSON);
     let delete: fn(&mut World) = |world| world.delete(PERSON);
-    for action in [read, delete, archive] {
+    let delete_here: fn(&mut World) = |world| world.delete_here(PERSON);
+    let clear: fn(&mut World) = |world| world.clear(PERSON);
+    for action in [read, delete, delete_here, clear, archive] {
         desktop.act(|world| world.bring(PERSON, json!({ "text": "Oi" }), "notify"));
         // Reading or deleting it ended the burst, so each one is heard.
         assert!(desktop.shown().await.alert);
@@ -210,11 +212,16 @@ async fn an_edit_changes_the_text_without_a_sound_and_never_notifies_alone() {
     let mut desktop = Desktop::open(Detail::Text).await;
     desktop.act(|world| world.edit(PERSON, "Editada antes"));
     desktop.nothing_before("edit alone").await;
-    desktop.act(|world| world.bring(PERSON, json!({ "text": "Às 3" }), "notify"));
-    desktop.shown().await;
+    desktop.act(|world| {
+        world.bring(PERSON, json!({ "text": "Às 3" }), "notify");
+        // Then it is not in the unread list, whose rows have the names.
+        world.forget_unread(PERSON);
+    });
+    let title = desktop.shown().await.title;
     desktop.act(|world| world.edit(PERSON, "Às 4"));
     let notice = desktop.shown().await;
     assert_eq!((&*notice.body, notice.alert), ("Às 4", false));
+    assert_eq!(notice.title, title);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -271,4 +278,140 @@ async fn a_runtime_that_stops_makes_the_number_uncertain() {
     assert_eq!(news.recv().await, badge("?"));
     *stopped.lock().unwrap() = false;
     assert_eq!(news.recv().await, badge("3"));
+}
+
+/// One chat, with a journal and refusals made for the test.
+struct Script {
+    beat: u64,
+    /// Sequence, chat and message ID of each arrival.
+    arrivals: Vec<(u64, &'static str, String)>,
+    refused: &'static str,
+    broken: bool,
+}
+
+fn scripted(script: &Script, request: &Value) -> Option<Vec<u8>> {
+    use support::{answer, line};
+    let refuse = |code: &str| line(json!({ "id": request["id"], "ok": false, "code": code }));
+    let data = match request["command"].as_str().unwrap() {
+        "events" if request["kind"].is_null() => json!([{ "sequence": script.beat }]),
+        "events" if request["kind"] == "messages.upsert" => {
+            let after = request["after"].as_u64();
+            let rows = script.arrivals.iter().filter(|row| Some(row.0) > after);
+            rows.take(100)
+                .map(|(sequence, jid, id)| {
+                    let key = json!({ "remoteJid": jid, "id": id, "fromMe": false });
+                    json!({ "sequence": sequence, "at": 1_000_000,
+                            "data": { "type": "notify", "keys": [key] } })
+                })
+                .collect()
+        }
+        "events" => json!([]),
+        "messages" if script.broken => return line(json!("nonsense")),
+        "messages" if request["jid"] == script.refused => return refuse("INVALID_ARGUMENT"),
+        "messages" => {
+            let rows = script.arrivals.iter().rev();
+            rows.filter(|(_, jid, _)| request["jid"] == *jid)
+                .take(20)
+                .map(|(_, _, id)| {
+                    json!({ "id": id, "fromMe": false, "timestamp": 1_000,
+                            "contentType": "conversation", "text": id })
+                })
+                .collect()
+        }
+        "chats" => [PERSON, OTHER]
+            .map(|jid| json!({ "jid": jid, "contact": null, "lastMessage": { "id": "A" } }))
+            .to_vec()
+            .into(),
+        _ => return answer(request, ONE, 1),
+    };
+    line(json!({ "id": request["id"], "ok": true, "pid": 1, "connection": "open", "data": data }))
+}
+
+fn play(script: Script) -> (Arc<Mutex<Script>>, App, UnboundedReceiver<News>, Directory) {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let script = Arc::new(Mutex::new(script));
+    let shared = script.clone();
+    support::runtime(
+        &directory,
+        Arc::new(move |request: &Value| scripted(&shared.lock().unwrap(), request)),
+    );
+    let (send, news) = unbounded_channel();
+    let options = Options {
+        news: Some(Arc::new(move |news| drop(send.send(news)))),
+        ..options()
+    };
+    (
+        script,
+        App::start(vec![local(ONE, &directory)], options),
+        news,
+        root,
+    )
+}
+
+async fn next_shown(news: &mut UnboundedReceiver<News>) -> Notice {
+    let shown = async {
+        loop {
+            if let News::Show(notice) = news.recv().await.unwrap() {
+                return notice;
+            }
+        }
+    };
+    timeout(Duration::from_secs(10), shown).await.unwrap()
+}
+
+const QUIET: Script = Script {
+    beat: 1,
+    arrivals: Vec::new(),
+    refused: "",
+    broken: false,
+};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn more_than_a_page_of_the_journal_is_read_to_its_end() {
+    let (script, _app, mut news, _root) = play(QUIET);
+    assert!(matches!(news.recv().await, Some(News::Badge(_))));
+    {
+        let mut script = script.lock().unwrap();
+        let old = (2..=150).map(|sequence| (sequence, OTHER, format!("{sequence}")));
+        script.arrivals = old.collect();
+        script.arrivals.push((151, PERSON, "last".to_owned()));
+        // The runtime already has one more than the beat says: it is for the next one.
+        script.arrivals.push((152, PERSON, "later".to_owned()));
+        script.beat = 151;
+    }
+    let bodies = [next_shown(&mut news).await, next_shown(&mut news).await].map(|one| one.body);
+    assert!(bodies.contains(&"last".to_owned()), "{bodies:?}");
+    script.lock().unwrap().beat = 152;
+    assert_eq!(next_shown(&mut news).await.body, "later");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_could_not_be_read_is_told_once_it_can() {
+    let (script, _app, mut news, _root) = play(QUIET);
+    assert!(matches!(news.recv().await, Some(News::Badge(_))));
+    {
+        let mut script = script.lock().unwrap();
+        script.arrivals = vec![(2, PERSON, "A".to_owned())];
+        (script.beat, script.broken) = (2, true);
+    }
+    // The number is not known meanwhile.
+    assert_eq!(news.recv().await, Some(News::Badge(Some("?".to_owned()))));
+    script.lock().unwrap().broken = false;
+    assert_eq!(next_shown(&mut news).await.body, "A");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_the_runtime_refuses_does_not_silence_the_others() {
+    let (script, _app, mut news, _root) = play(Script {
+        refused: PERSON,
+        ..QUIET
+    });
+    assert!(matches!(news.recv().await, Some(News::Badge(_))));
+    {
+        let mut script = script.lock().unwrap();
+        script.arrivals = vec![(2, PERSON, "A".to_owned()), (3, OTHER, "B".to_owned())];
+        script.beat = 3;
+    }
+    assert_eq!(next_shown(&mut news).await.body, "B");
 }

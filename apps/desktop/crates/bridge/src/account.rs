@@ -16,8 +16,8 @@ use tokio::time::timeout;
 
 use crate::action::{ActionCommand, Failed};
 use crate::help::{self, Help};
+use crate::journal::Beat;
 use crate::media::{Media, MediaRequest, fetch};
-use crate::news::Beat;
 use crate::private::socket_path;
 use crate::protocol::{Answer, Fault, Include, ReadCommand, act, exchange, prepare_action};
 use crate::settings::{AccountSettings, Detail, Place, RemoteDirectory};

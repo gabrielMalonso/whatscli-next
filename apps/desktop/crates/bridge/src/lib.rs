@@ -5,6 +5,7 @@
 mod account;
 mod action;
 mod help;
+mod journal;
 mod media;
 mod news;
 mod private;

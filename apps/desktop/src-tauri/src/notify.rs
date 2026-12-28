@@ -2,9 +2,9 @@
 //! Tauri plugin cannot replace, group or withdraw one there.
 
 use block2::{DynBlock, RcBlock};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{AnyThread, DefinedClass, define_class, msg_send};
+use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
@@ -105,6 +105,11 @@ impl Notifications {
 
     /// `account_name` tells accounts apart when there are several.
     pub fn show(self, notice: &Notice, account_name: Option<&str>) {
+        // The threads that call this have no pool of their own, and would keep the text.
+        autoreleasepool(|_| self.add(notice, account_name));
+    }
+
+    fn add(self, notice: &Notice, account_name: Option<&str>) {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(&notice.title));
         if let Some(name) = account_name {
@@ -114,7 +119,8 @@ impl Notifications {
         content.setThreadIdentifier(&NSString::from_str(&notice.account));
         if notice.alert {
             content.setSound(Some(&UNNotificationSound::defaultSound()));
-        } else {
+        } else if content.respondsToSelector(sel!(setInterruptionLevel:)) {
+            // Since macOS 12. Before, it changes with a banner, without a sound.
             content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
         }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
@@ -127,10 +133,12 @@ impl Notifications {
     }
 
     pub fn withdraw(self, account: &str, chat: &str) {
-        let identifiers = NSArray::from_retained_slice(&[identifier(account, chat)]);
-        let center = UNUserNotificationCenter::currentNotificationCenter();
-        center.removePendingNotificationRequestsWithIdentifiers(&identifiers);
-        center.removeDeliveredNotificationsWithIdentifiers(&identifiers);
+        autoreleasepool(|_| {
+            let identifiers = NSArray::from_retained_slice(&[identifier(account, chat)]);
+            let center = UNUserNotificationCenter::currentNotificationCenter();
+            center.removePendingNotificationRequestsWithIdentifiers(&identifiers);
+            center.removeDeliveredNotificationsWithIdentifiers(&identifiers);
+        });
     }
 
     pub fn withdraw_all(self) {

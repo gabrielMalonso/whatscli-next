@@ -2,7 +2,7 @@
 
 While the app is open, also hidden or behind another window, a message that arrives in any account shows a notification of the system. The number on the Dock icon is how many chats are unread. For now, only on macOS.
 
-Like WhatsApp, a notification says who wrote and what: the text in one line, or a photo, audio or file in few words, as the list does. In a group the title is the group's name and the text starts with the person. With several accounts, a line names the account. Clicking it brings the window forward and opens the chat, which marks nothing read.
+Like WhatsApp, a notification says who wrote and what: the text in one line, or a photo, audio or file in few words, as the list does. In a group the title is the group's name and the text starts with the person; a mention says `@contato`, because the runtime does not tell who it names. With several accounts, a line names the account. Clicking it brings the window forward and opens the chat, which marks nothing read.
 
 ## What notifies
 
@@ -12,7 +12,7 @@ The rules are the terminal interface's ([its guide](../../tui/README.md)), with 
 - **Not the chat on screen** while the window has the keyboard.
 - **Not what came while the app could not read the journal for more than a minute**, such as while the computer slept. The number still counts it.
 - **One notification for each chat**, with its newest message. It makes a sound and shows a banner only after 30 seconds without messages in that chat, or once you have seen it here; until then its text changes in silence. An edit changes its text in silence too.
-- **It goes away** when the chat is opened here, when it is read or archived anywhere, and when its message is deleted. All of them go when the app ends, or when it next opens after a crash.
+- **It goes away** when the chat is opened here, when it is read or archived anywhere, and when its message is deleted, for everyone or only for you. All of them go when the app ends, or when it next opens after a crash.
 
 ## The number
 
@@ -34,7 +34,7 @@ System Settings › Notifications decides the rest: whether the app may notify, 
 
 ## How it works
 
-- `crates/bridge/src/news.rs` decides, and `wording.rs` says it. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
+- `crates/bridge/src/news.rs` decides, from what `journal.rs` reads, and `wording.rs` says it. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
 - `src-tauri/src/notify.rs` talks to macOS (`UNUserNotificationCenter`). It has all the code that Rust cannot check. Tauri's own plugin cannot replace, group or withdraw a notification there.
 - The page only says which chat is on screen (`set_open_chat`), and hears which one to open. It has no permission over notifications.
 
@@ -42,7 +42,8 @@ A hidden window reads the journal every 10 seconds, so a notification can take t
 
 ## Limits
 
-- **Only an `.app` notifies**: macOS ends any other program that asks for it. `pnpm app` and the plain executable of `pnpm app:build` still show the number, not notifications.
+- **Only an `.app` notifies**: macOS ends any other program that asks for it. `pnpm app` and the plain executable of `pnpm app:build` still show the number, not notifications. No command here makes the `.app`: put the executable in `Contents/MacOS` of one, with an `Info.plist` that names it and an identifier, and sign it with `codesign --force -s -`.
 - **Muted chats notify too, for now.** The runtime does not know which chats are muted. When it does, `notifies` in `news.rs` is the place to leave them out.
+- Before macOS 12, a silent change shows a banner too.
 - **Linux** has neither notifications nor the number yet. A click there probably needs an installed `.desktop` file.
 - WhatsApp's marks, such as `*bold*`, show as they were typed.
