@@ -97,7 +97,7 @@ const icon = {
   reaction: '\u{f01f2}',
 };
 
-export type Hit = {
+type Hit = {
   x: number;
   y: number;
   w: number;
@@ -106,7 +106,7 @@ export type Hit = {
   /** What a right click here is about. */
   menu?: MenuTarget;
 };
-export type Area = 'list' | 'messages' | 'agents';
+type Area = 'list' | 'messages' | 'agents';
 export type View = {
   canvas: Canvas;
   hits: Hit[];

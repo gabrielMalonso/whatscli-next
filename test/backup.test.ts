@@ -70,7 +70,7 @@ function logical(db: DatabaseSync) {
 function seed(store: Store): RequestRecord {
   const auth = sqliteAuth(store);
   auth.save({ me: { id: pn, name: 'Fictional account' }, registered: false });
-  auth.state.keys.set({
+  void auth.state.keys.set({
     'app-state-sync-key': {
       fixture: { keyData: Buffer.from('FICTIONAL_AUTH_KEY') },
     },
