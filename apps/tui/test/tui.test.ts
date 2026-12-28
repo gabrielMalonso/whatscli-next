@@ -2304,10 +2304,26 @@ test('a conflict splits the person in two, and no draft moves to the other one',
   mixed.model.act({ do: 'open', jid: marina });
   helena.pair = 'conflict';
   await mixed.model.refresh(true);
+  const check = /se separaram.*Confira o rascunho/;
+  // Said at once, and again after passing over the chat before it loads.
+  mixed.model.act({ do: 'open', jid: helenaLid });
+  assert.match(mixed.model.notice ?? '', check);
+  mixed.model.act({ do: 'open', jid: marina });
   mixed.model.act({ do: 'open', jid: helenaLid });
   await settle();
   assert.equal(mixed.model.draft, 'para o LID para o número');
-  assert.match(mixed.model.notice ?? '', /se separaram.*Confira o rascunho/);
+  assert.match(mixed.model.notice ?? '', check);
+  // Also when they separate with such text in the open chat, which keeps it.
+  mixed.press('\x15');
+  helena.pair = 'joined';
+  await mixed.model.refresh(true);
+  mixed.model.act({ do: 'bottom' });
+  mixed.press('texto');
+  mixed.model.notice = null;
+  helena.pair = 'conflict';
+  await mixed.model.refresh(true);
+  assert.equal(mixed.model.draft, 'texto');
+  assert.match(mixed.model.notice ?? '', check);
 
   // A refused answer does not join text written for the other JID.
   helena.pair = 'before';

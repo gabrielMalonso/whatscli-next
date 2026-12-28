@@ -356,6 +356,7 @@ const unreactable = new Set([
 ]);
 
 const separated = 'Os dois endereços desta pessoa se separaram.';
+const mayBeForEither = `${separated} Confira o rascunho antes de enviar.`;
 
 /** Why the runtime refused, for the owner. Refusals change nothing. */
 const refusals: Record<string, string> = {
@@ -496,7 +497,7 @@ export class Model {
   private readonly drafts = new Map<string, Draft>();
   /** The JID the text in the box was written for, since the box was empty. */
   private draftFor = '';
-  /** Whether the text comes from when both JIDs were one chat. */
+  /** Whether the text comes from when both JIDs were one chat, since the box was empty. */
   private draftJoined = false;
   /** The JIDs whose messages are loaded. */
   private loaded = '';
@@ -830,7 +831,7 @@ export class Model {
       this.warn(
         `${separated} A resposta foi cancelada${this.draft ? ', e o texto continua aqui' : ''}.`,
       );
-    }
+    } else if (before?.joined && !row.joined) this.warn(mayBeForEither);
   }
 
   /** Empties the text box, keeping what it had under the JID it was written for. */
@@ -840,7 +841,7 @@ export class Model {
       this.drafts.set(this.draftFor, {
         text: [left?.text, this.draft].filter(Boolean).join('\n'),
         quote: this.quote ?? left?.quote ?? null,
-        joined: !!this.current?.joined || !!left?.joined,
+        joined: !!this.current?.joined || this.draftJoined || !!left?.joined,
       });
     }
     this.draft = '';
@@ -960,7 +961,7 @@ export class Model {
       this.takeDraft(jidsOf({ jid, joined }));
       // They separated while this text was put away: it may be for either.
       if (this.draft && this.draftJoined && !joined && !this.notice)
-        this.warn(`${separated} Confira o rascunho antes de enviar.`);
+        this.warn(mayBeForEither);
     }
     this.loadingMessages = false;
     const ids = new Set(page.map((message) => message.id));
@@ -1384,6 +1385,8 @@ export class Model {
     this.hasOlder = false;
     this.loadingMessages = true;
     this.notice = null;
+    if (row && !row.joined && this.draft && this.draftJoined)
+      this.warn(mayBeForEither);
     this.opened = true;
     void this.refresh();
   }
@@ -1805,12 +1808,12 @@ export class Model {
     const current = this.has(jid) && (empty || this.draftFor === jid);
     if (current) this.draftFor = jid;
     const newer = current
-      ? { text: this.draft, quote: this.quote }
+      ? { text: this.draft, quote: this.quote, joined: this.draftJoined }
       : this.drafts.get(jid);
     const draft = {
       text: newer?.text ? `${text}\n${newer.text}` : text,
       quote: quote ?? newer?.quote ?? null,
-      joined: item.joined,
+      joined: item.joined || !!newer?.joined,
     };
     if (current) {
       this.draft = draft.text;
@@ -1842,7 +1845,7 @@ export class Model {
     const item: Outgoing = {
       jid,
       writtenFor: this.draftFor,
-      joined: !!this.current.joined,
+      joined: !!this.current.joined || this.draftJoined,
       text,
       quote,
       at: Math.floor(this.now() / 1000),
