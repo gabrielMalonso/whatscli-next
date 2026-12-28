@@ -51,9 +51,9 @@ jobs:
           package_json_file: apps/desktop/package.json
           run_install: false
 
-      - name: Install the system's web view library
+      - name: Install the system's web view library, its WebDriver and a virtual screen
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb
 
       - name: Restore Rust dependencies and builds
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -75,6 +75,26 @@ jobs:
 
       - name: Build the app
         run: pnpm app:build
+
+      - name: Build the fictional server
+        if: runner.os == 'Linux'
+        run: cargo build --locked -p fictional-server
+
+      - name: Use the built app from end to end
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: pnpm run e2e
+
+      # Also when a test passed only on its second try. Everything in it is invented.
+      - name: Keep the screens and logs of what failed
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-e2e
+          path: apps/desktop/.tmp/e2e
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
   macos:
     name: Desktop app on macOS
