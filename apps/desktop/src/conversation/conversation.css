@@ -9,19 +9,33 @@
 
   > header {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--space-large);
-    align-items: baseline;
-    padding: var(--space) var(--space-large);
-    border-bottom: var(--separator) solid var(--line);
-    background: var(--surface);
+    gap: calc(var(--space) * 1.5);
+    align-items: center;
+    height: var(--bar);
+    padding: 0 var(--space-large);
+  }
+
+  .avatar {
+    flex: none;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+  }
+
+  /* One line, or two when there is more to say. */
+  .who {
+    min-width: 0;
+  }
+
+  .more-of-it {
+    display: flex;
+    gap: calc(var(--space) * 1.5);
   }
 
   h2 {
     min-width: 0;
     overflow: hidden;
-    font-size: var(--font-size-title);
-    font-weight: 600;
+    font-size: var(--font-size-name);
+    font-weight: var(--font-weight-strong);
     text-overflow: ellipsis;
     white-space: nowrap;
     user-select: text;
@@ -30,8 +44,15 @@
   .unnamed,
   .detail {
     color: var(--text-soft);
-    font-weight: 400;
+    font-weight: var(--font-weight);
     user-select: text;
+  }
+
+  .detail {
+    overflow: hidden;
+    font-size: var(--font-size-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .strip {
@@ -39,8 +60,10 @@
     flex-wrap: wrap;
     gap: var(--space) var(--space-large);
     align-items: center;
+    margin: 0 calc(var(--space) * 1.5) var(--space);
     padding: var(--space) var(--space-large);
-    border-bottom: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    background: var(--surface);
     color: var(--waiting);
     overflow-wrap: anywhere;
     white-space: pre-line;
@@ -48,9 +71,10 @@
   }
 
   button {
-    padding: calc(var(--space) / 2) var(--space);
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
     border: var(--separator) solid var(--line);
-    background: var(--selected);
+    border-radius: var(--radius-full);
+    background: var(--surface);
     color: var(--text);
     font: inherit;
   }
@@ -61,8 +85,8 @@
 
   button:focus-visible,
   .area:focus-visible {
-    outline: var(--separator) solid var(--focus);
-    outline-offset: calc(-1 * var(--separator));
+    outline: var(--ring) solid var(--focus);
+    outline-offset: calc(-1 * var(--ring));
   }
 
   .history {
@@ -93,7 +117,7 @@
   .day {
     color: var(--text-soft);
     font-size: var(--font-size-small);
-    font-weight: 400;
+    font-weight: var(--font-weight);
     text-align: center;
   }
 
@@ -106,33 +130,28 @@
     display: flow-root;
     max-width: var(--conversation-width);
     margin: 0 auto;
-    padding: 0 var(--space-large) var(--space-large);
+    padding: 0 var(--space-side) var(--space-large);
     list-style: none;
   }
 
   .entry {
     /* Padding, not margin: the scroller measures rows. */
-    padding-top: var(--space);
+    padding-top: var(--gap-turn);
     user-select: text;
   }
 
   .joined {
-    padding-top: calc(var(--space) / 4);
+    padding-top: var(--gap);
   }
 
   .day {
-    display: flex;
-    gap: var(--space-large);
-    align-items: center;
-    padding: var(--space) 0 var(--space-large);
+    width: fit-content;
+    margin: 0 auto var(--gap-turn);
+    padding: 0 calc(var(--space) * 1.5);
+    border-radius: var(--radius-small);
+    background: var(--incoming);
+    line-height: var(--chip);
     user-select: none;
-  }
-
-  .day::before,
-  .day::after {
-    flex: 1;
-    border-top: var(--separator) solid var(--line);
-    content: '';
   }
 
   .event {
@@ -143,10 +162,9 @@
     position: relative;
     display: flow-root;
     width: fit-content;
-    max-width: min(86%, var(--bubble-width));
-    padding: calc(var(--space) * 0.75) var(--space);
-    border-left: calc(3 * var(--separator)) solid transparent;
-    border-radius: var(--bubble-radius);
+    max-width: min(80%, var(--bubble-width));
+    padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
+    border-radius: var(--radius-medium);
     background: var(--incoming);
     overflow-wrap: anywhere;
   }
@@ -158,7 +176,6 @@
   }
 
   .agent .bubble {
-    border-left-color: var(--agent);
     background: var(--by-agent);
   }
 
@@ -170,16 +187,18 @@
     overflow: hidden;
     color: var(--tone, var(--good));
     font-size: var(--font-size-small);
-    font-weight: 600;
+    font-weight: var(--font-weight-strong);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .quote {
-    margin-bottom: calc(var(--space) / 2);
-    padding: calc(var(--space) / 2) var(--space);
-    border-left: calc(3 * var(--separator)) solid var(--tone, var(--good));
-    border-radius: var(--detail-radius);
+    /* Closer to the edge than the text. */
+    margin: 0 calc(var(--bubble-top) - var(--bubble-side))
+      calc(var(--space) / 2);
+    padding: calc(var(--space) / 2) var(--bubble-side);
+    border-left: var(--stripe) solid var(--tone, var(--good));
+    border-radius: var(--radius-small);
     background: var(--shade);
   }
 
@@ -247,7 +266,7 @@
   blockquote {
     margin: calc(var(--space) / 2) 0;
     padding-left: var(--space);
-    border-left: calc(3 * var(--separator)) solid var(--message-soft);
+    border-left: var(--stripe) solid var(--message-soft);
     color: var(--message-soft);
   }
 
@@ -261,6 +280,7 @@
   pre {
     margin: calc(var(--space) / 2) 0;
     padding: var(--space);
+    border-radius: var(--radius-small);
   }
 
   /* After the last line of text when it fits, else below it. */
@@ -294,6 +314,8 @@
     top: 0;
     left: 100%;
     margin-left: calc(var(--space) / 2);
+    display: flex;
+    padding: var(--space);
     border-color: transparent;
     background: none;
     opacity: 0;
@@ -313,7 +335,7 @@
 
   .by {
     color: var(--agent);
-    font-weight: 600;
+    font-weight: var(--font-weight-strong);
   }
 
   /* Over the lower edge of the bubble, with room for it before the next one. */
@@ -329,7 +351,7 @@
     gap: calc(var(--space) / 2);
     padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
     border: var(--separator) solid var(--background);
-    border-radius: var(--writing-radius);
+    border-radius: var(--radius-full);
     background: var(--incoming);
     font-size: var(--font-size-small);
     line-height: var(--icon);

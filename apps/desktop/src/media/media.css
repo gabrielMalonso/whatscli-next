@@ -17,16 +17,27 @@
     position: relative;
     display: grid;
     place-items: center;
+    /* Closer to the edge of the bubble than words are. */
+    --beside: calc(var(--bubble-side) - var(--bubble-edge));
     width: calc(var(--photo-size) * min(1, var(--ratio)));
-    max-width: 100%;
+    max-width: calc(100% + 2 * var(--beside));
+    margin: 0 calc(-1 * var(--beside));
     aspect-ratio: var(--ratio);
     overflow: hidden;
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-inside);
     background: var(--shade);
+  }
+
+  .photo:first-child {
+    margin-top: calc(var(--bubble-edge) - var(--bubble-top));
   }
 
   .photo:has(+ *:not(.meta)) {
     margin-bottom: calc(var(--space) / 2);
+  }
+
+  .photo-only .photo {
+    margin-bottom: calc(var(--bubble-edge) - var(--bubble-bottom));
   }
 
   .photo button:has(> img) {
@@ -181,7 +192,7 @@
     width: fit-content;
     margin: 0;
     padding: 0 calc(var(--space) * 0.75);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-full);
     background: var(--over-photo);
     color: var(--text);
   }
@@ -201,7 +212,8 @@
     height: calc(var(--icon) * 2);
     border: calc(2 * var(--separator)) solid var(--message-soft);
     border-top-color: transparent;
-    border-radius: 50%;
+    border-radius: var(--radius-full);
+    corner-shape: var(--corner-turning);
     animation: media-loading 1s linear infinite;
   }
 
@@ -211,7 +223,7 @@
     gap: calc(var(--space) / 2);
     justify-items: center;
     padding: var(--space);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-inside);
     background: var(--over-photo);
     color: var(--text);
     font-size: var(--font-size-small);
@@ -236,7 +248,7 @@
     place-items: center;
     padding: var(--space);
     border: 0;
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: none;
   }
 
@@ -252,7 +264,7 @@
 
   .audio .rate {
     padding: 0 calc(var(--space) / 2);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-full);
     font-size: var(--font-size-small);
   }
 
@@ -269,7 +281,7 @@
     touch-action: none;
     width: 100%;
     height: calc(var(--icon) * 1.75);
-    border-radius: var(--detail-radius);
+    border-radius: var(--radius-small);
   }
 
   .track:has(:focus-visible) {

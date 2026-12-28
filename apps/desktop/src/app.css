@@ -1,6 +1,9 @@
-* {
+*,
+::before,
+::after {
   box-sizing: border-box;
   margin: 0;
+  corner-shape: var(--corner);
 }
 
 html,
@@ -14,6 +17,10 @@ body {
   color: var(--text);
   font: var(--font-size) / var(--line-height) var(--font);
   cursor: default;
+}
+
+strong {
+  font-weight: var(--font-weight-strong);
 }
 
 .layout {
@@ -31,13 +38,17 @@ body {
   margin: 0 auto;
   padding: var(--space) var(--space-large);
   border: var(--separator) solid var(--waiting);
-  border-radius: var(--bubble-radius);
-  background: var(--selected);
+  border-radius: var(--radius-medium);
+  background: var(--surface);
   color: var(--waiting);
   pointer-events: none;
 }
 
 .accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-row);
+  padding: var(--space);
   overflow: hidden auto;
   background: var(--surface);
   border-right: var(--separator) solid var(--line);
@@ -46,13 +57,13 @@ body {
 .account {
   position: relative;
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: center;
   gap: calc(var(--space) / 2);
-  width: 100%;
-  padding: var(--space-large) calc(var(--space) / 2);
+  padding: calc(var(--space) * 1.5) calc(var(--space) / 2);
   border: 0;
-  border-bottom: var(--separator) solid var(--line);
+  border-radius: var(--radius-row);
   background: none;
   color: inherit;
   font: inherit;
@@ -60,14 +71,17 @@ body {
   text-align: center;
 }
 
-.account:hover,
+.account:hover {
+  background: var(--hover);
+}
+
 .account[aria-current='true'] {
   background: var(--selected);
 }
 
 .account:focus-visible {
-  outline: var(--separator) solid var(--focus);
-  outline-offset: calc(-1 * var(--separator));
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--ring));
 }
 
 .tile {
@@ -75,14 +89,14 @@ body {
   place-items: center;
   width: var(--avatar-small);
   height: var(--avatar-small);
-  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--selected);
   color: var(--text-soft);
   font-size: var(--font-size);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .account[aria-current='true'] .tile {
-  border-color: var(--text-soft);
   color: var(--text);
 }
 
@@ -95,14 +109,16 @@ body {
 
 .unread {
   position: absolute;
-  top: calc(var(--space) * 1.25);
+  top: var(--space);
   left: calc(50% + var(--avatar-small) / 4);
-  min-width: var(--icon);
+  min-width: var(--count);
   padding: 0 calc(var(--space) / 2);
+  border-radius: var(--radius-full);
   background: var(--good);
   color: var(--background);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
+  line-height: var(--count);
 }
 
 .state {
@@ -122,6 +138,7 @@ body {
   content: '';
   width: var(--mark);
   height: var(--mark);
+  border-radius: var(--radius-full);
   background: var(--tone);
 }
 
@@ -145,6 +162,7 @@ body {
 }
 
 .reading-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -178,16 +196,25 @@ body {
     visibility: hidden;
   }
 
+  /* At the start of the conversation's own header, which leaves room for it. */
   .back {
-    display: flex;
-    align-items: center;
-    gap: var(--space);
-    padding: var(--space) var(--space-large);
+    position: absolute;
+    top: calc((var(--bar) - var(--avatar-small)) / 2);
+    left: var(--space);
+    display: grid;
+    place-items: center;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+    padding: 0;
     border: 0;
-    border-bottom: var(--separator) solid var(--line);
-    background: var(--surface);
+    border-radius: var(--radius-full);
+    background: none;
     color: inherit;
     font: inherit;
+  }
+
+  .reading-pane .conversation > header {
+    padding-left: calc(var(--avatar-small) + 2 * var(--space));
   }
 
   .back:hover {
@@ -195,8 +222,8 @@ body {
   }
 
   .back:focus-visible {
-    outline: var(--separator) solid var(--focus);
-    outline-offset: calc(-1 * var(--separator));
+    outline: var(--ring) solid var(--focus);
+    outline-offset: calc(-1 * var(--ring));
   }
 }
 
@@ -207,8 +234,8 @@ body {
 
 .details h1 {
   margin-bottom: var(--space-large);
-  font-size: var(--font-size-title);
-  font-weight: 600;
+  font-size: var(--font-size-name);
+  font-weight: var(--font-weight-strong);
   overflow-wrap: anywhere;
 }
 
@@ -223,8 +250,8 @@ body {
 .command {
   max-width: var(--reading-width);
   margin-bottom: var(--space-large);
-  padding: var(--space);
-  border: var(--separator) solid var(--line);
+  padding: calc(var(--space) * 1.5) var(--space-large);
+  border-radius: var(--radius-small);
   background: var(--surface);
   font: var(--font-size-small) / var(--line-height) var(--font-code);
   overflow-wrap: anywhere;

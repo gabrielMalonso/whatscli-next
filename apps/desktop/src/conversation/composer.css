@@ -1,10 +1,10 @@
 .composer {
   grid-row: 5;
-  padding: var(--space) var(--space-large);
-  border-top: var(--separator) solid var(--line);
-  background: var(--surface);
+  padding: calc(var(--space) / 2) calc(var(--space) * 1.5)
+    calc(var(--space) * 1.5);
 
   .closed {
+    padding: var(--space);
     color: var(--text-soft);
     text-align: center;
   }
@@ -14,7 +14,7 @@
     gap: var(--space-large);
     align-items: center;
     justify-content: space-between;
-    padding-bottom: var(--space);
+    padding: 0 var(--space) var(--space);
     color: var(--waiting);
     overflow-wrap: anywhere;
     user-select: text;
@@ -34,6 +34,8 @@
   }
 
   .cancel {
+    display: flex;
+    padding: var(--space);
     border-color: transparent;
     background: none;
   }
@@ -47,23 +49,25 @@
 
   .field {
     display: grid;
-    max-height: var(--writing-height);
+    min-height: var(--writing);
+    max-height: var(--writing-max);
     overflow: hidden;
-    border: var(--separator) solid var(--line);
-    border-radius: var(--writing-radius);
+    border-radius: var(--radius-large);
     background: var(--incoming);
   }
 
   .field:focus-within {
-    border-color: var(--focus);
+    outline: var(--ring) solid var(--focus);
+    outline-offset: calc(-1 * var(--ring));
   }
 
   .field::after,
   textarea {
     grid-area: 1 / 1;
     min-width: 0;
-    max-height: var(--writing-height);
-    padding: var(--space) var(--space-large);
+    max-height: var(--writing-max);
+    /* One line stands in the middle. */
+    padding: calc((var(--writing) - 1lh) / 2) var(--space-large);
     border: 0;
     font: inherit;
     overflow-wrap: anywhere;
@@ -91,13 +95,18 @@
   .send {
     display: grid;
     place-items: center;
-    width: var(--send);
-    height: var(--send);
+    width: var(--control);
+    height: var(--control);
+    /* Beside the last line. */
+    margin-bottom: calc((var(--writing) - var(--control)) / 2);
     padding: 0;
     border: 0;
-    border-radius: 50%;
     background: var(--good);
     color: var(--background);
+  }
+
+  .send:focus-visible {
+    outline-offset: var(--ring);
   }
 
   .send:disabled {
