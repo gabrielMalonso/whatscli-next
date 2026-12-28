@@ -13,8 +13,8 @@ import type { Label } from '../list/text.ts';
 import { rows } from './message.ts';
 import type { Fields } from './message.ts';
 
-/** Sends of the CLI's terminal interface are the owner's own (apps/tui/src/tui-model.ts). */
-const ownerKey = 'whatscli-tui-';
+/** The owner writes here and in the CLI's terminal interface (apps/tui/src/tui-model.ts). */
+const ownerKeys = ['whatscli-desktop-', 'whatscli-tui-'];
 const attemptKind = 'operation-attempt';
 /** Contacts read at once, so the messages keep their turn at the bridge. */
 const readsAtOnce = 2;
@@ -24,6 +24,8 @@ type Person = {
   labels: readonly Label[];
   phone: string | null;
   conflict: boolean;
+  /** Whether a number is proven to be one person with a LID. */
+  paired: boolean;
   readAt: number;
   /** Whether the runtime answered, even if only to say that it does not know them. */
   answered: boolean;
@@ -78,10 +80,17 @@ export class People {
     return this.complete;
   }
 
+  /** The key a message was sent under, when the runtime recorded one. */
+  keyOf(id: string): string | undefined {
+    return this.sends.get(id);
+  }
+
   /** Whether an agent sent this message of the account. */
   isAgent(id: string): boolean {
     const key = this.sends.get(id);
-    return key !== undefined && !key.startsWith(ownerKey);
+    return (
+      key !== undefined && !ownerKeys.some((prefix) => key.startsWith(prefix))
+    );
   }
 
   isSelf(jid: string): boolean {
@@ -121,6 +130,10 @@ export class People {
     return phone ? formatPhone(oneLine(phone)) : null;
   }
 
+  /** Whether what is sent to this number goes on to the person's LID. */
+  readonly movedOn = (jid: string): boolean =>
+    this.people.get(jid)?.paired ?? false;
+
   conflict(jid: string): boolean {
     return this.people.get(jid)?.conflict ?? false;
   }
@@ -136,6 +149,13 @@ export class People {
       void this.readContacts();
   }
 
+  /** Reads a contact now: who they are may have changed. What was known stays meanwhile. */
+  reread(jid: string): void {
+    const known = this.people.get(jid);
+    if (known) this.people.set(jid, { ...known, readAt: 0 });
+    this.want([jid]);
+  }
+
   private async readContacts(): Promise<void> {
     this.reading++;
     for (let jid; (jid = this.wanted.shift());) {
@@ -145,6 +165,7 @@ export class People {
         labels: [],
         phone: null,
         conflict: false,
+        paired: false,
         answered: false,
       };
       this.people.set(jid, { ...(known ?? waiting), readAt: Date.now() });
@@ -313,6 +334,7 @@ function readPerson(answer: unknown): Person {
     }),
     phone: string(view?.phone),
     conflict: fields(view?.mapping)?.status === 'conflict',
+    paired: fields(view?.mapping)?.status === 'known',
     readAt: Date.now(),
     answered: true,
   };

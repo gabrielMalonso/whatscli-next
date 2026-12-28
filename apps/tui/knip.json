@@ -3,8 +3,5 @@
   "entry": ["test/*.test.ts", "eslint.config.mjs"],
   "project": ["{src,test}/**/*.ts"],
   "ignoreDependencies": ["baileys"],
-  "ignoreBinaries": ["tsc", "eslint", "prettier", "knip"],
-  "ignoreIssues": {
-    "src/{tui,tui-model,tui-view}.ts": ["exports", "types"]
-  }
+  "ignoreBinaries": ["tsc", "eslint", "prettier", "knip"]
 }

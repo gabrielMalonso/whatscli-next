@@ -13,6 +13,7 @@ const tell = (message: Record<string, unknown>) => process.send?.(message);
 async function answer(path: string): Promise<Response> {
   tell({ asked: path });
   if (path.startsWith('expired')) return new Response(null, { status: 410 });
+  if (path.startsWith('old')) return new Response(null, { status: 403 });
   const body = await encrypted(
     path.startsWith('big')
       ? Buffer.alloc(bigBytes, path)
@@ -60,7 +61,12 @@ export function createRuntime(options: RuntimeOptions) {
             throw Object.assign(new Error('Fictional answer of the phone'), {
               output: { statusCode: 404 },
             });
-          return { ...message, message: image('sent-again') };
+          return {
+            ...message,
+            message: image(
+              message.key.id === 'old-lost' ? 'old-still' : 'sent-again',
+            ),
+          };
         },
       }) as unknown as WASocket, // Deliberately partial SDK boundary.
   );

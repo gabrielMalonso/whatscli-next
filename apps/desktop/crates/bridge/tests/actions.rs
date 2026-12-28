@@ -1,0 +1,289 @@
+//! What the owner does: at most once, only in the named account, and never said to have failed
+//! when it may have happened.
+
+mod support;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use fictional_server::{Mood, World};
+use serde_json::{Value, json};
+use support::{App, Directory, answer, line, local, options, runtime};
+use whatscli_bridge::{Sent, Status};
+
+const ONE: &str = "12025550100";
+const TWO: &str = "12025550150";
+const JID: &str = "12025550101@s.whatsapp.net";
+
+fn key(last: u32) -> String {
+    format!("whatscli-desktop-00000000-0000-4000-8000-{last:012}")
+}
+
+fn send(text: &str) -> Value {
+    json!({ "command": "send", "key": key(1), "jid": JID, "text": text })
+}
+
+fn with(mut command: Value, field: &str, value: Value) -> Value {
+    command[field] = value;
+    command
+}
+
+fn without(mut command: Value, field: &str) -> Value {
+    command.as_object_mut().unwrap().remove(field);
+    command
+}
+
+#[tokio::test]
+async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let seen = runtime(
+        &directory,
+        Arc::new(move |request| {
+            if !request["key"].is_null() {
+                log.lock().unwrap().push(request.clone());
+            }
+            answer(request, ONE, 1)
+        }),
+    );
+    let mut app = App::start(vec![local(ONE, &directory)], options());
+    app.until_status(ONE, Status::Connected).await;
+    let target = json!({ "id": "M1", "fromMe": false });
+    let react = json!({
+        "command": "react", "key": key(2), "jid": JID, "target": target, "emoji": "👍",
+        "waitAckMs": 5000,
+    });
+    let archive = json!({
+        "command": "archive", "key": key(3), "jid": "120363000000001000@g.us", "value": true,
+        "ifLatestIncoming": "M1",
+    });
+    let mark = json!({
+        "command": "mark-read", "key": key(4), "jid": "900000001@lid", "value": false,
+        "ifLatestIncoming": null,
+    });
+    let good = [
+        send("oi"),
+        with(send("oi"), "quote", target.clone()),
+        react.clone(),
+        with(without(react.clone(), "emoji"), "remove", json!(true)),
+        archive.clone(),
+        mark.clone(),
+    ];
+    for request in &good {
+        assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
+        // No action is a read.
+        assert_eq!(app.call(ONE, request.clone()).await, Err("NOT_ALLOWED"));
+    }
+    let long = "a".repeat(64 * 1024 + 1);
+    for request in [
+        // Reads, and what the app never does.
+        json!({ "command": "status" }),
+        json!({ "command": "stop" }),
+        json!({ "command": "send-file", "key": key(1), "jid": JID, "path": "/etc/hosts" }),
+        // The account is the bridge's to say.
+        with(send("oi"), "expectAccount", json!(TWO)),
+        // An agent's key, one of the terminal interface, and one that is not unique.
+        with(send("oi"), "key", json!("agente-1")),
+        with(send("oi"), "key", json!(key(1).replace("desktop", "tui"))),
+        with(send("oi"), "key", json!("whatscli-desktop-1")),
+        send(" \n "),
+        send(&long),
+        with(send("oi"), "jid", json!("Astronauta Pipoca")),
+        with(send("oi"), "jid", json!("status@broadcast")),
+        with(send("oi"), "jid", json!("1@newsletter")),
+        with(send("oi"), "quote", json!({ "id": "M1" })),
+        with(react.clone(), "remove", json!(true)),
+        without(react.clone(), "emoji"),
+        with(without(react, "emoji"), "remove", json!(false)),
+        // Without the guard, a message nobody saw could be archived or marked.
+        without(archive, "ifLatestIncoming"),
+        without(mark, "ifLatestIncoming"),
+    ] {
+        let failed = app.act(ONE, request.clone()).await.unwrap_err();
+        assert_eq!(failed.fault.code(), "NOT_ALLOWED", "{request}");
+        assert_eq!(failed.sent, Sent::No);
+    }
+    let failed = app.act("12025550199", send("oi")).await.unwrap_err();
+    assert_eq!(
+        (failed.fault.code(), failed.sent),
+        ("UNKNOWN_ACCOUNT", Sent::No)
+    );
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), good.len());
+    assert!(asked.iter().all(|request| request["expectAccount"] == ONE));
+    assert_eq!(asked[4]["ifLatestIncoming"], "M1");
+    assert_eq!(asked[5].get("ifLatestIncoming"), Some(&Value::Null));
+    assert!(!seen.lock().unwrap().contains(&"stop".to_owned()));
+}
+
+/// The difference between giving the text back and never offering to send it again.
+#[tokio::test]
+async fn a_failure_says_whether_the_message_can_have_left() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let behavior = |request: &Value| {
+        let refuse = |code: &str, reason: &str| {
+            line(json!({
+                "id": request["id"], "ok": false, "code": code, "error": "<b>texto</b>",
+                "details": { "reason": reason },
+            }))
+        };
+        match request["text"].as_str() {
+            None => answer(request, ONE, 1),
+            Some("recusada") => refuse("PRECONDITION_FAILED", "mapping-conflict"),
+            Some("motivo-inventado") => refuse("PRECONDITION_FAILED", "<b>x</b>"),
+            Some("argumento") => refuse("INVALID_ARGUMENT", ""),
+            Some("estado-local") => refuse("LOCAL_STATE", ""),
+            Some("sem-codigo") => refuse("<b>x</b>", ""),
+            Some("fechou") => Some(Vec::new()),
+            Some("cortada") => Some(b"{\"ok\":true".to_vec()),
+            Some("estranha") => Some(b"{}\n".to_vec()),
+            _ => None,
+        }
+    };
+    let seen = runtime(&directory, Arc::new(behavior));
+    let mut app = App::start(vec![local(ONE, &directory)], options());
+    app.until_status(ONE, Status::Connected).await;
+    let cases = [
+        (
+            "recusada",
+            "PRECONDITION_FAILED",
+            Sent::No,
+            Some("mapping-conflict"),
+        ),
+        ("motivo-inventado", "PRECONDITION_FAILED", Sent::No, None),
+        ("argumento", "INVALID_ARGUMENT", Sent::No, None),
+        ("estado-local", "LOCAL_STATE", Sent::Unknown, None),
+        ("sem-codigo", "UNKNOWN", Sent::Unknown, None),
+        ("fechou", "NOT_RUNNING", Sent::Unknown, None),
+        ("cortada", "NOT_RUNNING", Sent::Unknown, None),
+        ("estranha", "PROTOCOL", Sent::Unknown, None),
+        ("calada", "TIMEOUT", Sent::Unknown, None),
+    ];
+    for (text, code, sent, reason) in cases {
+        let failed = app.act(ONE, send(text)).await.unwrap_err();
+        assert_eq!(
+            (failed.fault.code(), failed.sent, failed.reason),
+            (code, sent, reason),
+            "{text}"
+        );
+    }
+    // Each was asked once, whatever happened to it.
+    let sends = || {
+        let seen = seen.lock().unwrap();
+        seen.iter().filter(|command| *command == "send").count()
+    };
+    assert_eq!(sends(), cases.len());
+    assert!(!app.bridge.is_acting());
+
+    // Without a runtime to connect to, nothing can have left.
+    std::fs::remove_file(directory.join("control.sock")).unwrap();
+    let failed = app.act(ONE, send("oi")).await.unwrap_err();
+    assert_eq!(failed.sent, Sent::No);
+    assert_eq!(sends(), cases.len());
+}
+
+#[tokio::test]
+async fn an_action_waits_longer_than_a_read_and_the_reads_do_not_hold_it() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    runtime(
+        &directory,
+        Arc::new(|request| match request["command"].as_str() {
+            Some("chats") if request["limit"] == 5 => None,
+            _ => answer(request, ONE, 1),
+        }),
+    );
+    let slow = whatscli_bridge::Options {
+        timeout: Duration::from_secs(5),
+        ..options()
+    };
+    let mut app = App::start(vec![local(ONE, &directory)], slow);
+    app.until_status(ONE, Status::Connected).await;
+    let stuck = async {
+        tokio::join!(
+            app.chats(ONE),
+            app.chats(ONE),
+            app.chats(ONE),
+            app.chats(ONE)
+        )
+    };
+    tokio::select! {
+        _ = stuck => panic!("the reads are stuck"),
+        done = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            app.act(ONE, send("oi")).await
+        } => assert!(done.is_ok()),
+    }
+}
+
+/// The runtime answers for the account it holds, not for the one the socket had before.
+#[tokio::test]
+async fn an_action_never_reaches_another_account() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let linked = Arc::new(Mutex::new((ONE, 1)));
+    let now = linked.clone();
+    runtime(
+        &directory,
+        Arc::new(move |request| {
+            let (number, pid) = *now.lock().unwrap();
+            answer(request, number, pid)
+        }),
+    );
+    let slow = whatscli_bridge::Options {
+        interval: Duration::from_secs(60),
+        ..options()
+    };
+    let mut app = App::start(vec![local(ONE, &directory)], slow);
+    app.until_status(ONE, Status::Connected).await;
+    // The same account in another process did it: that is an answer, not a doubt.
+    *linked.lock().unwrap() = (ONE, 2);
+    assert!(app.act(ONE, send("oi")).await.is_ok());
+    app.until_status(ONE, Status::Connected).await;
+    *linked.lock().unwrap() = (TWO, 3);
+    let failed = app.act(ONE, send("oi")).await.unwrap_err();
+    assert_eq!(
+        (failed.fault.code(), failed.sent),
+        ("ACCOUNT_MISMATCH", Sent::No)
+    );
+    app.until_status(ONE, Status::WrongAccount).await;
+    let failed = app.act(ONE, send("oi")).await.unwrap_err();
+    assert_eq!(
+        (failed.fault.code(), failed.sent),
+        ("NOT_CONNECTED", Sent::No)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_without_an_answer_is_found_in_the_history_later() {
+    let root = Directory::new();
+    let [world, _] = World::pair();
+    let directory = root.account(ONE);
+    let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
+    let world = Arc::new(Mutex::new(world));
+    tokio::spawn(fictional_server::serve(listener, world.clone()));
+    let messages = json!({ "command": "messages", "jid": JID, "limit": 5, "offset": 0 });
+    {
+        let mut app = App::start(vec![local(ONE, &directory)], options());
+        app.until_status(ONE, Status::Connected).await;
+        world.lock().unwrap().set_mood(Mood::Lost);
+        let failed = app.act(ONE, send("Chegou?")).await.unwrap_err();
+        assert_eq!(failed.sent, Sent::Unknown);
+    }
+    // The app closed, and opens again.
+    let mut app = App::start(vec![local(ONE, &directory)], options());
+    app.until_status(ONE, Status::Connected).await;
+    let rows = app.call(ONE, messages).await.unwrap();
+    let sent = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["text"] == "Chegou?");
+    assert_eq!(sent.count(), 1);
+    let request = json!({ "command": "request", "key": key(1) });
+    let record = app.call(ONE, request).await.unwrap();
+    assert_eq!(record["messageId"], rows[0]["id"]);
+}

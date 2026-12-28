@@ -100,7 +100,7 @@ export type MessageView = {
   [key: string]: unknown;
 };
 
-export type ChatView = {
+type ChatView = {
   jid: string;
   archived: boolean | null;
   unread: boolean | null;

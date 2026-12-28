@@ -190,7 +190,7 @@ export class Scroller extends Component<Props, State> {
       this.setState((state) => extendDown(items, state, selecting(area)));
   };
 
-  private readonly toEnd = (): void => {
+  readonly toEnd = (): void => {
     this.setState({ first: null, last: null, leftAt: null });
   };
 

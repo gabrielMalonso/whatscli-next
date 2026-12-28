@@ -100,8 +100,13 @@ function Tick({ status }: { status: number | null }) {
 
 export type Author = { name: string; tone: number | null };
 
-function QuoteBox({ message, author }: { message: Message; author: Author }) {
-  const quote = message.quote!;
+export function QuoteBox({
+  quote,
+  author,
+}: {
+  quote: NonNullable<Message['quote']>;
+  author: Author;
+}) {
   const text = quote.deleted
     ? 'Mensagem apagada'
     : (quote.text ??
@@ -167,6 +172,10 @@ type RowProps = {
   quotedTone: number | null;
   target: boolean;
   onLanded: () => void;
+  /** Sent from here, and nobody knows whether it arrived. */
+  unconfirmed: boolean;
+  /** Answers this message, when it can be answered. */
+  onReply: ((message: Message) => void) | null;
 };
 
 /** Drawn again only when its own message, names or sender change. */
@@ -190,7 +199,7 @@ export const Row = memo(function Row(props: RowProps) {
           )}
           {quoted !== null && !message.deletion && (
             <QuoteBox
-              message={message}
+              quote={message.quote!}
               author={{ name: quoted, tone: quotedTone }}
             />
           )}
@@ -206,7 +215,24 @@ export const Row = memo(function Row(props: RowProps) {
               {clock(message.timestamp)}
             </time>
             {message.fromMe && <Tick status={message.status} />}
+            {props.unconfirmed && (
+              <span className="unconfirmed">
+                <Icon name="alert" /> Não confirmada. Confira no celular.
+              </span>
+            )}
           </span>
+          {props.onReply && (
+            <button
+              type="button"
+              className="reply"
+              tabIndex={-1}
+              aria-label="Responder"
+              title="Responder"
+              onClick={() => props.onReply!(message)}
+            >
+              <Icon name="reply" />
+            </button>
+          )}
           {message.reactions.length > 0 && (
             <div className="reactions" aria-label="Reações">
               {message.reactions.map(({ emoji, count }) => (

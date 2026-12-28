@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
+import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
+import type { Writing, Writings } from './conversation/writing.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { ListModel, Lists } from './list/model.ts';
@@ -74,11 +76,20 @@ function Details({ account }: { account: AccountView }) {
 }
 
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
-function Chats({ account, model }: { account: AccountView; model: ListModel }) {
+function Chats({
+  account,
+  model,
+  writing,
+}: {
+  account: AccountView;
+  model: ListModel;
+  writing: Writing;
+}) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(false);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
   return (
@@ -86,11 +97,13 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
       <List
         account={account}
         model={model}
+        writing={writing}
         box={rows}
         onOpen={() => {
+          // The chosen chat is drawn before it gets the keyboard, so what is typed from now
+          // on is for it, and nothing typed before is.
           flushSync(() => setReading(true));
-          // Only in a narrow window, where the list just left the screen.
-          back.current?.focus();
+          (box.current ?? back.current)?.focus();
         }}
         onSearch={showList}
       />
@@ -114,6 +127,8 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
             messageId={opened.messageId}
             turn={opened.turn}
             people={model.people}
+            writing={writing}
+            box={box}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>
@@ -123,10 +138,21 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
   );
 }
 
-export function App({ accounts, lists }: { accounts: Accounts; lists: Lists }) {
+export function App({
+  accounts,
+  lists,
+  writings,
+  closing,
+}: {
+  accounts: Accounts;
+  lists: Lists;
+  writings: Writings;
+  closing: Closing;
+}) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const [chosen, setChosen] = useState<string | null>(null);
   const current = views.find((view) => view.account === chosen) ?? views[0];
+  const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
   if (!current) return null;
   const model = lists.of(current.account);
   return (
@@ -152,9 +178,19 @@ export function App({ accounts, lists }: { accounts: Accounts; lists: Lists }) {
       </nav>
       {/* An open conversation stays, and says itself why the account is down. */}
       {current.status === 'connected' || model.opened ? (
-        <Chats key={current.account} account={current} model={model} />
+        <Chats
+          key={current.account}
+          account={current}
+          model={model}
+          writing={writings.of(current.account)}
+        />
       ) : (
         <Details account={current} />
+      )}
+      {asked && (
+        <p className="closing" role="alert">
+          Enviando uma mensagem. Feche de novo para sair assim mesmo.
+        </p>
       )}
     </div>
   );

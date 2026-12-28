@@ -103,7 +103,10 @@ test('its own identifiers, on any device', async () => {
 
 test('agents are told from the owner, also far back, and only then it is known', async () => {
   const events = Array.from({ length: 350 }, (_, index) =>
-    sent(index * 3 + 1, index % 2 ? 'agente' : 'whatscli-tui'),
+    sent(
+      index * 3 + 1,
+      ['whatscli-tui', 'agente', 'whatscli-desktop', 'agente'][index % 4]!,
+    ),
   );
   const { state, people } = setup(events);
   assert.equal(people.agentsKnown, false);

@@ -9,12 +9,13 @@ import {
 } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
+import type { Writing } from '../conversation/writing.ts';
 import { unreadText } from '../unread.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { Filter, Found, Item, ListModel } from './model.ts';
 import type { ChatRow } from './rows.ts';
-import { formatPhone, hue, initials, listTime, rich } from './text.ts';
+import { formatPhone, hue, initials, listTime, oneLine, rich } from './text.ts';
 import type { Span } from './text.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
@@ -49,12 +50,14 @@ const isTyping = (target: EventTarget | null) =>
 export function List({
   account,
   model,
+  writing,
   box,
   onOpen,
   onSearch,
 }: {
   account: AccountView;
   model: ListModel;
+  writing: Writing;
   /** The rows, for whoever gives them the keyboard back. */
   box: RefObject<HTMLDivElement | null>;
   onOpen: () => void;
@@ -299,7 +302,7 @@ export function List({
                 onClick={() => pick(item)}
               >
                 {item.type === 'chat' ? (
-                  <Chat chat={item.chat} model={model} />
+                  <Chat chat={item.chat} model={model} writing={writing} />
                 ) : (
                   <FoundMessage found={item.found} model={model} />
                 )}
@@ -355,9 +358,23 @@ function Tick({ status }: { status: number | null }) {
   return <Icon name={name} label={label} tone={tone} />;
 }
 
-function Chat({ chat, model }: { chat: ChatRow; model: ListModel }) {
+function Chat({
+  chat,
+  model,
+  writing,
+}: {
+  chat: ChatRow;
+  model: ListModel;
+  writing: Writing;
+}) {
   const { jid, title, named } = chat;
   const line = model.previewOf(chat);
+  const left = useSyncExternalStore(writing.subscribe, () =>
+    writing.left(chat.jids),
+  );
+  // The open chat shows its own text box.
+  const draft =
+    model.opened && chat.jids.includes(model.opened.jid) ? null : left;
   const unread = chat.unread === true;
   const letters = named ? initials(title) : '';
   return (
@@ -369,16 +386,25 @@ function Chat({ chat, model }: { chat: ChatRow; model: ListModel }) {
       <time className={unread ? 'fresh' : ''}>
         {listTime(chat.timestamp, model.now)}
       </time>
-      <span className={line.note ? 'preview note-text' : 'preview'}>
-        {line.agent && (
-          <Icon name="agent" label="Enviada por um agente" tone="agent" />
-        )}
-        <Tick status={line.status} />
-        {line.icon && <Icon name={line.icon} />}
-        <bdi>
-          <Text spans={line.text} />
-        </bdi>
-      </span>
+      {draft ? (
+        <span className="preview">
+          <span className={draft.refused ? 'draft bad' : 'draft'}>
+            {draft.refused ? 'Não enviada:' : 'Rascunho:'}
+          </span>
+          <bdi>{oneLine(draft.text)}</bdi>
+        </span>
+      ) : (
+        <span className={line.note ? 'preview note-text' : 'preview'}>
+          {line.agent && (
+            <Icon name="agent" label="Enviada por um agente" tone="agent" />
+          )}
+          <Tick status={line.status} />
+          {line.icon && <Icon name={line.icon} />}
+          <bdi>
+            <Text spans={line.text} />
+          </bdi>
+        </span>
+      )}
       {unread && <span className="mark" role="img" aria-label="Não lida" />}
     </>
   );

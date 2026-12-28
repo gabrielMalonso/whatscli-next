@@ -11,6 +11,8 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **Tauri 2.** The web side draws, Rust connects. The runtime can be on the same computer or on another one over SSH.
 - **Nothing new in the runtime for the app alone.** What the app needs from the runtime becomes a normal CLI feature, useful for agents too. Media is a mode of `download` in the socket protocol, open to any client of the socket but without a command of its own, because the CLI's stdout is JSON ([decision](../../../docs/decisions.md#output-contract)); agents gain the details in `media` and downloads that no longer wait for ever.
 - **Reading comes before acting.**
+- **Actions are a closed list, apart from the reads, and happen at most once.** The bridge takes `send`, `react`, `archive` and `mark-read` through a command of its own, checks each one, and never repeats one, also when the connection is lost. A failure says `sent: "no"` only when it is proven that nothing was done; the text then goes back to its box. Anything else is `unknown`, shown as "Não confirmada", and never offered again.
+- **Drafts live in memory only.** WhatsApp keeps them between runs; writing messages to disk here would be another decision.
 - **Audio transcription is built in**, from the [WhatsApp Audio Transcriber](https://github.com/gabrielMalonso/whatsapp-audio-transcriber) (MIT). It sends audio to Groq, so it runs on a click; automatic transcription, if added, is off by default and chosen per account.
 - **The look is steered by use**, so the theme stays in one place: `src/theme.css`.
 
@@ -25,7 +27,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 
 1. **Base**: project, checks, bridge, fictional server, connection state and unread count of each account.
 2. **Reading**: chat list, filters, conversation, search.
-3. **Acting**: text, quotes, reactions, archive, read and unread, with the same guards and wording as the terminal interface.
+3. **Acting**: first text, answers and drafts, then reactions, archive, read and unread, with the same guards and wording as the terminal interface.
 4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click.
 5. **Audio transcription** on a click.
 6. **Notifications and customization**: colors, font size, spacing.

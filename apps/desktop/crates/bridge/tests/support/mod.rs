@@ -13,7 +13,7 @@ use tokio::net::UnixStream;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
 use whatscli_bridge::settings::{AccountSettings, Place, RemoteDirectory};
-use whatscli_bridge::{Bridge, Event, Options, Status};
+use whatscli_bridge::{Bridge, Event, Failed, Options, Status};
 
 /// A private directory with a short path, removed at the end.
 pub struct Directory(pub PathBuf);
@@ -128,6 +128,7 @@ pub fn options() -> Options {
     Options {
         ssh: "/nonexistent/ssh".into(),
         timeout: Duration::from_millis(400),
+        action_timeout: Duration::from_millis(600),
         interval: Duration::from_millis(30),
         hidden_interval: Duration::from_secs(60),
         retry: Duration::from_millis(50),
@@ -185,6 +186,11 @@ impl App {
             json!({ "command": "chats", "limit": 5, "offset": 0 }),
         )
         .await
+    }
+
+    pub async fn act(&self, account: &str, request: Value) -> Result<Value, Failed> {
+        let data = self.bridge.act(account, request).await?;
+        Ok(serde_json::from_str(data.get()).unwrap())
     }
 
     pub async fn call(&self, account: &str, request: Value) -> Result<Value, &'static str> {
