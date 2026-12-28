@@ -1,0 +1,354 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Act, ActionCommand, Call } from '../bridge.ts';
+import { readMessages } from './message.ts';
+import type { Message } from './message.ts';
+import { quotable, withOutgoing, Writing, Writings } from './writing.ts';
+
+const pn = '12025550101@s.whatsapp.net';
+const lid = '900000001@lid';
+const other = '12025550102@s.whatsapp.net';
+const group = '120363000000001000@g.us';
+const account = '12025550100';
+const both = [lid, pn];
+
+const message = (change: Record<string, unknown> = {}): Message =>
+  readMessages(
+    [
+      {
+        jid: pn,
+        id: 'm1',
+        fromMe: false,
+        participant: null,
+        timestamp: 1000,
+        contentType: 'conversation',
+        text: 'Que horas fecha?',
+        ...change,
+      },
+    ],
+    pn,
+  )[0]!;
+
+const noKey = () => undefined;
+
+/** Every send waits until the test answers it. */
+function setup() {
+  const asked: ActionCommand[] = [];
+  const answers: { ok(data: unknown): void; fail(error: unknown): void }[] = [];
+  const act: Act = (_account, command) => {
+    asked.push(command);
+    return new Promise((ok, fail) => answers.push({ ok, fail }));
+  };
+  const requests = new Map<string, unknown>();
+  const call: Call = async (_account, command) =>
+    command.command === 'request' ? (requests.get(command.key) ?? null) : null;
+  const writing = new Writing(act, call, account, () => 2_000_000);
+  const rest = async () => {
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  };
+  const send = (jid = pn, online = true) =>
+    writing.send(jid, online, (quoted) =>
+      quotable(quoted, { account, jids: [pn], movedOn: () => false }),
+    );
+  return { writing, asked, answers, requests, rest, send };
+}
+const returned = (messageId = 'n1') => ({
+  attempt: 'sdk-returned',
+  acceptance: 'unknown',
+  messageId,
+});
+const states = (writing: Writing) => writing.outbox().map(({ state }) => state);
+
+test('a text is sent once, to the chat it was written in, with a key of its own', async () => {
+  const { writing, asked, answers, rest, send } = setup();
+  writing.write(pn, '  Às 18h.\nAté lá!  ');
+  assert.equal(send(), true);
+  // The box is empty before anything is answered, so a second Enter has nothing to send.
+  assert.equal(writing.draft(pn), null);
+  assert.equal(send(), false);
+  await rest();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(
+    { ...asked[0], key: '' },
+    { command: 'send', key: '', jid: pn, text: 'Às 18h.\nAté lá!' },
+  );
+  assert.match(asked[0]!.key, /^whatscli-desktop-[0-9a-f-]{36}$/);
+  assert.deepEqual(states(writing), ['sending']);
+  answers[0]!.ok(returned());
+  await rest();
+  // The SDK's return is not WhatsApp's: the clock stays.
+  assert.deepEqual(states(writing), ['sent']);
+  const drawn = withOutgoing([], writing.outbox(), account, false, noKey);
+  assert.equal(drawn[0]!.status, 1);
+  // It goes only when the runtime lists it.
+  writing.listed([pn], [message()], noKey);
+  assert.equal(writing.outbox().length, 1);
+  writing.listed([pn], [message({ id: 'n1', fromMe: true })], noKey);
+  assert.equal(writing.outbox().length, 0);
+  writing.write(pn, 'Outra');
+  send();
+  await rest();
+  assert.notEqual(asked[1]!.key, asked[0]!.key);
+});
+
+test('a message listed before its answer shows once', async () => {
+  const { writing, asked, rest, send } = setup();
+  writing.write(pn, 'Oi');
+  send();
+  await rest();
+  const listed = [message({ id: 'n1', fromMe: true, text: 'Oi' })];
+  const keyOf = (id: string) => (id === 'n1' ? asked[0]!.key : undefined);
+  assert.deepEqual(
+    withOutgoing(listed, writing.outbox(), account, false, keyOf),
+    listed,
+  );
+  writing.listed([pn], listed, keyOf);
+  assert.deepEqual(writing.outbox(), []);
+});
+
+test('an unknown end is never sent again, and later evidence settles it', async () => {
+  for (const failure of [
+    { code: 'TIMEOUT', sent: 'unknown' },
+    { code: 'NOT_RUNNING', sent: 'unknown' },
+    { code: 'LOCAL_STATE', sent: 'unknown' },
+    // The window's own failure proves nothing either.
+    new Error('ipc'),
+    'ipc',
+  ]) {
+    const { writing, asked, answers, requests, rest, send } = setup();
+    writing.write(pn, 'Oi');
+    send();
+    await rest();
+    answers[0]!.fail(failure);
+    await rest();
+    assert.deepEqual(states(writing), ['uncertain']);
+    assert.equal(writing.draft(pn), null);
+    const [drawn] = withOutgoing([], writing.outbox(), account, false, noKey);
+    assert.equal(drawn!.status, null);
+    await writing.check();
+    assert.deepEqual(states(writing), ['uncertain']);
+    requests.set(asked[0]!.key, returned());
+    await writing.check();
+    assert.deepEqual(states(writing), ['sent']);
+    assert.equal(writing.outbox()[0]!.messageId, 'n1');
+    assert.equal(asked.length, 1);
+  }
+  // The runtime can also answer that it does not know.
+  const { writing, asked, answers, requests, rest, send } = setup();
+  writing.write(pn, 'Oi');
+  send();
+  await rest();
+  answers[0]!.ok({ ...returned(), attempt: 'uncertain' });
+  await rest();
+  assert.deepEqual(states(writing), ['uncertain']);
+  requests.set(asked[0]!.key, {
+    ...returned(),
+    attempt: 'uncertain',
+    acceptance: 'server-ack',
+  });
+  await writing.check();
+  assert.deepEqual(states(writing), ['accepted']);
+  assert.equal(
+    withOutgoing([], writing.outbox(), account, false, noKey)[0]!.status,
+    2,
+  );
+});
+
+test('a refusal gives the text back, before what was written meanwhile', async () => {
+  const { writing, answers, rest, send } = setup();
+  writing.write(pn, 'Primeira');
+  send();
+  await rest();
+  writing.write(pn, 'segunda');
+  answers[0]!.fail({
+    code: 'PRECONDITION_FAILED',
+    sent: 'no',
+    reason: 'mapping-conflict',
+  });
+  await rest();
+  assert.deepEqual(writing.outbox(), []);
+  assert.equal(writing.draft(pn)!.text, 'Primeira\nsegunda');
+  assert.equal(writing.draft(pn)!.refused, true);
+  assert.match(writing.notice(pn)!, /^Não enviada: o número .* conflito/);
+  writing.write(pn, 'Primeira');
+  assert.equal(writing.draft(pn)!.refused, false);
+  // Without a connection it does not even leave the box.
+  assert.equal(send(pn, false), false);
+  assert.equal(writing.draft(pn)!.text, 'Primeira');
+  assert.match(writing.notice(pn)!, /Sem conexão/);
+  writing.write(pn, 'á'.repeat(40_000));
+  assert.equal(send(), false);
+  assert.match(writing.notice(pn)!, /longa demais/);
+});
+
+test('messages of one chat leave in order, and a stuck chat holds no other', async () => {
+  const { writing, asked, answers, rest, send } = setup();
+  for (const text of ['um', 'dois']) {
+    writing.write(pn, text);
+    send();
+  }
+  writing.write(other, 'três');
+  send(other);
+  await rest();
+  assert.deepEqual(
+    asked.map(({ text }) => text),
+    ['um', 'três'],
+  );
+  answers[0]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await rest();
+  assert.deepEqual(
+    asked.map(({ text }) => text),
+    ['um', 'três', 'dois'],
+  );
+});
+
+test('an answer goes to the address that stores its message', async () => {
+  const { writing, asked, rest } = setup();
+  const inLid = message({ jid: lid });
+  writing.settle(pn, both);
+  writing.quote(pn, inLid);
+  writing.write(pn, 'Às 18h');
+  const chat = { account, jids: both, movedOn: () => false };
+  assert.ok(writing.send(pn, true, (quoted) => quotable(quoted, chat)));
+  await rest();
+  assert.equal(asked[0]!.jid, lid);
+  assert.deepEqual(asked[0]!.quote, { id: 'm1', fromMe: false });
+  // The next text goes to the address the chat was opened with.
+  writing.write(pn, 'Certo?');
+  writing.send(pn, true, () => null);
+  const [answer] = withOutgoing(
+    [],
+    writing.outbox(),
+    account,
+    false,
+    noKey,
+  ).slice(-1);
+  assert.equal(answer!.quote?.participant, lid);
+  assert.equal(writing.outbox()[1]!.jid, pn);
+  // What can no longer be quoted is not sent without its quote.
+  writing.quote(pn, inLid);
+  writing.write(pn, 'Outra');
+  assert.equal(
+    writing.send(pn, true, () => null),
+    false,
+  );
+  assert.match(writing.notice(pn)!, /não pode mais ser citada/);
+  writing.quote(pn, null);
+  assert.equal(writing.draft(pn)!.text, 'Outra');
+});
+
+test('only what the runtime can quote is offered', () => {
+  const chat = { account, jids: [pn], movedOn: () => false };
+  const own = `${account}@s.whatsapp.net`;
+  const inGroup = { ...chat, jids: [group] };
+  assert.deepEqual(quotable(message(), chat), { id: 'm1', fromMe: false });
+  assert.deepEqual(quotable(message({ fromMe: true }), chat), {
+    id: 'm1',
+    fromMe: true,
+  });
+  assert.deepEqual(
+    quotable(message({ jid: group, participant: lid }), inGroup),
+    { id: 'm1', fromMe: false, participant: lid },
+  );
+  assert.ok(
+    quotable(message({ jid: group, fromMe: true, participant: own }), inGroup),
+  );
+  for (const [change, where] of [
+    [{ jid: other }, chat],
+    [{ id: null }, chat],
+    [{ text: null, contentType: 'imageMessage' }, chat],
+    [{ contentType: 'audioMessage' }, chat],
+    [{ stubType: 2 }, chat],
+    [{ deletion: { source: 'revoke' } }, chat],
+    [{ editOf: { id: 'x' } }, chat],
+    // The answer would go on to the LID, which does not have it.
+    [{}, { ...chat, jids: both }],
+    [{}, { ...chat, movedOn: () => true }],
+    [
+      { jid: lid, fromMe: true },
+      { ...chat, jids: both },
+    ],
+    [{ jid: group }, inGroup],
+    [{ jid: group, fromMe: true, participant: lid }, inGroup],
+  ] as const)
+    assert.equal(
+      quotable(message(change), where),
+      null,
+      JSON.stringify(change),
+    );
+});
+
+test('a draft never changes person when the two addresses separate', () => {
+  // Written in the chat opened under the number, then found from the LID's row.
+  const { writing } = setup();
+  writing.settle(pn, both);
+  writing.write(pn, 'É para o número');
+  writing.settle(lid, both);
+  assert.equal(writing.draft(lid)!.text, 'É para o número');
+  writing.settle(lid, [lid]);
+  assert.equal(writing.draft(lid), null);
+  assert.match(writing.notice(lid)!, /O rascunho ficou na outra conversa/);
+  assert.equal(writing.draft(pn)!.text, 'É para o número');
+  // It may have been meant for either, so it says so where it stayed.
+  writing.settle(pn, [pn]);
+  assert.match(writing.notice(pn)!, /Confira o rascunho/);
+  writing.dismiss(pn);
+  writing.settle(pn, [pn]);
+  assert.equal(writing.notice(pn), null);
+
+  // The message it answers is on the other side.
+  const answering = setup().writing;
+  answering.settle(pn, both);
+  answering.write(pn, 'Certo');
+  answering.quote(pn, message({ jid: lid }));
+  answering.settle(pn, [pn]);
+  assert.equal(answering.draft(pn)!.quote, null);
+  assert.equal(answering.draft(pn)!.text, 'Certo');
+  assert.match(answering.notice(pn)!, /A resposta foi cancelada/);
+});
+
+test('two accounts with the same contact share nothing', async () => {
+  const asked: string[] = [];
+  const act: Act = async (from) => {
+    asked.push(from);
+    return returned();
+  };
+  const writings = new Writings(act, async () => null);
+  const [one, two] = [writings.of('1'), writings.of('2')];
+  one.write(pn, 'da primeira');
+  assert.equal(two.draft(pn), null);
+  assert.equal(two.left([pn]), null);
+  two.write(pn, 'da segunda');
+  two.send(pn, true, () => null);
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual(asked, ['2']);
+  assert.equal(one.draft(pn)!.text, 'da primeira');
+  assert.equal(writings.of('1'), one);
+});
+
+test('what is on its way is the newest, and what nobody knows stays at its time', async () => {
+  const { writing, answers, rest, send } = setup();
+  writing.write(pn, 'incerta');
+  send();
+  await rest();
+  answers[0]!.fail({ sent: 'unknown' });
+  await rest();
+  writing.write(pn, 'nova');
+  send();
+  await rest();
+  const at = (timestamp: number) =>
+    message({ id: `t${timestamp}`, text: String(timestamp), timestamp });
+  const texts = (messages: Message[], hasOlder = false) =>
+    withOutgoing(messages, writing.outbox(), account, hasOlder, noKey).map(
+      ({ text }) => text,
+    );
+  assert.deepEqual(texts([at(2100), at(1900)]), [
+    'nova',
+    '2100',
+    'incerta',
+    '1900',
+  ]);
+  // Its place is before what is loaded, so it waits for it.
+  assert.deepEqual(texts([at(2100)], true), ['nova', '2100']);
+  assert.deepEqual(texts([at(2100)]), ['nova', '2100', 'incerta']);
+});

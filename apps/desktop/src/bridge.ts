@@ -33,7 +33,18 @@ export type ReadCommand =
   | { command: 'chat' | 'contact'; jid: string }
   | { command: 'messages'; jid: string; limit: number; offset: number }
   | { command: 'search'; query: string; limit: number; offset: number }
-  | { command: 'events'; after: number; tail?: number; kind: string };
+  | { command: 'events'; after: number; tail?: number; kind: string }
+  | { command: 'request'; key: string };
+
+/** What the owner does here. The Rust side has its own closed list and checks each one. */
+export type ActionCommand = {
+  command: 'send';
+  key: string;
+  jid: string;
+  text: string;
+  quote?: { id: string; fromMe: boolean; participant?: string };
+};
+
 /** Whether an account has, or can have, something that was not read yet. */
 export const isChange = (
   event: BridgeEvent,
@@ -46,6 +57,15 @@ export type Call = (account: string, command: ReadCommand) => Promise<unknown>;
 
 export const call: Call = (account, command) =>
   invoke('call', { account, command });
+
+/**
+ * Does one thing, at most once, and is never called again for the same key. It rejects with
+ * `sent: 'no'` only when nothing was done; with anything else, it may have been.
+ */
+export type Act = (account: string, command: ActionCommand) => Promise<unknown>;
+
+export const act: Act = (account, command) =>
+  invoke('act', { account, command });
 
 const changeListeners = new Map<string, Set<() => void>>();
 
@@ -60,9 +80,12 @@ export function onChanged(account: string, listener: () => void): () => void {
 /** Starts with every account's state. Rejects with why there are no accounts. */
 export function subscribe(
   onEvent: (event: BridgeEvent) => void,
+  /** The window was asked to close while an action is on its way, and stayed open. */
+  onClosing: () => void,
 ): Promise<void> {
-  const channel = new Channel<BridgeEvent>();
+  const channel = new Channel<BridgeEvent | { type: 'closing' }>();
   channel.onmessage = (event) => {
+    if (event.type === 'closing') return onClosing();
     onEvent(event);
     if (event.type === 'changed')
       changeListeners.get(event.account)?.forEach((listener) => listener());
