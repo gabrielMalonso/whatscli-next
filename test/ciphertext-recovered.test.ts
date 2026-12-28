@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
@@ -83,6 +84,7 @@ function start(directory: string) {
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
   return {
+    directory,
     runtime,
     ev,
     patches,
@@ -252,5 +254,149 @@ test('an update without content keeps an undecrypted or partially decrypted mess
     });
   } finally {
     await f.close();
+  }
+});
+
+const stub = {
+  messageStubType: CIPHERTEXT,
+  messageStubParameters: ['Fictional decryption failure'],
+};
+const reactionMessage = {
+  key: { remoteJid: jid, id: 'in-0', fromMe: true },
+  text: '👍',
+};
+const context = {
+  messageContextInfo: { messageSecret: new Uint8Array(32) },
+};
+
+/** Whether a row with this content beside the stub blocks a guarded read. */
+async function blocks(message: proto.IMessage | undefined) {
+  const f = fixture();
+  try {
+    f.receive(placeholder('x', 1700000110));
+    f.receive({
+      ...placeholder('x', 1700000110),
+      ...(message ? { message } : {}),
+    });
+    const key = { remoteJid: jid, id: 'x', fromMe: false };
+    f.ev.emit('messages.update', [
+      { key, update: { status: proto.WebMessageInfo.Status.READ } },
+      { key, update: stub },
+    ]);
+    f.ev.flush();
+    const guard = object(await latest(f)).id as string;
+    try {
+      await f.runtime.execute(markRead(guard));
+    } catch (error) {
+      const { details } = error as { details?: Record<string, unknown> };
+      assert.equal(details?.reason, 'unavailable-incoming');
+      assert.equal(f.patches.length, 0);
+      return true;
+    }
+    assert.equal(guard, 'in-0');
+    assert.equal(f.patches.length, 1);
+    return false;
+  } finally {
+    await f.close();
+  }
+}
+
+test('beside a decryption failure only an envelope stops counting', async () => {
+  const text = { conversation: 'Fictional partial' };
+  const cases: [string, boolean, proto.IMessage | undefined][] = [
+    ['no content', true, undefined],
+    ['empty', true, {}],
+    ['context only', true, context],
+    [
+      'sender key only',
+      true,
+      { senderKeyDistributionMessage: { groupId: 'fictional' } },
+    ],
+    ['text', true, { ...text, ...context }],
+    ['image', true, { imageMessage: { caption: 'Fictional' } }],
+    ['wrapped text', true, { ephemeralMessage: { message: text } }],
+    ['text beside a reaction', true, { reactionMessage, ...text }],
+    ['reaction', false, { reactionMessage, ...context }],
+    [
+      'reaction removal',
+      false,
+      { reactionMessage: { ...reactionMessage, text: '' } },
+    ],
+    [
+      'wrapped reaction',
+      false,
+      { ephemeralMessage: { message: { reactionMessage } } },
+    ],
+  ];
+  for (const [name, expected, message] of cases)
+    assert.equal(await blocks(message), expected, name);
+});
+
+test('stored reactions left under the stub are excluded once at startup; other rows keep blocking', async () => {
+  const seed = fixture();
+  for (const id of ['r1', 'r2', 'text', 'none'])
+    seed.receive(placeholder(id, 1700000110));
+  await seed.close();
+  // Rows as builds before #38 left them, flagged unavailable by the placeholder.
+  const db = new DatabaseSync(join(seed.directory, 'probe.sqlite'));
+  const write = (id: string, message: proto.IMessage) =>
+    db.prepare('UPDATE messages SET json=? WHERE id=?').run(
+      JSON.stringify({
+        ...placeholder(id, 1700000110),
+        ...stub,
+        message,
+      }),
+      id,
+    );
+  write('r1', { messageContextInfo: {}, reactionMessage });
+  write('r2', { reactionMessage: { ...reactionMessage, text: '' } });
+  write('text', { conversation: 'Fictional partial' });
+  db.prepare("DELETE FROM values_store WHERE category='store-repair'").run();
+  const flags = () =>
+    db
+      .prepare(
+        "SELECT id,excluded,unavailable FROM message_arrivals WHERE id<>'in-0' ORDER BY sequence",
+      )
+      .all()
+      .map((row) => [row.id, row.excluded, row.unavailable]);
+  const before = flags();
+  assert.deepEqual(before[0], ['r1', 0, 1]);
+  try {
+    for (let run = 0; run < 2; run++) {
+      const f = start(seed.directory);
+      try {
+        await assert.rejects(
+          f.runtime.execute(markRead('none')),
+          (error: { details?: Record<string, unknown> }) => {
+            assert.deepEqual(
+              (error.details?.unavailableIncoming as { id: string }[]).map(
+                ({ id }) => id,
+              ),
+              ['text', 'none'],
+            );
+            return true;
+          },
+        );
+      } finally {
+        await f.close();
+      }
+      assert.deepEqual(flags(), [
+        ['r1', 1, 0],
+        ['r2', 1, 0],
+        ['text', 0, 1],
+        ['none', 0, 1],
+      ]);
+    }
+    const events = db
+      .prepare(
+        "SELECT json FROM events WHERE kind='envelope-arrivals-repaired'",
+      )
+      .all();
+    assert.deepEqual(
+      events.map((row) => JSON.parse(String(row.json))),
+      [{ excluded: 2 }],
+    );
+  } finally {
+    db.close();
   }
 });

@@ -76,6 +76,15 @@ function isEnvelope(message: WAMessage): boolean {
   );
 }
 
+/**
+ * Only an edit, reaction or protocol envelope, which never counts as an
+ * incoming user message, so a CIPHERTEXT stub left on it hides nothing a
+ * person wrote. Any other content beside the stub keeps waiting.
+ */
+function isOnlyEnvelope(message: WAMessage): boolean {
+  return isEnvelope(message) && contentKeys(message).length === 1;
+}
+
 /** Content other than a group call offer, which the SDK emits as {call}. */
 function hasPersonContent(message: WAMessage): boolean {
   const keys = contentKeys(message);
@@ -85,13 +94,14 @@ function hasPersonContent(message: WAMessage): boolean {
 /**
  * A message the other side of the chat may expect an answer to, for the
  * mutation guard. Fails closed on unrecognized content, missed calls, and
- * undecryptable/missing content.
+ * undecryptable/missing content, unless what did arrive is only an envelope.
  */
 export function isIncomingUserMessage(message: WAMessage): boolean {
   if (message.key.fromMe !== false) return false;
   if (hasStubType(message))
     return (
-      message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT ||
+      (message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT &&
+        !isOnlyEnvelope(message)) ||
       missedCalls.has(message.messageStubType!)
     );
   if (isEnvelope(message)) return false;

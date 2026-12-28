@@ -132,8 +132,28 @@ test('previous ciphertext with a partial reaction payload cannot qualify a repla
     store.observeChat({ id: jid, unreadCount: 0 });
     const replay = { ...failure, messageTimestamp: base + 200 };
     store.observeMessage(replay, true, 'notify');
-    assert.equal(store.chatView(jid)?.unread, null);
+    // The replay is not taken as decoded, but a reaction has no unread weight.
+    assert.equal(store.chatView(jid)?.unread, false);
     assert.doesNotMatch(JSON.stringify(store.events(0)), /retainedContent/);
+  } finally {
+    store.close();
+  }
+});
+
+test('a failed replay cannot put its stub on a decoded reaction or an UNKNOWN stub', () => {
+  const { store } = fixture();
+  try {
+    const { key } = knownMessage();
+    for (const [id, decoded] of [
+      ['reaction', { message: { reactionMessage: { key, text: '👍' } } }],
+      ['unknown-stub', { message: { conversation: 'x' }, messageStubType: 0 }],
+    ] as const) {
+      const message = { ...knownMessage(), ...decoded, key: { ...key, id } };
+      store.observeMessage(message, true, 'notify');
+      const before = store.message(message.key);
+      store.observeMessage(failedMessage(message.key), true, 'notify');
+      assert.deepEqual(store.message(message.key), before, id);
+    }
   } finally {
     store.close();
   }
