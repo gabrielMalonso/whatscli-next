@@ -66,6 +66,7 @@ import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { contactCard } from './contact-card.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
+import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
 import { MAX_FILE_BYTES, prepareFile, saveMedia } from './media.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
@@ -1327,6 +1328,7 @@ export function createRuntime(
         store.event('participant-receipts', receipts);
         for (const { key, receipt } of receipts) {
           observeOwnRead(key, receipt);
+          store.observeReactionReceipt(key);
           observeMessageKey(key);
         }
       }),
@@ -1619,6 +1621,53 @@ export function createRuntime(
                   ),
               }
             : sendPreparation,
+        );
+      }
+      case 'react': {
+        const { jid } = command;
+        const operation = {
+          kind: 'react' as const,
+          jid,
+          target: command.target,
+          ...('emoji' in command
+            ? { emoji: command.emoji }
+            : { remove: command.remove }),
+        };
+        const target = () => reactionTarget(store, jid, command.target);
+        return perform(
+          state,
+          store,
+          command.key,
+          operation,
+          () => validateTarget(jid, true),
+          async (messageId, destination, record) => {
+            if (!messageId) throw new Error('Missing persisted message ID');
+            if (!record.target) throw new Error('Missing persisted target');
+            return connected().sendMessage(
+              destination,
+              {
+                react: {
+                  // WhatsApp's removal is an empty text.
+                  text: 'emoji' in command ? command.emoji : '',
+                  key: reactionKey(record.target),
+                },
+              },
+              { messageId },
+            );
+          },
+          {
+            ...sendPreparation,
+            target,
+            ...(jid.endsWith('@g.us')
+              ? {
+                  prepare: async () => {
+                    target();
+                    await checkReactionGroup(connected(), jid);
+                    return operation;
+                  },
+                }
+              : {}),
+          },
         );
       }
       case 'send-contact': {
@@ -1991,7 +2040,8 @@ export function createRuntime(
       const sending =
         command.command === 'send' ||
         command.command === 'send-file' ||
-        command.command === 'send-contact';
+        command.command === 'send-contact' ||
+        command.command === 'react';
       try {
         result = await execute(command, state);
         // A concurrent same-key call may already be waiting on this record.

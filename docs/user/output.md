@@ -24,6 +24,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`contacts`**: `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`status`, `start`**: omit `data.issueHistory`; `status` with no runtime returns `{running: false, data: {running: false, alreadyStopped: false, next: "start"}}`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
 - **`archive`, `unarchive`, `read`, `unread`**: compact `data.localChat`.
+- **`react`** and its `request`: the send record, with `operation: {kind: "react", jid, target, emoji}` (or `remove: true` instead of `emoji`) and `target: {jid, id, fromMe, participant}`, the message key the reaction named (`participant` is the author of another person's group message, else `null`).
 - **All other commands** (`send*`, `request`, `download`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 
 ### Omitted message defaults
@@ -36,7 +37,7 @@ Read optional message fields with defaults (`row.status ?? null`):
 | `fromMe`, `available` (`incoming` only)            | `false`, `true`                                                                                                                                                                                  |
 | `contentType`                                      | Plain text (`conversation` / `extendedTextMessage`) when `text` is string                                                                                                                        |
 | `participant`                                      | `null` (never inferred from chat)                                                                                                                                                                |
-| `reactions`                                        | `[]` (present entries omit `sender: null`, `fromMe: false`)                                                                                                                                      |
+| `reactions`                                        | `[]` (present entries omit `sender: null`, `fromMe: false`; a reaction this CLI sent appears once [accepted](sending.md#reactions-react))                                                        |
 | `status`                                           | `null` (`0` and all numbers kept; an observed `2` or higher never goes back)                                                                                                                     |
 | `deletion`                                         | `{status: "unknown", source: null, observedAt: null}`                                                                                                                                            |
 | `quote`, `contacts`, `media`, `stubType`, `editOf` | `null` (present `media` omits `fileName: null`; present `quote` omits parent `reference.jid`, null `fromMe`/`participant`, `source: "embedded"`, `state: "available"`, plain-text `contentType`) |
@@ -60,7 +61,7 @@ Failures return `{ok: false, error, code, details?}` and exit `1` (`start --fore
 | Code                  | Meaning                                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `INVALID_ARGUMENT`    | Bad flags, input, key, JID, card, missing file to send, file size, or socket path                                   |
-| `KEY_CONFLICT`        | `--key` reused with different kind, recipient, content, quote, or guard                                             |
+| `KEY_CONFLICT`        | `--key` reused with different kind, recipient, content, quote, target, or guard                                     |
 | `PRECONDITION_FAILED` | Connection, pairing, allowlist, identity, media, privacy, guard, existing download output, or shutdown check failed |
 | `ACCOUNT_MISMATCH`    | `--expect-account` differs from linked account (nothing touched; key unused)                                        |
 | `LOCAL_STATE`         | Local persistence, config, or backup failure                                                                        |
