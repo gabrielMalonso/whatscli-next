@@ -84,8 +84,8 @@ const source = {
   chats: [
     {
       joined: { jid: '', jids: [''] },
-      // src/store-unread.ts: exact, without `atLeast`.
-      unreadMessages: { count: 0 },
+      // src/store-unread.ts: `atLeast` only when it is not exact.
+      unreadMessages: { count: 0, atLeast: undefined },
       lastMessage: { id: '', fromMe: true, timestamp: 0, contentType: '' },
       contact: {
         phone: '',
@@ -100,7 +100,10 @@ const source = {
     mapping: { status: '', pn: '', lid: null, evidence: [] },
   },
   // src/store-contacts.ts: joined, of a proven person's two chats.
-  chat: { joined: { jid: '', jids: [''] }, unreadMessages: { count: 0 } },
+  chat: {
+    joined: { jid: '', jids: [''] },
+    unreadMessages: { count: 0, atLeast: undefined },
+  },
   // src/output.ts: messageOutput. An edit without its original, a file of unknown size, and
   // a quote of something deleted or not embedded.
   messages: [
