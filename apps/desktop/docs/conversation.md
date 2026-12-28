@@ -6,7 +6,7 @@
 
 - **Gray** is received. **Green** is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
-- **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or the raw identifier: a number is never guessed from a LID. A number with contradictory evidence says "número em conflito".
+- **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
 - **Media**: a line with the kind, the file name and the size, above its caption. The media step goes inside `Attachment` in `Row.tsx`.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.

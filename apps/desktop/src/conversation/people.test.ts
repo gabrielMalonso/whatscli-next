@@ -66,7 +66,7 @@ const own = (id: string, fromMe = true) =>
 test('names come from the runtime, never from a LID', async () => {
   const { state, people } = setup();
   assert.equal(people.name(pn), '+1 202 555-0101');
-  assert.equal(people.name(lid), lid);
+  assert.equal(people.name(lid), 'Carregando o nome…');
   state.contacts.set(pn, contact({ name: 'Pipa\nAzul', notify: 'pi' }));
   state.contacts.set(
     lid,
@@ -90,7 +90,7 @@ test('a conflict uses only labels of that exact identity', async () => {
   );
   people.want([lid]);
   await settle();
-  assert.equal(people.name(lid), lid);
+  assert.equal(people.name(lid), 'Contato sem nome');
   assert.equal(people.conflict(lid), true);
 });
 

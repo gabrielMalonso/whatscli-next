@@ -11,7 +11,7 @@ import { call, onChanged } from '../bridge.ts';
 import { History } from './history.ts';
 import { itemsOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
-import { People, isPerson } from './people.ts';
+import { People, isPerson, unnamed } from './people.ts';
 import { Row, toneOf } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import './conversation.css';
@@ -29,10 +29,12 @@ type Props = {
   jid: string;
   /** The message to open at, or null for the newest. */
   messageId: string | null;
+  /** Changes when the same message is chosen again. */
+  turn?: number;
 };
 
 /** One chat, read only: opening it marks nothing read and sends nothing. */
-export function Conversation({ account, jid, messageId }: Props) {
+export function Conversation({ account, jid, messageId, turn }: Props) {
   const id = account.account;
   const create = () => new History(call, peopleOf(id), id, jid);
   const [history, setHistory] = useState(create);
@@ -45,6 +47,7 @@ export function Conversation({ account, jid, messageId }: Props) {
       account={account}
       history={current}
       messageId={messageId}
+      turn={turn}
     />
   );
 }
@@ -61,6 +64,7 @@ function Open({
   account,
   history,
   messageId,
+  turn,
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
@@ -80,7 +84,7 @@ function Open({
   }, [history, id, connected]);
   useEffect(() => {
     if (messageId !== null) history.seek(messageId);
-  }, [history, messageId]);
+  }, [history, messageId, turn]);
 
   // Not only `people`: its answers change with each version.
   const senderOf = useCallback(
@@ -141,7 +145,8 @@ function Open({
   );
   useLayoutEffect(() => people.want([jid]), [people, jid]);
 
-  const title = people.name(jid, view.chat?.name);
+  const title =
+    group && !view.loaded ? unnamed.reading : people.name(jid, view.chat?.name);
   const phone = isPerson(jid) ? people.phone(jid) : null;
   const detail = people.conflict(jid)
     ? 'número em conflito'
@@ -157,13 +162,17 @@ function Open({
   return (
     <section className="conversation" aria-label={title}>
       <header>
-        <h2 className={title === jid ? 'unnamed' : undefined}>
+        <h2
+          className={
+            Object.values(unnamed).includes(title) ? 'unnamed' : undefined
+          }
+        >
           <bdi>{title}</bdi>
         </h2>
         {detail && <span className="detail">{detail}</span>}
         {view.chat?.archived && <span className="detail">arquivada</span>}
         {view.loaded && !people.agentsKnown && (
-          <span className="detail pending">
+          <span className="detail">
             ainda não se sabe quais mensagens são de agentes
           </span>
         )}
@@ -209,7 +218,7 @@ function Open({
           onRows={onRows}
         />
       ) : (
-        <p className="top pending">
+        <p className="top">
           {connected && !view.problem && 'Carregando as mensagens…'}
         </p>
       )}

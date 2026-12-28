@@ -14,6 +14,15 @@ type Person = {
   phone: string | null;
   conflict: boolean;
   readAt: number;
+  /** Whether the runtime answered, even if only to say that it does not know them. */
+  answered: boolean;
+};
+
+/** Shown in the place of a name. A raw identifier says nothing to the owner. */
+export const unnamed = {
+  person: 'Contato sem nome',
+  group: 'Grupo sem nome',
+  reading: 'Carregando o nome…',
 };
 
 export const isPerson = (jid: string): boolean =>
@@ -83,8 +92,8 @@ export class People {
 
   /**
    * The name of a person or chat. The account's saved name wins, and a name people gave
-   * themselves is marked "~". Without one, a phone number, or the identifier as it is: a
-   * number is never guessed from a LID.
+   * themselves is marked "~". Without one, a phone number, or that there is no name:
+   * a number is never guessed from a LID.
    */
   name(jid: string, title: string | null = null): string {
     const person = this.people.get(jid);
@@ -102,7 +111,11 @@ export class People {
       (person?.phone && !person.conflict && formatPhone(person.phone)) ||
       (jid.endsWith('@s.whatsapp.net')
         ? formatPhone(`+${jid.split('@')[0]}`)
-        : jid)
+        : !isPerson(jid)
+          ? unnamed.group
+          : person?.answered
+            ? unnamed.person
+            : unnamed.reading)
     );
   }
 
@@ -131,7 +144,12 @@ export class People {
     for (let jid; (jid = this.wanted.shift());) {
       const known = this.people.get(jid);
       // Until the answer comes it is not asked again, nor for a while after a refusal.
-      const waiting = { labels: [], phone: null, conflict: false };
+      const waiting = {
+        labels: [],
+        phone: null,
+        conflict: false,
+        answered: false,
+      };
       this.people.set(jid, { ...(known ?? waiting), readAt: Date.now() });
       try {
         const answer = await this.call(this.account, {
@@ -142,7 +160,15 @@ export class People {
         this.changed();
       } catch (error) {
         // The runtime does not take every identifier that a quote can name.
-        if (string(fields(error)?.code) === 'INVALID_ARGUMENT') continue;
+        if (string(fields(error)?.code) === 'INVALID_ARGUMENT') {
+          this.people.set(jid, {
+            ...(known ?? waiting),
+            readAt: Date.now(),
+            answered: true,
+          });
+          this.changed();
+          continue;
+        }
         if (known) this.people.set(jid, known);
         else this.people.delete(jid);
         break;
@@ -280,5 +306,6 @@ function readPerson(answer: unknown): Person {
     phone: string(view?.phone),
     conflict: fields(view?.mapping)?.status === 'conflict',
     readAt: Date.now(),
+    answered: true,
   };
 }

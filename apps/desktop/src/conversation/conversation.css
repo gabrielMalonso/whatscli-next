@@ -15,11 +15,6 @@
     vertical-align: text-bottom;
   }
 
-  /* Said only when it takes long enough to be noticed. */
-  .pending {
-    animation: conversation-appear 0s 700ms both;
-  }
-
   > header {
     display: flex;
     flex-wrap: wrap;
@@ -342,12 +337,6 @@
 
   .tone-6 {
     --tone: var(--person-6);
-  }
-}
-
-@keyframes conversation-appear {
-  from {
-    visibility: hidden;
   }
 }
 
