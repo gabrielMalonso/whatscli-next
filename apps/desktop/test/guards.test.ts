@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
@@ -16,20 +17,36 @@ const policy = (text: string) =>
     }),
   );
 
+/**
+ * How WebKitGTK's own PDF viewer fills its frame. The `blob:` document inherits the policy of the
+ * window, so without these two exact texts the PDF is a small box. No other inline style passes.
+ */
+const viewerStyles = [
+  'margin: 0px;height: 100vh;',
+  'width: 100%; height: 100%; border: 0; display: block;',
+];
+const hashOf = (text: string) =>
+  `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+
 test('the window loads only its own files and talks only to its own Rust side', () => {
   const { security } = json('src-tauri/tauri.conf.json').app;
   assert.deepEqual(policy(security.csp), {
     'default-src': ["'none'"],
     'script-src': ["'self'"],
     'style-src': ["'self'"],
+    'style-src-attr': ["'unsafe-hashes'", ...viewerStyles.map(hashOf)],
     // Files of messages, which the Rust side brings into memory.
     'img-src': ["'self'", 'blob:'],
     'media-src': ['blob:'],
+    // A PDF, whose first bytes the Rust side checked, in the system's own viewer.
+    'frame-src': ['blob:'],
     'font-src': ["'self'"],
     'connect-src': ['ipc:', 'http://ipc.localhost'],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
-    'frame-ancestors': ["'none'"],
+    // The document in that frame inherits this list, so it names the window: macOS leaves it
+    // blank with 'none' and with 'self'.
+    'frame-ancestors': ['tauri://localhost'],
   });
   const { csp: _csp, devCsp: _devCsp, ...rest } = security;
   assert.deepEqual(rest, { capabilities: ['main'], freezePrototype: true });
@@ -56,6 +73,8 @@ test('the interface has only the permissions listed here', () => {
         'allow-act',
         'allow-media',
         'allow-cancel-media',
+        'allow-save-media',
+        'allow-open-document',
         'allow-set-visible',
       ],
       local: true,

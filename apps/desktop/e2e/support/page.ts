@@ -12,12 +12,17 @@ const candidates = {
   textbox: 'textarea',
   menuitem: '[role=menuitem]',
   menuitemradio: '[role=menuitemradio]',
+  slider: 'input[type=range]',
+  dialog: 'dialog',
+  alert: '[role=alert]',
   region: 'section[aria-label], [role=region]',
 } as const;
 export type Role = keyof typeof candidates;
 
 const keys = {
   Enter: '\uE007',
+  Escape: '\uE00C',
+  ArrowRight: '\uE014',
   Control: '\uE009',
 } as const;
 type Key = keyof typeof keys | (string & {});
@@ -28,6 +33,8 @@ const moved = /stale element|no such element|not interactable|intercepted/;
 /** The app's window, through WebKit's own WebDriver, as a person sees and uses it. */
 export class Page {
   private readonly url: string;
+  /** How far the wheel was turned in all. */
+  private turned = 0;
 
   private constructor(url: string) {
     this.url = url;
@@ -62,14 +69,35 @@ export class Page {
     });
   }
 
-  /** Every element on screen with this role and name, in the order of the page. */
-  async all(role: Role, name: string | RegExp): Promise<Element[]> {
+  /**
+   * Waits for the window to draw what the app did so far. Where the app scrolled to counts only
+   * then: until that, a turn of the wheel would be lost.
+   */
+  async drawn(): Promise<void> {
+    await request('POST', `${this.url}/execute/async`, {
+      script: `const [done] = arguments;
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));`,
+      args: [],
+    });
+  }
+
+  /** Every element drawn with this role and name, in the order of the page. */
+  async all(
+    role: Role,
+    name: string | RegExp,
+    inside?: Element,
+  ): Promise<Element[]> {
     const shown = await this.run(
-      (selector) =>
-        [...document.querySelectorAll(selector)].filter((element) =>
+      (selector, inside) =>
+        [
+          ...((inside as HTMLElement | null) ?? document).querySelectorAll(
+            selector,
+          ),
+        ].filter((element) =>
           element.checkVisibility({ visibilityProperty: true }),
         ),
       candidates[role] as string,
+      (inside ?? null) as unknown,
     );
     const found: Element[] = [];
     for (const element of shown as unknown as Element[]) {
@@ -86,29 +114,43 @@ export class Page {
   }
 
   /** The first one, as soon as there is one. */
-  find(role: Role, name: string | RegExp): Promise<Element> {
+  find(role: Role, name: string | RegExp, inside?: Element): Promise<Element> {
     return until(
       `${role} ${name}`,
-      async () => (await this.all(role, name))[0],
+      async () => (await this.all(role, name, inside))[0],
     );
   }
 
-  async click(role: Role, name: string | RegExp): Promise<void> {
+  /** Waits until there is none. */
+  async gone(role: Role, name: string | RegExp): Promise<void> {
+    await until(
+      `no ${role} ${name}`,
+      async () => (await this.all(role, name)).length === 0,
+    );
+  }
+
+  /** The first one, as soon as it can be clicked. */
+  async click(
+    role: Role,
+    name: string | RegExp,
+    inside?: Element,
+  ): Promise<void> {
     await until(
       `a click on ${role} ${name}`,
       async () => {
-        const [element] = await this.all(role, name);
+        const [element] = await this.all(role, name, inside);
         if (!element) return false;
-        await request(
-          'POST',
-          `${this.url}/element/${element[reference]}/click`,
-          {},
-        );
+        await this.clickOn(element);
         return true;
       },
       undefined,
       moved,
     );
+  }
+
+  async clickOn(element: Element): Promise<void> {
+    const url = `${this.url}/element/${element[reference]}`;
+    await request('POST', `${url}/click`, {});
   }
 
   /** Waits for a text on screen, in the whole window or inside one element. */
@@ -154,6 +196,9 @@ export class Page {
 
   /** Turns the mouse wheel over an element: down, or up when negative. */
   async wheel(over: Element, pixels: number): Promise<void> {
+    // The driver turns it by the difference from the last time: the same number again is
+    // nothing, and letting the wheel go turns it back.
+    this.turned += pixels;
     await this.act({
       type: 'wheel',
       id: 'wheel',
@@ -163,7 +208,7 @@ export class Page {
           x: 0,
           y: 0,
           deltaX: 0,
-          deltaY: pixels,
+          deltaY: this.turned,
           duration: 0,
           origin: over,
         },
@@ -187,9 +232,6 @@ export class Page {
 
   private async act(source: object): Promise<void> {
     await request('POST', `${this.url}/actions`, { actions: [source] });
-    // WebKit tells only what changed since the last action: a second turn of the wheel by as much
-    // would be nothing.
-    await request('DELETE', `${this.url}/actions`);
   }
 
   async resize(width: number, height: number): Promise<void> {
