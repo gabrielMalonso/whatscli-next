@@ -29,6 +29,27 @@ It follows WhatsApp Web's main list, over what the runtime stored:
 - When the newest activity is a reaction, the preview names its emoji and message only if one of the chat's latest messages lists that person's reaction at that time. Otherwise it says "atualizou uma reação", which can also be a removed reaction.
 - Phone numbers are grouped for display; search still finds them by digits. A LID without a name stays as its raw identifier, in gray.
 
+## Window title and notifications
+
+The window title is the account and the number "Não lidas" shows, such as `(3) example · WhatsApp`, without a number when the filter has none.
+
+While the program is open, a new message in a direct chat sends a desktop notification with the contact's name, or number, and "Nova mensagem". It never carries the message text. `--no-notifications` turns notifications off and keeps the title.
+
+- It is only a terminal sequence, so it also works over SSH: OSC 777, which [Ghostty](https://ghostty.org/docs/config/reference#desktop-notifications) shows when `desktop-notifications` is on (its default) and macOS allows it. Ghostty shows none while its own window and split have the keyboard. Terminals without OSC 777 show nothing, and neither does a tmux in between.
+- **What notifies**: a message the runtime received live. Not groups, status posts, your own or agents' sends, reactions, edits, calls or system notices; not history sync or what WhatsApp delivers after the runtime reconnects; not a message stored more than 5 minutes after it was sent. A message still waiting for its content notifies when the content arrives.
+- **Archived chats** notify only if the message brings them back to the main list. The runtime does not know which chats are muted, so a muted direct chat notifies too.
+- **The open chat** does not notify while the terminal reports that its window has the keyboard.
+- **Bursts**: arrivals wait 2 seconds, and several chats become one "3 conversas com mensagens novas". A chat notifies again only after 30 seconds without a message, and notifications are at least 10 seconds apart.
+- If the program cannot read the runtime for more than a minute, such as while the computer sleeps, what arrived meanwhile does not notify. The title still counts it.
+
+To try it without an account, open the demo and switch to another window; a fictional message arrives after 8 seconds:
+
+```sh
+node dist/test/fixtures/tui-demo-cli.js --new-message
+```
+
+On exit the title is cleared, or restored where the terminal can keep the previous one. Ghostty cannot, so your shell's next prompt sets it.
+
 ## Menus
 
 Right-click a chat in the list, or the header of the open chat, or press `m` in the list:

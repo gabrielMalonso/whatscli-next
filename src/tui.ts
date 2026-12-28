@@ -4,19 +4,25 @@ import { parseInput } from './tui-input.js';
 import type { InputEvent, MouseEvent } from './tui-input.js';
 import { Model } from './tui-model.js';
 import type { TuiCall } from './tui-model.js';
+import { Notifier, windowTitle } from './tui-notify.js';
 import { color, render } from './tui-view.js';
 import type { View } from './tui-view.js';
 
-// Alternate screen, no line wrap, mouse clicks and wheel, bracketed paste, and
-// the window background in the same color as the panels.
-export const enterTerminal = `\x1b[?1049h\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b]11;#${color.panel.toString(16).padStart(6, '0')}\x07\x1b[6 q\x1b[2J`;
+// Keep the title where the terminal can, alternate screen, no line wrap, mouse
+// clicks and wheel, bracketed paste, and the window background in the same
+// color as the panels.
+export const enterTerminal = `\x1b[22;2t\x1b[?1049h\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b]11;#${color.panel.toString(16).padStart(6, '0')}\x07\x1b[6 q\x1b[2J`;
+/** An empty title makes Ghostty, which keeps none, choose its own again. */
 export const leaveTerminal =
-  '\x1b[0m\x1b[0 q\x1b]111\x07\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l';
+  '\x1b[?1004l\x1b]2;\x07\x1b[23;2t\x1b[0m\x1b[0 q\x1b]111\x07\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l';
 
 /** Pointer movement is reported only while a menu is open. Some terminals
  * replace the click mode with this one, so clicks are asked for again. */
 const followPointer = '\x1b[?1003h';
 const releasePointer = '\x1b[?1003l\x1b[?1000h';
+
+/** The terminal reports when its window gains or loses the keyboard. */
+export const reportFocus = '\x1b[?1004h';
 
 const refreshMs = 1000;
 const escapeMs = 40;
@@ -53,12 +59,14 @@ export async function runTui({
   input = process.stdin,
   output = process.stdout,
   now = Date.now,
+  notifications = true,
 }: {
   call: TuiCall;
   label: string;
   input?: ReadStream;
   output?: WriteStream;
   now?: () => number;
+  notifications?: boolean;
 }): Promise<void> {
   if (!input.isTTY || !output.isTTY)
     throw new CommandError(
@@ -75,6 +83,9 @@ export async function runTui({
   let queued = false;
   let previous: string[] = [];
   let following = false;
+  let title = '';
+  /** Unknown, as in a terminal that never reports it, counts as not focused. */
+  let focused = false;
   let view: View | undefined;
   const paint = () => {
     queued = false;
@@ -93,9 +104,12 @@ export async function runTui({
       const pointer =
         follow === following ? '' : follow ? followPointer : releasePointer;
       following = follow;
+      const named = windowTitle(label, model.unread);
+      const renamed = named === title ? '' : named;
+      title = named;
       // Synchronized output: the terminal shows each frame whole.
       output.write(
-        `\x1b[?2026h\x1b[?25l${frame}${cursor}${pointer}\x1b[?2026l`,
+        `\x1b[?2026h\x1b[?25l${frame}${cursor}${pointer}\x1b[?2026l${renamed}`,
       );
       model.showing(view.shown);
     } catch (error) {
@@ -110,8 +124,21 @@ export async function runTui({
   // OSC 52, which also reaches the clipboard over SSH. Base64 cannot end the sequence.
   const copy = (text: string) =>
     output.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`);
-  const model = new Model(call, draw, now, copy);
+  const notifier: Notifier | null = notifications
+    ? new Notifier(now, (jid): boolean => focused && model.reading(jid))
+    : null;
+  const model: Model = new Model(
+    call,
+    draw,
+    now,
+    copy,
+    notifier && ((arrival) => notifier.add(arrival)),
+  );
   const handle = (event: InputEvent) => {
+    if (event.type === 'focus') {
+      focused = event.focused;
+      return;
+    }
     if (event.type !== 'mouse') {
       if (model.input(event, view?.pageRows ?? 10)) finish();
       return;
@@ -151,10 +178,14 @@ export async function runTui({
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
       process.on(signal, onEnd);
     input.resume();
-    output.write(enterTerminal);
+    output.write(enterTerminal + (notifier ? reportFocus : ''));
     draw();
     void model.refresh();
-    timer = setInterval(() => void model.refresh(), refreshMs);
+    timer = setInterval(() => {
+      const news = notifier?.take();
+      if (news) output.write(news);
+      void model.refresh();
+    }, refreshMs);
     await finished;
   } finally {
     closed = true;

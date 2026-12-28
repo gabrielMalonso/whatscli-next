@@ -10,7 +10,8 @@ import type {
   RequestRecord,
 } from './store-types.js';
 import { graphemes, safeText } from './tui-screen.js';
-import type { InputEvent } from './tui-input.js';
+import type { TypedEvent } from './tui-input.js';
+import type { Arrival } from './tui-notify.js';
 
 export type TuiCommand =
   | { command: 'status' }
@@ -117,6 +118,8 @@ const chatPage = 100;
 const listPage = 50;
 const messagePage = 60;
 const idleRefreshMs = 15000;
+/** After this long without the journal, what arrived meanwhile is no longer news. */
+const missedMs = 60000;
 /** Runtime answers that prove nothing was sent. */
 const refused = new Set([
   'INVALID_ARGUMENT',
@@ -353,6 +356,8 @@ export class Model {
   private pool: ChatRow[] | null = null;
   private sequence = -1;
   private loadedAt = 0;
+  /** The journal entry up to which arrivals were told, and when that was read. */
+  private heard: { sequence: number; at: number } | null = null;
   private dirty = true;
   /** The selected chat changed: only its messages are needed. */
   private opened = false;
@@ -371,6 +376,8 @@ export class Model {
     private readonly changed: () => void,
     private readonly now: () => number = Date.now,
     private readonly copy: (text: string) => void = () => {},
+    /** Told what arrives in direct chats of the main list; null reads nothing for it. */
+    private readonly arrived: ((arrival: Arrival) => void) | null = null,
   ) {}
 
   stop(): void {
@@ -483,6 +490,14 @@ export class Model {
     return this.attempts.filter((attempt) => !attempt.key.startsWith(ownKey));
   }
 
+  /** Whether this chat's messages are open and drawn. */
+  reading(jid: string): boolean {
+    return (
+      this.current?.jid === jid &&
+      (!this.narrow || (this.focus === 'composer' && !this.agents))
+    );
+  }
+
   get canWrite(): boolean {
     return writable(this.current?.jid ?? '');
   }
@@ -544,6 +559,7 @@ export class Model {
         this.changed();
         this.loadDetails();
       }
+      if (this.arrived) await this.loadArrivals(this.arrived, sequence);
       this.reachable = true;
     } catch (error) {
       this.reachable = false;
@@ -733,6 +749,73 @@ export class Model {
       if (rows.length < 100) return;
       after = rows.at(-1)!.sequence;
     }
+  }
+
+  /**
+   * What the journal recorded as arriving now: `notify`, never the `append` of
+   * history, own sends and messages that waited for a reconnection.
+   */
+  private async loadArrivals(
+    arrived: (arrival: Arrival) => void,
+    sequence: number,
+  ): Promise<void> {
+    const at = this.now();
+    const { heard } = this;
+    if (
+      heard &&
+      heard.sequence < sequence &&
+      Math.abs(at - heard.at) <= missedMs
+    ) {
+      const chats = new Map<string, Map<string, number>>();
+      for (let after = heard.sequence; ;) {
+        const rows = await this.ask<
+          { sequence: number; at: number; data: unknown }[]
+        >({ command: 'events', after, kind: 'messages.upsert' });
+        for (const row of rows) {
+          const data = record(row.data);
+          if (data?.type !== 'notify' || !Array.isArray(data.keys)) continue;
+          for (const item of data.keys) {
+            const { remoteJid: jid, id, fromMe } = record(item) ?? {};
+            if (typeof jid !== 'string' || typeof id !== 'string') continue;
+            if (fromMe !== false || (!isPn(jid) && !isLid(jid))) continue;
+            chats.set(jid, (chats.get(jid) ?? new Map()).set(id, row.at));
+          }
+        }
+        after = rows.at(-1)?.sequence ?? after;
+        sequence = Math.max(sequence, after);
+        if (rows.length < 100) break;
+      }
+      // Their newest activity puts these chats on the main list's first page.
+      const rows = chats.size
+        ? await this.readChats(this.chatQuery('all'))
+        : [];
+      const arrivals: Arrival[] = [];
+      for (const chat of rows.filter(isListed)) {
+        const ids = chats.get(chat.jid);
+        if (!ids) continue;
+        const messages = await this.ask<Message[]>({
+          command: 'messages',
+          jid: chat.jid,
+          limit: messagePage,
+          offset: 0,
+        });
+        arrivals.push({
+          jid: chat.jid,
+          person:
+            (chat.contact?.mapping === 'known' && chat.contact.phone) ||
+            chat.jid,
+          name: this.title(chat),
+          messages: messages.flatMap((message) => {
+            const stored = ids.get(message.id ?? '');
+            return stored === undefined || message.fromMe !== false
+              ? []
+              : [{ message, at: stored }];
+          }),
+        });
+      }
+      arrivals.forEach(arrived);
+    }
+    this.heard = { sequence, at };
   }
 
   /** The screen reports which chats it drew, so only their previews are read. */
@@ -1316,10 +1399,7 @@ export class Model {
   }
 
   /** An open menu takes every key and paste, except closing the program. */
-  private menuKey(
-    menu: Menu,
-    event: Exclude<InputEvent, { type: 'mouse' }>,
-  ): void {
+  private menuKey(menu: Menu, event: TypedEvent): void {
     if (event.type === 'paste') return;
     const { length } = menu.items;
     if (event.name === 'escape') this.closeMenu();
@@ -1331,10 +1411,7 @@ export class Model {
   }
 
   /** Returns true when the person asked to close the program. */
-  input(
-    event: Exclude<InputEvent, { type: 'mouse' }>,
-    pageRows: number,
-  ): boolean {
+  input(event: TypedEvent, pageRows: number): boolean {
     const before = this.query;
     if (
       this.menu &&

@@ -10,10 +10,11 @@ import { openTunnel, remoteDirectory } from './tui-ssh.js';
 
 process.umask(0o077);
 
-const help = `Uso: whatscli-tui [--account NOME | --data-dir CAMINHO] [--ssh HOST] [--expect-account NUMERO]
+const help = `Uso: whatscli-tui [--account NOME | --data-dir CAMINHO] [--ssh HOST] [--expect-account NUMERO] [--no-notifications]
 
 Mostra as conversas de um runtime que já está rodando. Não inicia nem encerra o runtime.
 Com --ssh, o runtime está em HOST (Linux) e CAMINHO é um caminho absoluto de lá.
+Avisa no terminal quando chega mensagem em conversa direta, sem mostrar o texto; --no-notifications desliga.
 Também aceita WHATSCLI_ACCOUNT, WHATSCLI_DATA_DIR e WHATSCLI_EXPECT_ACCOUNT.
 `;
 
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
       'data-dir': { type: 'string' },
       'expect-account': { type: 'string' },
       ssh: { type: 'string' },
+      'no-notifications': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -65,6 +67,7 @@ async function main(): Promise<void> {
   try {
     await runTui({
       label,
+      notifications: !values['no-notifications'],
       call: (command) =>
         rpc(
           directory,
