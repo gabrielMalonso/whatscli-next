@@ -352,7 +352,7 @@
     gap: calc(var(--space) / 2);
     padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
     border: var(--separator) solid var(--background);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-small);
     background: var(--incoming);
     font-size: var(--font-size-small);
     line-height: var(--icon);

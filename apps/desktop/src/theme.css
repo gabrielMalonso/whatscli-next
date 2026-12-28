@@ -62,10 +62,10 @@
   --font-weight-strong: 600;
   --line-height: 1.43;
 
-  /* Corners. Where the shape is not known, they are common round corners. */
+  /* Corners. What turns must be a circle; nothing else is. */
   --corner: squircle;
-  /* What turns must be a circle. */
   --corner-turning: round;
+  --radius-turning: 50%;
   /* Quotes, code and other details; bubbles, menus and notices; what touches their edge. */
   --radius-small: 10px;
   --radius-medium: 16px;
@@ -74,6 +74,8 @@
   --radius-row: 18px;
   --radius-large: 26px;
   --radius-full: 999px;
+  /* Dots and numbers. */
+  --radius-mark: 999px;
 
   /* Spaces. */
   --space: 8px;
@@ -129,6 +131,22 @@
   --row-found: 68px;
   --row-heading: 40px;
   --row-note: 44px;
+}
+
+/*
+ * WebKitGTK does not draw squircles yet. A common corner looks like one with about 60% of its
+ * radius, and as much as fits would be a pill or a circle.
+ */
+@supports not (corner-shape: squircle) {
+  :root {
+    --radius-small: 6px;
+    --radius-medium: 10px;
+    --radius-inside: 8px;
+    --radius-row: 11px;
+    --radius-large: 16px;
+    --radius-full: 12px;
+    --radius-mark: 4px;
+  }
 }
 
 /* A low window keeps its room for the messages. */

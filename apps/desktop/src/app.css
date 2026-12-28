@@ -113,7 +113,7 @@ strong {
   left: calc(50% + var(--avatar-small) / 4);
   min-width: var(--count);
   padding: 0 calc(var(--space) / 2);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-mark);
   background: var(--good);
   color: var(--background);
   font-variant-numeric: tabular-nums;
@@ -138,7 +138,7 @@ strong {
   content: '';
   width: var(--mark);
   height: var(--mark);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-mark);
   background: var(--tone);
 }
 

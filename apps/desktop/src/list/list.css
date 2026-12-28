@@ -92,7 +92,7 @@
   display: flex;
   padding: calc(var(--space) / 2);
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-small);
   background: none;
   color: inherit;
 }
@@ -201,7 +201,7 @@
   display: flex;
   padding: calc(var(--space) / 2);
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--text);
   opacity: 0;
@@ -333,7 +333,7 @@
   justify-self: end;
   width: var(--mark);
   height: var(--mark);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-mark);
   background: var(--good);
 }
 

@@ -188,7 +188,7 @@
     width: fit-content;
     margin: 0;
     padding: 0 calc(var(--space) * 0.75);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-small);
     background: var(--over-photo);
     color: var(--text);
   }
@@ -210,7 +210,7 @@
     height: calc(var(--icon) * 2);
     border: calc(2 * var(--separator)) solid var(--message-soft);
     border-top-color: transparent;
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-turning);
     corner-shape: var(--corner-turning);
     animation: media-loading 1s linear infinite;
   }
@@ -262,7 +262,7 @@
 
   .audio .rate {
     padding: 0 calc(var(--space) / 2);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-small);
     font-size: var(--font-size-small);
   }
 
