@@ -299,19 +299,19 @@ async fn a_silent_account_blocks_neither_itself_nor_another() {
         for _ in 0..20 {
             assert_eq!(app.chats(TWO).await, Ok(json!([])));
         }
-        started.elapsed()
+        // Counted while the first ones are still stuck: once they expire, their turns are free.
+        let seen = seen.lock().unwrap();
+        let reached = seen.iter().filter(|command| *command == "chats").count();
+        (started.elapsed(), reached)
     };
-    let (stuck, quick) = tokio::join!(stuck, quick);
+    let (stuck, (quick, reached)) = tokio::join!(stuck, quick);
     assert_eq!(stuck.0, Err("TIMEOUT"));
     assert_eq!(stuck.3.2, Err("TIMEOUT"));
     assert!(quick < Duration::from_millis(300), "{quick:?}");
     // At most four at a time reached the runtime, and its journal was still read meanwhile.
-    let seen = seen.lock().unwrap();
     // One more from confirming the account.
-    assert_eq!(
-        seen.iter().filter(|command| *command == "chats").count(),
-        4 + 1
-    );
+    assert_eq!(reached, 4 + 1);
+    let seen = seen.lock().unwrap();
     assert!(seen.iter().filter(|command| *command == "events").count() > 3);
     assert_eq!(app.bridge.states()[1].status, Status::Offline);
 }
