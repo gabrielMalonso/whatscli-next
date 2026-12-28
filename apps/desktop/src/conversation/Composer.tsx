@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { Message } from './message.ts';
@@ -38,15 +33,6 @@ export function Composer({
   );
   const text = draft?.text ?? '';
   const quote = draft?.quote ?? null;
-  const typed = useRef('');
-  // A text that was not typed here, such as a kept draft, is continued from its end.
-  useLayoutEffect(() => {
-    const field = box.current;
-    if (!field || text === typed.current) return;
-    typed.current = text;
-    if (field !== document.activeElement)
-      field.setSelectionRange(text.length, text.length);
-  }, [box, text]);
   const cancel = () => {
     writing.quote(jid, null);
     box.current?.focus();
@@ -119,10 +105,7 @@ export function Composer({
             aria-label="Mensagem"
             placeholder="Digite uma mensagem"
             value={text}
-            onChange={(event) => {
-              typed.current = event.target.value;
-              writing.write(jid, event.target.value);
-            }}
+            onChange={(event) => writing.write(jid, event.target.value)}
             onKeyDown={onKeyDown}
           />
         </div>
