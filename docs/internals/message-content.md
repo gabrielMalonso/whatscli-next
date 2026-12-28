@@ -48,5 +48,5 @@ For a `known` PN/LID pair, a change can arrive under one JID for a message store
 
 ## Activity derivation
 
-- Computes the max safe positive timestamp (seconds) from `conversationTimestamp`, `lastMsgTimestamp`, `lastMessageRecvTimestamp`, embedded chat message, or independently observed `messageTimestamp` (ties break lexically by source name; missing/invalid yields `{timestamp: null, source: null}`).
+- Computes the max safe positive timestamp (seconds) from `conversationTimestamp`, `lastMsgTimestamp`, `lastMessageRecvTimestamp`, embedded chat message, an independently observed `messageTimestamp`, or this CLI's own accepted send (`own-send`, the message's time) (ties break lexically by source name; missing/invalid yields `{timestamp: null, source: null}`).
 - Excludes receive times tied to known failed `CIPHERTEXT` replays during history sync. Local observation time (`observedAt`) never substitutes for message activity.

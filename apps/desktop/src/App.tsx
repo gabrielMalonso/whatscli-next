@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
+import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import type { Writing, Writings } from './conversation/writing.ts';
@@ -109,12 +110,14 @@ function Chats({
   model,
   writing,
   clicked,
+  doing,
 }: {
   account: AccountView;
   model: ListModel;
   writing: Writing;
   /** Starts at the conversation, which came from a notification. */
   clicked: boolean;
+  doing: Doing;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(clicked);
@@ -143,6 +146,7 @@ function Chats({
         account={account}
         model={model}
         writing={writing}
+        doing={doing}
         box={rows}
         onOpen={() => {
           // The chosen chat is drawn before it gets the keyboard, so what is typed from now
@@ -175,12 +179,41 @@ function Chats({
             shown={shown}
             people={model.people}
             writing={writing}
+            doing={doing}
             box={box}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>
         )}
       </main>
+      <LastWords doing={doing} />
+    </div>
+  );
+}
+
+/** What the last actions did. A problem stays until it is closed. */
+function LastWords({ doing }: { doing: Doing }) {
+  const word = useSyncExternalStore(doing.subscribe, doing.word);
+  const problems = useSyncExternalStore(doing.subscribe, doing.problems);
+  return (
+    <div className="words">
+      {problems.length > 0 && (
+        <div className="word problem" role="alert">
+          <div>
+            {problems.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+          </div>
+          <button type="button" onClick={doing.dismiss}>
+            Fechar
+          </button>
+        </div>
+      )}
+      {word && (
+        <p className="word" role="status">
+          {word}
+        </p>
+      )}
     </div>
   );
 }
@@ -190,12 +223,14 @@ export function App({
   lists,
   choices,
   writings,
+  doings,
   closing,
 }: {
   accounts: Accounts;
   lists: Lists;
   choices: Choices;
   writings: Writings;
+  doings: Doings;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
@@ -234,13 +269,14 @@ export function App({
           account={current}
           model={model}
           writing={writings.of(current.account)}
+          doing={doings.of(current.account)}
         />
       ) : (
         <Details account={current} />
       )}
       {asked && (
         <p className="closing" popover="manual" ref={showAbove} role="alert">
-          Enviando uma mensagem. Feche de novo para sair assim mesmo.
+          Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.
         </p>
       )}
     </div>

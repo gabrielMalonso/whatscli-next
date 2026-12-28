@@ -6,6 +6,8 @@ fn main() {
         "act",
         "media",
         "cancel_media",
+        "save_media",
+        "open_document",
         "set_visible",
         "set_open_chat",
     ]);

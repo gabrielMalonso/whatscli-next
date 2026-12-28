@@ -35,6 +35,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 ```
 
 - Always use `--archived not-true` for triage (`--archived false` hides chats with `archived: null`).
+- Triage with `--unread true`. Without it, the first page is ordered by activity and includes chats you have just answered, which can push out one still waiting.
 - Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone). `latestIncoming` is the latest **stored** incoming message, which the guard checks; with `notNewestByTimestamp: true`, history sync stored it after newer messages. Still guard with its ID, not the newest-by-timestamp one.
 - Re-read without `--max-text` if `textTruncated: true` and you need the full body.
 - Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).

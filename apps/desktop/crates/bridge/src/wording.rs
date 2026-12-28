@@ -328,8 +328,8 @@ fn line(text: &str) -> Option<String> {
     (!result.is_empty()).then_some(result)
 }
 
-/// A mention comes in the text as `@` and digits, which can be a LID's or a number's: nothing
-/// tells which. WhatsApp shows a name, and the runtime does not say whose it is.
+/// A mention comes in the text as `@` and digits, which can be a LID's or a number's. WhatsApp
+/// shows a name. The runtime's `mentions` could give one, but only a new runtime has it.
 pub fn without_mentions(text: &str) -> String {
     let mut result = String::new();
     let mut rest = text;

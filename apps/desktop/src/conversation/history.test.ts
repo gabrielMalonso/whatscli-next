@@ -51,7 +51,7 @@ function runtime(count: number) {
 
 test('it opens at the newest page and reads older ones only when asked', async () => {
   const { state, history, settled } = runtime(250);
-  history.refresh();
+  void history.refresh();
   let view = await settled();
   assert.equal(view.messages.length, 100);
   assert.equal(view.messages[0]!.id, 'm249');
@@ -74,23 +74,23 @@ test('it opens at the newest page and reads older ones only when asked', async (
 
 test('a change reads the newest page, and as many as arrived meanwhile', async () => {
   const { state, history, settled } = runtime(150);
-  history.refresh();
+  void history.refresh();
   await settled();
   history.older();
   const before = await settled();
   state.receive(1);
-  history.refresh();
+  void history.refresh();
   let view = await settled();
   assert.equal(view.messages.length, 151);
   assert.equal(view.messages[1], before.messages[0]);
   state.receive(230);
-  history.refresh();
+  void history.refresh();
   view = await settled();
   assert.deepEqual(
     view.messages.map(({ id }) => id),
     state.rows.map(({ id }) => id),
   );
-  history.refresh();
+  void history.refresh();
   assert.equal((await settled()).messages, view.messages);
 });
 
@@ -98,12 +98,12 @@ test('history that is synced while the chat is open can be reached', async () =>
   for (const count of [5, 150]) {
     const { state, history, settled } = runtime(count + 500);
     const synced = state.rows.splice(count);
-    history.refresh();
+    void history.refresh();
     await settled();
     history.older();
     await settled();
     state.rows.push(...synced);
-    history.refresh();
+    void history.refresh();
     history.seek('m0', 1);
     const view = await settled();
     assert.equal(view.messages.length, count + 500);
@@ -113,7 +113,7 @@ test('history that is synced while the chat is open can be reached', async () =>
 
 test('older pages find their place when others arrived first', async () => {
   const { state, history, settled } = runtime(400);
-  history.refresh();
+  void history.refresh();
   await settled();
   // More than a page that no change announced yet.
   state.receive(150);
@@ -125,7 +125,7 @@ test('older pages find their place when others arrived first', async () => {
 
 test('what is on screen is read again after a change', async () => {
   const { state, history, settled } = runtime(400);
-  history.refresh();
+  void history.refresh();
   await settled();
   history.older();
   await settled();
@@ -139,7 +139,7 @@ test('what is on screen is read again after a change', async () => {
     bottom: 10,
   });
   state.rows[205]!.reactions = [{ emoji: '🎈' }];
-  history.refresh();
+  void history.refresh();
   const view = await settled();
   assert.deepEqual(view.messages[205]!.reactions, [{ emoji: '🎈', count: 1 }]);
   assert.equal(view.messages[206], messages[206]);
@@ -147,7 +147,7 @@ test('what is on screen is read again after a change', async () => {
 
 test('a chat that was cleared shows only what is left', async () => {
   const { state, history, settled } = runtime(250);
-  history.refresh();
+  void history.refresh();
   await settled();
   state.rows = state.rows.slice(200, 230);
   history.older();
@@ -155,7 +155,7 @@ test('a chat that was cleared shows only what is left', async () => {
   assert.equal(view.messages.length, 30);
   assert.equal(view.hasOlder, false);
   state.rows = [];
-  history.refresh();
+  void history.refresh();
   assert.equal((await settled()).messages.length, 0);
 });
 
@@ -163,7 +163,7 @@ test('it goes back to a message within a limit, and says when it is not reached'
   const { state, history, settled } = runtime(3000);
   history.seek('m2500', 2);
   assert.deepEqual(state.asked, []);
-  history.refresh();
+  void history.refresh();
   let view = await settled();
   assert.equal(
     view.target?.key,
@@ -189,7 +189,7 @@ test('it goes back to a message within a limit, and says when it is not reached'
 test('a message that is gone or has nothing to show is explained', async () => {
   const { state, history, settled } = runtime(5);
   state.rows[1]!.contentType = 'reactionMessage';
-  history.refresh();
+  void history.refresh();
   history.seek('nenhuma', 6);
   assert.match((await settled()).notice!, /não aparece mais/);
   history.seek('m3', 7);
@@ -198,7 +198,7 @@ test('a message that is gone or has nothing to show is explained', async () => {
 
 test('a failure keeps what was read, and does not repeat by itself', async () => {
   const { state, history, settled } = runtime(250);
-  history.refresh();
+  void history.refresh();
   await settled();
   state.fail = { code: 'TIMEOUT', message: 'O runtime demorou.' };
   history.older();
@@ -210,14 +210,14 @@ test('a failure keeps what was read, and does not repeat by itself', async () =>
   history.older();
   await settled();
   assert.equal(state.asked.length, asked);
-  history.refresh();
+  void history.refresh();
   view = await settled();
   assert.equal(view.problem, null);
 });
 
 test('a closed chat stops reading', async () => {
   const { state, history, settled } = runtime(3000);
-  history.refresh();
+  void history.refresh();
   await settled();
   history.seek('m10', 8);
   history.setOpen(false);
@@ -231,12 +231,12 @@ test('a proven person is one open chat under either identifier, read once', asyn
   assert.ok(history.covers('1', jid));
   assert.ok(!history.covers('2', jid));
   state.rows[4]!.jid = lid;
-  history.refresh();
+  void history.refresh();
   // A runtime that does not join says nothing about the other one.
   await settled();
   assert.ok(!history.covers('1', lid));
   state.chat = { joined: { jid: lid, jids: [lid, jid] } };
-  history.refresh();
+  void history.refresh();
   const view = await settled();
   assert.ok(history.covers('1', lid));
   assert.deepEqual(state.asked, [0, 0]);
@@ -250,7 +250,7 @@ test('each account keeps its open chat, and a message is sought once', async () 
   const { state, call, people, settled } = runtime(250);
   const histories = new Histories(call);
   const history = histories.of(people, '1', jid);
-  history.refresh();
+  void history.refresh();
   history.seek('m200', 1);
   await settled();
   assert.equal(
@@ -267,7 +267,7 @@ test('each account keeps its open chat, and a message is sought once', async () 
   assert.equal(histories.of(people, '1', jid), history);
   history.setOpen(true);
   history.seek('m200', 1);
-  history.refresh();
+  void history.refresh();
   await settled();
   assert.equal(history.snapshot().messages[0]!.id, 'm250');
   assert.equal(history.snapshot().target, null);
@@ -298,11 +298,11 @@ test('what changes between two pages leaves no gap and no repetition', async () 
     );
     const ids = () => history.snapshot().messages.map(({ id }) => id);
     const stored = () => state.rows.map(({ id }) => id);
-    history.refresh();
+    void history.refresh();
     await settled();
     state.receive(350);
     between = moved;
-    history.refresh();
+    void history.refresh();
     await settled();
     // What was read has no hole, and it never says that there is nothing older.
     const last = stored().indexOf(ids().at(-1) ?? '');
@@ -319,7 +319,7 @@ test('what changes between two pages leaves no gap and no repetition', async () 
       `${moved}`,
     );
     // The change that moved them is read next, and going back reaches the first message.
-    history.refresh();
+    void history.refresh();
     await settled();
     while (history.snapshot().hasOlder) {
       history.older();

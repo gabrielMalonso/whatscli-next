@@ -12,7 +12,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tokio::sync::{Notify, Semaphore, watch};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::action::{ActionCommand, Failed};
 use crate::help::{self, Help};
@@ -29,6 +29,8 @@ use crate::{Event, Options, Sink};
 const CALLS: usize = 4;
 /// Actions at once, per account, so that none waits for the reads.
 const ACTIONS: usize = 4;
+/// Before asking again a runtime that streams all the files it can.
+const MEDIA_BUSY_WAIT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -385,20 +387,32 @@ impl Account {
     }
 
     /// One file for the interface, which decides how many come at once.
-    pub async fn media(&self, request: &MediaRequest) -> Result<Media, Fault> {
-        let link = self.link().ok_or(Fault::NotConnected)?;
-        let result = fetch(
-            &link.socket,
-            request,
-            &self.settings.number,
-            link.pid,
-            self.options.media_wait,
-        )
-        .await;
-        if let Err(fault) = &result {
-            self.doubt(&link, fault);
+    pub async fn media(
+        &self,
+        request: &MediaRequest,
+        arrived: impl Fn(usize),
+    ) -> Result<Media, Fault> {
+        loop {
+            let link = self.link().ok_or(Fault::NotConnected)?;
+            let result = fetch(
+                &link.socket,
+                request,
+                &self.settings.number,
+                link.pid,
+                self.options.media_wait,
+                &arrived,
+            )
+            .await;
+            match &result {
+                // Other files, or one just cancelled, hold every place there.
+                Err(Fault::MediaBusy) => sleep(MEDIA_BUSY_WAIT).await,
+                Err(fault) => {
+                    self.doubt(&link, fault);
+                    return result;
+                }
+                Ok(_) => return result,
+            }
         }
-        result
     }
 
     /// Another process or account answered: nothing more is asked until it is confirmed again.

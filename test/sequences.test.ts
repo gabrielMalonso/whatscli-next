@@ -131,16 +131,15 @@ async function play(
     live.ev.destroy();
   };
   const view = async () => {
-    const messages = (await live.runtime.execute({
+    const messages = await live.runtime.execute({
       command: 'messages',
       jid: chat,
       limit: 100,
       offset: 0,
-    } as Command)) as { id: string }[];
+    } as Command);
     return {
       chat: await live.runtime.execute({ command: 'chat', jid: chat }),
-      // Their order within one second is the known problem in the last test.
-      messages: messages.toSorted((a, b) => a.id.localeCompare(b.id)),
+      messages,
     };
   };
   const received: WAMessage[] = [];
@@ -234,25 +233,29 @@ test('no order of events repeats an operation, and restarts and redeliveries cha
   );
 });
 
-test(
-  'a redelivery keeps the order of messages of the same second',
-  { todo: 'the row is written again and moves to the end of its second' },
-  (t) => {
-    const store = new Store(tempDir(t, 'sequences-'));
-    const message = (id: string): WAMessage => ({
-      key: { remoteJid: chat, id, fromMe: false },
-      messageTimestamp: 1700000000,
-      message: { conversation: `Fictional ${id}` },
-    });
-    const order = () => store.messages(chat).map(({ key }) => key.id);
-    try {
-      for (const id of ['first', 'second'])
-        store.observeMessage(message(id), true, 'notify');
-      const before = order();
-      store.observeMessage(message('first'), true, 'notify');
-      assert.deepEqual(order(), before);
-    } finally {
-      store.close();
-    }
-  },
-);
+test('a redelivery keeps the order of messages of the same second', (t) => {
+  const store = new Store(tempDir(t, 'sequences-'));
+  const message = (id: string): WAMessage => ({
+    key: { remoteJid: chat, id, fromMe: false },
+    messageTimestamp: 1700000000,
+    message: { conversation: `Fictional ${id}` },
+  });
+  const order = () => store.messages(chat).map(({ key }) => key.id);
+  try {
+    for (const id of ['first', 'second'])
+      store.observeMessage(message(id), true, 'notify');
+    const before = order();
+    store.observeMessage(message('first'), true, 'notify');
+    assert.deepEqual(order(), before);
+    const { key } = message('first');
+    store.updateMessage({ key, update: { status: 3 } });
+    assert.deepEqual(order(), before);
+    // A search finds the row at the same place.
+    assert.deepEqual(
+      store.search('Fictional', 10, 0).map((found) => found.key.id),
+      before,
+    );
+  } finally {
+    store.close();
+  }
+});

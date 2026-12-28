@@ -47,37 +47,158 @@ impl World {
         self.log("contacts.upsert", json!({}));
     }
 
+    /// Does what the owner asked. `None` closes without an answer.
+    pub fn act(&mut self, request: &Value) -> Option<Value> {
+        match request["command"].as_str() {
+            Some("send") => self.send(request),
+            Some("react") => self.react(request),
+            _ => self.mark(request),
+        }
+    }
+
+    /// What every action is refused for before anything is recorded: code and reason.
+    fn refusal(&self, request: &Value) -> Option<(&'static str, Value)> {
+        let key = request["key"].as_str().unwrap_or_default();
+        let known = self
+            .chats
+            .iter()
+            .any(|chat| request["jid"] == chat.jid.as_str());
+        if request["expectAccount"] != self.number.as_str() {
+            Some(("ACCOUNT_MISMATCH", Value::Null))
+        } else if key.is_empty() {
+            Some(("INVALID_ARGUMENT", Value::Null))
+        } else if self.request(key).is_some() {
+            // The same key never acts again.
+            Some(("KEY_CONFLICT", Value::Null))
+        } else if !self.online {
+            Some(("PRECONDITION_FAILED", json!("connection-not-open")))
+        } else if !known {
+            Some(("PRECONDITION_FAILED", json!("recipient-not-observed")))
+        } else if self.mood == Mood::Refuse {
+            Some(("PRECONDITION_FAILED", json!("mapping-conflict")))
+        } else {
+            None
+        }
+    }
+
+    fn record(&mut self, request: &Value, operation: &Value, message: Option<&str>) -> Value {
+        let certain = self.mood != Mood::Uncertain;
+        let record = json!({
+            "key": request["key"],
+            "operation": operation,
+            "messageId": message,
+            "attempt": if certain { "sdk-returned" } else { "uncertain" },
+            "acceptance": "unknown",
+            "delivery": "unknown",
+            "read": "unknown",
+            "errorObserved": !certain,
+        });
+        self.requests.push(record.clone());
+        record
+    }
+
+    fn reply_with(&self, request: &Value, data: Value) -> Option<Value> {
+        if self.mood == Mood::Lost {
+            return None;
+        }
+        let status = json!({ "id": request["id"], "command": "status" });
+        let mut answer = self.answer(&status.to_string());
+        answer["data"] = data;
+        Some(answer)
+    }
+
+    /// One reaction of the account to one stored message, which shows it once accepted.
+    fn react(&mut self, request: &Value) -> Option<Value> {
+        if let Some((code, reason)) = self.refusal(request) {
+            return refuse(request, code, &reason);
+        }
+        let jid = request["jid"].as_str().unwrap_or_default().to_owned();
+        let moved = jid.ends_with("@s.whatsapp.net") && self.peer(&jid).is_some();
+        if moved {
+            return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
+        }
+        let target = &request["target"];
+        let certain = self.mood != Mood::Uncertain;
+        let found = self
+            .chats
+            .iter_mut()
+            .filter(|chat| chat.jid == jid)
+            .flat_map(|chat| &mut chat.messages)
+            .find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"]);
+        let Some(row) = found else {
+            return refuse(request, "PRECONDITION_FAILED", &Value::Null);
+        };
+        if certain && let Some(reactions) = row["reactions"].as_array_mut() {
+            reactions.retain(|item| item["fromMe"] != true);
+            if request["emoji"].is_string() {
+                reactions.push(json!({
+                    "emoji": request["emoji"], "fromMe": true, "sender": null, "timestamp": now(),
+                }));
+            }
+        }
+        let operation = json!({ "kind": "react", "jid": jid });
+        let mut record = self.record(request, &operation, None);
+        if certain {
+            record["acceptance"] = json!("server-ack");
+            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
+        }
+        self.reply_with(request, record)
+    }
+
+    /// `archive` or `mark-read`, for both halves of a person, unless something arrived after
+    /// the message the caller named.
+    fn mark(&mut self, request: &Value) -> Option<Value> {
+        if let Some((code, reason)) = self.refusal(request) {
+            return refuse(request, code, &reason);
+        }
+        let Some(value) = request["value"].as_bool() else {
+            return refuse(request, "INVALID_ARGUMENT", &Value::Null);
+        };
+        let jid = request["jid"].as_str().unwrap_or_default().to_owned();
+        let named = self.chats.iter().find(|chat| chat.jid == jid)?;
+        let jids = [
+            Some(jid.clone()),
+            self.other(named).map(|chat| chat.jid.clone()),
+        ];
+        let newest = &self.view(named)["latestIncoming"]["id"];
+        if *newest != request["ifLatestIncoming"] {
+            return refuse(request, "PRECONDITION_FAILED", &json!("newer-incoming"));
+        }
+        let archive = request["command"] == "archive";
+        if self.mood != Mood::Uncertain {
+            for chat in &mut self.chats {
+                if jids.iter().flatten().any(|jid| *jid == chat.jid) {
+                    let state = if archive {
+                        &mut chat.archived
+                    } else {
+                        &mut chat.unread
+                    };
+                    *state = Some(value == archive);
+                }
+            }
+        }
+        let kind = if archive { "archive" } else { "mark-read" };
+        let operation = json!({ "kind": kind, "jid": jid, "value": value });
+        let record = self.record(request, &operation, None);
+        self.log("chats.update", json!({}));
+        self.reply_with(
+            request,
+            json!({ "request": record, "feedback": { "latestIncomingChanged": false } }),
+        )
+    }
+
     /// Sends a text as the runtime does: the intent first, then the message. A person's number
     /// that is proven to continue in a LID stores it there. `None` closes without an answer.
-    pub fn send(&mut self, request: &Value) -> Option<Value> {
-        let id = request["id"].clone();
-        let refuse = |code: &str, reason: Value| {
-            Some(json!({
-                "id": id, "ok": false, "error": "Recusado pelo servidor fictício",
-                "code": code, "details": { "reason": reason },
-            }))
-        };
+    fn send(&mut self, request: &Value) -> Option<Value> {
+        if let Some((code, reason)) = self.refusal(request) {
+            return refuse(request, code, &reason);
+        }
         let text = |field: &str| request[field].as_str().unwrap_or_default().to_owned();
         let (key, jid, body) = (text("key"), text("jid"), text("text"));
-        if request["expectAccount"] != self.number.as_str() {
-            return refuse("ACCOUNT_MISMATCH", Value::Null);
+        if body.is_empty() {
+            return refuse(request, "INVALID_ARGUMENT", &Value::Null);
         }
-        if key.is_empty() || body.is_empty() {
-            return refuse("INVALID_ARGUMENT", Value::Null);
-        }
-        // The same key never sends again.
-        if self.request(&key).is_some() {
-            return refuse("KEY_CONFLICT", Value::Null);
-        }
-        if !self.online {
-            return refuse("PRECONDITION_FAILED", json!("connection-not-open"));
-        }
-        let Some(named) = self.chats.iter().position(|chat| chat.jid == jid) else {
-            return refuse("PRECONDITION_FAILED", json!("recipient-not-observed"));
-        };
-        if self.mood == Mood::Refuse {
-            return refuse("PRECONDITION_FAILED", json!("mapping-conflict"));
-        }
+        let named = self.chats.iter().position(|chat| chat.jid == jid)?;
         let mut quote = Value::Null;
         if !request["quote"].is_null() {
             let chat = &self.chats[named];
@@ -85,7 +206,7 @@ impl World {
                 row["id"] == request["quote"]["id"] && row["fromMe"] == request["quote"]["fromMe"]
             });
             let Some(quoted) = quoted.filter(|row| row["text"].is_string()) else {
-                return refuse("PRECONDITION_FAILED", Value::Null);
+                return refuse(request, "PRECONDITION_FAILED", &Value::Null);
             };
             let author = if quoted["fromMe"] == true {
                 pn(self.base)
@@ -107,17 +228,8 @@ impl World {
         let message_id = message_id(&to, &number);
         self.log_send(&key, &jid, message_id.clone());
         let certain = self.mood != Mood::Uncertain;
-        let record = json!({
-            "key": key,
-            "operation": { "kind": "send", "jid": jid, "text": body },
-            "messageId": message_id,
-            "attempt": if certain { "sdk-returned" } else { "uncertain" },
-            "acceptance": "unknown",
-            "delivery": "unknown",
-            "read": "unknown",
-            "errorObserved": !certain,
-        });
-        self.requests.push(record.clone());
+        let operation = json!({ "kind": "send", "jid": jid, "text": body });
+        let record = self.record(request, &operation, Some(&message_id));
         if certain {
             let kind = if quote.is_null() {
                 "conversation"
@@ -132,12 +244,7 @@ impl World {
             }
             self.log("operation-sdk-returned", json!({ "key": key }));
         }
-        if self.mood == Mood::Lost {
-            return None;
-        }
-        let mut answer = self.answer(&json!({ "id": id, "command": "status" }).to_string());
-        answer["data"] = record;
-        Some(answer)
+        self.reply_with(request, record)
     }
 
     /// WhatsApp accepts (2) and delivers (3) what was sent, a while after.
@@ -158,4 +265,11 @@ impl World {
             self.log("messages.update", json!({}));
         }
     }
+}
+
+fn refuse(request: &Value, code: &str, reason: &Value) -> Option<Value> {
+    Some(json!({
+        "id": request["id"], "ok": false, "error": "Recusado pelo servidor fictício",
+        "code": code, "details": { "reason": reason },
+    }))
 }

@@ -1,0 +1,43 @@
+import { record as fields } from '../json.ts';
+import { text as string } from '../list/rows.ts';
+
+// The words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
+
+/** Why nothing was done, for the owner: the runtime's reason, or else the kind of failure. */
+const refusals: Record<string, string> = {
+  'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
+  'unavailable-incoming':
+    'uma mensagem recebida ainda está sem conteúdo. Espere ela chegar.',
+  'no-timestamped-message':
+    'nenhuma mensagem com data foi guardada. Faça no celular.',
+  'connection-not-open': 'sem conexão com o WhatsApp.',
+  'mapping-conflict': 'o número desta conversa está em conflito.',
+  'recipient-not-allowed': 'este runtime não pode mexer nesta conversa.',
+  'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
+  'incomplete-message-key':
+    'falta o autor de uma mensagem do grupo. Faça no celular.',
+  'target-not-reactable': 'esta mensagem não aceita reação.',
+  'cross-domain-route':
+    'a conversa mudou de endereço no WhatsApp, e ninguém veria uma reação a esta mensagem antiga. Faça no celular.',
+  'community-announcement-group':
+    'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
+  'group-not-verified':
+    'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
+  NOT_CONNECTED: 'esta conta não está conectada.',
+  NOT_RUNNING: 'o runtime não está rodando.',
+  ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
+  TIMEOUT: 'o runtime demorou demais para aceitar o pedido.',
+};
+
+export type Refusal = { code: string; reason: string | null };
+
+/** The refusal in an error of `act`, or null when what was asked may have been done. */
+export function refusalOf(error: unknown): Refusal | null {
+  const failure = fields(error);
+  return failure?.sent === 'no'
+    ? { code: string(failure.code) ?? '', reason: string(failure.reason) }
+    : null;
+}
+
+export const explain = ({ code, reason }: Refusal, other: string): string =>
+  refusals[reason ?? ''] ?? refusals[code] ?? other;

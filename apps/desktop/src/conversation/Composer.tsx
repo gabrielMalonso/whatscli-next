@@ -4,7 +4,7 @@ import { Icon } from '../list/icons.tsx';
 import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
-import { writable } from './writing.ts';
+import { writable } from './address.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
 

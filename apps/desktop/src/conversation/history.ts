@@ -86,6 +86,7 @@ export class History {
   readonly jid: string;
   private open = true;
   private working = false;
+  private task = Promise.resolve();
   private stale = false;
   private wantsOlder = false;
   private sought: { id: string; pages: number } | null = null;
@@ -121,10 +122,11 @@ export class History {
     if (!open) this.landed();
   }
 
-  readonly refresh = (): void => {
+  /** Reads the newest messages, and what is on screen, again. Ends when both were read. */
+  readonly refresh = (): Promise<void> => {
     this.stale = true;
     this.people.start();
-    void this.work();
+    return this.work();
   };
 
   readonly older = (): void => {
@@ -160,8 +162,13 @@ export class History {
     for (const listener of this.listeners) listener();
   }
 
-  private async work(): Promise<void> {
-    if (this.working) return;
+  /** One at a time: what is asked for meanwhile, the one that runs does too. */
+  private work(): Promise<void> {
+    if (!this.working) this.task = this.run();
+    return this.task;
+  }
+
+  private async run(): Promise<void> {
     this.working = true;
     try {
       while (this.open) {

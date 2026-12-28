@@ -6,12 +6,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufRead, AsyncReadExt};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use crate::protocol::{Fault, Response, prepare, read_line, send};
 
 /// As the runtime's own limit for one file.
 const MAX_FILE: usize = 64 * 1024 * 1024;
+/// How often it says how much of a file is here.
+const TELL_EVERY: Duration = Duration::from_millis(100);
 
 /// Which message, and how the interface will show it.
 #[derive(Clone, Debug, Deserialize)]
@@ -25,7 +27,9 @@ pub struct MediaRequest {
     /// The phone may be asked for a file WhatsApp no longer has.
     #[serde(default)]
     reupload: bool,
-    show: Show,
+    /// None for a file that the person saves: it can be of any type, and is not shown.
+    #[serde(default)]
+    show: Option<Show>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -33,6 +37,8 @@ pub struct MediaRequest {
 pub enum Show {
     Image,
     Audio,
+    Video,
+    Pdf,
 }
 
 #[derive(Serialize)]
@@ -51,7 +57,8 @@ struct Download<'a> {
 /// A whole file, and its type as its own first bytes tell it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Media {
-    pub mimetype: &'static str,
+    /// None when it was not asked for to be shown.
+    pub mimetype: Option<&'static str>,
     pub bytes: Vec<u8>,
 }
 
@@ -66,6 +73,9 @@ fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
         Show::Audio if at(0, b"OggS") => Some("audio/ogg"),
         Show::Audio if at(4, b"ftyp") => Some("audio/mp4"),
         Show::Audio if at(0, b"ID3") => Some("audio/mpeg"),
+        Show::Video if at(4, b"ftyp") => Some("video/mp4"),
+        Show::Video if at(0, b"\x1a\x45\xdf\xa3") => Some("video/webm"),
+        Show::Pdf if at(0, b"%PDF-") => Some("application/pdf"),
         // An MPEG frame: layer 3 is MP3, and "layer 0" is AAC without a container.
         Show::Audio if bytes.first() == Some(&0xff) => match bytes.get(1)? & 0xf6 {
             0xf2 => Some("audio/mpeg"),
@@ -77,13 +87,15 @@ fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Brings one file. `wait` is for each part of it, and once more for the phone.
-/// Dropping this closes the connection, which is how the runtime learns to stop.
+/// `arrived` hears how many bytes are here, now and then. Dropping this closes the connection,
+/// which is how the runtime learns to stop.
 pub async fn fetch(
     socket: &Path,
     request: &MediaRequest,
     expect: &str,
     pid: Option<u64>,
     wait: Duration,
+    arrived: impl Fn(usize),
 ) -> Result<Media, Fault> {
     let command = Download {
         command: "download",
@@ -101,10 +113,19 @@ pub async fn fetch(
         return Err(Fault::Restarted);
     }
     let mut bytes = Vec::new();
-    while within(wait, block(&mut stream, &mut bytes)).await? {}
+    let mut told = Instant::now();
+    while within(wait, block(&mut stream, &mut bytes)).await? {
+        if told.elapsed() >= TELL_EVERY {
+            told = Instant::now();
+            arrived(bytes.len());
+        }
+    }
     // Only this line says that the file is whole and is the one that was sent.
     within(wait, answer(&mut stream, &id)).await?;
-    let mimetype = type_of(request.show, &bytes).ok_or(Fault::MediaType)?;
+    let mimetype = match request.show {
+        Some(show) => Some(type_of(show, &bytes).ok_or(Fault::MediaType)?),
+        None => None,
+    };
     Ok(Media { mimetype, bytes })
 }
 
@@ -171,19 +192,28 @@ mod tests {
         );
         assert_eq!(type_of(Show::Audio, b"\xff\xfb\x90"), Some("audio/mpeg"));
         assert_eq!(type_of(Show::Audio, b"\xff\xf1\x50"), Some("audio/aac"));
+        let mp4 = b"\0\0\0\x20ftypisom";
+        assert_eq!(type_of(Show::Video, mp4), Some("video/mp4"));
+        let webm = b"\x1a\x45\xdf\xa3\x01";
+        assert_eq!(type_of(Show::Video, webm), Some("video/webm"));
         for other in [
             &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..],
             b"<!doctype html><script>",
-            b"%PDF-1.7",
             b"RIFF\x10\0\0\0WAVE",
             b"\xff",
             b"",
         ] {
             assert_eq!(type_of(Show::Image, other), None);
             assert_eq!(type_of(Show::Audio, other), None);
+            assert_eq!(type_of(Show::Video, other), None);
+            assert_eq!(type_of(Show::Pdf, other), None);
         }
         // Nor is one kind shown as the other.
         assert_eq!(type_of(Show::Image, b"OggS\0"), None);
         assert_eq!(type_of(Show::Audio, webp), None);
+        let pdf = b"%PDF-1.7";
+        assert_eq!(type_of(Show::Pdf, pdf), Some("application/pdf"));
+        assert_eq!(type_of(Show::Image, pdf), None);
+        assert_eq!(type_of(Show::Video, pdf), None);
     }
 }

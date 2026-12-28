@@ -2,7 +2,7 @@
 
 While the app is open, also hidden or behind another window, a message that arrives in any account shows a notification of the system. The number on the Dock icon is how many chats are unread. For now, only on macOS.
 
-Like WhatsApp, a notification says who wrote and what: the text in one line, or a photo, audio or file in few words, as the list does. In a group the title is the group's name and the text starts with the person; a mention says `@contato`, because the runtime does not tell who it names. With several accounts, a line names the account. Clicking it brings the window forward and opens the chat, which marks nothing read.
+Like WhatsApp, a notification says who wrote and what: the text in one line, or a photo, audio or file in few words, as the list does. In a group the title is the group's name and the text starts with the person; a mention says `@contato`, because the app does not look up who it names yet. With several accounts, a line names the account. Clicking it brings the window forward and opens the chat, which marks nothing read.
 
 ## What notifies
 
@@ -28,7 +28,7 @@ It counts the unread chats of the main list, in all the accounts. When something
 | `name` | The person or group, and "Nova mensagem"      |
 | `off`  | None. The number still counts the account     |
 
-**macOS keeps the notifications it shows in a database of its own on the disk, with their text.** `name` avoids that: then only the name is there. This is the one exception to writing nothing of a message to the disk ([decision](../../../docs/decisions.md#scope)). The app itself writes and logs nothing.
+**macOS keeps the notifications it shows in a database of its own on the disk, with their text.** `name` avoids that: then only the name is there. The owner accepted this exception to writing nothing of a message to the disk ([decision](../../../docs/decisions.md#scope)). The app itself writes and logs nothing.
 
 System Settings › Notifications decides the rest: whether the app may notify, sounds, and whether the text shows while the screen is locked.
 

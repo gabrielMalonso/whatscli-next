@@ -9,7 +9,7 @@ import type { BaileysEventMap, WAMessage, WASocket } from 'baileys';
 import { contactCard } from '../src/contact-card.js';
 import { perform } from '../src/operations.js';
 import { messageOutput } from '../src/output.js';
-import { parseCommand, parseRequest } from '../src/protocol.js';
+import { object, parseCommand, parseRequest } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
@@ -555,10 +555,12 @@ test(
       })) as RequestRecord;
       assert.equal(final.read, 'read');
       assert.equal(final.errorObserved, true);
-      assert.deepEqual(
+      // Accepted, so the chat moves; nothing else about it changes.
+      const chat = object(
         await f.runtime.execute({ command: 'chat', jid: group }),
-        before,
       );
+      assert.equal(object(chat.activity).source, 'own-send');
+      assert.deepEqual({ ...chat, activity: object(before).activity }, before);
       const messages = (await f.runtime.execute({
         command: 'messages',
         jid: group,

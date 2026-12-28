@@ -10,6 +10,7 @@ mod media;
 mod news;
 mod private;
 mod protocol;
+pub mod saved;
 pub mod settings;
 mod tunnel;
 mod wording;
@@ -203,19 +204,21 @@ impl Bridge {
         self.acting.load(Ordering::Relaxed) > 0
     }
 
-    /// Brings one file of a message, until `cancel_media` names its ticket.
+    /// Brings one file of a message, until `cancel_media` names its ticket. `arrived` hears
+    /// how many bytes are here, now and then.
     pub async fn media(
         &self,
         account: &str,
         ticket: String,
         request: MediaRequest,
+        arrived: impl Fn(usize),
     ) -> Result<Media, Fault> {
         let account = self.find(account)?;
         let (stop, stopped) = oneshot::channel();
         // Using a ticket again drops the earlier `stop`, which ends that transfer.
         self.tickets().insert(ticket.clone(), stop);
         let result = tokio::select! {
-            result = account.media(&request) => result,
+            result = account.media(&request, arrived) => result,
             _ = stopped => return Err(Fault::Closed),
         };
         self.tickets().remove(&ticket);

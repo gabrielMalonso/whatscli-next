@@ -289,7 +289,7 @@
   }
 
   /* Beside the bubble, on the side with room. */
-  .reply {
+  .more {
     position: absolute;
     top: 0;
     left: 100%;
@@ -299,15 +299,15 @@
     opacity: 0;
   }
 
-  .own .reply,
-  .agent .reply {
+  .own .more,
+  .agent .more {
     right: 100%;
     left: auto;
     margin: 0 calc(var(--space) / 2) 0 0;
   }
 
-  .entry:hover .reply,
-  .reply:focus-visible {
+  .entry:hover .more,
+  .more:focus-visible {
     opacity: 1;
   }
 
@@ -316,20 +316,38 @@
     font-weight: 600;
   }
 
+  /* Over the lower edge of the bubble, with room for it before the next one. */
+  .reacted {
+    padding-bottom: calc(var(--space) * 2);
+  }
+
   .reactions {
+    position: absolute;
+    bottom: calc(var(--space) * -2);
+    left: var(--space);
     display: flex;
-    clear: both;
-    flex-wrap: wrap;
     gap: calc(var(--space) / 2);
-    padding-top: calc(var(--space) / 2);
+    padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
+    border: var(--separator) solid var(--background);
+    border-radius: var(--writing-radius);
+    background: var(--incoming);
     font-size: var(--font-size-small);
+    line-height: var(--icon);
+    white-space: nowrap;
     user-select: none;
   }
 
-  .reactions span {
-    padding: 0 calc(var(--space) / 2);
-    border-radius: var(--detail-radius);
-    background: var(--shade);
+  .own .reactions,
+  .agent .reactions {
+    right: var(--space);
+    left: auto;
+  }
+
+  .reacting {
+    display: inline-flex;
+    gap: calc(var(--space) / 4);
+    align-items: center;
+    color: var(--text-soft);
   }
 
   .tone-0 {

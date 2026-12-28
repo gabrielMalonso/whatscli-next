@@ -1,76 +1,20 @@
 import { memo, useMemo } from 'react';
-import type { ReactNode } from 'react';
+import type { MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
-import { parseInline, parseText } from './format.ts';
-import type { Inline } from './format.ts';
+import { parseInline } from './format.ts';
 import { clock, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
+import { Text, inline } from './Text.tsx';
 
 /** Quotes show two lines, so there is no reason to read more. */
 const quotedLength = 300;
-const inline = (nodes: readonly Inline[]): ReactNode[] =>
-  nodes.map((node, index) => {
-    if (typeof node === 'string') return node;
-    switch (node.type) {
-      case 'bold':
-        return <strong key={index}>{inline(node.children)}</strong>;
-      case 'italic':
-        return <em key={index}>{inline(node.children)}</em>;
-      case 'strike':
-        return <s key={index}>{inline(node.children)}</s>;
-      case 'code':
-        return <code key={index}>{node.text}</code>;
-      case 'link':
-        // Text, not a link: nothing here leaves the window.
-        return (
-          <span key={index} className="link">
-            {node.text}
-          </span>
-        );
-    }
-  });
-
-const Text = memo(({ text }: { text: string }) =>
-  parseText(safeText(text)).map((block, index) => {
-    switch (block.type) {
-      case 'code':
-        return <pre key={index}>{block.text}</pre>;
-      case 'quote':
-        return (
-          <blockquote key={index} dir="auto">
-            {inline(block.children)}
-          </blockquote>
-        );
-      case 'list': {
-        const items = block.items.map((item, at) => (
-          <li key={at} dir="auto">
-            {inline(item)}
-          </li>
-        ));
-        return block.start === null ? (
-          <ul key={index}>{items}</ul>
-        ) : (
-          <ol key={index} start={block.start}>
-            {items}
-          </ol>
-        );
-      }
-      case 'text':
-        return (
-          <span key={index} className="text">
-            {inline(block.children)}
-          </span>
-        );
-    }
-  }),
-);
 
 /**
- * What a message carries besides text: the photo, sticker or audio itself, or a line of
- * words.
+ * What a message carries besides text: the photo, sticker, audio, video or document itself,
+ * or a line of words.
  */
 function Attachment({ message }: { message: Message }) {
   const kind = mediaKind(message.contentType);
@@ -165,7 +109,8 @@ function Body({ message }: { message: Message }) {
 function bubbleOf(message: Message): string {
   const kind = inPlace(message);
   if (!kind) return 'bubble';
-  return `bubble ${kind}-in ${kind === 'photo' && !message.text ? 'photo-only' : ''}`;
+  const alone = kind === 'photo' && !message.text;
+  return `bubble ${kind}-in ${alone ? 'photo-only' : ''}`;
 }
 
 const fullTime = (timestamp: number): string =>
@@ -186,15 +131,25 @@ type RowProps = {
   onLanded: () => void;
   /** Sent from here, and nobody knows whether it arrived. */
   unconfirmed: boolean;
-  /** Answers this message, when it can be answered. */
-  onReply: ((message: Message) => void) | null;
+  /** The emoji on its way, or one being removed, until the runtime reports it. */
+  reacting: string | null;
+  /** Opens the menu of the message there. */
+  onMenu: (message: Message, at: MenuPlace) => void;
 };
 
 /** Drawn again only when its own message, names or sender change. */
 export const Row = memo(function Row(props: RowProps) {
   const { message, day, joined, sender, author, quoted, quotedTone, target } =
     props;
-  const classes = ['entry', sender, joined && 'joined', target && 'target'];
+  const reacted =
+    message !== null && (message.reactions.length > 0 || props.reacting);
+  const classes = [
+    'entry',
+    sender,
+    joined && 'joined',
+    target && 'target',
+    reacted && 'reacted',
+  ];
   return (
     <li
       className={classes.filter(Boolean).join(' ')}
@@ -203,7 +158,13 @@ export const Row = memo(function Row(props: RowProps) {
     >
       {day && <h3 className="day">{day}</h3>}
       {message ? (
-        <div className={bubbleOf(message)}>
+        <div
+          className={bubbleOf(message)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            props.onMenu(message, { x: event.clientX, y: event.clientY });
+          }}
+        >
           {author !== null && message.participant && (
             <div className={`author tone-${hue(message.participant)}`}>
               <bdi>{author}</bdi>
@@ -233,19 +194,21 @@ export const Row = memo(function Row(props: RowProps) {
               </span>
             )}
           </span>
-          {props.onReply && (
-            <button
-              type="button"
-              className="reply"
-              tabIndex={-1}
-              aria-label="Responder"
-              title="Responder"
-              onClick={() => props.onReply!(message)}
-            >
-              <Icon name="reply" />
-            </button>
-          )}
-          {message.reactions.length > 0 && (
+          <button
+            type="button"
+            className="more"
+            tabIndex={-1}
+            aria-label="Abrir menu da mensagem"
+            aria-haspopup="menu"
+            onClick={(event) => {
+              const { left, bottom } =
+                event.currentTarget.getBoundingClientRect();
+              props.onMenu(message, { x: left, y: bottom });
+            }}
+          >
+            <Icon name="menu" />
+          </button>
+          {(message.reactions.length > 0 || props.reacting) && (
             <div className="reactions" aria-label="Reações">
               {message.reactions.map(({ emoji, count }) => (
                 <span key={emoji}>
@@ -253,6 +216,12 @@ export const Row = memo(function Row(props: RowProps) {
                   {count > 1 && ` ${count}`}
                 </span>
               ))}
+              {props.reacting && (
+                <span className="reacting" role="status">
+                  {props.reacting}
+                  <Icon name="clock" label="Reação a caminho" />
+                </span>
+              )}
             </div>
           )}
         </div>

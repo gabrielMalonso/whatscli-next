@@ -7,7 +7,7 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 - The app is a client. It never opens a WhatsApp connection, reads a runtime's SQLite file, or starts, stops, restarts or upgrades a runtime.
 - One runtime per account. The app shows many and never mixes their data: every message, draft, action, cache entry and notification carries its account.
 - The Rust side owns SSH, sockets and files, and accepts only two explicit lists of socket commands, one that reads and one that acts. The web side never gets a general shell, file system or network permission.
-- Opening a chat marks nothing read and sends nothing. Only Enter or the send button sends.
+- Opening a chat marks nothing read and sends nothing. Only Enter, the send button and an emoji of a message's menu send, and only a chat's menu archives or marks. Opening a menu does nothing.
 - Every action has one key, never reused, and is never repeated when the result is uncertain: the app does not even offer it. A text goes back to its box only when the bridge says `sent: "no"`. Archive and read marks always name the newest message on screen.
 - A text goes to the address its chat was opened with, and an answer to the address that stores its message. A draft never moves to another person, chat or account.
 - Unknown is shown as unknown. Never merge two chats without a mapping the runtime calls known.
@@ -17,7 +17,7 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 ## Privacy
 
 - Develop and test only against the fictional server. Never connect a test to a real runtime, socket or data directory, and never put real names, numbers, messages, screenshots or account settings in code, tests, commits, PRs or logs.
-- Photos, stickers and audio stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk. The one exception, chosen by the owner, is what macOS keeps of a [notification](docs/notifications.md).
+- Files of messages stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk unless the person asks: with "Salvar", in the place they choose, or on macOS with "Open with Preview" in Apple's PDF viewer, which leaves a copy in the system's temporary folder ([decision](../../docs/decisions.md)). The app itself never opens a saved file. What macOS keeps of a [notification](docs/notifications.md), with its text, is the other exception the owner chose.
 
 ## Checks and style
 

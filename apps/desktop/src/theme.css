@@ -71,6 +71,14 @@
   --photo-size: 330px;
   --sticker-size: 190px;
   --audio-width: 320px;
+  --progress-width: 220px;
+  /* As WhatsApp Web draws its menus. */
+  --menu-width: 184px;
+  --menu-radius: 16px;
+  --menu-item: 36px;
+  --menu-icon: 18px;
+  --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);
+  --emoji-size: 22px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 66px;

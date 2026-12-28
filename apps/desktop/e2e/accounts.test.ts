@@ -1,6 +1,7 @@
 import {
   chooseAccount,
   inConversation,
+  onOneLine,
   openChat,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
@@ -12,6 +13,12 @@ scenario(
     const [first, second] = world.accounts;
     await page.find('button', new RegExp(`${first.name} Conectada`));
     await page.find('button', new RegExp(`${second.name} Conectada`));
+
+    // Two words, which must not break in the narrow bar.
+    await second.order('offline');
+    const offline = await page.find('button', /Oficina Exemplo Sem WhatsApp/);
+    await onOneLine(page, offline, 'Sem WhatsApp');
+    await second.order('online');
 
     await chooseAccount(page, world.stopped);
     await page.see('A pasta da conta existe, mas o runtime está parado.');

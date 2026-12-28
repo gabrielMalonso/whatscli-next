@@ -1226,3 +1226,44 @@ test('a group deletion reaches a history copy whose author is only on the messag
     await f.runtime.close();
   }
 });
+
+test('mentions name the exact JIDs of the message, and only when there are any', () => {
+  const mention = (
+    mentionedJid: string[],
+    quotedMessage?: Record<string, unknown>,
+  ) => ({
+    extendedTextMessage: {
+      text: '@123450001 and @12025550101',
+      contextInfo: {
+        mentionedJid,
+        ...(quotedMessage ? { stanzaId: 'quoted-id', quotedMessage } : {}),
+      },
+    },
+  });
+  const output = (content: Record<string, unknown>) =>
+    messageOutput({ ...message(), message: content });
+  const people = ['123450001@lid', '12025550101@s.whatsapp.net'];
+  assert.deepEqual(output(mention([...people, people[0]!])).mentions, people);
+  assert.deepEqual(
+    output({ imageMessage: { contextInfo: { mentionedJid: people } } })
+      .mentions,
+    people,
+  );
+  for (const content of [
+    { conversation: '@123450001' },
+    mention([]),
+    // The quoted message's own mentions are not this message's.
+    mention([], mention(people)),
+  ])
+    assert.equal('mentions' in output(content), false);
+  assert.equal(
+    'mentions' in
+      messageOutput(
+        { ...message(), message: mention(people) },
+        {
+          deletion: { status: 'deleted', source: 'revoke', observedAt: 1 },
+        },
+      ),
+    false,
+  );
+});

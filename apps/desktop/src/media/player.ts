@@ -29,11 +29,13 @@ type Next = (key: string) => Message | null;
 
 const rates = [1, 1.5, 2];
 
-/** Plays one audio at a time, and the voice messages that follow it. */
+/** Plays one audio or video at a time, and the voice messages that follow it. */
 export class Player {
   private readonly listeners = new Set<() => void>();
   private readonly sound: Sound;
   private view: Playing | null = null;
+  private video: Pick<HTMLVideoElement, 'pause'> | null = null;
+  /** Of voice messages. A song always plays at 1×. */
   private rate = 1;
   private next: Next = () => null;
   private files: Files | null = null;
@@ -78,6 +80,18 @@ export class Player {
     else this.stop();
   }
 
+  /** A video started, in its own row. */
+  give(video: Pick<HTMLVideoElement, 'pause'>): void {
+    if (this.video !== video) this.video?.pause();
+    this.video = video;
+    this.stop();
+  }
+
+  /** That video is no longer in the page. */
+  forget(video: Pick<HTMLVideoElement, 'pause'>): void {
+    if (this.video === video) this.video = null;
+  }
+
   seek(time: number): void {
     if (!this.sound.src) return;
     this.sound.currentTime = time;
@@ -86,10 +100,14 @@ export class Player {
 
   faster(): void {
     this.rate = rates[(rates.indexOf(this.rate) + 1) % rates.length]!;
-    this.sound.defaultPlaybackRate = this.rate;
-    this.sound.playbackRate = this.rate;
+    this.setRate(this.rate);
     if (this.view) this.view = { ...this.view, rate: this.rate };
     this.tell();
+  }
+
+  private setRate(rate: number): void {
+    this.sound.defaultPlaybackRate = rate;
+    this.sound.playbackRate = rate;
   }
 
   stop(): void {
@@ -112,12 +130,14 @@ export class Player {
     this.empty();
     this.files = files;
     this.next = next;
+    const rate = message.media?.voice ? this.rate : 1;
+    this.setRate(rate);
     this.view = {
       key,
       playing: true,
       time: 0,
       length: null,
-      rate: this.rate,
+      rate,
     };
     const drop = files.want(message, 'audio');
     const check = () => {
@@ -138,6 +158,7 @@ export class Player {
   }
 
   private play(): void {
+    this.video?.pause();
     // Refused without a recent click: it stays paused. A file that cannot play is an `error`.
     this.sound.play().catch(() => this.show());
   }
@@ -152,7 +173,6 @@ export class Player {
       playing: !paused,
       time: currentTime,
       length: Number.isFinite(duration) ? duration : null,
-      rate: this.rate,
     };
     this.tell();
   }

@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
 import { App, Problem } from './App.tsx';
 import { act, call, setVisible, subscribe } from './bridge.ts';
+import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
-import { openFiles } from './media/Media.tsx';
+import { openFiles } from './media/scene.tsx';
 import { Lists } from './list/model.ts';
 import { Choices } from './notifications.ts';
 import './theme.css';
@@ -19,8 +20,14 @@ const everyone = new Everyone(call);
 const lists = new Lists(call, everyone);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
+const doings = new Doings(act);
 const closing = new Closing();
 
+// The menu of the web view offers to reload, which would lose what was written.
+document.addEventListener('contextmenu', (event) => {
+  if (!(event.target as Element).closest('input, textarea'))
+    event.preventDefault();
+});
 document.addEventListener('visibilitychange', () => {
   void setVisible(!document.hidden);
 });
@@ -43,6 +50,7 @@ subscribe(
           lists={lists}
           choices={choices}
           writings={writings}
+          doings={doings}
           closing={closing}
         />
       </StrictMode>,

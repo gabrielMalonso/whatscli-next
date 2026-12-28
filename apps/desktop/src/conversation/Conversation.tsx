@@ -4,12 +4,18 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import type { RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { hue, unnamed } from '../list/text.ts';
+import { copyText } from '../actions/copy.ts';
+import { quickEmoji, reactable, sameEmoji } from '../actions/doing.ts';
+import type { Doing } from '../actions/doing.ts';
+import { Menu } from '../actions/Menu.tsx';
+import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Composer } from './Composer.tsx';
 import { MediaScene } from '../media/Media.tsx';
 import { Histories } from './history.ts';
@@ -20,6 +26,7 @@ import { isPerson } from './people.ts';
 import type { People } from './people.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
+import type { ChatAddress } from './address.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
 import './conversation.css';
@@ -28,6 +35,7 @@ type Props = {
   account: AccountView;
   people: People;
   writing: Writing;
+  doing: Doing;
   /** The text box, for whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
   jid: string;
@@ -50,6 +58,20 @@ export function Conversation({ jid, ...props }: Props) {
   return <Open key={`${id} ${history.jid}`} {...props} history={history} />;
 }
 
+type Selected = { key: string | undefined; text: string };
+
+/** The text selected inside one message, which is then what is copied. */
+function readSelected(): Selected | null {
+  const selection = getSelection();
+  const node = selection?.anchorNode;
+  const row = (node instanceof Element ? node : node?.parentElement)?.closest(
+    '[data-key]',
+  );
+  return row instanceof HTMLElement && row.contains(selection!.focusNode)
+    ? { key: row.dataset.key, text: selection!.toString() }
+    : null;
+}
+
 function late({ status, online, reason }: AccountView): string | null {
   if (status !== 'connected')
     return `As mensagens podem estar atrasadas.\n${reason ?? 'Conta desconectada.'}`;
@@ -62,6 +84,7 @@ function Open({
   account,
   people,
   writing,
+  doing,
   box,
   history,
   title: listed,
@@ -81,8 +104,8 @@ function Open({
   }, [history]);
   useEffect(() => {
     if (!connected) return;
-    history.refresh();
-    return onChanged(id, history.refresh);
+    void history.refresh();
+    return onChanged(id, () => void history.refresh());
   }, [history, id, connected]);
   useEffect(() => {
     if (messageId !== null) history.seek(messageId, turn);
@@ -135,10 +158,10 @@ function Open({
   // The runtime has it, and the next look at the journal can be a second away.
   const arrived = outgoing.some(({ messageId }) => messageId !== null);
   useEffect(() => {
-    if (arrived && connected) history.refresh();
+    if (arrived && connected) void history.refresh();
   }, [history, arrived, connected]);
-  const selectorOf = (message: Message) =>
-    quotable(message, { account: id, jids, movedOn: people.movedOn });
+  const online = connected && !!account.online;
+  const chat: ChatAddress = { account: id, jids, movedOn: people.movedOn };
   const onReply = useCallback(
     (message: Message) => {
       writing.quote(jid, message);
@@ -146,10 +169,81 @@ function Open({
     },
     [writing, jid, box],
   );
+  const [menu, setMenu] = useState<{
+    items: readonly MenuItem[];
+    at: MenuPlace;
+  } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // As the button went down: on macOS, the right button then selects the word under it.
+  const selected = useRef<Selected | null>(null);
+  const itemsFor = (message: Message): MenuItem[] => {
+    const target = reactable(message, chat);
+    const reactions = target
+      ? quickEmoji.map((emoji) => {
+          const mine = sameEmoji(emoji, message.reaction);
+          return {
+            label: mine ? `Remover ${emoji}` : `Reagir com ${emoji}`,
+            emoji,
+            mine,
+            // What was drawn is what is done, also if the reaction changed since.
+            run: () =>
+              void doing.react(
+                message,
+                target,
+                mine ? null : emoji,
+                online,
+                history.refresh,
+              ),
+          };
+        })
+      : [];
+    const picked = selected.current;
+    const text = (picked?.key === message.key && picked.text) || message.text;
+    return [
+      ...reactions,
+      ...(quotable(message, chat)
+        ? [
+            {
+              label: 'Responder',
+              icon: 'reply' as const,
+              run: () => onReply(message),
+            },
+          ]
+        : []),
+      ...(text
+        ? [
+            {
+              label: 'Copiar',
+              icon: 'copy' as const,
+              run: () => void copyText(text, doing),
+            },
+          ]
+        : []),
+    ];
+  };
+  // The rows are drawn again only for what they show, so they get one function for ever.
+  const latestItems = useRef(itemsFor);
+  useLayoutEffect(() => {
+    latestItems.current = itemsFor;
+  });
+  const openMenu = useCallback((message: Message, at: MenuPlace) => {
+    const items = latestItems.current(message);
+    if (items.length) setMenu({ items, at });
+  }, []);
+  const reacting = useSyncExternalStore(doing.subscribe, doing.reacting);
+  const reactingIn = ({ key, reaction }: Message): string | null => {
+    const emoji = reacting.get(key);
+    // The runtime already shows it.
+    if (emoji === undefined || sameEmoji(emoji, reaction)) return null;
+    return emoji ?? reaction;
+  };
   const scroller = useRef<Scroller>(null);
   const onSend = () => {
     // Until it is read, nobody knows whether the draft is still for this address.
-    if (loaded && writing.send(jid, connected && !!account.online, selectorOf))
+    if (
+      loaded &&
+      writing.send(jid, online, (message) => quotable(message, chat))
+    )
       scroller.current?.toEnd();
   };
 
@@ -194,7 +288,8 @@ function Open({
         target={item.key === view.target?.key}
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}
-        onReply={message && selectorOf(message) ? onReply : null}
+        reacting={message ? reactingIn(message) : null}
+        onMenu={openMenu}
       />
     );
   };
@@ -229,7 +324,13 @@ function Open({
       ? 'Procurando a mensagem na conversa…'
       : view.notice);
   return (
-    <section className="conversation" aria-label={title}>
+    <section
+      className="conversation"
+      aria-label={title}
+      onMouseDownCapture={() => {
+        selected.current = readSelected();
+      }}
+    >
       <header>
         <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
           <bdi>{title}</bdi>
@@ -256,7 +357,7 @@ function Open({
       {connected && view.problem && (
         <div className="strip" role="alert">
           <span>{view.problem}</span>
-          <button type="button" onClick={history.refresh}>
+          <button type="button" onClick={() => void history.refresh()}>
             Tentar de novo
           </button>
         </div>
@@ -303,6 +404,14 @@ function Open({
         authorOf={authorOf}
         onSend={onSend}
       />
+      {menu && (
+        <Menu
+          label="Mensagem"
+          items={menu.items}
+          at={menu.at}
+          onClose={closeMenu}
+        />
+      )}
     </section>
   );
 }

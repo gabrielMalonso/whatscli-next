@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { Selector } from './conversation/address.ts';
 
 export type Status = 'connecting' | 'connected' | 'offline' | 'wrong-account';
 /** As in the Rust bridge. `account` is the expected number and names it everywhere. */
@@ -43,13 +44,22 @@ export type ReadCommand =
   | { command: 'request'; key: string };
 
 /** What the owner does here. The Rust side has its own closed list and checks each one. */
-export type ActionCommand = {
-  command: 'send';
-  key: string;
-  jid: string;
-  text: string;
-  quote?: { id: string; fromMe: boolean; participant?: string };
-};
+export type ActionCommand = { key: string; jid: string } & (
+  | { command: 'send'; text: string; quote?: Selector }
+  | {
+      command: 'react';
+      target: Selector;
+      emoji?: string;
+      remove?: true;
+      waitAckMs: number;
+    }
+  | {
+      command: 'archive' | 'mark-read';
+      value: boolean;
+      /** The newest incoming message on screen; null when there was none. */
+      ifLatestIncoming: string | null;
+    }
+);
 
 /** Whether an account has, or can have, something that was not read yet. */
 export const isChange = (
@@ -81,7 +91,7 @@ export type MediaRequest = {
   participant?: string;
   /** The phone may be asked for a file WhatsApp no longer has. */
   reupload?: boolean;
-  show: 'image' | 'audio';
+  show: 'image' | 'audio' | 'video' | 'pdf';
 };
 
 /** A whole file, in memory only. The Rust side tells its type from its bytes. */
@@ -89,14 +99,38 @@ export async function bringMedia(
   account: string,
   ticket: string,
   request: MediaRequest,
+  /** Hears how many bytes are here, now and then. */
+  onArrived: (bytes: number) => void,
 ): Promise<Blob> {
+  const arrived = new Channel<number>();
+  arrived.onmessage = onArrived;
   const answer = new Uint8Array(
-    await invoke<ArrayBuffer>('media', { account, ticket, request }),
+    await invoke<ArrayBuffer>('media', { account, ticket, request, arrived }),
   );
-  const end = answer.indexOf(0);
-  const type = new TextDecoder().decode(answer.subarray(0, end));
-  return new Blob([answer.subarray(end + 1)], { type });
+  // The type is at the end, and after it one byte with its length.
+  const end = answer.length - 1 - answer.at(-1)!;
+  const type = new TextDecoder().decode(answer.subarray(end, -1));
+  return new Blob([answer.subarray(0, end)], { type });
 }
+
+/** Saves the file where the person chooses. False when they chose no place. */
+export function saveMedia(
+  account: string,
+  ticket: string,
+  request: Omit<MediaRequest, 'show'>,
+  /** A suggestion. */
+  name: string,
+  /** Hears 0 once the place is chosen, how many bytes are here, and null when it is written. */
+  onArrived: (bytes: number | null) => void,
+): Promise<boolean> {
+  const arrived = new Channel<number | null>();
+  arrived.onmessage = onArrived;
+  return invoke('save_media', { account, ticket, request, name, arrived });
+}
+
+/** Must be done before a frame goes to that address, each time. */
+export const openDocument = (url: string): Promise<void> =>
+  invoke('open_document', { url });
 
 /** Ends the transfer with that ticket, if it still runs. */
 export const cancelMedia = (ticket: string): void =>

@@ -1,4 +1,4 @@
-//! The window. It gives the interface seven commands over the bridge, and nothing else.
+//! The window. It gives the interface nine commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -17,9 +17,9 @@ use serde_json::value::RawValue;
 #[cfg(target_os = "macos")]
 use tauri::AppHandle;
 use tauri::ipc::{Channel, Response};
-use tauri::{Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::{
-    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Sent, settings,
+    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Sent, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -71,6 +71,8 @@ struct Shell {
     clicked: Mutex<Option<Message>>,
     #[cfg(target_os = "macos")]
     notifications: Option<notify::Notifications>,
+    /// The address of the document about to be shown. The only one a frame may go to, once.
+    document: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Serialize)]
@@ -131,19 +133,24 @@ async fn call(
     Ok(shell.bridge()?.call(&account, command).await?)
 }
 
-/// Brings one file of a message, in memory only: its type, a zero byte, and its bytes.
+/// Brings one file of a message, in memory only: its bytes, its type, and one byte with the
+/// length of the type. At the end, so a large file is not copied to make room for it.
 #[tauri::command]
 async fn media(
     shell: State<'_, Shell>,
     account: String,
     ticket: String,
     request: MediaRequest,
+    arrived: Channel<usize>,
 ) -> Result<Response, Failure> {
-    let media = shell.bridge()?.media(&account, ticket, request).await?;
-    let mut answer = Vec::with_capacity(media.mimetype.len() + 1 + media.bytes.len());
-    answer.extend_from_slice(media.mimetype.as_bytes());
-    answer.push(0);
-    answer.extend_from_slice(&media.bytes);
+    let arrived = |bytes| drop(arrived.send(bytes));
+    let bridge = shell.bridge()?;
+    let media = bridge.media(&account, ticket, request, arrived).await?;
+    // A file to save is not for the page.
+    let mimetype = media.mimetype.ok_or(Fault::MediaType)?;
+    let mut answer = media.bytes;
+    answer.extend_from_slice(mimetype.as_bytes());
+    answer.push(mimetype.len() as u8);
     Ok(Response::new(answer))
 }
 
@@ -153,6 +160,65 @@ fn cancel_media(shell: State<'_, Shell>, ticket: &str) {
     if let Ok(bridge) = &shell.bridge {
         bridge.cancel_media(ticket);
     }
+}
+
+/// Where the person wants the file, or None. The dialog belongs to the system: the page never
+/// learns the path.
+async fn ask_place(window: &WebviewWindow, name: String) -> Option<PathBuf> {
+    let (tell, mut told) = tauri::async_runtime::channel(1);
+    let owner = window.clone();
+    let ask = move || {
+        // Only the main thread may open it.
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_parent(&owner)
+            .set_file_name(name)
+            .save_file();
+        tauri::async_runtime::spawn(async move { tell.send(dialog.await).await });
+    };
+    window.run_on_main_thread(ask).ok()?;
+    Some(told.recv().await??.path().to_owned())
+}
+
+/// Saves one file of a message where the person chooses, and never opens it. It is brought into
+/// memory first, and written only when it is proven whole. False when they chose no place.
+#[tauri::command]
+async fn save_media(
+    window: WebviewWindow,
+    shell: State<'_, Shell>,
+    account: String,
+    ticket: String,
+    request: MediaRequest,
+    name: String,
+    arrived: Channel<Option<usize>>,
+) -> Result<bool, Failure> {
+    let Some(path) = ask_place(&window, saved::file_name(&name)).await else {
+        return Ok(false);
+    };
+    let tell = |bytes| drop(arrived.send(Some(bytes)));
+    tell(0);
+    let media = shell
+        .bridge()?
+        .media(&account, ticket, request, tell)
+        .await?;
+    // From here on it can no longer be cancelled.
+    let _ = arrived.send(None);
+    let write = move || saved::write_whole(&path, &media.bytes);
+    match tauri::async_runtime::spawn_blocking(write).await {
+        Ok(Ok(())) => Ok(true),
+        _ => Err(Failure {
+            code: "SAVE_FAILED",
+            message: "Não foi possível gravar nesse lugar.",
+        }),
+    }
+}
+
+/// Lets a frame go to this document, which the page is about to show.
+#[tauri::command]
+fn open_document(shell: State<'_, Shell>, url: String) {
+    *shell
+        .document
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(url);
 }
 
 #[derive(Serialize)]
@@ -318,7 +384,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
         });
+    let document = Arc::new(Mutex::new(None));
     app.manage(Shell {
+        document: document.clone(),
         bridge,
         listener,
         warned: Mutex::default(),
@@ -340,10 +408,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     window
         // The window shows only the app itself, wherever a link points.
-        .on_navigation(|url| {
+        .on_navigation(move |url| {
+            let mut document = document.lock().unwrap_or_else(PoisonError::into_inner);
             url.scheme() == "tauri"
                 || (tauri::is_dev() && url.as_str().starts_with("http://localhost:1420/"))
+                || (url.scheme() == "blob"
+                    && document
+                        .take_if(|expected| expected == url.as_str())
+                        .is_some())
         })
+        // WebKit's menus and, on Linux, its PDF viewer have buttons that write to the disk.
+        .on_download(|_, _| false)
         .build()?;
     #[cfg(target_os = "macos")]
     badge.apply(app.handle());
@@ -391,22 +466,28 @@ fn main() {
             act,
             media,
             cancel_media,
+            save_media,
+            open_document,
             set_visible,
             set_open_chat
         ])
         .build(tauri::generate_context!())
         .expect("the window can open")
         .run(|app, event| {
-            if let RunEvent::Exit = event
-                && let Some(shell) = app.try_state::<Shell>()
+            let RunEvent::Exit = event else {
+                return;
+            };
+            let shell = app.try_state::<Shell>();
+            if let Some(shell) = &shell
+                && let Ok(bridge) = &shell.bridge
             {
-                if let Ok(bridge) = &shell.bridge {
-                    tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
-                }
-                #[cfg(target_os = "macos")]
-                if let Some(notifications) = shell.notifications {
-                    notifications.withdraw_all();
-                }
+                tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
+            }
+            // Kept to the end of the process.
+            std::mem::forget(saved::last_write());
+            #[cfg(target_os = "macos")]
+            if let Some(notifications) = shell.and_then(|shell| shell.notifications) {
+                notifications.withdraw_all();
             }
         });
 }
