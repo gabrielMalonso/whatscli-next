@@ -4,7 +4,6 @@ import makeWASocket, {
   areJidsSameUser,
   assertMediaContent,
   chatModificationToAppPatch,
-  downloadMediaMessage,
   normalizeMessageContent,
   toNumber,
   USyncQuery,
@@ -67,11 +66,17 @@ import type { SendRoute } from './send-route.js';
 import { contactCard } from './contact-card.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
 import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
-import { MAX_FILE_BYTES, prepareFile, saveMedia } from './media.js';
+import {
+  MAX_FILE_BYTES,
+  MAX_MEDIA_STREAMS,
+  MediaStream,
+  prepareFile,
+  saveMedia,
+} from './media.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
 import type { PendingChatState, RequestRecord } from './store.js';
-import { isUnreadCount } from './output.js';
+import { isUnreadCount, isViewOnce } from './output.js';
 import { ownRead } from './own-read.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
@@ -165,6 +170,8 @@ export function createRuntime(
     invoked: boolean;
     replay: boolean;
     envelope?: Record<string, unknown>;
+    /** Ends a streamed answer whose client left. */
+    cancel?: AbortSignal | undefined;
   };
   function perform(
     state: ExecutionState,
@@ -182,6 +189,9 @@ export function createRuntime(
   let receivedPendingNotifications = false;
   let attempts = 0;
   let stopped = false;
+  /** Ends media transfers, which would otherwise hold the shutdown. */
+  const mediaStop = new AbortController();
+  let mediaStreams = 0;
   let started = false;
   let owner: object | undefined;
   /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
@@ -1493,9 +1503,11 @@ export function createRuntime(
         return store.incomingView(command.jid, command.afterId, command.limit);
       case 'messages': {
         linkPeer(command.jid, state);
+        const preview = { mediaPreview: command.include !== undefined };
         if (command.afterId === undefined)
           return store.messageViews(
             store.messages(command.jid, command.limit, command.offset),
+            preview,
           );
         const { messages, truncated, afterStored } = store.messagesAfter(
           command.jid,
@@ -1506,7 +1518,7 @@ export function createRuntime(
           jid: command.jid,
           after: command.afterId,
           afterStored,
-          messages: store.messageViews(messages),
+          messages: store.messageViews(messages, preview),
           truncated,
           coverage: 'local',
         };
@@ -1777,16 +1789,50 @@ export function createRuntime(
             'PRECONDITION_FAILED',
             'Media exceeds the 64 MiB limit',
           );
-        return saveMedia(command.path, () =>
-          downloadMediaMessage(
-            message,
-            'stream',
-            {},
-            {
-              logger,
-              reuploadRequest: (item) => connected().updateMediaMessage(item),
+        const open = (
+          reupload: boolean,
+          cancel: AbortSignal,
+          onEnd?: () => void,
+        ) =>
+          MediaStream.open(message, {
+            data: {
+              mimetype: media.mimetype ?? null,
+              bytes:
+                media.fileLength == null ? null : toNumber(media.fileLength),
             },
-          ),
+            logger,
+            cancel,
+            ...(reupload
+              ? {
+                  reupload: async (item) =>
+                    connected().updateMediaMessage(item),
+                }
+              : {}),
+            ...(onEnd ? { onEnd } : {}),
+          });
+        if (!('stream' in command))
+          return saveMedia(command.path, async () =>
+            (await open(true, mediaStop.signal)).chunks(),
+          );
+        if (isViewOnce(message.message))
+          throw new CommandError(
+            'PRECONDITION_FAILED',
+            'This message can be seen once, on the phone only',
+            { details: { reason: 'view-once' } },
+          );
+        if (mediaStreams >= MAX_MEDIA_STREAMS)
+          throw new CommandError(
+            'PRECONDITION_FAILED',
+            `Already streaming ${MAX_MEDIA_STREAMS} files; try again when one ends`,
+            { details: { reason: 'too-many-media-streams' } },
+          );
+        mediaStreams++;
+        return open(
+          command.reupload === true,
+          state.cancel
+            ? AbortSignal.any([state.cancel, mediaStop.signal])
+            : mediaStop.signal,
+          () => mediaStreams--,
         );
       }
       case 'archive':
@@ -2019,6 +2065,9 @@ export function createRuntime(
   function shutdown(): Promise<void> {
     if (ending) return ending;
     stopped = true;
+    mediaStop.abort(
+      new CommandError('PRECONDITION_FAILED', 'Daemon is stopping'),
+    );
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({
@@ -2060,9 +2109,10 @@ export function createRuntime(
       command: Command,
       context: ObsFields = {},
       envelope?: Record<string, unknown>,
+      cancel?: AbortSignal,
     ) {
       processObservation.reconcile();
-      const state: ExecutionState = { invoked: false, replay: false };
+      const state: ExecutionState = { invoked: false, replay: false, cancel };
       if (command.command === 'observability') return execute(command, state);
       const started = performance.now();
       const fields = commandFields(observability, command);

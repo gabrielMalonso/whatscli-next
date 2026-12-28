@@ -22,6 +22,8 @@ export type ChatFilters = {
 /** Opt-in, read-only enrichment of chats rows. */
 export const chatIncludes = ['contact', 'last-message'] as const;
 export type ChatInclude = (typeof chatIncludes)[number];
+/** Opt-in enrichment of messages rows, for a client that draws them. */
+const messageIncludes = ['media-preview'] as const;
 /** Upper bound for the optional, response-only acceptance wait on sends. */
 export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */
@@ -65,6 +67,7 @@ export type Command =
       offset: number;
       /** Present: messages after that ID (null: from the oldest), oldest first. */
       afterId?: string | null;
+      include?: (typeof messageIncludes)[number][];
     }
   | { command: 'incoming'; jid: string; afterId: string | null; limit: number }
   | {
@@ -108,14 +111,17 @@ export type Command =
       target: MessageSelector;
     } & ReactionChoice &
       AckWaitOption)
-  | {
+  | ({
       command: 'download';
       jid: string;
       messageId: string;
-      path: string;
       fromMe?: boolean;
       participant?: string;
-    }
+    } & (
+      | { path: string }
+      /** Over the socket only. `reupload` lets it ask the phone for an expired file. */
+      | { stream: true; reupload?: boolean }
+    ))
   | {
       command: 'archive' | 'mark-read';
       key: string;
@@ -366,6 +372,9 @@ export function parseCommand(value: Record<string, unknown>): Command {
         ...(after
           ? { afterId: messageSelector(value.afterId, 'afterId') }
           : {}),
+        ...(value.include === undefined
+          ? {}
+          : { include: list(value.include, 'include', messageIncludes) }),
       };
     }
     case 'search':
@@ -477,11 +486,30 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'download': {
       if (value.fromMe !== undefined && typeof value.fromMe !== 'boolean')
         throw new CommandError('INVALID_ARGUMENT', 'fromMe must be a boolean');
+      if (value.stream !== undefined && value.stream !== true)
+        throw new CommandError('INVALID_ARGUMENT', 'stream must be true');
+      if (value.stream && value.path !== undefined)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'download takes a path or stream, not both',
+        );
+      if (value.reupload !== undefined && typeof value.reupload !== 'boolean')
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'reupload must be a boolean',
+        );
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         messageId: string(value.messageId, 'messageId'),
-        path: string(value.path, 'path'),
+        ...(value.stream
+          ? {
+              stream: true as const,
+              ...(value.reupload === undefined
+                ? {}
+                : { reupload: value.reupload }),
+            }
+          : { path: string(value.path, 'path') }),
         ...(value.fromMe === undefined ? {} : { fromMe: value.fromMe }),
         ...(value.participant === undefined
           ? {}
