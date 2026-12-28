@@ -343,6 +343,11 @@ test('chats equals chatView for every person, filter and page, over random pairs
             });
         }
       }
+      // Half the runs read what an older build stored: no change order.
+      if (seed % 2)
+        store.db.exec(
+          "DELETE FROM values_store WHERE category LIKE 'state-order%'",
+        );
       const named = new Map<string, string>();
       for (const jid of jids) {
         const view = store.chatView(jid);
@@ -721,6 +726,45 @@ test('an old pending intent on the PN half yields to the LID’s newer state and
     store.close();
   }
 });
+
+test('an upgraded database never hides a person the other half shows as unread or not archived', () => {
+  for (const [state, shown] of [
+    [row(pn, 1, false), [true, false]],
+    [row(pn, 0, true), [null, null]],
+  ] as const)
+    withStore((store) => {
+      store.observeChat(state);
+      store.observeMessage(message(pn, 'p1', base));
+      // The LID half has only our reply, and no observed state.
+      store.observeChat({ id: lid });
+      store.observeMessage(message(lid, 'l1', base + 1, { fromMe: true }));
+      known(store);
+      store.db.exec(
+        "DELETE FROM values_store WHERE category LIKE 'state-order%'",
+      );
+      for (const jid of [pn, lid]) {
+        const view = store.chatView(jid)!;
+        assert.deepEqual([view.unread, view.archived], shown);
+      }
+      assert.equal(
+        store.chats(100, 0, { unread: true }).length,
+        shown[0] ? 1 : 0,
+      );
+      assert.equal(store.chats(100, 0, { archived: 'not-true' }).length, 1);
+    });
+});
+
+test('an unreadable first message under the LID does not hide the unread PN half', () =>
+  withStore((store) => {
+    known(store);
+    store.observeChat(row(pn, 1, false));
+    store.observeMessage(message(pn, 'p1', base));
+    store.observeMessage(
+      message(lid, 'l1', base + 1, { message: null, messageStubType: 2 }),
+    );
+    assert.equal(store.chatView(lid)?.unread, true);
+    assert.equal(store.chats(100, 0, { unread: true }).length, 1);
+  }));
 
 test('replayed state of the old PN chat changes nothing once the conversation moved', () =>
   withStore((store) => {

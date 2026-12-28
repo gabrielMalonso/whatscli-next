@@ -851,8 +851,10 @@ export class Store {
    * person. Read from the mapping each time, so a later conflict separates the
    * halves again. `active` holds the newest stored message, the LID on a tie.
    * `unread` and `archived` name the half that answers for that field: the one
-   * whose state changed last, else the active one. `chats` repeats these rules
-   * in SQL. Null when there is no row.
+   * whose state changed last. Rows from builds that recorded no change order
+   * tie: then the active one, unless its state is unknown and the other is
+   * unread or not archived, which must stay visible. `chats` repeats these
+   * rules in SQL. Null when there is no row.
    */
   private conversation(jid: string) {
     const peer = this.knownPeer(jid);
@@ -899,7 +901,12 @@ export class Store {
     const answering = (field: keyof PendingChatState): string => {
       const order = this.stateOrder(lid, field) - this.stateOrder(pn, field);
       if (order > 0 || intents[field]?.superseded) return lid;
-      return order < 0 ? pn : active;
+      if (order < 0) return pn;
+      const other = active === lid ? pn : lid;
+      return this.answerOf(active, field) === null &&
+        this.answerOf(other, field) === (field === 'unread')
+        ? other
+        : active;
     };
     return {
       active,
@@ -907,6 +914,19 @@ export class Store {
       archived: answering('archived'),
       rows,
     };
+  }
+
+  /** One half's own answer for a field, or the value its pending intent asks for. */
+  private answerOf(
+    half: string,
+    field: keyof PendingChatState,
+  ): boolean | null {
+    const intent = this.effectivePending(half)[field];
+    if (intent) return intent.superseded ? null : intent.value;
+    const observed = chatOutput(this.chat(half)!);
+    return field === 'unread'
+      ? unreadView(observed, {}, this.unreadBasis(half)).unread
+      : archiveView(observed.archived, {}, this.archiveBasis(half)).archived;
   }
 
   /** The half a mark goes to: WhatsApp gets one patch, citing that half's own keys. */
@@ -1750,8 +1770,11 @@ export class Store {
     if (
       !pending.archived &&
       (current ? current.value === false : chat.archived === false)
-    )
+    ) {
+      // Newer than an archive on the person's other half.
+      this.markStateChange(jid, 'archived');
       return;
+    }
     const basis: ArchiveBasis = {
       source: 'own-send',
       key,
@@ -2245,7 +2268,8 @@ export class Store {
       return;
     this.forgetObservedZero(jid);
     this.set('chat-read-observation', jid, null);
-    this.markStateChange(jid, 'unread');
+    // Unknown here does not hide an unread state known from the other half.
+    if (!this.chatView(jid)?.unread) this.markStateChange(jid, 'unread');
   }
 
   /** Applies receipts that arrived before this incoming message was stored. */
@@ -2988,12 +3012,14 @@ export class Store {
       values.push(...filters.kinds);
     }
     // The same rules as `conversation` and `joined`, for every row at once.
-    const answer = (field: 'unread' | 'archived') =>
+    const answer = (field: 'unread' | 'archived', visible: 0 | 1) =>
       ['', '_effective', '_requested']
         .map(
           (kind) => `CASE WHEN l.jid IS NOT NULL AND (
           l.${field}_order>s.${field}_order OR s.${field}_superseded IS 1
-          OR (l.${field}_order=s.${field}_order AND d.lid_active)
+          OR (l.${field}_order=s.${field}_order AND CASE WHEN d.lid_active
+            THEN NOT (l.${field}_requested IS NULL AND s.${field}_requested IS ${visible})
+            ELSE s.${field}_requested IS NULL AND l.${field}_requested IS ${visible} END)
         ) THEN l.${field}${kind} ELSE s.${field}${kind} END AS ${field}${kind}`,
         )
         .join(',');
@@ -3055,7 +3081,7 @@ export class Store {
         SELECT CASE WHEN l.jid IS NOT NULL AND d.lid_named THEN l.jid ELSE s.jid END AS jid,
           MAX(COALESCE(s.activity_timestamp,l.activity_timestamp),
             COALESCE(l.activity_timestamp,s.activity_timestamp)) AS activity_timestamp,
-          ${answer('unread')},${answer('archived')}
+          ${answer('unread', 1)},${answer('archived', 0)}
         FROM state s LEFT JOIN person d ON d.pn=s.jid LEFT JOIN state l ON l.jid=d.lid
         WHERE d.pn_deleted IS NOT 1
           AND s.jid NOT IN (SELECT lid FROM person WHERE lid_row IS NOT NULL AND NOT pn_deleted)
