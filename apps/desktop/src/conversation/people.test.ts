@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Call, ReadCommand } from '../bridge.ts';
+import { readPage } from '../list/rows.ts';
+import { Everyone, People } from './people.ts';
+
+const pn = '12025550101@s.whatsapp.net';
+const lid = '900000001@lid';
+type Event = { sequence: number; data: Record<string, unknown> };
+
+function setup(events: Event[] = []) {
+  const asked: ReadCommand[] = [];
+  const contacts = new Map<string, unknown>();
+  const state = { events, asked, contacts, fail: false };
+  const call: Call = async (_account, command) => {
+    asked.push(command);
+    await Promise.resolve();
+    if (state.fail) throw new Error('fail');
+    switch (command.command) {
+      case 'status':
+        return {
+          accountJid: '12025550100:3@s.whatsapp.net',
+          accountLid: '900000000:3@lid',
+        };
+      case 'contact':
+        return contacts.get(command.jid);
+      case 'events': {
+        const rows = state.events.filter(
+          ({ sequence }) => sequence > command.after,
+        );
+        return command.tail ? rows.slice(-command.tail) : rows.slice(0, 100);
+      }
+      default:
+        throw new Error(command.command);
+    }
+  };
+  return { state, people: new People(call, '12025550100') };
+}
+
+const contact = (
+  metadata: Record<string, string>,
+  { jid = pn, phone = '+12025550101' as string | null, status = 'known' } = {},
+) => ({
+  phone,
+  mapping: { status },
+  contacts: [
+    {
+      jid,
+      metadata: Object.fromEntries(
+        Object.entries(metadata).map(([field, value]) => [field, { value }]),
+      ),
+    },
+  ],
+});
+const settle = async () => {
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+};
+
+const sent = (sequence: number, sender = 'agente'): Event => ({
+  sequence,
+  data: { key: `${sender}-${sequence}`, messageId: `m${sequence}` },
+});
+
+test('names come from the runtime, never from a LID', async () => {
+  const { state, people } = setup();
+  assert.equal(people.name(pn), '+1 202 555-0101');
+  assert.equal(people.name(lid), 'Carregando o nome…');
+  state.contacts.set(pn, contact({ name: 'Pipa\nAzul', notify: 'pi' }));
+  state.contacts.set(
+    lid,
+    contact({ notify: 'pipa' }, { jid: lid, phone: null, status: 'unknown' }),
+  );
+  people.want([pn, lid, '1@g.us', pn]);
+  await settle();
+  assert.equal(people.name(pn), 'Pipa Azul');
+  assert.equal(people.phone(pn), '+1 202 555-0101');
+  assert.equal(people.name(lid), '~pipa');
+  assert.equal(people.name(lid, 'Título'), 'Título');
+  people.want([pn, lid]);
+  assert.equal(state.asked.length, 2);
+});
+
+test('a conflict uses only labels of that exact identity', async () => {
+  const { state, people } = setup();
+  state.contacts.set(
+    lid,
+    contact({ name: 'Outra' }, { jid: pn, phone: null, status: 'conflict' }),
+  );
+  people.want([lid]);
+  await settle();
+  assert.equal(people.name(lid), 'Contato sem nome');
+  assert.equal(people.conflict(lid), true);
+});
+
+test('its own identifiers, on any device', async () => {
+  const { people } = setup();
+  await people.update();
+  assert.ok(people.isSelf('12025550100@s.whatsapp.net'));
+  assert.ok(people.isSelf('900000000:9@lid'));
+  // The same digits as a LID and as a number are not the same person.
+  assert.ok(!people.isSelf('12025550100@lid'));
+});
+
+test('agents are told from the owner, also far back, and only then it is known', async () => {
+  const events = Array.from({ length: 350 }, (_, index) =>
+    sent(index * 3 + 1, index % 2 ? 'agente' : 'whatscli-tui'),
+  );
+  const { state, people } = setup(events);
+  assert.equal(people.agentsKnown, false);
+  state.fail = true;
+  await people.update();
+  assert.equal(people.agentsKnown, false);
+  state.fail = false;
+  await people.update();
+  assert.equal(people.agentsKnown, true);
+  assert.ok(people.isAgent('m4'));
+  assert.ok(people.isAgent('m1048'));
+  assert.ok(!people.isAgent('m1'));
+  assert.ok(!people.isAgent('outra'));
+});
+
+test('later it reads only what is new, or everything of another journal', async () => {
+  const { state, people } = setup([sent(5)]);
+  await people.update();
+  state.asked.length = 0;
+  for (let sequence = 6; sequence < 260; sequence++)
+    state.events.push(sent(sequence));
+  await people.update();
+  assert.ok(people.isAgent('m259'));
+  assert.ok(state.asked.length <= 4);
+  state.events = [sent(259, 'outro'), sent(300)];
+  await people.update();
+  assert.ok(people.isAgent('m300'));
+  assert.ok(!people.isAgent('m100'));
+});
+
+test('a person has the same name in the list and in the conversation', async () => {
+  const cases: [string, Record<string, string>, string | null, string][] = [
+    [pn, { name: ' Pipa ', verifiedName: 'Loja', notify: 'pi' }, null, 'known'],
+    [pn, { verifiedName: 'Loja\nAzul', notify: 'pi' }, null, 'known'],
+    [pn, { notify: 'pi' }, null, 'unknown'],
+    [pn, {}, null, 'unknown'],
+    [pn, { notify: 'pi' }, null, 'conflict'],
+    [lid, { name: 'Pipa' }, '+12025550101', 'known'],
+    [lid, {}, '+12025550101', 'known'],
+    [lid, {}, null, 'unknown'],
+    ['1@g.us', {}, null, 'unknown'],
+  ];
+  for (const title of [null, 'Título'])
+    for (const [jid, metadata, phone, status] of cases) {
+      const { state, people } = setup();
+      state.contacts.set(
+        jid,
+        contact(metadata, { jid: pn, phone: phone ?? null, status }),
+      );
+      people.want([jid]);
+      await settle();
+      const { rows } = readPage([
+        {
+          jid,
+          name: title,
+          lastMessage: { id: 'a' },
+          contact: {
+            phone,
+            mapping: status,
+            labels: Object.entries(metadata).map(([field, value]) => ({
+              field,
+              value,
+              jid: pn,
+            })),
+          },
+        },
+      ]);
+      assert.equal(people.name(jid, title), rows[0]!.title);
+    }
+});
+
+test('the list and the conversation read an account journal once for each change', async () => {
+  const { state } = setup([sent(5)]);
+  const calls: string[] = [];
+  const everyone = new Everyone(async (_account, { command }) => {
+    calls.push(command);
+    return command === 'events' ? state.events : {};
+  });
+  const people = everyone.of('1');
+  assert.equal(everyone.of('1'), people);
+  assert.notEqual(everyone.of('2'), people);
+  everyone.receive({ type: 'changed', account: '1' });
+  await settle();
+  assert.deepEqual(calls, []);
+  people.start();
+  people.start();
+  await settle();
+  assert.deepEqual(calls, ['status', 'events']);
+  calls.length = 0;
+  everyone.receive({ type: 'changed', account: '1' });
+  people.start();
+  await settle();
+  assert.deepEqual(
+    calls.filter((command) => command === 'events'),
+    ['events'],
+  );
+});

@@ -19,6 +19,7 @@ body {
 .layout {
   display: grid;
   grid-template-columns: var(--accounts-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -127,7 +128,7 @@ body {
   min-height: 0;
 }
 
-.conversation {
+.reading-pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -156,7 +157,7 @@ body {
     grid-area: 1 / 1;
   }
 
-  .chats:not(.reading) > .conversation,
+  .chats:not(.reading) > .reading-pane,
   .chats.reading > .list {
     visibility: hidden;
   }

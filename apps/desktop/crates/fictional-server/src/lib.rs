@@ -46,6 +46,9 @@ const TEXTS: [&str; 10] = [
     "Rua dos Exemplos, 100, ao lado do farol de chocolate.",
 ];
 
+/// Messages of the longest chat, to try how the app handles thousands.
+const LONG: usize = 4000;
+
 /// One invented account and everything its runtime would have stored.
 pub struct World {
     /// Digits of the account's number.
@@ -120,6 +123,7 @@ impl World {
             let count = match index {
                 0 => 240,
                 1 => 90,
+                2 => LONG,
                 _ => 3 + index % 9,
             };
             world.add(&jid, None, contact, count, 1 + index as u64 * 47);
@@ -178,6 +182,7 @@ impl World {
         let silent = format!("9000{base}003@lid");
         world.add(&silent, None, contact(None, "unknown", vec![]), 0, 5);
         world.add("status@broadcast", None, Value::Null, 2, 8);
+        world.add_samples(pn(base + 23), 70);
 
         for (index, chat) in world.chats.iter_mut().enumerate() {
             chat.unread = match index {
@@ -206,11 +211,9 @@ impl World {
             let jid = pn(base + person);
             let id = message_id(&jid, index);
             let key = format!("agente-ficticio-{base}-{person}");
-            world.log(
-                "operation-attempt",
-                json!({ "key": key, "kind": "send", "jid": jid, "messageId": id }),
-            );
+            world.log_send(&key, &jid, id);
         }
+        world.log_agents();
         world
     }
 
@@ -239,6 +242,195 @@ impl World {
             "kind": kind,
             "data": data,
         }));
+    }
+
+    fn log_send(&mut self, key: &str, jid: &str, id: String) {
+        self.log(
+            "operation-attempt",
+            json!({ "key": key, "kind": "send", "jid": jid, "messageId": id }),
+        );
+    }
+
+    /// Agents sent some of the account's messages, more than one journal page of them, and
+    /// the terminal interface sent others, which are the owner's.
+    fn log_agents(&mut self) {
+        let mut sends = Vec::new();
+        for chat in &self.chats {
+            let own = chat
+                .messages
+                .iter()
+                .rev()
+                .filter(|row| row["fromMe"] == true);
+            for (index, row) in own.enumerate() {
+                let sender = match index % 5 {
+                    1 | 2 => "agente-ficticio",
+                    4 => "whatscli-tui",
+                    _ => continue,
+                };
+                let id = row["id"].as_str().unwrap_or_default().to_owned();
+                sends.push((format!("{sender}-{id}"), chat.jid.clone(), id));
+            }
+        }
+        for (key, jid, id) in sends {
+            self.log_send(&key, &jid, id);
+        }
+    }
+
+    /// A chat with one message of each kind the runtime can describe.
+    fn add_samples(&mut self, jid: String, ago: u64) {
+        let deletion = |source: &str| {
+            json!({
+                "contentType": null,
+                "deletion": { "status": if source == "revoke" { "deleted" } else { "unknown" }, "source": source, "observedAt": now() * 1000 },
+            })
+        };
+        let media = |kind: &str, mimetype: &str, file: Option<&str>, bytes: Option<u64>| {
+            json!({
+                "contentType": kind,
+                "media": { "mimetype": mimetype, "fileName": file, "bytes": bytes },
+            })
+        };
+        let card = |name: &str| {
+            json!({
+                "displayName": name, "name": name,
+                "phones": ["+1 202 555 0199"], "state": "available",
+            })
+        };
+        let quote = |participant: &str, state: &str, text: Value, kind: Value| {
+            json!({
+                "reference": { "jid": jid, "id": message_id(&jid, 0), "participant": participant },
+                "source": "embedded", "state": state, "text": text, "contentType": kind,
+            })
+        };
+        let me = pn(self.base);
+        let captioned = |mut content: Value, text: &str| {
+            content["text"] = json!(text);
+            content
+        };
+        let samples: Vec<(bool, Value)> = vec![
+            (false, json!({ "contentType": null, "stubType": 39 })),
+            (false, json!({ "contentType": null, "stubType": 132 })),
+            (
+                false,
+                json!({ "text": "Formatos: *negrito*, _itálico_, ~riscado~, *_os dois_*, `código` e ```mais código```.\nMas 2*3*4 e nome_de_arquivo ficam como estão." }),
+            ),
+            (
+                true,
+                json!({ "status": 0, "text": "Lista de compras:\n- balões\n- *fita* azul\n- cola\n\nOrdem:\n1. cortar\n2. colar\n\n> texto citado à mão\n\n```\nfn main() {\n    println!(\"oi\");\n}\n```" }),
+            ),
+            (
+                false,
+                json!({ "text": "Endereço: https://exemplo.invalid/caminho_com_sublinhado?x=1. É só texto, não abre." }),
+            ),
+            (
+                false,
+                captioned(
+                    media("imageMessage", "image/jpeg", None, Some(284_000)),
+                    "Uma foto com *legenda*",
+                ),
+            ),
+            (
+                true,
+                media("videoMessage", "video/mp4", None, Some(5_200_000)),
+            ),
+            (false, media("ptvMessage", "video/mp4", None, Some(900_000))),
+            (
+                false,
+                media("audioMessage", "audio/ogg; codecs=opus", None, Some(41_000)),
+            ),
+            (
+                true,
+                media(
+                    "documentMessage",
+                    "application/pdf",
+                    Some("relatorio-ficticio-com-um-nome-de-arquivo-bem-comprido-para-quebrar.pdf"),
+                    Some(1_240_000),
+                ),
+            ),
+            (false, media("stickerMessage", "image/webp", None, None)),
+            (
+                false,
+                json!({
+                    "contentType": "contactMessage",
+                    "contacts": { "source": "shared-content", "state": "available", "cards": [card("Robô Limonada")] },
+                }),
+            ),
+            (
+                false,
+                json!({
+                    "contentType": "contactsArrayMessage",
+                    "contacts": { "source": "shared-content", "state": "available", "cards": [card("Robô Limonada"), card("Dragão Pijama")] },
+                }),
+            ),
+            (false, json!({ "contentType": "locationMessage" })),
+            (false, json!({ "contentType": "pollCreationMessageV3" })),
+            (false, json!({ "contentType": "eventMessage" })),
+            (
+                true,
+                json!({ "status": 1, "text": "Resposta à própria mensagem", "contentType": "extendedTextMessage",
+                    "quote": quote(&me, "available", json!("O *começo* de uma mensagem longa, que a citação corta depois de duas linhas para não ocupar a tela inteira com o texto de outra mensagem, como faz o aplicativo do celular."), json!("conversation")) }),
+            ),
+            (
+                false,
+                json!({ "text": "Resposta a uma foto", "contentType": "extendedTextMessage",
+                    "quote": quote(&jid, "available", Value::Null, json!("imageMessage")) }),
+            ),
+            (
+                false,
+                json!({ "text": "Resposta a algo apagado", "contentType": "extendedTextMessage",
+                    "quote": quote(&jid, "deleted", Value::Null, Value::Null) }),
+            ),
+            (
+                false,
+                json!({ "text": "Texto corrigido", "editOf": { "jid": jid, "id": "FICTICIA-sem-original", "participant": null } }),
+            ),
+            (false, deletion("revoke")),
+            (true, deletion("chat-delete-boundary")),
+            (false, json!({ "contentType": null, "stubType": 2 })),
+            (
+                true,
+                json!({ "status": 4, "text": "Várias reações", "reactions": [
+                    { "emoji": "👍", "fromMe": false, "sender": jid, "timestamp": now() },
+                    { "emoji": "👍", "fromMe": true, "sender": null, "timestamp": now() },
+                    { "emoji": "🎈", "fromMe": false, "sender": null, "timestamp": now() },
+                ] }),
+            ),
+            (
+                false,
+                json!({ "text": "👍", "contentType": "reactionMessage" }),
+            ),
+            (
+                false,
+                json!({ "text": "Invertida: \u{202e}odnum álo\u{202c} — e em hebraico: שלום עולם" }),
+            ),
+            (false, json!({ "text": "🎈" })),
+        ];
+        let label = label("name", "Mostruário de Mensagens", &jid);
+        self.add(
+            &jid,
+            None,
+            contact(Some(&jid), "unknown", vec![label]),
+            0,
+            ago,
+        );
+        let latest = now() - ago * 60;
+        let count = samples.len();
+        let rows = samples
+            .into_iter()
+            .enumerate()
+            .map(|(index, (own, content))| {
+                let at = latest - (count - 1 - index) as u64 * 45;
+                let mut row = message(&jid, &index.to_string(), own, None, at, content);
+                if own && row["status"].is_null() {
+                    row["status"] = json!(3);
+                }
+                row
+            });
+        let mut rows: Vec<Value> = rows.collect();
+        rows.reverse();
+        if let Some(chat) = self.chats.last_mut() {
+            chat.messages = rows;
+        }
     }
 
     fn add(&mut self, jid: &str, name: Option<&str>, contact: Value, count: usize, ago: u64) {
@@ -341,14 +533,46 @@ impl World {
     /// A message arrives now, as a runtime stores and journals a live one. Returns its chat.
     pub fn receive(&mut self, text: Option<&str>) -> String {
         // The fourth person first: that chat is already unread; the next ones are not.
-        let index = 3 + self.received % 9;
+        self.receive_in(3 + self.received % 9, text)
+    }
+
+    /// The same in the newest chat with `name` in its name or JID; an empty one fits all.
+    pub fn receive_from(&mut self, name: &str, text: Option<&str>) -> Option<String> {
+        let shown = |chat: &&(usize, &Chat)| !chat.1.last_message().is_null();
+        let mut chats = self.chats.iter().enumerate().collect::<Vec<_>>();
+        chats.sort_by_key(|(_, chat)| std::cmp::Reverse(chat.timestamp()));
+        let (index, _) = chats.iter().filter(shown).find(|(_, chat)| {
+            chat.jid.contains(name)
+                || chat
+                    .name
+                    .as_deref()
+                    .is_some_and(|title| title.contains(name))
+                || chat.contact["labels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|label| {
+                        label["value"]
+                            .as_str()
+                            .is_some_and(|value| value.contains(name))
+                    })
+        })?;
+        Some(self.receive_in(*index, text))
+    }
+
+    fn receive_in(&mut self, index: usize, text: Option<&str>) -> String {
         self.received += 1;
         let id = format!("nova-{}", self.received);
         let text = text.unwrap_or("Mensagem nova, inventada agora mesmo.");
+        let person = pn(self.base + 1);
         let chat = &mut self.chats[index];
+        let author = chat.jid.ends_with("@g.us").then_some(person);
         let content = json!({ "text": text });
-        let message = message(&chat.jid, &id, false, None, now(), content);
-        let key = json!({ "remoteJid": chat.jid, "id": message["id"], "fromMe": false });
+        let message = message(&chat.jid, &id, false, author, now(), content);
+        let key = json!({
+            "remoteJid": chat.jid, "id": message["id"], "fromMe": false,
+            "participant": message["participant"],
+        });
         chat.messages.insert(0, message);
         chat.unread = Some(true);
         let jid = chat.jid.clone();
@@ -383,18 +607,22 @@ impl World {
                 .collect()
         };
         let mut peer = None;
+        let mut joined = None;
         let data = match text("command") {
             "status" => self.status(),
             "chats" => {
                 let mut chats: Vec<&Chat> = self
                     .chats
                     .iter()
+                    // A joined person has one row, under the LID.
+                    .filter(|chat| chat.jid.ends_with("@lid") || self.other(chat).is_none())
                     .filter(|chat| {
-                        matches(&request["unread"], chat.unread)
-                            && matches(&request["archived"], chat.archived)
+                        let active = self.active(chat);
+                        matches(&request["unread"], active.unread)
+                            && matches(&request["archived"], active.archived)
                     })
                     .collect();
-                chats.sort_by_key(|chat| std::cmp::Reverse(chat.timestamp()));
+                chats.sort_by_key(|chat| std::cmp::Reverse(self.active(chat).timestamp()));
                 let includes = |name: &str| {
                     request["include"]
                         .as_array()
@@ -406,12 +634,12 @@ impl World {
                     .skip(number("offset", 0))
                     .take(number("limit", 20))
                     .map(|chat| {
-                        let mut row = chat.view();
+                        let mut row = self.view(chat);
                         if includes("contact") {
                             row["contact"] = chat.contact.clone();
                         }
                         if includes("last-message") {
-                            row["lastMessage"] = chat.last_message();
+                            row["lastMessage"] = self.active(chat).last_message();
                         }
                         row
                     })
@@ -419,12 +647,24 @@ impl World {
             }
             "chat" => {
                 peer = self.linked_peer(text("jid"));
-                chat(text("jid")).map_or(Value::Null, Chat::view)
+                chat(text("jid")).map_or(Value::Null, |chat| self.view(chat))
             }
             "contact" => self.contact(text("jid")),
             "messages" => {
                 peer = self.linked_peer(text("jid"));
-                page(chat(text("jid")).map_or(vec![], |chat| chat.messages.clone()))
+                let named = chat(text("jid"));
+                joined = named.and_then(|chat| self.joined(chat));
+                let halves = named
+                    .into_iter()
+                    .chain(named.and_then(|chat| self.other(chat)));
+                let mut messages: Vec<&Value> = halves.flat_map(|chat| &chat.messages).collect();
+                messages.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
+                messages
+                    .into_iter()
+                    .skip(number("offset", 0))
+                    .take(number("limit", 20))
+                    .cloned()
+                    .collect()
             }
             "search" => {
                 let query = text("query").to_lowercase();
@@ -484,6 +724,9 @@ impl World {
         if let Some(peer) = peer {
             response["linkedPeer"] = peer;
         }
+        if let Some(joined) = joined {
+            response["joined"] = joined;
+        }
         response
     }
 
@@ -527,6 +770,36 @@ impl World {
             .filter(known)
             .find(|chat| chat.jid == jid)?;
         self.chats.iter().filter(known).find(|chat| chat.jid != jid)
+    }
+
+    /// The other half of a proven person, whose chats the runtime answers as one.
+    fn other(&self, chat: &Chat) -> Option<&Chat> {
+        (chat.contact["mapping"] == "known")
+            .then(|| self.peer(&chat.jid))
+            .flatten()
+    }
+
+    /// The half with the newest message, which answers for the state of both.
+    fn active<'a>(&'a self, chat: &'a Chat) -> &'a Chat {
+        self.other(chat)
+            .filter(|other| other.timestamp() > chat.timestamp())
+            .unwrap_or(chat)
+    }
+
+    fn joined(&self, chat: &Chat) -> Option<Value> {
+        let mut jids = [&chat.jid, &self.other(chat)?.jid];
+        jids.sort_by_key(|jid| !jid.ends_with("@lid"));
+        Some(json!({ "jid": jids[0], "jids": jids }))
+    }
+
+    /// A row of `chats`, and the answer of `chat`, under the JID the list uses.
+    fn view(&self, chat: &Chat) -> Value {
+        let mut row = self.active(chat).view();
+        if let Some(joined) = self.joined(chat) {
+            row["jid"] = joined["jid"].clone();
+            row["joined"] = joined;
+        }
+        row
     }
 
     fn linked_peer(&self, jid: &str) -> Option<Value> {

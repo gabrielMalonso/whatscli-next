@@ -1,19 +1,19 @@
+import { isChange } from '../bridge.ts';
 import type { BridgeEvent, Call, ReadCommand } from '../bridge.ts';
-import { record } from '../json.ts';
+import type { Everyone, People } from '../conversation/people.ts';
 import { Pages, reason } from './pages.ts';
 import { preview, readFound, readLatest } from './previews.ts';
 import type { Brief, Latest, Preview } from './previews.ts';
-import { list, number, readLabels, strange, text } from './rows.ts';
+import { strange } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import {
   addressPhone,
   excerpt,
   graphemes,
-  labelName,
   plainSearch,
   unnamed,
 } from './text.ts';
-import type { Excerpt, Label } from './text.ts';
+import type { Excerpt } from './text.ts';
 
 export type Filter = 'all' | 'unread' | 'archived';
 /** The owner's three, with the terminal interface's rule: unknown stays in the main list. */
@@ -48,11 +48,7 @@ const ahead = 20;
 const lanes = 3;
 /** Chats whose preview is kept after they leave the screen. */
 const keptPreviews = 200;
-const nameMs = 300_000;
 const hourMs = 3_600_000;
-const eventPage = 100;
-/** Keys of messages typed in the terminal interface; every other recorded key is an agent's. */
-const typedKey = 'whatscli-tui-';
 
 type Known = {
   /** The last message, its type and the activity it was read for. */
@@ -115,21 +111,20 @@ export class ListModel {
 
   private visible: readonly ChatRow[] = [];
   private readonly previews = new Map<string, Known>();
-  private readonly names = new Map<
-    string,
-    { name: string | null; at: number }
-  >();
-  private readonly agents = new Set<string>();
-  private journal = 0;
-  private journalTurn = -1;
   private running = 0;
+
+  /** Names and agents' marks, the same as in the conversation. */
+  readonly people: People;
 
   constructor(
     call: (command: ReadCommand) => ReturnType<Call>,
+    people: People,
     clock: () => number = Date.now,
   ) {
     this.call = call;
+    this.people = people;
     this.clock = clock;
+    people.subscribe(() => this.emit(false));
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -476,19 +471,25 @@ export class ListModel {
 
   /** A name for any address, without guessing a phone number from a LID. */
   readonly personName = (jid: string): string =>
-    this.names.get(jid)?.name ?? addressPhone(jid) ?? unnamed(jid);
+    this.people.known(jid) ??
+    this.people.phone(jid) ??
+    addressPhone(jid) ??
+    unnamed(jid);
 
   previewOf(chat: ChatRow): Preview {
     const known = this.previews.get(chat.jid);
     return preview(chat, known?.latest, this.personName, (id) =>
-      this.agents.has(id),
+      this.people.isAgent(id),
     );
   }
 
-  /** Previews, names and agents' marks come after the rows, a few at a time. */
+  /** Previews come after the rows, a few at a time, and names after what mentions them. */
   private details(): void {
-    while (this.running < lanes && this.viewers) {
-      const job = this.nextPreview() ?? this.nextName() ?? this.nextEvents();
+    if (!this.viewers) return;
+    this.people.want(this.authors());
+    if (this.visible.some(({ last }) => last.fromMe)) this.people.start();
+    while (this.running < lanes) {
+      const job = this.nextPreview();
       if (!job) return;
       this.running++;
       void job.finally(() => {
@@ -539,72 +540,13 @@ export class ListModel {
     return null;
   }
 
-  private nextName(): Promise<void> | null {
-    for (const { jid: chat } of this.visible) {
-      const latest = this.previews.get(chat)?.latest;
-      for (const row of [latest?.reaction, latest?.message]) {
-        const jid = row?.fromMe ? null : row?.participant;
-        const known = jid && this.names.get(jid);
-        if (!jid || (known && this.clock() - known.at < nameMs)) continue;
-        const name = known ? known.name : null;
-        this.names.set(jid, { name, at: this.clock() });
-        return this.call({ command: 'contact', jid }).then(
-          (data) => {
-            const view = record(data);
-            const labels = list(view?.contacts).flatMap((item): Label[] => {
-              const contact = record(item);
-              return readLabels(
-                Object.entries(record(contact?.metadata) ?? {}).map(
-                  ([field, value]) => ({
-                    field,
-                    value: record(value)?.value,
-                    jid: contact?.jid,
-                  }),
-                ),
-              );
-            });
-            const conflict = record(view?.mapping)?.status === 'conflict';
-            this.names.set(jid, {
-              name: labelName(labels, jid, conflict),
-              at: this.clock(),
-            });
-          },
-          () => {},
-        );
-      }
-    }
-    return null;
-  }
-
-  /** The runtime's record of what was sent under a key: once from the start, then the new. */
-  private nextEvents(): Promise<void> | null {
-    if (
-      this.journalTurn === this.turn ||
-      !this.visible.some(({ last }) => last.fromMe)
-    )
-      return null;
-    const { turn } = this;
-    this.journalTurn = turn;
-    return this.call({
-      command: 'events',
-      after: this.journal,
-      kind: 'operation-attempt',
-    }).then(
-      (data) => {
-        const rows = list(data);
-        for (const item of rows) {
-          const row = record(item);
-          const attempt = record(row?.data);
-          const [key, id] = [text(attempt?.key), text(attempt?.messageId)];
-          this.journal = Math.max(this.journal, number(row?.sequence) ?? 0);
-          if (key !== null && id !== null && !key.startsWith(typedKey))
-            this.agents.add(id);
-        }
-        // There are more: `details` asks for them next.
-        if (rows.length >= eventPage) this.journalTurn = -1;
-      },
-      () => {},
-    );
+  private authors(): string[] {
+    return this.visible.flatMap(({ jid }) => {
+      const latest = this.previews.get(jid)?.latest;
+      return [latest?.reaction, latest?.message].flatMap((row) =>
+        row && !row.fromMe && row.participant ? [row.participant] : [],
+      );
+    });
   }
 }
 
@@ -615,21 +557,27 @@ const foundKey = ({ jid, brief }: Found): string =>
 export class Lists {
   private readonly models = new Map<string, ListModel>();
   private readonly call: Call;
+  private readonly everyone: Everyone;
 
-  constructor(call: Call) {
+  constructor(call: Call, everyone: Everyone) {
     this.call = call;
+    this.everyone = everyone;
   }
 
   of(account: string): ListModel {
     let model = this.models.get(account);
     if (!model) {
-      model = new ListModel((command) => this.call(account, command));
+      model = new ListModel(
+        (command) => this.call(account, command),
+        this.everyone.of(account),
+      );
       this.models.set(account, model);
     }
     return model;
   }
 
   readonly receive = (event: BridgeEvent): void => {
-    if (event.type === 'changed') this.models.get(event.account)?.change();
+    // The list can stay on screen while its account is down, and missed what changed.
+    if (isChange(event)) this.models.get(event.account)?.change();
   };
 }

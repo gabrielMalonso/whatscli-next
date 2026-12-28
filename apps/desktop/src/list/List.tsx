@@ -241,8 +241,10 @@ export function List({
       </div>
       {!account.online && (
         <p className="notice" role="status">
-          Este runtime está sem conexão com o WhatsApp. As conversas podem estar
-          atrasadas.
+          {account.status === 'connected'
+            ? 'Este runtime está sem conexão com o WhatsApp.'
+            : 'Conta desconectada. A conversa aberta mostra o motivo.'}{' '}
+          As conversas podem estar atrasadas.
         </p>
       )}
       {problem && (

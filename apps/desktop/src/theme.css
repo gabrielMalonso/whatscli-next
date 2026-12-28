@@ -15,6 +15,13 @@
   --agent: #8fd0f0;
   --focus: #88a9c9;
 
+  /* Messages: received, sent by the owner, sent by an agent. */
+  --incoming: #232a2f;
+  --own: #1c4234;
+  --by-agent: #1c4159;
+  --message-soft: #b2bcc2;
+  --found: #6d6136;
+  --shade: rgb(0 0 0 / 22%);
   /* Behind and on the initials of a chat without a photo. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
@@ -50,6 +57,10 @@
   --avatar: 42px;
   --avatar-small: 36px;
   --reading-width: 560px;
+  --conversation-width: 880px;
+  --bubble-width: 600px;
+  --bubble-radius: 8px;
+  --detail-radius: 4px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 66px;

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
+import { Conversation } from './conversation/Conversation.tsx';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { ListModel, Lists } from './list/model.ts';
@@ -72,24 +73,6 @@ function Details({ account }: { account: AccountView }) {
   );
 }
 
-/** Stands where the conversation will be. */
-function Conversation({
-  jid,
-  title,
-}: {
-  account: AccountView;
-  jid: string;
-  title: string;
-  messageId: string | null;
-}) {
-  return (
-    <div className="empty">
-      <p>A conversa ainda não aparece nesta versão.</p>
-      <p title={jid}>{title}</p>
-    </div>
-  );
-}
-
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
 function Chats({ account, model }: { account: AccountView; model: ListModel }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
@@ -111,7 +94,7 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
         }}
         onSearch={showList}
       />
-      <main className="conversation">
+      <main className="reading-pane">
         <button
           ref={back}
           type="button"
@@ -125,11 +108,12 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
         </button>
         {opened ? (
           <Conversation
-            key={`${opened.jid} ${opened.turn}`}
             account={account}
             jid={opened.jid}
             title={opened.title}
             messageId={opened.messageId}
+            turn={opened.turn}
+            people={model.people}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>
@@ -144,6 +128,7 @@ export function App({ accounts, lists }: { accounts: Accounts; lists: Lists }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const current = views.find((view) => view.account === chosen) ?? views[0];
   if (!current) return null;
+  const model = lists.of(current.account);
   return (
     <div className="layout">
       <nav className="accounts" aria-label="Contas">
@@ -165,12 +150,9 @@ export function App({ accounts, lists }: { accounts: Accounts; lists: Lists }) {
           </button>
         ))}
       </nav>
-      {current.status === 'connected' ? (
-        <Chats
-          key={current.account}
-          account={current}
-          model={lists.of(current.account)}
-        />
+      {/* An open conversation stays, and says itself why the account is down. */}
+      {current.status === 'connected' || model.opened ? (
+        <Chats key={current.account} account={current} model={model} />
       ) : (
         <Details account={current} />
       )}

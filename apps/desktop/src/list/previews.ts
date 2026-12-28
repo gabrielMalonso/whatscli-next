@@ -11,7 +11,7 @@ import type { Span } from './text.ts';
 export type MediaIcon =
   'image' | 'video' | 'audio' | 'file' | 'person' | 'place' | 'poll';
 
-const mediaKinds: Record<string, [MediaIcon, string]> = {
+export const mediaKinds: Record<string, [MediaIcon, string]> = {
   imageMessage: ['image', 'Foto'],
   videoMessage: ['video', 'Vídeo'],
   ptvMessage: ['video', 'Recado de vídeo'],

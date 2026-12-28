@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import type { ReadCommand } from '../bridge.ts';
+import { People } from '../conversation/people.ts';
 import { ListModel } from './model.ts';
 
 type Row = {
@@ -93,7 +94,8 @@ function setup(rows: Row[]) {
       { id: 'm', jid: '3@lid', fromMe: false, timestamp: 9, text: 'O farol' },
     ];
   };
-  const model = new ListModel(call);
+  const people = new People((_account, command) => call(command), '1');
+  const model = new ListModel(call, people);
   const take = () => asked.splice(0);
   /** What the screen would do with room for this many rows. */
   const look = async (first: number, end: number) => {
@@ -196,6 +198,7 @@ test('previews are read for the rows on screen, and again only while they can ch
     'messages 0@lid',
     'messages 1@g.us',
     'messages 2@lid',
+    'status',
   ]);
   const line = (index: number) => {
     const item = model.items[index]!;
@@ -210,7 +213,7 @@ test('previews are read for the rows on screen, and again only while they can ch
   // Read messages from long ago no longer change.
   model.change();
   await rest();
-  assert.deepEqual(take(), ['chats 0', 'events']);
+  assert.deepEqual(take(), ['chats 0']);
   // Unless they are deleted.
   rows[2]!.deleted = true;
   model.change();

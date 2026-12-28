@@ -19,6 +19,7 @@ const paths = {
   archive: 'M2 3h12v3H2zM3 6v8h10V6M6.5 9h3',
   search: 'M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14',
   close: 'M4 4l8 8M12 4l-8 8',
+  down: 'M8 3v10M3.8 8.8 8 13l4.2-4.2',
   back: 'M10 3 5 8l5 5',
 } satisfies Record<MediaIcon | (string & {}), string>;
 
