@@ -27,11 +27,15 @@ export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */
 export type AckWaitOption = { waitAckMs?: number };
 
-export type QuoteSelector = {
+/** One exact stored message of the command's chat: a quoted or reacted one. */
+export type MessageSelector = {
   id: string;
   fromMe: boolean;
   participant?: string;
 };
+
+/** One emoji, or the removal of the account's own reaction. Never both or neither. */
+export type ReactionChoice = { emoji: string } | { remove: true };
 
 export type Command =
   | {
@@ -80,7 +84,7 @@ export type Command =
       key: string;
       jid: string;
       text: string;
-      quote?: QuoteSelector;
+      quote?: MessageSelector;
     } & AckWaitOption)
   | ({
       command: 'send-file';
@@ -97,6 +101,13 @@ export type Command =
       name: string;
       phone: string;
     } & AckWaitOption)
+  | ({
+      command: 'react';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+    } & ReactionChoice &
+      AckWaitOption)
   | {
       command: 'download';
       jid: string;
@@ -207,6 +218,65 @@ function messageSelector(value: unknown, label: string): string | null {
       `${label} must be a message ID (up to 200 characters) or null`,
     );
   return value;
+}
+
+function exactMessage(value: unknown, label: string): MessageSelector {
+  const ref = record(value);
+  if (!ref)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${label} must be an exact message selector`,
+    );
+  if (typeof ref.fromMe !== 'boolean')
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${label}.fromMe must be a boolean`,
+    );
+  if (
+    Object.keys(ref).some(
+      (key) => !['id', 'fromMe', 'participant'].includes(key),
+    )
+  )
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `Unknown ${label} selector field`,
+    );
+  return {
+    id: string(ref.id, `${label}.id`),
+    fromMe: ref.fromMe,
+    ...(ref.participant === undefined
+      ? {}
+      : {
+          participant: contactJid(
+            string(ref.participant, `${label}.participant`),
+          ),
+        }),
+  };
+}
+
+/** Every emoji Unicode recommends for interchange, each sequence as one match. */
+const oneEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v');
+
+function reactionChoice(value: Record<string, unknown>): ReactionChoice {
+  if (value.remove !== undefined && value.remove !== true)
+    throw new CommandError('INVALID_ARGUMENT', 'remove must be true');
+  if ((value.emoji === undefined) === (value.remove === undefined))
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'Use exactly one of emoji or remove',
+    );
+  if (value.remove) return { remove: true };
+  // A bare text-style character such as U+2764 is the same emoji without its
+  // presentation selector; send the form phones send.
+  const emoji = [value.emoji, `${String(value.emoji)}\uFE0F`].find(
+    (form): form is string => typeof form === 'string' && oneEmoji.test(form),
+  );
+  if (typeof value.emoji !== 'string' || emoji === undefined)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'emoji must be exactly one emoji; use remove to take a reaction back',
+    );
+  return { emoji };
 }
 
 /** A nonempty list of distinct known values, in canonical order. */
@@ -360,49 +430,26 @@ export function parseCommand(value: Record<string, unknown>): Command {
       const text = string(value.text, 'text');
       if (Buffer.byteLength(text) > 65536)
         throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
-      let quote: QuoteSelector | undefined;
-      if (value.quote !== undefined) {
-        const ref = record(value.quote);
-        if (!ref)
-          throw new CommandError(
-            'INVALID_ARGUMENT',
-            'quote must be an exact message selector',
-          );
-        if (typeof ref.fromMe !== 'boolean')
-          throw new CommandError(
-            'INVALID_ARGUMENT',
-            'quote.fromMe must be a boolean',
-          );
-        if (
-          Object.keys(ref).some(
-            (key) => !['id', 'fromMe', 'participant'].includes(key),
-          )
-        )
-          throw new CommandError(
-            'INVALID_ARGUMENT',
-            'Unknown quote selector field',
-          );
-        quote = {
-          id: string(ref.id, 'quote.id'),
-          fromMe: ref.fromMe,
-          ...(ref.participant === undefined
-            ? {}
-            : {
-                participant: contactJid(
-                  string(ref.participant, 'quote.participant'),
-                ),
-              }),
-        };
-      }
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
         text,
-        ...(quote ? { quote } : {}),
+        ...(value.quote === undefined
+          ? {}
+          : { quote: exactMessage(value.quote, 'quote') }),
         ...ackWait(value),
       };
     }
+    case 'react':
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        ...reactionChoice(value),
+        ...ackWait(value),
+      };
     case 'send-file':
       return {
         command: value.command,

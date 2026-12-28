@@ -58,6 +58,7 @@ export function cliRuntime(
           list: [{ id: jids.anaPn, lid: jids.anaLid }],
           sideList: [],
         }),
+        groupMetadata: async (id: string) => ({ id, participants: [] }),
         sendMessage:
           options.sendMessage ??
           (async () => {

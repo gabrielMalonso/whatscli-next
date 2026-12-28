@@ -1,6 +1,7 @@
 import type { IdentitySource } from './identity.js';
-import type { QuoteSelector } from './protocol.js';
+import type { MessageSelector, ReactionChoice } from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
+import type { ReactionTarget } from './reaction.js';
 import type { SendRoute } from './send-route.js';
 
 /**
@@ -26,7 +27,7 @@ export type LatestIncoming = {
 export type IncomingRow = LatestIncoming & { json: string };
 
 export type Operation =
-  | { kind: 'send'; jid: string; text: string; quote?: QuoteSelector }
+  | { kind: 'send'; jid: string; text: string; quote?: MessageSelector }
   | {
       kind: 'send-file';
       jid: string;
@@ -43,6 +44,11 @@ export type Operation =
       phone: string;
       vcard: string;
     }
+  | ({
+      kind: 'react';
+      jid: string;
+      target: MessageSelector;
+    } & ReactionChoice)
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
 
@@ -50,12 +56,13 @@ export function isSendOperation(
   operation: Operation,
 ): operation is Extract<
   Operation,
-  { kind: 'send' | 'send-file' | 'send-contact' }
+  { kind: 'send' | 'send-file' | 'send-contact' | 'react' }
 > {
   return (
     operation.kind === 'send' ||
     operation.kind === 'send-file' ||
-    operation.kind === 'send-contact'
+    operation.kind === 'send-contact' ||
+    operation.kind === 'react'
   );
 }
 
@@ -65,6 +72,8 @@ export type RequestRecord = {
   messageId: string | null;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;
+  /** The reacted message, as its key went to the SDK. */
+  readonly target?: ReactionTarget;
   attempt: 'uncertain' | 'sdk-returned';
   acceptance: 'unknown' | 'server-ack';
   delivery: 'unknown' | 'delivered';

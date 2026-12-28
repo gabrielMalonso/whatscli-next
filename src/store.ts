@@ -1010,6 +1010,8 @@ export class Store {
 
   invalidateChatState(key: string, operation: Operation): void {
     if (isSendOperation(operation)) {
+      // A reaction is not a message: its acknowledgment unarchives nothing.
+      if (operation.kind === 'react') return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
@@ -4262,6 +4264,32 @@ export class Store {
         );
       this.unarchiveForOwnSend(request.key, destination, key.id);
     }
+  }
+
+  /**
+   * A group reports only per-participant receipts, never a message status. Any
+   * device's receipt for a reaction this CLI sent proves the server accepted
+   * it, which is when it may show; it says nothing about the other members.
+   */
+  observeReactionReceipt(key: WAMessageKey): void {
+    const { remoteJid, id, fromMe } = key;
+    if (fromMe !== true || !id || !remoteJid?.endsWith('@g.us')) return;
+    const waiting = this.statement(
+      "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
+    )
+      .all(id)
+      .map((row) => decode<RequestRecord>(String(row.json)))
+      .some(
+        ({ operation, acceptance }) =>
+          operation.kind === 'react' &&
+          operation.jid === remoteJid &&
+          acceptance === 'unknown',
+      );
+    if (waiting)
+      this.updateMessage({
+        key: { remoteJid, id, fromMe },
+        update: { status: proto.WebMessageInfo.Status.SERVER_ACK },
+      });
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */

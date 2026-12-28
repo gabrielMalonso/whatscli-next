@@ -8,6 +8,14 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - Changing these bytes changes the persisted intent hash (`KEY_CONFLICT` on replay of older keys).
 - Incoming card projection unfolds plain `FN`/`TEL` lines and leaves malformed/unsupported encodings incomplete. Card content never feeds identity mappings or verification.
 
+## Reactions (`reaction.ts`, `operations.ts`, `store.ts`)
+
+- **Key**: the target key is written from the account's perspective: `remoteJid` is the chat, `fromMe` whether the account wrote the target, and `participant` its author only for another person's group message. The receiving SDK (`cleanMessage`) flips `fromMe` and replaces `remoteJid` with the chat the envelope arrived in, so only the ID and direction (plus the author in a group) identify the target there. The `own-reaction` shape fixture decrypts each stanza on a fictional phone and checks that key.
+- **Why a proven PN→LID route is refused**: the envelope arrives in the LID chat, so a device looks for the target there, and the copy for the account's own devices has a key whose chat differs from the envelope's `destinationJid`. Whether a phone joins the two chats cannot be shown offline, so nothing is sent.
+- **Community announcement groups**: WhatsApp encrypts reactions there (`encReactionMessage`); the SDK can read them but only sends plain ones. `checkReactionGroup` reads the live metadata before the intent is persisted.
+- **Acceptance**: `emitOwnEvents: false` and WhatsApp's own behavior mean no event ever carries the CLI's reaction, so the envelope the SDK returns is stored, with status `PENDING`. `latestReactions` skips an own envelope below `SERVER_ACK`. In groups the SDK emits only `message-receipt.update`, so `Store.observeReactionReceipt` turns the first one for a `react` request into `SERVER_ACK`; other group sends keep `acceptance: "unknown"`.
+- **Chat state**: `invalidateChatState` captures no archive order for a reaction, so its acknowledgment never reaches `unarchiveForOwnSend`. This is narrower than the SDK, which unarchives on any observed reaction to an own message.
+
 ## Edit projection (`message-edits.ts`, `store.ts`)
 
 - Supports both legacy protocol edits and authenticated `secretEncryptedMessage` edits (preserving the original `messageSecret` across replacements and restoring protobuf base64 fields before decryption).

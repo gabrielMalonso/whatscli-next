@@ -102,6 +102,8 @@ const optionSpec = {
   id: { type: 'string' },
   participant: { type: 'string' },
   'from-me': { type: 'string' },
+  emoji: { type: 'string' },
+  remove: { type: 'boolean' },
   query: { type: 'string' },
   'quote-id': { type: 'string' },
   'quote-from-me': { type: 'string' },
@@ -215,6 +217,8 @@ function help(): Record<string, unknown> {
           '--jid JID --key KEY --file PATH [--mime MIME] [--caption TEXT] [--wait-ack-ms MS]',
         'send-contact':
           '--jid JID --key KEY --name NAME --phone +INTERNATIONAL_DIGITS [--wait-ack-ms MS]',
+        react:
+          '--jid JID --key KEY --id MESSAGE_ID --from-me true|false [--participant JID] (--emoji EMOJI | --remove) [--wait-ack-ms MS] (the other person sees it)',
         download:
           '--jid JID --id MESSAGE_ID --out PATH [--from-me true|false] [--participant JID]',
         archive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
@@ -747,6 +751,46 @@ async function execute(
               },
             }
           : {}),
+        ...waitAck(),
+      };
+      break;
+    }
+    case 'react': {
+      only(
+        'jid',
+        'key',
+        'id',
+        'from-me',
+        'participant',
+        'emoji',
+        'remove',
+        'wait-ack-ms',
+      );
+      const fromMe = required(values['from-me'], 'from-me');
+      if (!['true', 'false'].includes(fromMe))
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          '--from-me must be true or false',
+        );
+      if ((values.emoji === undefined) === (values.remove === undefined))
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'Use exactly one of --emoji or --remove',
+        );
+      command = {
+        command: action,
+        jid: jid(),
+        key: key(),
+        target: {
+          id: required(values.id, 'id'),
+          fromMe: fromMe === 'true',
+          ...(values.participant === undefined
+            ? {}
+            : { participant: required(values.participant, 'participant') }),
+        },
+        ...(values.remove
+          ? { remove: true as const }
+          : { emoji: required(values.emoji, 'emoji') }),
         ...waitAck(),
       };
       break;
