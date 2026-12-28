@@ -91,6 +91,7 @@ const icon = {
   poll: '\u{f0128}',
   copy: '\u{f018f}',
   reply: '\u{f045a}',
+  reaction: '\u{f01f2}',
 };
 
 export type Hit = {
@@ -1341,6 +1342,15 @@ function describe(
         operation?.kind === 'send-contact'
           ? `Contato ${operation.name}`
           : 'Contato',
+      ];
+    case 'react':
+      return [
+        icon.reaction,
+        operation?.kind !== 'react'
+          ? 'Reação'
+          : 'emoji' in operation
+            ? `Reagiu com ${operation.emoji}`
+            : 'Removeu a reação',
       ];
     case 'archive': {
       const undo = operation?.kind === 'archive' && !operation.value;

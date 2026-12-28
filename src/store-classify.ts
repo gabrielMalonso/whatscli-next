@@ -76,6 +76,15 @@ function isEnvelope(message: WAMessage): boolean {
   );
 }
 
+/**
+ * Only an edit, reaction or protocol envelope, which never counts as an
+ * incoming user message, so a CIPHERTEXT stub left on it hides nothing a
+ * person wrote. Any other content beside the stub keeps waiting.
+ */
+function isOnlyEnvelope(message: WAMessage): boolean {
+  return isEnvelope(message) && contentKeys(message).length === 1;
+}
+
 /** Content other than a group call offer, which the SDK emits as {call}. */
 function hasPersonContent(message: WAMessage): boolean {
   const keys = contentKeys(message);
@@ -85,13 +94,14 @@ function hasPersonContent(message: WAMessage): boolean {
 /**
  * A message the other side of the chat may expect an answer to, for the
  * mutation guard. Fails closed on unrecognized content, missed calls, and
- * undecryptable/missing content.
+ * undecryptable/missing content, unless what did arrive is only an envelope.
  */
 export function isIncomingUserMessage(message: WAMessage): boolean {
   if (message.key.fromMe !== false) return false;
   if (hasStubType(message))
     return (
-      message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT ||
+      (message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT &&
+        !isOnlyEnvelope(message)) ||
       missedCalls.has(message.messageStubType!)
     );
   if (isEnvelope(message)) return false;
@@ -110,6 +120,32 @@ export function isPersonMessage(message: WAMessage): boolean {
     !hasStubType(message) &&
     !isEnvelope(message) &&
     hasPersonContent(message)
+  );
+}
+
+/** Content that acts on another message and has no bubble of its own. */
+const addonKeys = new Set([
+  'pollUpdateMessage',
+  'encEventResponseMessage',
+  'encCommentMessage',
+  'pinInChatMessage',
+  'keepInChatMessage',
+  'secretEncryptedMessage',
+]);
+
+/**
+ * A message people see as a bubble and can react to: readable person content
+ * without a system stub, and not an own send WhatsApp refused.
+ */
+export function isReactable(message: WAMessage): boolean {
+  return (
+    isPersonMessage(message) &&
+    !hasStubType(message) &&
+    hasPersonContent(message) &&
+    !contentKeys(message).some((key) => addonKeys.has(key)) &&
+    !(
+      message.key.fromMe && message.status === proto.WebMessageInfo.Status.ERROR
+    )
   );
 }
 

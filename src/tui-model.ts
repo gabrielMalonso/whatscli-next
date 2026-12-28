@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { CommandError } from './errors.js';
 import { isLid, isPn } from './identity.js';
 import { record } from './protocol.js';
-import type { Command, QuoteSelector } from './protocol.js';
+import type { Command, MessageSelector } from './protocol.js';
 import type { messageOutput } from './output.js';
 import type {
   ContactSummary,
@@ -1377,7 +1377,7 @@ export class Model {
    * text and captions, and own messages only where they carry the account's
    * phone number. A phone chat known to continue in a LID chat cannot quote.
    */
-  private quoteSelector(message: Message): QuoteSelector | null {
+  private quoteSelector(message: Message): MessageSelector | null {
     const chat = this.current;
     const { id, fromMe, text } = message;
     if (

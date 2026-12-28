@@ -961,6 +961,8 @@ export class Store {
 
   invalidateChatState(key: string, operation: Operation): void {
     if (isSendOperation(operation)) {
+      // A reaction is not a message: its acknowledgment unarchives nothing.
+      if (operation.kind === 'react') return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
@@ -2374,7 +2376,8 @@ export class Store {
       return false;
     const previous = this.message(message.key);
     return (
-      previous?.messageStubType == null &&
+      // UNKNOWN (0) is no stub, as in the classification.
+      !previous?.messageStubType &&
       !!getContentType(normalizeMessageContent(previous?.message))
     );
   }
@@ -3445,6 +3448,40 @@ export class Store {
       });
   }
 
+  /**
+   * One-off repair, run once per data directory when the runtime starts. Builds
+   * before #38 let a failed replay leave its CIPHERTEXT stub on a decoded
+   * message, and a reaction stored that way was flagged as an incoming message
+   * without content. Clears the flag of the rows that do not count; every other
+   * row keeps its flag and position. One transaction with its completion marker;
+   * sends nothing.
+   */
+  repairEnvelopeArrivals(): void {
+    const marker = 'envelope-arrivals';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      let excluded = 0;
+      const rows = this.statement(
+        `SELECT m.jid,m.id,m.participant,m.json
+          FROM message_arrivals a JOIN messages m ON m.jid=a.jid AND m.id=a.id
+          AND m.from_me=0 AND m.participant=a.participant
+          WHERE a.unavailable=1`,
+      ).all();
+      for (const row of rows) {
+        if (isIncomingUserMessage(decodeMessage(String(row.json)))) continue;
+        this.recordArrival(
+          String(row.jid),
+          String(row.id),
+          String(row.participant),
+          0,
+        );
+        excluded++;
+      }
+      if (excluded) this.event('envelope-arrivals-repaired', { excluded });
+      this.set('store-repair', marker, { at: Date.now(), excluded });
+    });
+  }
+
   private observeMessageEdit(envelope: WAMessage): void {
     if (!envelope.key.id) return;
     const target = this.localEditTarget(envelope);
@@ -3713,6 +3750,32 @@ export class Store {
         );
       this.unarchiveForOwnSend(request.key, destination, key.id);
     }
+  }
+
+  /**
+   * A group reports only per-participant receipts, never a message status. Any
+   * device's receipt for a reaction this CLI sent proves the server accepted
+   * it, which is when it may show; it says nothing about the other members.
+   */
+  observeReactionReceipt(key: WAMessageKey): void {
+    const { remoteJid, id, fromMe } = key;
+    if (fromMe !== true || !id || !remoteJid?.endsWith('@g.us')) return;
+    const waiting = this.statement(
+      "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
+    )
+      .all(id)
+      .map((row) => decode<RequestRecord>(String(row.json)))
+      .some(
+        ({ operation, acceptance }) =>
+          operation.kind === 'react' &&
+          operation.jid === remoteJid &&
+          acceptance === 'unknown',
+      );
+    if (waiting)
+      this.updateMessage({
+        key: { remoteJid, id, fromMe },
+        update: { status: proto.WebMessageInfo.Status.SERVER_ACK },
+      });
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */

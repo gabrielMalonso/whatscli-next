@@ -3,7 +3,7 @@ import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import { isLid, isPn } from './identity.js';
 import { messageParticipant } from './output.js';
-import type { QuoteSelector } from './protocol.js';
+import type { MessageSelector } from './protocol.js';
 import { receiptUserJid } from './send-route.js';
 import type { Store } from './store.js';
 
@@ -25,9 +25,10 @@ export type QuoteSnapshot = Readonly<{
   text: string;
 }>;
 
-export function sameQuote(
-  a: QuoteSelector | undefined,
-  b: QuoteSelector | undefined,
+/** The same message as named by the caller, for idempotency. */
+export function sameSelector(
+  a: MessageSelector | undefined,
+  b: MessageSelector | undefined,
 ): boolean {
   return a === undefined
     ? b === undefined
@@ -41,7 +42,7 @@ export function sameQuote(
 export function prepareQuote(
   store: Store,
   jid: string,
-  ref: QuoteSelector,
+  ref: MessageSelector,
   selfId: string | undefined,
 ): QuoteSnapshot {
   if (jid.endsWith('@g.us') && !ref.participant)

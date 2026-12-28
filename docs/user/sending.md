@@ -1,4 +1,4 @@
-# Sending, replies, media, and evidence
+# Sending, replies, reactions, media, and evidence
 
 Every send requires a stable `--key`. Intents and generated `messageId`s commit to SQLite **before** calling Baileys.
 
@@ -7,6 +7,8 @@ node dist/src/cli.js send --jid '12025550101@s.whatsapp.net' --key 'msg-001' --t
 node dist/src/cli.js send --jid '123450001@lid' --key 'reply-001' --text 'Reply' --quote-id 'ORIG_ID' --quote-from-me false --wait-ack-ms 5000
 node dist/src/cli.js send-file --jid '12025550101@s.whatsapp.net' --key 'file-001' --file ./doc.pdf --mime application/pdf --caption 'Doc' --wait-ack-ms 5000
 node dist/src/cli.js send-contact --jid '12025550101@s.whatsapp.net' --key 'card-001' --name 'Example' --phone '+12025550103' --wait-ack-ms 5000
+node dist/src/cli.js react --jid '123450001@lid' --key 'react-001' --id 'MSG_ID' --from-me false --emoji '👍' --wait-ack-ms 5000
+node dist/src/cli.js react --jid '123450001@lid' --key 'react-002' --id 'MSG_ID' --from-me false --remove --wait-ack-ms 5000
 node dist/src/cli.js request --key 'msg-001'
 node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' --out ./file.pdf
 ```
@@ -28,6 +30,30 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 
 - Pass `--quote-id ID --quote-from-me true|false` (add `--quote-participant JID` for groups, even for own messages). Text-only replies; same exact stored conversation only.
 - Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, own-LID, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`.
+
+## Reactions (`react`)
+
+A reaction is a send: the other person sees it and may be notified. It has the same `--key`, allowlist, first-contact, account and connection checks, the same evidence fields and `--wait-ack-ms`, and an uncertain one is never resent.
+
+- **Target**: `--id ID --from-me true|false` names one stored message of that exact chat. `--participant JID` (its author, in a group) is needed only when the ID is ambiguous; leave it out for own messages.
+- **Emoji**: `--emoji` takes exactly one emoji (skin tones, joined sequences, keycaps and flags count as one). Text, several emoji and an empty value are `INVALID_ARGUMENT`. A new emoji replaces the account's earlier one, as on the phone.
+- **Removal**: only `--remove` takes the account's reaction back. It is a send too, with its own key, and is accepted even when no own reaction is stored, because local history is partial.
+- **Refused before sending** (`PRECONDITION_FAILED`, `--key` unused):
+
+| `details.reason`               | Why                                                                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (none)                         | The target is not stored in that chat, is ambiguous, or is deleted                                                                                                                                      |
+| `target-not-reactable`         | A system notice, missed call, reaction, edit, vote or other envelope, content not readable yet, or an own message WhatsApp refused                                                                      |
+| `incomplete-message-key`       | A group message whose author is not recorded                                                                                                                                                            |
+| `cross-domain-route`           | The chat is a phone number that WhatsApp routes to its LID (`proven`). Devices look for the target only in the chat the reaction arrives in, so one for a message stored under the number could be lost |
+| `community-announcement-group` | Reactions there need an encryption the SDK does not send                                                                                                                                                |
+| `group-not-verified`           | The group's metadata could not be read, so the check above is not possible                                                                                                                              |
+
+For `cross-domain-route`, react with `--jid <LID>` when the message is stored in the LID chat; a message stored only under the phone number cannot be reacted to from here.
+
+**What the CLI shows.** WhatsApp does not send a device its own reaction back, so the CLI stores what it sent. The target's `reactions` changes only once the server's acceptance is known (`acceptance: "server-ack"`); until then, or after an error, the earlier reaction stays. In a direct chat acceptance arrives with the first receipt. A group has no message status, so there the first receipt from any participant's device counts: it proves the server accepted the reaction, not that everyone got it, and `delivery` and `read` stay `"unknown"`. The reaction also has its own row in `messages` from the SDK's return, like any own send (`contentType: "reactionMessage"`, `status: 1` until accepted). If the runtime stopped before the SDK returned, a later receipt still updates `request --key`, but the reaction is not shown.
+
+**What it does not change.** It is not a message: `unread`, `archived` (also with `unarchiveChats`), `latestIncoming`, `lastMessage`, chat activity and the `--if-latest-incoming` guard stay as they were, and `read`/`unread` do not cite it. As with a reaction made on the phone, `archive` cites it when it is the newest row of the chat.
 
 ## Files, contact cards, routes, and downloads
 
