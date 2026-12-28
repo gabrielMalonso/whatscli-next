@@ -31,3 +31,5 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 - **Duration of audio and video**: the runtime does not give it.
 - A photo, a file or a poll shows only what the runtime projects as text: the content of polls, places and events is not there.
 - "Hoje" and "Ontem" change with the next message or change, not at midnight.
+- Messages that a history sync adds in the middle of what is already loaded, neither among the newest nor near what is on screen, show only when the chat is opened again.
+- WebKit keeps the memory of a closed chat for the next one instead of returning it to the system.
