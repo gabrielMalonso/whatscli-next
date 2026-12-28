@@ -64,6 +64,8 @@ async fn main() -> Result<(), Failure> {
         settings.display()
     );
     println!("Type 1 or 2, and optionally a text, to receive a message there. Ctrl+C ends.");
+    println!("Start the text with @Name to choose the chat by a word of its name: 1 @Clube Oi!");
+    println!("Only @ is the newest chat, which the app opens.");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         let (account, text) = match line.trim().split_once(' ') {
@@ -73,11 +75,18 @@ async fn main() -> Result<(), Failure> {
         match account {
             "1" | "2" => {
                 let world = &worlds[usize::from(account == "2")];
-                let chat = world
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .receive(text);
-                println!("Received in account {account}, chat {chat}");
+                let mut world = world.lock().unwrap_or_else(PoisonError::into_inner);
+                let chat = match text.and_then(|text| text.strip_prefix('@')) {
+                    Some(rest) => {
+                        let (name, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                        world.receive_from(name, Some(text).filter(|text| !text.is_empty()))
+                    }
+                    None => Some(world.receive(text)),
+                };
+                match chat {
+                    Some(chat) => println!("Received in account {account}, chat {chat}"),
+                    None => println!("No chat has that name."),
+                }
             }
             _ => println!("Type 1 or 2, and optionally a text."),
         }

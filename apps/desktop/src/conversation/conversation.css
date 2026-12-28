@@ -1,0 +1,352 @@
+.conversation {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  min-width: 0;
+  height: 100%;
+
+  .icon {
+    flex: none;
+    width: var(--icon);
+    height: var(--icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: square;
+    vertical-align: text-bottom;
+  }
+
+  /* Said only when it takes long enough to be noticed. */
+  .pending {
+    animation: conversation-appear 0s 700ms both;
+  }
+
+  > header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-large);
+    align-items: baseline;
+    padding: var(--space) var(--space-large);
+    border-bottom: var(--separator) solid var(--line);
+    background: var(--surface);
+  }
+
+  h2 {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-title);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
+  }
+
+  .unnamed,
+  .detail {
+    color: var(--text-soft);
+    font-weight: 400;
+    user-select: text;
+  }
+
+  .strip {
+    display: flex;
+    gap: var(--space-large);
+    align-items: center;
+    padding: var(--space) var(--space-large);
+    border-bottom: var(--separator) solid var(--line);
+    color: var(--waiting);
+  }
+
+  button {
+    padding: calc(var(--space) / 2) var(--space);
+    border: var(--separator) solid var(--line);
+    background: var(--selected);
+    color: var(--text);
+    font: inherit;
+  }
+
+  button:hover {
+    border-color: var(--text-soft);
+  }
+
+  button:focus-visible,
+  .area:focus-visible {
+    outline: var(--separator) solid var(--focus);
+    outline-offset: calc(-1 * var(--separator));
+  }
+
+  .history {
+    position: relative;
+    grid-row: 4;
+    min-height: 0;
+  }
+
+  .area {
+    height: 100%;
+    overflow: hidden auto;
+    /* Scroller.tsx keeps the place, the same way in every WebKit. */
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+  }
+
+  .to-end {
+    position: absolute;
+    right: var(--space-large);
+    bottom: var(--space-large);
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+  }
+
+  .top,
+  .notice,
+  .day {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-weight: 400;
+    text-align: center;
+  }
+
+  .top {
+    grid-row: 4;
+    padding: var(--space-large);
+  }
+
+  .rows {
+    display: flow-root;
+    max-width: var(--conversation-width);
+    margin: 0 auto;
+    padding: 0 var(--space-large) var(--space-large);
+    list-style: none;
+  }
+
+  .row {
+    /* Padding, not margin: the scroller measures rows. */
+    padding-top: var(--space);
+    user-select: text;
+  }
+
+  .joined {
+    padding-top: calc(var(--space) / 4);
+  }
+
+  .day {
+    display: flex;
+    gap: var(--space-large);
+    align-items: center;
+    padding: var(--space) 0 var(--space-large);
+    user-select: none;
+  }
+
+  .day::before,
+  .day::after {
+    flex: 1;
+    border-top: var(--separator) solid var(--line);
+    content: '';
+  }
+
+  .notice {
+    user-select: none;
+  }
+
+  .bubble {
+    display: flow-root;
+    width: fit-content;
+    max-width: min(86%, var(--bubble-width));
+    padding: calc(var(--space) * 0.75) var(--space);
+    border-left: calc(3 * var(--separator)) solid transparent;
+    background: var(--incoming);
+    overflow-wrap: anywhere;
+  }
+
+  .own .bubble,
+  .agent .bubble {
+    margin-left: auto;
+    background: var(--own);
+  }
+
+  .agent .bubble {
+    border-left-color: var(--agent-text);
+    background: var(--agent);
+  }
+
+  .target .bubble {
+    animation: conversation-found 2.5s;
+  }
+
+  .author {
+    overflow: hidden;
+    color: var(--tone, var(--good));
+    font-size: var(--font-size-small);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .quote {
+    margin-bottom: calc(var(--space) / 2);
+    padding: calc(var(--space) / 2) var(--space);
+    border-left: calc(3 * var(--separator)) solid var(--tone, var(--good));
+    background: var(--shade);
+  }
+
+  .quoted {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--message-soft);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: pre-line;
+  }
+
+  .attachment {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    padding: calc(var(--space) / 2) 0;
+  }
+
+  /* Without a caption, the time can stand beside it. */
+  .alone {
+    display: inline-flex;
+    max-width: 100%;
+    padding: 0;
+    vertical-align: top;
+  }
+
+  .file {
+    min-width: 0;
+  }
+
+  .size {
+    flex: none;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+  }
+
+  .text {
+    unicode-bidi: plaintext;
+    white-space: pre-wrap;
+  }
+
+  .link {
+    color: var(--read);
+    text-decoration: underline;
+    text-decoration-thickness: var(--separator);
+  }
+
+  .note {
+    color: var(--message-soft);
+    font-style: italic;
+  }
+
+  ul,
+  ol:not(.rows) {
+    margin: calc(var(--space) / 2) 0;
+    padding-left: calc(var(--space) * 3);
+  }
+
+  blockquote {
+    margin: calc(var(--space) / 2) 0;
+    padding-left: var(--space);
+    border-left: calc(3 * var(--separator)) solid var(--message-soft);
+    color: var(--message-soft);
+  }
+
+  code,
+  pre {
+    background: var(--shade);
+    font: var(--font-size-small) / var(--line-height) var(--font-code);
+    white-space: pre-wrap;
+  }
+
+  pre {
+    margin: calc(var(--space) / 2) 0;
+    padding: var(--space);
+  }
+
+  /* After the last line of text when it fits, else below it. */
+  .meta {
+    display: flex;
+    float: right;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    margin: calc(var(--space) / 2) 0 0 var(--space-large);
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--icon);
+    user-select: none;
+  }
+
+  .mark {
+    color: var(--agent-text);
+    font-weight: 600;
+  }
+
+  .read,
+  .failed {
+    display: flex;
+    color: var(--read);
+  }
+
+  .failed {
+    color: var(--bad);
+  }
+
+  .reactions {
+    display: flex;
+    clear: both;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2);
+    padding-top: calc(var(--space) / 2);
+    font-size: var(--font-size-small);
+    user-select: none;
+  }
+
+  .reactions span {
+    padding: 0 calc(var(--space) / 2);
+    background: var(--shade);
+  }
+
+  .tone-0 {
+    --tone: var(--person-0);
+  }
+
+  .tone-1 {
+    --tone: var(--person-1);
+  }
+
+  .tone-2 {
+    --tone: var(--person-2);
+  }
+
+  .tone-3 {
+    --tone: var(--person-3);
+  }
+
+  .tone-4 {
+    --tone: var(--person-4);
+  }
+
+  .tone-5 {
+    --tone: var(--person-5);
+  }
+
+  .tone-6 {
+    --tone: var(--person-6);
+  }
+}
+
+@keyframes conversation-appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+@keyframes conversation-found {
+  0%,
+  60% {
+    background: var(--found);
+  }
+}

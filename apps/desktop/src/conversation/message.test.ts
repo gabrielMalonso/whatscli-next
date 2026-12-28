@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  dayLabel,
+  itemsOf,
+  kindOf,
+  place,
+  readMessages,
+  safeText,
+  size,
+} from './message.ts';
+import type { Message } from './message.ts';
+
+const chat = '12025550101@s.whatsapp.net';
+const read = (...items: Record<string, unknown>[]): Message[] =>
+  readMessages(
+    items.map((item) => ({
+      jid: chat,
+      fromMe: false,
+      participant: null,
+      timestamp: 1_700_000_000,
+      contentType: 'conversation',
+      ...item,
+    })),
+    chat,
+  );
+const ids = (messages: readonly Message[] | null) =>
+  messages?.map(({ id }) => id).join('');
+const some = (list: string, extra = {}) =>
+  read(...[...list].map((id) => ({ id, ...extra })));
+
+test('a page goes over what is known and keeps unchanged messages', () => {
+  const known = some('edcba');
+  assert.equal(place(known, some('dc')), known);
+  assert.equal(ids(place(known, some('hgfed'), true)), 'hgfedcba');
+  assert.equal(ids(place(known, some('ba987'))), 'edcba987');
+  // One appeared between known ones, and one is gone.
+  assert.equal(ids(place(known, some('dXb'))), 'edXba');
+  // Newer than the newest page: no longer there.
+  assert.equal(ids(place(known, some('dcb'), true)), 'dcba');
+  assert.equal(place(known, some('xyz')), null);
+  const marked = place(known, some('dc', { status: 3 }))!;
+  assert.equal(marked[0], known[0]);
+  assert.equal(marked[1]!.status, 3);
+});
+
+test('a message keeps the chat it came from, and is told apart by author', () => {
+  const lid = '900000001@lid';
+  const [joined, plain, own] = read(
+    { id: 'a', jid: lid },
+    { id: 'a', jid: undefined },
+    { id: 'a', fromMe: true },
+  );
+  assert.equal(joined!.jid, lid);
+  assert.equal(plain!.jid, chat);
+  assert.equal(new Set([joined!.key, plain!.key, own!.key]).size, 3);
+});
+
+test('only an answer with messages is accepted', () => {
+  assert.throws(() => readMessages({}, chat));
+  assert.throws(() => readMessages([1], chat));
+  const [odd] = read({ id: 5, text: {}, reactions: 'x', media: [], quote: 1 });
+  assert.deepEqual(
+    [odd!.id, odd!.text, odd!.reactions, odd!.media, odd!.quote],
+    [null, null, [], null, null],
+  );
+});
+
+test('kinds follow the terminal interface', () => {
+  const kinds = read(
+    { id: 'a' },
+    { id: 'b', contentType: null },
+    { id: 'c', stubType: 2 },
+    { id: 'd', stubType: 39 },
+    { id: 'e', contentType: 'reactionMessage' },
+    { id: 'f', contentType: null, deletion: { source: 'revoke' } },
+  ).map(kindOf);
+  assert.deepEqual(kinds, [
+    'normal',
+    'waiting',
+    'waiting',
+    'system',
+    'hidden',
+    'normal',
+  ]);
+});
+
+test('rows have day separators, groups, and one line for system events in a row', () => {
+  const day = 86400;
+  const at = new Date(2026, 0, 5, 12).getTime() / 1000;
+  const items = itemsOf(
+    read(
+      { id: 'g', timestamp: at, stubType: 39 },
+      { id: 'f', timestamp: at, contentType: 'reactionMessage' },
+      { id: 'e', timestamp: at, stubType: 39 },
+      { id: 'd', timestamp: at },
+      { id: 'c', timestamp: at },
+      { id: 'b', timestamp: at - day, fromMe: true },
+      { id: 'a', timestamp: at - day },
+    ),
+    ({ fromMe }) => (fromMe ? 'own' : 'other'),
+    new Date(at * 1000),
+  );
+  assert.deepEqual(
+    items.map(({ key, day, joined, message }) => [
+      key.at(-1),
+      day,
+      joined,
+      message !== null,
+    ]),
+    [
+      ['a', 'Ontem', false, true],
+      ['b', null, false, true],
+      ['c', 'Hoje', false, true],
+      ['d', null, true, true],
+      ['g', null, false, false],
+    ],
+  );
+});
+
+test('days, sizes and invisible characters', () => {
+  const now = new Date(2026, 0, 12, 0, 5);
+  const label = (day: number) => dayLabel(new Date(2026, 0, day, 23, 59), now);
+  assert.equal(label(11), 'Ontem');
+  assert.equal(label(7), 'Quarta-feira');
+  assert.equal(label(5), '05/01/2026');
+  assert.equal(size(5_200_000), '5,2 MB');
+  assert.equal(size(0), '1 kB');
+  assert.equal(size(null), '');
+  assert.equal(safeText('a\u202eb\u0007\r\nc 👩\u200d🚀'), 'ab\nc 👩\u200d🚀');
+});

@@ -1,5 +1,8 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AccountView, Accounts } from './accounts.ts';
+import { call } from './bridge.ts';
+import { Conversation } from './conversation/Conversation.tsx';
+import { newestChat } from './newest.ts';
 import type { Unread } from './unread.ts';
 
 /** The state in words, and its tone in app.css. */
@@ -76,6 +79,21 @@ function Details({ account }: { account: AccountView }) {
   );
 }
 
+/** Until there is a list of chats to choose from: the newest one when the account opens. */
+function Newest({ account }: { account: AccountView }) {
+  const [jid, setJid] = useState<string | null>(null);
+  const connected = account.status === 'connected';
+  useEffect(() => {
+    if (!connected || jid !== null) return;
+    newestChat(call, account.account).then(setJid, () => {});
+  }, [account.account, connected, jid]);
+  return jid === null ? (
+    <Details account={account} />
+  ) : (
+    <Conversation account={account} jid={jid} messageId={null} />
+  );
+}
+
 export function App({ accounts }: { accounts: Accounts }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -98,7 +116,7 @@ export function App({ accounts }: { accounts: Accounts }) {
           </button>
         ))}
       </nav>
-      <Details account={current} />
+      <Newest key={current.account} account={current} />
     </div>
   );
 }

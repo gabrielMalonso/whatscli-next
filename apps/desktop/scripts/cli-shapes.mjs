@@ -96,6 +96,22 @@ const source = {
     phone: '',
     mapping: { status: '', pn: '', lid: null, evidence: [] },
   },
+  // src/output.ts: messageOutput. An edit without its original, a file of unknown size, and
+  // a quote of something deleted or not embedded.
+  messages: [
+    {
+      editOf: { jid: '', id: '', participant: null },
+      media: { mimetype: null, fileName: null, bytes: null },
+      quote: {
+        reference: { jid: null, id: null, participant: null },
+        source: null,
+        state: '',
+        text: null,
+        contentType: null,
+      },
+    },
+    { editOf: { jid: null, id: null, participant: '' } },
+  ],
   // src/runtime.ts: status.
   status: {
     protocol: {
@@ -146,6 +162,8 @@ function over(example, extra) {
     ),
   };
 }
+
+source.search = source.messages;
 
 const commands = {};
 for (const name of [...new Set(samples.map(([action]) => action))].sort()) {

@@ -19,6 +19,7 @@ body {
 .layout {
   display: grid;
   grid-template-columns: var(--accounts-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 

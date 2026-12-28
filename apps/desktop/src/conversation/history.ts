@@ -1,0 +1,256 @@
+import type { Call } from '../bridge.ts';
+import {
+  fields,
+  kindOf,
+  messagesQuery,
+  pageSize,
+  place,
+  readMessages,
+  reuse,
+  string,
+} from './message.ts';
+import type { Message } from './message.ts';
+import type { People } from './people.ts';
+
+/** How far a page goes over what is known, since messages can arrive while reading. */
+const overlap = 10;
+/** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
+const pageLimit = 20;
+
+export type Chat = { name: string | null; archived: boolean };
+export type HistoryView = {
+  /** Newest first, as the runtime gives them. */
+  messages: readonly Message[];
+  /** Null until read; also when the runtime knows no such chat. */
+  chat: Chat | null;
+  /** Whether the newest messages were read at least once. */
+  loaded: boolean;
+  hasOlder: boolean;
+  reading: 'older' | 'message' | null;
+  /** The message to show and highlight. */
+  target: string | null;
+  notice: string | null;
+  /** Why the last read failed. Reading again is up to the person or to a change. */
+  problem: string | null;
+};
+
+/** The bridge explains its own failures; anything else is an answer nobody expected. */
+const explain = (error: unknown): string =>
+  string(fields(error)?.code)
+    ? (string(fields(error)?.message) ?? '')
+    : 'O runtime respondeu algo que o aplicativo não entende.';
+
+/**
+ * The messages of one open chat. One read at a time: the newest ones after each change,
+ * then older ones when asked for. It never asks for anything that marks, sends or changes.
+ */
+export class History {
+  private view: HistoryView = {
+    messages: [],
+    chat: null,
+    loaded: false,
+    hasOlder: false,
+    reading: null,
+    target: null,
+    notice: null,
+    problem: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private readonly call: Call;
+  private readonly people: People;
+  private readonly account: string;
+  readonly jid: string;
+  private open = true;
+  private working = false;
+  private stale = false;
+  private wantsOlder = false;
+  private sought: { id: string; pages: number } | null = null;
+  /** A message on screen while the person is not at the end. */
+  private shown: string | null = null;
+
+  constructor(call: Call, people: People, account: string, jid: string) {
+    this.call = call;
+    this.people = people;
+    this.account = account;
+    this.jid = jid;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  readonly snapshot = (): HistoryView => this.view;
+
+  /** Reads stop when the chat closes. React can close and open the same one again. */
+  setOpen(open: boolean): void {
+    this.open = open;
+  }
+
+  readonly refresh = (): void => {
+    this.stale = true;
+    void this.people.update();
+    void this.work();
+  };
+
+  readonly older = (): void => {
+    const { hasOlder, problem, reading } = this.view;
+    if (!hasOlder || problem || reading) return;
+    this.wantsOlder = true;
+    void this.work();
+  };
+
+  /** Goes back to a message, within `pageLimit` pages. */
+  seek(id: string): void {
+    this.sought = { id, pages: 0 };
+    this.show({ target: null, notice: null });
+    void this.work();
+  }
+
+  /** The highlight ended, or the person closed the notice. */
+  readonly landed = (): void => this.show({ target: null });
+  readonly dismiss = (): void => this.show({ notice: null });
+
+  readonly place = (key: string | null): void => {
+    this.shown = key;
+  };
+
+  private show(change: Partial<HistoryView>): void {
+    const changed = Object.entries(change).some(
+      ([name, value]) => this.view[name as keyof HistoryView] !== value,
+    );
+    if (!changed) return;
+    this.view = { ...this.view, ...change };
+    for (const listener of this.listeners) listener();
+  }
+
+  private async work(): Promise<void> {
+    if (this.working) return;
+    this.working = true;
+    try {
+      while (this.open) {
+        if (this.stale) {
+          this.stale = false;
+          try {
+            await this.readNewest();
+          } catch (error) {
+            this.stale = true;
+            throw error;
+          }
+          this.show({ loaded: true, problem: null });
+        } else if (!this.view.loaded) break;
+        else if (this.sought) {
+          await this.approach(this.sought);
+        } else if (this.wantsOlder) {
+          this.wantsOlder = false;
+          this.show({ reading: 'older' });
+          await this.readOlder();
+          this.show({ reading: null });
+        } else break;
+      }
+    } catch (error) {
+      this.wantsOlder = false;
+      this.show({ reading: null, problem: explain(error) });
+    } finally {
+      this.working = false;
+    }
+  }
+
+  private async page(offset: number): Promise<Message[]> {
+    return readMessages(
+      await this.call(this.account, messagesQuery(this.jid, offset)),
+      this.jid,
+    );
+  }
+
+  private async readNewest(): Promise<void> {
+    const known = this.view.messages;
+    const [first, chat] = await Promise.all([
+      this.page(0),
+      this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
+    ]);
+    let page = first;
+    let full = page.length >= pageSize;
+    let messages = full ? place(known, page, true) : null;
+    // Many arrived since the last read: go on until something known.
+    for (
+      let count = 1;
+      known.length && full && !messages && count < pageLimit;
+      count++
+    ) {
+      const next = await this.page(page.length);
+      full = next.length >= pageSize;
+      page = [...page, ...next];
+      messages = place(known, page, true);
+    }
+    // Without known messages after them, these are all there is so far.
+    const hasOlder = messages ? this.view.hasOlder : full;
+    messages ??= reuse(known, page);
+    // What is on screen can also have changed: ticks, reactions, deletions.
+    const index = this.shown
+      ? messages.findIndex(({ key }) => key === this.shown)
+      : -1;
+    if (index >= pageSize / 2) {
+      const around = await this.page(index - pageSize / 2);
+      messages = place(messages, around) ?? messages;
+    }
+    this.show({
+      messages,
+      hasOlder,
+      chat: chat && {
+        name: string(chat.name),
+        archived: chat.archived === true,
+      },
+    });
+  }
+
+  private async readOlder(): Promise<void> {
+    const known = this.view.messages;
+    const end = known.at(-1)?.key;
+    let offset = Math.max(0, known.length - overlap);
+    // Only known messages come back when many arrived meanwhile: go further.
+    for (let count = 0; count < pageLimit; count++) {
+      const page = await this.page(offset);
+      const messages = place(this.view.messages, page);
+      if (!messages) {
+        // The runtime no longer has what is on screen: start over.
+        this.show({ messages: [], hasOlder: false });
+        this.stale = true;
+        return;
+      }
+      const more = page.length >= pageSize;
+      this.show({ messages, hasOlder: more });
+      if (!more || messages.at(-1)?.key !== end) return;
+      offset += pageSize - overlap;
+    }
+  }
+
+  private async approach(sought: { id: string; pages: number }): Promise<void> {
+    const found = this.view.messages.find(({ id }) => id === sought.id);
+    const finish = (change: Partial<HistoryView>) => {
+      this.sought = null;
+      this.show({ reading: null, ...change });
+    };
+    if (found) {
+      const kind = kindOf(found);
+      return finish(
+        kind === 'hidden' || kind === 'system'
+          ? {
+              notice: 'A mensagem não pode ser mostrada aqui. Veja no celular.',
+            }
+          : { target: found.key },
+      );
+    }
+    if (!this.view.hasOlder)
+      return finish({
+        notice: 'A mensagem não aparece mais nesta conversa.',
+      });
+    if (sought.pages >= pageLimit)
+      return finish({
+        notice:
+          'A mensagem é antiga demais para ser alcançada aqui. Veja no celular.',
+      });
+    this.show({ reading: 'message' });
+    sought.pages++;
+    await this.readOlder();
+  }
+}

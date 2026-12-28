@@ -20,26 +20,45 @@ export type BridgeEvent =
   | { type: 'changed'; account: string };
 
 /** The commands this interface uses so far. The Rust side decides what is allowed. */
-export type ReadCommand = {
-  command: 'chats';
-  limit: number;
-  offset: number;
-  include?: ('contact' | 'last-message')[];
-  unread?: boolean | 'unknown' | 'not-true';
-  archived?: boolean | 'unknown' | 'not-true';
-};
+export type ReadCommand =
+  | {
+      command: 'chats';
+      limit: number;
+      offset: number;
+      include?: ('contact' | 'last-message')[];
+      unread?: boolean | 'unknown' | 'not-true';
+      archived?: boolean | 'unknown' | 'not-true';
+    }
+  | { command: 'status' }
+  | { command: 'chat' | 'contact'; jid: string }
+  | { command: 'messages'; jid: string; limit: number; offset: number }
+  | { command: 'events'; after: number; tail?: number; kind?: string };
 /** What a runtime answers is untrusted: check it before use. */
 export type Call = (account: string, command: ReadCommand) => Promise<unknown>;
 
 export const call: Call = (account, command) =>
   invoke('call', { account, command });
 
+const changeListeners = new Map<string, Set<() => void>>();
+
+/** Runs `listener` whenever something changed in one account. Returns how to stop it. */
+export function onChanged(account: string, listener: () => void): () => void {
+  const listeners = changeListeners.get(account) ?? new Set();
+  changeListeners.set(account, listeners);
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 /** Starts with every account's state. Rejects with why there are no accounts. */
 export function subscribe(
   onEvent: (event: BridgeEvent) => void,
 ): Promise<void> {
   const channel = new Channel<BridgeEvent>();
-  channel.onmessage = onEvent;
+  channel.onmessage = (event) => {
+    onEvent(event);
+    if (event.type === 'changed')
+      changeListeners.get(event.account)?.forEach((listener) => listener());
+  };
   return invoke('subscribe', { channel });
 }
 

@@ -4,7 +4,7 @@ A light desktop window for several WhatsApp accounts, on top of the CLI in this 
 
 The CLI's runtime keeps the WhatsApp connection and the messages. This app only shows them: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
 
-Status: early work. It connects to the accounts and shows their state and unread chats; it only reads. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+Status: early work. It connects to the accounts, shows their state and unread chats, and opens the newest chat of each one. It only reads: opening a chat marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md) and [what a conversation shows](docs/conversation.md).
 
 ## Requirements
 
@@ -35,15 +35,16 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 Use the invented accounts, never a real one:
 
 ```sh
-pnpm fictional   # serves two invented accounts and prints how to open the app with them
+pnpm fictional   # serves two invented accounts, and prints how to open the app and receive messages
 pnpm verify      # every check: web, bridge and app
 ```
 
-| Path                       | What it is                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------- |
-| `crates/bridge`            | Accounts, SSH, sockets and the list of allowed commands. No Tauri                        |
-| `crates/fictional-server`  | Two invented accounts behind real sockets, with the CLI's response shapes                |
-| `src-tauri`                | The window and its three commands: `subscribe`, `call`, `set_visible`                    |
-| `src`                      | The interface                                                                            |
-| `scripts/cli-shapes.mjs`   | Updates the response shapes from the CLI's fixtures                                      |
-| `scripts/measure-macos.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]` |
+| Path                       | What it is                                                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `crates/bridge`            | Accounts, SSH, sockets and the list of allowed commands. No Tauri                                                             |
+| `crates/fictional-server`  | Two invented accounts behind real sockets, with the CLI's response shapes                                                     |
+| `src-tauri`                | The window and its three commands: `subscribe`, `call`, `set_visible`                                                         |
+| `src`                      | The interface                                                                                                                 |
+| `scripts/cli-shapes.mjs`   | Updates the response shapes from the CLI's fixtures                                                                           |
+| `src/conversation`         | One open chat: messages, names, and which messages agents sent                                                                |
+| `scripts/measure-macos.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`. `measure-linux.py` does it on Linux |

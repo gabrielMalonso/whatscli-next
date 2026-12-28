@@ -13,6 +13,24 @@
   --bad: #dd8a80;
   --focus: #88a9c9;
 
+  /* Messages: received, sent by the owner, sent by an agent. */
+  --incoming: #232a2f;
+  --own: #1c4234;
+  --agent: #1c4159;
+  --agent-text: #93cdec;
+  --message-soft: #b2bcc2;
+  --read: #5cbce6;
+  --found: #6d6136;
+  --shade: rgb(0 0 0 / 22%);
+  /* Authors in groups, told apart and calm. */
+  --person-0: #6fcf9f;
+  --person-1: #e6b36c;
+  --person-2: #ea93b0;
+  --person-3: #90b8ee;
+  --person-4: #bda4ee;
+  --person-5: #6cc9d1;
+  --person-6: #eb9f82;
+
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
   --font-size: 14px;
@@ -28,4 +46,7 @@
   --mark: 8px;
   --accounts-width: 220px;
   --reading-width: 560px;
+  --conversation-width: 880px;
+  --bubble-width: 600px;
+  --icon: 16px;
 }
