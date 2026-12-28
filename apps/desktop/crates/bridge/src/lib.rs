@@ -1,7 +1,9 @@
-//! Reads several running whatscli-next runtimes at once, one private socket per account.
-//! It knows nothing about the window, and never starts, stops or changes a runtime.
+//! Several running whatscli-next runtimes at once, one private socket per account: what they
+//! know, and the few actions of the owner. It knows nothing about the window, and never
+//! starts, stops or upgrades a runtime.
 
 mod account;
+mod action;
 mod help;
 mod private;
 mod protocol;
@@ -10,7 +12,7 @@ mod tunnel;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -18,9 +20,11 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
+use tokio::time::{sleep, timeout};
 
 use account::Account;
 pub use account::{AccountState, Status};
+pub use action::{ActionCommand, Failed, Sent};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
 
@@ -42,6 +46,9 @@ pub struct Options {
     pub ssh: PathBuf,
     /// For one request, including the wait for a turn.
     pub timeout: Duration,
+    /// For the answer to an action. The runtime can wait for WhatsApp that long, and the CLI's
+    /// own clients wait the same.
+    pub action_timeout: Duration,
     /// Between journal reads while the window is visible, and while it is hidden.
     pub interval: Duration,
     pub hidden_interval: Duration,
@@ -57,6 +64,7 @@ impl Default for Options {
         Self {
             ssh: "ssh".into(),
             timeout: Duration::from_secs(8),
+            action_timeout: Duration::from_secs(120),
             interval: Duration::from_secs(1),
             hidden_interval: Duration::from_secs(10),
             retry: Duration::from_secs(3),
@@ -70,6 +78,16 @@ pub struct Bridge {
     accounts: Vec<Arc<Account>>,
     visible: Arc<AtomicBool>,
     tasks: Mutex<JoinSet<()>>,
+    acting: AtomicUsize,
+}
+
+/// Counts one action until it ends, however it ends.
+struct Acting<'a>(&'a AtomicUsize);
+
+impl Drop for Acting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl Bridge {
@@ -103,6 +121,7 @@ impl Bridge {
             accounts,
             visible,
             tasks: Mutex::new(tasks),
+            acting: AtomicUsize::new(0),
         }
     }
 
@@ -118,12 +137,34 @@ impl Bridge {
     pub async fn call(&self, account: &str, request: Value) -> Result<Box<RawValue>, Fault> {
         let command: ReadCommand =
             serde_json::from_value(request).map_err(|_| Fault::NotAllowed)?;
-        let account = self
-            .accounts
+        self.find(account)?.call(&command).await
+    }
+
+    fn find(&self, account: &str) -> Result<&Account, Fault> {
+        self.accounts
             .iter()
             .find(|other| other.state().account == account)
-            .ok_or(Fault::UnknownAccount)?;
-        account.call(&command).await
+            .map(Arc::as_ref)
+            .ok_or(Fault::UnknownAccount)
+    }
+
+    /// Does one of the owner's actions in one account. It is checked before any socket is
+    /// touched, done at most once, and a failure says whether it can have happened.
+    pub async fn act(&self, account: &str, request: Value) -> Result<Box<RawValue>, Failed> {
+        self.acting.fetch_add(1, Ordering::Relaxed);
+        let _acting = Acting(&self.acting);
+        let command: ActionCommand =
+            serde_json::from_value(request).map_err(|_| Failed::unsent(Fault::NotAllowed))?;
+        command.check().map_err(Failed::unsent)?;
+        self.find(account)
+            .map_err(Failed::unsent)?
+            .act(&command)
+            .await
+    }
+
+    /// Whether an action still waits for its answer.
+    pub fn is_acting(&self) -> bool {
+        self.acting.load(Ordering::Relaxed) > 0
     }
 
     /// Reads the journals less often while nobody sees the window.
@@ -135,8 +176,15 @@ impl Bridge {
         }
     }
 
-    /// Closes every tunnel. A crash or a kill does the same through the kernel.
-    pub async fn shutdown(&self) {
+    /// Closes every tunnel. A crash or a kill does the same through the kernel. A request that
+    /// was just made gets `grace` to reach its runtime, which then finishes it on its own.
+    pub async fn shutdown(&self, grace: Duration) {
+        let _ = timeout(grace, async {
+            while self.is_acting() {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
         self.tasks.lock().await.shutdown().await;
     }
 }

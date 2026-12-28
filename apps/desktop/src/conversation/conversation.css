@@ -2,7 +2,7 @@
   display: grid;
   /* Not wider than the pane, however long a name is. */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -140,6 +140,7 @@
   }
 
   .bubble {
+    position: relative;
     display: flow-root;
     width: fit-content;
     max-width: min(86%, var(--bubble-width));
@@ -274,6 +275,34 @@
     font-variant-numeric: tabular-nums;
     line-height: var(--icon);
     user-select: none;
+  }
+
+  .unconfirmed {
+    color: var(--waiting);
+    white-space: normal;
+  }
+
+  /* Beside the bubble, on the side with room. */
+  .reply {
+    position: absolute;
+    top: 0;
+    left: 100%;
+    margin-left: calc(var(--space) / 2);
+    border-color: transparent;
+    background: none;
+    opacity: 0;
+  }
+
+  .own .reply,
+  .agent .reply {
+    right: 100%;
+    left: auto;
+    margin: 0 calc(var(--space) / 2) 0 0;
+  }
+
+  .entry:hover .reply,
+  .reply:focus-visible {
+    opacity: 1;
   }
 
   .by {

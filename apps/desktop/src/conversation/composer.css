@@ -1,0 +1,107 @@
+.composer {
+  grid-row: 5;
+  padding: var(--space) var(--space-large);
+  border-top: var(--separator) solid var(--line);
+  background: var(--surface);
+
+  .closed {
+    color: var(--text-soft);
+    text-align: center;
+  }
+
+  .refusal {
+    display: flex;
+    gap: var(--space-large);
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: var(--space);
+    color: var(--waiting);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .answering {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space);
+    align-items: center;
+    padding-bottom: var(--space);
+  }
+
+  .answering .quote {
+    margin: 0;
+    background: var(--incoming);
+  }
+
+  .cancel {
+    border-color: transparent;
+    background: none;
+  }
+
+  .writing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space);
+    align-items: end;
+  }
+
+  .field {
+    display: grid;
+    max-height: var(--writing-height);
+    overflow: hidden;
+    border: var(--separator) solid var(--line);
+    border-radius: var(--writing-radius);
+    background: var(--incoming);
+  }
+
+  .field:focus-within {
+    border-color: var(--focus);
+  }
+
+  .field::after,
+  textarea {
+    grid-area: 1 / 1;
+    min-width: 0;
+    max-height: var(--writing-height);
+    padding: var(--space) var(--space-large);
+    border: 0;
+    font: inherit;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .field::after {
+    overflow: hidden;
+    visibility: hidden;
+    content: attr(data-text);
+  }
+
+  textarea {
+    height: 100%;
+    background: none;
+    color: var(--text);
+    outline: none;
+    resize: none;
+  }
+
+  textarea::placeholder {
+    color: var(--text-soft);
+  }
+
+  .send {
+    display: grid;
+    place-items: center;
+    width: var(--send);
+    height: var(--send);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--good);
+    color: var(--background);
+  }
+
+  .send:disabled {
+    background: var(--selected);
+    color: var(--text-soft);
+  }
+}
