@@ -8,20 +8,19 @@ import { mouse, runTui, leaveTerminal, reportFocus } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
 import {
   Model,
-  excerpt,
-  formatPhone,
-  jidsOf,
   ownKey,
   quickEmoji,
   searchDelayMs,
   seekPages,
 } from '../src/tui-model.js';
+import { excerpt } from '../src/tui-messages.js';
+import { formatPhone, jidsOf } from '../src/tui-chats.js';
 import type {
   ChatRow,
   Message,
   TuiCall,
   TuiCommand,
-} from '../src/tui-model.js';
+} from '../src/tui-types.js';
 import { Canvas, textWidth, wrapSpans } from '../src/tui-screen.js';
 import { tunnelArguments } from '../src/tui-ssh.js';
 import { render } from '../src/tui-view.js';

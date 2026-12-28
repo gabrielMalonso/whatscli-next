@@ -1,6 +1,6 @@
-import type { Message } from './tui-model.js';
+import type { Message } from './tui-types.js';
 import { safeText } from './tui-screen.js';
-import { kindOf } from './tui-view.js';
+import { kindOf } from './tui-bubble.js';
 
 /** A chat with what arrived in it. `jids` are both of a proven person. */
 export type Arrival = {
