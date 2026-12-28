@@ -35,6 +35,7 @@ pub enum Untold {
     KeyInvalid,
     KeyNotKept,
     KeyRefused,
+    Format,
     TooLarge,
     TooMany,
     Unreachable,
@@ -51,6 +52,7 @@ impl Untold {
             Self::KeyInvalid => "GROQ_KEY_INVALID",
             Self::KeyNotKept => "GROQ_KEY_NOT_KEPT",
             Self::KeyRefused => "GROQ_KEY_REFUSED",
+            Self::Format => "GROQ_FORMAT",
             Self::TooLarge => "GROQ_TOO_LARGE",
             Self::TooMany => "GROQ_TOO_MANY",
             Self::Unreachable => "GROQ_UNREACHABLE",
@@ -69,6 +71,7 @@ impl Untold {
             Self::KeyInvalid => "Isso não parece uma chave do Groq.",
             Self::KeyNotKept => "Não foi possível mudar o arquivo da chave.",
             Self::KeyRefused => "O Groq não aceitou a chave.",
+            Self::Format => "O Groq não aceita o formato deste áudio.",
             Self::TooLarge => "Este áudio é grande demais para o Groq.",
             Self::TooMany => {
                 "O Groq recebeu pedidos demais desta chave. Espere um pouco e tente de novo."
@@ -134,10 +137,12 @@ impl Transcriber {
     }
 
     fn read_key(&self) -> Result<String, Untold> {
-        private::read(&self.key, MAX_KEY as u64).map_err(|why| match why {
+        let key = private::read(&self.key, MAX_KEY as u64).map_err(|why| match why {
             Unread::Missing => Untold::KeyMissing,
             _ => Untold::KeyUnsafe,
-        })
+        })?;
+        // An editor ends a file with a line break.
+        Ok(key.trim().to_owned())
     }
 
     /// Whether asking makes sense at all, before the audio is brought.
@@ -156,7 +161,7 @@ impl Transcriber {
             "audio/ogg" => "audio.ogg",
             "audio/mp4" => "audio.m4a",
             "audio/mpeg" => "audio.mp3",
-            _ => return Err(Untold::Refused),
+            _ => return Err(Untold::Format),
         };
         let key = self.read_key()?;
         let file = Part::bytes(audio)
@@ -326,6 +331,7 @@ mod tests {
             assert_eq!(ask(answer).0, Err(why));
         }
         let (_folder, transcriber) = told_by("http://127.0.0.1:9/".into(), WAIT);
+        assert_eq!(transcriber.words(AUDIO, "audio/aac"), Err(Untold::Format));
         let large = vec![0; MAX_AUDIO + 1];
         assert_eq!(
             transcriber.words(&large, "audio/ogg"),
@@ -400,6 +406,8 @@ mod tests {
         assert!(!path.exists());
         transcriber.keep_key("first").unwrap();
         transcriber.keep_key(&format!(" {KEY}\n")).unwrap();
+        assert_eq!(transcriber.read_key().unwrap(), KEY);
+        fs::write(&path, format!("{KEY}\n")).unwrap();
         assert_eq!(transcriber.read_key().unwrap(), KEY);
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
