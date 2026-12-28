@@ -19,7 +19,7 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - With `messageId` it goes back up to 20 pages, about 2000 messages. When the message is not reached, or has nothing to show, it says so and stays at the newest.
 - It reads again when the bridge says that the account changed: the newest page, more until something known, and the page on screen. There are no timers.
 - At the end it follows new messages. Elsewhere it keeps the place, and a button goes to the newest ones.
-- A message keeps the chat it is stored in, its own `jid`, which can differ from the chat that was asked for.
+- A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting, reacting and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
 
 ## Speed and memory
 

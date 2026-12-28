@@ -22,6 +22,7 @@ function runtime(count: number) {
     rows: Array.from({ length: count }, (_, index) => row(count - 1 - index)),
     asked: [] as number[],
     fail: null as unknown,
+    chat: {} as Record<string, unknown>,
     receive(more: number) {
       const from = state.rows.length;
       for (let index = 0; index < more; index++)
@@ -31,7 +32,8 @@ function runtime(count: number) {
   const call: Call = async (_account, command: ReadCommand) => {
     await Promise.resolve();
     if (state.fail) throw state.fail;
-    if (command.command === 'chat') return { jid, name: null, archived: null };
+    if (command.command === 'chat')
+      return { jid, name: null, archived: null, ...state.chat };
     if (command.command !== 'messages') return [];
     state.asked.push(command.offset);
     return structuredClone(
@@ -194,4 +196,25 @@ test('a closed chat stops reading', async () => {
   history.setOpen(false);
   await settled();
   assert.ok(state.asked.length <= 2);
+});
+
+test('a proven person is one open chat under either identifier, read once', async () => {
+  const lid = '900000001@lid';
+  const { state, history, settled } = runtime(5);
+  assert.ok(history.covers('1', jid));
+  assert.ok(!history.covers('2', jid));
+  state.rows[4]!.jid = lid;
+  history.refresh();
+  // A runtime that does not join says nothing about the other one.
+  await settled();
+  assert.ok(!history.covers('1', lid));
+  state.chat = { joined: { jid: lid, jids: [lid, jid] } };
+  history.refresh();
+  const view = await settled();
+  assert.ok(history.covers('1', lid));
+  assert.deepEqual(state.asked, [0, 0]);
+  assert.deepEqual(
+    view.messages.map((message) => message.jid),
+    [jid, jid, jid, jid, lid],
+  );
 });

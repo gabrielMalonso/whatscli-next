@@ -351,7 +351,7 @@ impl World {
             (false, json!({ "contentType": null, "stubType": 2 })),
             (
                 true,
-                json!({ "text": "Várias reações", "reactions": [
+                json!({ "status": 4, "text": "Várias reações", "reactions": [
                     { "emoji": "👍", "fromMe": false, "sender": jid, "timestamp": now() },
                     { "emoji": "👍", "fromMe": true, "sender": null, "timestamp": now() },
                     { "emoji": "🎈", "fromMe": false, "sender": null, "timestamp": now() },

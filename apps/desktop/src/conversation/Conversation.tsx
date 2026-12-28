@@ -32,10 +32,22 @@ type Props = {
 };
 
 /** One chat, read only: opening it marks nothing read and sends nothing. */
-export const Conversation = (props: Props) => (
+export function Conversation({ account, jid, messageId }: Props) {
+  const id = account.account;
+  const create = () => new History(call, peopleOf(id), id, jid);
+  const [history, setHistory] = useState(create);
   // Another chat is another history: what the last one loaded is let go.
-  <Open key={`${props.account.account} ${props.jid}`} {...props} />
-);
+  const current = history.covers(id, jid) ? history : create();
+  if (current !== history) setHistory(current);
+  return (
+    <Open
+      key={`${id} ${current.jid}`}
+      account={account}
+      history={current}
+      messageId={messageId}
+    />
+  );
+}
 
 function late({ status, online }: AccountView): string | null {
   if (status !== 'connected')
@@ -45,10 +57,14 @@ function late({ status, online }: AccountView): string | null {
     : 'O runtime está sem conexão com o WhatsApp. As mensagens podem estar atrasadas.';
 }
 
-function Open({ account, jid, messageId }: Props) {
+function Open({
+  account,
+  history,
+  messageId,
+}: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
+  const { jid } = history;
   const people = peopleOf(id);
-  const [history] = useState(() => new History(call, people, id, jid));
   const view = useSyncExternalStore(history.subscribe, history.snapshot);
   const version = useSyncExternalStore(people.subscribe, people.snapshot);
   const connected = account.status === 'connected';

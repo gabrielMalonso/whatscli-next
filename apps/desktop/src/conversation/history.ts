@@ -17,7 +17,12 @@ const overlap = 10;
 /** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
 const pageLimit = 20;
 
-export type Chat = { name: string | null; archived: boolean };
+export type Chat = {
+  name: string | null;
+  archived: boolean;
+  /** Both identifiers of a proven person, whose two chats the runtime reads as one. */
+  joined: readonly string[];
+};
 export type HistoryView = {
   /** Newest first, as the runtime gives them. */
   messages: readonly Message[];
@@ -33,6 +38,14 @@ export type HistoryView = {
   /** Why the last read failed. Reading again is up to the person or to a change. */
   problem: string | null;
 };
+
+/** A runtime from before joined conversations does not say it. */
+function joinedOf(value: unknown): string[] {
+  const jids = fields(value)?.jids;
+  return Array.isArray(jids)
+    ? jids.filter((jid): jid is string => typeof jid === 'string')
+    : [];
+}
 
 /** The bridge explains its own failures; anything else is an answer nobody expected. */
 const explain = (error: unknown): string =>
@@ -59,6 +72,7 @@ export class History {
   private readonly call: Call;
   private readonly people: People;
   private readonly account: string;
+  /** The chat asked for. The runtime answers the same under either identifier. */
   readonly jid: string;
   private open = true;
   private working = false;
@@ -80,6 +94,14 @@ export class History {
     return () => this.listeners.delete(listener);
   };
   readonly snapshot = (): HistoryView => this.view;
+
+  /** Whether that chat is this one, also under the person's other identifier. */
+  covers(account: string, jid: string): boolean {
+    return (
+      account === this.account &&
+      (jid === this.jid || (this.view.chat?.joined.includes(jid) ?? false))
+    );
+  }
 
   /** Reads stop when the chat closes. React can close and open the same one again. */
   setOpen(open: boolean): void {
@@ -199,6 +221,7 @@ export class History {
       chat: chat && {
         name: string(chat.name),
         archived: chat.archived === true,
+        joined: joinedOf(chat.joined),
       },
     });
   }
