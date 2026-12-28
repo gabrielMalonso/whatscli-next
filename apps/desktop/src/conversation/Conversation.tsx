@@ -210,7 +210,7 @@ function Open({
       ...(text
         ? [
             {
-              label: 'Copiar texto',
+              label: 'Copiar',
               icon: 'copy' as const,
               run: () => void copyText(text, doing),
             },

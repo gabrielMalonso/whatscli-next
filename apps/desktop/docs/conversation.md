@@ -46,9 +46,9 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
 
-- **A message**: six emoji, "Responder" and "Copiar texto", which copies the selected part when there is one. What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A message**: six emoji, "Responder" and "Copiar", which copies the selected part when there is one. What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
-- **A chat**: mark read or unread, archive or unarchive, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
+- **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
 - **What became of it** shows below the list: a passing word when it was done, and a notice that stays when it was refused or not confirmed. Nothing is tried again.
 
 ## Speed and memory

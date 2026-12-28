@@ -390,14 +390,14 @@ function chatItems(
     const archive = chat.archived !== true;
     items.push(
       {
-        icon: read ? 'opened' : 'unopened',
-        label: read ? 'Marcar como lida' : 'Marcar como não lida',
-        run: mark('mark-read', read),
-      },
-      {
         icon: archive ? 'archive' : 'unarchive',
         label: archive ? 'Arquivar' : 'Desarquivar',
         run: mark('archive', archive),
+      },
+      {
+        icon: read ? 'opened' : 'unopened',
+        label: read ? 'Marcar como lida' : 'Marcar como não lida',
+        run: mark('mark-read', read),
       },
     );
   }
