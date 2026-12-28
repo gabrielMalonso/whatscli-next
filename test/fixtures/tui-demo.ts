@@ -320,6 +320,7 @@ const attempts: {
   data: Omit<Attempt, 'sequence' | 'at'>;
 }[] = [];
 const requests = new Map<string, RequestRecord>();
+const arrivals: { sequence: number; at: number; data: object }[] = [];
 let sequence = 0;
 
 function recordAttempt(
@@ -474,6 +475,20 @@ function state({ jid, name, unread, archived, pending = {} }: DemoChat) {
   };
 }
 
+/** A fictional message arrives now, as the runtime journals a live one. */
+export function receive(suffix: number, text: string): void {
+  const jid = pn(suffix);
+  const id = `FICTIONAL-RECEIVED-${++sequence}`;
+  add(jid, { ago: 0, from: jid, text }, id);
+  const chat = chats.find((item) => item.jid === jid)!;
+  chat.unread = (chat.unread ?? 0) + 1;
+  arrivals.push({
+    sequence,
+    at: demoNow,
+    data: { type: 'notify', keys: [{ remoteJid: jid, id, fromMe: false }] },
+  });
+}
+
 /** Answers like a connected runtime and "sends" only into memory. */
 export const demoCall: TuiCall = async (command) => {
   switch (command.command) {
@@ -586,7 +601,7 @@ export const demoCall: TuiCall = async (command) => {
     case 'events':
       return liveResponse(
         command.kind
-          ? attempts
+          ? (command.kind === 'messages.upsert' ? arrivals : attempts)
               .filter((row) => row.sequence > command.after)
               .slice(command.tail ? -command.tail : 0)
               .slice(0, 100)

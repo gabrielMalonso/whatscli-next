@@ -220,7 +220,9 @@ const hiddenTypes = new Set([
 ]);
 
 /** Content the runtime could not read yet, a system event, or a normal message. */
-function kindOf(message: Message): 'hidden' | 'system' | 'waiting' | 'normal' {
+export function kindOf(
+  message: Message,
+): 'hidden' | 'system' | 'waiting' | 'normal' {
   if (message.deletion.source) return 'normal';
   // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
   if (message.stubType === 2) return 'waiting';

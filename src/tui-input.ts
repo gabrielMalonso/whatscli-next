@@ -8,6 +8,8 @@ export type InputEvent =
       shift: boolean;
     }
   | { type: 'paste'; text: string }
+  /** The terminal window gained or lost the keyboard. */
+  | { type: 'focus'; focused: boolean }
   | {
       type: 'mouse';
       /** `menu` is the right button; `up` and `down` are the wheel. */
@@ -16,6 +18,7 @@ export type InputEvent =
       y: number;
     };
 export type MouseEvent = Extract<InputEvent, { type: 'mouse' }>;
+export type TypedEvent = Exclude<InputEvent, { type: 'mouse' | 'focus' }>;
 
 const letters: Record<string, string> = {
   A: 'up',
@@ -69,6 +72,11 @@ export function parseInput(
       if (end < 0) return { events, rest };
       events.push({ type: 'paste', text: rest.slice(6, end) });
       at += end + 6;
+      continue;
+    }
+    if (rest.startsWith('\x1b[I') || rest.startsWith('\x1b[O')) {
+      events.push({ type: 'focus', focused: rest[2] === 'I' });
+      at += 3;
       continue;
     }
     // eslint-disable-next-line no-control-regex
