@@ -1,7 +1,12 @@
-//! The window. It gives the interface six commands over the bridge, and nothing else.
+//! The window. It gives the interface seven commands over the bridge, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod notify;
+
+#[cfg(target_os = "macos")]
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -9,11 +14,15 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
+#[cfg(target_os = "macos")]
+use tauri::AppHandle;
 use tauri::ipc::{Channel, Response};
 use tauri::{Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Sent, settings,
 };
+#[cfg(target_os = "macos")]
+use whatscli_bridge::{News, NewsSink};
 
 /// How long the end of the app waits for actions on their way, before the tunnels close.
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
@@ -31,6 +40,12 @@ enum Message {
     /// The window was asked to close while an action is on its way.
     Closing {
         r#type: &'static str,
+    },
+    /// The notification of a chat was clicked.
+    Open {
+        r#type: &'static str,
+        account: String,
+        jid: String,
     },
     Event(Event),
 }
@@ -50,6 +65,10 @@ struct Shell {
     listener: Arc<Listener>,
     /// When the person heard that closing now means not seeing how an action ends.
     warned: Mutex<Option<Instant>>,
+    /// A chat whose notification was clicked before there was a page to open it.
+    clicked: Mutex<Option<Message>>,
+    #[cfg(target_os = "macos")]
+    notifications: Option<notify::Notifications>,
 }
 
 #[derive(Serialize)]
@@ -85,6 +104,16 @@ fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), S
         accounts: bridge.states(),
     };
     channel.send(first).map_err(|error| error.to_string())?;
+    // A new page has nothing open.
+    bridge.set_open_chat(None);
+    let clicked = shell
+        .clicked
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(clicked) = clicked {
+        let _ = channel.send(clicked);
+    }
     *listener = Some(channel);
     Ok(())
 }
@@ -158,6 +187,65 @@ fn set_visible(shell: State<'_, Shell>, visible: bool) {
     }
 }
 
+/// The chat on screen, which needs no notification while the window has the keyboard.
+#[tauri::command]
+fn set_open_chat(shell: State<'_, Shell>, open: Option<(String, String)>) {
+    if let Ok(bridge) = &shell.bridge {
+        bridge.set_open_chat(open);
+    }
+}
+
+/// Brings the window forward, also from the Dock, and asks the page to open the chat.
+#[cfg(target_os = "macos")]
+fn open_clicked(app: &AppHandle, account: &str, jid: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    let Some(shell) = app.try_state::<Shell>() else {
+        return;
+    };
+    let open = Message::Open {
+        r#type: "open",
+        account: account.to_owned(),
+        jid: jid.to_owned(),
+    };
+    // Held until the click is kept, so a page that subscribes meanwhile finds it.
+    let listener = shell.listener.lock();
+    let sent = listener
+        .as_ref()
+        .is_some_and(|channel| channel.send(open.clone()).is_ok());
+    if !sent {
+        *shell.clicked.lock().unwrap_or_else(PoisonError::into_inner) = Some(open);
+    }
+}
+
+/// Hands the news to the system. Only macOS for now.
+#[cfg(target_os = "macos")]
+fn news(
+    app: &AppHandle,
+    notifications: Option<notify::Notifications>,
+    names: HashMap<String, String>,
+) -> NewsSink {
+    let app = app.clone();
+    Arc::new(move |news| match (news, notifications) {
+        (News::Badge(badge), _) => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_badge_label(badge);
+            }
+        }
+        (News::Show(notice), Some(notifications)) => {
+            let name = names.get(&notice.account).filter(|_| names.len() > 1);
+            notifications.show(&notice, name.map(String::as_str));
+        }
+        (News::Withdraw { account, chat }, Some(notifications)) => {
+            notifications.withdraw(&account, &chat);
+        }
+        (_, None) => {}
+    })
+}
+
 /// The accounts file, in the app's data directory unless the environment names another.
 fn settings_path(app: &tauri::App) -> tauri::Result<PathBuf> {
     match std::env::var_os("WHATSCLI_DESKTOP_SETTINGS") {
@@ -169,6 +257,14 @@ fn settings_path(app: &tauri::App) -> tauri::Result<PathBuf> {
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let listener = Arc::new(Listener::default());
     let path = settings_path(app)?;
+    #[cfg(target_os = "macos")]
+    let notifications = {
+        let app = app.handle().clone();
+        notify::Notifications::start(move |account, jid| {
+            let (handle, account, jid) = (app.clone(), account.to_owned(), jid.to_owned());
+            let _ = app.run_on_main_thread(move || open_clicked(&handle, &account, &jid));
+        })
+    };
     let bridge = settings::load(&path)
         .map_err(|error| format!("{error}\n{}", path.display()))
         .map(|accounts| {
@@ -179,14 +275,28 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     let _ = channel.send(Message::Event(event));
                 }
             });
-            tauri::async_runtime::block_on(async {
-                Bridge::start(accounts, Options::default(), sink)
-            })
+            #[cfg(target_os = "macos")]
+            let news = {
+                let names = accounts
+                    .iter()
+                    .map(|one| (one.number.clone(), one.name.clone()));
+                Some(news(app.handle(), notifications, names.collect()))
+            };
+            #[cfg(not(target_os = "macos"))]
+            let news = None;
+            let options = Options {
+                news,
+                ..Options::default()
+            };
+            tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
         });
     app.manage(Shell {
         bridge,
         listener,
         warned: Mutex::default(),
+        clicked: Mutex::default(),
+        #[cfg(target_os = "macos")]
+        notifications,
     });
     let config = &app.config().app.windows[0];
     WebviewWindowBuilder::from_config(app.handle(), config)?
@@ -221,6 +331,12 @@ fn main() {
     tauri::Builder::default()
         .setup(setup)
         .on_window_event(|window, event| {
+            if let WindowEvent::Focused(focused) = event
+                && let Some(shell) = window.try_state::<Shell>()
+                && let Ok(bridge) = &shell.bridge
+            {
+                bridge.set_focused(*focused);
+            }
             if let WindowEvent::CloseRequested { api, .. } = event
                 && let Some(shell) = window.try_state::<Shell>()
                 && !may_close(&shell)
@@ -234,16 +350,22 @@ fn main() {
             act,
             media,
             cancel_media,
-            set_visible
+            set_visible,
+            set_open_chat
         ])
         .build(tauri::generate_context!())
         .expect("the window can open")
         .run(|app, event| {
             if let RunEvent::Exit = event
                 && let Some(shell) = app.try_state::<Shell>()
-                && let Ok(bridge) = &shell.bridge
             {
-                tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
+                if let Ok(bridge) = &shell.bridge {
+                    tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(notifications) = shell.notifications {
+                    notifications.withdraw_all();
+                }
             }
         });
 }

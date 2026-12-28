@@ -1,0 +1,48 @@
+# Notifications
+
+While the app is open, also hidden or behind another window, a message that arrives in any account shows a notification of the system. The number on the Dock icon is how many chats are unread. For now, only on macOS.
+
+Like WhatsApp, a notification says who wrote and what: the text in one line, or a photo, audio or file in few words, as the list does. In a group the title is the group's name and the text starts with the person. With several accounts, a line names the account. Clicking it brings the window forward and opens the chat, which marks nothing read.
+
+## What notifies
+
+The rules are the terminal interface's ([its guide](../../tui/README.md)), with groups and the text, as the owner chose.
+
+- **A message someone wrote just now**, which the runtime received live, in a chat of the main list. Not your own or an agent's, reactions, edits, deletions, votes, pins, calls, system notices, status posts or archived chats; not history or what waited for the runtime to reconnect; not a message stored more than 5 minutes after it was sent.
+- **Not the chat on screen** while the window has the keyboard.
+- **Not what came while the app could not read the journal for more than a minute**, such as while the computer slept. The number still counts it.
+- **One notification for each chat**, with its newest message. It makes a sound and shows a banner only after 30 seconds without messages in that chat, or once you have seen it here; until then its text changes in silence. An edit changes its text in silence too.
+- **It goes away** when the chat is opened here, when it is read or archived anywhere, and when its message is deleted. All of them go when the app ends, or when it next opens after a crash.
+
+## The number
+
+It counts the unread chats of the main list, in all the accounts. When something is not known, such as an account that is down or more than 100 unread chats, `3+` means at least three, and `?` that none is known. It waits for every account when the app opens.
+
+## Choosing what it says
+
+`notifications` in the [accounts file](accounts.md), for each account:
+
+| Value  | Notification                                  |
+| ------ | --------------------------------------------- |
+| `text` | Who wrote, and what. The same without a value |
+| `name` | The person or group, and "Nova mensagem"      |
+| `off`  | None. The number still counts the account     |
+
+**macOS keeps the notifications it shows in a database of its own on the disk, with their text.** `name` avoids that: then only the name is there. This is the one exception to writing nothing of a message to the disk ([decision](../../../docs/decisions.md#scope)). The app itself writes and logs nothing.
+
+System Settings › Notifications decides the rest: whether the app may notify, sounds, and whether the text shows while the screen is locked.
+
+## How it works
+
+- `crates/bridge/src/news.rs` decides, and `wording.rs` says it. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
+- `src-tauri/src/notify.rs` talks to macOS (`UNUserNotificationCenter`). It has all the code that Rust cannot check. Tauri's own plugin cannot replace, group or withdraw a notification there.
+- The page only says which chat is on screen (`set_open_chat`), and hears which one to open. It has no permission over notifications.
+
+A hidden window reads the journal every 10 seconds, so a notification can take that long.
+
+## Limits
+
+- **Only an `.app` notifies**: macOS ends any other program that asks for it. `pnpm app` and the plain executable of `pnpm app:build` still show the number, not notifications.
+- **Muted chats notify too, for now.** The runtime does not know which chats are muted. When it does, `notifies` in `news.rs` is the place to leave them out.
+- **Linux** has neither notifications nor the number yet. A click there probably needs an installed `.desktop` file.
+- WhatsApp's marks, such as `*bold*`, show as they were typed.

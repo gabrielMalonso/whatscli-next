@@ -1,0 +1,274 @@
+//! What a runtime's journal turns into for the system: notifications and the icon's number.
+
+mod support;
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use fictional_server::World;
+use serde_json::{Value, json};
+use support::{App, Directory, local, options};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::time::timeout;
+use whatscli_bridge::settings::Detail;
+use whatscli_bridge::{News, Notice, Options};
+
+const ONE: &str = "12025550100";
+/// Read, and with nobody's name but the saved one.
+const PERSON: &str = "12025550103@s.whatsapp.net";
+const OTHER: &str = "12025550105@s.whatsapp.net";
+const GROUP: &str = "120363000000001000@g.us";
+
+struct Desktop {
+    world: Arc<Mutex<World>>,
+    app: App,
+    news: UnboundedReceiver<News>,
+    _root: Directory,
+}
+
+impl Desktop {
+    /// The first fictional account, after its unread chats were counted.
+    async fn open(detail: Detail) -> Self {
+        let root = Directory::new();
+        let directory = root.account("a");
+        let [world, _] = World::pair();
+        let world = Arc::new(Mutex::new(world));
+        let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
+        tokio::spawn(fictional_server::serve(listener, world.clone()));
+        let (send, news) = unbounded_channel();
+        let options = Options {
+            news: Some(Arc::new(move |news| drop(send.send(news)))),
+            ..options()
+        };
+        let mut account = local(ONE, &directory);
+        account.notifications = detail;
+        let mut desktop = Self {
+            world,
+            app: App::start(vec![account], options),
+            news,
+            _root: root,
+        };
+        assert!(matches!(desktop.next().await, News::Badge(Some(_))));
+        desktop
+    }
+
+    fn act(&self, action: impl FnOnce(&mut World)) {
+        action(&mut self.world.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    async fn next(&mut self) -> News {
+        timeout(Duration::from_secs(10), self.news.recv())
+            .await
+            .expect("something is told")
+            .unwrap()
+    }
+
+    /// The next one that is not about the number.
+    async fn next_notice(&mut self) -> News {
+        loop {
+            match self.next().await {
+                News::Badge(_) => {}
+                news => return news,
+            }
+        }
+    }
+
+    async fn shown(&mut self) -> Notice {
+        match self.next_notice().await {
+            News::Show(notice) => notice,
+            other => panic!("expected a notification, not {other:?}"),
+        }
+    }
+
+    /// Something else arrives, and it is the next thing told: what came before was not.
+    async fn nothing_before(&mut self, what: &str) {
+        self.act(|world| world.bring(OTHER, json!({ "text": what }), "notify"));
+        let notice = self.shown().await;
+        assert_eq!((&*notice.chat, &*notice.body), (OTHER, what));
+    }
+}
+
+fn withdrawn(chat: &str) -> News {
+    News::Withdraw {
+        account: ONE.to_owned(),
+        chat: chat.to_owned(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_arrives_notifies_with_who_and_what() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    desktop.act(|world| world.bring(PERSON, json!({ "text": "Olá\ntudo bem?" }), "notify"));
+    let notice = desktop.shown().await;
+    assert_eq!(notice.account, ONE);
+    assert_eq!(notice.chat, PERSON);
+    assert_eq!(notice.body, "Olá tudo bem?");
+    assert!(notice.alert && !notice.title.is_empty() && !notice.title.contains('@'));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_arrives_live_in_a_listed_chat_notifies() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    let sent = json!({ "fromMe": true });
+    let old = json!({ "timestamp": 1_000 });
+    for (what, chat, content, kind) in [
+        ("history or a reconnection", PERSON, json!({}), "append"),
+        ("own, or an agent's", PERSON, sent, "notify"),
+        ("old", PERSON, old, "notify"),
+        (
+            "reaction",
+            GROUP,
+            json!({ "contentType": "reactionMessage" }),
+            "notify",
+        ),
+        ("status", "status@broadcast", json!({}), "notify"),
+    ] {
+        desktop.act(|world| world.bring(chat, content, kind));
+        desktop.nothing_before(what).await;
+    }
+    desktop.act(|world| {
+        world.archive(PERSON);
+        world.bring(PERSON, json!({}), "notify");
+    });
+    desktop.nothing_before("archived").await;
+    // Told together, the newest comes first: this one is after anything left from before.
+    desktop.nothing_before("the end").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_group_keeps_one_notification_and_is_heard_once() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    let known = "12025550103@s.whatsapp.net";
+    let unknown = "9000100001@lid";
+    let mut last = None;
+    for index in 0..40 {
+        let author = if index == 39 { unknown } else { known };
+        let content = json!({ "text": format!("Mensagem {index}"), "participant": author });
+        desktop.act(|world| world.bring(GROUP, content, "notify"));
+        if index % 4 == 0 {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    }
+    let mut alerts = 0;
+    while last.as_ref().is_none_or(|notice: &Notice| {
+        assert_eq!(notice.chat, GROUP);
+        assert_eq!(notice.title, "Clube do Balão");
+        !notice.body.ends_with("Mensagem 39")
+    }) {
+        let notice = desktop.shown().await;
+        alerts += usize::from(notice.alert);
+        last = Some(notice);
+    }
+    assert_eq!(alerts, 1);
+    // The LID is neither shown nor read as a number.
+    assert_eq!(last.unwrap().body, "Contato sem nome: Mensagem 39");
+    desktop.act(|world| {
+        world.bring(
+            GROUP,
+            json!({ "text": "Oi", "participant": known }),
+            "notify",
+        );
+    });
+    let body = desktop.shown().await.body;
+    assert!(body.ends_with(": Oi") && !body.starts_with("Contato") && !body.contains('@'));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_can_hide_the_text_or_say_nothing() {
+    let mut desktop = Desktop::open(Detail::Name).await;
+    for chat in [PERSON, GROUP] {
+        desktop.act(|world| world.bring(chat, json!({ "text": "Segredo" }), "notify"));
+        let notice = desktop.shown().await;
+        assert_eq!(notice.body, "Nova mensagem");
+        assert!(!notice.title.contains("Segredo"));
+    }
+    let mut desktop = Desktop::open(Detail::Off).await;
+    desktop.act(|world| world.bring(PERSON, json!({}), "notify"));
+    // The number still moves.
+    assert!(matches!(desktop.next().await, News::Badge(Some(_))));
+    let more = timeout(Duration::from_millis(300), desktop.news.recv()).await;
+    assert!(more.is_err(), "{more:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_goes_away_when_read_archived_or_deleted_elsewhere() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    let read: fn(&mut World) = |world| world.read(PERSON);
+    let archive: fn(&mut World) = |world| world.archive(PERSON);
+    let delete: fn(&mut World) = |world| world.delete(PERSON);
+    for action in [read, delete, archive] {
+        desktop.act(|world| world.bring(PERSON, json!({ "text": "Oi" }), "notify"));
+        // Reading or deleting it ended the burst, so each one is heard.
+        assert!(desktop.shown().await.alert);
+        desktop.act(action);
+        assert_eq!(desktop.next_notice().await, withdrawn(PERSON));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_changes_the_text_without_a_sound_and_never_notifies_alone() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    desktop.act(|world| world.edit(PERSON, "Editada antes"));
+    desktop.nothing_before("edit alone").await;
+    desktop.act(|world| world.bring(PERSON, json!({ "text": "Às 3" }), "notify"));
+    desktop.shown().await;
+    desktop.act(|world| world.edit(PERSON, "Às 4"));
+    let notice = desktop.shown().await;
+    assert_eq!((&*notice.body, notice.alert), ("Às 4", false));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_chat_is_silent_only_while_the_window_has_the_keyboard() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    let open = Some((ONE.to_owned(), PERSON.to_owned()));
+    desktop.app.bridge.set_open_chat(open);
+    desktop.app.bridge.set_focused(true);
+    let bring = |world: &mut World| world.bring(PERSON, json!({ "text": "Oi" }), "notify");
+    desktop.act(bring);
+    desktop.nothing_before("on screen").await;
+    desktop.app.bridge.set_focused(false);
+    desktop.act(bring);
+    assert_eq!(desktop.shown().await.chat, PERSON);
+    desktop.app.bridge.set_focused(true);
+    assert_eq!(desktop.next_notice().await, withdrawn(PERSON));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runtime_that_stops_makes_the_number_uncertain() {
+    use support::{answer, line, runtime};
+    let root = Directory::new();
+    let directory = root.account("a");
+    let stopped = Arc::new(Mutex::new(false));
+    let stop = stopped.clone();
+    runtime(
+        &directory,
+        Arc::new(move |request: &Value| {
+            if *stop.lock().unwrap() {
+                return line(json!("nonsense"));
+            }
+            if request["command"] == "chats" && request["unread"] == true {
+                let rows = [1, 2, 3].map(|index| {
+                    json!({ "jid": format!("{index}@lid"), "contact": null,
+                            "lastMessage": { "id": "A" } })
+                });
+                return line(json!({
+                    "id": request["id"], "ok": true, "pid": 1,
+                    "connection": "open", "data": rows,
+                }));
+            }
+            answer(request, ONE, 1)
+        }),
+    );
+    let (send, mut news) = unbounded_channel();
+    let options = Options {
+        news: Some(Arc::new(move |news| drop(send.send(news)))),
+        ..options()
+    };
+    let _app = App::start(vec![local(ONE, &directory)], options);
+    let badge = |text: &str| Some(News::Badge(Some(text.to_owned())));
+    assert_eq!(news.recv().await, badge("3"));
+    *stopped.lock().unwrap() = true;
+    assert_eq!(news.recv().await, badge("?"));
+    *stopped.lock().unwrap() = false;
+    assert_eq!(news.recv().await, badge("3"));
+}

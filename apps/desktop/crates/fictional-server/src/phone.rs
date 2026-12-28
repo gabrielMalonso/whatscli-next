@@ -1,0 +1,80 @@
+//! What the owner does on the phone, and what others do to messages they already sent.
+
+use serde_json::{Value, json};
+
+use crate::{Chat, World};
+
+impl World {
+    fn chat_mut(&mut self, jid: &str) -> Option<&mut Chat> {
+        self.chats.iter_mut().find(|chat| chat.jid == jid)
+    }
+
+    /// The chat is read on another device.
+    pub fn read(&mut self, jid: &str) {
+        if let Some(chat) = self.chat_mut(jid) {
+            chat.unread = Some(false);
+            self.log("chats.update", json!([{ "id": jid, "unread": false }]));
+        }
+    }
+
+    pub fn read_all(&mut self) {
+        let unread = self.chats.iter().filter(|chat| chat.unread == Some(true));
+        for jid in unread.map(|chat| chat.jid.clone()).collect::<Vec<_>>() {
+            self.read(&jid);
+        }
+    }
+
+    pub fn archive(&mut self, jid: &str) {
+        if let Some(chat) = self.chat_mut(jid) {
+            chat.archived = Some(true);
+            self.log("chats.update", json!([{ "id": jid, "archived": true }]));
+        }
+    }
+
+    /// Changes the newest message of a chat, and journals the message that asked for it.
+    fn change(&mut self, jid: &str, change: impl Fn(&mut Value)) {
+        if let Some(message) = self
+            .chat_mut(jid)
+            .and_then(|chat| chat.messages.first_mut())
+        {
+            change(message);
+            self.announce(jid, "aviso", false, "notify");
+        }
+    }
+
+    /// Whoever wrote the newest message of a chat deletes it for everyone.
+    pub fn delete(&mut self, jid: &str) {
+        self.change(jid, |message| {
+            message["deletion"]["source"] = json!("revoke");
+            message["text"] = Value::Null;
+            message["contentType"] = Value::Null;
+        });
+    }
+
+    pub fn edit(&mut self, jid: &str, text: &str) {
+        self.change(jid, |message| message["text"] = json!(text));
+    }
+
+    /// Only the journal entry of a message.
+    pub fn announce(&mut self, jid: &str, id: &str, own: bool, kind: &str) {
+        let key = json!({ "remoteJid": jid, "id": id, "fromMe": own });
+        self.log("messages.upsert", json!({ "type": kind, "keys": [key] }));
+    }
+
+    /// A message with `content` arrives in a chat, journaled as `kind`: `notify`, or `append`
+    /// for history and what waited for a reconnection.
+    pub fn bring(&mut self, jid: &str, content: Value, kind: &str) {
+        let Some(index) = self.chats.iter().position(|chat| chat.jid == jid) else {
+            return;
+        };
+        self.receive_in(index, None);
+        self.journal.pop();
+        let message = &mut self.chats[index].messages[0];
+        for (field, value) in content.as_object().into_iter().flatten() {
+            message[field] = value.clone();
+        }
+        let id = message["id"].as_str().unwrap_or_default().to_owned();
+        let own = message["fromMe"] == true;
+        self.announce(jid, &id, own, kind);
+    }
+}

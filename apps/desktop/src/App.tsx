@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -14,6 +15,8 @@ import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { ListModel, Lists } from './list/model.ts';
 import { initials } from './list/text.ts';
+import { watch } from './notifications.ts';
+import type { Choices } from './notifications.ts';
 import { unreadText } from './unread.ts';
 
 /** The state in words, and its tone in app.css. */
@@ -105,13 +108,16 @@ function Chats({
   account,
   model,
   writing,
+  clicked,
 }: {
   account: AccountView;
   model: ListModel;
   writing: Writing;
+  /** Starts at the conversation, which came from a notification. */
+  clicked: boolean;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(clicked);
   const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -119,8 +125,16 @@ function Chats({
   // Coming back to an account whose conversation stayed open is like opening it.
   useLayoutEffect(() => {
     // With one pane, the list is on screen, and a hidden box must not take the keyboard.
-    if (box.current && !narrow.matches) write(box.current);
+    if (box.current && (clicked || !narrow.matches)) write(box.current);
+    // Only as it appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const shown = reading || !onePane;
+  const [number, jid] = [account.account, opened?.jid];
+  useEffect(
+    () => (shown && jid ? watch(number, jid) : undefined),
+    [shown, number, jid],
+  );
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
   return (
@@ -158,7 +172,7 @@ function Chats({
             title={opened.title}
             messageId={opened.messageId}
             turn={opened.turn}
-            shown={reading || !onePane}
+            shown={shown}
             people={model.people}
             writing={writing}
             box={box}
@@ -174,17 +188,20 @@ function Chats({
 export function App({
   accounts,
   lists,
+  choices,
   writings,
   closing,
 }: {
   accounts: Accounts;
   lists: Lists;
+  choices: Choices;
   writings: Writings;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const current = views.find((view) => view.account === chosen) ?? views[0];
+  const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
+  const current =
+    views.find((view) => view.account === choice.account) ?? views[0];
   const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
   if (!current) return null;
   const model = lists.of(current.account);
@@ -198,7 +215,7 @@ export function App({
             className="account"
             title={view.name}
             aria-current={view === current}
-            onClick={() => setChosen(view.account)}
+            onClick={() => choices.choose(view.account)}
           >
             <span className="tile" aria-hidden="true">
               {initials(view.name) || view.account.slice(-2)}
@@ -212,7 +229,8 @@ export function App({
       {/* An open conversation stays, and says itself why the account is down. */}
       {current.status === 'connected' || model.opened ? (
         <Chats
-          key={current.account}
+          key={`${current.account} ${choice.clicks}`}
+          clicked={choice.clicked}
           account={current}
           model={model}
           writing={writings.of(current.account)}

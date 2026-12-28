@@ -17,7 +17,7 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 ## Privacy
 
 - Develop and test only against the fictional server. Never connect a test to a real runtime, socket or data directory, and never put real names, numbers, messages, screenshots or account settings in code, tests, commits, PRs or logs.
-- Photos, stickers and audio stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk.
+- Photos, stickers and audio stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk. The one exception, chosen by the owner, is what macOS keeps of a [notification](docs/notifications.md).
 
 ## Checks and style
 

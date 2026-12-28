@@ -4,7 +4,7 @@ A light desktop window for several WhatsApp accounts, on top of the CLI in this 
 
 The CLI's runtime keeps the WhatsApp connection and the messages. This app shows them and sends what you write: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
 
-Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers and audio](docs/media.md). You can write and answer in a chat. Opening one marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers and audio](docs/media.md). You can write and answer in a chat, and on macOS new messages show [notifications](docs/notifications.md). Opening a chat marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
 
 ## Requirements
 
@@ -72,7 +72,7 @@ Type `!` orders in its terminal to see how the app takes a slow, refused, unconf
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `crates/bridge`                                        | Accounts, SSH, sockets and the lists of allowed reads and actions. No Tauri                                                                |
 | `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                                                                  |
-| `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `set_visible`                                            |
+| `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `set_visible`, `set_open_chat`                           |
 | `src`                                                  | The interface; `src/list` is the chat list, filters and search; `src/conversation` is one open chat, `src/media` what plays or shows in it |
 | `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                        |
 | `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                   |

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "All the interface may do: hear about accounts, read from one, bring a file of a message, do one of the owner's actions in it, and say whether it is visible.",
+  "description": "All the interface may do: hear about accounts, read from one, bring a file of a message, do one of the owner's actions in it, and say whether it is visible and which chat it shows.",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -10,6 +10,7 @@
     "allow-act",
     "allow-media",
     "allow-cancel-media",
-    "allow-set-visible"
+    "allow-set-visible",
+    "allow-set-open-chat"
   ]
 }
