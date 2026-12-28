@@ -149,6 +149,8 @@ const notResolvedEdit = `NOT EXISTS (
 
 type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
 
+type JournaledRead = { sequence: number; key: WAMessageKey; readAt: number };
+
 /** The incoming messages an SDK unread increment carried. */
 function incrementMessages(
   chat: ChatUpdate,
@@ -1873,7 +1875,7 @@ export class Store {
       return;
     this.transaction(() => {
       const receipts = this.journaledOwnReads(me);
-      const doubts = this.unreadDoubts([...receipts.keys()]);
+      const doubts = this.unreadDoubts(receipts);
       const counts = { read: 0, skipped: 0 };
       for (const [jid, reads] of receipts) {
         const after = doubts.get(jid);
@@ -1896,7 +1898,7 @@ export class Store {
    */
   private journaledOwnReads(
     me: Pick<Contact, 'id' | 'lid'>,
-  ): Map<string, { sequence: number; key: WAMessageKey; readAt: number }[]> {
+  ): Map<string, JournaledRead[]> {
     const unread = new Map(
       this.statement(
         `SELECT jid,observed_at FROM chats WHERE ${chatUnreadSql('json')}=1`,
@@ -1907,10 +1909,7 @@ export class Store {
           ([jid]) => !this.get<PendingChatState>('pending-chat', jid)?.unread,
         ),
     );
-    const reads = new Map<
-      string,
-      { sequence: number; key: WAMessageKey; readAt: number }[]
-    >();
+    const reads = new Map<string, JournaledRead[]>();
     if (!unread.size) return reads;
     const chunk = Number(
       this.statement(
@@ -1952,10 +1951,13 @@ export class Store {
    * unread whatever its receipts say. Markers and deletions also count on a JID
    * ever mapped to the chat, which can be the same conversation.
    */
-  private unreadDoubts(jids: readonly string[]): Map<string, number> {
-    if (!jids.length) return new Map();
-    const chats = jids.map((jid) => ({
+  private unreadDoubts(
+    receipts: ReadonlyMap<string, readonly JournaledRead[]>,
+  ): Map<string, number> {
+    if (!receipts.size) return new Map();
+    const chats = [...receipts].map(([jid, reads]) => ({
       jid,
+      reads,
       newest: this.newestIncomingTimestamp(jid),
       after: 0,
       blocked: false,
@@ -2011,6 +2013,28 @@ export class Store {
       >('unpaired-upserts', chat.jid) ?? [])
         lost(chat, id, timestamp);
 
+    // WhatsApp can deliver a message again after its receipt (undecryptable
+    // first, for one). Neutral only when receipted messages explain the whole
+    // count: the SDK can merge counts and keep only the last message.
+    const redelivered = (
+      { jid, reads }: Doubted,
+      { unreadCount, messages }: ChatUpdate,
+      sequence: number,
+    ): boolean => {
+      const keys = (messages ?? []).map(({ message }) => message?.key);
+      return (
+        new Set(keys.map((key) => key?.id)).size >= unreadCount! &&
+        keys.every(
+          (key) =>
+            key?.remoteJid === jid &&
+            key.fromMe === false &&
+            reads.some(
+              (read) => read.key.id === key.id && read.sequence < sequence,
+            ),
+        )
+      );
+    };
+
     for (const row of this.statement(
       `SELECT e.sequence,e.at,e.kind,c.value AS json FROM events e,json_each(e.json) c
         WHERE e.kind IN ('chats.update','chats.upsert')
@@ -2026,7 +2050,9 @@ export class Store {
       // The journal keeps only the JID of an upsert, not the count it carried.
       if (
         row.kind === 'chats.upsert' ||
-        (isUnreadCount(update.unreadCount) && update.unreadCount > 0)
+        (isUnreadCount(update.unreadCount) &&
+          update.unreadCount > 0 &&
+          !redelivered(chat, update, sequence))
       )
         chat.after = Math.max(chat.after, sequence);
       for (const { message } of update.messages ?? [])

@@ -945,6 +945,15 @@ test('a message newer than a marker or a deletion is read by its journaled recei
   }
 });
 
+test('a redelivery of the read message after its journaled receipt does not keep the chat unread', async () => {
+  const directory = await before88((f) => {
+    const msg = stuck(f);
+    f.receipt(msg.key);
+    f.incoming(msg);
+  });
+  assert.equal((await upgrade(directory)).chat.unread, false);
+});
+
 const count = (store: Store, unreadCount: number) =>
   store.db.exec(
     `UPDATE chats SET json=json_set(json,'$.unreadCount',${unreadCount},'$.markedAsUnread',json('false'))`,
@@ -1092,6 +1101,22 @@ const staysUnread: [string, (f: Live) => unknown, ((store: Store) => void)?][] =
       (f) => {
         f.receipt(stuck(f).key);
         f.ev.emit('chats.update', [{ id: jid, unreadCount: 2 }]);
+      },
+    ],
+    [
+      'a merged count that names only the read message',
+      (f) => {
+        const msg = stuck(f);
+        f.receipt(msg.key);
+        f.incoming(msg, 2);
+      },
+    ],
+    [
+      'a count for another message after the receipt',
+      (f) => {
+        const older = f.incoming(f.message('older', base + 5));
+        f.receipt(stuck(f).key);
+        f.incoming(older);
       },
     ],
     [
