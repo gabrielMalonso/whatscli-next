@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { ReadStream, WriteStream } from 'node:tty';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import { CommandError } from '../src/errors.js';
-import { mouse, runTui, leaveTerminal } from '../src/tui.js';
+import { mouse, runTui, leaveTerminal, reportFocus } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
 import {
   Model,
@@ -30,7 +31,7 @@ import {
   helenaPn,
   marina,
 } from './fixtures/tui-demo.js';
-import { publicResponse } from './fixtures/responses.js';
+import { liveResponse, publicResponse } from './fixtures/responses.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** Until a rested search text was asked for and answered. */
@@ -59,7 +60,8 @@ async function open(call: TuiCall = demoCall) {
   await settle();
   const press = (keys: string) => {
     for (const event of parseInput(keys, true).events)
-      if (event.type !== 'mouse') model.input(event, 10);
+      if (event.type !== 'mouse' && event.type !== 'focus')
+        model.input(event, 10);
   };
   /** Right-clicks the drawn chat, or its message with this text. */
   const rightClick = (jid: string, text?: string) => {
@@ -413,7 +415,9 @@ test('input split across chunks, mouse and modified keys decode', () => {
         ? `${event.ctrl ? '^' : ''}${event.alt ? '!' : ''}${event.shift ? '+' : ''}${event.name}`
         : event.type === 'mouse'
           ? `${event.action} ${event.x},${event.y}`
-          : event.text,
+          : event.type === 'focus'
+            ? `focus ${event.focused}`
+            : event.text,
     );
   assert.deepEqual(names('\x1b'), ['escape']);
   assert.deepEqual(names('\x1b[13;2u\n\x0b\x1b\x7f'), [
@@ -430,6 +434,12 @@ test('input split across chunks, mouse and modified keys decode', () => {
     names('\x1b[<2;5;7M\x1b[<2;5;7m\x1b[<35;6;8M\x1b[<1;1;1M\x1b[<65;1;1M'),
     ['menu 4,6', 'move 5,7', 'down 0,0'],
   );
+  assert.deepEqual(names('\x1b[Ia\x1b[O\x1b[200~\x1b[I\x1b[201~'), [
+    'focus true',
+    'a',
+    'focus false',
+    '\x1b[I',
+  ]);
 });
 
 test('an unreachable runtime is explained and recovers', async () => {
@@ -911,6 +921,411 @@ test('copied text cannot end the clipboard sequence, and pointer motion is asked
   }
 });
 
+const cecilia = '12025550105@s.whatsapp.net';
+
+/** The whole program over the demo plus a journal, with its clock in hand. */
+async function program(
+  t: TestContext,
+  {
+    label = 'central-es',
+    columns = 120,
+    notifications,
+    patch = () => ({}),
+    fails = () => false,
+  }: {
+    label?: string;
+    columns?: number;
+    notifications?: boolean;
+    patch?: (jid: string) => object;
+    fails?: (command: TuiCommand) => boolean;
+  } = {},
+) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let written = '';
+  let clock = demoNow;
+  let sequence = 1000;
+  const journal: {
+    sequence: number;
+    at: number;
+    kind: string;
+    data: object;
+  }[] = [];
+  const stored = new Map<string, Message[]>();
+  const commands: TuiCommand[] = [];
+  const [template] = (await demoCall({
+    command: 'messages',
+    jid: marina,
+    limit: 1,
+    offset: 0,
+  }).then(({ data }) => data)) as Message[];
+  const call: TuiCall = async (command) => {
+    commands.push(command);
+    if (fails(command)) throw new CommandError('TIMEOUT', 'x');
+    if (command.command === 'events') {
+      if (command.kind === 'messages.upsert')
+        return liveResponse(
+          journal
+            .filter((row) => row.sequence > command.after)
+            .filter(({ kind }) => kind === command.kind)
+            .slice(0, 100),
+        );
+      if (!command.kind) return liveResponse([{ sequence }]);
+    }
+    if (command.command === 'chats') {
+      const all = await withChats(patch)({
+        ...command,
+        limit: 1000,
+        offset: 0,
+      });
+      // As in the runtime, a new message makes its chat the newest.
+      const rows = (
+        all.data as { jid: string; activity: { timestamp: number } }[]
+      ).map((chat) => ({
+        ...chat,
+        activity: {
+          timestamp:
+            stored.get(chat.jid)?.[0]?.timestamp ?? chat.activity.timestamp,
+        },
+      }));
+      rows.sort((a, b) => b.activity.timestamp - a.activity.timestamp);
+      return {
+        ...all,
+        data: rows.slice(command.offset, command.offset + command.limit),
+      };
+    }
+    const response = await demoCall(command);
+    return command.command === 'messages'
+      ? {
+          ...response,
+          data: [
+            ...(stored.get(command.jid) ?? []),
+            ...(response.data as Message[]),
+          ],
+        }
+      : response;
+  };
+  const input = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode() {},
+    setEncoding() {},
+    resume() {},
+    pause() {},
+  });
+  const output = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    columns,
+    rows: 30,
+    destroyed: false,
+    write(data: string, done?: () => void) {
+      written += data;
+      done?.();
+      return true;
+    },
+  });
+  const running = runTui({
+    call,
+    label,
+    input: input as unknown as ReadStream,
+    output: output as unknown as WriteStream,
+    now: () => clock,
+    ...(notifications === undefined ? {} : { notifications }),
+  });
+  await settle();
+  const type = async (keys: string) => {
+    input.emit('data', keys);
+    await settle();
+  };
+  /** Passes this many seconds, one refresh at a time. */
+  const pass = async (seconds: number) => {
+    for (let second = 0; second < seconds; second++) {
+      clock += 1000;
+      t.mock.timers.tick(1000);
+      // Everything here answers at once; drawing waits for the event loop.
+      for (let turn = 0; turn < 5; turn++)
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  return {
+    commands,
+    type,
+    pass,
+    /** Moves only the clock, as when the machine sleeps. */
+    sleep: (seconds: number) => (clock += seconds * 1000),
+    arrive(jid: string, message: Partial<Message> = {}, kind = 'notify') {
+      const id = `FICTIONAL-ARRIVED-${++sequence}`;
+      const row = {
+        ...template!,
+        jid,
+        id,
+        timestamp: Math.floor(clock / 1000),
+        fromMe: false,
+        contentType: 'conversation' as const,
+        quote: null,
+        text: 'texto-secreto',
+        ...message,
+      };
+      stored.set(jid, [row, ...(stored.get(jid) ?? [])]);
+      const { fromMe } = row;
+      journal.push({
+        sequence,
+        at: clock,
+        kind: kind === 'history' ? 'history-chunk' : 'messages.upsert',
+        data: { type: kind, keys: [{ remoteJid: jid, id, fromMe }] },
+      });
+    },
+    written: () => written,
+    /** Every notification so far, byte by byte. */
+    notified: () =>
+      // eslint-disable-next-line no-control-regex
+      written.match(/\x1b\](?:9|99|777);[^\x07\x1b]*(?:\x07|\x1b\\)/g) ?? [],
+    titles: () =>
+      // eslint-disable-next-line no-control-regex
+      written.match(/\x1b\][02];[^\x07]*\x07/g) ?? [],
+    async close(how: () => void = () => input.emit('data', '\x03')) {
+      how();
+      await running;
+    },
+    input,
+  };
+}
+const told = (name: string) => `\x1b]777;notify;${name};Nova mensagem\x07`;
+
+test('a message that arrives notifies once with the name, never the text', async (t) => {
+  const app = await program(t);
+  await app.pass(3);
+  assert.deepEqual(app.notified(), []);
+  app.arrive(cecilia);
+  app.arrive(cecilia);
+  await app.pass(5);
+  assert.deepEqual(app.notified(), [told('Cecília')]);
+  // The same burst goes on, then the person is quiet and writes again.
+  for (let more = 0; more < 4; more++) {
+    app.arrive(cecilia);
+    await app.pass(12);
+  }
+  assert.equal(app.notified().length, 1);
+  await app.pass(30);
+  app.arrive(cecilia);
+  await app.pass(5);
+  assert.equal(app.notified().length, 2);
+  // A number without a name, and media, whose content is not named either.
+  await app.pass(10);
+  app.arrive('5561990000101@s.whatsapp.net', {
+    contentType: 'audioMessage',
+    text: null,
+  });
+  await app.pass(5);
+  assert.equal(app.notified()[2], told('+55 61 99000-0101'));
+  assert.ok(app.notified().every((bytes) => !bytes.includes('secreto')));
+  await app.close();
+});
+
+test('chats that arrive together share one summary, and notifications keep apart', async (t) => {
+  const app = await program(t);
+  app.arrive(cecilia);
+  await app.pass(1);
+  app.arrive(marina);
+  // One person with two chats counts once.
+  app.arrive(helenaLid);
+  app.arrive(helenaPn);
+  await app.pass(4);
+  const summary =
+    '\x1b]777;notify;WhatsApp;3 conversas com mensagens novas\x07';
+  assert.deepEqual(app.notified(), [summary]);
+  app.arrive('12025550103@s.whatsapp.net');
+  await app.pass(5);
+  assert.equal(app.notified().length, 1);
+  await app.pass(6);
+  assert.deepEqual(app.notified(), [summary, told('Lívia Prado')]);
+  await app.close();
+});
+
+test('only a new message a person wrote in a direct, listed chat notifies', async (t) => {
+  const app = await program(t, {
+    patch: (jid) => (jid === marina ? { archived: null } : {}),
+  });
+  const deleted = { status: 'deleted', source: 'revoke', observedAt: 1 };
+  app.arrive(cecilia, {}, 'append');
+  app.arrive(cecilia, {}, 'history');
+  app.arrive(cecilia, { fromMe: true });
+  app.arrive(cecilia, { contentType: 'reactionMessage', text: null });
+  app.arrive(cecilia, { contentType: 'protocolMessage', text: null });
+  app.arrive(cecilia, { editOf: { jid: cecilia, id: 'x', participant: null } });
+  app.arrive(cecilia, { contentType: 'call', text: null });
+  app.arrive(cecilia, { contentType: 'pinInChatMessage', text: null });
+  app.arrive(cecilia, { stubType: 40, contentType: null, text: null });
+  app.arrive(cecilia, { stubType: 2, contentType: null, text: null });
+  app.arrive(cecilia, { deletion: deleted } as Partial<Message>);
+  app.arrive(cecilia, { timestamp: demoNow / 1000 - 3600 });
+  app.arrive(group);
+  app.arrive('status@broadcast');
+  // Still archived after the message, so not in the main list.
+  app.arrive('5561990000102@s.whatsapp.net');
+  await app.pass(5);
+  assert.deepEqual(app.notified(), []);
+  // The same path does notify, also where the archive state is unknown.
+  app.arrive(marina);
+  await app.pass(5);
+  assert.deepEqual(app.notified(), [told('Marina Duarte')]);
+  await app.close();
+});
+
+test('what arrived out of reach for long is not news, and a short failure loses nothing', async (t) => {
+  let down = false;
+  const app = await program(t, { fails: () => down });
+  down = true;
+  app.arrive(cecilia);
+  await app.pass(20);
+  down = false;
+  await app.pass(5);
+  assert.deepEqual(app.notified(), [told('Cecília')]);
+  down = true;
+  await app.pass(30);
+  app.arrive(cecilia);
+  await app.pass(40);
+  down = false;
+  await app.pass(5);
+  app.arrive(marina);
+  app.sleep(3600);
+  await app.pass(5);
+  assert.equal(app.notified().length, 1);
+  await app.close();
+});
+
+test('the chat being read does not notify while the window has the keyboard', async (t) => {
+  const app = await program(t);
+  assert.ok(app.written().includes(reportFocus));
+  await app.type('\x1b[I');
+  app.arrive(marina);
+  await app.pass(5);
+  assert.deepEqual(app.notified(), []);
+  // Another chat does, and so does the open one once the window is left.
+  app.arrive(cecilia);
+  await app.pass(12);
+  await app.type('\x1b[O');
+  app.arrive(marina);
+  await app.pass(5);
+  assert.deepEqual(app.notified(), [told('Cecília'), told('Marina Duarte')]);
+  // Reading the chat ends its burst: a quick answer after leaving notifies.
+  await app.type('\x1b[I');
+  await app.pass(8);
+  await app.type('\x1b[O');
+  app.arrive(marina);
+  await app.pass(5);
+  assert.equal(app.notified().length, 3);
+  await app.close();
+
+  t.mock.timers.reset();
+  // With one pane, a chat behind the list is not being read.
+  const narrow = await program(t, { columns: 60 });
+  await narrow.type('\x1b[I');
+  narrow.arrive(marina);
+  await narrow.pass(5);
+  assert.equal(narrow.notified().length, 1);
+  await narrow.type('\r');
+  await narrow.pass(40);
+  narrow.arrive(marina);
+  await narrow.pass(5);
+  assert.equal(narrow.notified().length, 1);
+  await narrow.close();
+});
+
+test('a hostile name stays inside its field of the notification and the title', async (t) => {
+  const names: [string, string][] = [
+    ['Ana;Cobrança;x', 'Ana,Cobrança,x'],
+    ['Ana\x07\x1b]0;tomado\x07', 'Ana'],
+    ['Ana\x1b\\\x1b]777;notify;a;b\x1b\\', 'Ana'],
+    ['Ana\x9c\x9d52;c;eA==\x9c', 'Ana'],
+    ['4;50\nduas\u2028linhas\u202e', '4,50 duas linhas'],
+    ['Ü\u0301'.repeat(3000), `${'Ü\u0301'.repeat(19)}Ü…`],
+    ['\u200b\u2060', 'Contato'],
+  ];
+  for (const [name, shown] of names) {
+    const app = await program(t, {
+      label: name,
+      patch: (jid) => (jid === cecilia ? { name, contact: null } : {}),
+    });
+    app.arrive(cecilia);
+    await app.pass(5);
+    const bytes = app.notified().join('');
+    // eslint-disable-next-line no-control-regex
+    assert.match(bytes, /^\x1b\]777;notify;[^;]*;Nova mensagem\x07$/u);
+    // eslint-disable-next-line no-control-regex
+    assert.doesNotMatch(bytes.slice(1, -1), /[\x00-\x1f\x7f-\x9f]/);
+    if (!name.includes('\x9d') && !name.includes('\x1b'))
+      assert.equal(bytes, told(shown));
+    // eslint-disable-next-line no-control-regex
+    assert.doesNotMatch(app.titles()[0]!.slice(1, -1), /[\x00-\x1f\x7f-\x9f]/);
+    assert.ok(Buffer.byteLength(app.titles()[0]!) < 256);
+    await app.close();
+    t.mock.timers.reset();
+  }
+});
+
+test('the title has the account and the number of the unread filter, when known', async (t) => {
+  let unread: (jid: string) => boolean = (jid) => jid !== group;
+  const app = await program(t, {
+    patch: (jid) => (unread(jid) ? {} : { lastMessage: null }),
+  });
+  const count = () => app.titles().at(-1);
+  assert.equal(count(), '\x1b]2;(2) central-es · WhatsApp\x07');
+  const written = app.titles().length;
+  await app.pass(6);
+  app.commands.length = 0;
+  await app.pass(3);
+  // An idle second still costs one read, and writes no title.
+  assert.deepEqual(
+    app.commands,
+    Array(3).fill({ command: 'events', after: 0, tail: 1 }),
+  );
+  assert.equal(app.titles().length, written);
+  unread = () => false;
+  await app.pass(16);
+  assert.equal(count(), '\x1b]2;central-es · WhatsApp\x07');
+  await app.close();
+});
+
+test('without notifications nothing is asked, reported or notified', async (t) => {
+  const app = await program(t, { notifications: false });
+  app.arrive(cecilia);
+  await app.pass(5);
+  assert.deepEqual(app.notified(), []);
+  assert.ok(!app.written().includes(reportFocus));
+  assert.ok(
+    !app.commands.some(
+      (command) =>
+        command.command === 'events' && command.kind === 'messages.upsert',
+    ),
+  );
+  assert.ok(app.titles().length);
+  await app.close();
+});
+
+test('every way out restores the title and stops focus reports', async (t) => {
+  assert.ok(leaveTerminal.includes('\x1b[?1004l'));
+  assert.ok(leaveTerminal.includes('\x1b]2;\x07\x1b[23;2t'));
+  const ways: ((input: EventEmitter) => void)[] = [
+    (input) => input.emit('data', 'q'),
+    (input) => input.emit('end'),
+    (input) => input.emit('error', new Error('x')),
+    ...(['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map(
+      (signal) => () => void process.emit(signal),
+    ),
+  ];
+  for (const way of ways) {
+    const app = await program(t);
+    assert.ok(app.written().startsWith('\x1b[22;2t'));
+    app.arrive(cecilia);
+    await app.pass(1);
+    await app.close(() => way(app.input));
+    assert.ok(app.written().endsWith(leaveTerminal));
+    await app.pass(3);
+    assert.ok(app.written().endsWith(leaveTerminal));
+    t.mock.timers.reset();
+  }
+});
+
 /** Message rows like the demo's, newest first, a minute apart. */
 async function rowsLike(text: string, count: number): Promise<Message[]> {
   const { data } = await demoCall({
@@ -1005,6 +1420,9 @@ test('a chosen message opens its chat at that message, reading back to it, and m
   press('\x1b[B');
   assert.equal(model.current?.jid, marina);
   assert.ok(model.pickedElsewhere);
+  const tereza = '12025550108@s.whatsapp.net';
+  // Only an opened result counts as read here, which silences its notifications.
+  assert.ok(model.reading(marina) && !model.reading(tereza));
   model.focus = 'list';
   press('m');
   assert.equal(model.menu, null);
@@ -1017,7 +1435,7 @@ test('a chosen message opens its chat at that message, reading back to it, and m
     );
   };
   assert.ok(visible());
-  assert.equal(model.current?.jid, '12025550108@s.whatsapp.net');
+  assert.ok(model.reading(tereza) && !model.reading(marina));
   assert.equal(model.focus, 'composer');
   assert.ok(model.scroll > 0 && model.marked);
   assert.equal(model.notice, null);

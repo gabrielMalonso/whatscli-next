@@ -230,7 +230,9 @@ const hiddenTypes = new Set([
 ]);
 
 /** Content the runtime could not read yet, a system event, or a normal message. */
-function kindOf(message: Message): 'hidden' | 'system' | 'waiting' | 'normal' {
+export function kindOf(
+  message: Message,
+): 'hidden' | 'system' | 'waiting' | 'normal' {
   if (message.deletion.source) return 'normal';
   // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
   if (message.stubType === 2) return 'waiting';
@@ -1251,7 +1253,7 @@ function drawChatPane(
           (bottom - top) +
           Math.max(0, (bottom - top - place.rows) >> 1),
       );
-    model.arrived(place !== undefined);
+    model.landed(place !== undefined);
   }
   if (model.scroll > maximum) model.scroll = maximum;
   if (maximum - model.scroll < 10) void model.olderMessages();
