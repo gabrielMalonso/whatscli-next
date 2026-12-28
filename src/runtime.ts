@@ -147,6 +147,12 @@ export function createRuntime(
     store.event('own-read-receipts-repair-failed', {});
   }
   try {
+    store.repairEnvelopeArrivals();
+  } catch {
+    // Rolled back whole, like the archive repair above.
+    store.event('envelope-arrivals-repair-failed', {});
+  }
+  try {
     store.repairAcceptedReads();
   } catch {
     // Rolled back whole, like the archive repair above.
