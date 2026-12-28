@@ -1,0 +1,113 @@
+import { record } from '../json.ts';
+import {
+  addressPhone,
+  formatPhone,
+  labelName,
+  oneLine,
+  unnamed,
+} from './text.ts';
+import type { Label } from './text.ts';
+
+/** What the list keeps of a chat. */
+export type ChatRow = {
+  jid: string;
+  /**
+   * Every address of the person, when the runtime joined two chats into this row. `jid` can
+   * later change from one to the other, and a found message keeps the one it is stored under.
+   */
+  jids: readonly string[];
+  title: string;
+  /** False when `title` only says that there is no name or number. */
+  named: boolean;
+  phone: string | null;
+  /** Read and archive state as last asked for, by a person or an agent, else as observed. */
+  unread: boolean | null;
+  archived: boolean | null;
+  timestamp: number | null;
+  last: { id: string; fromMe: boolean; contentType: string | null };
+};
+
+/** One page as the runtime sent it: also what the list hides takes room in it. */
+export type RawPage = {
+  rows: ChatRow[];
+  size: number;
+  /** The last chat of the page, hidden or not. */
+  edge: string | null;
+};
+
+export const text = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null;
+export const number = (value: unknown): number | null =>
+  typeof value === 'number' ? value : null;
+const flag = (value: unknown): boolean | null =>
+  typeof value === 'boolean' ? value : null;
+export const list = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : [];
+
+/** The runtime's answer is not a page: another version, or something else. */
+export const strange = 'O runtime respondeu algo que o aplicativo não entende.';
+
+export function readPage(data: unknown): RawPage {
+  if (!Array.isArray(data)) throw new Error(strange);
+  const rows: ChatRow[] = [];
+  let edge: string | null = null;
+  for (const item of data) {
+    const row = record(item);
+    edge = text(row?.jid);
+    if (!row || edge === null) throw new Error(strange);
+    const chat = readRow(row, edge);
+    if (chat) rows.push(chat);
+  }
+  return { rows, size: data.length, edge };
+}
+
+export const readLabels = (value: unknown): Label[] =>
+  list(value).flatMap((item) => {
+    const label = record(item);
+    const [field, name, jid] = [label?.field, label?.value, label?.jid];
+    return typeof field === 'string' && typeof name === 'string'
+      ? [{ field, value: name, jid: text(jid) ?? '' }]
+      : [];
+  });
+
+/** A pending intent is what was last asked for, unless a newer state retired it. */
+function asked(value: unknown): boolean | null {
+  const pending = record(value);
+  return pending && !pending.superseded ? flag(pending.value) : null;
+}
+
+/** Null for what WhatsApp Web does not list: chats with only system notices, status posts. */
+function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
+  const last = record(row.lastMessage);
+  const id = text(last?.id);
+  if (!last || id === null || jid === 'status@broadcast') return null;
+  const contact = record(row.contact);
+  const phone = text(contact?.phone);
+  const pending = record(row.pending);
+  const name = labelName(
+    readLabels(contact?.labels),
+    jid,
+    contact?.mapping === 'conflict',
+    text(row.name),
+  );
+  const known =
+    name ?? (phone ? formatPhone(oneLine(phone)) : addressPhone(jid));
+  const joined = list(record(row.joined)?.jids).filter(
+    (item) => typeof item === 'string',
+  );
+  return {
+    jid,
+    jids: [...new Set([jid, ...joined])],
+    title: known ?? unnamed(jid),
+    named: known !== null,
+    phone,
+    unread: asked(pending?.unread) ?? flag(row.unread),
+    archived: asked(pending?.archived) ?? flag(row.archived),
+    timestamp: number(record(row.activity)?.timestamp),
+    last: {
+      id,
+      fromMe: last.fromMe === true,
+      contentType: text(last.contentType),
+    },
+  };
+}

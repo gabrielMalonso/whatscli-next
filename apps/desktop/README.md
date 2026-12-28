@@ -4,7 +4,7 @@ A light desktop window for several WhatsApp accounts, on top of the CLI in this 
 
 The CLI's runtime keeps the WhatsApp connection and the messages. This app only shows them: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
 
-Status: early work. It connects to the accounts and shows their state and unread chats; it only reads. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, and a search; the conversation itself comes next. It only reads. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
 
 ## Requirements
 
@@ -30,20 +30,45 @@ pnpm app:build
 
 This installs nothing for the CLI, and installing the CLI installs nothing for the app.
 
+## The chat list
+
+It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats with only system notices and status posts are hidden. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
+
+- A green square is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
+- One tick is sent, two are delivered, two in blue are read. The small robot marks what an agent sent.
+- The search box finds chats by name or number, without regard to accents, in every filter. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
+
+| Key                     | Action                                                     |
+| ----------------------- | ---------------------------------------------------------- |
+| Up, Down                | Choose a chat or result, also from the search box          |
+| Page Up/Down, Home, End | Go further, in the list                                    |
+| Enter                   | Open what is chosen; from the search box, the first result |
+| Ctrl+K, Cmd+K or `/`    | Search                                                     |
+| Esc                     | Leave the search, back to the same place in the list       |
+| `1` to `3`              | Choose a filter, in the list                               |
+
+In a narrow window the list and the conversation take turns on screen.
+
+Known limits, both from the order the runtime gives:
+
+- A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.
+- Searching, or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
+
 ## Develop
 
 Use the invented accounts, never a real one:
 
 ```sh
 pnpm fictional   # serves two invented accounts and prints how to open the app with them
+pnpm fictional --large   # the first account gets 5,500 more chat rows, as a long-used one
 pnpm verify      # every check: web, bridge and app
 ```
 
-| Path                       | What it is                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------- |
-| `crates/bridge`            | Accounts, SSH, sockets and the list of allowed commands. No Tauri                        |
-| `crates/fictional-server`  | Two invented accounts behind real sockets, with the CLI's response shapes                |
-| `src-tauri`                | The window and its three commands: `subscribe`, `call`, `set_visible`                    |
-| `src`                      | The interface                                                                            |
-| `scripts/cli-shapes.mjs`   | Updates the response shapes from the CLI's fixtures                                      |
-| `scripts/measure-macos.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]` |
+| Path                                                   | What it is                                                                               |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `crates/bridge`                                        | Accounts, SSH, sockets and the list of allowed commands. No Tauri                        |
+| `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                |
+| `src-tauri`                                            | The window and its three commands: `subscribe`, `call`, `set_visible`                    |
+| `src`                                                  | The interface; `src/list` is the chat list, filters and search                           |
+| `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                      |
+| `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]` |

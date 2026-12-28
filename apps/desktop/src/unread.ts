@@ -1,43 +1,35 @@
 import type { ReadCommand } from './bridge.ts';
+import { record } from './json.ts';
 
 const page = 100;
 
 /** `more` when there are others the count does not include. */
 export type Unread = { count: number; more: boolean };
+export const unreadText = ({ count, more }: Unread): string =>
+  `${count}${more ? '+' : ''}`;
 
-/** One page of the unread chats of the main list, as in the CLI's terminal interface. */
+/** One page of the unread chats of the main list, as the list's filter reads it. */
 export const unreadQuery: ReadCommand = {
   command: 'chats',
   limit: page,
   offset: 0,
-  include: ['contact', 'last-message'],
+  include: ['last-message'],
   unread: true,
   archived: 'not-true',
 };
 
-const object = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-
 /**
- * Counts what the list would show: not chats with only system notices, nor status posts,
- * and one row for a person's two chats only while the runtime calls their mapping known.
+ * Counts what the list would show: not chats with only system notices, nor status posts.
  * Null when the answer is not a page of chats.
  */
 export function countUnread(data: unknown): Unread | null {
   if (!Array.isArray(data)) return null;
   const shown = new Set<string>();
   for (const item of data) {
-    const row = object(item);
+    const row = record(item);
     if (typeof row?.jid !== 'string') return null;
-    if (!object(row.lastMessage) || row.jid === 'status@broadcast') continue;
-    const contact = object(row.contact);
-    shown.add(
-      contact?.mapping === 'known' && typeof contact.phone === 'string'
-        ? contact.phone
-        : row.jid,
-    );
+    if (record(row.lastMessage) && row.jid !== 'status@broadcast')
+      shown.add(row.jid);
   }
   return { count: shown.size, more: data.length >= page };
 }

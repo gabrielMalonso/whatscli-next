@@ -20,14 +20,19 @@ export type BridgeEvent =
   | { type: 'changed'; account: string };
 
 /** The commands this interface uses so far. The Rust side decides what is allowed. */
-export type ReadCommand = {
-  command: 'chats';
-  limit: number;
-  offset: number;
-  include?: ('contact' | 'last-message')[];
-  unread?: boolean | 'unknown' | 'not-true';
-  archived?: boolean | 'unknown' | 'not-true';
-};
+export type ReadCommand =
+  | {
+      command: 'chats';
+      limit: number;
+      offset: number;
+      include?: ('contact' | 'last-message')[];
+      unread?: boolean | 'unknown' | 'not-true';
+      archived?: boolean | 'unknown' | 'not-true';
+    }
+  | { command: 'messages'; jid: string; limit: number; offset: number }
+  | { command: 'search'; query: string; limit: number; offset: number }
+  | { command: 'contact'; jid: string }
+  | { command: 'events'; after: number; kind: string };
 /** What a runtime answers is untrusted: check it before use. */
 export type Call = (account: string, command: ReadCommand) => Promise<unknown>;
 
