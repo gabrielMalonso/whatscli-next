@@ -76,6 +76,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-save-media',
         'allow-open-document',
         'allow-set-visible',
+        'allow-set-open-chat',
       ],
       local: true,
       remote: undefined,

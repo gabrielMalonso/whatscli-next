@@ -9,6 +9,7 @@ fn main() {
         "save_media",
         "open_document",
         "set_visible",
+        "set_open_chat",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the app's configuration is valid");
