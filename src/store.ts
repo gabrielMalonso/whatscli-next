@@ -168,6 +168,21 @@ const MESSAGE_RANGE_LIMIT = 1000;
 const deletionJoin = `LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
       AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END`;
 
+/** Leaves out of a listing each edit envelope `m` already applied to its message. */
+const notResolvedEdit = `NOT EXISTS (
+        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
+        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
+        AND v.json='true'
+      )`;
+
+/** Every JID with a stored message that `lastMessage` would return. */
+const talkedSql = `talked(jid) AS MATERIALIZED (
+        SELECT stored.jid FROM (SELECT DISTINCT jid FROM messages) stored
+        WHERE EXISTS (SELECT 1 FROM messages m ${deletionJoin}
+          WHERE m.jid=stored.jid AND person_message(COALESCE(d.audit_json,m.json))
+            AND ${notResolvedEdit})
+      ),`;
+
 /** One listing over both halves of a person: `?1` is one JID, `?2` the other or NULL. */
 const eitherHalf = (select: (jid: '?1' | '?2') => string): string =>
   `${select('?1')} UNION ALL ${select('?2')}`;
@@ -190,13 +205,6 @@ const namedByLidSql = (lid: string, lidRow: string, pnShown: string): string =>
 const pnDeletedSql = (pn: string, lid: string): string =>
   `COALESCE((SELECT CAST(json AS INTEGER)>=${newestSql(pn)} FROM values_store
     WHERE category='chat-deleted-through' AND id=${lid}),0)`;
-
-/** Leaves out of a listing each edit envelope `m` already applied to its message. */
-const notResolvedEdit = `NOT EXISTS (
-        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
-        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
-        AND v.json='true'
-      )`;
 
 type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
 
@@ -327,6 +335,9 @@ export class Store {
         chatKind(String(value)),
       );
       // The same exact PN/LID test as contactSummary, so SQL pages agree with it.
+      this.db.function('person_message', { deterministic: true }, (value) =>
+        Number(isPersonMessage(decodeMessage(String(value)))),
+      );
       this.db.function('contact_jid', { deterministic: true }, (value) =>
         typeof value === 'string' && (isPn(value) || isLid(value)) ? 1 : 0,
       );
@@ -3681,6 +3692,12 @@ export class Store {
       );
       values.push(...filters.kinds);
     }
+    // The person's row, whichever half has the messages and gives it its name.
+    if (filters.withMessages)
+      clauses.push(`jid<>'status@broadcast' AND jid IN (
+        SELECT jid FROM talked
+        UNION ALL SELECT lid FROM known WHERE pn IN (SELECT jid FROM talked)
+        UNION ALL SELECT pn FROM known WHERE lid IN (SELECT jid FROM talked))`);
     // Reading state from every row is most of the cost: only what a filter needs.
     const fields = (['unread', 'archived'] as const).filter(
       (field) => filters[field] !== undefined,
@@ -3730,6 +3747,7 @@ export class Store {
           JOIN (SELECT lid,MIN(pn) AS pn FROM identity_mappings GROUP BY lid HAVING MIN(pn)=MAX(pn)) b
           ON b.lid=a.lid AND b.pn=a.pn
       ),
+      ${filters.withMessages ? talkedSql : ''}
       person AS MATERIALIZED (
         SELECT k.pn,k.lid,l.jid AS lid_row,${pnDeletedSql('k.pn', 'k.lid')} AS pn_deleted,
           (${newestSql('k.lid')},COALESCE(l.activity_timestamp,0))>=

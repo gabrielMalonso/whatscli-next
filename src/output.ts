@@ -244,19 +244,25 @@ function contactsOutput(content: proto.IMessage | undefined) {
   return null;
 }
 
-function quoteOutput(
+/** The typed context field only, never a recursion through SDK objects or nested quotes. */
+function contextOf(
   content: proto.IMessage | undefined,
-  jid: string | null,
-  visibility?: (ref: QuoteReference) => 'deleted' | 'unknown' | undefined,
-) {
-  // Inspect the typed context field only, never recurse through SDK objects or nested quotes.
-  const context = Object.values(content ?? {}).find(
+): proto.IContextInfo | undefined {
+  return Object.values(content ?? {}).find(
     (value): value is { contextInfo: proto.IContextInfo } =>
       typeof value === 'object' &&
       value !== null &&
       'contextInfo' in value &&
       value.contextInfo != null,
   )?.contextInfo;
+}
+
+function quoteOutput(
+  content: proto.IMessage | undefined,
+  jid: string | null,
+  visibility?: (ref: QuoteReference) => 'deleted' | 'unknown' | undefined,
+) {
+  const context = contextOf(content);
   if (
     !context ||
     (!context.stanzaId &&
@@ -313,6 +319,10 @@ export function messageOutput(
     content?.stickerMessage ??
     // The SDK does not unwrap this one.
     content?.lottieStickerMessage?.message?.stickerMessage;
+  // As sent, PN or LID: each is written in the text as `@` and its user part.
+  const mentions = [...new Set(contextOf(content)?.mentionedJid ?? [])].filter(
+    (jid) => typeof jid === 'string' && jid !== '',
+  );
   return {
     jid: message.key.remoteJid ?? null,
     id: message.key.id ?? null,
@@ -324,6 +334,7 @@ export function messageOutput(
         : toNumber(message.messageTimestamp),
     deletion,
     text: messageText(content),
+    ...(mentions.length ? { mentions } : {}),
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,

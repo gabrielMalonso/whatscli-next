@@ -16,6 +16,8 @@ export type ChatFilters = {
   unread?: ChatStateFilter;
   archived?: ChatStateFilter;
   observedOnly?: boolean;
+  /** Only chats with a stored message from a person, as WhatsApp Web lists them. */
+  withMessages?: boolean;
   /** Absent means every kind. */
   kinds?: ChatKind[];
 };
@@ -180,13 +182,12 @@ function ackWait(value: Record<string, unknown>): AckWaitOption {
 
 function chatFilters(value: Record<string, unknown>): ChatFilters {
   const filters: ChatFilters = {};
-  if (value.observedOnly !== undefined) {
-    if (typeof value.observedOnly !== 'boolean')
-      throw new CommandError(
-        'INVALID_ARGUMENT',
-        'observedOnly must be boolean',
-      );
-    filters.observedOnly = value.observedOnly;
+  for (const flag of ['observedOnly', 'withMessages'] as const) {
+    const set = value[flag];
+    if (set === undefined) continue;
+    if (typeof set !== 'boolean')
+      throw new CommandError('INVALID_ARGUMENT', `${flag} must be boolean`);
+    filters[flag] = set;
   }
   for (const field of ['unread', 'archived'] as const) {
     const state = value[field];
