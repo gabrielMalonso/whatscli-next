@@ -4,7 +4,7 @@ A light desktop window for several WhatsApp accounts, on top of the CLI in this 
 
 The CLI's runtime keeps the WhatsApp connection and the messages. This app shows them and sends what you write: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
 
-Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers and audio](docs/media.md). You can write and answer in a chat. Opening one marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers and audio](docs/media.md). You can write, answer and react in a chat, and archive it or mark it read or unread. Opening one marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
 
 ## Requirements
 
@@ -46,6 +46,7 @@ It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arqui
 | Ctrl+K, Cmd+K or `/`    | Search                                                     |
 | Esc                     | Leave the search, back to the same place in the list       |
 | `1` to `3`              | Choose a filter, in the list                               |
+| Shift+F10, menu key     | Menu of the chosen chat, in the list                       |
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
 | Esc                     | In the text box: cancel the answer                         |
 
@@ -69,12 +70,12 @@ pnpm e2e:build && pnpm e2e   # uses the built app as a person does, on Linux: se
 
 Type `!` orders in its terminal to see how the app takes a slow, refused, unconfirmed or lost send: `1 !uncertain`, `1 !normal`. It lists them when it starts.
 
-| Path                                                   | What it is                                                                                                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `crates/bridge`                                        | Accounts, SSH, sockets and the lists of allowed reads and actions. No Tauri                                                                |
-| `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                                                                  |
-| `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `set_visible`                                            |
-| `src`                                                  | The interface; `src/list` is the chat list, filters and search; `src/conversation` is one open chat, `src/media` what plays or shows in it |
-| `e2e`                                                  | [End-to-end tests](e2e/README.md): the built app, driven over the invented accounts                                                        |
-| `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                        |
-| `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                   |
+| Path                                                   | What it is                                                                                                                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crates/bridge`                                        | Accounts, SSH, sockets and the lists of allowed reads and actions. No Tauri                                                                                                          |
+| `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                                                                                                            |
+| `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `set_visible`                                                                                      |
+| `src`                                                  | The interface; `src/list` is the chat list, filters and search; `src/conversation` is one open chat, `src/media` what plays or shows in it, `src/actions` the menus and what they do |
+| `e2e`                                                  | [End-to-end tests](e2e/README.md): the built app, driven over the invented accounts                                                                                                  |
+| `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                                                                  |
+| `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                                                             |
