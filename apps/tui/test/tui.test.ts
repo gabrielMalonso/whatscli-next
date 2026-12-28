@@ -40,7 +40,12 @@ import {
   publicResponse,
 } from '../../../test/fixtures/responses.js';
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** On a busy machine the time can pass before any drawing, so the event loop also turns. */
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  for (let turn = 0; turn < 10; turn++)
+    await new Promise((resolve) => setImmediate(resolve));
+};
 /** Until a rested search text was asked for and answered. */
 const searched = () =>
   new Promise((resolve) => setTimeout(resolve, searchDelayMs + 50));
