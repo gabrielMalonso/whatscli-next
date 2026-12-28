@@ -80,7 +80,7 @@ for (const jid of [marina, group, helenaLid, noticeOnly]) {
 
 /** What the runtime also sends and those fixtures leave out, from its source. */
 const source = {
-  // src/store.ts: lastMessage; src/store-contacts.ts: contactSummary.
+  // src/store-history.ts: lastMessage; src/store-contacts.ts: contactSummary.
   chats: [
     {
       joined: { jid: '', jids: [''] },
