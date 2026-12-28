@@ -211,6 +211,8 @@ function installedReceipt(
         mutex: (_key: string, work: () => Promise<void>) => work(),
       },
       sendMessageAck: async () => {},
+      // Fed by a receipt's participant username; these receipts carry none.
+      learnUsernames() {},
     },
   ) as (node: BinaryNode) => Promise<void>;
 }
