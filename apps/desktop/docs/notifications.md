@@ -42,7 +42,7 @@ A hidden window reads the journal every 10 seconds, so a notification can take t
 
 ## Limits
 
-- **Only an `.app` notifies**: macOS ends any other program that asks for it. `pnpm app` and the plain executable of `pnpm app:build` still show the number, not notifications. No command here makes the `.app`: put the executable in `Contents/MacOS` of one, with an `Info.plist` that names it and an identifier, and sign it with `codesign --force -s -`.
+- **Only an `.app` notifies**: macOS ends any other program that asks for it. `pnpm app` and the plain executable of `pnpm app:build` still show the number, not notifications. No command here makes the `.app`: put the executable in `Contents/MacOS` of one, with an `Info.plist` that names it and an identifier, and sign it with `codesign --force -s -`. Keep it out of temporary folders such as `/private/tmp`, where macOS refuses its notifications without a word. The permission stays when a new build with the same identifier replaces it.
 - **Muted chats notify too, for now.** The runtime does not know which chats are muted. When it does, `notifies` in `news.rs` is the place to leave them out.
 - Before macOS 12, a silent change shows a banner too.
 - **Linux** has neither notifications nor the number yet. A click there probably needs an installed `.desktop` file.
