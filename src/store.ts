@@ -813,6 +813,13 @@ export class Store {
 
   observeChatDeletion(jid: string): void {
     this.dropCliRead(jid);
+    // Announced and not stored yet: before or after the deletion, nobody knows.
+    const announced = Number(
+      this.statement(
+        `SELECT MAX(CAST(json AS INTEGER)) AS at FROM values_store
+          WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
+      ).get(jid)?.at ?? 0,
+    );
     this.statement(
       `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
     ).run(jid);
@@ -826,17 +833,17 @@ export class Store {
       ),
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
-    this.set(
-      'unread-base',
-      jid,
-      through > 0
-        ? ({
-            total: 0,
-            timestamp: through,
-            at: Date.now(),
-          } satisfies UnreadBase)
-        : null,
-    );
+    for (const [half, base] of this.unreadBases(jid)) {
+      if (half !== jid && !isLid(jid)) continue;
+      const timestamp = Math.max(through, announced, base?.timestamp ?? 0);
+      if (timestamp > 0)
+        this.set('unread-base', half, {
+          total: 0,
+          timestamp,
+          at: Date.now(),
+          ...(announced > through ? { doubt: true } : {}),
+        } satisfies UnreadBase);
+    }
     for (const category of [
       'chat-existence',
       'archive-basis',
@@ -1138,15 +1145,20 @@ export class Store {
     if (base.total > 0) {
       const deleted = Number(
         this.statement(
-          `SELECT COUNT(*) AS n FROM message_deletions d
-            JOIN messages m ON m.jid=d.jid AND m.id=d.id AND m.from_me=0
+          `SELECT COUNT(DISTINCT d.id) AS n FROM message_deletions d
+            LEFT JOIN messages m ON m.jid=d.jid AND m.id=d.id AND m.from_me=0
               AND m.participant=d.participant
-            WHERE d.jid=? AND d.from_me=0 AND d.at>? AND m.timestamp<=?`,
-        ).get(half, base.at, base.timestamp)?.n,
+            WHERE d.jid IN (?1,?2) AND d.from_me=0 AND d.at>=?3
+              AND (m.id IS NULL OR m.timestamp<=?4)`,
+        ).get(halves[0]!, halves[1] ?? null, base.at, base.timestamp)?.n,
       );
       // Each may have been one of the total, or already read.
       if (deleted) atLeast = true;
       count -= deleted;
+      // Whether the phone's total covers the other half is not proven.
+      atLeast ||= halves.some(
+        (other) => other !== half && this.unreadBefore(other, base.timestamp),
+      );
     }
     atLeast ||=
       count < 1 ||
@@ -1159,6 +1171,23 @@ export class Store {
         ...(atLeast ? { atLeast: true as const } : {}),
       },
     };
+  }
+
+  /** Whether this half, alone, had unread messages up to `timestamp`. */
+  private unreadBefore(jid: string, timestamp: number): boolean {
+    const base = this.get<UnreadBase>('unread-base', jid);
+    if (!base) return chatOutput(this.chat(jid) ?? { id: jid }).unread === true;
+    return (
+      base.total > 0 ||
+      this.statement(
+        `SELECT m.id,m.timestamp FROM messages m
+          JOIN message_arrivals a ON a.jid=m.jid AND a.id=m.id
+            AND a.participant=m.participant AND a.excluded=0
+          WHERE m.jid=? AND m.from_me=0 AND m.timestamp BETWEEN ? AND ?`,
+      )
+        .all(jid, base.timestamp, timestamp)
+        .some((row) => !within(base, String(row.id), Number(row.timestamp)))
+    );
   }
 
   /** Whether a message was announced or counted after `base` and never stored. */
@@ -1242,31 +1271,8 @@ export class Store {
     chat: ChatUpdate,
     source: 'history' | 'snapshot' | 'update' | 'buffered',
   ): void {
-    const now = Date.now();
-    const current = this.get<UnreadBase>('unread-base', jid);
-    if (source === 'history') {
-      if (!isUnreadCount(chat.unreadCount) || chat.unreadCount < 0) return;
-      const position = Math.max(
-        ...[
-          chat.conversationTimestamp,
-          chat.lastMsgTimestamp,
-          ...(chat.messages ?? []).map(
-            ({ message }) => message?.messageTimestamp,
-          ),
-        ].map((value) => activityTimestamp(value) ?? 0),
-      );
-      const timestamp = position || (this.newestCounted([jid])?.timestamp ?? 0);
-      // An older chunk cannot take back a later read point.
-      if (current && current.timestamp > timestamp) return;
-      this.set('unread-base', jid, {
-        total: chat.unreadCount,
-        timestamp,
-        at: now,
-        ...(position ? {} : { doubt: true }),
-      } satisfies UnreadBase);
-      return;
-    }
-    if (chat.unreadCount !== 0) return;
+    if (source === 'history') this.observeUnreadTotal(jid, chat);
+    if (source === 'history' || chat.unreadCount !== 0) return;
     // A read synced from another device reads up to its own time.
     const action =
       source === 'update'
@@ -1275,52 +1281,144 @@ export class Store {
             jid,
           )
         : undefined;
-    const readAt =
-      action?.read && action.timestamp && action.timestamp > (current?.at ?? 0)
-        ? Math.min(action.timestamp, now)
-        : now;
-    const until = Math.floor(readAt / 1000);
+    const now = Date.now();
+    const synced = action?.read ? action.timestamp : undefined;
+    const at = Math.min(synced ?? now, now);
+    const until = Math.floor(at / 1000);
     const read: { timestamp: number; ids?: string[] } = this.newestCounted(
       this.halves(jid),
-      readAt === now ? undefined : until,
+      synced === undefined ? undefined : until,
     ) ?? { timestamp: until };
-    // A zero reads at least what was already read, or was in the total.
-    const behind = current && current.timestamp > read.timestamp;
+    for (const [half, current] of this.unreadBases(jid)) {
+      // The base already speaks for a later moment than this read.
+      if (synced !== undefined && current && at <= current.at) continue;
+      // A zero reads at least what was already read, or was in the total.
+      const { timestamp, ids } =
+        current && current.timestamp > read.timestamp ? current : read;
+      const doubt =
+        synced === undefined
+          ? // Derived from receipts, which may not reach the end of a total.
+            source !== 'update' && (current?.doubt || Boolean(current?.total))
+          : // A message of that very second may be newer than the read.
+            timestamp === until;
+      this.set('unread-base', half, {
+        total: 0,
+        timestamp,
+        ...(ids ? { ids } : {}),
+        // Receipts have already recorded when they read.
+        at: source !== 'update' && current && !current.total ? current.at : at,
+        ...(doubt ? { doubt: true } : {}),
+      } satisfies UnreadBase);
+    }
+  }
+
+  /** This half, with its base if any, then the other half if it has a base. */
+  private unreadBases(jid: string): [string, UnreadBase | undefined][] {
+    return this.halves(jid).flatMap((half) => {
+      const base = this.get<UnreadBase>('unread-base', half);
+      return base || half === jid ? [[half, base]] : [];
+    });
+  }
+
+  /**
+   * The phone's total in a history snapshot. A chunk does not say when it was
+   * made: only its newest message proves that it is later than something else,
+   * so one that is not provably later never undoes a known read.
+   */
+  private observeUnreadTotal(jid: string, chat: ChatUpdate): void {
+    const total = chat.unreadCount;
+    if (!isUnreadCount(total) || total < 0) return;
+    const messages = (chat.messages ?? []).flatMap(({ message }) =>
+      message ? [message] : [],
+    );
+    const position = Math.max(
+      ...[
+        chat.conversationTimestamp,
+        chat.lastMsgTimestamp,
+        ...messages.map(({ messageTimestamp }) => messageTimestamp),
+      ].map((value) => activityTimestamp(value) ?? 0),
+    );
+    const newest = this.newestCounted([jid], position || undefined);
+    const timestamp = position || (newest?.timestamp ?? 0);
+    const at = timestamp * 1000;
+    for (const [half, base] of this.unreadBases(jid)) {
+      if (!base) continue;
+      if (base.total === 0 && base.at >= at) return;
+      if (half !== jid || base.timestamp < timestamp) continue;
+      // The same total again, or two for one moment: the lower one is safe.
+      if (base.timestamp === timestamp && total < base.total)
+        this.set('unread-base', jid, {
+          ...base,
+          total,
+          doubt: true,
+        } satisfies UnreadBase);
+      return;
+    }
+    // A message of that second the chunk may have been made without.
+    const apart =
+      newest?.timestamp === timestamp &&
+      newest.ids.some((id) => !messages.some(({ key }) => key?.id === id));
     this.set('unread-base', jid, {
-      total: 0,
-      timestamp: behind ? current.timestamp : read.timestamp,
-      ...((ids) => (ids ? { ids } : {}))(behind ? current.ids : read.ids),
-      at: now,
+      total,
+      timestamp,
+      at,
+      ...(position && !apart ? {} : { doubt: true }),
     } satisfies UnreadBase);
   }
 
-  /** Moves the read point to a message this account read, never backwards. */
+  /**
+   * Moves the read point of the person to a message this account read, never
+   * backwards. `at` is when it was read.
+   */
   private advanceReadPoint(
     jid: string,
-    { timestamp, ids }: { timestamp: number; ids: string[] },
+    read: { timestamp: number; ids: string[] },
     at: number,
   ): void {
-    const current = this.get<UnreadBase>('unread-base', jid);
-    let doubt = false;
-    if (current?.total) {
-      if (at < current.at) return;
-      // Part of the total is left, and its messages may not all be stored.
-      doubt = timestamp < current.timestamp;
-    } else if (current) {
-      if (timestamp < current.timestamp) return;
-      if (timestamp === current.timestamp) {
-        if (!current.ids) return;
-        ids = [...new Set([...current.ids, ...ids])];
-        doubt = current.doubt === true;
+    for (const [half, current] of this.unreadBases(jid)) {
+      const { timestamp } = read;
+      let { ids } = read;
+      let doubt = false;
+      if (current?.total) {
+        // Read before the newest message of the total: already out of it.
+        if (at < current.at) continue;
+        // Part of the total is left, and its messages may not all be stored.
+        doubt = timestamp < current.timestamp;
+      } else if (current) {
+        if (timestamp < current.timestamp) continue;
+        if (timestamp === current.timestamp) {
+          if (!current.ids) continue;
+          ids = [...new Set([...current.ids, ...ids])];
+          doubt = current.doubt === true;
+        }
       }
+      this.set('unread-base', half, {
+        total: 0,
+        timestamp,
+        ids,
+        at: Math.max(at, current?.at ?? 0),
+        ...(doubt ? { doubt: true } : {}),
+      } satisfies UnreadBase);
     }
-    this.set('unread-base', jid, {
-      total: 0,
-      timestamp,
-      ids,
-      at,
-      ...(doubt ? { doubt: true } : {}),
-    } satisfies UnreadBase);
+  }
+
+  /**
+   * A receipt for a message that is not stored: only what came after the read
+   * time is surely unread.
+   */
+  private advanceUnknownRead(jid: string, readAt: number): void {
+    const at = readAt * 1000 + 999;
+    for (const [half, current] of this.unreadBases(jid))
+      if (
+        current &&
+        (current.total ? at >= current.at : readAt > current.timestamp)
+      )
+        this.set('unread-base', half, {
+          total: 0,
+          timestamp: readAt,
+          at: Math.max(at, current.at),
+          doubt: true,
+        } satisfies UnreadBase);
   }
 
   /**
@@ -1330,10 +1428,7 @@ export class Store {
   private doubtLateArrival(message: WAMessage): void {
     const { remoteJid: jid, id } = message.key;
     if (!jid || !id) return;
-    const start = this.unreadBase(this.halves(jid));
-    if (!start || start.base.doubt) return;
     const timestamp = activityTimestamp(message.messageTimestamp);
-    if (timestamp !== null && !within(start.base, id, timestamp)) return;
     const coverage = this.get<OwnReadCoverage>('own-read', jid);
     if (
       coverage &&
@@ -1341,18 +1436,25 @@ export class Store {
       covers(coverage, { id, timestamp, placeholder: false })
     )
       return;
-    this.set('unread-base', start.half, {
-      ...start.base,
-      doubt: true,
-    } satisfies UnreadBase);
+    // Either half may answer alone after a conflict.
+    for (const [half, base] of this.unreadBases(jid))
+      if (
+        base &&
+        !base.doubt &&
+        (timestamp === null || within(base, id, timestamp))
+      )
+        this.set('unread-base', half, {
+          ...base,
+          doubt: true,
+        } satisfies UnreadBase);
   }
 
   /**
    * One-off, when the runtime starts: gives chats of older builds a base from
    * what is stored. A positive count is a history total only when nothing in the
    * journal could have counted it: older builds stored sums of increments too,
-   * and an increment inside a history chunk leaves a 1. Any other positive count
-   * is a lower bound.
+   * and an increment inside a history chunk leaves a 1. Whatever cannot be put
+   * in order is a lower bound.
    */
   seedUnreadBases(): void {
     const marker = 'unread-bases';
@@ -1377,61 +1479,113 @@ export class Store {
         counted.add(String(row.jid));
         if (row.count === 0) zeroAt.set(String(row.jid), Number(row.at));
       }
+      // Older builds kept no time for these; the next read covers them.
+      this.statement(
+        `UPDATE values_store SET json=? WHERE category='unstored-arrival' AND json='true'`,
+      ).run(String(Math.floor(Date.now() / 1000)));
       const seeded = { read: 0, total: 0, atLeast: 0 };
-      const at = Date.now();
       for (const row of this.statement(
         'SELECT jid,json,activity_timestamp FROM chats',
       ).all()) {
         const jid = String(row.jid);
         if (this.get('unread-base', jid)) continue;
-        const chat = decode<Chat>(String(row.json));
-        const read = this.get<CliRead>('cli-read', jid);
-        const coverage = this.get<OwnReadCoverage>('own-read', jid);
-        const { unread } = chatOutput(chat);
-        const newest = this.newestCounted([jid]);
-        let base: UnreadBase | undefined;
-        if (read?.accepted)
-          base = { total: 0, timestamp: read.timestamp, ids: read.ids, at };
-        else if (unread === false)
-          base = {
-            total: 0,
-            ...(newest ?? { timestamp: Math.floor(at / 1000) }),
-            at,
-          };
-        else if (!unread) continue;
-        else if (
-          coverage &&
-          coverage.readAt * 1000 >= Math.max(chunkAt, zeroAt.get(jid) ?? 0)
-        )
-          base = {
-            total: 0,
-            timestamp: coverage.timestamp,
-            ids: coverage.ids,
-            at,
-          };
-        else if (isUnreadCount(chat.unreadCount) && chat.unreadCount > 0) {
-          const total =
-            chat.unreadCount > 1 &&
-            chunkAt > 0 &&
-            !counted.has(jid) &&
-            this.unavailableIncoming(jid, 1).messages.length === 0;
-          base = {
-            total: chat.unreadCount,
-            timestamp: Math.max(
-              newest?.timestamp ?? 0,
-              Number(row.activity_timestamp ?? 0),
-            ),
-            at,
-            ...(total ? {} : { doubt: true }),
-          };
-        }
+        const base = this.olderUnreadBase(
+          jid,
+          decode<Chat>(String(row.json)),
+          Number(row.activity_timestamp ?? 0),
+          { chunkAt, zeroAt: zeroAt.get(jid) ?? 0, counted: counted.has(jid) },
+        );
         if (!base) continue;
         this.set('unread-base', jid, base);
         seeded[base.doubt ? 'atLeast' : base.total ? 'total' : 'read']++;
       }
       this.event('unread-bases-seeded', seeded);
-      this.set('store-repair', marker, { at, ...seeded });
+      this.set('store-repair', marker, { at: Date.now(), ...seeded });
     });
+  }
+
+  /** What a chat row of an older build proves about its unread messages. */
+  private olderUnreadBase(
+    jid: string,
+    chat: Chat,
+    activity: number,
+    journal: { chunkAt: number; zeroAt: number; counted: boolean },
+  ): UnreadBase | undefined {
+    const read = this.get<CliRead>('cli-read', jid);
+    if (read?.accepted)
+      return {
+        total: 0,
+        timestamp: read.timestamp,
+        ids: read.ids,
+        at: read.accepted.at,
+      };
+    const { unread } = chatOutput(chat);
+    if (unread === null) return undefined;
+    const newest = this.newestCounted([jid]);
+    const timestamp = Math.max(newest?.timestamp ?? 0, activity);
+    const at = timestamp * 1000;
+    if (!unread)
+      return timestamp > 0
+        ? {
+            total: 0,
+            timestamp,
+            ...(newest?.timestamp === timestamp ? { ids: newest.ids } : {}),
+            at,
+          }
+        : undefined;
+    const count =
+      isUnreadCount(chat.unreadCount) && chat.unreadCount > 0
+        ? chat.unreadCount
+        : 0;
+    const total = count > 1 && journal.chunkAt > 0 && !journal.counted;
+    const coverage = this.get<OwnReadCoverage>('own-read', jid);
+    const readAt = coverage ? coverage.readAt * 1000 + 999 : 0;
+    if (coverage && readAt >= journal.zeroAt) {
+      const left = Number(
+        this.statement(
+          `SELECT COUNT(*) AS n FROM messages m
+            JOIN message_arrivals a ON a.jid=m.jid AND a.id=m.id
+              AND a.participant=m.participant AND a.excluded=0
+            WHERE m.jid=? AND m.from_me=0 AND m.timestamp>=?`,
+        ).get(jid, coverage.timestamp)?.n,
+      );
+      // A later chunk may have brought a smaller count than what is stored.
+      if (journal.chunkAt <= readAt || !count || left <= count)
+        return {
+          total: 0,
+          timestamp: coverage.timestamp,
+          ids: coverage.ids,
+          at: readAt,
+          // The rest of a total may not be stored.
+          ...(total || coverage.timestamp * 1000 <= journal.chunkAt
+            ? { doubt: true }
+            : {}),
+        };
+    }
+    if (!count) return undefined;
+    const unknownRead = Math.max(
+      0,
+      ...(this.get<OrphanReceipt[]>('own-read-orphans', jid) ?? []).map(
+        (orphan) => orphan.readAt,
+      ),
+    );
+    if (unknownRead > 0 && unknownRead >= timestamp)
+      return {
+        total: 0,
+        timestamp: unknownRead,
+        at: unknownRead * 1000 + 999,
+        doubt: true,
+      };
+    return {
+      total: count,
+      timestamp,
+      at,
+      ...(total &&
+      timestamp > 0 &&
+      this.unavailableIncoming(jid, 1).messages.length === 0
+        ? {}
+        : { doubt: true }),
+    };
   }
 
   /**
@@ -1933,7 +2087,8 @@ export class Store {
         this.set(
           'unstored-arrival',
           `${jid} ${id}`,
-          activityTimestamp(message.messageTimestamp) ?? true,
+          activityTimestamp(message.messageTimestamp) ??
+            Math.floor(Date.now() / 1000),
         );
         if (live) this.doubtLateArrival(message);
       }
@@ -2590,6 +2745,7 @@ export class Store {
         readAt,
       });
       this.set('own-read-orphans', jid, orphans.slice(-ORPHAN_RECEIPTS));
+      this.advanceUnknownRead(jid, readAt);
       return;
     }
     // One message per ID in a chat; an ambiguous group ID proves nothing.

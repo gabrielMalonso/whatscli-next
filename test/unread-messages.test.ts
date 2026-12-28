@@ -47,15 +47,34 @@ const zero = (store: Store, jid = pn) =>
   store.observeChat({ id: jid, unreadCount: 0 }, 'update');
 /** A history snapshot: the phone's own total, up to `timestamp`. */
 const snapshot = (store: Store, unreadCount: number, timestamp: number) =>
-  store.observeChat(
-    { id: pn, unreadCount, conversationTimestamp: timestamp },
-    'history',
-  );
+  total(store, pn, unreadCount, timestamp);
+/** A read synced from another device, at its own time. */
+const synced = (store: Store, timestamp: number) => {
+  store.set('chat-read-action', pn, { version: 1, read: true, timestamp });
+  zero(store);
+};
 const receipt = (store: Store, id: string, readAt = base + 500, jid = pn) =>
   store.observeOwnReadReceipt({ remoteJid: jid, id, fromMe: false }, readAt);
 const count = (store: Store, jid = pn) => store.chatView(jid)?.unreadMessages;
 const exactly = (n: number) => ({ count: n });
 const atLeast = (n: number) => ({ count: n, atLeast: true });
+
+const total = (store: Store, id: string, unreadCount: number, at: number) =>
+  store.observeChat({ id, unreadCount, conversationTimestamp: at }, 'history');
+const known = (store: Store) =>
+  store.observeMapping(pn, lid, 'lid-mapping.update', 1);
+const conflict = (store: Store) =>
+  store.observeMapping(otherPn, lid, 'message-key', 2);
+/** The author's "delete for everyone". */
+const revoke = (id: string) =>
+  message(pn, `revoke-${id}`, base + 200, {
+    message: proto.Message.fromObject({
+      protocolMessage: {
+        type: proto.Message.ProtocolMessage.Type.REVOKE,
+        key: { id, fromMe: true },
+      },
+    }),
+  });
 
 function withStore(use: (store: Store) => void): void {
   const store = new Store(temporary());
@@ -116,17 +135,16 @@ test('a history total is exact, and only later messages add to it', () =>
     arrive(store, message(pn, 'm1', base + 60));
     arrive(store, message(pn, 'm2', base + 61));
     assert.deepEqual(count(store), exactly(6));
-    // A receipt from before the total was learned is already in it.
-    receipt(store, 'h1');
+    // Read before the total's newest message: already out of the total.
+    receipt(store, 'h1', base + 49);
     assert.deepEqual(count(store), exactly(6));
-    const now = Math.ceil(Date.now() / 1000);
     // A receipt inside the total leaves an unknown part of it.
-    receipt(store, 'h1', now);
+    receipt(store, 'h1', base + 55);
     assert.deepEqual(count(store), atLeast(3));
-    receipt(store, 'm1', now);
+    receipt(store, 'm1', base + 62);
     assert.deepEqual(count(store), exactly(1));
-    // An older snapshot does not take back the read point; a newer one does.
-    snapshot(store, 9, base + 55);
+    // Only a snapshot provably later than the read replaces it.
+    snapshot(store, 9, base + 62);
     assert.deepEqual(count(store), exactly(1));
     snapshot(store, 9, base + 70);
     assert.deepEqual(count(store), exactly(9));
@@ -249,15 +267,6 @@ test('what may be missing makes the number a lower bound', () => {
 });
 
 test('a deleted message stops counting', () => {
-  const revoke = (id: string) =>
-    message(pn, `revoke-${id}`, base + 200, {
-      message: proto.Message.fromObject({
-        protocolMessage: {
-          type: proto.Message.ProtocolMessage.Type.REVOKE,
-          key: { id, fromMe: true },
-        },
-      }),
-    });
   withStore((store) => {
     unread(store, 3);
     arrive(store, revoke('m2'), false);
@@ -269,6 +278,123 @@ test('a deleted message stops counting', () => {
     snapshot(store, 3, base + 1);
     arrive(store, revoke('h1'), false);
     assert.deepEqual(count(store), atLeast(2));
+  });
+});
+
+/** Total 4 up to base + 4, with messages h1..hN of it stored. */
+function totalOfFour(store: Store, stored: readonly number[]): void {
+  snapshot(store, 4, base + 4);
+  for (const n of stored) store.observeMessage(message(pn, `h${n}`, base + n));
+  assert.deepEqual(count(store), exactly(4));
+}
+
+test('a repeated or unordered history chunk never undoes a read or a deletion', () => {
+  const again = (store: Store) => snapshot(store, 4, base + 4);
+  withStore((store) => {
+    totalOfFour(store, [1, 2, 3, 4]);
+    zero(store);
+    arrive(store, message(pn, 'm1', base + 10));
+    again(store);
+    assert.deepEqual(count(store), exactly(1));
+  });
+  withStore((store) => {
+    totalOfFour(store, [1, 2, 3, 4]);
+    receipt(store, 'h3', base + 20);
+    again(store);
+    assert.deepEqual(count(store), atLeast(1));
+    // Newer than the message read, but not than the read itself.
+    snapshot(store, 4, base + 19);
+    assert.deepEqual(count(store), atLeast(1));
+  });
+  withStore((store) => {
+    totalOfFour(store, [1, 2, 3, 4]);
+    arrive(store, revoke('h2'), false);
+    again(store);
+    assert.deepEqual(count(store), atLeast(3));
+  });
+  // Two totals for one moment: the lower one.
+  withStore((store) => {
+    totalOfFour(store, []);
+    snapshot(store, 2, base + 4);
+    assert.deepEqual(count(store), atLeast(2));
+  });
+});
+
+test('a change to a message of the total that is not stored makes it a lower bound', () => {
+  withStore((store) => {
+    totalOfFour(store, [4]);
+    arrive(store, revoke('never-stored'), false);
+    assert.deepEqual(count(store), atLeast(3));
+  });
+  withStore((store) => {
+    totalOfFour(store, [4]);
+    receipt(store, 'never-stored', base + 5);
+    assert.deepEqual(count(store), atLeast(1));
+    arrive(store, message(pn, 'm1', base + 10));
+    assert.deepEqual(count(store), atLeast(1));
+  });
+});
+
+test("a counted message of the total's own second may be missing from it", () =>
+  withStore((store) => {
+    arrive(store, message(pn, 'live', base + 4));
+    snapshot(store, 1, base + 4);
+    assert.deepEqual(count(store), atLeast(1));
+  }));
+
+test('a joined total does not hide what the other half had unread', () => {
+  withStore((store) => {
+    snapshot(store, 3, base);
+    known(store);
+    total(store, lid, 2, base + 50);
+    assert.deepEqual(count(store), atLeast(2));
+  });
+  withStore((store) => {
+    arrive(store, message(pn, 'm0', base));
+    synced(store, base * 1000 + 500);
+    for (const n of [1, 2]) arrive(store, message(pn, `m${n}`, base + n));
+    known(store);
+    total(store, lid, 1, base + 50);
+    assert.deepEqual(count(store), atLeast(1));
+  });
+  // A deletion under the other JID.
+  withStore((store) => {
+    known(store);
+    store.observeMessage(message(pn, 'p1', base));
+    total(store, lid, 3, base + 50);
+    arrive(store, revoke('p1'), false);
+    assert.deepEqual(count(store), atLeast(2));
+  });
+  // A late message stays a doubt for either half after a conflict.
+  withStore((store) => {
+    unread(store, 0);
+    known(store);
+    arrive(store, message(lid, 'l1', base + 10));
+    zero(store, lid);
+    arrive(store, message(pn, 'late', base - 5));
+    arrive(store, message(pn, 'p2', base + 20));
+    conflict(store);
+    assert.deepEqual(count(store), atLeast(1));
+  });
+});
+
+test('group messages of one second count once per message', () => {
+  const group = '120363000000000001@g.us';
+  const from = (id: string, participant: string, at: number) =>
+    message(group, id, at, {
+      key: { remoteJid: group, id, fromMe: false, participant },
+    });
+  withStore((store) => {
+    arrive(store, from('g0', lid, base));
+    zero(store, group);
+    arrive(store, from('g1', lid, base + 1));
+    arrive(store, from('g2', '123450002@lid', base + 1));
+    assert.deepEqual(count(store, group), exactly(2));
+    store.observeOwnReadReceipt(
+      { remoteJid: group, id: 'g1', fromMe: false, participant: lid },
+      base + 5,
+    );
+    assert.deepEqual(count(store, group), exactly(1));
   });
 });
 
@@ -314,6 +440,32 @@ test('a joined person has one number over both halves', () =>
     store.observeMapping(otherPn, lid, 'message-key', 2);
     assert.deepEqual(count(store, lid), exactly(1));
   }));
+
+test('an older synced read takes nothing newer, and a buffered message is not counted after a chat deletion', () => {
+  withStore((store) => {
+    arrive(store, message(pn, 'm0', base));
+    synced(store, base * 1000 + 500);
+    arrive(store, message(pn, 'm1', base + 1));
+    receipt(store, 'm1', base + 5);
+    arrive(store, message(pn, 'm2', base + 6));
+    synced(store, (base + 5) * 1000 + 500);
+    arrive(store, message(pn, 'm3', base + 8));
+    assert.deepEqual(count(store), exactly(2));
+    // A newer one reads up to its own time.
+    synced(store, (base + 7) * 1000);
+    arrive(store, message(pn, 'm4', base + 9));
+    assert.deepEqual(count(store), exactly(2));
+  });
+  withStore((store) => {
+    const m1 = message(pn, 'm1', base + 1);
+    arrive(store, message(pn, 'm0', base));
+    store.announceMessages([m1], true);
+    store.observeChatDeletion(pn);
+    store.observeMessage(m1, true, 'notify');
+    arrive(store, message(pn, 'm2', base + 2));
+    assert.deepEqual(count(store), atLeast(1));
+  });
+});
 
 test('counting stops at 1,000', () =>
   withStore((store) => {
@@ -394,13 +546,25 @@ test('the runtime tells a history total from live increments, across restart', a
   }
 });
 
+/** As an older build left a history total: three of its messages stored. */
+function olderTotal(store: Store, unreadCount: number): void {
+  store.event('history-chunk', { chats: 1 });
+  store.observeChat({ id: pn, unreadCount, conversationTimestamp: base + 3 });
+  for (const n of [1, 2, 3])
+    store.observeMessage(message(pn, `m${n}`, base + n));
+}
+
 test('the first start gives existing chats a number once, never more exact than the proof', async () => {
   for (const [name, seed, expected] of [
     [
       'a history total',
       (store: Store) => {
         store.event('history-chunk', { chats: 1 });
-        store.observeChat({ id: pn, unreadCount: 3 });
+        store.observeChat({
+          id: pn,
+          unreadCount: 3,
+          conversationTimestamp: base,
+        });
       },
       exactly(3),
     ],
@@ -440,6 +604,45 @@ test('the first start gives existing chats a number once, never more exact than 
         receipt(store, 'm1');
       },
       exactly(2),
+    ],
+    [
+      'a receipt for part of a total whose messages are not all stored',
+      (store: Store) => {
+        olderTotal(store, 5);
+        receipt(store, 'm1', base + 5);
+      },
+      atLeast(2),
+    ],
+    [
+      'a total with one message deleted since',
+      (store: Store) => {
+        olderTotal(store, 5);
+        arrive(store, revoke('m2'), false);
+      },
+      atLeast(4),
+    ],
+    [
+      'a receipt before a chunk about other chats',
+      (store: Store) => {
+        olderTotal(store, 5);
+        receipt(store, 'm1', base + 5);
+        store.event('history-chunk', { chats: 1 });
+      },
+      atLeast(2),
+    ],
+    [
+      'a person whose empty PN half is read',
+      (store: Store) => {
+        known(store);
+        store.observeChat({ id: pn, unreadCount: 0 });
+        store.event('history-chunk', { chats: 1 });
+        store.observeChat({
+          id: lid,
+          unreadCount: 3,
+          conversationTimestamp: base,
+        });
+      },
+      exactly(3),
     ],
   ] as const) {
     const directory = temporary();
