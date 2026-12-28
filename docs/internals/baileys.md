@@ -59,7 +59,7 @@ If `pnpm test` fails in `sdk-shapes`, the new SDK emits a different shape; follo
    - every commit on it was authored and committed by `github-actions[bot]`;
    - it only modifies `baileys.json`, `package.json`, and `pnpm-lock.yaml`;
    - it is not behind `main`;
-   - the newest dispatched `CI` run for that exact head passed both required jobs (`Owned Baileys package`, `Lint, format, types, tests and build`).
+   - the newest dispatched `CI` run for that exact head passed the required jobs (`Owned Baileys package`, `Lint, format, types, tests and build`, `All checks`).
 
    The tests job includes the [SDK shape fixtures](#sdk-shape-fixtures), so an SDK that changes a shape the CLI reads keeps the PR red and open; `land` needs no extra rule.
 

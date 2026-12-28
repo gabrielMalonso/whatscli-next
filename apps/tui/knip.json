@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/knip@6.53.0/schema.json",
+  "entry": ["test/*.test.ts", "eslint.config.mjs"],
+  "project": ["{src,test}/**/*.ts"],
+  "ignoreDependencies": ["baileys"],
+  "ignoreBinaries": ["tsc", "eslint", "prettier", "knip"],
+  "ignoreIssues": {
+    "src/{tui,tui-model,tui-view}.ts": ["exports", "types"]
+  }
+}
