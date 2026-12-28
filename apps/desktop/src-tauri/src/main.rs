@@ -42,6 +42,7 @@ enum Message {
         r#type: &'static str,
     },
     /// The notification of a chat was clicked.
+    #[cfg(target_os = "macos")]
     Open {
         r#type: &'static str,
         account: String,
@@ -66,6 +67,7 @@ struct Shell {
     /// When the person heard that closing now means not seeing how an action ends.
     warned: Mutex<Option<Instant>>,
     /// A chat whose notification was clicked before there was a page to open it.
+    #[cfg(target_os = "macos")]
     clicked: Mutex<Option<Message>>,
     #[cfg(target_os = "macos")]
     notifications: Option<notify::Notifications>,
@@ -106,12 +108,13 @@ fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), S
     channel.send(first).map_err(|error| error.to_string())?;
     // A new page has nothing open.
     bridge.set_open_chat(None);
-    let clicked = shell
+    #[cfg(target_os = "macos")]
+    if let Some(clicked) = shell
         .clicked
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .take();
-    if let Some(clicked) = clicked {
+        .take()
+    {
         let _ = channel.send(clicked);
     }
     *listener = Some(channel);
@@ -221,20 +224,38 @@ fn open_clicked(app: &AppHandle, account: &str, jid: &str) {
     }
 }
 
+/// The number for the icon, also while there is no window to set it through.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Default)]
+struct Badge(Arc<Mutex<Option<String>>>);
+
+#[cfg(target_os = "macos")]
+impl Badge {
+    fn set(&self, app: &AppHandle, badge: Option<String>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = badge;
+        self.apply(app);
+    }
+
+    fn apply(&self, app: &AppHandle) {
+        // Held meanwhile, so an older number never comes last.
+        let badge = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_badge_label(badge.clone());
+        }
+    }
+}
+
 /// Hands the news to the system. Only macOS for now.
 #[cfg(target_os = "macos")]
 fn news(
     app: &AppHandle,
+    icon: Badge,
     notifications: Option<notify::Notifications>,
     names: HashMap<String, String>,
 ) -> NewsSink {
     let app = app.clone();
     Arc::new(move |news| match (news, notifications) {
-        (News::Badge(badge), _) => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_badge_label(badge);
-            }
-        }
+        (News::Badge(badge), _) => icon.set(&app, badge),
         (News::Show(notice), Some(notifications)) => {
             let name = names.get(&notice.account).filter(|_| names.len() > 1);
             notifications.show(&notice, name.map(String::as_str));
@@ -258,6 +279,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let listener = Arc::new(Listener::default());
     let path = settings_path(app)?;
     #[cfg(target_os = "macos")]
+    let badge = Badge::default();
+    #[cfg(target_os = "macos")]
     let notifications = {
         let app = app.handle().clone();
         notify::Notifications::start(move |account, jid| {
@@ -280,7 +303,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 let names = accounts
                     .iter()
                     .map(|one| (one.number.clone(), one.name.clone()));
-                Some(news(app.handle(), notifications, names.collect()))
+                Some(news(
+                    app.handle(),
+                    badge.clone(),
+                    notifications,
+                    names.collect(),
+                ))
             };
             #[cfg(not(target_os = "macos"))]
             let news = None;
@@ -294,6 +322,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         bridge,
         listener,
         warned: Mutex::default(),
+        #[cfg(target_os = "macos")]
         clicked: Mutex::default(),
         #[cfg(target_os = "macos")]
         notifications,
@@ -316,6 +345,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 || (tauri::is_dev() && url.as_str().starts_with("http://localhost:1420/"))
         })
         .build()?;
+    #[cfg(target_os = "macos")]
+    badge.apply(app.handle());
     Ok(())
 }
 
