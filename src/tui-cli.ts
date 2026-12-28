@@ -72,7 +72,7 @@ async function main(): Promise<void> {
         rpc(
           directory,
           command,
-          ['send', 'archive', 'mark-read'].includes(command.command)
+          ['send', 'react', 'archive', 'mark-read'].includes(command.command)
             ? undefined
             : 8000,
           undefined,

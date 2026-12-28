@@ -38,7 +38,8 @@ export function mouse(
       x >= item.x && x < item.x + item.w && y >= item.y && y < item.y + item.h,
   );
   if (action === 'press') {
-    if (hit?.action) model.act(hit.action);
+    // A menu takes clicks only once the person can see it.
+    if (hit?.action && view.menu === model.menu) model.act(hit.action);
   } else if (action === 'menu') {
     if (model.menu) model.closeMenu();
     else if (hit?.menu) model.openMenu(hit.menu, { x, y });

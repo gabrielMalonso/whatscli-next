@@ -12,6 +12,7 @@ import type { Span, Style } from './tui-screen.js';
 import {
   filters,
   formatPhone,
+  isEmojiItem,
   messageKey,
   searchMinimum,
 } from './tui-model.js';
@@ -55,6 +56,8 @@ export const color = {
 const chatRows = 4;
 /** Rows of a message result: two of text and the line below them. */
 const foundRows = 3;
+/** An emoji of a menu, two cells wide, and one empty cell on each side. */
+const emojiCells = 4;
 /** Text quoted from another message. */
 const quotedText = 0xc3c6c6;
 /** Quiet background and light text pairs, as WhatsApp gives chats without a photo. */
@@ -112,6 +115,8 @@ export type View = {
   cursor: { x: number; y: number } | null;
   shown: string[];
   pageRows: number;
+  /** The menu that was drawn. */
+  menu: Menu | null;
 };
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -287,7 +292,8 @@ type Bubble = {
   /** Rows drawn over a quote box. */
   quote: { from: number; to: number; fg: number } | null;
   width: number;
-  reactions: string;
+  /** The tag on its last row; empty without one. */
+  reactions: Span[];
   /** The stored message, which a menu can act on. */
   message?: Message;
 };
@@ -312,6 +318,8 @@ function bubble(
     author: Span | null;
     meta: Span[];
     note: string | null;
+    /** A reaction from here on its way. */
+    reacting?: 'adding' | 'removing' | null;
     quoteAuthor: string;
     quoteColor: number;
   },
@@ -391,17 +399,29 @@ function bubble(
   const counts = new Map<string, number>();
   for (const { emoji } of message.reactions)
     if (emoji) counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+  const reactions = [
+    ...[...counts].map(([emoji, count]): Span => ({
+      text: `${safeText(emoji)}${count > 1 ? ` ${count}` : ''}`,
+    })),
+    // In words, so that it cannot be taken for a reaction WhatsApp accepted.
+    ...(options.reacting
+      ? [
+          {
+            text: `${icon.clock} ${options.reacting === 'adding' ? 'reagindo…' : 'removendo…'}`,
+            style: { fg: color.muted, italic: true },
+          },
+        ]
+      : []),
+  ];
   return {
     side: message.fromMe ? 'out' : 'in',
     bg: options.bg,
     rows,
     quote,
     width,
-    reactions: [...counts]
-      .map(
-        ([emoji, count]) => `${safeText(emoji)}${count > 1 ? ` ${count}` : ''}`,
-      )
-      .join(' '),
+    reactions: reactions.flatMap((span, index) =>
+      index ? [{ text: ' ' }, span] : [span],
+    ),
   };
 }
 
@@ -496,6 +516,7 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
             : kind === 'waiting'
               ? `${icon.clock} Aguardando esta mensagem`
               : null,
+          reacting: model.pendingReaction(message),
           quoteAuthor: quotedOwn
             ? 'Você'
             : quoted
@@ -580,7 +601,9 @@ function heights(list: readonly Block[]): { top: number; rows: number }[] {
     // The last row of a bubble and the first of the next one in its group share
     // a screen row, a third each.
     const shared =
-      block.joined && before?.type === 'bubble' && !before.bubble.reactions;
+      block.joined &&
+      before?.type === 'bubble' &&
+      !before.bubble.reactions.length;
     const top = shared ? y - 1 : y;
     const rows = block.bubble.rows.length + 2;
     y = top + rows;
@@ -616,11 +639,16 @@ function drawBubble(
       { fg: color.text },
     );
   }
-  if (item.reactions)
-    canvas.tag(x + 2, y + item.rows.length + 1, ` ${item.reactions} `, {
-      fg: color.text,
-      bg: 0x333636,
-    });
+  if (item.reactions.length) {
+    const tag = [{ text: '  ' }, ...item.reactions, { text: '  ' }];
+    canvas.spans(
+      // Wider than a short bubble, it still ends inside the pane.
+      Math.min(x + 2, area.x + area.w - 2 - spansWidth(tag)),
+      y + item.rows.length + 1,
+      tag,
+      { fg: color.text, bg: 0x333636 },
+    );
+  }
   return { x, w: width };
 }
 
@@ -1451,8 +1479,14 @@ function drawAgents(view: View, model: Model, area: Rect, now: Date): void {
 
 function drawMenu(view: View, menu: Menu): void {
   const { canvas, hits } = view;
-  const w = Math.max(...menu.items.map(({ label }) => textWidth(label))) + 10;
-  const h = menu.items.length + 2;
+  // Emoji are cells of one row; the other items have a row each below it.
+  const emoji = menu.items.filter(isEmojiItem).length;
+  const above = emoji ? emoji - 1 : 0;
+  const w = Math.max(
+    emoji * emojiCells + 4,
+    ...menu.items.map(({ label }) => textWidth(label) + 10),
+  );
+  const h = menu.items.length - above + 2;
   const { width, height } = canvas;
   // Away from the pointer, on the side that has room.
   const { x: px, y: py } = menu.at;
@@ -1469,7 +1503,29 @@ function drawMenu(view: View, menu: Menu): void {
   // The border takes the click without closing.
   hits.push({ x, y, w, h });
   for (const [index, item] of menu.items.entries()) {
-    const row = y + 1 + index;
+    if (isEmojiItem(item)) {
+      const left = x + 2 + index * emojiCells;
+      const selected = index === menu.selected;
+      canvas.tag(left, y + 1, item.label, {
+        fg: color.text,
+        bg: item.mine
+          ? selected
+            ? color.green
+            : color.own
+          : selected
+            ? color.pointed
+            : color.menu,
+      });
+      hits.push({
+        x: left,
+        y: y + 1,
+        w: emojiCells,
+        h: 1,
+        action: { do: 'choose', index },
+      });
+      continue;
+    }
+    const row = y + 1 + index - above;
     if (index === menu.selected)
       canvas.tag(x + 1, row, ' '.repeat(w - 4), {
         fg: color.text,
@@ -1513,6 +1569,7 @@ export function render(
     cursor: null,
     shown: [],
     pageRows: 10,
+    menu: null,
   };
   model.painted.clear();
   if (width < 44 || height < 16) {
@@ -1559,5 +1616,6 @@ export function render(
   }
   if (model.menu && !menuStands(model, model.menu)) model.menu = null;
   if (model.menu) drawMenu(view, model.menu);
+  view.menu = model.menu;
   return view;
 }
