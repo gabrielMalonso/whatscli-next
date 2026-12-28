@@ -339,7 +339,7 @@ export class ListModel {
 
   /** The chat of a found message, once it was read. */
   chat(jid: string): ChatRow | undefined {
-    return this.pool?.rows.find((chat) => chat.jid === jid);
+    return this.pool?.rows.find((chat) => chat.jids.includes(jid));
   }
 
   /** What the screen shows of `items`, so that only that is read. */
@@ -407,7 +407,7 @@ export class ListModel {
   /** Opens a chat, or a message in its chat. Nothing is marked read. */
   pick(key: string): void {
     const item = this.items.find((item) => item.key === key);
-    if (item?.type === 'chat') this.start(item.chat.jid, null);
+    if (item?.type === 'chat') this.start(item.chat.jid, null, item.chat.jids);
     else if (item?.type === 'found')
       this.start(item.found.jid, item.found.brief.id);
     else return;
@@ -415,16 +415,26 @@ export class ListModel {
     this.emit(false);
   }
 
-  private start(jid: string, messageId: string | null): void {
+  private start(
+    jid: string,
+    messageId: string | null,
+    jids: readonly string[] = [jid],
+  ): void {
     const { opened } = this;
-    if (opened?.jid === jid && !opened.messageId && !messageId) return;
+    if (opened && jids.includes(opened.jid) && !opened.messageId && !messageId)
+      return;
     this.opened = { jid, messageId, turn: (opened?.turn ?? 0) + 1 };
   }
 
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */
   get active(): number {
+    // A row's own address can change to the person's other one.
     const at = (key: string) =>
-      this.items.findIndex((item) => item.key === key);
+      this.items.findIndex((item) =>
+        item.type === 'chat'
+          ? item.chat.jids.some((jid) => `chat:${jid}` === key)
+          : item.key === key,
+      );
     const cursor = this.cursor === null ? -1 : at(this.cursor);
     if (cursor >= 0 || !this.opened || this.searchText) return cursor;
     return at(`chat:${this.opened.jid}`);

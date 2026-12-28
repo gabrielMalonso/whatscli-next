@@ -32,7 +32,7 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 ## The chat list
 
-It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats with only system notices and status posts are hidden. A chat is one row of the runtime: the app joins no phone-number and LID chats itself.
+It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats with only system notices and status posts are hidden. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
 - A green square is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; a LID without a name stays as it is, in gray.
 - One tick is sent, two are delivered, two in blue are read. The small robot marks what an agent sent.

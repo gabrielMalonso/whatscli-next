@@ -1,7 +1,6 @@
 /**
  * What a row says about the last message. `mediaKinds`, `kindOf`, `latestReaction` and the
- * wording come from the CLI's terminal interface (`src/tui-model.ts` and `src/tui-view.ts`
- * of #119).
+ * wording come from the CLI's terminal interface (`apps/tui/src`, #119).
  */
 import { record } from '../json.ts';
 import { list, number, strange, text } from './rows.ts';

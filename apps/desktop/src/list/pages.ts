@@ -136,7 +136,11 @@ export class Pages {
   private join(): void {
     const seen = new Set<string>();
     this.rows = this.pages.flatMap((page) =>
-      page.rows.filter(({ jid }) => !seen.has(jid) && seen.add(jid)),
+      page.rows.filter(({ jids }) => {
+        if (jids.some((jid) => seen.has(jid))) return false;
+        for (const jid of jids) seen.add(jid);
+        return true;
+      }),
     );
   }
 }

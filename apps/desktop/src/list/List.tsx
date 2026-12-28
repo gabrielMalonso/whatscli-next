@@ -181,7 +181,9 @@ export function List({
     active >= first && active < end ? `item-${active}` : undefined;
   const isOpened = (item: Item) =>
     item.type === 'chat'
-      ? item.chat.jid === opened?.jid && !(model.searchText && opened.messageId)
+      ? !!opened &&
+        item.chat.jids.includes(opened.jid) &&
+        !(model.searchText && opened.messageId)
       : item.type === 'found' &&
         item.found.jid === opened?.jid &&
         item.found.brief.id === opened.messageId;

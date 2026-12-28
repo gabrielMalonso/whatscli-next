@@ -1,7 +1,7 @@
 /**
  * Text rules of the list. `plainSearch`, `excerpt`, `formatPhone`, `labelName`, `initials`,
- * `rich` and the day labels come from the CLI's terminal interface (`src/tui-model.ts`,
- * `src/tui-view.ts` and `src/tui-screen.ts` of #119), so both say the same thing.
+ * `rich` and the day labels come from the CLI's terminal interface (`apps/tui/src`, #119),
+ * so both say the same thing.
  */
 
 const segments = new Intl.Segmenter('pt-BR');

@@ -13,6 +13,7 @@ type Row = {
   unread?: boolean;
   name?: string;
   deleted?: boolean;
+  joined?: string[];
 };
 const agent = 'agent-message';
 
@@ -36,9 +37,19 @@ function setup(rows: Row[]) {
         .toSorted((a, b) => b.at - a.at)
         .slice(command.offset, command.offset + command.limit)
         .map(
-          ({ jid, at, listed = true, own = false, unread, name, deleted }) => ({
+          ({
+            jid,
+            at,
+            listed = true,
+            own = false,
+            unread,
+            name,
+            deleted,
+            joined,
+          }) => ({
             jid,
             name: name ?? null,
+            ...(joined && { joined: { jid, jids: joined } }),
             contact: null,
             unread: unread ?? false,
             pending: {},
@@ -264,4 +275,35 @@ test('the arrows start at the open chat and skip headings', async () => {
   model.search('@lid');
   await rest();
   assert.equal(model.active, -1);
+});
+
+test('an open chat stays the same one when the runtime joins it under its other address', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rows: Row[] = many(150);
+  rows[120]!.jid = '12025550101@s.whatsapp.net';
+  const { model, state, look } = setup(rows);
+  model.show();
+  await rest();
+  await look(110, 125);
+  model.pick('chat:12025550101@s.whatsapp.net');
+  const { opened } = model;
+  // It moves up as the LID, while the page it was in may still hold the number.
+  const jids = ['3@lid', '12025550101@s.whatsapp.net'];
+  state.rows = rows.filter((_, index) => index !== 120);
+  state.rows[3] = { ...rows[3]!, joined: jids };
+  model.change();
+  await rest();
+  assert.equal(model.active, 3);
+  assert.equal(
+    model.items.filter(
+      (item) => item.type === 'chat' && jids.includes(item.chat.jid),
+    ).length,
+    1,
+  );
+  model.pick('chat:3@lid');
+  assert.equal(model.opened, opened);
+  // A found message keeps the address it is stored under.
+  model.search('ol');
+  await rest();
+  assert.equal(model.chat(jids[1]!)?.jid, '3@lid');
 });

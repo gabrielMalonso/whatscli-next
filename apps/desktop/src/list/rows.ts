@@ -5,6 +5,11 @@ import type { Label } from './text.ts';
 /** What the list keeps of a chat. */
 export type ChatRow = {
   jid: string;
+  /**
+   * Every address of the person, when the runtime joined two chats into this row. `jid` can
+   * later change from one to the other, and a found message keeps the one it is stored under.
+   */
+  jids: readonly string[];
   title: string;
   /** False for an identifier nobody named, which must not look like a name. */
   named: boolean;
@@ -81,8 +86,12 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
   );
   const title =
     name ?? (phone ? formatPhone(oneLine(phone)) : addressTitle(jid));
+  const joined = list(record(row.joined)?.jids).filter(
+    (item) => typeof item === 'string',
+  );
   return {
     jid,
+    jids: [...new Set([jid, ...joined])],
     title,
     named: name !== null || title !== oneLine(jid),
     phone,
