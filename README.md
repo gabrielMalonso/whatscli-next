@@ -62,6 +62,12 @@ Agent / CLI  ──▶  Private Unix Socket (0600)  ──▶  Daemon (single wr
 - **One account per data directory**: credentials, SQLite store, request keys, and daemon lock stay isolated per session.
 - **Scope guardrails**: run with `start --offline` for local-only inspection, `start --allow-jid EXACT_JID` to restrict operations to one chat, and `--expect-account` to prevent acting on the wrong linked number.
 
+## Three separate items
+
+- **The CLI**, at the root of this repository: what agents use, and what the rest of this page is about.
+- **The terminal interface**, in [`apps/tui`](apps/tui/README.md): for people, installed only by who wants it.
+- **The desktop app**, on its way to `apps/desktop`: for people, installed only by who wants it.
+
 ## Quick start
 
 Requires **Node.js 24.18+ (24.x)** and **pnpm 10.24.0** (Linux tested; macOS uses the same Unix socket design but is unverified; installed from source, no npm package published).

@@ -28,6 +28,8 @@ pnpm verify:build
 
 The [CI workflow](.github/workflows/ci.yml) runs these checks without an account or secrets. A separate package check runs `pnpm sdk:verify` against our pinned compiled SDK release. SDK source maintenance, tests and releases belong to [gabrielMalonso/Baileys](https://github.com/gabrielMalonso/Baileys); see the [dependency guide](docs/internals/baileys.md).
 
+The terminal interface in [`apps/tui`](apps/tui/AGENTS.md) has its own package, checks and CI job. It compiles modules of `src/`, so its job also runs when those change.
+
 ## Making a change
 
 Keep each PR focused on one problem, with relevant regression tests and usage documentation. Follow existing TypeScript conventions and the pinned Baileys API. Add abstractions or dependencies only when needed.

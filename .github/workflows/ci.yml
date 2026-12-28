@@ -16,6 +16,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which optional jobs a pull request needs. A skipped job reports
+  # success, so it never blocks a merge; a path filter on a workflow would.
+  changes:
+    name: Find what changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tui: ${{ steps.paths.outputs.tui }}
+    steps:
+      - name: Check out the merge result and its base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Compare a pull request with its base
+        id: paths
+        if: github.event_name == 'pull_request'
+        run: |
+          # The terminal interface compiles modules of src/ and the shared fixtures.
+          if git diff --quiet HEAD^1 HEAD -- apps/tui src test/fixtures/responses.ts \
+            package.json pnpm-lock.yaml tsconfig.json eslint.config.mjs .prettierrc.json \
+            .github/workflows/ci.yml
+          then echo "tui=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  tui:
+    name: Terminal interface
+    needs: changes
+    # Runs unless the job above proved that nothing it uses changed.
+    if: ${{ !cancelled() && needs.changes.outputs.tui != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          run_install: false
+
+      - name: Install the CLI's dependencies, which it compiles with
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install its own dependencies
+        run: pnpm --dir apps/tui install --frozen-lockfile --ignore-scripts
+
+      - name: Lint
+        run: pnpm --dir apps/tui lint
+
+      - name: Check formatting
+        run: pnpm --dir apps/tui format:check
+
+      - name: Check types
+        run: pnpm --dir apps/tui check
+
+      - name: Build and test offline fixtures
+        run: pnpm --dir apps/tui test
+
   sdk:
     name: Owned Baileys package
     runs-on: ubuntu-24.04
