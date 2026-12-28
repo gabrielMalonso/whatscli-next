@@ -147,13 +147,14 @@ test('observeProcess starts/stops sampler on toggle and stays stopped after stop
     return queryObservability(dir, {}).matched;
   };
   assert.equal(samples(), 0);
-  configureObservability(dir, true);
   // status() reconciles on its own, so until a sample appears only the watcher can start it.
-  const deadline = Date.now() + 5000;
-  while (samples() === 0) {
+  // On macOS a new watcher misses changes for a moment, so the change is repeated.
+  const deadline = Date.now() + 10_000;
+  do {
     assert.ok(Date.now() < deadline, 'the watcher never started the sampler');
-    await delay(10);
-  }
+    configureObservability(dir, true);
+    await delay(50);
+  } while (samples() === 0);
   assert.equal(proc.status().samplerActive, true);
   configureObservability(dir, false);
   assert.equal(proc.status().samplerActive, false);
