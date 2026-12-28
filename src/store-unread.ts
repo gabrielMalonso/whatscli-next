@@ -321,25 +321,22 @@ export class UnreadNumber {
       const read = this.store.get<OwnReadCoverage>('own-read', half);
       return read ? [read] : [];
     });
-    return Math.max(
-      0,
-      ...this.store
-        .statement(
-          `SELECT m.id,m.timestamp ${counted}
-            WHERE m.jid IN (?,?) AND m.from_me=0 AND a.unavailable=1`,
-        )
-        .all(halves[0]!, halves[1] ?? null)
-        .filter((row) => {
-          const timestamp = Number(row.timestamp);
-          return !reads.some(
-            (read) =>
-              timestamp < read.timestamp ||
-              (timestamp === read.timestamp &&
-                read.ids.includes(String(row.id))),
-          );
-        })
-        .map((row) => Number(row.timestamp)),
-    );
+    for (const row of this.store
+      .statement(
+        `SELECT m.id,m.timestamp ${counted}
+          WHERE m.jid IN (?,?) AND m.from_me=0 AND a.unavailable=1
+          ORDER BY m.timestamp DESC`,
+      )
+      .iterate(halves[0]!, halves[1] ?? null)) {
+      const timestamp = Number(row.timestamp);
+      const read = reads.some(
+        (one) =>
+          timestamp < one.timestamp ||
+          (timestamp === one.timestamp && one.ids.includes(String(row.id))),
+      );
+      if (!read) return timestamp;
+    }
+    return 0;
   }
 
   /** Before a message from history is stored: read or not, it never counts. */
@@ -361,6 +358,7 @@ export class UnreadNumber {
         at: base.at,
         ...(base.after ? { after: base.after } : {}),
         ...(base.joined ? { joined: true as const } : {}),
+        ...(base.seen ? { seen: base.seen } : {}),
         doubt: Math.max(timestamp, base.doubt ?? 0),
       } satisfies UnreadBase);
     }
@@ -610,7 +608,8 @@ export class UnreadNumber {
               b.id IS NULL
               OR json_extract(r.json,'$.timestamp')>json_extract(b.json,'$.timestamp')
               OR (json_extract(b.json,'$.total')>0
-                AND json_extract(r.json,'$.readAt')*1000>=json_extract(b.json,'$.at')))
+                AND json_extract(r.json,'$.readAt')*1000>=json_extract(b.json,'$.at')
+                AND json_extract(r.json,'$.readAt')<>COALESCE(json_extract(b.json,'$.seen'),0)))
             LIMIT 1`,
         )
         .get() !== undefined
@@ -737,17 +736,15 @@ export class UnreadNumber {
           WHERE m.jid=? AND m.from_me=0`,
       )
       .all(jid);
-    const fromHistory = rows.filter(
-      (row) => !journal.live.has(`${jid} ${String(row.id)}`),
-    );
     // A history total is only known to be later than the newest readable message
     // that came with it: not than an own or an unavailable one.
-    const made = Math.max(
-      0,
-      ...fromHistory
-        .filter((row) => !row.unavailable)
-        .map((row) => Number(row.timestamp)),
-    );
+    let made = 0;
+    let historyEnd = 0;
+    for (const row of rows) {
+      if (journal.live.has(`${jid} ${String(row.id)}`)) continue;
+      historyEnd = Math.max(historyEnd, Number(row.timestamp));
+      if (!row.unavailable) made = Math.max(made, Number(row.timestamp));
+    }
     // A count nothing in the journal explains is the phone's, from history.
     const total = count > 0 && !journal.countEvents.has(jid);
     if (
@@ -760,16 +757,13 @@ export class UnreadNumber {
           count
       )
     )
-      return readTo(
-        Math.max(
-          read.timestamp,
-          ...fromHistory.map((row) => Number(row.timestamp)),
-        ),
-      );
+      return readTo(Math.max(read.timestamp, historyEnd));
+    const seen = this.store.get<OwnReadCoverage>('own-read', jid)?.readAt;
     return {
       total: count,
       timestamp: newest,
       at: made * 1000,
+      ...(seen ? { seen } : {}),
       ...(read.timestamp > 0 ? { after: read.timestamp } : {}),
       ...(this.store.halves(jid).length > 1 ? { joined: true as const } : {}),
       doubt: newest,

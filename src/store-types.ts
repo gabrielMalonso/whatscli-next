@@ -231,7 +231,8 @@ export type OwnReadCoverage = {
  * is when it was learned; for a history total, the newest message it was made
  * with. `doubt` makes the number a lower bound until a read goes past that
  * second. A total also keeps `after`, up to where the chat was read before it,
- * and `joined`, when it covers a person's two JIDs.
+ * and `joined`, when it covers a person's two JIDs. `seen` is the read time of
+ * the own receipt a seeded total already took into account.
  */
 export type UnreadBase = {
   total: number;
@@ -241,6 +242,7 @@ export type UnreadBase = {
   doubt?: number;
   after?: number;
   joined?: true;
+  seen?: number;
 };
 
 /** Unread messages of a chat; `atLeast` when some may be missing from `count`. */
