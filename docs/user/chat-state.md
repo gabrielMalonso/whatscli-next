@@ -21,7 +21,7 @@ Pass `--if-latest-incoming ID|none` on `read`, `unread`, `archive`, or `unarchiv
 
 ### What counts as incoming
 
-Counts: any `fromMe: false` message in that exact JID, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed).
+Counts: any `fromMe: false` message in that exact JID, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed), except a `CIPHERTEXT` row whose content did arrive and is only a reaction or a protocol/edit envelope.
 
 - While any counted incoming message in the chat has `available: false` (undecryptable/missing content), the guard refuses with `reason: "unavailable-incoming"` and lists them in `details.unavailableIncoming`.
 - When an unavailable message later gains content, it moves to the newest storage position so it will not be skipped.

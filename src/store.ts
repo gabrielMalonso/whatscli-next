@@ -2374,7 +2374,8 @@ export class Store {
       return false;
     const previous = this.message(message.key);
     return (
-      previous?.messageStubType == null &&
+      // UNKNOWN (0) is no stub, as in the classification.
+      !previous?.messageStubType &&
       !!getContentType(normalizeMessageContent(previous?.message))
     );
   }
@@ -3443,6 +3444,40 @@ export class Store {
           ? [{ rowid: Number(row.rowid), message, target }]
           : [];
       });
+  }
+
+  /**
+   * One-off repair, run once per data directory when the runtime starts. Builds
+   * before #38 let a failed replay leave its CIPHERTEXT stub on a decoded
+   * message, and a reaction stored that way was flagged as an incoming message
+   * without content. Clears the flag of the rows that do not count; every other
+   * row keeps its flag and position. One transaction with its completion marker;
+   * sends nothing.
+   */
+  repairEnvelopeArrivals(): void {
+    const marker = 'envelope-arrivals';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      let excluded = 0;
+      const rows = this.statement(
+        `SELECT m.jid,m.id,m.participant,m.json
+          FROM message_arrivals a JOIN messages m ON m.jid=a.jid AND m.id=a.id
+          AND m.from_me=0 AND m.participant=a.participant
+          WHERE a.unavailable=1`,
+      ).all();
+      for (const row of rows) {
+        if (isIncomingUserMessage(decodeMessage(String(row.json)))) continue;
+        this.recordArrival(
+          String(row.jid),
+          String(row.id),
+          String(row.participant),
+          0,
+        );
+        excluded++;
+      }
+      if (excluded) this.event('envelope-arrivals-repaired', { excluded });
+      this.set('store-repair', marker, { at: Date.now(), excluded });
+    });
   }
 
   private observeMessageEdit(envelope: WAMessage): void {

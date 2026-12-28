@@ -146,6 +146,12 @@ export function createRuntime(
     // Rolled back whole, like the archive repair above.
     store.event('own-read-receipts-repair-failed', {});
   }
+  try {
+    store.repairEnvelopeArrivals();
+  } catch {
+    // Rolled back whole, like the archive repair above.
+    store.event('envelope-arrivals-repair-failed', {});
+  }
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
   type ExecutionState = {
