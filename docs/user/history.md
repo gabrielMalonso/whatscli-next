@@ -15,8 +15,8 @@ node dist/src/cli.js group --jid '120363000000000001@g.us'
 
 - **State filters**: `--unread` and `--archived` accept `true|false|unknown|not-true` (combined with AND).
   - Use `--archived not-true` for triage queues: it includes `archived: false` and unknown `archived: null` (`--archived false` hides chats whose archive state was never observed).
-  - By default, filters match the `archived`/`unread` values shown, plus pending intents for boolean/`not-true` filters (`matchedBy.FIELD: "pending-intent"`, while the field stays `null`). Accepted or derived archive state ([archive answer](chat-state.md#archive-answer)) is reported as `matchedBy.archived: "server-accepted" | "own-send"`.
-  - Add `--observed-only` to match only SDK-observed state: pending intents and accepted or derived archive state count as unknown there, so `--archived unknown --observed-only` can return a row showing `archived: true`.
+  - By default, filters match the `archived`/`unread` values shown, plus pending intents for boolean/`not-true` filters (`matchedBy.FIELD: "pending-intent"`, while the field stays `null`). Accepted or derived archive state ([archive answer](chat-state.md#archive-answer)) is reported as `matchedBy.archived: "server-accepted" | "own-send"`, and an accepted `read` ([read answer](chat-state.md#read-answer)) as `matchedBy.unread: "server-accepted"`.
+  - Add `--observed-only` to match only SDK-observed state: pending intents, accepted reads and accepted or derived archive state count as unknown there, so `--archived unknown --observed-only` can return a row showing `archived: true`.
 - **Kinds (`--kind`)**: comma-separated filter applied before `--limit`/`--offset` (`all`, `direct`, `group`, `broadcast`, `other`). Derived strictly from the exact JID (`@s.whatsapp.net`/`@lid`, `@g.us`, `@broadcast`, everything else).
 - **Enrichment (`--include`)**:
   - `contact`: adds the [contact summary](identity.md#contact-summary) for PN/LID chats (`null` for groups/broadcasts).

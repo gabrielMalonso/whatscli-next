@@ -129,9 +129,11 @@ for (const [command, value, field, expected] of [
       assert.equal(request.acceptance, 'unknown');
       assert.equal(object(request.appStateResponse).status, 'version-matched');
       assert.equal(object(request.appStateResponse).version, 1);
-      // An accepted archive patch is in effect with its basis; WhatsApp never
-      // echoes it back. A read patch keeps waiting for an observation.
-      const accepted = command === 'archive';
+      // An accepted archive or read patch is in effect with its basis; WhatsApp
+      // never echoes it back. An unread patch keeps waiting for an observation.
+      const basisField =
+        command === 'archive' ? 'archivedBasis' : 'unreadBasis';
+      const accepted = field === 'archived' || value;
       assert.deepEqual(result.feedback, {
         serverResponse: 'version-matched',
         stateObservation: accepted ? 'accepted' : 'pending',
@@ -140,7 +142,7 @@ for (const [command, value, field, expected] of [
       if (accepted) {
         assert.equal(chat[field], expected);
         assert.deepEqual(chat.pending, {});
-        const basis = object(chat.archivedBasis);
+        const basis = object(chat[basisField]);
         assert.equal(typeof basis.at, 'number');
         assert.deepEqual(basis, {
           source: 'server-accepted',
@@ -161,10 +163,7 @@ for (const [command, value, field, expected] of [
       assert.deepEqual(compact.feedback, result.feedback);
       assert.deepEqual(compact.request, request);
       assert.deepEqual(object(compact.localChat).pending ?? {}, chat.pending);
-      assert.deepEqual(
-        object(compact.localChat).archivedBasis,
-        chat.archivedBasis,
-      );
+      assert.deepEqual(object(compact.localChat)[basisField], chat[basisField]);
       assert.doesNotMatch(
         JSON.stringify([
           result,
@@ -190,7 +189,8 @@ for (const [command, value, field, expected] of [
       assert.deepEqual(replay.request, request);
       assert.deepEqual(replay.feedback, {
         serverResponse: 'version-matched',
-        stateObservation: command === 'archive' ? 'accepted' : 'pending',
+        stateObservation:
+          command === 'archive' || value ? 'accepted' : 'pending',
       });
     } finally {
       await offline.close();

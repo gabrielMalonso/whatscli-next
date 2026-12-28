@@ -146,6 +146,12 @@ export function createRuntime(
     // Rolled back whole, like the archive repair above.
     store.event('own-read-receipts-repair-failed', {});
   }
+  try {
+    store.repairAcceptedReads();
+  } catch {
+    // Rolled back whole, like the archive repair above.
+    store.event('accepted-reads-repair-failed', {});
+  }
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
   type ExecutionState = {
@@ -1054,9 +1060,8 @@ export function createRuntime(
     ): void => {
       if (!chat.id) return;
       const jid = chat.id;
-      const pending = store.get<PendingChatState>('pending-chat', jid) ?? {};
       const pendingKeys = {
-        unread: pending.unread?.key ?? null,
+        unread: store.readIntentKey(jid),
         archived: store.archiveIntentKey(jid),
       };
       // A conditional capture can activate later; a PN intent persisted after
@@ -1131,7 +1136,12 @@ export function createRuntime(
           const replayTimes = store.failedReplayTimes(history.messages);
           for (const chat of history.chats)
             if (chat.id) captureChat(chat, true, replayTimes.get(chat.id));
+          store.announceMessages(history.messages);
         });
+      }
+      if (event === 'messages.upsert') {
+        const { messages } = value as BaileysEventMap['messages.upsert'];
+        persistAll(() => store.announceMessages(messages));
       }
       return emit(event, value);
     };
@@ -1799,6 +1809,15 @@ export function createRuntime(
           },
           async () => {
             const lastMessages = messageRange();
+            if (owner && command.command === 'mark-read' && command.value)
+              persistAs(owner, () =>
+                store.trackReadRange(command.key, command.jid, {
+                  lastMessageTimestamp: lastMessages.lastMessageTimestamp,
+                  ids: (lastMessages.messages ?? []).flatMap(
+                    ({ key }) => key?.id ?? [],
+                  ),
+                }),
+              );
             const modification =
               command.command === 'archive'
                 ? { archive: command.value, lastMessages }
@@ -1813,6 +1832,10 @@ export function createRuntime(
         const localChat = store.chatView(command.jid);
         const field = command.command === 'archive' ? 'archived' : 'unread';
         const pending = localChat?.pending[field];
+        const basis =
+          field === 'archived'
+            ? localChat?.archivedBasis
+            : localChat?.unreadBasis;
         const guardFeedback = () => {
           if (guard === undefined) return {};
           if ((localChat?.latestIncoming?.id ?? null) === guard)
@@ -1835,8 +1858,8 @@ export function createRuntime(
               ? pending.key === request.key
                 ? 'pending'
                 : 'superseded'
-              : field === 'archived' && localChat?.archivedBasis
-                ? localChat.archivedBasis.key === request.key
+              : basis
+                ? basis.key === request.key
                   ? 'accepted'
                   : 'superseded'
                 : typeof localChat?.[field] === 'boolean'
