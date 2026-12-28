@@ -260,6 +260,28 @@ test('Enter sends once with an own key and shows the message as written here', a
   assert.ok(!model.agentAttempts.some(({ key }) => key.startsWith(ownKey)));
 });
 
+test('what the desktop app sent is the owner’s, not an agent’s', async () => {
+  const sentBy = (prefix: string) =>
+    open(async (command) => {
+      const response = await demoCall(command);
+      if (command.command !== 'events') return response;
+      const rows = response.data as { data: { key?: string } }[];
+      const data = rows.map((row) =>
+        row.data.key
+          ? { ...row, data: { ...row.data, key: prefix + row.data.key } }
+          : row,
+      );
+      return { ...response, data };
+    });
+  const bubble = /Combinado: quinta, entre 9h e 11h\. .*agente {2}16:03/;
+  const agents = await sentBy('');
+  assert.match(agents.screen().canvas.plain().join('\n'), bubble);
+  assert.ok(agents.model.agentAttempts.length > 0);
+  const app = await sentBy('whatscli-desktop-');
+  assert.doesNotMatch(app.screen().canvas.plain().join('\n'), bubble);
+  assert.deepEqual(app.model.agentAttempts, []);
+});
+
 test('an unconfirmed send stays marked and is never repeated', async () => {
   for (const code of ['TIMEOUT', 'PROTOCOL', 'LOCAL_STATE'] as const) {
     const { model, commands, screen, press } = await open(async (command) => {

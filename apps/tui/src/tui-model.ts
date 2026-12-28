@@ -134,8 +134,11 @@ export type Menu = MenuTarget & {
 };
 
 export const filters: readonly Filter[] = ['all', 'unread', 'archived'];
-/** Keys of messages typed in this program; every other recorded key is an agent's. */
+/** Keys of messages typed in this program. */
 export const ownKey = 'whatscli-tui-';
+/** The owner also types in the desktop app (apps/desktop). Every other key is an agent's. */
+const byOwner = (key: string): boolean =>
+  key.startsWith(ownKey) || key.startsWith('whatscli-desktop-');
 /** The emoji WhatsApp offers first, in the form phones send. */
 export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 /** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
@@ -681,11 +684,12 @@ export class Model {
       ? this.byMessage.get(message.id ?? '')
       : undefined;
     if (!attempt) return 'device';
-    return attempt.key.startsWith(ownKey) ? 'here' : 'agent';
+    if (attempt.key.startsWith(ownKey)) return 'here';
+    return byOwner(attempt.key) ? 'device' : 'agent';
   }
 
   get agentAttempts(): Attempt[] {
-    return this.attempts.filter((attempt) => !attempt.key.startsWith(ownKey));
+    return this.attempts.filter((attempt) => !byOwner(attempt.key));
   }
 
   /** Whether this chat's messages are open and drawn. */
