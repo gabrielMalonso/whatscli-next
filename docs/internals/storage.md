@@ -2,12 +2,16 @@
 
 SQLite belongs exclusively to the single runtime. Responsibilities are split across:
 
-- `store.ts`: observations, visibility, identity, intents, and prepared-statement caching.
+- `store.ts`: the database, its transactions and journal, observations, chat state, intents, and prepared-statement caching. Callers outside use only this class.
+- `store-contacts.ts`: PN/LID mappings, contact names, and the two halves of a person.
+- `store-messages.ts`: one stored message: visibility, deletion, redaction, and edit targets.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
 - `store-classify.ts`: pure message/incoming/person-message classification helpers.
 - `store-codec.ts`: pinned Baileys protobuf JSON serialization and enum recovery.
 - `auth.ts`: Signal/auth key persistence (batched `getMany` reads and transactional `set` writes).
+
+Each part of the store is a class that receives only the functions it needs, never the `Store` itself.
 
 ## Tables, indexes, and query performance
 
