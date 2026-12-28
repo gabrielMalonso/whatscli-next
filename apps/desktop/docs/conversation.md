@@ -26,7 +26,7 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 
 `Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
 
-- **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed.
+- **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed. So does coming back to an account whose chat stayed open. A kept draft is continued from its end.
 - **Answers**: the arrow beside a message. It is offered only for what the runtime can quote: text and captions, stored where the answer will go. Esc or the X cancels it.
 - **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.

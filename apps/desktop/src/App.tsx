@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Closing } from './closing.ts';
@@ -90,6 +96,8 @@ function Chats({
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Coming back to an account whose conversation stayed open is like opening it.
+  useLayoutEffect(() => box.current?.focus(), []);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
   return (

@@ -23,16 +23,18 @@ body {
   height: 100%;
 }
 
+/* At the top, clear of the text box, and never in the way of a click. */
 .closing {
   position: fixed;
-  bottom: var(--space-page);
-  left: 50%;
+  inset: var(--space) var(--space) auto;
+  width: fit-content;
+  margin: 0 auto;
   padding: var(--space) var(--space-large);
   border: var(--separator) solid var(--waiting);
   border-radius: var(--bubble-radius);
   background: var(--selected);
   color: var(--waiting);
-  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .accounts {
@@ -112,9 +114,11 @@ body {
 
 .account .state {
   gap: calc(var(--space) / 2);
+  white-space: nowrap;
 }
 
 .state::before {
+  flex: none;
   content: '';
   width: var(--mark);
   height: var(--mark);
