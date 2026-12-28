@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { tempDir } from './helpers.js';
 
 /** Start the real test script on one fictional test file that leaves a directory behind. */
-function start(t: TestContext, ending: string) {
+function start(t: TestContext, ending: string, limitMs?: number) {
   const root = tempDir(t);
   const temporary = join(root, 'tmp');
   mkdirSync(join(temporary, 'neighbor'), { recursive: true });
@@ -28,6 +28,7 @@ test('fictional', async () => {
 `,
   );
   const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: temporary };
+  if (limitMs) env.TEST_RUN_LIMIT_MS = String(limitMs);
   // Otherwise Node skips a test runner started inside a test.
   delete env.NODE_TEST_CONTEXT;
   const child = spawn(
@@ -87,3 +88,13 @@ test(
     assert.deepEqual(run.left(), ['neighbor']);
   },
 );
+
+test('a test run that never ends is stopped and fails', async (t) => {
+  const run = start(
+    t,
+    'await new Promise((done) => setTimeout(done, 60000));',
+    1500,
+  );
+  const [code] = await run.closed;
+  assert.notEqual(code, 0);
+});

@@ -14,23 +14,30 @@ node dist/src/cli.js help
 
 Read the [architecture overview](docs/internals/overview.md) and [repository instructions](AGENTS.md) before changing runtime behavior.
 
-Before submitting a change, run:
+Before submitting a change, run `pnpm verify`. It compares the branch with `origin/main` and runs every check that the changes can break, in the CLI and in both apps, then prints the output of the ones that failed. `pnpm verify --all` runs everything, and `pnpm verify lint knip` only those steps.
 
-```sh
-pnpm lint
-pnpm format:check
-pnpm check
-pnpm test
-pnpm verify:build
-```
-
-`pnpm test` builds the project before running the offline suite. It gives the tests a private temporary directory and removes it at the end, also when a test fails. To run one file the same way, use `pnpm test dist/test/<name>.test.js`; a direct `node --test` leaves its fixtures in the system temporary directory. Run `verify:build` after the final build/test to detect missing, stale, or unexpected output. Use `pnpm format` for mechanical formatting, and review those changes separately from behavior changes.
+`pnpm test` builds the project before running the offline suite. It gives the tests a private temporary directory and removes it at the end, also when a test fails. To run one file the same way, use `pnpm test dist/test/<name>.test.js`; a direct `node --test` leaves its fixtures in the system temporary directory. Use `pnpm format` for mechanical formatting, and review those changes separately from behavior changes.
 
 The [CI workflow](.github/workflows/ci.yml) runs these checks without an account or secrets. A separate package check runs `pnpm sdk:verify` against our pinned compiled SDK release. SDK source maintenance, tests and releases belong to [gabrielMalonso/Baileys](https://github.com/gabrielMalonso/Baileys); see the [dependency guide](docs/internals/baileys.md).
 
 The terminal interface in [`apps/tui`](apps/tui/AGENTS.md) has its own package, checks and CI job. It compiles modules of `src/`, so its job also runs when those change.
 
-The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which runs only when the app changes.
+The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which CI calls only when the app changes. The `All checks` job passes when every job that a change needed has passed.
+
+### What the checks look for
+
+| Check             | Fails when                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint`            | ESLint finds a problem, including a promise that nobody awaits                                                                                          |
+| `knip`            | a file, export or dependency is unused                                                                                                                  |
+| `health`          | a test cited in [decisions](docs/decisions.md) or a documentation link does not exist; a module crosses a boundary or a cycle; a file is over its limit |
+| `health:tokens`   | the help or a compact response grew                                                                                                                     |
+| `health:contract` | the CLI's responses changed and the desktop app's copy did not                                                                                          |
+| `verify:build`    | `dist` has missing, stale or unexpected output                                                                                                          |
+
+Findings that existed when a check arrived are listed in `eslint-suppressions.json`, the `ignoreIssues` of each `knip.json`, and `scripts/limits.json`. Remove an entry when you fix it (`pnpm lint --prune-suppressions`, `node scripts/health.ts lines tokens --lower`). To raise a limit, edit it by hand and say why in the PR.
+
+`pnpm prove` shows that a fix is tested: it runs the branch's changed tests on the code of the merge base, where at least one must fail, and on the branch, where all must pass.
 
 ## Making a change
 

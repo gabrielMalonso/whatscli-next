@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@6.53.0/schema.json",
+  "entry": [
+    "src/{cli,daemon,probe}.ts",
+    "scripts/*.ts",
+    "test/*.test.ts",
+    "test/fixtures/*.ts"
+  ],
+  "project": ["{src,scripts,test}/**/*.ts"],
+  "ignoreIssues": {
+    "test/sdk-shapes/{shape,harness,ingest,snapshot}.ts": ["exports", "types"]
+  }
+}

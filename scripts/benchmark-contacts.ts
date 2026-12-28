@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -14,7 +14,9 @@ const chats = 2000;
 const first = ['Ana', 'Bruno', 'Carla', 'Diego', 'Elisa', 'Fábio', 'Gabi'];
 const last = ['Example', 'Fictional', 'Sample', 'Placeholder', 'Testing'];
 function run(pairs: number) {
-  const directory = mkdtempSync(join(tmpdir(), 'benchmark-contacts-'));
+  const directory = mkdtempSync(
+    join(realpathSync(tmpdir()), 'benchmark-contacts-'),
+  );
   const store = new Store(directory);
   try {
     const seeded = performance.now();

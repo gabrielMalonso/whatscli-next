@@ -1,13 +1,8 @@
 name: Desktop app
 
-# Apart from the CLI's required checks: a change that does not touch the app never starts this
-# workflow, so do not make its jobs required while it has path filters.
+# ci.yml calls this when a change touches the app.
 on:
-  pull_request:
-    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
-  push:
-    branches: [main]
-    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
