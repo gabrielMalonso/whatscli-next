@@ -229,14 +229,15 @@ export type OwnReadCoverage = {
  * including `timestamp` (seconds), 0 for a read point. At that exact second only
  * `ids` are included, or every message when absent. `at` (milliseconds) is the
  * latest moment it is proven to speak for: when it was read, or the newest
- * message of a total, never when that total was learned. `doubt` makes the number a lower bound.
+ * message of a total, never when that total was learned. `doubt` makes
+ * the number a lower bound until a read reaches that second.
  */
 export type UnreadBase = {
   total: number;
   timestamp: number;
   ids?: string[];
   at: number;
-  doubt?: true;
+  doubt?: number;
 };
 
 /** Unread messages of a chat; `atLeast` when some may be missing from `count`. */

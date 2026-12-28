@@ -354,6 +354,28 @@ test('a change to a message of the total that is not stored makes it a lower bou
   });
 });
 
+test('a partly read total stays a lower bound until a read reaches its end', () =>
+  withStore((store) => {
+    // h3 is unread and was never stored.
+    totalOfFour(store, [1, 2, 4]);
+    receipt(store, 'h1', base + 20);
+    assert.deepEqual(count(store), atLeast(2));
+    receipt(store, 'h2', base + 21);
+    assert.deepEqual(count(store), atLeast(1));
+    arrive(store, message(pn, 'm1', base + 30));
+    receipt(store, 'h4', base + 31);
+    assert.deepEqual(count(store), exactly(1));
+  }));
+
+test('a zero total reads up to its newest message, whatever was read before', () =>
+  withStore((store) => {
+    unread(store, 0);
+    snapshot(store, 0, base + 10);
+    store.observeMessage(message(pn, 'h1', base + 5));
+    arrive(store, message(pn, 'm1', base + 20));
+    assert.deepEqual(count(store), exactly(1));
+  }));
+
 test("a counted message of the total's own second may be missing from it", () =>
   withStore((store) => {
     arrive(store, message(pn, 'live', base + 4));
@@ -581,6 +603,19 @@ function olderTotal(store: Store, unreadCount: number): void {
     store.observeMessage(message(pn, `m${n}`, base + n));
 }
 
+test('a chat deleted before the first start counts from its next message', () =>
+  withStore((store) => {
+    known(store);
+    arrive(store, message(pn, 'm1', base));
+    receipt(store, 'm1', base + 1);
+    arrive(store, message(lid, 'm2', base + 2));
+    store.observeChatDeletion(lid);
+    store.db.exec("DELETE FROM values_store WHERE category='unread-base'");
+    store.seedUnreadBases();
+    arrive(store, message(lid, 'm3', base + 10));
+    assert.deepEqual(count(store), exactly(1));
+  }));
+
 test('the first start gives existing chats a number once, never more exact than the proof', async () => {
   for (const [name, seed, expected] of [
     [
@@ -676,6 +711,28 @@ test('the first start gives existing chats a number once, never more exact than 
           atLeast(1),
         ] as const,
     ),
+    [
+      'a chat deleted after it was read, with one message since',
+      (store: Store) => {
+        unread(store, 3);
+        store.event('chat-read-effective', { jid: pn, at: base * 1000 });
+        store.observeChatDeletion(pn);
+        arrive(store, message(pn, 'm4', base + 9));
+      },
+      atLeast(1),
+    ],
+    [
+      'a joined person deleted under the LID, with an old receipt under the PN',
+      (store: Store) => {
+        known(store);
+        arrive(store, message(pn, 'm1', base));
+        for (const n of [2, 3]) arrive(store, message(lid, `m${n}`, base + n));
+        receipt(store, 'm1', base + 5);
+        store.observeChatDeletion(lid);
+        arrive(store, message(lid, 'm4', base + 9));
+      },
+      atLeast(1),
+    ],
     [
       'a person whose empty PN half is read',
       (store: Store) => {
