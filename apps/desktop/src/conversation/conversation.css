@@ -1,5 +1,7 @@
 .conversation {
   display: grid;
+  /* Not wider than the pane, however long a name is. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto minmax(0, 1fr);
   flex: 1;
   min-width: 0;

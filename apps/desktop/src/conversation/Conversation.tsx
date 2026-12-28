@@ -3,13 +3,13 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useState,
   useSyncExternalStore,
 } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { hue, unnamed } from '../list/text.ts';
-import { History } from './history.ts';
+import { Histories } from './history.ts';
+import type { History } from './history.ts';
 import { itemsOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
@@ -30,16 +30,13 @@ type Props = {
   turn: number;
 };
 
+const histories = new Histories(call);
+
 /** One chat, read only: opening it marks nothing read and sends nothing. */
 export function Conversation({ jid, ...props }: Props) {
-  const { people } = props;
   const id = props.account.account;
-  const create = () => new History(call, people, id, jid);
-  const [history, setHistory] = useState(create);
-  // Another chat is another history: what the last one loaded is let go.
-  const current = history.covers(id, jid) ? history : create();
-  if (current !== history) setHistory(current);
-  return <Open key={`${id} ${current.jid}`} {...props} history={current} />;
+  const history = histories.of(props.people, id, jid);
+  return <Open key={`${id} ${history.jid}`} {...props} history={history} />;
 }
 
 function late({ status, online, reason }: AccountView): string | null {
@@ -74,7 +71,7 @@ function Open({
     return onChanged(id, history.refresh);
   }, [history, id, connected]);
   useEffect(() => {
-    if (messageId !== null) history.seek(messageId);
+    if (messageId !== null) history.seek(messageId, turn);
   }, [history, messageId, turn]);
 
   // Not only `people`: its answers change with each version.
@@ -207,7 +204,8 @@ function Open({
           }
           row={row}
           onOlder={history.older}
-          onPlace={history.place}
+          place={history.place}
+          onPlace={history.keep}
           onRows={onRows}
         />
       ) : (

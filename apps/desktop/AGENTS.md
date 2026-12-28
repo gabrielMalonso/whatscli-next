@@ -22,5 +22,6 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 
 - `pnpm verify` runs every check. It is separate from the CLI's, and so are the dependencies: nothing here is installed or checked from the repository root.
 - Interface text in Brazilian Portuguese; code, docs and commits in simple English.
-- Square shapes, thin separators, calm dark colors. Colors, font size and spacing come from `src/theme.css`, never from literals in components.
+- Behave like WhatsApp Web wherever the owner has not decided otherwise: when in doubt, do what it does. A decision of the owner always wins, even against WhatsApp; the ones made are in the invariants above, the [plan](docs/plan.md) and the root [decisions](../../docs/decisions.md).
+- The look follows WhatsApp Web too. Measures and colors come from `src/theme.css`, never from literals in components.
 - Lightness is a feature: justify each dependency, and measure memory and idle CPU when a change can affect them.
