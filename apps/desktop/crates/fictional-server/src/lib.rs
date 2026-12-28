@@ -1063,11 +1063,16 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         .await?;
     let request: Value = serde_json::from_str(&line).unwrap_or_default();
     let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
-    let answer = if request["command"] == "send" {
-        let (answer, mood) = {
-            let mut world = lock();
-            (world.send(&request), world.mood)
-        };
+    let acts = ["send", "react", "archive", "mark-read"];
+    let answer = if acts.iter().any(|name| request["command"] == *name) {
+        let mood = lock().mood;
+        // A sent message is listed before its answer; a reaction or mark shows once accepted.
+        if let Mood::Slow(seconds) = mood
+            && request["command"] != "send"
+        {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+        }
+        let answer = lock().act(&request);
         let world = world.clone();
         tokio::spawn(async move {
             for status in [2, 3] {
@@ -1076,7 +1081,9 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
                 world.progress(status);
             }
         });
-        if let Mood::Slow(seconds) = mood {
+        if let Mood::Slow(seconds) = mood
+            && request["command"] == "send"
+        {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
         }
         answer

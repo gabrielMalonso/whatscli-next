@@ -78,7 +78,7 @@ type Step = typeof step extends fc.Arbitrary<infer T> ? T : never;
 
 /** One send as the fictional runtime saw it. */
 type Asked = {
-  command: ActionCommand;
+  command: Extract<ActionCommand, { command: 'send' }>;
   id: string;
   at: number;
   answer: 'pending' | 'returned' | 'refused' | 'lost';
@@ -115,6 +115,7 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
   let count = 0;
   const act: Act = (account, command) =>
     new Promise((reply, fail) => {
+      assert.ok(command.command === 'send');
       asked.get(account)!.push({
         command,
         id: `id-${++count}`,

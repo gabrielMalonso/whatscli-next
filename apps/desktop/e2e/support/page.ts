@@ -10,6 +10,8 @@ const candidates = {
   option: '[role=option]',
   combobox: '[role=combobox]',
   textbox: 'textarea',
+  menuitem: '[role=menuitem]',
+  menuitemradio: '[role=menuitemradio]',
   region: 'section[aria-label], [role=region]',
 } as const;
 export type Role = keyof typeof candidates;
@@ -165,6 +167,20 @@ export class Page {
           duration: 0,
           origin: over,
         },
+      ],
+    });
+  }
+
+  /** Clicks the middle of an element with the right button. */
+  async rightClick(over: Element): Promise<void> {
+    await this.act({
+      type: 'pointer',
+      id: 'mouse',
+      parameters: { pointerType: 'mouse' },
+      actions: [
+        { type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over },
+        { type: 'pointerDown', button: 2 },
+        { type: 'pointerUp', button: 2 },
       ],
     });
   }
