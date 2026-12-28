@@ -15,7 +15,7 @@ import { pino } from 'pino';
 import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { localEcho } from './fixtures/local-echo.js';
+import { appStateSeam, patchIntent } from './fixtures/app-state.js';
 
 process.umask(0o077);
 const pn = '12025550101@s.whatsapp.net';
@@ -34,28 +34,26 @@ function fixture() {
   seed.close();
   const ev = makeEventBuffer(logger);
   let calls = 0;
+  const appState = appStateSeam();
   const runtime = createRuntime(
     { dataDir: directory, connect: true, allowedJid: pn },
     (config) => {
       assert.equal(config.emitOwnEvents, false);
+      appState.connect(config);
       return {
         ev,
         ws: { isClosed: true },
-        chatModify: async (
-          ...[mod, jid, options]: Parameters<WASocket['chatModify']>
-        ) => {
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           calls++;
+          const { command, jid, range } = patchIntent(patch);
           assert.equal(jid, pn);
-          assert.ok('markRead' in mod);
+          assert.equal(command, 'mark-read');
           // read/unread cite WhatsApp Web's range (docs/decisions.md).
-          assert.deepEqual(mod.lastMessages, {
+          assert.deepEqual(range, {
             lastMessageTimestamp: last.messageTimestamp,
             messages: [{ key: last.key, timestamp: last.messageTimestamp }],
           });
-          ev.emit(
-            'app-state.update',
-            localEcho(mod, jid, calls, options!.requestId!),
-          );
+          appState.reply(patch, calls);
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
       } as unknown as WASocket;

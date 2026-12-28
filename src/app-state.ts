@@ -1,0 +1,148 @@
+import { getBinaryNodeChild, getBinaryNodeChildren, toNumber } from 'baileys';
+import type {
+  BinaryNode,
+  ChatMutation,
+  SocketConfig,
+  WAPatchCreate,
+  WAPatchName,
+} from 'baileys';
+
+/**
+ * What the SDK's app-state notices mean to the CLI. The fork only hands over
+ * raw data (`config.onAppState`); these projections decide what may leave it:
+ * names, versions, message keys and times, never payloads or key material.
+ */
+export type AppStateNotice = Parameters<
+  NonNullable<SocketConfig['onAppState']>
+>[0];
+
+/**
+ * A read or archive action: decoded from another device's record (`sync`), or
+ * the CLI's own patch once the SDK committed it (`local-echo`).
+ */
+export type ChatAppStateAction = {
+  collection: WAPatchName;
+  version: number;
+  jid: string;
+  action:
+    | { kind: 'mark-read'; read: boolean }
+    | { kind: 'archive'; archived: boolean };
+  /** Supplied by the action, not the local receipt time. */
+  timestamp?: number | undefined;
+  messageRange?:
+    | {
+        lastMessageTimestamp?: number | undefined;
+        lastSystemMessageTimestamp?: number | undefined;
+        messages?:
+          | {
+              id?: string | undefined;
+              fromMe?: boolean | undefined;
+              participant?: string | undefined;
+              timestamp?: number | undefined;
+            }[]
+          | undefined;
+      }
+    | undefined;
+} & (
+  | { source: 'local-echo'; requestId?: string }
+  | { source: 'sync'; initialSync: boolean }
+);
+
+/** The server's answer to a CLI patch; never proof that a phone applied it. */
+export type AppStatePatchResponse = {
+  collection: WAPatchName;
+  version: number;
+  requestId?: string;
+} & (
+  | { status: 'version-matched'; serverVersion: number }
+  | { status: 'response-received'; serverVersion?: number }
+);
+
+type ActionContext =
+  | {
+      source: 'local-echo';
+      collection: WAPatchName;
+      version: number;
+      requestId: string;
+    }
+  | {
+      source: 'sync';
+      collection: WAPatchName;
+      version: number;
+      initialSync: boolean;
+    };
+
+const optionalNumber = (value: Parameters<typeof toNumber>[0]) =>
+  value === undefined || value === null ? undefined : toNumber(value);
+
+/** The read or archive action of a decoded mutation; undefined for any other. */
+export function chatAppStateAction(
+  { index, syncAction: { value } }: ChatMutation,
+  context: ActionContext,
+): ChatAppStateAction | undefined {
+  const jid = index[1];
+  const read = value?.markChatAsReadAction;
+  const archive = value?.archiveChatAction;
+  if (!jid) return undefined;
+  let action: ChatAppStateAction['action'];
+  if (typeof read?.read === 'boolean')
+    action = { kind: 'mark-read', read: read.read };
+  else if (typeof archive?.archived === 'boolean')
+    action = { kind: 'archive', archived: archive.archived };
+  else return undefined;
+  const range = read?.messageRange ?? archive?.messageRange;
+  const text = (field: unknown) =>
+    typeof field === 'string' ? field : undefined;
+  return {
+    ...context,
+    jid,
+    action,
+    timestamp: optionalNumber(value?.timestamp),
+    messageRange: range
+      ? {
+          lastMessageTimestamp: optionalNumber(range.lastMessageTimestamp),
+          lastSystemMessageTimestamp: optionalNumber(
+            range.lastSystemMessageTimestamp,
+          ),
+          messages: range.messages?.map(({ key, timestamp }) => ({
+            id: text(key?.id),
+            fromMe: typeof key?.fromMe === 'boolean' ? key.fromMe : undefined,
+            participant: text(key?.participant),
+            timestamp: optionalNumber(timestamp),
+          })),
+        }
+      : undefined,
+  };
+}
+
+/**
+ * What the raw reply to a CLI patch proves. Undefined for a missing reply or
+ * one carrying an error: the outcome stays uncertain, whatever the SDK did.
+ */
+export function patchResponse(
+  patch: Pick<WAPatchCreate, 'type'>,
+  version: number,
+  reply: BinaryNode | undefined,
+  requestId: string,
+): AppStatePatchResponse | undefined {
+  if (!reply?.attrs) return undefined;
+  const failed = (node: BinaryNode) =>
+    node.attrs.type === 'error' || getBinaryNodeChild(node, 'error');
+  const collections = getBinaryNodeChildren(
+    getBinaryNodeChild(reply, 'sync'),
+    'collection',
+  );
+  if ([reply, ...collections].some(failed)) return undefined;
+  const text = collections.find(({ attrs }) => attrs.name === patch.type)?.attrs
+    .version;
+  const parsed = text && /^\d+$/.test(text) ? Number(text) : undefined;
+  const serverVersion = Number.isSafeInteger(parsed) ? parsed : undefined;
+  const common = { collection: patch.type, version, requestId };
+  return reply.attrs.type === 'result' && serverVersion === version
+    ? { ...common, status: 'version-matched', serverVersion }
+    : {
+        ...common,
+        status: 'response-received',
+        ...(serverVersion === undefined ? {} : { serverVersion }),
+      };
+}

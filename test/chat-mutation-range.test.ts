@@ -3,17 +3,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  chatModificationToAppPatch,
-  getChatAppStateAction,
-  makeEventBuffer,
-  proto,
-} from 'baileys';
-import type { ChatAppStateAction, WASocket } from 'baileys';
+import { makeEventBuffer, proto, toNumber } from 'baileys';
+import type { WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
+import { appStateSeam, mutation, patchIntent } from './fixtures/app-state.js';
 
 const jid = '12025550101@s.whatsapp.net';
 const timestamp = 1700000100;
@@ -41,49 +37,29 @@ function fixture() {
     });
   seed.close();
   const ev = makeEventBuffer(logger);
-  const actions: ChatAppStateAction[] = [];
+  const patches: ReturnType<typeof patchIntent>[] = [];
+  const appState = appStateSeam();
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
-    () =>
-      ({
+    (config) => {
+      appState.connect(config);
+      return {
         ev,
         ws: { isClosed: true },
-        chatModify: async (
-          ...[mod, target, options]: Parameters<WASocket['chatModify']>
-        ) => {
-          assert.equal(target, jid);
-          const patch = chatModificationToAppPatch(mod, target);
-          const value = proto.SyncActionValue.decode(
-            proto.SyncActionValue.encode(patch.syncAction).finish(),
-          );
-          const mutation = { index: patch.index, syncAction: { value } };
-          const action = getChatAppStateAction(mutation, {
-            source: 'local-echo',
-            collection: 'regular_low',
-            version: 1,
-            requestId: options!.requestId!,
-          });
-          assert.ok(action);
-          actions.push(action);
-          ev.emit('app-state.update', {
-            kind: 'patch-response',
-            collection: 'regular_low',
-            version: 1,
-            serverVersion: 1,
-            status: 'version-matched',
-            requestId: options!.requestId!,
-          });
-          ev.emit('app-state.update', action);
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+          patches.push(patchIntent(patch));
+          appState.reply(patch, 1);
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
-      }) as unknown as WASocket,
+      } as unknown as WASocket;
+    },
   );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
   return {
     runtime,
-    ev,
-    actions,
+    appState,
+    patches,
     close: async () => {
       await runtime.close();
       ev.destroy();
@@ -108,16 +84,21 @@ for (const [command, value] of [
           key: 'fictional-command',
         }),
       );
-      assert.deepEqual(
-        f.actions[0]!.messageRange?.messages?.map(({ id }) => id).sort(),
-        ['first', 'second'],
-      );
-      assert.equal(f.actions[0]!.messageRange?.lastMessageTimestamp, timestamp);
-      assert.ok(
-        f.actions[0]!.messageRange?.messages?.every(
-          (entry) => entry.timestamp === timestamp,
-        ),
-      );
+      const [patch] = f.patches;
+      assert.equal(patch!.jid, jid);
+      assert.equal(patch!.command, command);
+      assert.equal(patch!.value, value);
+      const messages = patch!.range!.messages!.map(({ key, timestamp }) => ({
+        id: key!.id!,
+        fromMe: key!.fromMe!,
+        timestamp: toNumber(timestamp!),
+      }));
+      assert.deepEqual(messages.map(({ id }) => id).sort(), [
+        'first',
+        'second',
+      ]);
+      assert.equal(toNumber(patch!.range!.lastMessageTimestamp!), timestamp);
+      assert.ok(messages.every((entry) => entry.timestamp === timestamp));
       assert.equal(object(result.feedback).serverResponse, 'version-matched');
       // WhatsApp never echoes our own patch; an accepted archive is in effect.
       assert.equal(
@@ -132,7 +113,21 @@ for (const [command, value] of [
         .map(object)
         .filter((event) => event.kind === 'app-state.chat-action');
       assert.equal(journal.length, 1);
-      assert.deepEqual(journal[0]!.data, f.actions[0]);
+      const { timestamp: sentAt, ...echo } = object(journal[0]!.data);
+      assert.ok(Number.isSafeInteger(sentAt));
+      assert.deepEqual(echo, {
+        kind: 'chat-action',
+        source: 'local-echo',
+        collection: 'regular_low',
+        version: 1,
+        requestId: 'fictional-command',
+        jid,
+        action:
+          command === 'archive'
+            ? { kind: 'archive', archived: value }
+            : { kind: 'mark-read', read: value },
+        messageRange: { lastMessageTimestamp: timestamp, messages },
+      });
     } finally {
       await f.close();
     }
@@ -142,40 +137,41 @@ for (const [command, value] of [
 test('the public chat-action projection preserves source and range while excluding extra SDK payloads', async () => {
   const f = fixture();
   try {
-    for (const representation of ['patch', 'snapshot'] as const)
-      f.ev.emit('app-state.update', {
-        kind: 'chat-action',
-        source: 'sync',
-        representation,
-        collection: 'regular_low',
-        version: 2,
-        initialSync: representation === 'snapshot',
-        macVerified: true,
-        jid,
-        action: {
-          kind: 'mark-read',
-          read: false,
-          ...{ privateValue: 'SDK_PRIVATE_FIXTURE' },
-        },
+    const secret = { privateValue: 'SDK_PRIVATE_FIXTURE' };
+    for (const initialSync of [false, true]) {
+      const action = mutation({ read: false, ...secret }, jid, {
         timestamp: 1700000200000,
         messageRange: {
           lastMessageTimestamp: timestamp,
           lastSystemMessageTimestamp: timestamp - 1,
           messages: [
             {
-              id: 'second',
-              fromMe: false,
+              key: { remoteJid: jid, id: 'second', fromMe: false, ...secret },
               timestamp,
-              ...{ privateValue: 'SDK_PRIVATE_FIXTURE' },
+              ...secret,
             },
           ],
-          ...{ privateValue: 'SDK_PRIVATE_FIXTURE' },
-        },
-        ...{
-          privateValue: 'SDK_PRIVATE_FIXTURE',
-          requestId: 'must-not-infer-sync-correlation',
+          ...secret,
         },
       });
+      Object.assign(action.syncAction.value!, secret, {
+        contactAction: { fullName: 'SDK_PRIVATE_FIXTURE' },
+      });
+      f.appState.sync(
+        2,
+        [
+          action,
+          // Other actions of the page are not chat state: nothing is kept.
+          {
+            index: ['contact', jid],
+            syncAction: {
+              value: { contactAction: { fullName: 'SDK_PRIVATE_FIXTURE' } },
+            },
+          },
+        ],
+        { initialSync },
+      );
+    }
     const events = (await f.runtime.execute({
       command: 'events',
       after: 0,
@@ -186,16 +182,17 @@ test('the public chat-action projection preserves source and range while excludi
       .map((event) => object(event.data));
     assert.equal(actions.length, 2);
     assert.equal(actions[0]!.source, 'sync');
-    assert.equal(actions[0]!.representation, 'patch');
+    assert.equal(actions[0]!.initialSync, false);
     assert.equal(actions[1]!.initialSync, true);
     assert.equal(actions[0]!.timestamp, 1700000200000);
-    assert.equal(
-      object(actions[0]!.messageRange).lastMessageTimestamp,
-      timestamp,
-    );
+    assert.deepEqual(actions[0]!.messageRange, {
+      lastMessageTimestamp: timestamp,
+      lastSystemMessageTimestamp: timestamp - 1,
+      messages: [{ id: 'second', fromMe: false, timestamp }],
+    });
     assert.doesNotMatch(
       JSON.stringify(events),
-      /SDK_PRIVATE_FIXTURE|must-not-infer-sync-correlation/,
+      /SDK_PRIVATE_FIXTURE|requestId/,
     );
     assert.equal(
       object(await f.runtime.execute({ command: 'chat', jid })).unread,

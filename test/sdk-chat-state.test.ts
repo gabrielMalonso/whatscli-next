@@ -5,27 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type { WASocket, WAMessage } from 'baileys';
+import type { WAMessage, WAPatchCreate, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
-import { localEcho } from './fixtures/local-echo.js';
+import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
 const me = { id: '12025550199@s.whatsapp.net', name: 'Fictional owner' };
 const logger = pino({ level: 'silent' });
-type Modification = Parameters<WASocket['chatModify']>[0];
 
 function fixture(
-  modify?: (
-    mod: Modification,
-    call: number,
-    requestId: string,
-  ) => Promise<void>,
+  modify?: (patch: WAPatchCreate, call: number) => Promise<void>,
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'sdk-chat-state-'));
   const seed = new Store(directory);
@@ -40,22 +35,22 @@ function fixture(
   seed.close();
   const ev = makeEventBuffer(logger);
   let calls = 0;
-  const echo = (mod: Modification, requestId: string) =>
-    ev.emit('app-state.update', localEcho(mod, jid, calls, requestId));
+  const appState = appStateSeam();
+  // Names no collection: the mark stays pending beside its local echo.
+  const accept = (patch: WAPatchCreate) =>
+    appState.reply(patch, calls, patchReply());
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
     (config) => {
       assert.equal(config.emitOwnEvents, false);
+      appState.connect(config);
       return {
         ev,
         ws: { isClosed: true },
-        chatModify: async (
-          ...[mod, , options]: Parameters<WASocket['chatModify']>
-        ) => {
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           calls++;
-          assert.ok(options?.requestId);
-          if (modify) await modify(mod, calls, options.requestId);
-          else echo(mod, options.requestId);
+          if (modify) await modify(patch, calls);
+          else accept(patch);
         },
         sendMessage: async (
           ...[target, _content, options]: Parameters<WASocket['sendMessage']>
@@ -79,7 +74,8 @@ function fixture(
     directory,
     runtime,
     ev,
-    echo,
+    appState,
+    accept,
     calls: () => calls,
     view: async () => object(await runtime.execute({ command: 'chat', jid })),
     close: async () => {
@@ -137,7 +133,7 @@ for (const [command, value, field, expected] of [
   });
 }
 
-test('SDK return without an event and SDK failure do not manufacture a reported state', async () => {
+test('an SDK return without a server reply is as uncertain as an SDK failure, and neither manufactures a reported state', async () => {
   for (const failure of [false, true]) {
     const f = fixture(async () => {
       if (failure) throw new Error('Fictional SDK failure');
@@ -151,10 +147,7 @@ test('SDK return without an event and SDK failure do not manufacture a reported 
           key: 'absent',
         }),
       );
-      assert.equal(
-        object(result.request).attempt,
-        failure ? 'uncertain' : 'sdk-returned',
-      );
+      assert.equal(object(result.request).attempt, 'uncertain');
       assert.equal('sdkReported' in object(result.localChat), false);
       assert.equal(object(result.localChat).archived, null);
     } finally {
@@ -261,17 +254,23 @@ for (const value of [true, false]) {
   });
 }
 
-test('uncorrelated or mismatched typed echoes cannot manufacture an SDK report', async () => {
-  const f = fixture(async () => {});
+test('uncorrelated or mismatched local echoes cannot manufacture an SDK report', () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'sdk-chat-state-')));
   try {
-    await f.runtime.execute({
-      command: 'archive',
-      jid,
-      value: true,
+    store.observeChat({ id: jid, archived: false, unreadCount: 0 });
+    const operation = { kind: 'archive', jid, value: true } as const;
+    store.saveRequest({
       key: 'target',
+      operation,
+      messageId: null,
+      attempt: 'uncertain',
+      acceptance: 'unknown',
+      delivery: 'unknown',
+      read: 'unknown',
+      errorObserved: false,
     });
+    store.invalidateChatState('target', operation);
     const echo = {
-      kind: 'chat-action',
       source: 'local-echo',
       collection: 'regular_low',
       version: 1,
@@ -279,24 +278,24 @@ test('uncorrelated or mismatched typed echoes cannot manufacture an SDK report',
       jid,
       action: { kind: 'archive', archived: true },
     } as const;
+    const { requestId, ...uncorrelated } = echo;
+    assert.equal(requestId, 'target');
     for (const invalid of [
-      { ...echo, requestId: undefined },
+      uncorrelated,
       { ...echo, requestId: 'unknown' },
       { ...echo, jid: other },
       { ...echo, collection: 'regular' as const },
       { ...echo, version: 0 },
       { ...echo, action: { kind: 'mark-read', read: true } as const },
     ]) {
-      const { requestId, ...action } = invalid;
-      f.ev.emit('app-state.update', {
-        ...action,
-        ...(requestId === undefined ? {} : { requestId }),
-      });
-      assert.equal('sdkReported' in (await f.view()), false);
+      store.recordAppStateChatAction(invalid);
+      assert.equal('sdkReported' in store.chatView(jid)!, false);
     }
-    assert.equal((await f.view()).archived, null);
+    assert.equal(store.chatView(jid)!.archived, null);
+    store.recordAppStateChatAction(echo);
+    assert.equal(store.chatView(jid)!.sdkReported?.archived?.value, true);
   } finally {
-    await f.close();
+    store.close();
   }
 });
 
@@ -328,21 +327,13 @@ for (const [command, value, field, observed] of [
   ['mark-read', false, 'unread', false],
 ] as const) {
   test(`${command}=${value} preserves independent preflight state separately from the later local echo`, async () => {
-    const f = fixture(async (mod, _call, requestId) => {
-      f.ev.emit('app-state.update', {
-        kind: 'chat-action',
-        source: 'sync',
-        collection: 'regular_low',
-        version: 1,
-        initialSync: false,
-        representation: 'patch',
-        macVerified: false,
-        jid,
-        action:
-          field === 'archived'
-            ? { kind: 'archive', archived: observed }
-            : { kind: 'mark-read', read: !observed },
-      });
+    const f = fixture(async (patch) => {
+      f.appState.sync(1, [
+        mutation(
+          field === 'archived' ? { archived: observed } : { read: !observed },
+          jid,
+        ),
+      ]);
       f.ev.emit('chats.update', [
         {
           id: jid,
@@ -353,7 +344,7 @@ for (const [command, value, field, observed] of [
         },
         { id: other, archived: true },
       ]);
-      f.echo(mod, requestId);
+      f.accept(patch);
     });
     try {
       f.ev.buffer();
@@ -389,9 +380,9 @@ test('late echoes cannot replace a newer request or an independent observation',
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const f = fixture(async (mod, call, requestId) => {
+    const f = fixture(async (patch, call) => {
       if (call === 1) await gate;
-      f.echo(mod, requestId);
+      f.accept(patch);
     });
     try {
       const first = f.runtime.execute({
@@ -431,10 +422,10 @@ test('late echoes cannot replace a newer request or an independent observation',
   }
 });
 
-test('an event before SDK failure remains local evidence alongside an uncertain attempt', async () => {
-  const f = fixture(async (mod, _call, requestId) => {
-    f.echo(mod, requestId);
-    throw new Error('Fictional failure after echo');
+test('a reply before an SDK failure stays server evidence, without a local echo of an uncommitted patch', async () => {
+  const f = fixture(async (patch) => {
+    f.accept(patch);
+    throw new Error('Fictional failure after the reply');
   });
   try {
     const result = object(
@@ -447,10 +438,8 @@ test('an event before SDK failure remains local evidence alongside an uncertain 
     );
     assert.equal(object(result.request).attempt, 'uncertain');
     assert.equal(object(result.request).errorObserved, true);
-    assert.equal(
-      object(object(object(result.localChat).sdkReported).archived).value,
-      true,
-    );
+    assert.equal(object(result.feedback).serverResponse, 'response-received');
+    assert.equal('sdkReported' in object(result.localChat), false);
     assert.equal(object(result.localChat).archived, null);
     assert.equal(
       object(object(object(result.localChat).pending).archived).key,
@@ -524,7 +513,9 @@ for (const interrupted of ['archive', 'send'] as const) {
       let attempts = 0;
       const runtime = createRuntime(
         { dataDir: directory, connect: true },
-        () => {
+        (config) => {
+          const appState = appStateSeam();
+          appState.connect(config);
           const first = events.length === 0;
           const ev = makeEventBuffer(logger);
           const ws = Object.assign(new EventEmitter(), { isClosed: false });
@@ -568,14 +559,9 @@ for (const interrupted of ['archive', 'send'] as const) {
             ev,
             ws,
             executeUSyncQuery: async () => ({ list: [] }),
-            chatModify: async (
-              ...[mod, target, options]: Parameters<WASocket['chatModify']>
-            ) => {
+            appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
               if (first) fail();
-              ev.emit(
-                'app-state.update',
-                localEcho(mod, target, 1, options!.requestId!),
-              );
+              appState.reply(patch, 1, patchReply());
             },
             sendMessage: async (
               ...[, , options]: Parameters<WASocket['sendMessage']>

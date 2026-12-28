@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { initAuthCreds, makeEventBuffer } from 'baileys';
 import type { BaileysEventMap, WASocket } from 'baileys';
 import { pino } from 'pino';
+import type { AppStateNotice } from '../../src/app-state.js';
 import type { Command } from '../../src/protocol.js';
 import { createRuntime } from '../../src/runtime.js';
 import { Store } from '../../src/store.js';
 import type { Fixture } from './fixtures.js';
+import { appStateSeam } from '../fixtures/app-state.js';
 import { jids } from './harness.js';
 
 const logger = pino({ level: 'silent' });
@@ -20,9 +22,9 @@ export function cliRuntime(
   options: {
     seed?: (store: Store) => void;
     sendMessage?: WASocket['sendMessage'];
-    chatModify?: (
-      emit: (steps: Fixture['steps']) => void,
-      ...args: Parameters<WASocket['chatModify']>
+    appPatch?: (
+      appState: ReturnType<typeof appStateSeam>,
+      ...args: Parameters<WASocket['appPatch']>
     ) => Promise<void>;
   } = {},
 ) {
@@ -36,29 +38,35 @@ export function cliRuntime(
   options.seed?.(seed);
   seed.close();
   const ev = makeEventBuffer(logger);
+  const appState = appStateSeam();
   /** Emits fixture steps, in order, as the SDK emitted them. */
   const replay = (steps: Fixture['steps']) => {
     for (const { event, data } of steps)
-      ev.emit(event, data as BaileysEventMap[typeof event]);
+      if (event === 'onAppState') appState.notify(data as AppStateNotice);
+      else ev.emit(event, data as BaileysEventMap[typeof event]);
   };
-  const runtime = createRuntime({ dataDir: directory, connect: true }, () => {
-    return {
-      ev,
-      ws: { isClosed: true },
-      chatModify: async (...args: Parameters<WASocket['chatModify']>) =>
-        options.chatModify?.(replay, ...args),
-      executeUSyncQuery: async () => ({
-        list: [{ id: jids.anaPn, lid: jids.anaLid }],
-        sideList: [],
-      }),
-      sendMessage:
-        options.sendMessage ??
-        (async () => {
-          throw new Error('No send in this fixture');
+  const runtime = createRuntime(
+    { dataDir: directory, connect: true },
+    (config) => {
+      appState.connect(config);
+      return {
+        ev,
+        ws: { isClosed: true },
+        appPatch: async (...args: Parameters<WASocket['appPatch']>) =>
+          options.appPatch?.(appState, ...args),
+        executeUSyncQuery: async () => ({
+          list: [{ id: jids.anaPn, lid: jids.anaLid }],
+          sideList: [],
         }),
-      end: () => ev.emit('connection.update', { connection: 'close' }),
-    } as unknown as WASocket;
-  });
+        sendMessage:
+          options.sendMessage ??
+          (async () => {
+            throw new Error('No send in this fixture');
+          }),
+        end: () => ev.emit('connection.update', { connection: 'close' }),
+      } as unknown as WASocket;
+    },
+  );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
   return {

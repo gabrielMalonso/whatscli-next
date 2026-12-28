@@ -16,17 +16,16 @@ import {
   toNumber,
 } from 'baileys';
 import type {
-  AppStatePatchResponse,
   AuthenticationCreds,
   BaileysEventMap,
   Chat,
-  ChatAppStateAction,
   ChatUpdate,
   Contact,
   WAMessage,
   WAMessageKey,
   WAMessageUpdate,
 } from 'baileys';
+import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
 import {
   chatOutput,
   isUnreadCount,
@@ -1220,41 +1219,8 @@ export class Store {
   recordAppStateChatAction(event: ChatAppStateAction): void {
     if (event.source === 'local-echo') this.reportSdkChat(event);
     this.captureReadAction(event);
-    const range = event.messageRange;
-    this.event('app-state.chat-action', {
-      kind: 'chat-action',
-      source: event.source,
-      collection: event.collection,
-      version: event.version,
-      jid: event.jid,
-      ...(event.source === 'local-echo'
-        ? { requestId: event.requestId }
-        : {
-            representation: event.representation,
-            initialSync: event.initialSync,
-            macVerified: event.macVerified,
-          }),
-      action:
-        event.action.kind === 'archive'
-          ? { kind: 'archive', archived: event.action.archived }
-          : { kind: 'mark-read', read: event.action.read },
-      // An explicit allowlist: extra SDK payload stays out, absent fields are not stored.
-      timestamp: event.timestamp,
-      messageRange: range
-        ? {
-            lastMessageTimestamp: range.lastMessageTimestamp,
-            lastSystemMessageTimestamp: range.lastSystemMessageTimestamp,
-            messages: range.messages?.map(
-              ({ id, fromMe, participant, timestamp }) => ({
-                id,
-                fromMe,
-                participant,
-                timestamp,
-              }),
-            ),
-          }
-        : undefined,
-    });
+    // Already an allowlisted projection (src/app-state.ts); encoding drops absent fields.
+    this.event('app-state.chat-action', { kind: 'chat-action', ...event });
   }
 
   observeChat(

@@ -7,7 +7,7 @@ node dist/src/cli.js read      --jid '12025550101@s.whatsapp.net' --key 'example
 node dist/src/cli.js unread    --jid '12025550101@s.whatsapp.net' --key 'example-unread-001'
 ```
 
-These commands send a Baileys `chatModify` app-state patch using stored message keys. Marking a chat read does not send separate message read receipts.
+These commands send a WhatsApp app-state patch through Baileys using stored message keys. Marking a chat read does not send separate message read receipts.
 
 ## Guard against new incoming messages
 
@@ -52,7 +52,7 @@ A `send` to a PN with `route.status: "proven"` stores your message under `route.
 3. Read `incoming --jid <route.jid> --after none` (and page) and mark it with `--if-latest-incoming ID|none` as usual.
 4. If you also handled incoming messages in the PN conversation, mark the PN separately with its own key and its own guard.
 
-Why both, and never one for the other: Baileys 7.2's `chatModify` puts the exact `--jid` in the app-state index (`["archive", JID]`, `["markChatAsRead", JID]`), and the message range lists only stored keys from that JID. It does not translate PN and LID in either direction, and incoming phone actions arrive under the JID the phone uses (`pnForLidChatAction` is itself indexed by the LID). A PN patch is therefore a separate app-state record that does not name the LID conversation or the message you sent there. Whether a phone merges it into its LID thread is decided by the phone app and is not observable here; only an independent `archived`/`unread` observation on each JID shows the effect.
+Why both, and never one for the other: Baileys 7.2 puts the exact `--jid` in the app-state index (`["archive", JID]`, `["markChatAsRead", JID]`), and the message range lists only stored keys from that JID. It does not translate PN and LID in either direction, and incoming phone actions arrive under the JID the phone uses (`pnForLidChatAction` is itself indexed by the LID). A PN patch is therefore a separate app-state record that does not name the LID conversation or the message you sent there. Whether a phone merges it into its LID thread is decided by the phone app and is not observable here; only an independent `archived`/`unread` observation on each JID shows the effect.
 
 ## Feedback, pending state, and observations
 
@@ -94,4 +94,4 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 - **Archive preference**: follows the account's synced `unarchiveChats` setting. When enabled, later messages establish `archived: false` ([archive answer](#archive-answer)); when disabled ("keep chats archived"), messages never unarchive, an accepted archive stays `true`, and new chats may stay `archived: null` (why triage should use `--archived not-true`).
 - **Own-device message reads** (as WhatsApp Web shows them): when the account's own device reads the newest incoming message the CLI has (on the phone, WhatsApp Web or another linked device), the chat becomes `unread: false` with `readObservation: {source: "own-device-receipts", scope: "newest-incoming", messages, readAt}`, in PN, LID, group and new conversations. Several messages in the newest second each need their own receipt. A later incoming message reopens it. Another participant's receipt never reads a chat, and reading through this CLI never sends one. A receipt that arrives before its message is applied when the message is stored.
 - **Manual unread markers stay**: a chat marked unread on another device (`-1`, `markedAsUnread`) or with this CLI's `unread` stays unread through receipts for messages at or before the mark; the CLI records `readReconciliation: {status: "insufficient-evidence", reason: "manual-unread-marker-unconfirmed", ...}`. It leaves through a mark-read on any device, or an incoming message newer than the mark, which turns it into an ordinary count that receipts can read (events journal `chat-unread-marker-superseded`).
-- **Inspecting SDK evidence**: use `events --tail 20 --kind app-state.chat-action` (or `events --after SEQUENCE`, up to 100 per page, always ascending) to inspect decoded `local-echo` and `sync` actions without touching SQLite directly.
+- **Inspecting SDK evidence**: use `events --tail 20 --kind app-state.chat-action` (or `events --after SEQUENCE`, up to 100 per page, always ascending) to inspect decoded `local-echo` and `sync` actions without touching SQLite directly. A `sync` event is the last action of one kind for the chat in a page the SDK fetched, at the page's version: an earlier action the same page replaced is not listed.

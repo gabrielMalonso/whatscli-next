@@ -32,6 +32,7 @@ import { CommandError } from '../src/errors.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
+import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
 import { formatResponse } from '../src/response.js';
 
 process.umask(0o077);
@@ -73,23 +74,27 @@ function fixture(
   const queryStarted = gate();
   const sendStarted = gate();
   const sends: Parameters<WASocket['sendMessage']>[] = [];
-  const modifies: Parameters<WASocket['chatModify']>[] = [];
+  const marks: ReturnType<typeof patchIntent>[] = [];
+  const appState = appStateSeam();
   const runtime = createRuntime(
     {
       dataDir: directory,
       connect: true,
       ...(options.allowedJid ? { allowedJid: options.allowedJid } : {}),
     },
-    () =>
-      ({
+    (config) => {
+      appState.connect(config);
+      return {
         ev: events,
         ws: { isClosed: true },
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
         },
         onWhatsApp: async () => [{ jid: pn, exists: true }],
-        chatModify: async (...args: Parameters<WASocket['chatModify']>) => {
-          modifies.push(args);
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+          marks.push(patchIntent(patch));
+          // Names no collection, so the marks stay pending.
+          appState.reply(patch, marks.length, patchReply());
         },
         signalRepository: {
           lidMapping: {
@@ -133,7 +138,8 @@ function fixture(
             },
           });
         },
-      }) as unknown as WASocket,
+      } as unknown as WASocket;
+    },
   ); // Only the deliberately partial injected SDK boundary is erased.
   runtime.start();
   const emit = <K extends keyof BaileysEventMap>(
@@ -148,7 +154,7 @@ function fixture(
     directory,
     events,
     sends,
-    modifies,
+    marks,
     emit,
     queryStarted: queryStarted.promise,
     sendStarted: sendStarted.promise,
@@ -883,7 +889,7 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
       f.runtime.execute(mark('archive', 'early')),
       /observed conversation/,
     );
-    assert.equal(f.modifies.length, 0);
+    assert.equal(f.marks.length, 0);
     ack(f, sent.messageId);
     assert.deepEqual(await routeEvents(f), [
       {
@@ -935,13 +941,11 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
     const archived = (await f.runtime.execute(
       mark('archive', 'archive-lid'),
     )) as { localChat: ChatRow };
-    const [mod, target] = f.modifies[0]!;
-    assert.equal(target, lid);
-    assert.ok('archive' in mod && mod.archive === true);
+    const patched = f.marks[0]!;
+    assert.equal(patched.jid, lid);
+    assert.ok(patched.command === 'archive' && patched.value === true);
     assert.deepEqual(
-      (
-        mod as { lastMessages: { messages: { key: WAMessageKey }[] } }
-      ).lastMessages.messages.map(({ key }) => key.remoteJid),
+      patched.range?.messages?.map(({ key }) => key?.remoteJid),
       [lid],
     );
     assert.equal(archived.localChat.archived, null);
@@ -950,7 +954,7 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
       value: true,
     });
     await f.runtime.execute(mark('mark-read', 'read-lid'));
-    assert.equal(f.modifies[1]?.[1], lid);
+    assert.equal(f.marks[1]?.jid, lid);
     // Markable is not a new send target: sends keep going to the PN.
     await assert.rejects(
       f.runtime.execute({ ...command, key: 'direct-lid', jid: lid }),
@@ -1014,7 +1018,7 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
         late.runtime.execute(mark(kind, `late-${kind}`)),
         /conflicting/,
       );
-    assert.equal(late.modifies.length, 0);
+    assert.equal(late.marks.length, 0);
   } finally {
     await late.runtime.close();
   }
@@ -1082,7 +1086,7 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
       allowed.runtime.execute(mark('archive', 'allowed')),
       /exact/,
     );
-    assert.equal(allowed.modifies.length, 0);
+    assert.equal(allowed.marks.length, 0);
   } finally {
     await allowed.runtime.close();
   }
@@ -1107,18 +1111,17 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         },
       ],
     });
-    const lastKeys = (index: number) => {
-      const { lastMessages } = f.modifies[index]![0] as {
-        lastMessages: { messages: { key: WAMessageKey }[] };
-      };
-      return lastMessages.messages.map(({ key }) => [key.remoteJid, key.id]);
-    };
+    const lastKeys = (index: number) =>
+      f.marks[index]!.range?.messages?.map(({ key }) => [
+        key?.remoteJid,
+        key?.id,
+      ]);
 
     for (const [kind, field] of [
       ['archive', 'archived'],
       ['mark-read', 'unread'],
     ] as const) {
-      const first = f.modifies.length;
+      const first = f.marks.length;
       await f.runtime.execute({
         command: kind,
         jid: pn,
@@ -1126,7 +1129,7 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         value: true,
         ifLatestIncoming: 'FICTIONAL-PN-IN-1',
       });
-      assert.equal(f.modifies[first]![1], pn, kind);
+      assert.equal(f.marks[first]!.jid, pn, kind);
       assert.deepEqual(lastKeys(first), [[pn, 'FICTIONAL-PN-IN-1']], kind);
       // The PN intent does not touch the LID conversation.
       const lidAfterPn = (await chat(f, lid)).data!;
@@ -1134,7 +1137,7 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
       assert.equal(lidAfterPn.pending[field], undefined, kind);
 
       await f.runtime.execute(mark(kind, `${kind}-lid`));
-      assert.equal(f.modifies[first + 1]![1], lid, kind);
+      assert.equal(f.marks[first + 1]!.jid, lid, kind);
       assert.deepEqual(lastKeys(first + 1), [[lid, sent.messageId]], kind);
       // Each conversation keeps only its own intent.
       assert.equal(
@@ -1148,7 +1151,7 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         kind,
       );
     }
-    assert.equal(f.modifies.length, 4);
+    assert.equal(f.marks.length, 4);
   } finally {
     await f.runtime.close();
   }

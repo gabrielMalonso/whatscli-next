@@ -371,7 +371,6 @@ test('positive unread observations supersede only unread pending and SDK reports
       });
       await intend(store, 'archive', { kind: 'archive', jid: pn, value: true });
       store.recordAppStateChatAction({
-        kind: 'chat-action',
         source: 'local-echo',
         collection: 'regular_low',
         version: 1,
@@ -380,7 +379,6 @@ test('positive unread observations supersede only unread pending and SDK reports
         action: { kind: 'mark-read', read: value },
       });
       store.recordAppStateChatAction({
-        kind: 'chat-action',
         source: 'local-echo',
         collection: 'regular_low',
         version: 2,
@@ -403,7 +401,6 @@ test('positive unread observations supersede only unread pending and SDK reports
       assert.deepEqual(ids(store, true, 'unknown'), [pn]);
       assert.deepEqual(ids(store, 'unknown'), []);
       store.recordAppStateChatAction({
-        kind: 'chat-action',
         source: 'local-echo',
         collection: 'regular_low',
         version: 1,
