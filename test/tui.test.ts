@@ -6,7 +6,14 @@ import type { TestContext } from 'node:test';
 import { CommandError } from '../src/errors.js';
 import { mouse, runTui, leaveTerminal, reportFocus } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
-import { Model, formatPhone, ownKey } from '../src/tui-model.js';
+import {
+  Model,
+  excerpt,
+  formatPhone,
+  ownKey,
+  searchDelayMs,
+  seekPages,
+} from '../src/tui-model.js';
 import type {
   ChatRow,
   Message,
@@ -27,6 +34,9 @@ import {
 import { liveResponse, publicResponse } from './fixtures/responses.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Until a rested search text was asked for and answered. */
+const searched = () =>
+  new Promise((resolve) => setTimeout(resolve, searchDelayMs + 50));
 
 async function open(call: TuiCall = demoCall) {
   const commands: TuiCommand[] = [];
@@ -1313,5 +1323,295 @@ test('every way out restores the title and stops focus reports', async (t) => {
     await app.pass(3);
     assert.ok(app.written().endsWith(leaveTerminal));
     t.mock.timers.reset();
+  }
+});
+
+/** Message rows like the demo's, newest first, a minute apart. */
+async function rowsLike(text: string, count: number): Promise<Message[]> {
+  const { data } = await demoCall({
+    command: 'messages',
+    jid: marina,
+    limit: 1,
+    offset: 0,
+  });
+  const [row] = data as Message[];
+  return Array.from({ length: count }, (_, index) => ({
+    ...row!,
+    id: `${text}-${index}`,
+    text: `${text} ${index}`,
+    timestamp: 1700000000 - index * 60,
+  }));
+}
+
+test('searching shows chats and then messages, with one query after typing rests', async () => {
+  const { model, commands, screen, press } = await open();
+  const searches = () =>
+    commands.flatMap((command) =>
+      command.command === 'search' ? [command] : [],
+    );
+  assert.doesNotMatch(screen().canvas.plain().join('\n'), /Conversas/);
+  press('/o');
+  await searched();
+  assert.match(screen().canvas.plain().join('\n'), /Digite ao menos 2 letras/);
+  assert.deepEqual(searches(), []);
+  for (const key of 'brigad ') press(key);
+  await searched();
+  assert.deepEqual(searches(), [
+    { command: 'search', query: 'obrigad', limit: 50, offset: 0 },
+  ]);
+  const text = screen().canvas.plain().join('\n');
+  assert.match(
+    text,
+    /Conversas[^]*Nenhuma conversa com esse nome[^]*Mensagens[^]*Marina Duarte +16:39[^]*Ótimo, muito obrigada![^]*Marina Duarte +15:44[^]*Obrigado pela foto![^]*99000-0102 +quarta-feira[^]*Obrigado pelo atendimento! +\S+ arquivada/,
+  );
+  // Results cost nothing while the journal stands still.
+  await model.refresh();
+  commands.length = 0;
+  await model.refresh();
+  assert.deepEqual(commands, [{ command: 'events', after: 0, tail: 1 }]);
+  press('\x1b');
+  assert.deepEqual(model.foundMessages, []);
+  assert.doesNotMatch(screen().canvas.plain().join('\n'), /Mensagens/);
+
+  // Status posts stay hidden, and so do chats without a person's message.
+  press('/publica');
+  await searched();
+  assert.deepEqual(model.foundMessages, []);
+  assert.match(
+    screen().canvas.plain().join('\n'),
+    /Nenhuma mensagem com esse texto/,
+  );
+});
+
+test('the answer to an older search text is dropped', async () => {
+  const late: (() => void)[] = [];
+  const { model, press } = await open(async (command) => {
+    const response = await demoCall(command);
+    if (command.command === 'search' && command.query === 'quinta')
+      await new Promise<void>((resolve) => late.push(resolve));
+    return response;
+  });
+  press('/quinta');
+  await searched();
+  assert.equal(late.length, 1);
+  press('\x7f\x7f\x7f\x7fero');
+  await searched();
+  const texts = () => model.foundMessages.map(({ message }) => message.text);
+  assert.deepEqual(texts(), ['Quero sim. De manhã seria melhor, saio às 13h']);
+  late[0]!();
+  await settle();
+  assert.equal(texts().length, 1);
+  // Also when nothing is searched anymore.
+  press('\x1b');
+  press('/quinta');
+  await searched();
+  press('\x1b');
+  late[1]!();
+  await settle();
+  assert.deepEqual(texts(), []);
+  assert.equal(model.searching, 'short');
+});
+
+test('a chosen message opens its chat at that message, reading back to it, and marks nothing', async () => {
+  const { model, commands, screen, press, changes } = await open();
+  press('/molde da');
+  await searched();
+  // The arrow only chooses: the open chat and its menu stay as they are.
+  press('\x1b[B');
+  assert.equal(model.current?.jid, marina);
+  assert.ok(model.pickedElsewhere);
+  const tereza = '12025550108@s.whatsapp.net';
+  // Only an opened result counts as read here, which silences its notifications.
+  assert.ok(model.reading(marina) && !model.reading(tereza));
+  model.focus = 'list';
+  press('m');
+  assert.equal(model.menu, null);
+  press('\r');
+  await settle();
+  const visible = () => {
+    const view = screen();
+    return view.hits.find(({ menu }) =>
+      menu?.message?.text?.startsWith('Guarde o molde'),
+    );
+  };
+  assert.ok(visible());
+  assert.ok(model.reading(tereza) && !model.reading(marina));
+  assert.equal(model.focus, 'composer');
+  assert.ok(model.scroll > 0 && model.marked);
+  assert.equal(model.notice, null);
+  assert.deepEqual(changes(), []);
+  assert.ok(!commands.some(({ command }) => command === 'send'));
+
+  // A click works too, also with one pane and in the chat already open.
+  model.act({ do: 'bottom' });
+  assert.equal(visible(), undefined);
+  model.focus = 'search';
+  const narrow = screen(70, 30);
+  const hit = narrow.hits.find(({ action }) => action?.do === 'open-found')!;
+  mouse(model, narrow, { type: 'mouse', action: 'press', x: hit.x, y: hit.y });
+  await settle();
+  assert.match(screen(70, 30).canvas.plain().join('\n'), /Guarde o molde/);
+});
+
+test('a found message that cannot be reached says so, after a bounded read', async () => {
+  const [found] = await rowsLike('perdida', 1);
+  const cases: [TuiCall, RegExp, number][] = [
+    // Endless newer history.
+    [
+      async (command) =>
+        command.command === 'messages'
+          ? publicResponse(
+              (await rowsLike('outra', command.limit)).map((row, index) => ({
+                ...row,
+                id: `outra-${command.offset + index}`,
+                timestamp: 1800000000 - command.offset - index,
+              })),
+            )
+          : demoCall(command),
+      /antiga demais/,
+      seekPages,
+    ],
+    // The chat goes past its date without it.
+    [
+      async (command) =>
+        command.command === 'messages'
+          ? publicResponse(
+              (await rowsLike('outra', command.limit)).map((row) => ({
+                ...row,
+                timestamp: 1600000000,
+              })),
+            )
+          : demoCall(command),
+      /não aparece mais/,
+      0,
+    ],
+    [
+      async (command) => {
+        if (command.command === 'messages' && command.limit === 100)
+          throw new CommandError('TIMEOUT', 'x');
+        return command.command === 'messages'
+          ? publicResponse(
+              (await rowsLike('outra', command.limit)).map((row) => ({
+                ...row,
+                timestamp: 1800000000,
+              })),
+            )
+          : demoCall(command);
+      },
+      /não respondeu/,
+      1,
+    ],
+    // Listed, but as an event without a bubble.
+    [
+      async (command) =>
+        command.command === 'messages'
+          ? publicResponse([{ ...found!, contentType: 'protocolMessage' }])
+          : demoCall(command),
+      /não pode ser mostrada/,
+      0,
+    ],
+  ];
+  for (const [call, expected, pages] of cases) {
+    const { model, commands, screen, press } = await open((command) =>
+      command.command === 'search'
+        ? Promise.resolve(publicResponse([{ ...found!, jid: group }]))
+        : call(command),
+    );
+    press('/perdida');
+    await searched();
+    press('\r');
+    // The screen reads older pages by itself only near the top: do not draw yet.
+    await settle();
+    await settle();
+    assert.equal(
+      commands.filter(
+        (command) => command.command === 'messages' && command.limit === 100,
+      ).length,
+      pages,
+    );
+    screen();
+    assert.equal(model.current?.jid, group);
+    assert.equal(model.sought, null);
+    assert.match(model.notice ?? '', expected);
+    assert.match(screen(70, 30).canvas.plain().join('\n'), expected);
+  }
+});
+
+test('more message results load near the end, and a failed page is said and retried by scrolling', async () => {
+  const all = await rowsLike('resultado', 120);
+  let failing = false;
+  const { model, commands, screen, press } = await open(async (command) => {
+    if (command.command !== 'search') return demoCall(command);
+    if (failing) throw new CommandError('TIMEOUT', 'x');
+    return publicResponse(
+      all.slice(command.offset, command.offset + command.limit),
+    );
+  });
+  const offsets = () =>
+    commands.flatMap((command) =>
+      command.command === 'search' ? [command.offset] : [],
+    );
+  const scroll = async (times: number) => {
+    for (let index = 0; index < times; index++) {
+      model.wheel('list', 1);
+      screen();
+    }
+    await settle();
+  };
+  press('/resultado');
+  await searched();
+  screen();
+  await settle();
+  assert.deepEqual(offsets(), [0]);
+  failing = true;
+  await scroll(60);
+  screen();
+  await settle();
+  // Scrolling asks again at its own pace, drawing alone does not.
+  const failed = offsets().length;
+  for (let index = 0; index < 5; index++) screen();
+  await settle();
+  assert.equal(offsets().length, failed);
+  assert.match(screen().canvas.plain().join('\n'), /A busca falhou/);
+  failing = false;
+  await scroll(1);
+  await scroll(60);
+  await scroll(60);
+  assert.equal(model.foundMessages.length, 120);
+  assert.equal(model.searching, 'done');
+  assert.match(screen().canvas.plain().join('\n'), /resultado 119/);
+});
+
+test('the matched text is found as the runtime compares it, and stays in a safe line', async () => {
+  const part = (text: string, query: string) => excerpt(text, query)?.match;
+  assert.equal(part('Vai de MANHÃ cedo', 'manhã'), 'MANHÃ');
+  assert.equal(part('cafe\u0301 pronto', 'café'), 'cafe\u0301');
+  assert.equal(part('a ﬁcha dela', 'ficha'), 'ﬁcha');
+  // Accents count here, unlike in the search by name.
+  assert.equal(part('Vai de manhã', 'manha'), undefined);
+
+  const hostile = `${'contexto '.repeat(40)}\x1b]0;tomado\x07\x1b[2J\u202eAL\nVO 👩‍👩‍👧 ${'depois '.repeat(40)}`;
+  const [row] = await rowsLike('x', 1);
+  const { model, screen, press } = await open(async (command) =>
+    command.command === 'search'
+      ? publicResponse([{ ...row!, text: hostile.replace('\n', '') }])
+      : demoCall(command),
+  );
+  press('/alvo');
+  await searched();
+  for (const [width, height] of [
+    [44, 16],
+    [70, 30],
+    [150, 44],
+  ] as const) {
+    const plain = screen(width, height).canvas.plain();
+    // eslint-disable-next-line no-control-regex
+    assert.doesNotMatch(plain.join(''), /[\x00-\x1f\u202e]/);
+    for (const line of plain) assert.equal(textWidth(line), width);
+    model.wheel('list', 1);
+    assert.match(
+      screen(width, 30).canvas.plain().join('\n'),
+      /….*contexto ALVO 👩‍👩‍👧 .*…/,
+    );
   }
 });

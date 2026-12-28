@@ -1,18 +1,26 @@
 import {
   Canvas,
   clip,
+  clipSpans,
+  graphemes,
   safeText,
   spansWidth,
   textWidth,
   wrapSpans,
 } from './tui-screen.js';
 import type { Span, Style } from './tui-screen.js';
-import { filters, formatPhone, messageKey } from './tui-model.js';
+import {
+  filters,
+  formatPhone,
+  messageKey,
+  searchMinimum,
+} from './tui-model.js';
 import type {
   Action,
   Attempt,
   ChatRow,
   Filter,
+  FoundMessage,
   LatestReaction,
   Menu,
   MenuTarget,
@@ -45,6 +53,8 @@ export const color = {
 };
 /** Rows of a chat in the list: three of text and the line below it. */
 const chatRows = 4;
+/** Rows of a message result: two of text and the line below them. */
+const foundRows = 3;
 /** Text quoted from another message. */
 const quotedText = 0xc3c6c6;
 /** Quiet background and light text pairs, as WhatsApp gives chats without a photo. */
@@ -690,6 +700,35 @@ function preview(model: Model, chat: ChatRow): Span[] {
   return file ? [...spans, { text: file }] : spans;
 }
 
+/** One line around the matched text, which stays in view and stands out. */
+function foundLine({ message, excerpt }: FoundMessage, width: number): Span[] {
+  if (!excerpt) return clipSpans(summary(message), width);
+  const { match, after } = excerpt;
+  let { before } = excerpt;
+  if (textWidth(before) + textWidth(match) >= width) {
+    // A third of the line, or more when little text follows.
+    const free = width - textWidth(match) - 1;
+    const room = Math.min(
+      free - 1,
+      Math.max(Math.floor(width / 3), free - textWidth(after)),
+    );
+    let tail = '';
+    for (const part of graphemes(before).toReversed()) {
+      if (textWidth(part + tail) > room) break;
+      tail = part + tail;
+    }
+    before = `…${tail.trimStart()}`;
+  }
+  return clipSpans(
+    [
+      { text: before },
+      { text: match, style: { fg: color.green, bold: true } },
+      { text: after },
+    ],
+    width,
+  );
+}
+
 const filterNames: Record<Filter, string> = {
   all: 'Tudo',
   unread: 'Não lidas',
@@ -780,63 +819,167 @@ function drawList(
     canvas.text(x + 2, area.h - lines.length + index, line, {
       fg: said && said === model.toast ? color.text : color.warning,
     });
-  const chats = model.visibleChats;
-  const capacity = Math.max(1, Math.floor((bottom - top + 1) / chatRows));
-  const selected = model.position(chats);
-  if (model.focus !== 'composer' && selected >= 0)
+  const items = listItems(model);
+  const heights = items.map((item) =>
+    item.type === 'chat' ? chatRows : item.type === 'found' ? foundRows : 2,
+  );
+  /** The first item to draw so that this one is the last whole one. */
+  const firstBefore = (last: number) => {
+    // The line below the last item may be cut.
+    let room = bottom - top + 1;
+    let first = last + 1;
+    while (first > 0 && (room -= heights[first - 1]!) >= 0) first--;
+    return Math.min(first, Math.max(0, last));
+  };
+  // Writing in the open chat, a result of another chat is not what is chosen.
+  const picked =
+    model.focus === 'composer' && model.pickedElsewhere ? null : model.picked;
+  const chats = items.flatMap((item) =>
+    item.type === 'chat' ? [item.chat] : [],
+  );
+  const open = chats[model.position(chats)];
+  const selected = items.findIndex((item) =>
+    picked
+      ? item.type === 'found' && item.found === picked
+      : item.type === 'chat' && item.chat === open,
+  );
+  if (model.focus !== 'composer' && model.follow && selected >= 0)
     model.listScroll = Math.min(
-      selected,
-      Math.max(model.listScroll, selected - capacity + 1),
+      // The first one of a group shows its heading too.
+      items[selected - 1]?.type === 'heading' ? selected - 1 : selected,
+      Math.max(model.listScroll, firstBefore(selected)),
     );
   model.listScroll = Math.max(
     0,
-    Math.min(model.listScroll, chats.length - capacity),
+    Math.min(model.listScroll, firstBefore(items.length - 1)),
   );
-  if (!chats.length)
-    canvas.text(
-      x + 2,
-      top + 1,
-      clip(
-        query
-          ? 'Nenhuma conversa com esse nome ou número.'
-          : model.reachable === null
-            ? 'Carregando conversas…'
-            : model.filter === 'unread'
-              ? 'Nenhuma conversa não lida.'
-              : 'Nenhuma conversa aqui.',
-        w - 3,
-      ),
-      { fg: color.muted },
-    );
   canvas.clipRows(top, bottom, () => {
-    for (let index = 0; index <= capacity; index++) {
-      const chat = chats[model.listScroll + index];
-      if (!chat) break;
-      const y = top + index * chatRows;
-      view.shown.push(chat.jid);
-      model.painted.set(chat.jid, { chat, at: { x: x + 9, y: y + 1 } });
-      drawChat(
-        canvas,
-        model,
-        chat,
-        { x, y, w, h: 3 },
-        index + model.listScroll === selected
-          ? color.selected
-          : model.menu?.chat.jid === chat.jid && !model.menu.message
-            ? color.raised
-            : null,
-        now,
-      );
-      canvas.text(x + 1, y + 3, '─'.repeat(w - 2), { fg: color.line });
-      hits.push({
-        x,
-        y,
-        w,
-        h: chatRows,
-        action: { do: 'open', jid: chat.jid },
-        menu: { chat },
-      });
+    let y = top;
+    let index = model.listScroll;
+    for (; index < items.length && y < bottom; index++) {
+      const item = items[index]!;
+      const h = heights[index]!;
+      if (item.type === 'heading' || item.type === 'note')
+        canvas.text(
+          x + 2,
+          y + (model.searchText ? 0 : 1),
+          clip(item.text, w - 3),
+          item.type === 'heading'
+            ? { fg: color.green, bold: true }
+            : { fg: color.muted },
+        );
+      else if (item.type === 'chat') {
+        const { chat } = item;
+        view.shown.push(chat.jid);
+        model.painted.set(chat.jid, { chat, at: { x: x + 9, y: y + 1 } });
+        drawChat(
+          canvas,
+          model,
+          chat,
+          { x, y, w, h: 3 },
+          index === selected
+            ? color.selected
+            : model.menu?.chat.jid === chat.jid && !model.menu.message
+              ? color.raised
+              : null,
+          now,
+        );
+        hits.push({
+          x,
+          y,
+          w,
+          h,
+          action: { do: 'open', jid: chat.jid },
+          menu: { chat },
+        });
+      } else {
+        const { found } = item;
+        if (index === selected) canvas.fill(x + 1, y, w - 2, 2, color.selected);
+        drawFound(canvas, model, found, { x, y, w, h: 2 }, now);
+        hits.push({ x, y, w, h, action: { do: 'open-found', found } });
+      }
+      if (h > 2)
+        canvas.text(x + 1, y + h - 1, '─'.repeat(w - 2), { fg: color.line });
+      y += h;
     }
+    // The end is near the screen: read the next results before it is reached.
+    if (index > items.length - 10) void model.moreFound();
+  });
+}
+
+type ListItem =
+  | { type: 'chat'; chat: ChatRow }
+  | { type: 'found'; found: FoundMessage }
+  | { type: 'heading'; text: string }
+  | { type: 'note'; text: string };
+
+/** The chats, or while searching the chats and then the messages found. */
+function listItems(model: Model): ListItem[] {
+  const chats = model.visibleChats.map((chat): ListItem => ({
+    type: 'chat',
+    chat,
+  }));
+  const note = (text: string): ListItem => ({ type: 'note', text });
+  if (!model.searchText)
+    return chats.length
+      ? chats
+      : [
+          note(
+            model.reachable === null
+              ? 'Carregando conversas…'
+              : model.filter === 'unread'
+                ? 'Nenhuma conversa não lida.'
+                : 'Nenhuma conversa aqui.',
+          ),
+        ];
+  const found = model.foundMessages.map((item): ListItem => ({
+    type: 'found',
+    found: item,
+  }));
+  const state = {
+    short: `Digite ao menos ${searchMinimum} letras.`,
+    waiting: 'Procurando…',
+    more: 'Procurando…',
+    failed: 'A busca falhou. Role ou digite para repetir.',
+    done: found.length ? null : 'Nenhuma mensagem com esse texto.',
+  }[model.searching];
+  return [
+    { type: 'heading', text: 'Conversas' },
+    ...(chats.length
+      ? chats
+      : [note('Nenhuma conversa com esse nome ou número.')]),
+    { type: 'heading', text: 'Mensagens' },
+    ...found,
+    ...(state ? [note(state)] : []),
+  ];
+}
+
+/** One message result: chat name, date and the matched text. */
+function drawFound(
+  canvas: Canvas,
+  model: Model,
+  found: FoundMessage,
+  { x, y, w }: Rect,
+  now: Date,
+): void {
+  const chat = model.row(found.jid);
+  const title = model.title(chat);
+  const left = x + 2;
+  const right = x + w - 2;
+  const time = listTime(found.message.timestamp, now);
+  canvas.text(right - textWidth(time), y, time, { fg: color.muted });
+  canvas.text(
+    left,
+    y,
+    clip(title, right - left - textWidth(time) - 1),
+    titleStyle(title, chat.jid),
+  );
+  // Beside the text, so that the name or number stays whole.
+  const filed = chat.archived ? `${icon.archive} arquivada` : '';
+  const end = right - textWidth(filed);
+  canvas.text(end, y + 1, filed, { fg: color.muted });
+  canvas.spans(left, y + 1, foundLine(found, end - left - (filed ? 2 : 0)), {
+    fg: color.muted,
   });
 }
 
@@ -997,13 +1140,15 @@ function drawChatPane(
     ? noticeLines(said, w - 8)
     : [
         clip(
-          active
-            ? model.quote
-              ? 'Enter envia   Shift+Enter quebra a linha   Esc cancela'
-              : 'Enter envia   Shift+Enter quebra a linha   Esc volta à lista'
-            : model.focus === 'search'
-              ? '↑↓ escolhe   Enter abre   Esc limpa'
-              : '↑↓ escolhe   Enter escreve   m menu   ^K pesquisa   ^O agentes   q sai',
+          model.sought
+            ? 'Procurando a mensagem na conversa…'
+            : active
+              ? model.quote
+                ? 'Enter envia   Shift+Enter quebra a linha   Esc cancela'
+                : 'Enter envia   Shift+Enter quebra a linha   Esc volta à lista'
+              : model.focus === 'search' || model.picked
+                ? '↑↓ escolhe   Enter abre   Esc limpa'
+                : '↑↓ escolhe   Enter escreve   m menu   ^K pesquisa   ^O agentes   q sai',
           w - 8,
         ),
       ];
@@ -1091,8 +1236,27 @@ function drawChatPane(
   const places = heights(list);
   const total = places.length ? places.at(-1)!.top + places.at(-1)!.rows : 0;
   const maximum = Math.max(0, total + 1 - (bottom - top));
+  const keyOf = (block: Block) =>
+    block.type === 'bubble' && block.bubble.message
+      ? messageKey(block.bubble.message)
+      : null;
+  const { sought } = model;
+  if (sought?.loaded) {
+    const place =
+      places[list.findIndex((block) => keyOf(block) === sought.key)];
+    if (place)
+      // In the middle, or from its first row when it is taller than the pane.
+      model.scroll = Math.max(
+        0,
+        total -
+          place.top -
+          (bottom - top) +
+          Math.max(0, (bottom - top - place.rows) >> 1),
+      );
+    model.landed(place !== undefined);
+  }
   if (model.scroll > maximum) model.scroll = maximum;
-  if (maximum - model.scroll < 10) model.olderMessages();
+  if (maximum - model.scroll < 10) void model.olderMessages();
   const offset = bottom - total + model.scroll;
   canvas.clipRows(top, bottom, () => {
     for (const [index, block] of list.entries()) {
@@ -1100,6 +1264,9 @@ function drawChatPane(
       const y = offset + blockTop;
       if (y >= bottom || y + rows <= top) continue;
       if (block.type === 'bubble') {
+        // Between the rows it shares with the bubbles around it.
+        if (model.marked !== null && keyOf(block) === model.marked)
+          canvas.fill(x, y + 1, w, rows - 2, color.pointed);
         const place = drawBubble(canvas, area, y, block.bubble);
         const { message } = block.bubble;
         const from = Math.max(top, y);

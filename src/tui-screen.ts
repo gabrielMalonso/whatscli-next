@@ -61,6 +61,24 @@ export function clip(text: string, width: number): string {
   return width > 0 ? `${result.trimEnd()}…` : '';
 }
 
+/** Like `clip`, for one line of styled text that is already safe. */
+export function clipSpans(spans: readonly Span[], width: number): Span[] {
+  if (spansWidth(spans) <= width) return [...spans];
+  const result: Span[] = [];
+  let room = width - 1;
+  for (const { text, style } of spans) {
+    let kept = '';
+    for (const grapheme of graphemes(text)) {
+      room -= cellWidth(grapheme);
+      if (room < 0) break;
+      kept += grapheme;
+    }
+    result.push(style ? { text: kept, style } : { text: kept });
+    if (room < 0) break;
+  }
+  return [...result, { text: '…' }];
+}
+
 /** Wraps at spaces and breaks only words longer than a whole line. */
 export function wrapSpans(spans: readonly Span[], width: number): Span[][] {
   type Glyph = { text: string; width: number; style: Style | undefined };
