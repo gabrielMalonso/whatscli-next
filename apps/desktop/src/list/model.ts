@@ -423,6 +423,18 @@ export class ListModel {
     this.emit(false);
   }
 
+  /** Opens a chat at its newest messages, also one the list did not read yet. */
+  openChat(jid: string): void {
+    const chat = this.pages.rows.find(({ jids }) => jids.includes(jid));
+    this.start(
+      { jid, title: (chat ?? this.chatOf(jid)).title },
+      null,
+      chat?.jids,
+    );
+    this.cursor = null;
+    this.emit(false);
+  }
+
   private start(
     { jid, title }: { jid: string; title: string },
     messageId: string | null,

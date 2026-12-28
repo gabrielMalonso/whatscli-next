@@ -6,12 +6,15 @@ mod account;
 mod action;
 pub mod copies;
 mod help;
+mod journal;
 mod media;
+mod news;
 mod private;
 mod protocol;
 pub mod saved;
 pub mod settings;
 mod tunnel;
+mod wording;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,6 +33,8 @@ use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
 pub use media::{Media, MediaRequest};
+use news::Newsroom;
+pub use news::{News, NewsSink, Notice};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
 
@@ -64,6 +69,8 @@ pub struct Options {
     pub max_retry: Duration,
     /// For ssh to connect.
     pub open: Duration,
+    /// Hears what to notify and how many chats are unread. Without it, nothing is read for it.
+    pub news: Option<NewsSink>,
 }
 
 impl Default for Options {
@@ -78,6 +85,7 @@ impl Default for Options {
             retry: Duration::from_secs(3),
             max_retry: Duration::from_secs(30),
             open: Duration::from_secs(15),
+            news: None,
         }
     }
 }
@@ -87,6 +95,7 @@ pub struct Bridge {
     visible: Arc<AtomicBool>,
     tasks: Mutex<JoinSet<()>>,
     acting: AtomicUsize,
+    newsroom: Option<Arc<Newsroom>>,
     /// The files on their way, by the ticket the interface gave each.
     media: Lock<HashMap<String, oneshot::Sender<()>>>,
 }
@@ -109,6 +118,19 @@ impl Bridge {
         {
             private::sweep();
         }
+        let newsroom = options.news.clone().map(|news| {
+            let numbers = settings.iter().map(|account| account.number.clone());
+            Arc::new(Newsroom::new(numbers, news))
+        });
+        let sink: Sink = match newsroom.clone() {
+            None => sink,
+            Some(newsroom) => Arc::new(move |event| {
+                if let Event::State(state) = &event {
+                    newsroom.state(state);
+                }
+                sink(event);
+            }),
+        };
         let options = Arc::new(options);
         let visible = Arc::new(AtomicBool::new(true));
         let accounts: Vec<_> = settings
@@ -124,6 +146,10 @@ impl Bridge {
             .collect();
         let mut tasks = JoinSet::new();
         for account in &accounts {
+            if let Some(newsroom) = newsroom.clone() {
+                let account = account.clone();
+                tasks.spawn(async move { match news::follow(account, newsroom).await {} });
+            }
             let account = account.clone();
             tasks.spawn(async move { match account.run().await {} });
         }
@@ -132,6 +158,7 @@ impl Bridge {
             visible,
             tasks: Mutex::new(tasks),
             acting: AtomicUsize::new(0),
+            newsroom,
             media: Lock::default(),
         }
     }
@@ -213,6 +240,21 @@ impl Bridge {
             for account in &self.accounts {
                 account.wake.notify_one();
             }
+        }
+    }
+
+    /// The chat on screen, by account and JID. While the window has the keyboard, it needs no
+    /// notification.
+    pub fn set_open_chat(&self, open: Option<(String, String)>) {
+        if let Some(newsroom) = &self.newsroom {
+            newsroom.set_open(open);
+        }
+    }
+
+    /// Whether the window has the keyboard.
+    pub fn set_focused(&self, focused: bool) {
+        if let Some(newsroom) = &self.newsroom {
+            newsroom.set_focused(focused);
         }
     }
 
