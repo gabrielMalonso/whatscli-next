@@ -40,6 +40,7 @@ export class Account {
   private server: Server | null = null;
   private readonly sockets = new Set<Socket>();
   private cut: string | null = null;
+  private held: { command: string; until: Promise<void> } | null = null;
 
   constructor(
     index: 1 | 2,
@@ -90,6 +91,17 @@ export class Account {
     this.cut = command;
   }
 
+  /** Answers to this command wait for the function it returns, though the runtime did it. */
+  holdAnswersTo(command: string): () => void {
+    let release = () => {};
+    const until = new Promise<void>((resolve) => (release = resolve));
+    this.held = { command, until };
+    return () => {
+      this.held = null;
+      release();
+    };
+  }
+
   private pass(client: Socket): void {
     this.sockets.add(client);
     client.on('close', () => this.sockets.delete(client));
@@ -109,6 +121,8 @@ export class Account {
       // The app closes when it no longer wants an answer, such as a photo that left the screen.
       client.on('close', () => runtime.destroy());
       if (lost) runtime.resume().on('end', () => client.destroy());
+      else if (this.held?.command === command.command)
+        void this.held.until.then(() => runtime.pipe(client));
       else runtime.pipe(client);
     });
   }

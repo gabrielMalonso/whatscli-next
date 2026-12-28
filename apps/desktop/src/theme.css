@@ -71,6 +71,7 @@
   --photo-size: 330px;
   --sticker-size: 190px;
   --audio-width: 320px;
+  --progress-width: 220px;
   /* As WhatsApp Web draws its menus. */
   --menu-width: 184px;
   --menu-radius: 16px;

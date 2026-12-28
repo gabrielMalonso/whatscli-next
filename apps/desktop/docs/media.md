@@ -1,15 +1,17 @@
-# Photos, stickers and audio
+# Photos, stickers, audio, videos and documents
 
-`src/media` shows them inside a message. Playing an audio or opening a photo marks nothing and tells nobody: the app does not say who listened to what.
+`src/media` shows them inside a message. Playing an audio or a video, or opening a photo marks nothing and tells nobody: the app does not say who listened to what.
 
 ## What it does
 
 - **Photos** take their place from the size the sender declared, before the file comes, so nothing moves while reading. Meanwhile the tiny preview that came with the message is there, blurred. A click opens the photo over the window; the arrows go through the photos of the messages already loaded, and Esc closes it.
 - **Stickers** have no bubble and do not open. Animated stickers of the newer kind (`lottieStickerMessage`) stay a line of words: the runtime cannot download them.
-- **Audio**: play, pause, a waveform to click on, and the speeds 1×, 1.5× and 2×. One plays at a time, and it stops on leaving the conversation.
+- **Audio**: play, pause, a waveform to click on, and, for a voice message, the speeds 1×, 1.5× and 2×. One plays at a time, and it stops on leaving the conversation.
+- **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
+- **Documents** show their name, type, pages and size. "Abrir", for a PDF, shows it over the window. "Salvar" asks for a place with the system's dialog. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Abra no celular para ver", and their file is never asked for.
 
-Photos, stickers and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled.
+Photos, stickers and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents say how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
 
 ## When a file does not come
 
@@ -19,26 +21,48 @@ Photos, stickers and voice messages come by themselves when they are on screen o
 | Não está mais no servidor.                           | Pedir ao celular |
 | O celular não respondeu a tempo. …ainda pode chegar. | Tentar de novo   |
 | Não está mais disponível.                            |                  |
-| Este formato não abre aqui. Veja no celular.         |                  |
-| Atualize o runtime desta conta para ver aqui.        |                  |
+| Este formato não abre aqui.                          |                  |
+| Não foi possível gravar nesse lugar.                 | Tentar de novo   |
+| Atualize o runtime desta conta para ver aqui.        | Tentar de novo   |
 
-Only that click asks the phone, which can take up to a minute. When the runtime is already streaming all it can, the app waits and asks again by itself. The last one is a runtime from before [media over the socket](../../../docs/internals/overview.md#media-over-the-socket); the rest of the app works with it.
+Only that click asks the phone, which can take up to a minute. When the runtime is already streaming all it can, the bridge asks again by itself. The last one is a runtime from before [media over the socket](../../../docs/internals/overview.md#media-over-the-socket); the rest of the app works with it.
 
 ## Where the bytes go
 
-The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine.
+The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine, unless the person asks for it: with "Salvar", or with Apple's own button for a PDF ([below](#a-pdf)).
 
-The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page.
+The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4 and WebM as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page.
 
 Each account brings two files at once, apart from its reads. It keeps up to 32 MB that are not on screen, and lets go of them when another chat opens or the account disconnects.
+
+### A PDF
+
+It opens in the viewer of the system's WebKit, in a frame. For that the window's policy has `frame-src blob:`, and `frame-ancestors` names the window's own address, because the document inherits the policy: with `'none'` or `'self'` macOS leaves it blank and says nothing. The viewer of WebKitGTK also needs two inline styles to fill its frame. The policy lets in those two exact texts, by their hashes, and no other; if a new WebKitGTK changes them, the PDF shows in a small box on Linux and "Salvar" still works. On Windows, which the app does not support yet, that address is `http://tauri.localhost`.
+
+The page announces each document (`open_document`), and the Rust side lets a navigation go to that exact `blob:` address once. Every other one is refused, so a link in a PDF opens no site. (`tauri:` addresses are the app's own files, without the bridge inside a frame.) Downloads started by WebKit's menus, and by the buttons of its viewer on Linux, are refused too.
+
+On macOS the viewer is Apple's, with an "Open with Preview" that the app can neither see nor refuse. Seen on macOS: it opens Preview and leaves a copy at `$(getconf DARWIN_USER_TEMP_DIR)/WebKitPDFs-XXXXXX/Unknown.pdf`, readable only by this user and without the mark of a download. The copy stays after Preview and the app are closed. The owner decided to keep "Abrir" there with that button, because only a click of the person does it ([decision](../../../docs/decisions.md)).
+
+After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no longer closes it; the button at the top does. Its menu is the viewer's too: on Linux "Reload" there leaves it empty until the document is opened again.
+
+### A saved file
+
+1. The system's dialog opens, with the declared name less any folder and invisible characters. The page never learns the path.
+2. The file comes into memory, with its progress. Leaving the chat does not stop it.
+3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
+
+The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
 
 ## Not confirmed in WhatsApp
 
 Assumed, to be compared with WhatsApp Web:
 
-- the speeds 1×, 1.5× and 2×, and that a speed stays for the next audio;
+- the speeds 1×, 1.5× and 2×, and that a speed stays for the next voice message;
 - that the voice message right after one that ended plays by itself, also when it is from someone else;
 - that arrows in an open photo go through the chat's photos, left to the older one;
-- that a click beside an open photo closes it.
+- that a click beside an open photo closes it;
+- that a GIF waits for a click, as the videos do: in WhatsApp it may play by itself;
+- that a video message recorded as a circle shows as a square with the usual controls;
+- that a video stops when it leaves the screen.
 
 Known differences: in WhatsApp an audio goes on in a control at the top after leaving the chat, and a microphone turns blue when a voice message was heard.

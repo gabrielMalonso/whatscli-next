@@ -14,6 +14,11 @@ export async function openChat(page: Page, name: string): Promise<void> {
 export async function inConversation(page: Page, name: string): Promise<void> {
   await page.find('region', name);
   await until(`the messages of ${name}`, () => position(page));
+  // Their rows can change of height when this is known, and with it every place.
+  await until(
+    'what agents sent',
+    async () => !(await page.sees('ainda não se sabe quais mensagens')),
+  );
 }
 
 export async function chooseAccount(page: Page, name: string): Promise<void> {
@@ -64,6 +69,7 @@ export async function scrollUp(page: Page, pixels = 300): Promise<void> {
       pixels,
     ),
   );
+  await page.drawn();
   const before = (await position(page))!;
   await page.wheel(await history(page), -pixels);
   await staysAt(page, { ...before, bottom: before.bottom + pixels });
@@ -118,6 +124,56 @@ export async function seesMessage(page: Page, text: string): Promise<void> {
       );
     }, text),
   );
+}
+
+/** The row of the message with this text. */
+export const messageWith = (page: Page, text: string): Promise<Element> =>
+  until(
+    `the message "${text}"`,
+    () =>
+      page.run(
+        (text) =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              '[aria-label="Mensagens"] [data-key]',
+            ),
+          ].find((row) => row.innerText.includes(text)) ?? null,
+        text,
+      ) as unknown as Promise<Element | null>,
+  );
+
+/** What the text box holds. */
+export const draft = (page: Page): Promise<string> =>
+  page.run(() => document.querySelector('textarea')!.value);
+
+/** The words that match are inside, and each one is whole on its line. */
+export async function onOneLine(
+  page: Page,
+  inside: Element,
+  words: string,
+): Promise<void> {
+  const lines = await page.run(
+    (inside, words) => {
+      const found: number[] = [];
+      const texts = document.createTreeWalker(
+        inside as Node,
+        NodeFilter.SHOW_TEXT,
+      );
+      while (texts.nextNode()) {
+        const text = texts.currentNode as Text;
+        if (!new RegExp(`^${words}$`).test(text.data)) continue;
+        const range = document.createRange();
+        range.selectNode(text);
+        const tops = [...range.getClientRects()].map(({ top }) => top);
+        found.push(new Set(tops).size);
+      }
+      return found;
+    },
+    inside as unknown,
+    words,
+  );
+  assert.ok(lines.length > 0, `nothing says ${words}`);
+  assert.deepEqual([...new Set(lines)], [1], `${words} is broken`);
 }
 
 /** Nothing that is drawn goes past the right edge of the window. */

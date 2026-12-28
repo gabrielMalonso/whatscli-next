@@ -80,7 +80,7 @@ for (const jid of [marina, group, helenaLid, noticeOnly]) {
 
 /** What the runtime also sends and those fixtures leave out, from its source. */
 const source = {
-  // src/store.ts: lastMessage and contactSummary.
+  // src/store.ts: lastMessage; src/store-contacts.ts: contactSummary.
   chats: [
     {
       joined: { jid: '', jids: [''] },
@@ -92,12 +92,12 @@ const source = {
       },
     },
   ],
-  // src/store.ts: resolveMapping and contactView; either side can be the unknown one.
+  // src/store-contacts.ts: resolveMapping and contactView; either side can be the unknown one.
   contact: {
     phone: '',
     mapping: { status: '', pn: '', lid: null, evidence: [] },
   },
-  // src/store.ts: joined, of a proven person's two chats.
+  // src/store-contacts.ts: joined, of a proven person's two chats.
   chat: { joined: { jid: '', jids: [''] } },
   // src/output.ts: messageOutput. An edit without its original, a file of unknown size, and
   // a quote of something deleted or not embedded.

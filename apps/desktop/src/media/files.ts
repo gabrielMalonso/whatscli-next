@@ -5,15 +5,18 @@ import { text } from '../list/rows.ts';
 
 export type Show = MediaRequest['show'];
 export type File =
-  | { state: 'waiting' }
+  /** With the bytes that are here so far. */
+  | { state: 'waiting'; arrived: number }
   | { state: 'ready'; url: string }
-  | { state: 'failed'; code: string; reason: string };
+  | Failed;
+export type Failed = { state: 'failed'; code: string; reason: string };
 
 export type Source = {
   bring: (
     account: string,
     ticket: string,
     request: MediaRequest,
+    onArrived: (bytes: number) => void,
   ) => Promise<Blob>;
   cancel: (ticket: string) => void;
   toUrl: (blob: Blob) => string;
@@ -31,12 +34,28 @@ type Entry = {
 
 /** The runtime allows three streams, and this app is not its only client. */
 const atOnce = 2;
-/** Before asking again a runtime that streams all it can, in milliseconds. */
-const busyWait = 500;
+/** Large ones come one at a time, so there is always a place for photos and voices. */
+const large: readonly Show[] = ['video', 'pdf'];
 /** What is kept in memory for coming back to it. */
 const limit = 32 * 1024 * 1024;
 
-const waiting: File = { state: 'waiting' };
+const waiting: File = { state: 'waiting', arrived: 0 };
+
+export const requestOf = (message: Message): Omit<MediaRequest, 'show'> => ({
+  jid: message.jid,
+  messageId: message.id!,
+  fromMe: message.fromMe,
+  ...(message.participant && !message.fromMe
+    ? { participant: message.participant }
+    : {}),
+});
+
+export const failureOf = (error: unknown): Failed => ({
+  state: 'failed',
+  code: text(record(error)?.code) ?? 'UNKNOWN',
+  reason: text(record(error)?.message) ?? '',
+});
+
 /** Failures of the link to the runtime, not of the file. */
 const linkCodes = ['NOT_CONNECTED', 'NOT_RUNNING'];
 
@@ -52,7 +71,6 @@ export class Files {
   private readonly account: string;
   private connected = false;
   private closed = false;
-  private pause: ReturnType<typeof setTimeout> | null = null;
 
   constructor(source: Source, account: string, connected: boolean) {
     this.source = source;
@@ -73,15 +91,7 @@ export class Files {
   want(message: Message, show: Show): () => void {
     const { key } = message;
     const entry: Entry = this.entries.get(key) ?? {
-      request: {
-        jid: message.jid,
-        messageId: message.id!,
-        fromMe: message.fromMe,
-        ...(message.participant && !message.fromMe
-          ? { participant: message.participant }
-          : {}),
-        show,
-      },
+      request: { ...requestOf(message), show },
       file: waiting,
       size: 0,
       users: 0,
@@ -134,7 +144,6 @@ export class Files {
 
   close(): void {
     this.closed = true;
-    clearTimeout(this.pause ?? undefined);
     for (const [key, entry] of this.entries) this.drop(key, entry);
   }
 
@@ -174,13 +183,20 @@ export class Files {
   }
 
   private pump(): void {
-    if (!this.connected || this.closed || this.pause !== null) return;
+    if (!this.connected || this.closed) return;
     const entries = [...this.entries.values()];
-    let free = atOnce - entries.filter(({ ticket }) => ticket !== null).length;
+    const coming = entries.filter(({ ticket }) => ticket !== null);
+    let free = atOnce - coming.length;
+    const isLarge = (entry: Entry) => large.includes(entry.request.show);
+    let largeComing = coming.some(isLarge);
     for (const entry of entries) {
       if (free <= 0) return;
-      if (!entry.users || entry.ticket !== null || entry.file !== waiting)
-        continue;
+      if (!entry.users || entry.ticket !== null) continue;
+      if (entry.file.state !== 'waiting') continue;
+      if (isLarge(entry)) {
+        if (largeComing) continue;
+        largeComing = true;
+      }
       free--;
       void this.bring(entry);
     }
@@ -192,27 +208,22 @@ export class Files {
     let file: File;
     let size = 0;
     try {
-      const blob = await this.source.bring(this.account, ticket, entry.request);
+      const blob = await this.source.bring(
+        this.account,
+        ticket,
+        entry.request,
+        (arrived) => {
+          if (entry.ticket !== ticket) return;
+          entry.file = { state: 'waiting', arrived };
+          this.tell();
+        },
+      );
       if (entry.ticket !== ticket) return;
       ({ size } = blob);
       file = { state: 'ready', url: this.source.toUrl(blob) };
     } catch (error) {
       if (entry.ticket !== ticket) return;
-      const code = text(record(error)?.code) ?? 'UNKNOWN';
-      if (code === 'MEDIA_BUSY') {
-        // A transfer that was just cancelled can still hold its place there.
-        entry.ticket = null;
-        this.pause ??= setTimeout(() => {
-          this.pause = null;
-          this.pump();
-        }, busyWait);
-        return;
-      }
-      file = {
-        state: 'failed',
-        code,
-        reason: text(record(error)?.message) ?? '',
-      };
+      file = failureOf(error);
     }
     entry.ticket = null;
     entry.size = size;

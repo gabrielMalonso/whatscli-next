@@ -29,6 +29,7 @@ const paths = {
   unarchive: 'M2 3h12v3H2zM3 6v8h10V6M8 12V8M6 10l2-2 2 2',
   reply: 'M6.5 4 3 7.5 6.5 11M3 7.5h6a4 4 0 0 1 4 4V13',
   forward: 'M6 3l5 5-5 5',
+  save: 'M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10',
   play: 'M4 2.5v11L13 8z',
   pause: 'M4 3h2.5v10H4zM9.5 3H12v10H9.5z',
   song: 'M6 12V3l7-1v9M6 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M13 11a2 2 0 1 1-4 0 2 2 0 0 1 4 0',

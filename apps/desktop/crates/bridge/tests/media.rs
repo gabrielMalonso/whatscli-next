@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +15,10 @@ const ONE: &str = "12025550100";
 
 async fn bring(app: &App, ticket: &str, request: Value) -> Result<Media, &'static str> {
     let request = serde_json::from_value(request).unwrap();
-    let media = app.bridge.media(ONE, ticket.to_owned(), request).await;
+    let media = app
+        .bridge
+        .media(ONE, ticket.to_owned(), request, |_| ())
+        .await;
     media.map_err(|fault| fault.code())
 }
 
@@ -48,9 +52,10 @@ async fn brings_each_kind_whole_and_tells_why_one_does_not_come() {
     };
     let text = |start: &'static str| {
         find(&move |row| {
-            row["text"]
-                .as_str()
-                .is_some_and(|text| text.starts_with(start))
+            row["contentType"] == "imageMessage"
+                && row["text"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with(start))
         })
     };
     let kind = |kind: &'static str| find(&move |row| row["contentType"] == kind);
@@ -58,16 +63,32 @@ async fn brings_each_kind_whole_and_tells_why_one_does_not_come() {
     let photo = text("Uma foto");
     assert!(photo["media"]["thumbnail"].is_string());
     let media = bring(&app, "a", request(&photo, "image")).await.unwrap();
-    assert_eq!(media.mimetype, "image/jpeg");
+    assert_eq!(media.mimetype, Some("image/jpeg"));
     assert_eq!(photo["media"]["bytes"], media.bytes.len());
     let sticker = request(&kind("stickerMessage"), "image");
     assert_eq!(
         bring(&app, "a", sticker).await.unwrap().mimetype,
-        "image/webp"
+        Some("image/webp")
     );
     let voice = find(&|row| row["media"]["voice"] == true);
     let media = bring(&app, "a", request(&voice, "audio")).await.unwrap();
-    assert_eq!(media.mimetype, "audio/ogg");
+    assert_eq!(media.mimetype, Some("audio/ogg"));
+    let video = bring(&app, "a", request(&kind("videoMessage"), "video")).await;
+    assert_eq!(video.unwrap().mimetype, Some("video/mp4"));
+    // What is saved can be anything, and nobody says what it is.
+    let paper = find(&|row| row["media"]["pages"] == 2 && row["text"].is_null());
+    let mut saved = request(&paper, "pdf");
+    let shown = bring(&app, "a", saved.clone()).await.unwrap();
+    assert_eq!(shown.mimetype, Some("application/pdf"));
+    saved.as_object_mut().unwrap().remove("show");
+    let saved = bring(&app, "a", saved).await.unwrap();
+    assert_eq!((saved.mimetype, saved.bytes), (None, shown.bytes));
+    // A page that is only named as a PDF is not shown as one.
+    let pretender = find(&|row| row["media"]["fileName"] == "parece-um.pdf");
+    assert_eq!(
+        bring(&app, "a", request(&pretender, "pdf")).await,
+        Err("MEDIA_TYPE")
+    );
     // A photo is never handed over as sound.
     assert_eq!(
         bring(&app, "a", request(&photo, "audio")).await,
@@ -115,7 +136,8 @@ async fn a_file_that_is_not_proven_whole_is_never_handed_over() {
     const JPEG: &[u8] = b"\xff\xd8\xff\xe0 fictional";
     let root = Directory::new();
     let directory = root.account("a");
-    let behavior = |request: &Value| {
+    let busy = AtomicBool::new(false);
+    let behavior = move |request: &Value| {
         if request["command"] != "download" {
             return answer(request, ONE, 1);
         }
@@ -148,10 +170,11 @@ async fn a_file_that_is_not_proven_whole_is_never_handed_over() {
                 "id": id, "ok": false, "code": "TIMEOUT",
                 "details": { "reason": "media-reupload-timeout" },
             })),
-            "busy" => line(json!({
+            "busy" if !busy.swap(true, Ordering::Relaxed) => line(json!({
                 "id": id, "ok": false, "code": "PRECONDITION_FAILED",
                 "details": { "reason": "too-many-media-streams" },
             })),
+            "busy" => stream(request, &[JPEG, b""], ok),
             "other-process" => line(json!({ "id": id, "ok": true, "pid": 2, "data": {} })),
             _ => None,
         }
@@ -164,6 +187,8 @@ async fn a_file_that_is_not_proven_whole_is_never_handed_over() {
         bring(&app, "a", request(&message, "image"))
     };
     assert_eq!(ask("whole").await.unwrap().bytes, [JPEG, JPEG].concat());
+    // It is asked again by itself, until there is a place.
+    assert_eq!(ask("busy").await.unwrap().bytes, JPEG);
     for (id, code) in [
         ("refused-late", "UNKNOWN"),
         ("no-last-line", "NOT_RUNNING"),
@@ -171,7 +196,6 @@ async fn a_file_that_is_not_proven_whole_is_never_handed_over() {
         ("too-large", "PROTOCOL"),
         ("old", "MEDIA_OUTDATED"),
         ("phone-late", "MEDIA_LATE"),
-        ("busy", "MEDIA_BUSY"),
         ("silent", "TIMEOUT"),
         ("other-process", "NOT_CONNECTED"),
     ] {
