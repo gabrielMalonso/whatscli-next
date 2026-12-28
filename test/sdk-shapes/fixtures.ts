@@ -567,26 +567,23 @@ const scenarios: Scenario[] = [
   {
     name: 'app-state-local-echo',
     input:
-      "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, through chatModify with a requestId; the fake server accepts each patch at the next version.",
+      "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, through appPatch; the SDK hands the CLI the patch and the raw reply (onAppState), and the fake server accepts each patch at the next version.",
     run: async (sdk) => {
       await appStateServer(sdk);
       await sdk.run(() =>
-        sdk.sock.chatModify(
-          { archive: true, lastMessages: ARCHIVE_RANGE },
-          jids.anaLid,
-          {
-            requestId: 'FICTIONAL-REQUEST-ARCHIVE',
-          },
+        sdk.sock.appPatch(
+          chatModificationToAppPatch(
+            { archive: true, lastMessages: ARCHIVE_RANGE },
+            jids.anaLid,
+          ),
         ),
       );
       await sdk.run(() =>
-        sdk.sock.chatModify(
-          {
-            markRead: true,
-            lastMessages: MARK_READ_RANGE,
-          },
-          jids.anaLid,
-          { requestId: 'FICTIONAL-REQUEST-READ' },
+        sdk.sock.appPatch(
+          chatModificationToAppPatch(
+            { markRead: true, lastMessages: MARK_READ_RANGE },
+            jids.anaLid,
+          ),
         ),
       );
     },
@@ -791,13 +788,20 @@ function keyServer(
  * Plays the server's app-state collections: patches from another device of
  * the account are encrypted with a fictional app-state key the account holds.
  */
-async function appStateServer(sdk: Sdk) {
+export async function appStateServer(sdk: Sdk) {
   const keyId = Buffer.from('FICTIONAL-APP-STATE-KEY').toString('base64');
   const keyData = proto.Message.AppStateSyncKeyData.fromObject({
     keyData: Buffer.alloc(32, 9),
     timestamp: T0,
   });
-  await sdk.keys.set({ 'app-state-sync-key': { [keyId]: keyData } });
+  /** The key the account rotated away from. */
+  const oldKeyId = Buffer.from('FICTIONAL-OLD-KEY').toString('base64');
+  const oldKeyData = proto.Message.AppStateSyncKeyData.fromObject({
+    keyData: Buffer.alloc(32, 8),
+    timestamp: T0 - 1,
+  });
+  const keys = { [keyId]: keyData, [oldKeyId]: oldKeyData };
+  await sdk.keys.set({ 'app-state-sync-key': keys });
   sdk.creds.myAppStateKeyId = keyId;
   const collections = new Map<
     string,
@@ -864,19 +868,23 @@ async function appStateServer(sdk: Sdk) {
   });
   return {
     /** A patch another device of the account uploaded; returns the new version. */
-    async otherDevice(create: WAPatchCreate): Promise<number> {
+    async otherDevice(
+      create: WAPatchCreate,
+      key: 'current' | 'old' = 'current',
+    ): Promise<number> {
       const server = collection(create.type);
       const { patch, state } = await encodeSyncdPatch(
         create,
-        keyId,
+        key === 'old' ? oldKeyId : keyId,
         server.state,
-        async (id) => (id === keyId ? keyData : undefined),
+        async (id) => keys[id],
       );
       patch.version = { version: state.version };
       server.state = state;
       server.patches.push(proto.SyncdPatch.encode(patch).finish());
       return state.version;
     },
+    state: (name: string) => collection(name).state,
   };
 }
 

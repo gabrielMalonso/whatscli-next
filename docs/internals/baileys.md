@@ -4,9 +4,9 @@ SDK source, patches, tests, and compiled releases live in [gabrielMalonso/Bailey
 
 ## Current pin
 
-- **Fork model**: an upstream release tag plus one owned patch, rebuilt on each upstream upgrade. The patch adds:
-  - the `app-state.update` event (`ChatAppStateAction` with sources `sync` and `local-echo`, and `AppStatePatchResponse`) and `chatModify(mod, jid, { requestId })`, which [read/unread tracking](read-unread.md) depends on;
-  - skipping app-state `REMOVE` records;
+- **Fork model**: an upstream release tag plus a few seams in its core and one owned folder, described in the fork's [OWNED_SDK.md](https://github.com/gabrielMalonso/Baileys/blob/main/OWNED_SDK.md). The seams the CLI uses:
+  - `config.onAppState(notice)`: each saved app-state page (`sync`) and the raw reply to each own patch (`patch-response`), which [read/unread tracking](read-unread.md) depends on;
+  - retired app-state records (`REMOVE`) no longer replace the newer action;
   - an `isRealMessage` fix for encrypted edits;
   - `sendMessage(jid, content, { additionalAttributes })` passing those attributes to the `<message>` stanza, as `relayMessage` already did. The CLI uses it for `peer_recipient_pn` on proven-route sends; the SDK holds no rule about it. Rebuilding `sendMessage` from `generateWAMessage` and `relayMessage` in the CLI would have copied its generation options and every test's fake socket.
 - **Stanza of a proven-route send**: `<message id to=<LID> type peer_recipient_pn=<PN>>` with one `<participants>` holding the `<to>` nodes for the recipient's devices (the message) and the account's own devices (`deviceSentMessage` with `destinationJid=<LID>`, no PN inside, as in WhatsApp Web). The attribute is outside the ciphertext, so encryption and fan-out are unchanged. Retries of the CLI's own sends never happen (outgoing content is withheld), so no resent stanza needs it.
@@ -14,21 +14,21 @@ SDK source, patches, tests, and compiled releases live in [gabrielMalonso/Bailey
 
 ## Layers
 
-The [approved design](../decisions.md#sdk-and-fork-maintenance) has four layers. Layers 2 and 3 do not exist yet: the pinned fork still carries the patch described above, inside the core files.
+The [approved design](../decisions.md#sdk-and-fork-maintenance) has four layers:
 
-| Layer       | Where                                    | If it broke here, look at                                                                      |
-| ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 1. Core     | Baileys as released                      | `sdk-shapes` changed: compare the two upstream releases, then the CLI branch on that field     |
-| 2. Seams    | a few core lines that only call our code | planned; the patch does not apply: upstream moved a line a seam sits on                        |
-| 3. Appendix | one owned folder in the fork, with tests | planned; the patch applies but the fork's seam tests fail: the core calls our code differently |
-| 4. Logic    | this repository                          | `sdk-shapes` is unchanged but another CLI test fails: our own handling                         |
+| Layer       | Where                                                         | If it broke here, look at                                                                  |
+| ----------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1. Core     | Baileys as released                                           | `sdk-shapes` changed: compare the two upstream releases, then the CLI branch on that field |
+| 2. Seams    | a few core lines that only call our code or widen a condition | the patch does not apply: upstream moved a line a seam sits on                             |
+| 3. Appendix | `src/Owned/` and `src/__tests__/Owned/` in the fork           | the patch applies but the fork's seam tests fail: the core calls our code differently      |
+| 4. Logic    | this repository                                               | `sdk-shapes` is unchanged but another CLI test fails: our own handling                     |
 
-Logic already in the CLI, on API the original Baileys 7.2.0 and 7.3.1 export:
+Logic in the CLI:
 
+- **App-state evidence** (`src/app-state.ts`, `observeAppState` and `sendChatPatch` in `src/runtime.ts`): notices are raw SDK data, so two pure projections decide what may be stored. `chatAppStateAction` is the allowlist (chat, action, times, message keys); `patchResponse` turns the raw reply into `version-matched`, `response-received` or nothing. A patch is matched to its command by the identity of the patch object, never by content.
+- **An SDK that resolves is not enough**: without a usable reply (none, or one carrying an error) the command stays `uncertain`.
 - **Encrypted edits** (`src/message-edits.ts`): `messageSecretCrypto.decryptAddon` with the `Message Edit` use case, once per author pair. The higher-level `decryptMessageAddon` is not used: it is asynchronous, resolves authors by itself and enforces an edit window, so it would change which edits apply.
 - **Archive and read ranges** (`src/store.ts`): both are ready `SyncActionMessageRange` objects. The SDK checks and normalizes only a message list, so the CLI refuses a missing timestamp or group author and normalizes `participant` itself. See [read/unread](read-unread.md).
-
-`src/` still needs the fork for the `app-state.update` event and its types, `chatModify`'s `requestId`, and `sendMessage`'s `additionalAttributes`. It also relies on two fork behaviors listed above: the skipped `REMOVE` records and the `isRealMessage` fix.
 
 ## Verify or update
 
@@ -86,22 +86,22 @@ Most tests build SDK objects by hand, so they keep passing when the SDK changes 
 - **Check 1, shape**: each fixture's events, serialized by `shape.ts`, must equal `test/sdk-shapes/snapshot.json`. A line `path = value` is an own property (an own `undefined` is kept); `path ~ value` is a field the CLI branches on that resolves from a protobuf prototype. Protobuf classes are named (`WebMessageInfo {}`), `Long` and byte fields are typed, and SDK-generated random IDs become `<sdk-id-N>`.
 - **Check 2, CLI**: the CLI runtime ingests the same live objects, and the test asserts its public projection: text, edits, deletions, reactions, availability, chat state, mappings and request evidence.
 
-| Fixture                                                                | What the SDK produces from it                                                                                                                                                                                              |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inbound-lid-text`, `inbound-pn-text`, `inbound-group-lid-participant` | LID and PN addressing with `remoteJidAlt` / `participantAlt` and `addressingMode`                                                                                                                                          |
-| `plain-edit`, `encrypted-edit`                                         | the edit protocol message; the decrypted `secretEncryptedMessage` with its rewritten `targetMessageKey` (#79)                                                                                                              |
-| `revoke`, `reaction`                                                   | revoke stub; reactions to Ana's and to the account's message, with keys rewritten by `cleanMessage`                                                                                                                        |
-| `ciphertext-then-retry`                                                | the `CIPHERTEXT` stub after a lost session, then the retried content                                                                                                                                                       |
-| `placeholder-resend`, `placeholder-resend-late`                        | the live resend (plain object) and the late one (decoded `WebMessageInfo`, #85)                                                                                                                                            |
-| `history-sync`                                                         | decoded history protos: chats with `pnJid` / `lidJid`, `archived`, own message status, PN-LID mappings; the explicit completion status                                                                                     |
-| `app-state-sync`, `app-state-local-echo`                               | archive, mark-read, unarchive and `pnForLidChatAction` patches from another device; the fork's `app-state.update` responses and local echo for the CLI's own `chatModify` (archive and mark-read, each with a ready range) |
-| `send-receipts`                                                        | `sendMessage`'s return value and relayed stanza (`peer_recipient_pn`, participants) for a proven-route LID send, then delivery and read receipts                                                                           |
-| `own-device-read`                                                      | the account's own device reading an incoming LID 1:1 and group message (`read-self` receipts; in a group the reader is `participant`)                                                                                      |
+| Fixture                                                                | What the SDK produces from it                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbound-lid-text`, `inbound-pn-text`, `inbound-group-lid-participant` | LID and PN addressing with `remoteJidAlt` / `participantAlt` and `addressingMode`                                                                                                                                                                                             |
+| `plain-edit`, `encrypted-edit`                                         | the edit protocol message; the decrypted `secretEncryptedMessage` with its rewritten `targetMessageKey` (#79)                                                                                                                                                                 |
+| `revoke`, `reaction`                                                   | revoke stub; reactions to Ana's and to the account's message, with keys rewritten by `cleanMessage`                                                                                                                                                                           |
+| `ciphertext-then-retry`                                                | the `CIPHERTEXT` stub after a lost session, then the retried content                                                                                                                                                                                                          |
+| `placeholder-resend`, `placeholder-resend-late`                        | the live resend (plain object) and the late one (decoded `WebMessageInfo`, #85)                                                                                                                                                                                               |
+| `history-sync`                                                         | decoded history protos: chats with `pnJid` / `lidJid`, `archived`, own message status, PN-LID mappings; the explicit completion status                                                                                                                                        |
+| `app-state-sync`, `app-state-local-echo`                               | archive, mark-read, unarchive and `pnForLidChatAction` patches from another device; the pages the fork announces (`onAppState`) before the chat events; for the CLI's own patches (archive and mark-read, each with a ready range), the patch object and the raw server reply |
+| `send-receipts`                                                        | `sendMessage`'s return value and relayed stanza (`peer_recipient_pn`, participants) for a proven-route LID send, then delivery and read receipts                                                                                                                              |
+| `own-device-read`                                                      | the account's own device reading an incoming LID 1:1 and group message (`read-self` receipts; in a group the reader is `participant`)                                                                                                                                         |
 
 **When the snapshot changes** (usually an SDK-update PR, red on `Lint, format, types, tests and build`):
 
 1. Check out the update, install, and run `pnpm sdk:shapes`. It prints a summary to stdout and the changed lines to stderr, by fixture (`-` committed, `+` new).
-2. For each changed line, find the CLI code that reads that field (`src/store-classify.ts`, `src/message-edits.ts`, `src/store.ts`, `src/runtime.ts`) and decide whether its branch still holds. Check 2 often fails too and points at the branch.
+2. For each changed line, find the CLI code that reads that field (`src/store-classify.ts`, `src/message-edits.ts`, `src/store.ts`, `src/app-state.ts`, `src/runtime.ts`) and decide whether its branch still holds. Check 2 often fails too and points at the branch.
 3. Fix the CLI if needed, then run `pnpm sdk:shapes --update` and commit the snapshot with the pin and the fix in a PR a person reviews. The bot's PR may change only the pin files, so it never carries a snapshot update and never lands a shape change by itself. After merging yours, close the bot's PR and the attention issue: the update run has nothing left to rebuild.
 
 Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestion` in `test/sdk-shapes.test.ts`, then run `pnpm sdk:shapes --update`. The test fails if a fixture has no CLI check or a snapshot entry has no fixture.
@@ -112,4 +112,4 @@ Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestio
 - The encrypted-edit envelope. The SDK only decrypts edits, so the test encrypts one with the SDK's own primitives.
 - The `pnForLidChatAction` patch. `chatModify` has no `mod` for it (the public `appPatch` encodes any `syncAction`, but the CLI never emits this one), so the patch's index, collection and version are modeled.
 - Not covered: the noise handshake and pairing, media and external-blob history or app-state snapshots, and a real network's timing. A 1:1 send's server `<ack>` emits no SDK event at all; the CLI's `server-ack` comes from the delivery receipt, which `send-receipts` covers.
-- `app-state.update` reports `macVerified: false` because the runtime keeps the SDK default `appStateMacVerification` (patch and snapshot MACs not verified), as in production.
+- The runtime keeps the SDK default `appStateMacVerification` (patch and snapshot MACs not verified), as in production, and the journal does not record it.

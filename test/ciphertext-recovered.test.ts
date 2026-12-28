@@ -11,6 +11,7 @@ import { pino } from 'pino';
 import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { appStateSeam, patchReply } from './fixtures/app-state.js';
 
 process.umask(0o077);
 const me = '12025550100@s.whatsapp.net';
@@ -62,18 +63,23 @@ function fixture() {
 function start(directory: string) {
   const ev = makeEventBuffer(logger);
   const patches: unknown[] = [];
-  const runtime = createRuntime({ dataDir: directory, connect: true }, () => {
-    return {
-      ev,
-      ws: { isClosed: true },
-      chatModify: async (
-        ...[mod]: Parameters<WASocket['chatModify']>
-      ): Promise<void> => {
-        patches.push(mod);
-      },
-      end: () => ev.emit('connection.update', { connection: 'close' }),
-    } as unknown as WASocket;
-  });
+  const appState = appStateSeam();
+  const runtime = createRuntime(
+    { dataDir: directory, connect: true },
+    (config) => {
+      appState.connect(config);
+      return {
+        ev,
+        ws: { isClosed: true },
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+          patches.push(patch);
+          // Names no collection, so the marks stay pending.
+          appState.reply(patch, patches.length, patchReply());
+        },
+        end: () => ev.emit('connection.update', { connection: 'close' }),
+      } as unknown as WASocket;
+    },
+  );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
   return {

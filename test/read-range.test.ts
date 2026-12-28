@@ -3,17 +3,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  chatModificationToAppPatch,
-  makeEventBuffer,
-  proto,
-  toNumber,
-} from 'baileys';
+import { makeEventBuffer, proto, toNumber } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { CommandError } from '../src/errors.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { appStateSeam, patchIntent } from './fixtures/app-state.js';
 
 // read/unread cite the range WhatsApp Web builds (constructMessageRange), or
 // WhatsApp Web discards the mark. All chats, IDs and times are fictional.
@@ -94,18 +90,18 @@ function fixture(chat: string, messages: Seed[]) {
   seed.close();
   const ev = makeEventBuffer(logger);
   const sent: { kind: string; range: Range }[] = [];
+  const appState = appStateSeam();
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
-    () =>
-      ({
+    (config) => {
+      appState.connect(config);
+      return {
         ev,
         ws: { isClosed: true },
-        chatModify: async (
-          ...[mod, target, options]: Parameters<WASocket['chatModify']>
-        ) => {
-          assert.equal(target, chat);
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+          const intent = patchIntent(patch);
+          assert.equal(intent.jid, chat);
           // The pinned SDK encodes the patch exactly as it would send it.
-          const patch = chatModificationToAppPatch(mod, target);
           const value = proto.SyncActionValue.decode(
             proto.SyncActionValue.encode(patch.syncAction).finish(),
           );
@@ -114,7 +110,7 @@ function fixture(chat: string, messages: Seed[]) {
             value.archiveChatAction?.messageRange;
           assert.ok(range);
           sent.push({
-            kind: Object.keys(mod)[0]!,
+            kind: intent.command === 'archive' ? 'archive' : 'markRead',
             range: {
               last: toNumber(range.lastMessageTimestamp!),
               messages: range.messages!.map(({ key, timestamp }) => ({
@@ -125,17 +121,11 @@ function fixture(chat: string, messages: Seed[]) {
               })),
             },
           });
-          ev.emit('app-state.update', {
-            kind: 'patch-response',
-            collection: 'regular_low',
-            version: sent.length,
-            serverVersion: sent.length,
-            status: 'version-matched',
-            requestId: options!.requestId!,
-          });
+          appState.reply(patch, sent.length);
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
-      }) as unknown as WASocket,
+      } as unknown as WASocket;
+    },
   );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });

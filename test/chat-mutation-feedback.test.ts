@@ -4,19 +4,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeEventBuffer } from 'baileys';
-import type { AppStatePatchResponse, WASocket } from 'baileys';
+import type { WAPatchCreate, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
-import { localEcho } from './fixtures/local-echo.js';
+import { appStateSeam, patchReply } from './fixtures/app-state.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const logger = pino({ level: 'silent' });
 type Reply =
-  'matched' | 'bare' | 'mismatch' | 'missing' | 'error' | 'commit-error';
+  | 'matched'
+  | 'bare'
+  | 'mismatch'
+  | 'missing'
+  | 'empty'
+  | 'refused'
+  | 'error'
+  | 'commit-error';
 
 function fixture(reply: Reply = 'matched', includeSend = false) {
   const directory = mkdtempSync(join(tmpdir(), 'chat-feedback-'));
@@ -40,51 +47,62 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
     });
   seed.close();
   const ev = makeEventBuffer(logger);
-  let calls = 0;
-  const runtime = createRuntime({ dataDir: directory, connect: true }, () => {
-    return {
-      ev,
-      ws: { isClosed: true },
-      chatModify: async (
-        ...[mod, target, options]: Parameters<WASocket['chatModify']>
-      ) => {
-        calls++;
-        assert.equal(target, jid);
-        assert.ok(options?.requestId);
-        if (reply === 'error') throw new Error('SDK_PRIVATE_FIXTURE');
-        if (reply !== 'missing') {
-          const response: AppStatePatchResponse = {
-            kind: 'patch-response',
-            collection: 'regular_low',
-            version: calls,
-            requestId: options.requestId,
-            ...(reply === 'bare'
-              ? { status: 'response-received' }
-              : reply === 'mismatch'
-                ? { status: 'response-received', serverVersion: calls + 10 }
-                : { status: 'version-matched', serverVersion: calls }),
-          };
-          ev.emit('app-state.update', {
-            ...response,
-            ...{ privatePayload: 'SDK_PRIVATE_FIXTURE' },
-          });
-        }
-        if (reply === 'commit-error') throw new Error('SDK_PRIVATE_FIXTURE');
-        ev.emit(
-          'app-state.update',
-          localEcho(mod, jid, calls, options.requestId),
-        );
-      },
-      end: () => ev.emit('connection.update', { connection: 'close' }),
-    } as unknown as WASocket;
-  });
+  const patches: WAPatchCreate[] = [];
+  const appState = appStateSeam();
+  let gate: Promise<void> | undefined;
+  const runtime = createRuntime(
+    { dataDir: directory, connect: true },
+    (config) => {
+      appState.connect(config);
+      return {
+        ev,
+        ws: { isClosed: true },
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+          const version = patches.push(patch);
+          assert.deepEqual(patch.index[1], jid);
+          if (reply === 'error') throw new Error('SDK_PRIVATE_FIXTURE');
+          await gate;
+          // The core announces the raw reply, then saves its version.
+          if (reply !== 'missing')
+            appState.reply(
+              patch,
+              version,
+              {
+                empty: null as never,
+                bare: patchReply(),
+                mismatch: patchReply(version + 10),
+                // The SDK rejects only a collection marked type="error".
+                refused: patchReply(version, {}, [
+                  {
+                    tag: 'error',
+                    attrs: { code: '409', text: 'SDK_PRIVATE_FIXTURE' },
+                  },
+                ]),
+                matched: patchReply(version, { extra: 'SDK_PRIVATE_FIXTURE' }),
+                'commit-error': patchReply(version),
+              }[reply],
+            );
+          if (reply === 'commit-error') throw new Error('SDK_PRIVATE_FIXTURE');
+        },
+        end: () => ev.emit('connection.update', { connection: 'close' }),
+      } as unknown as WASocket;
+    },
+  );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
   return {
     directory,
     runtime,
     ev,
-    calls: () => calls,
+    appState,
+    patches,
+    calls: () => patches.length,
+    /** Holds every reply until the returned function is called. */
+    hold() {
+      let release!: () => void;
+      gate = new Promise((resolve) => (release = resolve));
+      return release;
+    },
     close: async () => {
       await runtime.close();
       ev.destroy();
@@ -184,6 +202,8 @@ for (const reply of [
   'bare',
   'mismatch',
   'missing',
+  'empty',
+  'refused',
   'error',
   'commit-error',
 ] as const) {
@@ -208,19 +228,22 @@ for (const reply of [
         serverResponse,
         stateObservation: 'pending',
       });
-      assert.equal(
-        request.errorObserved,
-        reply === 'error' || reply === 'commit-error',
-      );
-      assert.equal(
-        request.attempt,
-        reply === 'error' || reply === 'commit-error'
-          ? 'uncertain'
-          : 'sdk-returned',
-      );
+      // An SDK that resolves without a usable reply proves nothing.
+      const uncertain = reply !== 'bare' && reply !== 'mismatch';
+      assert.equal(request.errorObserved, uncertain);
+      assert.equal(request.attempt, uncertain ? 'uncertain' : 'sdk-returned');
+      // Only a committed patch is the SDK's own local evidence.
+      assert.equal('sdkReported' in object(result.localChat), !uncertain);
       assert.equal(object(result.localChat).unread, null);
-      if (reply === 'error' || reply === 'missing')
+      if (uncertain && reply !== 'commit-error')
         assert.equal('appStateResponse' in request, false);
+      assert.doesNotMatch(
+        JSON.stringify([
+          result,
+          await f.runtime.execute({ command: 'events', after: 0 }),
+        ]),
+        /SDK_PRIVATE_FIXTURE/,
+      );
       await f.runtime.execute(command);
       assert.equal(f.calls(), 1);
     } finally {
@@ -229,8 +252,8 @@ for (const reply of [
   });
 }
 
-test('late responses update their own request without undoing newer intent or contrary observation', async () => {
-  const f = fixture('missing');
+test('a late response updates its own request without undoing newer intent or contrary observation', async () => {
+  const f = fixture();
   try {
     const older = { command: 'archive', jid, value: true, key: 'old' } as const;
     const newer = {
@@ -239,16 +262,10 @@ test('late responses update their own request without undoing newer intent or co
       value: false,
       key: 'new',
     } as const;
-    await f.runtime.execute(older);
-    await f.runtime.execute(newer);
-    f.ev.emit('app-state.update', {
-      kind: 'patch-response',
-      requestId: 'old',
-      collection: 'regular_low',
-      version: 1,
-      serverVersion: 1,
-      status: 'version-matched',
-    });
+    const release = f.hold();
+    const pending = [f.runtime.execute(older), f.runtime.execute(newer)];
+    const [first] = f.patches;
+    f.appState.reply(first!, 1);
     let replay = object(await f.runtime.execute(older));
     assert.deepEqual(replay.feedback, {
       serverResponse: 'version-matched',
@@ -266,13 +283,10 @@ test('late responses update their own request without undoing newer intent or co
     });
     assert.equal(object(replay.localChat).archived, false);
     assert.deepEqual(object(replay.localChat).pending, {});
-    f.ev.emit('app-state.update', {
-      kind: 'patch-response',
-      requestId: 'old',
-      collection: 'regular_low',
-      version: 1,
-      status: 'response-received',
-    });
+    // The first response stays: a second one cannot weaken it.
+    f.appState.reply(first!, 1, patchReply());
+    release();
+    await Promise.all(pending);
     assert.equal(
       object(
         object(await f.runtime.execute({ command: 'request', key: 'old' }))
@@ -280,14 +294,15 @@ test('late responses update their own request without undoing newer intent or co
       ).status,
       'version-matched',
     );
+    assert.equal('sdkReported' in object(replay.localChat), false);
     assert.equal(f.calls(), 2);
   } finally {
     await f.close();
   }
 });
 
-test('unmatched IDs, invalid matching versions and unrelated collections do not manufacture response evidence', async () => {
-  const f = fixture('missing', true);
+test('patches the CLI did not send and other collections do not manufacture response evidence', async () => {
+  const f = fixture('error', true);
   try {
     await f.runtime.execute({
       command: 'mark-read',
@@ -295,42 +310,22 @@ test('unmatched IDs, invalid matching versions and unrelated collections do not 
       value: false,
       key: 'target',
     });
-    for (const response of [
-      {
-        requestId: 'send-fixture',
-        collection: 'regular_low',
-        version: 1,
-        serverVersion: 1,
-      },
-      {
-        requestId: 'unknown',
-        collection: 'regular_low',
-        version: 1,
-        serverVersion: 1,
-      },
-      {
-        requestId: 'target',
-        collection: 'regular_high',
-        version: 1,
-        serverVersion: 1,
-      },
-      {
-        requestId: 'target',
-        collection: 'regular_low',
-        version: 1,
-        serverVersion: 2,
-      },
-    ] as const)
-      f.ev.emit('app-state.update', {
-        kind: 'patch-response',
-        status: 'version-matched',
-        ...response,
-      });
+    const [target] = f.patches;
+    // The same content is not the same patch: only identity correlates.
+    f.appState.reply({ ...target! }, 1);
+    f.appState.reply({ ...target!, type: 'regular_high' }, 1);
     assert.equal(
       'appStateResponse' in
         object(await f.runtime.execute({ command: 'request', key: 'target' })),
       false,
     );
+    // A reply about another collection matches no version of this patch.
+    f.appState.reply(target!, 1, patchReply(1, { name: 'regular_high' }));
+    const { appStateResponse } = object(
+      await f.runtime.execute({ command: 'request', key: 'target' }),
+    );
+    assert.equal(object(appStateResponse).status, 'response-received');
+    assert.equal('serverVersion' in object(appStateResponse), false);
     assert.equal(
       'appStateResponse' in
         object(
@@ -338,12 +333,57 @@ test('unmatched IDs, invalid matching versions and unrelated collections do not 
         ),
       false,
     );
-    assert.equal(
-      await f.runtime.execute({ command: 'request', key: 'unknown' }),
-      null,
-    );
   } finally {
     await f.close();
+  }
+});
+
+test('the store takes a response only for a known read or archive request, and only with valid versions', () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'chat-feedback-')));
+  try {
+    const base = {
+      messageId: null,
+      attempt: 'uncertain',
+      acceptance: 'unknown',
+      delivery: 'unknown',
+      read: 'unknown',
+      errorObserved: false,
+    } as const;
+    store.saveRequest({
+      ...base,
+      key: 'send-fixture',
+      operation: { kind: 'send', jid, text: 'Fictional send' },
+    });
+    store.saveRequest({
+      ...base,
+      key: 'target',
+      operation: { kind: 'mark-read', jid, value: false },
+    });
+    const valid = {
+      status: 'version-matched',
+      collection: 'regular_low',
+      version: 1,
+      serverVersion: 1,
+      requestId: 'target',
+    } as const;
+    for (const response of [
+      { ...valid, requestId: 'send-fixture' },
+      { ...valid, requestId: 'unknown' },
+      { ...valid, collection: 'regular_high' as const },
+      { ...valid, serverVersion: 2 },
+      { ...valid, version: 0, serverVersion: 0 },
+    ])
+      store.recordAppStateResponse(response);
+    for (const key of ['target', 'send-fixture'])
+      assert.equal('appStateResponse' in store.request(key)!, false);
+    assert.equal(store.request('unknown'), undefined);
+    store.recordAppStateResponse(valid);
+    assert.equal(
+      store.request('target')?.appStateResponse?.status,
+      'version-matched',
+    );
+  } finally {
+    store.close();
   }
 });
 

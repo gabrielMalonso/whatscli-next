@@ -11,6 +11,7 @@ import { internationalPhone, sameBrazilMobile } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { appStateSeam } from './fixtures/app-state.js';
 import { CommandError } from '../src/errors.js';
 
 /** A refusal whose details carry the stable reason and, when there is one, the next command. */
@@ -36,6 +37,7 @@ function fixture(directory = temporary(), allowedJid?: string) {
   let lookups = 0;
   let sends = 0;
   let patches = 0;
+  const appState = appStateSeam();
   let response: Awaited<ReturnType<WASocket['onWhatsApp']>> = [
     { jid: pn, exists: true },
   ];
@@ -78,8 +80,8 @@ function fixture(directory = temporary(), allowedJid?: string) {
         message: { conversation: 'Fictional first contact' },
       };
     },
-    chatModify: async () => {
-      patches++;
+    appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+      appState.reply(patch, ++patches);
     },
   };
   // Deliberately partial SDK boundary: no real connection or transport can be constructed.
@@ -89,7 +91,10 @@ function fixture(directory = temporary(), allowedJid?: string) {
       connect: true,
       ...(allowedJid ? { allowedJid } : {}),
     },
-    () => fake as unknown as WASocket,
+    (config) => {
+      appState.connect(config);
+      return fake as unknown as WASocket;
+    },
   );
   runtime.start();
   const emit = <K extends keyof BaileysEventMap>(

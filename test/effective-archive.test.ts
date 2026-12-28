@@ -12,7 +12,7 @@ import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { localEcho } from './fixtures/local-echo.js';
+import { appStateSeam, patchReply } from './fixtures/app-state.js';
 
 process.umask(0o077);
 const group = '120363000000000001@g.us';
@@ -45,29 +45,22 @@ function fixture(unarchiveChats: boolean, matched = true) {
   seed.close();
   const ev = makeEventBuffer(logger);
   let version = 0;
+  const appState = appStateSeam();
   let socketCreds: AuthenticationCreds | undefined;
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
     (config) => {
       socketCreds = config.auth!.creds;
+      appState.connect(config);
       return {
         ev,
         ws: { isClosed: true },
-        chatModify: async (
-          ...[mod, target, options]: Parameters<WASocket['chatModify']>
-        ) => {
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           version++;
-          ev.emit('app-state.update', {
-            kind: 'patch-response',
-            collection: 'regular_low',
+          appState.reply(
+            patch,
             version,
-            requestId: options!.requestId!,
-            status: matched ? 'version-matched' : 'response-received',
-            serverVersion: version,
-          });
-          ev.emit(
-            'app-state.update',
-            localEcho(mod, target, version, options!.requestId!),
+            patchReply(matched ? version : version + 10),
           );
         },
         sendMessage: async (
@@ -329,7 +322,6 @@ function storeFixture(unarchiveChats = true) {
     status: 'version-matched' | 'response-received',
   ) =>
     store.recordAppStateResponse({
-      kind: 'patch-response',
       collection: 'regular_low',
       version: 4,
       requestId,

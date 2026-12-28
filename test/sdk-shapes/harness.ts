@@ -64,9 +64,9 @@ const EVENTS = [
   'contacts.upsert',
   'contacts.update',
   'lid-mapping.update',
-  'app-state.update',
 ] as const satisfies readonly (keyof BaileysEventMap)[];
-export type CapturedEvent = (typeof EVENTS)[number];
+/** `onAppState` is the fork's callback; the rest are SDK events. */
+export type CapturedEvent = (typeof EVENTS)[number] | 'onAppState';
 export type Captured = { event: CapturedEvent; data: unknown };
 
 type Store = Record<string, Record<string, unknown>>;
@@ -190,6 +190,7 @@ export async function offlineSdk() {
     },
   };
   const keys = memoryKeys(store);
+  const events: Captured[] = [];
   // The CLI runtime's socket options (src/runtime.ts), without a connection.
   const sock: WASocket = makeWASocket({
     auth: { creds, keys },
@@ -200,10 +201,10 @@ export async function offlineSdk() {
     syncFullHistory: false,
     enableRecentMessageCache: false,
     getMessage: async () => undefined,
+    onAppState: (data) => void events.push({ event: 'onAppState', data }),
   });
   const sent: BinaryNode[] = [];
   const responders: Responder[] = [];
-  const events: Captured[] = [];
   const generatedIds = new Set<string>();
   for (const event of EVENTS)
     sock.ev.on(event, (data: unknown) => void events.push({ event, data }));

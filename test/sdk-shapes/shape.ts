@@ -36,6 +36,10 @@ export const BRANCH_FIELDS = new Set([
   'unreadCount',
   'markedAsUnread',
   'archived',
+  'archiveChatAction',
+  'markChatAsReadAction',
+  'read',
+  'messageRange',
 ]);
 
 /** protobufjs decodes 64-bit fields as Long objects. */

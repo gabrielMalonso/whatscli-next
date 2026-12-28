@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { WAMessage, WASocket } from 'baileys';
+import type { WAMessage } from 'baileys';
 import type { RequestRecord } from '../src/store.js';
 import { MARK_READ_RANGE, generateFixtures } from './sdk-shapes/fixtures.js';
 import type { Fixture } from './sdk-shapes/fixtures.js';
 import { GROUP, T0, jids } from './sdk-shapes/harness.js';
+import { patchIntent } from './fixtures/app-state.js';
+import type { AppStateNotice } from '../src/app-state.js';
 import { cliRuntime, withKeyId } from './sdk-shapes/ingest.js';
 import type { MessageView } from './sdk-shapes/ingest.js';
 import {
@@ -300,11 +302,8 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
     }
   },
   async 'app-state-local-echo'({ steps }) {
-    const echoes: Record<string, string> = {
-      archive: 'FICTIONAL-REQUEST-ARCHIVE',
-      markRead: 'FICTIONAL-REQUEST-READ',
-    };
-    const modifies: Parameters<WASocket['chatModify']>[] = [];
+    const patches: ReturnType<typeof patchIntent>[] = [];
+    const notices = steps.map(({ data }) => data as AppStateNotice);
     const cli = cliRuntime({
       seed: (store) => {
         store.observeChat({ id: jids.anaLid, unreadCount: 1, archived: false });
@@ -323,25 +322,16 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
           message: { conversation: 'Resposta' },
         });
       },
-      // The SDK echoes the CLI's own requestId; replay its events with it.
-      chatModify: async (emit, ...args) => {
-        modifies.push(args);
-        const [mod, , options] = args;
-        const recorded = echoes['archive' in mod ? 'archive' : 'markRead'];
-        emit(
-          steps
-            .filter(
-              (step) =>
-                (step.data as { requestId?: string }).requestId === recorded,
-            )
-            .map((step) => ({
-              ...step,
-              data: {
-                ...(step.data as object),
-                requestId: options?.requestId,
-              },
-            })),
+      // The SDK hands back the CLI's own patch object: replay with it.
+      appPatch: async (appState, patch) => {
+        patches.push(patchIntent(patch));
+        const recorded = notices.find(
+          (notice) =>
+            notice.kind === 'patch-response' &&
+            notice.patch.index[0] === patch.index[0],
         );
+        assert.ok(recorded?.kind === 'patch-response');
+        appState.notify({ ...recorded, patch });
       },
     });
     try {
@@ -366,25 +356,28 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
           'version-matched',
         );
       }
+      // The committed patch itself is the SDK's local echo, under the CLI's key.
+      const journal = (await cli.execute({
+        command: 'events',
+        after: 0,
+      })) as { kind: string; data: Record<string, unknown> }[];
       assert.deepEqual(
-        modifies.map(([mod, jid, options]) => [
-          Object.keys(mod)[0],
-          jid,
-          options?.requestId,
-        ]),
+        journal
+          .filter(({ kind }) => kind === 'app-state.chat-action')
+          .map(({ data }) => [data.source, data.requestId, data.version]),
         [
-          ['archive', jids.anaLid, 'fictional-archive'],
-          ['markRead', jids.anaLid, 'fictional-mark-read'],
+          ['local-echo', 'fictional-archive', 1],
+          ['local-echo', 'fictional-mark-read', 2],
         ],
       );
       // Archive cites the newest second; mark-read the range the fixture
       // passed through the SDK, in WhatsApp Web's shape.
-      assert.deepEqual(
-        modifies.map(([mod]) =>
-          'lastMessages' in mod ? mod.lastMessages : null,
-        ),
-        [
-          {
+      assert.deepEqual(patches, [
+        {
+          command: 'archive',
+          jid: jids.anaLid,
+          value: true,
+          range: {
             lastMessageTimestamp: T0 - 5,
             messages: [
               {
@@ -397,9 +390,14 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
               },
             ],
           },
-          MARK_READ_RANGE,
-        ],
-      );
+        },
+        {
+          command: 'mark-read',
+          jid: jids.anaLid,
+          value: true,
+          range: MARK_READ_RANGE,
+        },
+      ]);
       const chat = await cli.chat(jids.anaLid);
       assert.equal(chat?.archived, true);
       assert.equal(chat?.unread, null);

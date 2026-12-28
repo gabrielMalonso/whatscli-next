@@ -4,18 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type {
-  AppStatePatchResponse,
-  ChatAppStateAction,
-  WAMessage,
-  WAMessageKey,
-  WASocket,
-} from 'baileys';
+import type { WAMessage, WAMessageKey, WASocket } from 'baileys';
 import { pino } from 'pino';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
+import { appStateSeam, mutation } from './fixtures/app-state.js';
 
 // Own-device read receipts follow WhatsApp Web: reading the newest incoming
 // message reads the conversation; a manual unread marker leaves only through
@@ -64,28 +59,21 @@ function fixture(seed: Seed | null = seedChat()) {
 function connect(directory: string) {
   const ev = makeEventBuffer(logger);
   let version = 0;
+  const appState = appStateSeam();
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
-    () =>
-      ({
+    (config) => {
+      appState.connect(config);
+      return {
         ev,
         ws: { isClosed: true },
         // The server accepts every patch; WhatsApp never echoes it back.
-        chatModify: async (
-          ...[, , options]: Parameters<WASocket['chatModify']>
-        ) => {
-          version++;
-          ev.emit('app-state.update', {
-            kind: 'patch-response',
-            collection: 'regular_low',
-            version,
-            requestId: options?.requestId,
-            status: 'version-matched',
-            serverVersion: version,
-          } as AppStatePatchResponse);
+        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+          appState.reply(patch, ++version);
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
-      }) as unknown as WASocket,
+      } as unknown as WASocket;
+    },
   );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
@@ -129,22 +117,17 @@ function connect(directory: string) {
   /** A synced "mark as unread/read" from another device, then its counter. */
   const manual = (read: boolean, timestampMs: number, chatJid = jid) => {
     version++;
-    ev.emit('app-state.update', {
-      kind: 'chat-action',
-      source: 'sync',
-      collection: 'regular_low',
-      version: version + 100,
-      representation: 'patch',
-      initialSync: false,
-      macVerified: false,
-      jid: chatJid,
-      action: { kind: 'mark-read', read },
-      timestamp: timestampMs,
-      messageRange: {
-        lastMessageTimestamp: base,
-        messages: [{ id: 'previous', fromMe: false, timestamp: base }],
-      },
-    } satisfies ChatAppStateAction);
+    appState.sync(version + 100, [
+      mutation({ read }, chatJid, {
+        timestamp: timestampMs,
+        messageRange: {
+          lastMessageTimestamp: base,
+          messages: [
+            { key: { id: 'previous', fromMe: false }, timestamp: base },
+          ],
+        },
+      }),
+    ]);
     ev.emit('chats.update', [{ id: chatJid, unreadCount: read ? 0 : -1 }]);
   };
   /** The SDK's own upsert and processMessage path, buffered like upsertMessage. */

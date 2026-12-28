@@ -3,6 +3,7 @@ import makeWASocket, {
   ALL_WA_PATCH_NAMES,
   areJidsSameUser,
   assertMediaContent,
+  chatModificationToAppPatch,
   downloadMediaMessage,
   jidNormalizedUser,
   normalizeMessageContent,
@@ -17,9 +18,12 @@ import type {
   BaileysEventMap,
   ChatUpdate,
   WAMessageKey,
+  WAPatchCreate,
   WASocket,
 } from 'baileys';
 import { pino } from 'pino';
+import { chatAppStateAction, patchResponse } from './app-state.js';
+import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import {
   CLIENT_VERSION_REJECTED,
@@ -155,6 +159,11 @@ export function createRuntime(
   let stopped = false;
   let started = false;
   let owner: object | undefined;
+  /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
+  const ownPatches = new WeakMap<
+    WAPatchCreate,
+    { key: string; response?: AppStatePatchResponse }
+  >();
   let cancelTimer: (() => void) | undefined;
   let retryToken: object | undefined;
   let cancelWatchdogTimer: (() => void) | undefined;
@@ -816,6 +825,80 @@ export function createRuntime(
     }
     connected();
   }
+  /** Writes what a socket observed, unless another one already replaced it. */
+  function persistAs(token: object, action: () => void): void {
+    if (owner !== token) return;
+    try {
+      action();
+    } catch {
+      fatal();
+    }
+    settleAckWaits();
+  }
+  /**
+   * The SDK's app-state notices, before the chat events of the same actions.
+   * Only projections reach the store: a notice carries raw SDK data.
+   */
+  function observeAppState(token: object, notice: AppStateNotice): void {
+    if (notice.kind === 'patch-response') {
+      const sent = ownPatches.get(notice.patch);
+      if (!sent) return;
+      const { patch, version, reply } = notice;
+      const response = patchResponse(patch, version, reply, sent.key);
+      if (!response) return;
+      sent.response = response;
+      persistAs(token, () =>
+        store.transaction(() => store.recordAppStateResponse(response)),
+      );
+      return;
+    }
+    const { collection, version, initialSync, mutations } = notice;
+    const context = {
+      source: 'sync',
+      collection,
+      version,
+      initialSync,
+    } as const;
+    // Projected before persisting: only a local write failure is fatal.
+    const actions = mutations.flatMap(
+      (mutation) => chatAppStateAction(mutation, context) ?? [],
+    );
+    persistAs(token, () =>
+      store.transaction(() => {
+        for (const action of actions) store.recordAppStateChatAction(action);
+      }),
+    );
+  }
+  /**
+   * Sends one read/archive patch. The SDK resolving is not enough: without a
+   * usable server reply the outcome is uncertain, so this rejects. Then the
+   * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
+   */
+  async function sendChatPatch(
+    key: string,
+    patch: WAPatchCreate,
+  ): Promise<void> {
+    const current = connected();
+    const token = owner;
+    const sent: { key: string; response?: AppStatePatchResponse } = { key };
+    ownPatches.set(patch, sent);
+    await current.appPatch(patch);
+    const { response } = sent;
+    if (!response) throw new Error('No usable app-state response');
+    const echo = chatAppStateAction(
+      { index: patch.index, syncAction: { value: patch.syncAction } },
+      {
+        source: 'local-echo',
+        collection: patch.type,
+        version: response.version,
+        requestId: key,
+      },
+    );
+    if (token && echo)
+      persistAs(token, () =>
+        store.transaction(() => store.recordAppStateChatAction(echo)),
+      );
+  }
   function open(): void {
     if (stopped || socket) return;
     connection = 'connecting';
@@ -876,6 +959,7 @@ export function createRuntime(
           owner !== token || key.fromMe === true
             ? undefined
             : (store.message(key)?.message ?? undefined),
+        onAppState: (notice) => observeAppState(token, notice),
       });
     } catch (error) {
       // The factory may fail after allocating resources, without returning a handle to end.
@@ -940,18 +1024,10 @@ export function createRuntime(
     socketClosed = new Promise<void>((resolve) => {
       closed = resolve;
     });
-    const persist = (action: () => void): void => {
-      if (owner !== token) return;
-      try {
-        action();
-      } catch {
-        fatal();
-      }
-      settleAckWaits();
-    };
+    const persist = (action: () => void): void => persistAs(token, action);
     const persistAll = (action: () => void): void =>
       persist(() => store.transaction(action));
-    // Local echoes have their own typed event; legacy callbacks are independent.
+    // The SDK's app-state notices (observeAppState) precede these chat events.
     // Apply accepted state before buffering can sum absolute actions with deltas.
     const emit = current.ev.emit.bind(current.ev);
     const latestCaptures = new Map<
@@ -1171,13 +1247,6 @@ export function createRuntime(
         store.event('chats.update', chats);
       }),
     );
-    current.ev.on('app-state.update', (event) => {
-      persistAll(() => {
-        if (event.kind === 'patch-response')
-          store.recordAppStateResponse(event);
-        else store.recordAppStateChatAction(event);
-      });
-    });
     current.ev.on('chats.delete', (jids) =>
       persistAll(() => {
         // Keep historical records, but signal that their current existence is no longer known.
@@ -1729,13 +1798,14 @@ export function createRuntime(
           },
           async () => {
             const lastMessages = messageRange();
-            const patch =
+            const modification =
               command.command === 'archive'
                 ? { archive: command.value, lastMessages }
                 : { markRead: command.value, lastMessages };
-            await connected().chatModify(patch, command.jid, {
-              requestId: command.key,
-            });
+            await sendChatPatch(
+              command.key,
+              chatModificationToAppPatch(modification, command.jid),
+            );
           },
           sendPreparation,
         );
