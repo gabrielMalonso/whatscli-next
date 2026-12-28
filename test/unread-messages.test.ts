@@ -583,6 +583,8 @@ function connect(directory: string) {
   );
   runtime.start();
   ev.emit('connection.update', { connection: 'open' });
+  // Own receipts need to know the account.
+  ev.emit('creds.update', { me: { id: me } });
   return {
     ev,
     chat: async () =>
@@ -631,6 +633,33 @@ test('the runtime tells a history total from live increments, across restart', a
         receipt: { userJid: me, readTimestamp: Math.ceil(Date.now() / 1000) },
       },
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a late message is a doubt even while the read is in the SDK's buffer", async () => {
+  const f = connect(temporary());
+  const live = (id: string, at: number) => {
+    const msg = message(pn, id, at);
+    f.ev.emit('messages.upsert', { messages: [msg], type: 'notify' });
+    f.ev.emit('chats.update', [
+      { id: pn, unreadCount: 1, messages: [{ message: msg }] },
+    ]);
+  };
+  try {
+    live('m0', base);
+    f.ev.buffer();
+    f.ev.emit('message-receipt.update', [
+      {
+        key: { remoteJid: pn, id: 'm0', fromMe: false },
+        receipt: { userJid: me, readTimestamp: base + 1 },
+      },
+    ]);
+    live('late', base - 8);
+    f.ev.flush();
+    live('m1', base + 9);
+    assert.deepEqual((await f.chat()).unreadMessages, atLeast(1));
   } finally {
     await f.close();
   }

@@ -114,7 +114,7 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 - **Absent**: the number is unknown (also when the only unread message was deleted), the chat was marked unread by hand, or it is not `unread: true`. Never read absence as zero; `unread` stays the read answer.
 - **Where it starts**: the last message known to be read (an own-device receipt, an observed read, or this CLI's accepted `read`), or the total the phone sent in a history snapshot. The newer one wins. Reading only part of the messages on the phone lowers the number to what is left.
 - **What counts**: incoming messages with their own bubble. Your own messages, reactions, edits, pins, poll votes and system notices do not, and a deleted message stops counting. Archiving changes nothing.
-- **Why `atLeast`**: after that start there is a message that could not be decrypted, a missed call, or one the CLI learned of and never stored; a message arrived late; part of a phone total was read or deleted; there are more than 1,000; or the chat's count comes from an older build that could not prove it.
+- **Why `atLeast`**: something after that start is not certain: a message that could not be decrypted, a missed call, one that was never stored, arrived late, came from history or shares its second with the last read one; part of a phone total was read or deleted; there are more than 1,000; or the start comes from a database an older version wrote. The number is exact again once a read goes past the doubt.
 - A [person with two JIDs](#a-person-with-two-jids) has one number, under either JID.
 - `unreadCount` is not this number: it stays `0`, `-1` or `null`.
 
