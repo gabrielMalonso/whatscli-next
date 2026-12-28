@@ -2,6 +2,8 @@ import { memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
+import { inPlace } from '../media/look.ts';
+import { Media } from '../media/Media.tsx';
 import { parseInline, parseText } from './format.ts';
 import type { Inline } from './format.ts';
 import { clock, kindOf, mediaKind, size } from './message.ts';
@@ -67,12 +69,13 @@ const Text = memo(({ text }: { text: string }) =>
 );
 
 /**
- * What a message carries besides text, as a line of words. The media step replaces the
- * inside of this component with the photo, the player or a button that opens the file.
+ * What a message carries besides text: the photo, sticker or audio itself, or a line of
+ * words.
  */
 function Attachment({ message }: { message: Message }) {
   const kind = mediaKind(message.contentType);
   if (!kind) return null;
+  if (inPlace(message)) return <Media message={message} />;
   const [icon, label] = kind;
   const name = oneLine(message.media?.fileName ?? message.cards.join(', '));
   const bytes = size(message.media?.bytes ?? null);
@@ -83,7 +86,9 @@ function Attachment({ message }: { message: Message }) {
         {name || label}
       </span>
       <span className="size">
-        {[name && label, bytes].filter(Boolean).join(' · ')}
+        {message.media?.viewOnce
+          ? 'Abra no celular para ver'
+          : [name && label, bytes].filter(Boolean).join(' · ')}
       </span>
     </div>
   );
@@ -156,6 +161,13 @@ function Body({ message }: { message: Message }) {
   );
 }
 
+/** The bubble around a photo, sticker or audio. */
+function bubbleOf(message: Message): string {
+  const kind = inPlace(message);
+  if (!kind) return 'bubble';
+  return `bubble ${kind}-in ${kind === 'photo' && !message.text ? 'photo-only' : ''}`;
+}
+
 const fullTime = (timestamp: number): string =>
   new Date(timestamp * 1000).toLocaleString('pt-BR');
 
@@ -191,7 +203,7 @@ export const Row = memo(function Row(props: RowProps) {
     >
       {day && <h3 className="day">{day}</h3>}
       {message ? (
-        <div className="bubble">
+        <div className={bubbleOf(message)}>
           {author !== null && message.participant && (
             <div className={`author tone-${hue(message.participant)}`}>
               <bdi>{author}</bdi>

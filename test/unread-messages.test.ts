@@ -685,6 +685,8 @@ test('the runtime tells a history total from live increments, across restart', a
     live('m1', base + 20);
     live('m2', base + 21);
     assert.deepEqual((await f.chat()).unreadMessages, exactly(7));
+    // This build's own deletions are no trace of an older build.
+    f.ev.emit('chats.delete', [otherPn]);
   } finally {
     await f.close();
   }
@@ -767,8 +769,85 @@ test('a chat an older build changed after a rollback is seeded again', () =>
     store.set('unread-base', pn, base0);
     store.set('unread-bases-order', 'all', order);
     assert.deepEqual(count(store), exactly(4));
+    // A seed that fails is tried again, whatever changes in between.
+    store.db.exec(`CREATE TRIGGER fictional_failure BEFORE INSERT ON events
+      WHEN NEW.kind='unread-bases-seeded'
+      BEGIN SELECT RAISE(ABORT, 'fictional disk failure'); END`);
+    assert.throws(() => store.unreadNumber.seed(), /fictional disk failure/);
+    assert.equal(count(store), undefined);
+    arrive(store, message(otherPn, 'other', base));
+    store.db.exec('DROP TRIGGER fictional_failure');
     store.unreadNumber.seed();
     assert.deepEqual(count(store), atLeast(1));
+  }));
+
+test('a chat only deleted by an older build after a rollback is seeded again', () =>
+  withStore((store) => {
+    store.unreadNumber.seed();
+    unread(store, 2);
+    const kept = store.get('unread-base', pn);
+    store.observeChatDeletion(pn);
+    store.event('chats.delete', [pn]);
+    // As an older build leaves it: no base moved.
+    store.set('unread-base', pn, kept);
+    store.unreadNumber.seed();
+    arrive(store, message(pn, 'm3', Math.ceil(Date.now() / 1000) + 5));
+    assert.deepEqual(count(store), atLeast(1));
+  }));
+
+test('a chat an older build only saw partly read after a rollback is seeded again', () => {
+  for (const start of [
+    (store: Store) => unread(store, 3),
+    (store: Store) => {
+      for (const n of [1, 2, 3]) arrive(store, message(pn, `m${n}`, base + n));
+      snapshot(store, 3, base + 3);
+    },
+  ])
+    withStore((store) => {
+      store.unreadNumber.seed();
+      start(store);
+      const kept = store.get('unread-base', pn);
+      receipt(store, 'm2', base + 10);
+      store.unreadNumber.seed();
+      assert.notEqual(count(store)?.count, 3);
+      // As an older build leaves it: the receipt noted, the base not moved.
+      store.set('unread-base', pn, kept);
+      assert.equal(count(store)?.count, 3);
+      store.unreadNumber.seed();
+      assert.deepEqual(count(store), atLeast(1));
+      // Nor when the chat had no base yet.
+      store.set('unread-base', pn, null);
+      store.unreadNumber.seed();
+      assert.deepEqual(count(store), atLeast(1));
+    });
+});
+
+test('reading the message before an unavailable one leaves a doubt', () =>
+  withStore((store) => {
+    arrive(store, message(pn, 'm0', base));
+    const unavailable = message(pn, 'x', base + 1, {
+      message: null,
+      messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
+    });
+    arrive(store, unavailable, false);
+    receipt(store, 'm0', base + 2);
+    arrive(store, message(pn, 'm2', base + 5));
+    assert.deepEqual(count(store), atLeast(1));
+    receipt(store, 'm2', base + 6);
+    arrive(store, message(pn, 'm3', base + 7));
+    assert.deepEqual(count(store), exactly(1));
+  }));
+
+test('a synced read in the second of a message still in the buffer leaves a doubt', () =>
+  withStore((store) => {
+    unread(store, 1);
+    const buffered = [2, 4].map((n) => message(pn, `m${n}`, base + n));
+    store.announceMessages(buffered, true);
+    synced(store, (base + 2) * 1000 + 500);
+    for (const one of buffered) arrive(store, one);
+    arrive(store, message(pn, 'm5', base + 5));
+    // m2 may have come after the read, within its second.
+    assert.deepEqual(count(store), atLeast(2));
   }));
 
 test('the first start gives existing chats a lower bound, once', async () => {
@@ -838,6 +917,38 @@ test('the first start gives existing chats a lower bound, once', async () => {
         arrive(store, revoke('m2'), false);
       },
       atLeast(4),
+    ],
+    [
+      'a receipt for part of a total, then an own message',
+      (store: Store) => {
+        olderTotal(store, 3);
+        receipt(store, 'm1', base + 5);
+        store.observeMessage(
+          {
+            ...message(pn, 'own', base + 9),
+            key: { remoteJid: pn, id: 'own', fromMe: true },
+          },
+          true,
+          'notify',
+        );
+      },
+      undefined,
+    ],
+    [
+      'a total with one message deleted since, then an own message',
+      (store: Store) => {
+        olderTotal(store, 3);
+        arrive(store, revoke('m1'), false);
+        store.observeMessage(
+          {
+            ...message(pn, 'own', base + 9),
+            key: { remoteJid: pn, id: 'own', fromMe: true },
+          },
+          true,
+          'notify',
+        );
+      },
+      atLeast(2),
     ],
     [
       'a receipt before a chunk about other chats',

@@ -8,6 +8,7 @@ import {
   unreadWeight,
 } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
+import { unreadJournal } from './store-unread-journal.js';
 import type {
   CliRead,
   CounterFrontier,
@@ -67,6 +68,9 @@ function within(base: UnreadBase, id: string, timestamp: number): boolean {
  * and leaves a doubt. See docs/internals/read-unread.md.
  */
 export class UnreadNumber {
+  /** Only after a seed do the bases follow every change; after a failed one, none is trusted. */
+  private bases: 'not-seeded' | 'failed' | 'current' = 'not-seeded';
+
   constructor(private readonly store: Source) {}
 
   /** `unreadMessages` of a chat, when it is unread, not by hand, and known. */
@@ -81,6 +85,7 @@ export class UnreadNumber {
   ): { unreadMessages?: UnreadMessages } {
     const { chat } = state;
     if (
+      this.bases === 'failed' ||
       !state.output.unread ||
       state.pending.unread ||
       chat.markedAsUnread === true ||
@@ -166,12 +171,16 @@ export class UnreadNumber {
     if (!action?.read || !action.timestamp) {
       const read = this.newest(halves) ?? { timestamp: seconds(Date.now()) };
       // Receipts gave a `snapshot` zero: they may not reach a doubt's end.
-      for (const half of halves) this.move(half, read, source === 'update');
+      const certain = source === 'update';
+      const doubt = certain ? 0 : this.unreadUnavailable(halves);
+      for (const half of halves) this.move(half, read, certain, doubt);
       return;
     }
     // A read synced from another device reads up to its own time.
     const timestamp = seconds(Math.min(action.timestamp, Date.now()));
-    const tie = this.newest(halves, timestamp)?.timestamp === timestamp;
+    const tie =
+      this.newest(halves, timestamp)?.timestamp === timestamp ||
+      halves.some((half) => this.unstoredAt(half, timestamp));
     for (const half of halves) {
       const base = this.base(half);
       if (base && timestamp < (base.total ? seconds(base.at) : base.timestamp))
@@ -291,6 +300,45 @@ export class UnreadNumber {
               AND id<>?1||' '||?2`,
         )
         .get(jid, id)?.at ?? 0,
+    );
+  }
+
+  /** Whether a message of this second was announced and is not stored yet. */
+  private unstoredAt(jid: string, timestamp: number): boolean {
+    return (
+      this.store
+        .statement(
+          `SELECT 1 FROM values_store WHERE category='unstored-arrival'
+            AND id>?1||' ' AND id<?1||'!' AND json=?2 LIMIT 1`,
+        )
+        .get(jid, String(timestamp)) !== undefined
+    );
+  }
+
+  /** The newest unavailable message no own receipt covers, or 0. */
+  private unreadUnavailable(halves: readonly string[]): number {
+    const reads = halves.flatMap((half) => {
+      const read = this.store.get<OwnReadCoverage>('own-read', half);
+      return read ? [read] : [];
+    });
+    return Math.max(
+      0,
+      ...this.store
+        .statement(
+          `SELECT m.id,m.timestamp ${counted}
+            WHERE m.jid IN (?,?) AND m.from_me=0 AND a.unavailable=1`,
+        )
+        .all(halves[0]!, halves[1] ?? null)
+        .filter((row) => {
+          const timestamp = Number(row.timestamp);
+          return !reads.some(
+            (read) =>
+              timestamp < read.timestamp ||
+              (timestamp === read.timestamp &&
+                read.ids.includes(String(row.id))),
+          );
+        })
+        .map((row) => Number(row.timestamp)),
     );
   }
 
@@ -535,17 +583,62 @@ export class UnreadNumber {
    * again after a rollback. Every base it makes is a lower bound.
    */
   seed(): void {
+    this.bases = 'failed';
     this.store.transaction(() => this.seedAll());
+    this.bases = 'current';
+  }
+
+  /**
+   * This build changed a chat's state (`order`) or journaled chat deletions.
+   * After a failed seed it is not noted, so the next start seeds.
+   */
+  followed(order?: number): void {
+    if (this.bases !== 'current') return;
+    if (order === undefined)
+      this.store.set('unread-bases-deletion', 'all', this.lastDeletion());
+    else this.store.set('unread-bases-order', 'all', order);
+  }
+
+  /** Whether an own receipt did not move its base, as every one does in this build. */
+  private readBehindBases(): boolean {
+    return (
+      this.store
+        .statement(
+          `SELECT 1 FROM values_store r LEFT JOIN values_store b
+              ON b.category='unread-base' AND b.id=r.id
+            WHERE r.category='own-read' AND r.id IN (SELECT jid FROM chats) AND (
+              b.id IS NULL
+              OR json_extract(r.json,'$.timestamp')>json_extract(b.json,'$.timestamp')
+              OR (json_extract(b.json,'$.total')>0
+                AND json_extract(r.json,'$.readAt')*1000>=json_extract(b.json,'$.at')))
+            LIMIT 1`,
+        )
+        .get() !== undefined
+    );
+  }
+
+  /** The place in the journal of the last chat deletion, by any build. */
+  private lastDeletion(): number {
+    return Number(
+      this.store
+        .statement(
+          "SELECT MAX(sequence) AS last FROM events WHERE kind='chats.delete'",
+        )
+        .get()?.last ?? 0,
+    );
   }
 
   private seedAll(): void {
     const { store } = this;
     const marker = 'unread-bases';
     const order = store.get<number>('state-order-last', 'all') ?? 0;
-    // Older builds move the order of state changes without this copy of it.
+    const deletion = this.lastDeletion();
+    // Older builds change states and delete chats without these copies.
     if (
       store.get('store-repair', marker) !== undefined &&
-      (store.get<number>('unread-bases-order', 'all') ?? 0) === order
+      (store.get<number>('unread-bases-order', 'all') ?? 0) === order &&
+      (store.get<number>('unread-bases-deletion', 'all') ?? 0) === deletion &&
+      !this.readBehindBases()
     )
       return;
     // Those builds kept no time for these; the next read covers them.
@@ -554,7 +647,7 @@ export class UnreadNumber {
         `UPDATE values_store SET json=? WHERE category='unstored-arrival' AND json='true'`,
       )
       .run(String(seconds(Date.now())));
-    const journal = this.journal();
+    const journal = unreadJournal((sql) => store.statement(sql));
     const seeded = { read: 0, total: 0 };
     const rows = new Map(
       store
@@ -581,66 +674,7 @@ export class UnreadNumber {
     store.event('unread-bases-seeded', seeded);
     store.set('store-repair', marker, { at: Date.now(), ...seeded });
     store.set('unread-bases-order', 'all', order);
-  }
-
-  /** What an older build's journal says about reads and live messages. */
-  private journal() {
-    const all = (sql: string) => this.store.statement(sql).all();
-    const reads = new Map<string, number>();
-    const countEvents = new Set<string>();
-    const read = (jid: unknown, at: unknown): void => {
-      reads.set(
-        String(jid),
-        Math.max(Number(at ?? 0), reads.get(String(jid)) ?? 0),
-      );
-    };
-    for (const row of all(
-      `SELECT json_extract(c.value,'$.id') AS jid,
-          MAX(CASE WHEN json_extract(c.value,'$.unreadCount')=0 THEN e.at END) AS at
-        FROM events e,json_each(e.json) c
-        WHERE e.kind IN ('chats.update','chats.upsert') AND (e.kind='chats.upsert'
-          OR json_type(c.value,'$.unreadCount')='integer') GROUP BY 1`,
-    )) {
-      countEvents.add(String(row.jid));
-      if (row.at !== null) read(row.jid, row.at);
-    }
-    for (const row of all(
-      `SELECT json_extract(json,'$.jid') AS jid,MAX(json_extract(json,'$.at')) AS at
-        FROM events WHERE kind='chat-read-effective' GROUP BY 1`,
-    ))
-      read(row.jid, row.at);
-    // A message in the same buffer window is stored after the deletion.
-    for (const row of all(
-      `SELECT c.value AS jid,MAX(e.at) AS at FROM events e,json_each(e.json) c
-        WHERE e.kind='chats.delete' GROUP BY 1`,
-    ))
-      read(row.jid, row.at);
-    // The SDK's buffer can merge a zero into a later count; the action stays.
-    for (const row of all(
-      `SELECT json_extract(json,'$.jid') AS jid,MAX(json_extract(json,'$.timestamp')) AS at
-        FROM events WHERE kind='app-state.chat-action'
-          AND json_extract(json,'$.source')='sync'
-          AND json_extract(json,'$.action.kind')='mark-read'
-          AND json_extract(json,'$.action.read')=1 GROUP BY 1`,
-    ))
-      read(row.jid, row.at);
-    return {
-      reads,
-      countEvents,
-      /** Messages that arrived live; the others came from history. */
-      live: new Set(
-        all(
-          `SELECT json_extract(k.value,'$.remoteJid')||' '||json_extract(k.value,'$.id') AS message
-            FROM events e,json_each(e.json,'$.keys') k WHERE e.kind='messages.upsert'`,
-        ).map((row) => String(row.message)),
-      ),
-      chunkAt: Number(
-        all(
-          `SELECT MAX(at) AS at FROM events
-            WHERE kind='history-chunk' AND json_extract(json,'$.chats')>0`,
-        )[0]?.at ?? 0,
-      ),
-    };
+    store.set('unread-bases-deletion', 'all', deletion);
   }
 
   /** How far the person was read, and when that was last known, if ever. */
@@ -683,7 +717,7 @@ export class UnreadNumber {
     jid: string,
     chat: Chat,
     activity: number,
-    journal: ReturnType<UnreadNumber['journal']>,
+    journal: ReturnType<typeof unreadJournal>,
   ): UnreadBase | null {
     const newest = Math.max(this.newest([jid])?.timestamp ?? 0, activity);
     const read = this.olderRead(jid, journal.reads);
@@ -699,29 +733,43 @@ export class UnreadNumber {
         : 0;
     const rows = this.store
       .statement(
-        `SELECT m.id,m.timestamp ${counted}
-          WHERE m.jid=? AND m.from_me=0 AND m.timestamp>?`,
+        `SELECT m.id,m.timestamp,a.unavailable ${counted}
+          WHERE m.jid=? AND m.from_me=0`,
       )
-      .all(jid, read.timestamp);
+      .all(jid);
+    const fromHistory = rows.filter(
+      (row) => !journal.live.has(`${jid} ${String(row.id)}`),
+    );
+    // A history total is only known to be later than the newest readable message
+    // that came with it: not than an own or an unavailable one.
+    const made = Math.max(
+      0,
+      ...fromHistory
+        .filter((row) => !row.unavailable)
+        .map((row) => Number(row.timestamp)),
+    );
     // A count nothing in the journal explains is the phone's, from history.
     const total = count > 0 && !journal.countEvents.has(jid);
     if (
       (read.at > 0 || !count) &&
-      !(total && read.at < newest * 1000) &&
-      !(count && journal.chunkAt > read.at && rows.length > count)
+      !(total && read.at < made * 1000) &&
+      !(
+        count &&
+        journal.chunkAt > read.at &&
+        rows.filter((row) => Number(row.timestamp) > read.timestamp).length >
+          count
+      )
     )
       return readTo(
         Math.max(
           read.timestamp,
-          ...rows
-            .filter((row) => !journal.live.has(`${jid} ${String(row.id)}`))
-            .map((row) => Number(row.timestamp)),
+          ...fromHistory.map((row) => Number(row.timestamp)),
         ),
       );
     return {
       total: count,
       timestamp: newest,
-      at: newest * 1000,
+      at: made * 1000,
       ...(read.timestamp > 0 ? { after: read.timestamp } : {}),
       ...(this.store.halves(jid).length > 1 ? { joined: true as const } : {}),
       doubt: newest,

@@ -964,7 +964,7 @@ export class Store {
   private markStateChange(jid: string, field: keyof PendingChatState): void {
     const next = (this.get<number>('state-order-last', 'all') ?? 0) + 1;
     this.set('state-order-last', 'all', next);
-    this.set('unread-bases-order', 'all', next);
+    this.unreadNumber.followed(next);
     this.set('state-order', jid, {
       ...this.get<StateOrder>('state-order', jid),
       [field]: next,

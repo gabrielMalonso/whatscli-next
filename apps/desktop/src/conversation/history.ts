@@ -205,7 +205,7 @@ export class History {
       this.page(0),
       this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
     ]);
-    let page = first;
+    let page: readonly Message[] = first;
     let full = page.length >= pageSize;
     let messages = full ? place(known, page, true) : null;
     // Many arrived since the last read: go on until something known.
@@ -214,9 +214,13 @@ export class History {
       known.length && full && !messages && count < pageLimit;
       count++
     ) {
-      const next = await this.page(page.length);
+      // Others can arrive between two reads, so each page goes a little over the last.
+      const next = await this.page(count * (pageSize - overlap));
+      const longer = place(page, next);
+      // Nobody knows what is between the two: start over, as in a chat just opened.
+      if (!longer) break;
+      page = longer;
       full = next.length >= pageSize;
-      page = [...page, ...next];
       messages = place(known, page, true);
     }
     messages ??= reuse(known, page);

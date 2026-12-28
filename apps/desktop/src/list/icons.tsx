@@ -23,6 +23,10 @@ const paths = {
   back: 'M10 3 5 8l5 5',
   send: 'M2.5 3 14 8 2.5 13 4 8zM4 8h5',
   reply: 'M6.5 4 3 7.5 6.5 11M3 7.5h6a4 4 0 0 1 4 4V13',
+  forward: 'M6 3l5 5-5 5',
+  play: 'M4 2.5v11L13 8z',
+  pause: 'M4 3h2.5v10H4zM9.5 3H12v10H9.5z',
+  song: 'M6 12V3l7-1v9M6 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M13 11a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
 } satisfies Record<MediaIcon | (string & {}), string>;
 
 export type IconName = keyof typeof paths;

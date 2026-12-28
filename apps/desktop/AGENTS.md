@@ -17,11 +17,11 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 ## Privacy
 
 - Develop and test only against the fictional server. Never connect a test to a real runtime, socket or data directory, and never put real names, numbers, messages, screenshots or account settings in code, tests, commits, PRs or logs.
-- Downloaded media lives in a private temporary directory and is deleted when the app closes.
+- Photos, stickers and audio stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk.
 
 ## Checks and style
 
-- `pnpm verify` runs every check. It is separate from the CLI's, and so are the dependencies: nothing here is installed or checked from the repository root.
+- `pnpm verify` runs every check. It is separate from the CLI's, and so are the dependencies: nothing here is installed or checked from the repository root. `test/guards.test.ts` lists exactly what the window may load and call: a change that opens more updates the list in the same PR.
 - Interface text in Brazilian Portuguese; code, docs and commits in simple English.
 - Behave like WhatsApp Web wherever the owner has not decided otherwise: when in doubt, do what it does. A decision of the owner always wins, even against WhatsApp; the ones made are in the invariants above, the [plan](docs/plan.md) and the root [decisions](../../docs/decisions.md).
 - The look follows WhatsApp Web too. Measures and colors come from `src/theme.css`, never from literals in components.

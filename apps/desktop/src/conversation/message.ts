@@ -15,8 +15,23 @@ export const messagesQuery = (jid: string, offset: number): ReadCommand => ({
   jid,
   limit: pageSize,
   offset,
+  include: ['media-preview'],
 });
 
+/** What the sender declared about a file. An older runtime tells only the first two. */
+export type MediaInfo = {
+  fileName: string | null;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+  seconds: number | null;
+  /** A voice message, not an audio file. */
+  voice: boolean;
+  viewOnce: boolean;
+  /** Base64: a tiny JPEG, and one level per byte. */
+  thumbnail: string | null;
+  waveform: string | null;
+};
 export type Quote = {
   participant: string | null;
   deleted: boolean;
@@ -44,7 +59,7 @@ export type Message = {
   quote: Quote | null;
   /** Names in shared contact cards. They prove nobody's identity. */
   cards: string[];
-  media: { fileName: string | null; bytes: number | null } | null;
+  media: MediaInfo | null;
   reactions: { emoji: string; count: number }[];
 };
 
@@ -107,6 +122,13 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       media: media && {
         fileName: string(media.fileName),
         bytes: number(media.bytes),
+        width: number(media.width),
+        height: number(media.height),
+        seconds: number(media.seconds),
+        voice: media.voice === true,
+        viewOnce: media.viewOnce === true,
+        thumbnail: string(media.thumbnail),
+        waveform: string(media.waveform),
       },
       reactions: reactionsOf(row.reactions),
     };
@@ -153,7 +175,7 @@ export function place(
   ]);
 }
 
-// The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-view.ts.
+// The rules and words below come from the CLI's terminal interface: tui-bubble.ts and tui-parts.ts in apps/tui/src.
 
 const hiddenTypes = new Set([
   'reactionMessage',
