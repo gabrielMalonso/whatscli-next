@@ -14,7 +14,7 @@ import {
   type Issue,
   type LandIo,
   type UpdatePull,
-} from '../scripts/baileys.js';
+} from '../scripts/baileys-land.js';
 
 const head = 'c'.repeat(40);
 const pull: UpdatePull = {
