@@ -120,8 +120,11 @@ function Open({
     [messages, outgoing, id, hasOlder, keyOf, senderOf],
   );
   useEffect(() => {
-    if (loaded) writing.settle(jid, jids);
-  }, [writing, loaded, jid, jids]);
+    if (!loaded) return;
+    writing.settle(jid, jids);
+    // Two addresses that joined or separated can change the name on the header.
+    people.reread(jid);
+  }, [writing, people, loaded, jid, jids]);
   useEffect(() => {
     if (loaded) writing.listed(jids, messages, keyOf);
   }, [writing, loaded, jids, messages, outgoing, keyOf]);

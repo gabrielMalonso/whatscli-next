@@ -198,6 +198,8 @@ export class Writing {
   }
 
   write(jid: string, text: string): void {
+    // Why it was not sent is old news, but not that it may be for someone else.
+    if (!this.notices.get(jid)?.startsWith(separated)) this.notices.delete(jid);
     const before = this.draft(jid);
     this.put(jid, this.addressOf(jid), {
       text,

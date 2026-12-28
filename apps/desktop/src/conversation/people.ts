@@ -149,6 +149,13 @@ export class People {
       void this.readContacts();
   }
 
+  /** Reads a contact now: who they are may have changed. What was known stays meanwhile. */
+  reread(jid: string): void {
+    const known = this.people.get(jid);
+    if (known) this.people.set(jid, { ...known, readAt: 0 });
+    this.want([jid]);
+  }
+
   private async readContacts(): Promise<void> {
     this.reading++;
     for (let jid; (jid = this.wanted.shift());) {
