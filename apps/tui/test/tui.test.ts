@@ -2248,27 +2248,76 @@ test('a conflict splits the person in two, and no draft moves to the other one',
   assert.equal(answering.model.draft, 'resposta para o LID');
   assert.equal(answering.model.quote?.jid, helenaLid);
 
-  // Cancelled after the split, an answer leaves text written for the number.
+  // Text for the number is never sent to the LID, however an answer to a
+  // message of the LID was started, left, taken up again and cancelled.
+  for (const [opened, away] of [
+    [helenaLid, 'never'],
+    [helenaLid, 'joined'],
+    [helenaLid, 'conflict'],
+    [helenaPn, 'never'],
+    [helenaPn, 'joined'],
+  ] as const) {
+    helena.pair = 'before';
+    const app = await open();
+    const visit = async (jid: string) => {
+      app.model.act({ do: 'open', jid });
+      await settle();
+    };
+    await visit(helenaPn);
+    app.press('só para o número');
+    if (opened === helenaLid) await visit(marina);
+    helena.pair = 'joined';
+    await app.model.refresh(true);
+    if (opened === helenaLid) await visit(helenaLid);
+    app.rightClick(opened, question);
+    app.choose('Responder');
+    if (away === 'joined') {
+      await visit(marina);
+      await visit(helenaLid);
+    }
+    helena.pair = 'conflict';
+    await app.model.refresh(true);
+    assert.match(app.model.notice ?? '', /se separaram/);
+    if (away === 'conflict') await visit(marina);
+    await visit(helenaLid);
+    app.press('\x1b');
+    app.press('\r');
+    await settle();
+    assert.equal(app.model.draft, '', `${opened} ${away}`);
+    assert.ok(!app.commands.some(({ command }) => command === 'send'));
+    await visit(helenaPn);
+    assert.equal(app.model.draft, 'só para o número');
+    assert.equal(app.model.quote, null);
+  }
+
+  // A refused answer does not join text written for the other JID.
   helena.pair = 'before';
-  const cancelled = await open();
-  cancelled.model.act({ do: 'open', jid: helenaPn });
+  let refuse!: () => void;
+  const refused = await open((command) =>
+    command.command === 'send'
+      ? new Promise((resolve) => {
+          refuse = () =>
+            resolve({ ok: false, code: 'PRECONDITION_FAILED', error: 'x' });
+        })
+      : demoCall(command),
+  );
+  refused.model.act({ do: 'open', jid: helenaPn });
   await settle();
-  cancelled.press('só para o número');
-  cancelled.model.act({ do: 'open', jid: marina });
   helena.pair = 'joined';
-  await cancelled.model.refresh(true);
-  cancelled.model.act({ do: 'open', jid: helenaLid });
+  await refused.model.refresh(true);
+  refused.rightClick(helenaPn, question);
+  refused.choose('Responder');
+  refused.press('para o LID\r');
+  refused.press('para o número');
+  refuse();
   await settle();
-  cancelled.rightClick(helenaLid, question);
-  cancelled.choose('Responder');
+  assert.equal(refused.model.draft, 'para o número');
   helena.pair = 'conflict';
-  await cancelled.model.refresh(true);
-  cancelled.press('\x1b');
-  cancelled.press('\r');
+  await refused.model.refresh(true);
+  assert.equal(refused.model.draft, 'para o número');
+  refused.model.act({ do: 'open', jid: helenaLid });
   await settle();
-  assert.equal(cancelled.model.draft, '');
-  assert.match(cancelled.model.notice ?? '', /se separaram/);
-  assert.ok(!cancelled.commands.some(({ command }) => command === 'send'));
+  assert.equal(refused.model.draft, 'para o LID');
 
   // Also for an open chat that the loaded list does not have. It opens under
   // the row's name, or under the JID named when text was already written.

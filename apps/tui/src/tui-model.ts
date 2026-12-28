@@ -80,6 +80,8 @@ export type Attempt = {
 /** A message typed here, shown until the runtime lists it in this chat. */
 export type Outgoing = {
   jid: string;
+  /** The JID its text was written for; an answer can go to the other one. */
+  writtenFor: string;
   text: string;
   quote: Message | null;
   at: number;
@@ -490,7 +492,7 @@ export class Model {
     string,
     { text: string; quote: Message | null }
   >();
-  /** The JID the text in the box was written for, while it answers no message. */
+  /** The JID the text in the box was written for, since the box was empty. */
   private draftFor = '';
   /** The JIDs whose messages are loaded. */
   private loaded = '';
@@ -814,25 +816,23 @@ export class Model {
     if (before?.joined && !row.joined && row.contact === before.contact)
       chat.contact = null;
     this.current = chat;
-    if (
-      (!this.draft && !this.quote) ||
-      covers(chat, this.quote?.jid ?? this.draftFor)
-    )
-      return;
+    if (!this.draft && !this.quote) return;
     // The two JIDs separated: the text stays with the one it was written for.
-    this.putAway();
-    this.warn(
-      'Os dois endereços desta pessoa se separaram. O rascunho ficou na outra conversa.',
-    );
+    const apart = 'Os dois endereços desta pessoa se separaram.';
+    if (!covers(chat, this.draftFor)) {
+      this.putAway();
+      this.warn(`${apart} O rascunho ficou na outra conversa.`);
+    } else if (this.quote?.jid && !covers(chat, this.quote.jid)) {
+      this.quote = null;
+      this.warn(`${apart} A resposta foi cancelada, e o texto continua aqui.`);
+    }
   }
 
   /** Empties the text box, keeping what it had under the JID it was written for. */
   private putAway(): void {
     if (this.draft || this.quote) {
-      // An answer is for whoever wrote in the JID that stores its message.
-      const jid = this.quote?.jid ?? this.draftFor;
-      const left = this.drafts.get(jid);
-      this.drafts.set(jid, {
+      const left = this.drafts.get(this.draftFor);
+      this.drafts.set(this.draftFor, {
         text: [left?.text, this.draft].filter(Boolean).join('\n'),
         quote: this.quote ?? left?.quote ?? null,
       });
@@ -1451,8 +1451,6 @@ export class Model {
         break;
       case 'unquote':
         this.quote = null;
-        // Without it, the text is again for the JID it was written for.
-        if (this.current) this.update(this.current);
         break;
       case 'choose': {
         const item = this.menu?.items[action.index];
@@ -1541,8 +1539,10 @@ export class Model {
         icon: 'reply',
         label: 'Responder',
         run: () => {
-          this.startDraft();
+          // The two JIDs can have separated since the menu opened.
+          if (!this.quoteSelector(message)) return;
           this.quote = message;
+          this.startDraft();
           this.focus = 'composer';
         },
       });
@@ -1783,10 +1783,14 @@ export class Model {
     void this.refresh(true);
   }
 
-  /** Puts a refused message back in its chat's text box, before anything newer. */
-  private restore({ jid, text, quote }: Outgoing): void {
-    const current = this.has(jid);
-    if (current && !this.draft && !this.quote) this.draftFor = jid;
+  /**
+   * Puts a refused message back in its chat's text box, before anything newer
+   * written for the same JID. Else it waits with the drafts.
+   */
+  private restore({ writtenFor: jid, text, quote }: Outgoing): void {
+    const empty = !this.draft && !this.quote;
+    const current = this.has(jid) && (empty || this.draftFor === jid);
+    if (current) this.draftFor = jid;
     const newer = current
       ? { text: this.draft, quote: this.quote }
       : this.drafts.get(jid);
@@ -1821,6 +1825,7 @@ export class Model {
     const jid = quote?.jid ?? this.current.jid;
     const item: Outgoing = {
       jid,
+      writtenFor: this.draftFor,
       text,
       quote,
       at: Math.floor(this.now() / 1000),
@@ -1863,9 +1868,9 @@ export class Model {
     void this.refresh(true);
   }
 
-  /** Text in an empty box is written for the open chat. */
+  /** Text is for the JID of the message it answers, else of the open chat. */
   private startDraft(): void {
-    if (!this.draft && !this.quote) this.draftFor = this.current?.jid ?? '';
+    if (!this.draft) this.draftFor = this.quote?.jid ?? this.current?.jid ?? '';
   }
 
   private insert(text: string): void {
@@ -2032,7 +2037,7 @@ export class Model {
         } else if (/^[1-3]$/.test(name))
           this.setFilter(filters[Number(name) - 1]!);
       } else if (name === 'escape') {
-        if (this.quote) this.act({ do: 'unquote' });
+        if (this.quote) this.quote = null;
         else this.focus = 'list';
       } else if (name === 'enter') {
         if (shift || alt) this.insert('\n');
