@@ -51,6 +51,8 @@ Explain the problem, resulting behavior, checks run, and anything that remains u
 
 Automated tests use fictional fixtures and injected I/O. They must never contact WhatsApp. Test behavior and failure boundaries rather than duplicating implementation details.
 
+`test/sequences.test.ts` plays random orders of messages, sends, archives, read marks and restarts, with a fixed seed. After changing the store or operations, also try others: `SEQUENCE_SEED=7 SEQUENCE_RUNS=2000 pnpm test dist/test/sequences.test.js`.
+
 Live testing requires a separately agreed account and exact conversations. Offline checks do not establish phone effects or complete remote history.
 
 Never include credentials, databases, logs, pairing images, private messages, or account identifiers in commits or bug reports. Do not start a second runtime against active state, delete sessions, or kill unfamiliar processes to make tests pass.
