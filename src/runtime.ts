@@ -76,7 +76,7 @@ import {
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
 import type { PendingChatState, RequestRecord } from './store.js';
-import { isUnreadCount, isViewOnce } from './output.js';
+import { byteCount, isUnreadCount, isViewOnce } from './output.js';
 import { ownRead } from './own-read.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
@@ -1784,7 +1784,8 @@ export function createRuntime(
             'Message has no downloadable media',
           );
         }
-        if (toNumber(media.fileLength ?? 0) > MAX_FILE_BYTES)
+        const bytes = byteCount(media.fileLength);
+        if (bytes !== null && bytes > MAX_FILE_BYTES)
           throw new CommandError(
             'PRECONDITION_FAILED',
             'Media exceeds the 64 MiB limit',
@@ -1797,10 +1798,8 @@ export function createRuntime(
           MediaStream.open(message, {
             data: {
               mimetype: media.mimetype ?? null,
-              bytes:
-                media.fileLength == null ? null : toNumber(media.fileLength),
+              bytes,
             },
-            logger,
             cancel,
             ...(reupload
               ? {
