@@ -14,6 +14,18 @@ agent → CLI → private Unix socket → daemon → dispatch → runtime → Ba
 - **Unified dispatch**: `dispatch.ts` handles parsing, `--expect-account` verification (via `expectAccount` on the request before any read/write/SDK call), the caller's `beforeExecute` refusal (the daemon refuses all but `status` while stopping), runtime execution, envelope assembly, and the error boundary for both `daemon.ts` and `probe.ts`. Observability recording runs **post-response** without `AsyncLocalStorage`.
 - **Wire correlation**: `id` is reserved for RPC correlation; `download` uses `messageId`.
 
+## Media over the socket
+
+Any client of the socket can receive a file without writing it to disk. The CLI has no command for it: its stdout is JSON.
+
+- **Request**: `{"command": "download", "jid", "messageId", "stream": true}` in place of `path`. `"reupload": true` lets the runtime ask the phone for a file WhatsApp no longer has; without it the answer is `PRECONDITION_FAILED`, `media-expired`, and the phone is not asked.
+- **Answer**: the usual JSON line, with `data: {mimetype, bytes}` as the sender declared them, or a refusal and nothing else. After an `ok: true` line come blocks: a 4-byte big-endian length and that many bytes. An empty block ends them, and one last JSON line follows: `{id, ok: true, data: {bytes, sha256}}`, or an error.
+- **Only the last line vouches for the file.** WhatsApp's integrity check covers the whole file, so it can fail after every byte was sent. A connection closed without that line also means the file is not whole.
+- **Limits**: 3 streams at once per runtime (`too-many-media-streams`), 64 MiB per file, 60 s for the phone, 60 s without a byte from WhatsApp (`media-stalled`). View-once messages are refused (`view-once`).
+- **Pace and end**: the runtime reads from WhatsApp only as fast as the client reads, and holds a few blocks at most. Closing the connection cancels the transfer and nothing else; stopping the runtime ends them all. A client that reads nothing for 150 s is disconnected, as in any command.
+- **Nothing is kept**: no content, thumbnail or file name goes to disk, to the log or to observability.
+- **Previews**: `messages` with `"include": ["media-preview"]` adds `thumbnail` (base64 JPEG, or PNG for a sticker, up to 32 KiB) and `waveform` (base64, one level per byte) to `media`, never for a view-once message.
+
 ## Persistence and evidence
 
 - All durable state (auth keys, messages, tombstones/audits, immutable operation intents, pending chat state, identity mappings, events) lives in `probe.sqlite`, **unencrypted at rest**.

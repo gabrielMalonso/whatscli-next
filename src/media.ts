@@ -4,9 +4,20 @@ import { isAbsolute } from 'node:path';
 import { Transform } from 'node:stream';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { CommandError } from './errors.js';
+import { downloadMediaMessage } from 'baileys';
+import type { WAMessage } from 'baileys';
+import { CommandError, errorResponse } from './errors.js';
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
+/** Streams at once, so that media never crowds out the other commands. */
+export const MAX_MEDIA_STREAMS = 3;
+/**
+ * The SDK waits for the phone without a limit. This is what it gives any other answer
+ * (`defaultQueryTimeoutMs`), and it ends before the CLI's own 120 s.
+ */
+const REUPLOAD_MS = 60_000;
+/** Without a byte from WhatsApp for this long, the transfer is over. */
+const IDLE_MS = 60_000;
 
 type OpenFailures = Record<
   string,
@@ -90,7 +101,7 @@ export async function prepareFile(path: string) {
 /** Never overwrite output. Failed/partial files remain private and are identified in the error. */
 export async function saveMedia(
   path: string,
-  source: () => Promise<Readable>,
+  source: () => Promise<Readable | AsyncIterable<Buffer>>,
   maxBytes = MAX_FILE_BYTES,
 ) {
   if (!isAbsolute(path))
@@ -114,12 +125,250 @@ export async function saveMedia(
     await pipeline(stream, bound, file.createWriteStream());
     return { path, bytes, sha256: hash.digest('hex') };
   } catch (cause) {
+    const known = cause instanceof CommandError ? cause : undefined;
+    // Only the wait that used to have no end has its own code; the others keep UNKNOWN.
+    const late = known?.code === 'TIMEOUT';
     throw new CommandError(
-      'UNKNOWN',
-      'Download failed; partial file preserved at the requested output path',
-      { cause },
+      late ? 'TIMEOUT' : 'UNKNOWN',
+      late
+        ? `${known.message}. Partial file preserved at the requested output path; choose a new --out to try again`
+        : 'Download failed; partial file preserved at the requested output path',
+      { cause, ...(known?.details ? { details: known.details } : {}) },
     );
   } finally {
     await file.close();
   }
+}
+
+const mediaErrors = {
+  expired: () =>
+    new CommandError(
+      'PRECONDITION_FAILED',
+      'WhatsApp no longer has this file. The phone may still have it: ask again with reupload',
+      { details: { reason: 'media-expired' } },
+    ),
+  unavailable: (cause: unknown) =>
+    new CommandError(
+      'UNKNOWN',
+      'WhatsApp no longer has this file and the phone could not send it again',
+      { cause, details: { reason: 'media-unavailable' } },
+    ),
+  phone: () =>
+    new CommandError(
+      'TIMEOUT',
+      'The phone did not send the file again in time. It may still arrive, so a later attempt can work',
+      { details: { reason: 'media-reupload-timeout' } },
+    ),
+  stalled: () =>
+    new CommandError('TIMEOUT', 'WhatsApp stopped sending the file', {
+      details: { reason: 'media-stalled' },
+    }),
+};
+
+/** The HTTP status of a failed fetch, or the phone's answer as the SDK maps it. */
+const statusOf = (error: unknown): unknown =>
+  (error as { output?: { statusCode?: unknown } } | null)?.output?.statusCode;
+
+/**
+ * One media file on its way from WhatsApp, decrypted and never written to disk. The SDK
+ * checks the file's MAC only at its end: until `chunks` finishes without an error, the bytes
+ * are not to be trusted.
+ */
+export class MediaStream {
+  /** Aborts when the transfer ends, for any reason. */
+  readonly signal: AbortSignal;
+  private readonly end = new AbortController();
+  private timer: NodeJS.Timeout | undefined;
+  private source: Readable | undefined;
+
+  private constructor(
+    /** As the sender declared them. */
+    readonly data: { mimetype: string | null; bytes: number | null },
+    cancel: AbortSignal | undefined,
+    onEnd: () => void,
+    private readonly limits: { idle: number; phone: number },
+  ) {
+    this.signal = cancel
+      ? AbortSignal.any([cancel, this.end.signal])
+      : this.end.signal;
+    if (this.signal.aborted) onEnd();
+    else this.signal.addEventListener('abort', onEnd, { once: true });
+  }
+
+  /** `reupload` asks the phone to send an expired file again; without it, that is refused. */
+  static async open(
+    message: WAMessage,
+    options: {
+      data: MediaStream['data'];
+      logger: Parameters<typeof downloadMediaMessage>[3] extends
+        { logger: infer L } | undefined
+        ? L
+        : never;
+      reupload?: (message: WAMessage) => Promise<WAMessage>;
+      cancel?: AbortSignal | undefined;
+      onEnd?: () => void;
+      limits?: Partial<MediaStream['limits']>;
+    },
+  ): Promise<MediaStream> {
+    const media = new MediaStream(
+      options.data,
+      options.cancel,
+      options.onEnd ?? (() => {}),
+      {
+        idle: IDLE_MS,
+        phone: REUPLOAD_MS,
+        ...options.limits,
+      },
+    );
+    try {
+      media.wait(media.limits.idle, mediaErrors.stalled);
+      const source = await media.race(
+        downloadMediaMessage(
+          message,
+          'stream',
+          { options: { signal: media.signal } },
+          {
+            logger: options.logger,
+            reuploadRequest: (item) => media.askPhone(item, options.reupload),
+          },
+        ),
+        // Too late to be used: do not leave it open.
+        (late) => late.destroy(),
+      );
+      media.source = source;
+      // Destroying it later is not an error anyone waits for.
+      source.on('error', () => {});
+      media.signal.addEventListener('abort', () => source.destroy(), {
+        once: true,
+      });
+      return media;
+    } catch (error) {
+      media.close();
+      throw error;
+    } finally {
+      clearTimeout(media.timer);
+    }
+  }
+
+  /** Pulls from WhatsApp only as fast as it is read. */
+  async *chunks(): AsyncGenerator<Buffer, void, void> {
+    const source = this.source![Symbol.asyncIterator]();
+    let bytes = 0;
+    try {
+      for (;;) {
+        // Only waiting for WhatsApp counts, not a reader that takes its time.
+        this.wait(this.limits.idle, mediaErrors.stalled);
+        const next = await this.race(
+          source.next() as Promise<IteratorResult<Buffer>>,
+        );
+        clearTimeout(this.timer);
+        if (next.done) return;
+        bytes += next.value.length;
+        if (bytes > MAX_FILE_BYTES)
+          throw new CommandError(
+            'PRECONDITION_FAILED',
+            'Media exceeds the 64 MiB limit',
+          );
+        yield next.value;
+      }
+    } finally {
+      this.close();
+    }
+  }
+
+  /** Stops the transfer and frees its place. Safe to repeat. */
+  close(): void {
+    clearTimeout(this.timer);
+    this.end.abort(new CommandError('UNKNOWN', 'Media transfer ended'));
+  }
+
+  private async askPhone(
+    message: WAMessage,
+    reupload?: (message: WAMessage) => Promise<WAMessage>,
+  ): Promise<WAMessage> {
+    if (!reupload) throw mediaErrors.expired();
+    this.wait(this.limits.phone, mediaErrors.phone);
+    try {
+      // The SDK keeps listening after the limit and stores a late answer.
+      return await this.race(reupload(message));
+    } catch (error) {
+      throw [400, 404, 412, 418].includes(Number(statusOf(error)))
+        ? mediaErrors.unavailable(error)
+        : error;
+    } finally {
+      this.wait(this.limits.idle, mediaErrors.stalled);
+    }
+  }
+
+  private wait(ms: number, error: () => CommandError): void {
+    clearTimeout(this.timer);
+    if (this.signal.aborted) return;
+    this.timer = setTimeout(() => this.end.abort(error()), ms);
+  }
+
+  /** Settles with the work, or with why the transfer ended first. */
+  private race<T>(work: Promise<T>, late?: (value: T) => void): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const { signal } = this;
+      const ended = () => reject(signal.reason);
+      if (signal.aborted) ended();
+      else signal.addEventListener('abort', ended, { once: true });
+      work
+        .then(
+          (value) => {
+            if (signal.aborted) late?.(value);
+            resolve(value);
+          },
+          // An aborted fetch fails in its own words; the reason says more.
+          (error: unknown) => reject(signal.aborted ? signal.reason : error),
+        )
+        .finally(() => signal.removeEventListener('abort', ended));
+    });
+  }
+}
+
+/**
+ * Writes the body of a streamed answer, after its header line: blocks of a 4-byte big-endian
+ * length and that many bytes, an empty block, and a last JSON line that says whether the
+ * whole file arrived intact. Resolves with that line's error, if any.
+ */
+export async function writeMedia(
+  media: MediaStream,
+  id: string,
+  write: (data: Buffer | string) => Promise<void>,
+): Promise<unknown> {
+  const hash = createHash('sha256');
+  let bytes = 0;
+  let failure: { error: unknown } | undefined;
+  const block = (length: number) => {
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(length);
+    return header;
+  };
+  try {
+    for await (const chunk of media.chunks()) {
+      bytes += chunk.length;
+      hash.update(chunk);
+      // In one write: a transfer cut between the two would leave a block without its bytes.
+      await write(Buffer.concat([block(chunk.length), chunk]));
+    }
+  } catch (error) {
+    // A wait that was cut short only says so; the reason is why.
+    failure = {
+      error:
+        error instanceof Error && error.name === 'AbortError'
+          ? media.signal.reason
+          : error,
+    };
+  }
+  await write(block(0));
+  await write(
+    JSON.stringify({
+      id,
+      ...(failure
+        ? errorResponse(failure.error)
+        : { ok: true, data: { bytes, sha256: hash.digest('hex') } }),
+    }) + '\n',
+  );
+  return failure?.error;
 }
