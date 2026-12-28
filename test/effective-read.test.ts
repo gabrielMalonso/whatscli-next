@@ -414,6 +414,44 @@ for (const [name, before] of [
     }
   });
 
+for (const [name, lose] of [
+  [
+    'a placeholder announced before a stop',
+    (f: Live) => f.upsert(placeholder('lost', base + 10)),
+  ],
+  [
+    'a counted message only the chat row names',
+    (f: Live) =>
+      f.history(
+        [],
+        [
+          {
+            id: jid,
+            unreadCount: 1,
+            messages: [{ message: message('lost', base + 10) }],
+          },
+        ],
+      ),
+  ],
+] as const)
+  test(`a read after a restart stays pending while ${name} is not stored`, async () => {
+    let f = fixture();
+    f.ev.buffer();
+    lose(f);
+    await f.close();
+    f = connect(f.directory);
+    try {
+      await f.mark(true, 'fictional-read');
+      assert.equal((await f.chat()).unread, null);
+      // Delivered at last, and covered by the next read.
+      f.upsert(placeholder('lost', base + 10));
+      await f.mark(true, 'fictional-next');
+      assert.equal((await f.chat()).unread, false);
+    } finally {
+      await f.close();
+    }
+  });
+
 test('content for a placeholder the read covered makes the chat unknown again', async () => {
   const f = fixture();
   try {

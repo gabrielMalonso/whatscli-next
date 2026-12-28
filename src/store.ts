@@ -232,11 +232,6 @@ export class Store {
    * In memory, as that buffer is: without it the read state is only unknown.
    */
   private readonly countedArrivals = new Map<string, Set<string>>();
-  /**
-   * Counted incoming messages the SDK announced and has not delivered to the
-   * store yet (its buffer can hold them for seconds).
-   */
-  private readonly unstoredArrivals = new Map<string, Set<string>>();
   readonly directory: string;
 
   constructor(directory: string) {
@@ -763,6 +758,9 @@ export class Store {
 
   observeChatDeletion(jid: string): void {
     this.dropCliRead(jid);
+    this.statement(
+      `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
+    ).run(jid);
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     // A late receipt for a message from before the deletion reads nothing.
     const through = Number(
@@ -1176,7 +1174,11 @@ export class Store {
     const timestamp = toNumber(range.lastMessageTimestamp ?? 0);
     const unknown =
       timestamp <= 0 ||
-      this.unstoredArrivals.has(jid) ||
+      this.statement(
+        `SELECT 1 FROM values_store WHERE category='unstored-arrival'
+          AND id>?1||' ' AND id<?1||'!' LIMIT 1`,
+      ).get(jid) !== undefined ||
+      this.unstoredInState(jid).length > 0 ||
       this.get<CounterFrontier>('counter-frontier', jid)?.ids.some(
         (id) => !this.hasIncoming(jid, id),
       ) ||
@@ -1310,11 +1312,10 @@ export class Store {
         fromMe === false &&
         unreadWeight(message) &&
         !this.hasIncoming(jid, id)
-      ) {
-        const unstored = this.unstoredArrivals.get(jid);
-        if (unstored) unstored.add(id);
-        else this.unstoredArrivals.set(jid, new Set([id]));
-      }
+      )
+        // Kept on disk until stored: the SDK acknowledges a message before its
+        // buffer delivers it, so one lost in a stop may never come again.
+        this.set('unstored-arrival', `${jid} ${id}`, true);
       this.checkCliRead(message);
     }
   }
@@ -2568,7 +2569,6 @@ export class Store {
 
     for (const { jid, attempt, range, response, linked } of reads) {
       if (doubts.has(jid)) continue;
-      if (this.unstoredInState(jid).length) doubt(jid, 'unknown-message');
       for (const id of [jid, ...linked])
         if (
           this.get<unknown>('unread-marker', id) ||
@@ -2978,9 +2978,7 @@ export class Store {
     ).run(jid, id, Number(fromMe), participantSlot, timestamp, encode(merged));
     if (!fromMe) {
       this.recordArrival(jid, id, participantSlot, level);
-      const unstored = this.unstoredArrivals.get(jid);
-      if (unstored?.delete(id) && !unstored.size)
-        this.unstoredArrivals.delete(jid);
+      this.set('unstored-arrival', `${jid} ${id}`, null);
     }
     this.checkCliRead(merged);
     if (previousRow)
