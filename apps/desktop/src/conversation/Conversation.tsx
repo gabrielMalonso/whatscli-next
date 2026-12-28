@@ -51,7 +51,7 @@ export function Conversation({ account, jid, messageId }: Props) {
 
 function late({ status, online, reason }: AccountView): string | null {
   if (status !== 'connected')
-    return `${reason ?? 'Conta desconectada.'}\nAs mensagens podem estar atrasadas.`;
+    return `As mensagens podem estar atrasadas.\n${reason ?? 'Conta desconectada.'}`;
   return online
     ? null
     : 'O runtime está sem conexão com o WhatsApp. As mensagens podem estar atrasadas.';
