@@ -518,6 +518,11 @@ test('a joined person has one number over both halves', () =>
     receipt(store, 'l1', base + 500, lid);
     for (const jid of [pn, lid]) assert.equal(count(store, jid), undefined);
     arrive(store, message(lid, 'l2', base + 20));
+    // No receipt named the messages of the PN half.
+    for (const jid of [pn, lid])
+      assert.deepEqual(count(store, jid), atLeast(1));
+    receipt(store, 'l2', base + 600, lid);
+    arrive(store, message(lid, 'l3', base + 30));
     for (const jid of [pn, lid])
       assert.deepEqual(count(store, jid), exactly(1));
     // After a conflict each chat answers with what it knows alone.
