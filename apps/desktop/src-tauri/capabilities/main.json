@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "All the interface may do: hear about accounts, read from one, and say whether it is visible.",
+  "description": "All the interface may do: hear about accounts, read from one, do one of the owner's actions in it, and say whether it is visible.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-subscribe", "allow-call", "allow-set-visible"]
+  "permissions": ["allow-subscribe", "allow-call", "allow-act", "allow-set-visible"]
 }

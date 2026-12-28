@@ -190,7 +190,7 @@ async fn app_process() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     match fs::read_to_string(root.join("end")).unwrap().as_str() {
-        "quit" => app.bridge.shutdown().await,
+        "quit" => app.bridge.shutdown(Duration::ZERO).await,
         _ => std::process::abort(),
     }
 }
