@@ -133,12 +133,6 @@
   color: var(--chosen-text);
 }
 
-.list button:focus-visible,
-.rows:focus-visible {
-  outline: var(--ring) solid var(--focus);
-  outline-offset: calc(-1 * var(--ring));
-}
-
 /* The chosen row already shows where the keyboard is. */
 .rows:focus-visible:has(> .all > .active) {
   outline: 0;
@@ -259,6 +253,8 @@
   height: var(--avatar);
   border-radius: var(--radius-full);
   font-weight: var(--font-weight-strong);
+  background: var(--behind);
+  color: var(--tone);
 }
 
 .title,
@@ -349,37 +345,38 @@
   text-decoration: line-through;
 }
 
-.person-0 {
-  background: var(--person-0);
-  color: var(--person-0-text);
+/* The color of a person: of the initials, and of the name in a group or a quote. */
+.tone-0 {
+  --tone: var(--person-0-text);
+  --behind: var(--person-0);
 }
 
-.person-1 {
-  background: var(--person-1);
-  color: var(--person-1-text);
+.tone-1 {
+  --tone: var(--person-1-text);
+  --behind: var(--person-1);
 }
 
-.person-2 {
-  background: var(--person-2);
-  color: var(--person-2-text);
+.tone-2 {
+  --tone: var(--person-2-text);
+  --behind: var(--person-2);
 }
 
-.person-3 {
-  background: var(--person-3);
-  color: var(--person-3-text);
+.tone-3 {
+  --tone: var(--person-3-text);
+  --behind: var(--person-3);
 }
 
-.person-4 {
-  background: var(--person-4);
-  color: var(--person-4-text);
+.tone-4 {
+  --tone: var(--person-4-text);
+  --behind: var(--person-4);
 }
 
-.person-5 {
-  background: var(--person-5);
-  color: var(--person-5-text);
+.tone-5 {
+  --tone: var(--person-5-text);
+  --behind: var(--person-5);
 }
 
-.person-6 {
-  background: var(--person-6);
-  color: var(--person-6-text);
+.tone-6 {
+  --tone: var(--person-6-text);
+  --behind: var(--person-6);
 }

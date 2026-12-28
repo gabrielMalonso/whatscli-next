@@ -23,6 +23,12 @@ strong {
   font-weight: var(--font-weight-strong);
 }
 
+/* Where the keyboard is. Weak, so that a piece can put it elsewhere. */
+:where(button, .rows, .area):where(:focus-visible) {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--ring));
+}
+
 .layout {
   display: grid;
   grid-template-columns: var(--accounts-width) minmax(0, 1fr);
@@ -77,11 +83,6 @@ strong {
 
 .account[aria-current='true'] {
   background: var(--selected);
-}
-
-.account:focus-visible {
-  outline: var(--ring) solid var(--focus);
-  outline-offset: calc(-1 * var(--ring));
 }
 
 .tile {
@@ -219,11 +220,6 @@ strong {
 
   .back:hover {
     background: var(--selected);
-  }
-
-  .back:focus-visible {
-    outline: var(--ring) solid var(--focus);
-    outline-offset: calc(-1 * var(--ring));
   }
 }
 

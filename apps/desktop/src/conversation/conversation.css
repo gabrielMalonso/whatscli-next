@@ -92,12 +92,6 @@
     border-color: var(--text-soft);
   }
 
-  button:focus-visible,
-  .area:focus-visible {
-    outline: var(--ring) solid var(--focus);
-    outline-offset: calc(-1 * var(--ring));
-  }
-
   .history {
     position: relative;
     grid-row: 4;
@@ -381,34 +375,6 @@
     gap: calc(var(--space) / 4);
     align-items: center;
     color: var(--text-soft);
-  }
-
-  .tone-0 {
-    --tone: var(--person-0-text);
-  }
-
-  .tone-1 {
-    --tone: var(--person-1-text);
-  }
-
-  .tone-2 {
-    --tone: var(--person-2-text);
-  }
-
-  .tone-3 {
-    --tone: var(--person-3-text);
-  }
-
-  .tone-4 {
-    --tone: var(--person-4-text);
-  }
-
-  .tone-5 {
-    --tone: var(--person-5-text);
-  }
-
-  .tone-6 {
-    --tone: var(--person-6-text);
   }
 }
 

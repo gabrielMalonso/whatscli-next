@@ -104,14 +104,11 @@
   background: none;
   color: var(--text);
   font: inherit;
+  outline-offset: 0;
 }
 
 .word button:hover {
   background: var(--hover);
-}
-
-.word button:focus-visible {
-  outline: var(--ring) solid var(--focus);
 }
 
 /* Over the open conversation, clear of its text box. */

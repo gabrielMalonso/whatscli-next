@@ -5,7 +5,7 @@ import { hue, initials } from './text.ts';
 export function Avatar({ jid, name }: { jid: string; name: string | null }) {
   const letters = name === null ? '' : initials(name);
   return (
-    <span className={`avatar person-${hue(jid)}`} aria-hidden="true">
+    <span className={`avatar tone-${hue(jid)}`} aria-hidden="true">
       {letters || <Icon name={jid.endsWith('@g.us') ? 'group' : 'person'} />}
     </span>
   );
