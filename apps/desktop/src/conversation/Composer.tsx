@@ -71,7 +71,11 @@ export function Composer({
         </div>
       )}
       {quote && (
-        <div className="answering">
+        <div
+          className="answering"
+          role="group"
+          aria-label={`Respondendo a ${authorOf(quote).name}`}
+        >
           <QuoteBox
             quote={{
               participant: null,

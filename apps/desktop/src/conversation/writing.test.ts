@@ -181,6 +181,26 @@ test('a refusal gives the text back, before what was written meanwhile', async (
   assert.match(writing.notice(pn)!, /longa demais/);
 });
 
+test('several refused messages come back in the order they were written', async () => {
+  const { writing, asked, answers, rest, send } = setup();
+  for (const text of ['um', 'dois', 'três']) {
+    writing.write(pn, text);
+    send();
+  }
+  await rest();
+  writing.write(pn, 'quatro');
+  answers[0]!.fail({ sent: 'no', reason: 'connection-not-open' });
+  await rest();
+  // The later ones do not leave without the first.
+  assert.equal(asked.length, 1);
+  assert.deepEqual(writing.outbox(), []);
+  assert.equal(writing.draft(pn)!.text, 'um\ndois\ntrês\nquatro');
+  assert.match(writing.notice(pn)!, /^Não enviadas: sem conexão/);
+  assert.equal(send(), true);
+  await rest();
+  assert.equal(asked.length, 2);
+});
+
 test('messages of one chat leave in order, and a stuck chat holds no other', async () => {
   const { writing, asked, answers, rest, send } = setup();
   for (const text of ['um', 'dois']) {

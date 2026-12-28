@@ -131,8 +131,11 @@ export class Writing {
   private readonly pairs = new Map<string, readonly string[]>();
   private readonly notices = new Map<string, string>();
   private outgoing: readonly Outgoing[] = [];
-  /** The last send of each chat, so the next one waits for it and none overtakes. */
-  private readonly lines = new Map<string, Promise<void>>();
+  /** What waits in each chat, the one being sent first, so that none overtakes another. */
+  private readonly lines = new Map<
+    string,
+    { item: Outgoing; quote: Selector | null }[]
+  >();
   private checking = false;
 
   constructor(
@@ -214,12 +217,14 @@ export class Writing {
     const before = this.draft(jid);
     if (!before && !message) return;
     let address = this.addressOf(jid);
-    if (message && !before?.text) {
+    let text = before?.text ?? '';
+    if (message && !text) {
       this.drafts.delete(address);
       address = message.jid;
+      text = this.drafts.get(address)?.text ?? '';
     }
     this.put(jid, address, {
-      text: before?.text ?? '',
+      text,
       quote: message,
       joined: before?.joined || (this.pairs.get(jid)?.length ?? 1) > 1,
       refused: false,
@@ -306,16 +311,36 @@ export class Writing {
       joined: false,
       refused: false,
     });
-    const before = this.lines.get(jid) ?? Promise.resolve();
-    const turn = before.then(() => this.deliver(item, selector));
-    this.lines.set(jid, turn);
-    void turn.then(() => {
-      if (this.lines.get(jid) === turn) this.lines.delete(jid);
-    });
+    const line = this.lines.get(jid);
+    if (line) line.push({ item, quote: selector });
+    else {
+      this.lines.set(jid, [{ item, quote: selector }]);
+      void this.deliver(jid);
+    }
     return true;
   }
 
-  private async deliver(item: Outgoing, quote: Selector | null): Promise<void> {
+  /** Sends what waits in a chat, one after another. */
+  private async deliver(jid: string): Promise<void> {
+    const line = this.lines.get(jid)!;
+    for (let next; (next = line[0]);) {
+      const failure = await this.ask(next.item, next.quote);
+      line.shift();
+      // The ones behind it were never asked for, and must not go without it.
+      if (failure)
+        this.refuse(
+          [next.item, ...line.splice(0).map(({ item }) => item)],
+          failure,
+        );
+    }
+    this.lines.delete(jid);
+  }
+
+  /** Asks once. Returns the failure only when it is proven that nothing was sent. */
+  private async ask(
+    item: Outgoing,
+    quote: Selector | null,
+  ): Promise<Record<string, unknown> | null> {
     try {
       const answer = fields(
         await this.act(this.account, {
@@ -330,11 +355,12 @@ export class Writing {
     } catch (error) {
       const failure = fields(error);
       // Only an explicit "no" gives the text back. Anything else may have been sent.
-      if (failure?.sent === 'no') return this.refuse(item, failure);
+      if (failure?.sent === 'no') return failure;
       this.update(item.key, { state: 'uncertain' });
       // The runtime may have finished it, and its change was heard before this failure.
       await this.check();
     }
+    return null;
   }
 
   private update(key: string, change: Partial<Outgoing>): void {
@@ -361,20 +387,26 @@ export class Writing {
       this.update(key, change);
   }
 
-  /** Puts a refused message back where it was written, before anything newer. */
-  private refuse(item: Outgoing, failure: Record<string, unknown>): void {
-    const { from, writtenFor, text, quote } = item;
-    this.outgoing = this.outgoing.filter(({ key }) => key !== item.key);
-    const newer = this.drafts.get(writtenFor);
-    this.drafts.set(writtenFor, {
-      text: newer?.text ? `${text}\n${newer.text}` : text,
-      quote: quote ?? newer?.quote ?? null,
-      joined: item.joined || !!newer?.joined,
-      refused: true,
-    });
-    const jids = this.pairs.get(from) ?? [from];
-    if (!this.draft(from) && jids.includes(writtenFor))
-      this.boxes.set(from, writtenFor);
+  /** Puts messages of one chat back where they were written, in order, before anything newer. */
+  private refuse(
+    items: readonly Outgoing[],
+    failure: Record<string, unknown>,
+  ): void {
+    const [{ from, quote }] = items as [Outgoing];
+    const keys = new Set(items.map(({ key }) => key));
+    this.outgoing = this.outgoing.filter(({ key }) => !keys.has(key));
+    for (const item of items.toReversed()) {
+      const newer = this.drafts.get(item.writtenFor);
+      this.drafts.set(item.writtenFor, {
+        text: newer?.text ? `${item.text}\n${newer.text}` : item.text,
+        quote: item.quote ?? newer?.quote ?? null,
+        joined: item.joined || !!newer?.joined,
+        refused: true,
+      });
+      const jids = this.pairs.get(from) ?? [from];
+      if (!this.draft(from) && jids.includes(item.writtenFor))
+        this.boxes.set(from, item.writtenFor);
+    }
     const reason = string(failure.reason);
     const code = string(failure.code) ?? '';
     this.notices.set(
@@ -382,7 +414,7 @@ export class Writing {
       // The runtime names no reason when it refuses the quote itself.
       quote && code === 'PRECONDITION_FAILED' && !reason
         ? 'Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.'
-        : `Não enviada: ${refusals[reason ?? ''] ?? refusals[code] ?? 'o runtime recusou a mensagem.'}`,
+        : `${items.length > 1 ? 'Não enviadas' : 'Não enviada'}: ${refusals[reason ?? ''] ?? refusals[code] ?? 'o runtime recusou a mensagem.'}`,
     );
     this.changed();
   }
@@ -394,7 +426,7 @@ export class Writing {
     keyOf: KeyOf,
   ): void {
     const known = sentNames(messages, keyOf);
-    const oldest = messages.at(-1)?.timestamp ?? Infinity;
+    const oldest = messages.at(-1)?.timestamp ?? -Infinity;
     const left = this.outgoing.filter(
       (item) =>
         !jids.includes(item.jid) ||

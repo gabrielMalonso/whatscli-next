@@ -3,9 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -16,6 +15,8 @@ use whatscli_bridge::{AccountState, Bridge, Event, Failed, Fault, Options, Sent,
 
 /// How long the end of the app waits for actions on their way, before the tunnels close.
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
+/// How long a second request to close counts as the answer to the notice.
+const WARNED: Duration = Duration::from_secs(10);
 
 /// What the interface hears. `accounts` comes first, with all of them.
 #[derive(Clone, Serialize)]
@@ -45,8 +46,8 @@ struct Shell {
     /// Or why there are no accounts.
     bridge: Result<Bridge, String>,
     listener: Arc<Listener>,
-    /// The person already heard that closing now means not seeing how an action ends.
-    warned: AtomicBool,
+    /// When the person heard that closing now means not seeing how an action ends.
+    warned: Mutex<Option<Instant>>,
 }
 
 #[derive(Serialize)]
@@ -106,7 +107,6 @@ async fn act(
     account: String,
     command: Value,
 ) -> Result<Box<RawValue>, ActionFailure> {
-    shell.warned.store(false, Ordering::Relaxed);
     let result = match &shell.bridge {
         Ok(bridge) => bridge.act(&account, command).await,
         Err(_) => Err(Failed::unsent(Fault::UnknownAccount)),
@@ -154,7 +154,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Shell {
         bridge,
         listener,
-        warned: AtomicBool::new(false),
+        warned: Mutex::default(),
     });
     let config = &app.config().app.windows[0];
     WebviewWindowBuilder::from_config(app.handle(), config)?
@@ -171,9 +171,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// runtime finishes what it was asked to do also without the app.
 fn may_close(shell: &Shell) -> bool {
     let acting = shell.bridge.as_ref().is_ok_and(Bridge::is_acting);
-    if !acting || shell.warned.swap(true, Ordering::Relaxed) {
+    let mut warned = shell.warned.lock().unwrap_or_else(PoisonError::into_inner);
+    if !acting || warned.is_some_and(|at| at.elapsed() < WARNED) {
         return true;
     }
+    *warned = Some(Instant::now());
     let listener = shell.listener.lock();
     // Without a page to say it, closing must still work.
     listener.as_ref().is_none_or(|channel| {
