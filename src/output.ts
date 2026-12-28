@@ -54,6 +54,93 @@ function byteCount(value: unknown): number | null {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
+/**
+ * WhatsApp shows this content once, on the phone only. Looks inside every wrapper, also one
+ * this version does not know: missing a wrapper would hand out what must not be.
+ */
+export function isViewOnce(
+  message: proto.IMessage | null | undefined,
+): boolean {
+  if (!message) return false;
+  if (
+    message.viewOnceMessage ||
+    message.viewOnceMessageV2 ||
+    message.viewOnceMessageV2Extension
+  )
+    return true;
+  return Object.values(message).some((part: unknown) => {
+    if (part === null || typeof part !== 'object') return false;
+    const { viewOnce, message: inner } = part as {
+      viewOnce?: unknown;
+      message?: unknown;
+    };
+    return (
+      viewOnce === true ||
+      (typeof inner === 'object' && isViewOnce(inner as proto.IMessage | null))
+    );
+  });
+}
+
+/** The largest preview sent with a row; WhatsApp's own are a few KiB. */
+const MAX_THUMBNAIL_BYTES = 32 * 1024;
+
+/** Bytes as the SDK gives them, or as its protobufs store them in JSON. */
+function bytesOf(value: unknown): Buffer | undefined {
+  if (value instanceof Uint8Array && value.length) return Buffer.from(value);
+  return typeof value === 'string' && value
+    ? Buffer.from(value, 'base64')
+    : undefined;
+}
+
+/**
+ * What a client needs to lay the media out before downloading it. Each field is present only
+ * when the sender declared it, and none of it was checked against the file.
+ */
+function mediaDetails(
+  media: proto.Message.IImageMessage &
+    proto.Message.IVideoMessage &
+    proto.Message.IAudioMessage &
+    proto.Message.IStickerMessage &
+    proto.Message.IDocumentMessage,
+  viewOnce: boolean,
+  preview: boolean,
+) {
+  const count = (value: unknown) => {
+    const number = byteCount(value);
+    return number ? number : undefined;
+  };
+  const details = {
+    width: count(media.width),
+    height: count(media.height),
+    seconds: count(media.seconds),
+    pages: count(media.pageCount),
+    voice: media.ptt === true || undefined,
+    animated:
+      media.isAnimated === true || media.gifPlayback === true || undefined,
+    viewOnce: viewOnce || undefined,
+  };
+  const shown = preview && !viewOnce;
+  const thumbnail = shown
+    ? (bytesOf(media.jpegThumbnail) ?? bytesOf(media.pngThumbnail))
+    : undefined;
+  const waveform = shown ? bytesOf(media.waveform) : undefined;
+  return Object.fromEntries(
+    Object.entries({
+      ...details,
+      thumbnail:
+        thumbnail && thumbnail.length <= MAX_THUMBNAIL_BYTES
+          ? thumbnail.toString('base64')
+          : undefined,
+      waveform:
+        waveform && waveform.length <= 256
+          ? waveform.toString('base64')
+          : undefined,
+    }).filter(([, value]) => value !== undefined),
+  ) as {
+    [K in keyof typeof details]?: NonNullable<(typeof details)[K]>;
+  } & { thumbnail?: string; waveform?: string };
+}
+
 /** A sender clock in milliseconds; absent, malformed or nonpositive is unknown. */
 function millis(value: unknown): number | null {
   const number =
@@ -300,6 +387,8 @@ export function messageOutput(
     ) => 'deleted' | 'unknown' | undefined;
     /** An edit envelope whose original is not stored: project its content. */
     edit?: { content: proto.IMessage; target: QuoteReference };
+    /** Also the thumbnail and the waveform, which only a screen needs. */
+    mediaPreview?: boolean;
   } = {},
 ) {
   const deletion = options.deletion ?? {
@@ -349,6 +438,11 @@ export function messageOutput(
           mimetype: media.mimetype ?? null,
           fileName: 'fileName' in media ? (media.fileName ?? null) : null,
           bytes: byteCount(media.fileLength),
+          ...mediaDetails(
+            media,
+            isViewOnce(options.edit?.content ?? message.message),
+            options.mediaPreview === true,
+          ),
         }
       : null,
     reactions: options.reactions ?? [],

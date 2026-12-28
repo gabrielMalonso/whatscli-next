@@ -1,4 +1,5 @@
-import { errorResponse } from './errors.js';
+import { CommandError, errorResponse } from './errors.js';
+import { MediaStream } from './media.js';
 import { obsAction } from './observability.js';
 import type { ObsFields } from './observability.js';
 import { commandFields, wireFields } from './observability-context.js';
@@ -12,6 +13,8 @@ type DispatchOutcome = {
   capture: boolean;
   fields: ObsFields;
   command?: Command;
+  /** The rest of the answer, for the caller to send or close. */
+  stream?: MediaStream;
 };
 
 /**
@@ -24,6 +27,8 @@ export async function dispatchRequest(
   options: {
     extraEnvelope?: Record<string, unknown>;
     beforeExecute?: (command: Command) => void;
+    /** The caller can send a streamed answer, which this ends when its client leaves. */
+    streamUntil?: AbortSignal;
   } = {},
 ): Promise<DispatchOutcome> {
   let id: string | null = null;
@@ -44,13 +49,24 @@ export async function dispatchRequest(
     if (request.expectAccount !== undefined)
       runtime.checkAccount(request.expectAccount);
     options.beforeExecute?.(request.command);
+    if ('stream' in request.command && !options.streamUntil)
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        'A streamed download needs the runtime socket',
+      );
     const envelope: Record<string, unknown> = {};
-    const data = await runtime.execute(request.command, wire, envelope);
+    const data = await runtime.execute(
+      request.command,
+      wire,
+      envelope,
+      options.streamUntil,
+    );
+    const stream = data instanceof MediaStream ? data : undefined;
     return {
       response: {
         id,
         ok: true,
-        data,
+        data: stream ? stream.data : data,
         ...envelope,
         ...options.extraEnvelope,
         ...runtime.snapshot(),
@@ -59,6 +75,7 @@ export async function dispatchRequest(
       capture,
       fields,
       command: request.command,
+      ...(stream ? { stream } : {}),
     };
   } catch (error) {
     if (error instanceof RequestError)

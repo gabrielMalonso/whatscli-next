@@ -1,10 +1,13 @@
 import { chmodSync, lstatSync, realpathSync, unlinkSync } from 'node:fs';
+import { once } from 'node:events';
 import { connect, createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { installConsoleDiagnostics, writeDiagnostic } from './diagnostics.js';
 import { dispatchRequest } from './dispatch.js';
+import { writeMedia } from './media.js';
+import type { MediaStream } from './media.js';
 import { dataDirectory, socketPath } from './paths.js';
 import { isMissing } from './private-paths.js';
 import { createRuntime } from './runtime.js';
@@ -94,7 +97,11 @@ export async function runDaemon(
     client.setEncoding('utf8');
     client.setTimeout(150000, () => client.destroy());
     client.on('error', () => {});
-    client.once('close', () => clients.delete(client));
+    const left = new AbortController();
+    client.once('close', () => {
+      clients.delete(client);
+      left.abort(new CommandError('UNKNOWN', 'The client left'));
+    });
     let buffer = '';
     const started = performance.now();
     const respond = (
@@ -104,6 +111,13 @@ export async function runDaemon(
       const line = JSON.stringify(value) + '\n';
       const responseBytes = client.destroyed ? 0 : Buffer.byteLength(line);
       if (!client.destroyed) client.end(line);
+      record(meta, responseBytes, value);
+    };
+    const record = (
+      meta: { parsed: boolean; capture: boolean; fields: ObsFields },
+      responseBytes: number,
+      value: { ok?: unknown; code?: unknown },
+    ): void => {
       if (meta.capture)
         runtime.observability.record(
           meta.parsed ? 'transport' : 'parser',
@@ -117,6 +131,40 @@ export async function runDaemon(
           },
           'daemon',
         );
+    };
+    const respondStream = async (
+      outcome: Awaited<ReturnType<typeof dispatchRequest>>,
+      media: MediaStream,
+    ): Promise<void> => {
+      const before = client.bytesWritten;
+      let error: unknown;
+      try {
+        const write = async (data: Buffer | string) => {
+          media.signal.throwIfAborted();
+          if (!client.write(data))
+            await once(client, 'drain', { signal: media.signal });
+        };
+        await write(JSON.stringify(outcome.response) + '\n');
+        error = await writeMedia(
+          media,
+          String(outcome.response.id),
+          // The last lines go out also after the transfer itself ended.
+          (data) => (media.signal.aborted ? last(data) : write(data)),
+        );
+      } catch (cause) {
+        error = cause;
+      } finally {
+        media.close();
+        client.end();
+      }
+      record(
+        outcome,
+        client.bytesWritten - before,
+        error === undefined ? { ok: true } : errorResponse(error),
+      );
+    };
+    const last = async (data: Buffer | string) => {
+      if (!client.destroyed) client.write(data);
     };
     client.on('data', (chunk) => {
       buffer += chunk;
@@ -147,8 +195,10 @@ export async function runDaemon(
                 'Daemon is stopping',
               );
           },
+          streamUntil: left.signal,
         });
-        respond(outcome.response, outcome);
+        if (outcome.stream) await respondStream(outcome, outcome.stream);
+        else respond(outcome.response, outcome);
         if (outcome.command?.command === 'stop' && outcome.response.ok === true)
           void shutdown('stop-command');
       })();
