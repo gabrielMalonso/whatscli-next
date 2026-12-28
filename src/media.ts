@@ -200,10 +200,6 @@ export class MediaStream {
     message: WAMessage,
     options: {
       data: MediaStream['data'];
-      logger: Parameters<typeof downloadMediaMessage>[3] extends
-        { logger: infer L } | undefined
-        ? L
-        : never;
       reupload?: (message: WAMessage) => Promise<WAMessage>;
       cancel?: AbortSignal | undefined;
       onEnd?: () => void;
@@ -223,15 +219,7 @@ export class MediaStream {
     try {
       media.wait(media.limits.idle, mediaErrors.stalled);
       const source = await media.race(
-        downloadMediaMessage(
-          message,
-          'stream',
-          { options: { signal: media.signal } },
-          {
-            logger: options.logger,
-            reuploadRequest: (item) => media.askPhone(item, options.reupload),
-          },
-        ),
+        media.bring(message, options.reupload),
         // Too late to be used: do not leave it open.
         (late) => late.destroy(),
       );
@@ -280,6 +268,33 @@ export class MediaStream {
   close(): void {
     clearTimeout(this.timer);
     this.end.abort(new CommandError('UNKNOWN', 'Media transfer ended'));
+  }
+
+  /**
+   * The SDK would ask the phone by itself, but only for 404 and 410: WhatsApp also answers
+   * 403 for a file it no longer has. The phone is asked once at most.
+   */
+  private async bring(
+    message: WAMessage,
+    reupload?: (message: WAMessage) => Promise<WAMessage>,
+  ): Promise<Readable> {
+    const fetch = (item: WAMessage) =>
+      downloadMediaMessage(item, 'stream', {
+        options: { signal: this.signal },
+      });
+    const gone = (error: unknown) =>
+      [403, 404, 410].includes(Number(statusOf(error)));
+    try {
+      return await fetch(message);
+    } catch (error) {
+      if (!gone(error)) throw error;
+    }
+    const again = await this.askPhone(message, reupload);
+    try {
+      return await fetch(again);
+    } catch (error) {
+      throw gone(error) ? mediaErrors.unavailable(error) : error;
+    }
   }
 
   private async askPhone(
