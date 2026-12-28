@@ -85,7 +85,9 @@ export class Scroller extends Component<Props, State> {
   }
 
   override getSnapshotBeforeUpdate(): Anchor | null {
-    return this.state.leftAt === null ? null : this.find();
+    if (this.state.leftAt === null) return null;
+    // A new size can draw again before `check` hears of it. The rows moved then, not the person.
+    return this.sizesNow() === this.arranged ? this.find() : this.anchor;
   }
 
   override componentDidUpdate(

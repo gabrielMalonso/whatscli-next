@@ -1,0 +1,103 @@
+import {
+  chooseAccount,
+  fits,
+  history,
+  inConversation,
+  openChat,
+  position,
+  scrollUp,
+  seesLast,
+  staysAt,
+} from './support/conversation.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+scenario(
+  'the place in a long conversation survives loading, a new message and another account',
+  async (world) => {
+    const page = await world.open();
+    const [first, second] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    const olderPages = () =>
+      first.commands.filter(
+        ({ command, offset }) => command === 'messages' && Number(offset) > 0,
+      ).length;
+    // Each step checks that what is on screen moved only by the wheel, also as pages load.
+    while (olderPages() < 2) await scrollUp(page);
+
+    const place = (await position(page))!;
+    await first.receive('Capitão', 'O navio de papel chegou');
+    await page.find('button', 'Novas mensagens');
+    await staysAt(page, place);
+
+    await chooseAccount(page, second.name);
+    await openChat(page, 'Clube do Balão');
+    await chooseAccount(page, first.name);
+    await inConversation(page, 'Capitão Cenoura');
+    await staysAt(page, place);
+
+    await page.click('button', 'Novas mensagens');
+    await seesLast(page, 'O navio de papel chegou');
+  },
+);
+
+scenario(
+  'another width keeps the end in sight, the place, and long names inside the window',
+  async (world) => {
+    const page = await world.open();
+    const [first, second] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await first.receive('Capitão', 'A última é esta');
+    await seesLast(page, 'A última é esta');
+    // Narrow, the list leaves the screen.
+    for (const [width, height] of [
+      [500, 640],
+      [1300, 900],
+      [960, 400],
+    ] as const) {
+      await page.resize(width, height);
+      await seesLast(page, 'A última é esta');
+    }
+
+    for (let step = 0; step < 5; step++) await scrollUp(page);
+    const place = (await position(page))!;
+    for (const width of [500, 1300]) {
+      await page.resize(width, 640);
+      await staysAt(page, place);
+    }
+
+    await chooseAccount(page, second.name);
+    const long = 'Supercalifragilisticoexpialidocioso';
+    await page.click('option', new RegExp(`^${long}`));
+    await page.find('region', new RegExp(`^${long}`));
+    await until('its messages', async () => position(page));
+    for (const width of [1300, 960, 500]) {
+      await page.resize(width, 640);
+      await history(page);
+      await fits(page);
+    }
+  },
+);
+
+scenario(
+  'an open conversation says that the runtime went away, and goes on when it is back',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    for (let step = 0; step < 4; step++) await scrollUp(page);
+    const place = (await position(page))!;
+
+    await account.down();
+    await page.see('As mensagens podem estar atrasadas.');
+    await page.see('o runtime está parado');
+    await staysAt(page, place);
+
+    await account.receive('Capitão', 'Escrita durante a queda');
+    await account.up();
+    await page.find('button', 'Novas mensagens');
+    await staysAt(page, place);
+    await page.click('button', 'Novas mensagens');
+    await seesLast(page, 'Escrita durante a queda');
+  },
+);

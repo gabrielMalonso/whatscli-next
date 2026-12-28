@@ -1,0 +1,44 @@
+# End-to-end tests
+
+They open the built app on a virtual screen, over the [fictional server](../crates/fictional-server), and use it as a person does: click, type, scroll and resize. They are for what unit tests cannot see: places, sizes, focus, and what really reaches a runtime. Keep them few, each one a whole path.
+
+```sh
+pnpm e2e:build           # the app and the fictional server, after each change to either
+pnpm e2e                 # all of them
+pnpm e2e send.test.ts    # one file
+```
+
+Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. In CI they run after the app is built, with that same build.
+
+## Rules
+
+- **Only invented data.** Each test has its own server, app, screen and home directory, inside a temporary directory. Nothing of the person's is read.
+- **No action by surprise.** Between the app and the server, `support/account.ts` writes down every command. A command that does not only read fails the test, unless the test announces it.
+- **No fixed waits.** `until` waits for a condition, and `page.find`, `page.see` and `page.click` use it. To prove that something did not happen, wait first for something that comes later.
+- **By role and name**, as a screen reader finds things. An element that cannot be found so needs a name in the app.
+- **An unstable test shows.** A failure is tried once more from the start. If it then passes, the run says "Instável", in CI also in its summary. The screen and the log of each failure are in `.tmp/e2e`, and in the `desktop-e2e` artifact of CI.
+
+## Add one
+
+```ts
+scenario(
+  'a reaction leaves once',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.receive('Clube', 'Quem vem?'); // before the app opens, or after
+    const page = await world.open();
+    await openChat(page, 'Clube do Balão');
+    // … what the person does …
+    assert.equal(account.actions.length, 1);
+  },
+  { actions: ['react'] }, // the only actions it may send
+);
+```
+
+`send.test.ts` is the example for actions. An account can also:
+
+- `order('refuse')`, `order('uncertain')` and the others that `pnpm fictional` lists: how the runtime takes the next actions;
+- `loseAnswerTo('send')`: the runtime does it, and the app never hears;
+- `down()` and `up()`: the runtime goes away and comes back.
+
+`account.commands` has everything the app asked for, in order, such as the downloads of a photo. A new command that only reads goes in the list of `support/account.ts`.
