@@ -22,8 +22,9 @@ It must be a regular file, yours, and closed to other users (`chmod 600`). See t
 | `account`       | The CLI's `--account` name. Or use `dataDir`, never both                                                                        |
 | `dataDir`       | The CLI's `--data-dir`, as an absolute path on the machine of the runtime                                                       |
 | `ssh`           | A host of your SSH configuration, when the runtime is on another machine (Linux, for `account`). Leave it out for this computer |
+| `notifications` | What a notification says: `text`, `name` or `off` ([notifications](notifications.md)). Any other value counts as `name`         |
 
-There is no field for a password or key: any unknown field is refused.
+There is no field for a password or key: any unknown field is refused, and then no account opens. A version of the app from before `notifications` refuses that one too: to go back to it, remove the line.
 
 ## What the app does with it
 

@@ -12,7 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
-use whatscli_bridge::settings::{AccountSettings, Place, RemoteDirectory};
+use whatscli_bridge::settings::{AccountSettings, Detail, Place, RemoteDirectory};
 use whatscli_bridge::{Bridge, Event, Failed, Options, Status};
 
 /// A private directory with a short path, removed at the end.
@@ -109,6 +109,7 @@ pub fn local(number: &str, directory: &Path) -> AccountSettings {
         name: format!("Conta {number}"),
         number: number.to_owned(),
         account: None,
+        notifications: Detail::default(),
         place: Place::Local(directory.to_owned()),
     }
 }
@@ -135,6 +136,7 @@ pub fn options() -> Options {
         retry: Duration::from_millis(50),
         max_retry: Duration::from_millis(100),
         open: Duration::from_secs(5),
+        news: None,
     }
 }
 

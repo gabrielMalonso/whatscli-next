@@ -13,6 +13,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **Reading comes before acting.**
 - **Actions are a closed list, apart from the reads, and happen at most once.** The bridge takes `send`, `react`, `archive` and `mark-read` through a command of its own, checks each one, and never repeats one, also when the connection is lost. A failure says `sent: "no"` only when it is proven that nothing was done; the text then goes back to its box. Anything else is `unknown`, shown as "Não confirmada", and never offered again.
 - **Drafts live in memory only.** WhatsApp keeps them between runs; writing messages to disk here would be another decision.
+- **Notifications follow WhatsApp**: people and groups, with the text, which macOS then keeps on the disk; an account can hide it.
 - **Audio transcription is built in**, from the [WhatsApp Audio Transcriber](https://github.com/gabrielMalonso/whatsapp-audio-transcriber) (MIT). It sends audio to Groq, so it runs on a click, for voice messages only; the text lives in memory, and the key in a private file ([details](media.md#voice-messages-in-words)); automatic transcription, if added, is off by default and chosen per account.
 - **The look is steered by use**, so the theme stays in one place: `src/theme.css`.
 
@@ -30,7 +31,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 3. **Acting**: first text, answers and drafts, then reactions, archive, read and unread, with the same guards and wording as the terminal interface.
 4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click.
 5. **Audio transcription** on a click.
-6. **Notifications and customization**: colors, font size, spacing.
+6. **[Notifications](notifications.md)**, on macOS, and customization: colors, font size, spacing.
 
 Memory with two accounts open is measured at each step.
 

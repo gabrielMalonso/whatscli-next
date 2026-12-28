@@ -11,15 +11,16 @@ use std::time::Duration;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{Notify, Semaphore, watch};
 use tokio::time::{sleep, timeout};
 
 use crate::action::{ActionCommand, Failed};
 use crate::help::{self, Help};
+use crate::journal::Beat;
 use crate::media::{Media, MediaRequest, fetch};
 use crate::private::socket_path;
 use crate::protocol::{Answer, Fault, Include, ReadCommand, act, exchange, prepare_action};
-use crate::settings::{AccountSettings, Place, RemoteDirectory};
+use crate::settings::{AccountSettings, Detail, Place, RemoteDirectory};
 use crate::tunnel::{Tunnel, remote_directory};
 use crate::{Event, Options, Sink};
 
@@ -76,6 +77,8 @@ pub struct Account {
     actions: Semaphore,
     /// Ends the current wait: the window came back, or the link was lost.
     pub wake: Notify,
+    /// Every time the journal's position was read, also when it did not move.
+    pub beats: watch::Sender<Beat>,
 }
 
 impl Account {
@@ -106,6 +109,7 @@ impl Account {
             calls: Semaphore::new(CALLS),
             actions: Semaphore::new(ACTIONS),
             wake: Notify::new(),
+            beats: watch::Sender::default(),
         }
     }
 
@@ -115,6 +119,14 @@ impl Account {
 
     pub fn state(&self) -> AccountState {
         self.current().0.clone()
+    }
+
+    pub fn number(&self) -> &str {
+        &self.settings.number
+    }
+
+    pub fn detail(&self) -> Detail {
+        self.settings.notifications
     }
 
     fn link(&self) -> Option<Link> {
@@ -251,6 +263,7 @@ impl Account {
         };
         let (sequence, online) = self.journal(&link).await?;
         self.set(Status::Connected, Some(online), None, Some(link));
+        self.beats.send_replace(Beat::now(sequence));
         Ok(sequence)
     }
 
@@ -305,6 +318,7 @@ impl Account {
                 Ok((sequence, online)) => {
                     if self.link().as_ref() == Some(&link) {
                         self.set(Status::Connected, Some(online), None, Some(link));
+                        self.beats.send_replace(Beat::now(sequence));
                     }
                     if sequence != known {
                         known = sequence;

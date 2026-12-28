@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "All the interface may do: hear about accounts, read from one, bring a file of a message, show a document, save a file where the person chooses, ask Groq for the words of an audio, keep or forget its key, do one of the owner's actions in it, and say whether it is visible.",
+  "description": "All the interface may do: hear about accounts, read from one, bring a file of a message, show a document, save a file where the person chooses, ask Groq for the words of an audio, keep or forget its key, do one of the owner's actions in it, and say whether it is visible and which chat it shows.",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -14,6 +14,7 @@
     "allow-open-document",
     "allow-transcribe",
     "allow-set-groq-key",
-    "allow-set-visible"
+    "allow-set-visible",
+    "allow-set-open-chat"
   ]
 }

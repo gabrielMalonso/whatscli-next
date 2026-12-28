@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import { Accounts } from './accounts.ts';
+import type { AccountState } from './bridge.ts';
+import { Everyone } from './conversation/people.ts';
+import { Lists } from './list/model.ts';
+import { Choices, watcher } from './notifications.ts';
+
+const [one, two] = ['12025550100', '12025550150'];
+const jid = '12025550101@s.whatsapp.net';
+
+function setup() {
+  const call = async () => [];
+  const accounts = new Accounts(call);
+  const lists = new Lists(call, new Everyone(call));
+  accounts.receive({
+    type: 'accounts',
+    accounts: [one, two].map((account): AccountState => ({
+      account,
+      name: account,
+      host: null,
+      status: 'offline',
+      online: null,
+      reason: null,
+      command: null,
+    })),
+  });
+  return { lists, choices: new Choices(accounts, lists) };
+}
+
+test('a click opens its account and chat, also one the list did not read', () => {
+  const { lists, choices } = setup();
+  choices.choose(one);
+  choices.open(two, jid);
+  assert.deepEqual(choices.snapshot(), {
+    account: two,
+    clicks: 1,
+    clicked: true,
+  });
+  assert.equal(lists.of(two).opened?.jid, jid);
+  assert.equal(lists.of(two).opened?.messageId, null);
+  assert.equal(lists.of(one).opened, null);
+  // Each click shows the chat again, and choosing an account shows its list.
+  choices.open(two, jid);
+  assert.equal(choices.snapshot().clicks, 2);
+  choices.choose(one);
+  assert.equal(choices.snapshot().clicked, false);
+});
+
+test('a click for an account that is no longer there changes nothing', () => {
+  const { choices } = setup();
+  const before = choices.snapshot();
+  choices.open('12025550199', jid);
+  assert.equal(choices.snapshot(), before);
+});
+
+test('only the last chat of a moment is told', async () => {
+  const told: unknown[] = [];
+  const watch = watcher((open) => told.push(open));
+  const leave = watch(one, jid);
+  await settle();
+  leave();
+  const leaveSecond = watch(two, jid);
+  await settle();
+  // Leaving late does not close what came after.
+  leave();
+  await settle();
+  leaveSecond();
+  await settle();
+  assert.deepEqual(told, [[one, jid], [two, jid], null]);
+});
