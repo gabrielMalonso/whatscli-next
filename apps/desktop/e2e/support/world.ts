@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { Account } from './account.ts';
 import { Page } from './page.ts';
 import { Processes } from './processes.ts';
+import { askToClose } from './screen.ts';
 import { until } from './until.ts';
 
 const target = resolve(
@@ -57,6 +58,7 @@ export class World {
   private readonly root: string;
   private readonly processes: Processes;
   private window: Page | null = null;
+  private display = '';
 
   private constructor(
     root: string,
@@ -118,6 +120,7 @@ export class World {
       'the screen',
       () => /^(\d+)\n/.exec(screen.output())?.[1],
     );
+    this.display = display;
     const port = await freePort();
     processes.start(driver, [`--port=${port}`, '--host=127.0.0.1'], {
       PATH: process.env.PATH,
@@ -132,6 +135,9 @@ export class World {
       GDK_BACKEND: 'x11',
       // Without a desktop session, asking for its services takes 25 seconds to fail.
       DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
+      // Audio plays without a sound, also on a machine that has speakers.
+      GST_PLUGIN_FEATURE_RANK:
+        'alsasink:NONE,pulsesink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,openalsink:NONE',
       TAURI_WEBVIEW_AUTOMATION: 'true',
       WHATSCLI_DESKTOP_SETTINGS: `${root}/accounts.json`,
     });
@@ -161,6 +167,11 @@ export class World {
         entry(this.stopped, '+12025550199', stopped),
       ],
     });
+  }
+
+  /** The person presses the close button of the window. The app can stay open. */
+  async pressClose(): Promise<void> {
+    await askToClose(this.display);
   }
 
   /** What the programs wrote, and every command each account got. */
