@@ -1143,6 +1143,7 @@ test('only a new message a person wrote in a direct, listed chat notifies', asyn
   app.arrive(cecilia, { contentType: 'protocolMessage', text: null });
   app.arrive(cecilia, { editOf: { jid: cecilia, id: 'x', participant: null } });
   app.arrive(cecilia, { contentType: 'call', text: null });
+  app.arrive(cecilia, { contentType: 'pinInChatMessage', text: null });
   app.arrive(cecilia, { stubType: 40, contentType: null, text: null });
   app.arrive(cecilia, { stubType: 2, contentType: null, text: null });
   app.arrive(cecilia, { deletion: deleted } as Partial<Message>);
@@ -1196,6 +1197,13 @@ test('the chat being read does not notify while the window has the keyboard', as
   app.arrive(marina);
   await app.pass(5);
   assert.deepEqual(app.notified(), [told('Cecília'), told('Marina Duarte')]);
+  // Reading the chat ends its burst: a quick answer after leaving notifies.
+  await app.type('\x1b[I');
+  await app.pass(8);
+  await app.type('\x1b[O');
+  app.arrive(marina);
+  await app.pass(5);
+  assert.equal(app.notified().length, 3);
   await app.close();
 
   t.mock.timers.reset();

@@ -39,12 +39,20 @@ export const windowTitle = (label: string, unread: number | null): string =>
 const notification = (title: string, body: string): string =>
   `\x1b]777;notify;${field(title) || 'Contato'};${body}\x07`;
 
-/** Something a person wrote just now, readable, and not an edit or a call. */
+/** Content that is about a call or another message. */
+const notices = new Set([
+  'call',
+  'pinInChatMessage',
+  'keepInChatMessage',
+  'encEventResponseMessage',
+]);
+
+/** Something a person wrote just now, readable, and not an edit or a notice. */
 const isNew = (message: Message, at: number): boolean =>
   message.fromMe === false &&
   !message.deletion.source &&
   !message.editOf &&
-  message.contentType !== 'call' &&
+  !notices.has(message.contentType ?? '') &&
   kindOf(message) === 'normal' &&
   message.timestamp !== null &&
   at / 1000 - message.timestamp <= oldSeconds;
@@ -54,8 +62,8 @@ export class Notifier {
   private waiting = new Map<string, Arrival>();
   private since = 0;
   private sent = -Infinity;
-  /** When each person last wrote, while their burst lasts. */
-  private readonly bursts = new Map<string, number>();
+  /** Where and when each person last wrote, until that chat is read here. */
+  private readonly bursts = new Map<string, { jid: string; at: number }>();
 
   constructor(
     private readonly now: () => number,
@@ -66,19 +74,18 @@ export class Notifier {
   add(arrival: Arrival): void {
     const { jid, person, messages } = arrival;
     if (!messages.some(({ message, at }) => isNew(message, at))) return;
-    if (this.watched(jid)) {
-      this.bursts.delete(person);
-      return;
-    }
+    if (this.watched(jid)) return;
     const last = this.bursts.get(person);
-    this.bursts.set(person, this.now());
-    if (last !== undefined && this.now() - last < quietMs) return;
+    this.bursts.set(person, { jid, at: this.now() });
+    if (last && this.now() - last.at < quietMs) return;
     if (!this.waiting.size) this.since = this.now();
     this.waiting.set(person, arrival);
   }
 
   /** The sequence to write now, or an empty string. */
   take(): string {
+    for (const [person, { jid }] of this.bursts)
+      if (this.watched(jid)) this.bursts.delete(person);
     if (
       !this.waiting.size ||
       this.now() - this.since < gatherMs ||
