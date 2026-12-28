@@ -26,6 +26,7 @@ import processMessage, {
 import { pino } from 'pino';
 import { messageOutput } from '../src/output.js';
 import { perform } from '../src/operations.js';
+import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { decode, encode, Store } from '../src/store.js';
 import { revocation } from './helpers.js';
@@ -1225,6 +1226,60 @@ test('a group deletion reaches a history copy whose author is only on the messag
   } finally {
     await f.runtime.close();
   }
+});
+
+test('a quote names the mentions of the quoted message only, and hides them with its text', () => {
+  const people = ['123450001@lid', '12025550101@s.whatsapp.net'];
+  const text = (
+    mentionedJid: string[],
+    quotedMessage?: Record<string, unknown>,
+  ) => ({
+    extendedTextMessage: {
+      text: 'Fictional @123450001',
+      contextInfo: {
+        mentionedJid,
+        ...(quotedMessage ? { stanzaId: 'quoted-id', quotedMessage } : {}),
+      },
+    },
+  });
+  const answer = (
+    quoted: Record<string, unknown>,
+    hidden?: 'deleted' | 'unknown',
+  ) =>
+    messageOutput(
+      { ...message(), message: text(['123450009@lid'], quoted) },
+      { quoteVisibility: () => hidden },
+    );
+  const output = answer(text([...people, people[0]!]));
+  assert.deepEqual(output.quote?.mentions, people);
+  assert.deepEqual(output.mentions, ['123450009@lid']);
+  assert.deepEqual(
+    answer({ imageMessage: { contextInfo: { mentionedJid: people } } }).quote
+      ?.mentions,
+    people,
+  );
+  // Through a wrapper, as the text is read.
+  assert.deepEqual(
+    answer({ ephemeralMessage: { message: text(people) } }).quote?.mentions,
+    people,
+  );
+  // None of its own; a quote inside the quoted message is not read.
+  for (const quoted of [
+    { conversation: '@123450001' },
+    text([]),
+    text([], text(people)),
+  ])
+    assert.equal('mentions' in answer(quoted).quote!, false);
+  for (const hidden of ['deleted', 'unknown'] as const) {
+    const { quote } = answer(text(people), hidden);
+    assert.equal(quote?.state, hidden);
+    assert.equal(quote?.text, null);
+    assert.equal('mentions' in quote!, false);
+  }
+  // The compact response keeps the field.
+  const { data } = formatResponse('messages', { ok: true, data: [output] });
+  const [row] = data as { quote: { mentions?: string[] } }[];
+  assert.deepEqual(row!.quote.mentions, people);
 });
 
 test('mentions name the exact JIDs of the message, and only when there are any', () => {

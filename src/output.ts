@@ -344,6 +344,16 @@ function contextOf(
   )?.contextInfo;
 }
 
+/** As sent, PN or LID: each is written in the text as `@` and its user part. */
+function mentionsOf(content: proto.IMessage | undefined): {
+  mentions?: string[];
+} {
+  const mentions = [...new Set(contextOf(content)?.mentionedJid ?? [])].filter(
+    (jid) => typeof jid === 'string' && jid !== '',
+  );
+  return mentions.length ? { mentions } : {};
+}
+
 function quoteOutput(
   content: proto.IMessage | undefined,
   jid: string | null,
@@ -372,6 +382,7 @@ function quoteOutput(
     source: context.quotedMessage ? 'embedded' : null,
     state: hidden ?? (getContentType(quoted) ? 'available' : 'unknown'),
     text: messageText(quoted),
+    ...mentionsOf(quoted),
     contentType: getContentType(quoted) ?? null,
   };
 }
@@ -408,10 +419,6 @@ export function messageOutput(
     content?.stickerMessage ??
     // The SDK does not unwrap this one.
     content?.lottieStickerMessage?.message?.stickerMessage;
-  // As sent, PN or LID: each is written in the text as `@` and its user part.
-  const mentions = [...new Set(contextOf(content)?.mentionedJid ?? [])].filter(
-    (jid) => typeof jid === 'string' && jid !== '',
-  );
   return {
     jid: message.key.remoteJid ?? null,
     id: message.key.id ?? null,
@@ -423,7 +430,7 @@ export function messageOutput(
         : toNumber(message.messageTimestamp),
     deletion,
     text: messageText(content),
-    ...(mentions.length ? { mentions } : {}),
+    ...mentionsOf(content),
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,
