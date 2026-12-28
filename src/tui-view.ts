@@ -1144,7 +1144,7 @@ function drawChatPane(
               ? model.quote
                 ? 'Enter envia   Shift+Enter quebra a linha   Esc cancela'
                 : 'Enter envia   Shift+Enter quebra a linha   Esc volta à lista'
-              : model.focus === 'search'
+              : model.focus === 'search' || model.picked
                 ? '↑↓ escolhe   Enter abre   Esc limpa'
                 : '↑↓ escolhe   Enter escreve   m menu   ^K pesquisa   ^O agentes   q sai',
           w - 8,
