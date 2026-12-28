@@ -1,0 +1,21 @@
+{
+  "accounts": [
+    {
+      "name": "Livraria Exemplo",
+      "ssh": "linux-host",
+      "account": "livraria",
+      "expectAccount": "+12025550100"
+    },
+    {
+      "name": "Oficina Exemplo",
+      "ssh": "linux-host",
+      "dataDir": "/srv/example/oficina",
+      "expectAccount": "+12025550150"
+    },
+    {
+      "name": "Conta neste computador",
+      "account": "teste",
+      "expectAccount": "+12025550199"
+    }
+  ]
+}

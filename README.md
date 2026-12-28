@@ -66,7 +66,7 @@ Agent / CLI  ──▶  Private Unix Socket (0600)  ──▶  Daemon (single wr
 
 - **The CLI**, at the root of this repository: what agents use, and what the rest of this page is about.
 - **The terminal interface**, in [`apps/tui`](apps/tui/README.md): for people, installed only by who wants it.
-- **The desktop app**, on its way to `apps/desktop`: for people, installed only by who wants it.
+- **The desktop app**, in [`apps/desktop`](apps/desktop/README.md): for people, installed only by who wants it.
 
 ## Quick start
 

@@ -30,6 +30,8 @@ The [CI workflow](.github/workflows/ci.yml) runs these checks without an account
 
 The terminal interface in [`apps/tui`](apps/tui/AGENTS.md) has its own package, checks and CI job. It compiles modules of `src/`, so its job also runs when those change.
 
+The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which runs only when the app changes.
+
 ## Making a change
 
 Keep each PR focused on one problem, with relevant regression tests and usage documentation. Follow existing TypeScript conventions and the pinned Baileys API. Add abstractions or dependencies only when needed.

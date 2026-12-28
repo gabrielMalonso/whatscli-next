@@ -1,0 +1,31 @@
+/* The only place with literal colors, sizes and spacing. */
+:root {
+  color-scheme: dark;
+
+  --background: #15181b;
+  --surface: #1b1f23;
+  --selected: #262c31;
+  --line: #2c3238;
+  --text: #dfe3e6;
+  --text-soft: #97a1a9;
+  --good: #7fb894;
+  --waiting: #d0b06c;
+  --bad: #dd8a80;
+  --focus: #88a9c9;
+
+  --font: system-ui, sans-serif;
+  --font-code: ui-monospace, monospace;
+  --font-size: 14px;
+  --font-size-small: 12px;
+  --font-size-title: 18px;
+  --line-height: 1.45;
+
+  --space: 8px;
+  --space-large: 16px;
+  --space-page: 28px;
+
+  --separator: 1px;
+  --mark: 8px;
+  --accounts-width: 220px;
+  --reading-width: 560px;
+}
