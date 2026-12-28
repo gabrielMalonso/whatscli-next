@@ -66,7 +66,7 @@ const samples = [
   ],
   ...responseFixtures.map(({ action, response }) => [action, response]),
 ];
-// `chat` answers with the same row as `chats` (src/store.ts: buildChatView).
+// `chat` answers with the same row as `chats` (src/store-chats.ts: chatView).
 for (const { action, response } of responseFixtures)
   if (action === 'chats')
     for (const data of response.data)

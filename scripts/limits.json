@@ -4,7 +4,7 @@
     "apps/desktop/crates/fictional-server/src/lib.rs": 1100,
     "apps/tui/src/tui-model.ts": 1400,
     "src/runtime.ts": 2300,
-    "src/store.ts": 2900
+    "src/store.ts": 2500
   },
   "tokens": {
     "help": 974,

@@ -2,11 +2,12 @@
 
 SQLite belongs exclusively to the single runtime. Responsibilities are split across:
 
-- `store.ts`: the database, its transactions and journal, observations, chat state, intents, and prepared-statement caching. Callers outside use only this class.
+- `store.ts`: the database, its transactions and journal, observations, changes of chat state, intents, and prepared-statement caching. Callers outside use only this class.
 - `store-contacts.ts`: PN/LID mappings, contact names, and the two halves of a person.
 - `store-messages.ts`: stored messages: the pages of a chat, visibility, deletion, redaction, and edit targets.
 - `store-history.ts`: what is built from them: message views, search, arrivals, and mutation ranges.
 - `store-evidence.ts`: what the journal and the stored messages prove, or leave in doubt, about what was read and archived. It writes nothing.
+- `store-chats.ts`: what is answered about a chat: the half that answers, its pending or accepted state, and the `chats` list. It writes nothing.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
 - `store-classify.ts`: pure message/incoming/person-message classification helpers.
@@ -33,7 +34,7 @@ Each part of the store is a class that receives only the functions it needs, nev
 
 A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
 
-- **Active half** (`Store.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
+- **Active half** (`ChatViews.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
 - **State**: `state-order/<jid>` holds, per field, the position of the half's last read or archive change in one sequence over all chats (`state-order-last`). The later half answers; without positions (rows from older builds) the active half does, unless its state is unknown and the other half is unread or not archived. An SDK observation on a PN whose conversation moved to the LID gets a position only when a message caused it (`observationCounts`), and one captured before a newer PN intent gets none.
 - **Listings**: `messages`, `messagesAfter`, `incoming` and `search --jid` read both halves with one `UNION ALL` (`eitherHalf`), so order and pages stay correct. Arrival positions are already one sequence over all chats.
 - **Unread number**: `unread-base/<jid>` is kept per half; the one with the newest position starts one count over both ([number of unread messages](read-unread.md#number-of-unread-messages)).
