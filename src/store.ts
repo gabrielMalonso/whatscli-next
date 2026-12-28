@@ -1,6 +1,6 @@
 import {
-  constants,
   closeSync,
+  constants,
   fstatSync,
   openSync,
   readdirSync,
@@ -9,7 +9,6 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync } from 'node:sqlite';
 import {
-  getContentType,
   jidNormalizedUser,
   normalizeMessageContent,
   proto,
@@ -26,31 +25,32 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
+import { CommandError } from './errors.js';
+import { chatKind, isLid, isPn } from './identity.js';
+import type { IdentitySource, RecipientCheck } from './identity.js';
+import {
+  decodeMessageEdit,
+  isMessageEdit,
+  messageEditTimestamp,
+  retainMessageSecret,
+  withoutDerivedMessageEdit,
+} from './message-edits.js';
 import {
   chatOutput,
   isUnreadCount,
   latestReactions,
   messageOutput,
   messageParticipant,
-  messageText,
 } from './output.js';
 import type { Deletion, QuoteReference } from './output.js';
-import { chatKind, isLid, isPn } from './identity.js';
-import type { IdentitySource, RecipientCheck } from './identity.js';
-import type { ChatFilters, ChatInclude } from './protocol.js';
-import { decode, decodeMessage, encode } from './store-codec.js';
-import { OwnSendActivity } from './store-own-send.js';
-import { UnreadNumber } from './store-unread.js';
+import { ownRead } from './own-read.js';
 import {
-  deletionJoin,
-  notResolvedEdit,
-  talkedSql,
-  eitherHalf,
-  newestSql,
-  namedByLidSql,
-  pnDeletedSql,
-} from './store-sql.js';
-import { REACTION_TARGET, createSchema } from './store-schema.js';
+  checkPrivatePath,
+  ensurePrivateDirectory,
+  isMissing,
+} from './private-paths.js';
+import type { ChatFilters, ChatInclude } from './protocol.js';
+import { receiptUserJid } from './send-route.js';
 import {
   activityTimestamp,
   chatUnreadSql,
@@ -65,51 +65,47 @@ import {
   replacesPlaceholder,
   unreadWeight,
 } from './store-classify.js';
-import { isSendOperation, labelFields } from './store-types.js';
+import { decode, decodeMessage, encode } from './store-codec.js';
+import { Contacts } from './store-contacts.js';
+import { StoredMessages } from './store-messages.js';
+import { OwnSendActivity } from './store-own-send.js';
+import { REACTION_TARGET, createSchema } from './store-schema.js';
+import {
+  deletionJoin,
+  eitherHalf,
+  namedByLidSql,
+  newestSql,
+  notResolvedEdit,
+  pnDeletedSql,
+  talkedSql,
+} from './store-sql.js';
+import { isSendOperation } from './store-types.js';
 import type {
   ActivitySource,
   ArchiveBasis,
   ArchiveBasisOutput,
   ChatExistence,
   CliRead,
-  ContactLabel,
-  ContactMetadata,
-  ContactRecord,
   ContactSummary,
+  CounterFrontier,
   IncomingRow,
-  LatestIncoming,
   Joined,
+  LatestIncoming,
   LinkedPeer,
   Operation,
+  OrphanReceipt,
+  OwnReadCoverage,
   PeerPendingKeys,
   PendingChatState,
   ReadReconciliation,
   RequestRecord,
   SdkChatState,
   StateOrder,
-  CounterFrontier,
-  OrphanReceipt,
-  OwnReadCoverage,
+  StoreRecords,
   UnreadBasisOutput,
   UnreadMarker,
 } from './store-types.js';
-import { ownRead } from './own-read.js';
-import { receiptUserJid } from './send-route.js';
-import { CommandError } from './errors.js';
-import {
-  decodeMessageEdit,
-  isMessageEdit,
-  messageEditTarget,
-  messageEditTimestamp,
-  plainEditedContent,
-  retainMessageSecret,
-  withoutDerivedMessageEdit,
-} from './message-edits.js';
-import {
-  checkPrivatePath,
-  ensurePrivateDirectory,
-  isMissing,
-} from './private-paths.js';
+import { UnreadNumber } from './store-unread.js';
 
 export { decode, encode } from './store-codec.js';
 export { isSendOperation } from './store-types.js';
@@ -235,6 +231,20 @@ export class Store {
    */
   private readonly countedArrivals = new Map<string, Set<string>>();
   readonly directory: string;
+  /** What every part of the store receives. */
+  private readonly records: StoreRecords = {
+    statement: (sql) => this.statement(sql),
+    get: (category, id) => this.get(category, id),
+    set: (category, id, value) => this.set(category, id, value),
+    event: (kind, value, at) => this.event(kind, value, at),
+  };
+
+  private readonly contacts = new Contacts(this.records);
+  private readonly stored = new StoredMessages({
+    ...this.records,
+    knownPeer: (jid) => this.contacts.knownPeer(jid),
+    halves: (jid) => this.contacts.halves(jid),
+  });
 
   readonly unreadNumber = new UnreadNumber({
     transaction: (work) => this.transaction(work),
@@ -242,8 +252,8 @@ export class Store {
     get: (category, id) => this.get(category, id),
     set: (category, id, value) => this.set(category, id, value),
     event: (kind, data) => this.event(kind, data),
-    chat: (jid) => this.chat(jid),
-    halves: (jid) => this.halves(jid),
+    chat: (jid) => this.contacts.chat(jid),
+    halves: (jid) => this.contacts.halves(jid),
     hasIncoming: (jid, id) => this.hasIncoming(jid, id),
     unstored: (jid, chat) => this.unstoredInState(jid, chat),
   });
@@ -327,36 +337,6 @@ export class Store {
       this.lock.close();
       throw error;
     }
-  }
-
-  private indexMessage(
-    rowid: number,
-    jid: string,
-    timestamp: number,
-    message: WAMessage,
-  ): void {
-    if (
-      message.message == null ||
-      (isMessageEdit(message) &&
-        this.get<boolean>(
-          'resolved-message-edit',
-          encode(this.deletionKey(message.key)),
-        ))
-    )
-      return;
-    // An edit whose original is not stored is searchable by the content it carries.
-    const orphan = this.orphanEdit(message);
-    if (orphan && this.deletion(orphan.target)) return;
-    const content = orphan?.content ?? message.message;
-    const text = (messageText(normalizeMessageContent(content)) ?? '')
-      .normalize('NFKC')
-      .toLowerCase();
-    this.statement('INSERT INTO message_text VALUES (?,?,?,?)').run(
-      rowid,
-      jid,
-      timestamp,
-      text,
-    );
   }
 
   close(): void {
@@ -503,189 +483,6 @@ export class Store {
       }));
   }
 
-  /** Keep every distinct association, including contradictions; never last-write-wins identity. */
-  observeMapping(
-    pn: unknown,
-    lid: unknown,
-    source: IdentitySource,
-    observedAt: number | null = Date.now(),
-  ): void {
-    if (
-      typeof pn !== 'string' ||
-      typeof lid !== 'string' ||
-      !isPn(pn) ||
-      !isLid(lid)
-    )
-      return;
-    this.statement(
-      `INSERT INTO identity_mappings VALUES (?,?,?,?) ON CONFLICT(pn,lid,source)
-      DO UPDATE SET observed_at=COALESCE(MAX(observed_at,excluded.observed_at),observed_at,excluded.observed_at)`,
-    ).run(pn, lid, source, observedAt);
-  }
-
-  observeSdkMapping(id: string, value: unknown): void {
-    // Baileys LIDMappingStore writes PN-user -> LID-user and LID-user_reverse -> PN-user.
-    // Both directions are evidence, so stale/conflicting reverse entries remain visible.
-    if (typeof value !== 'string') return;
-    const [pn, lid] = id.endsWith('_reverse')
-      ? [value, id.slice(0, -8)]
-      : [id, value];
-    this.observeMapping(
-      `${pn}@s.whatsapp.net`,
-      `${lid}@lid`,
-      'baileys.key-store',
-    );
-  }
-
-  observeContact(contact: Partial<Contact>, source: IdentitySource): void {
-    const jid = contact.id;
-    if (!jid || (!isPn(jid) && !isLid(jid))) return;
-    const observedAt = Date.now();
-    const previous = this.get<ContactRecord>('contact', jid);
-    const metadata: ContactMetadata = { ...previous?.metadata };
-    for (const field of [
-      'name',
-      'notify',
-      'username',
-      'verifiedName',
-      'status',
-    ] as const) {
-      if (typeof contact[field] === 'string')
-        metadata[field] = { value: contact[field], source, observedAt };
-    }
-    this.set('contact', jid, {
-      jid,
-      source,
-      observedAt,
-      metadata,
-    } satisfies ContactRecord);
-    const pn = isPn(jid) ? jid : contact.phoneNumber;
-    const lid = isLid(jid) ? jid : contact.lid;
-    this.observeMapping(pn, lid, source, observedAt);
-    // Contradictory same-domain fields must be retained too, rather than hidden by id.
-    if (contact.phoneNumber && contact.lid)
-      this.observeMapping(contact.phoneNumber, contact.lid, source, observedAt);
-  }
-
-  recipientCheck(jid: string): RecipientCheck | undefined {
-    return this.get<RecipientCheck>('recipient-check', jid);
-  }
-
-  private observeMessageIdentities(key: WAMessageKey): void {
-    for (const [first, second] of [
-      [key.remoteJid, key.remoteJidAlt],
-      [key.participant, key.participantAlt],
-    ]) {
-      if (first && second) {
-        if (isPn(first)) this.observeMapping(first, second, 'message-key');
-        else if (isLid(first))
-          this.observeMapping(second, first, 'message-key');
-      }
-    }
-  }
-
-  private resolveMapping(jid: string) {
-    // Include reverse conflicts at the other endpoint (PN -> LID -> another PN, or vice versa).
-    const evidence = this.statement(
-      `SELECT pn,lid,source,observed_at FROM identity_mappings
-      WHERE pn=? OR lid=? OR pn IN (SELECT pn FROM identity_mappings WHERE lid=?)
-      OR lid IN (SELECT lid FROM identity_mappings WHERE pn=?) ORDER BY pn,lid,source`,
-    )
-      .all(jid, jid, jid, jid)
-      .map((row) => ({
-        pn: String(row.pn),
-        lid: String(row.lid),
-        source: String(row.source),
-        observedAt: row.observed_at,
-      }));
-    const pns = new Set(evidence.map((row) => row.pn));
-    const lids = new Set(evidence.map((row) => row.lid));
-    const status: ContactSummary['mapping'] =
-      evidence.length === 0
-        ? 'unknown'
-        : pns.size === 1 && lids.size === 1
-          ? 'known'
-          : 'conflict';
-    const pn = isPn(jid)
-      ? jid
-      : status === 'known'
-        ? (evidence[0]?.pn ?? null)
-        : null;
-    const lid = isLid(jid)
-      ? jid
-      : status === 'known'
-        ? (evidence[0]?.lid ?? null)
-        : null;
-    const identities = new Set([
-      jid,
-      ...(status === 'known' && pn && lid ? [pn, lid] : []),
-    ]);
-    return { status, pn, lid, evidence, identities };
-  }
-
-  contactView(jid: string) {
-    const { status, pn, lid, evidence, identities } = this.resolveMapping(jid);
-    return {
-      jid,
-      source: 'local' as const,
-      historical: true,
-      phone: pn ? `+${pn.split('@')[0]}` : null,
-      mapping: { status, pn, lid, evidence },
-      verification: this.recipientCheck(jid) ?? {
-        status: 'unknown',
-        source: null,
-        observedAt: null,
-      },
-      contacts: [...identities].flatMap((id) => {
-        const record = this.get<ContactRecord>('contact', id);
-        return record ? [record] : [];
-      }),
-    };
-  }
-
-  /** A proposed pair must agree with every known edge at either endpoint. */
-  hasMappingConflict(pn: string, lid: string): boolean {
-    return (
-      this.statement(
-        'SELECT 1 FROM identity_mappings WHERE (pn=? AND lid<>?) OR (lid=? AND pn<>?) LIMIT 1',
-      ).get(pn, lid, lid, pn) !== undefined
-    );
-  }
-
-  /**
-   * Observed display labels for a PN/LID chat, null for any other JID. Labels
-   * come from the exact JID and, only while the PN/LID mapping is known, its
-   * alias; phone only from a PN JID or a known mapping, never from LID digits.
-   */
-  contactSummary(jid: string): ContactSummary | null {
-    if (!isPn(jid) && !isLid(jid)) return null;
-    const { status, pn, identities } = this.resolveMapping(jid);
-    const contacts = [...identities].flatMap((id) => {
-      const record = this.get<ContactRecord>('contact', id);
-      return record ? [record] : [];
-    });
-    return {
-      phone: pn ? `+${pn.split('@')[0]}` : null,
-      mapping: status,
-      labels: labelFields.flatMap((field) =>
-        contacts.flatMap((record) => {
-          const label = record.metadata[field];
-          return label
-            ? [
-                {
-                  field,
-                  value: label.value,
-                  jid: record.jid,
-                  source: label.source,
-                  observedAt: label.observedAt,
-                },
-              ]
-            : [];
-        }),
-      ),
-    };
-  }
-
   /**
    * The newest stored message a person wrote, in `messages` order, reduced to
    * its key and type. Reactions, protocol and edit envelopes and system stubs
@@ -699,105 +496,19 @@ export class Store {
       ${deletionJoin}
       WHERE m.jid=${half} AND ${notResolvedEdit}`,
       )} ORDER BY timestamp DESC,position DESC`,
-    ).iterate(jid, this.knownPeer(jid))) {
+    ).iterate(jid, this.contacts.knownPeer(jid))) {
       const rawJson = String(row.json);
       const origJson = String(row.original);
       const original = decodeMessage(origJson);
       if (!isPersonMessage(original)) continue;
       const decoded = origJson === rawJson ? original : decodeMessage(rawJson);
       const { id, fromMe, timestamp, contentType } = this.messageView(
-        this.visibleMessage(decoded),
+        this.stored.visibleMessage(decoded),
         { reactions: false },
       );
       return { id, fromMe, timestamp, contentType };
     }
     return null;
-  }
-
-  /**
-   * Read-only lookup over observed contact labels and phone numbers. A LID
-   * matches a phone query only through a known mapping. Results are exact
-   * PN/LID JIDs to inspect, never an addressing or authorization decision.
-   * SQLite selects and orders the matches; summaries are built for the
-   * returned page only, so a broad query does not block the runtime.
-   */
-  contactSearch(query: string, limit = 20, offset = 0) {
-    const text = fold(query.trim());
-    const digits = /^\+?[\d\s().-]+$/.test(query.trim())
-      ? query.replace(/\D/g, '')
-      : '';
-    const phone = digits.length >= 3 ? digits : null;
-    const user = (column: string) =>
-      `instr(substr(${column},1,instr(${column},'@')-1),$phone)>0`;
-    // Direct matches carry their own label or PN digits. A known PN/LID pair
-    // (each endpoint has exactly that one partner, as in contactView) also
-    // lends them to its alias. Unknown or conflicting pairs lend nothing.
-    const rows = this.statement(
-      `WITH direct(jid) AS (
-          SELECT id FROM values_store WHERE category='contact' AND (
-            instr(contact_fold(json_extract(json,'$.metadata.name.value')),$text)>0
-            OR instr(contact_fold(json_extract(json,'$.metadata.verifiedName.value')),$text)>0
-            OR instr(contact_fold(json_extract(json,'$.metadata.notify.value')),$text)>0
-            OR ($phone IS NOT NULL AND id GLOB '*@s.whatsapp.net' AND ${user('id')}))
-          UNION SELECT pn FROM identity_mappings WHERE $phone IS NOT NULL AND ${user('pn')}
-          UNION SELECT jid FROM chats WHERE $phone IS NOT NULL
-            AND jid GLOB '*@s.whatsapp.net' AND ${user('jid')}
-        ),
-        known(pn,lid) AS (
-          SELECT DISTINCT m.pn,m.lid FROM identity_mappings m
-          WHERE (m.pn IN (SELECT jid FROM direct) OR m.lid IN (SELECT jid FROM direct))
-          AND NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.pn=m.pn AND o.lid<>m.lid)
-          AND NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.lid=m.lid AND o.pn<>m.pn)
-        ),
-        -- A proven person is one candidate, under the JID that names it in chats.
-        candidates(jid,observed,activity) AS (
-          SELECT d.jid,c.jid IS NOT NULL,COALESCE(c.activity_timestamp,0)
-          FROM direct d LEFT JOIN chats c ON c.jid=d.jid
-          WHERE d.jid NOT IN (SELECT pn FROM known UNION ALL SELECT lid FROM known)
-          UNION ALL
-          SELECT CASE WHEN ${namedByLidSql(
-            'k.lid',
-            'l.jid',
-            `p.jid IS NOT NULL AND NOT ${pnDeletedSql('k.pn', 'k.lid')}`,
-          )} THEN k.lid ELSE k.pn END,
-            p.jid IS NOT NULL OR l.jid IS NOT NULL,
-            MAX(COALESCE(p.activity_timestamp,0),COALESCE(l.activity_timestamp,0))
-          FROM known k LEFT JOIN chats p ON p.jid=k.pn LEFT JOIN chats l ON l.jid=k.lid
-        )
-        SELECT jid,observed FROM candidates
-        WHERE contact_jid(jid)
-        ORDER BY observed DESC,activity DESC,jid COLLATE BINARY ASC
-        LIMIT $limit OFFSET $offset`,
-    ).all({ text, phone, limit, offset });
-    return rows.flatMap((row) => {
-      const jid = String(row.jid);
-      const contact = this.contactSummary(jid);
-      if (!contact) return [];
-      const matchedFields: (ContactLabel['field'] | 'phone')[] = [
-        ...new Set(
-          contact.labels
-            .filter((label) => fold(label.value).includes(text))
-            .map((label) => label.field),
-        ),
-      ];
-      if (phone !== null && contact.phone?.slice(1).includes(phone) === true)
-        matchedFields.push('phone');
-      const joined = this.joined(jid);
-      return [
-        {
-          jid,
-          ...(joined ? { joined } : {}),
-          observedChat: Number(row.observed) === 1,
-          matchedFields,
-          contact,
-        },
-      ];
-    });
-  }
-
-  chat(jid: string): Chat | undefined {
-    const row = this.statement('SELECT json FROM chats WHERE jid=?').get(jid);
-    return row ? decode<Chat>(String(row.json)) : undefined;
   }
 
   observeChatDeletion(jid: string): void {
@@ -807,7 +518,7 @@ export class Store {
     // WhatsApp keeps one chat per person, under the LID: deleting it covers what
     // the PN half has by now.
     const through = Math.max(
-      ...(isLid(jid) ? this.halves(jid) : [jid]).map((half) =>
+      ...(isLid(jid) ? this.contacts.halves(jid) : [jid]).map((half) =>
         this.newestTimestamp(half),
       ),
     );
@@ -838,12 +549,6 @@ export class Store {
     }
   }
 
-  /** This JID, and the other half of the same person while that is proven. */
-  private halves(jid: string): string[] {
-    const peer = this.knownPeer(jid);
-    return peer ? [jid, peer] : [jid];
-  }
-
   private newestTimestamp(jid: string): number {
     return Number(
       this.statement(`SELECT ${newestSql('?')} AS newest`).get(jid)?.newest,
@@ -861,7 +566,7 @@ export class Store {
    * rules in SQL. Null when there is no row.
    */
   private conversation(jid: string) {
-    const peer = this.knownPeer(jid);
+    const peer = this.contacts.knownPeer(jid);
     const pn = isPn(jid) ? jid : peer;
     const lid = isLid(jid) ? jid : peer;
     const rowOf = (half: string) =>
@@ -927,7 +632,7 @@ export class Store {
   ): boolean | null {
     const intent = this.effectivePending(half)[field];
     if (intent) return intent.superseded ? null : intent.value;
-    const observed = chatOutput(this.chat(half)!);
+    const observed = chatOutput(this.contacts.chat(half)!);
     return field === 'unread'
       ? unreadView(observed, {}, this.unreadBasis(half)).unread
       : archiveView(observed.archived, {}, this.archiveBasis(half)).archived;
@@ -936,24 +641,6 @@ export class Store {
   /** The half a mark goes to: WhatsApp gets one patch, citing that half's own keys. */
   activeHalf(jid: string): string {
     return this.conversation(jid)?.active ?? jid;
-  }
-
-  /**
-   * The JID that names a proven person and both halves, when the other half has
-   * a row or messages. Undefined when this JID is the whole conversation.
-   */
-  joined(jid: string): Joined | undefined {
-    const peer = this.knownPeer(jid);
-    if (!peer || !(this.chat(peer) || this.hasMessages(peer))) return undefined;
-    const [lid, pn] = isLid(jid) ? [jid, peer] : [peer, jid];
-    const named = this.statement(
-      `SELECT ${namedByLidSql(
-        '?2',
-        '(SELECT jid FROM chats WHERE jid=?2)',
-        `EXISTS (SELECT 1 FROM chats WHERE jid=?1) AND NOT ${pnDeletedSql('?1', '?2')}`,
-      )} AS lid`,
-    ).get(pn, lid);
-    return { jid: Number(named?.lid) ? lid : pn, jids: [lid, pn] };
   }
 
   /** Where this half's last state change stands among all chats' changes; 0 before any. */
@@ -1025,7 +712,7 @@ export class Store {
       conversation.unread,
     );
     const existence = this.chatExistence(jid);
-    const joined = this.joined(jid);
+    const joined = this.contacts.joined(jid);
     const activity = [rows.get(active)!, ...rows.values()].reduce((a, b) =>
       Number(b.activity_timestamp ?? 0) > Number(a.activity_timestamp ?? 0)
         ? b
@@ -1074,7 +761,7 @@ export class Store {
     const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
     if (!pending.unread?.superseded && !pending.archived?.superseded)
       return pending;
-    const peer = this.knownPeer(jid);
+    const peer = this.contacts.knownPeer(jid);
     for (const field of ['unread', 'archived'] as const) {
       const entry = pending[field];
       if (entry?.superseded && entry.superseded.jid !== peer) {
@@ -1119,22 +806,6 @@ export class Store {
     );
   }
 
-  /** The other half of a PN/LID pair while its mapping is known, else null. */
-  private knownPeer(jid: string): string | null {
-    if (!isPn(jid) && !isLid(jid)) return null;
-    const { status, pn, lid } = this.resolveMapping(jid);
-    if (status !== 'known') return null;
-    return isPn(jid) ? lid : pn;
-  }
-
-  private hasMessages(jid: string): boolean {
-    return (
-      this.statement(
-        `SELECT 1 FROM messages m WHERE m.jid=? AND ${notResolvedEdit} LIMIT 1`,
-      ).get(jid) !== undefined
-    );
-  }
-
   /**
    * The other half of a PN or LID JID, for `chat`, `messages` and `incoming`.
    * Only the mapping status unless it is known. `observedChat`, `hasMessages`
@@ -1143,7 +814,7 @@ export class Store {
    */
   linkedPeer(jid: string): LinkedPeer | undefined {
     if (!isPn(jid) && !isLid(jid)) return undefined;
-    const { status, pn, lid } = this.resolveMapping(jid);
+    const { status, pn, lid } = this.contacts.resolveMapping(jid);
     const peer = status === 'known' ? (isPn(jid) ? lid : pn) : null;
     if (!peer)
       return {
@@ -1160,7 +831,7 @@ export class Store {
       jid: peer,
       observedChat: row !== undefined,
       ...(existence ? { existence } : {}),
-      hasMessages: this.hasMessages(peer),
+      hasMessages: this.contacts.hasMessages(peer),
       activity: row
         ? { timestamp: row.activity_timestamp, source: row.activity_source }
         : null,
@@ -1178,7 +849,7 @@ export class Store {
    */
   peerPendingKeys(jid: string): PeerPendingKeys | null {
     if (!isLid(jid)) return null;
-    const pn = this.knownPeer(jid);
+    const pn = this.contacts.knownPeer(jid);
     if (!pn) return null;
     return {
       jid: pn,
@@ -1200,7 +871,7 @@ export class Store {
     captured?: PeerPendingKeys | null,
   ): void {
     if (!isLid(lid) || fields.length === 0 || captured === null) return;
-    const pn = this.knownPeer(lid);
+    const pn = this.contacts.knownPeer(lid);
     if (!pn || (captured && captured.jid !== pn)) return;
     const pending = this.get<PendingChatState>('pending-chat', pn);
     if (!pending) return;
@@ -1404,7 +1075,7 @@ export class Store {
       )
         .all(jid)
         .some(({ json }) =>
-          unreadWeight(this.visibleMessage(decodeMessage(String(json)))),
+          unreadWeight(this.stored.visibleMessage(decodeMessage(String(json)))),
         ) ||
       this.unstoredInPeer(jid, timestamp);
     const arrival = Number(
@@ -1427,7 +1098,7 @@ export class Store {
    * part of the conversation ended before this one.
    */
   private unstoredInPeer(jid: string, from: number): boolean {
-    const peer = this.knownPeer(jid);
+    const peer = this.contacts.knownPeer(jid);
     if (!peer) return false;
     const frontier = this.get<CounterFrontier>('counter-frontier', peer);
     return (
@@ -1540,7 +1211,7 @@ export class Store {
     const jid = message.key.remoteJid;
     if (!jid) return;
     // A read answers for the whole person, whichever half the message is in.
-    for (const half of this.halves(jid)) {
+    for (const half of this.contacts.halves(jid)) {
       const read = this.get<CliRead>('cli-read', half);
       if (read && this.outsideRead(read, message)) this.dropCliRead(half);
     }
@@ -1553,7 +1224,7 @@ export class Store {
   announceMessages(messages: readonly WAMessage[], live = false): void {
     for (const message of messages) {
       const { remoteJid: jid, id, fromMe } = message.key ?? {};
-      if (!jid || !id || this.isFailedReplay(message)) continue;
+      if (!jid || !id || this.stored.isFailedReplay(message)) continue;
       if (
         fromMe === false &&
         unreadWeight(message) &&
@@ -1620,7 +1291,7 @@ export class Store {
       for (const { jid, intent, response } of candidates) {
         if (
           intent.superseded ||
-          !this.chat(jid) ||
+          !this.contacts.chat(jid) ||
           this.archiveMayBeUndone(jid, intent, newest)
         ) {
           counts.skipped++;
@@ -1767,7 +1438,8 @@ export class Store {
       order.generation !== (this.get<number>('archive-generation', jid) ?? 0) ||
       // The same, for an archive that went to the person's other half.
       (order.order !== undefined &&
-        this.halves(jid)
+        this.contacts
+          .halves(jid)
           .slice(1)
           .some((peer) => this.stateOrder(peer, 'archived') > order.order!))
     )
@@ -1779,7 +1451,7 @@ export class Store {
       )?.accountSettings?.unarchiveChats !== true
     )
       return;
-    const chat = this.chat(jid);
+    const chat = this.contacts.chat(jid);
     if (!chat) return;
     const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
     const current = this.archiveBasis(jid);
@@ -1853,7 +1525,7 @@ export class Store {
       chat = { ...chat };
       delete chat.unreadCount;
     }
-    const previous = this.chat(jid);
+    const previous = this.contacts.chat(jid);
     const merged = { ...previous, ...chat };
     const pending = this.get<PendingChatState>('pending-chat', jid) ?? {};
     const freshUnread =
@@ -1898,7 +1570,7 @@ export class Store {
       // Captured without the PN half's current intent: not newer than it.
       const pn =
         peerPendingKeys !== undefined && isLid(jid)
-          ? this.knownPeer(jid)
+          ? this.contacts.knownPeer(jid)
           : null;
       const intent =
         pn &&
@@ -2119,7 +1791,7 @@ export class Store {
       const placeholder =
         stored.length === 1 &&
         unreadWeight(
-          this.visibleMessage(decodeMessage(String(stored[0]!.json))),
+          this.stored.visibleMessage(decodeMessage(String(stored[0]!.json))),
         ) === 'placeholder';
       return covers(coverage, { ...message, placeholder });
     });
@@ -2135,7 +1807,7 @@ export class Store {
       'SELECT id,timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>=?',
     ).all(jid, from)) {
       const weight = unreadWeight(
-        this.visibleMessage(decodeMessage(String(row.json))),
+        this.stored.visibleMessage(decodeMessage(String(row.json))),
       );
       if (weight)
         found.set(String(row.id), {
@@ -2169,8 +1841,9 @@ export class Store {
       'SELECT timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>? ORDER BY timestamp DESC',
     ).iterate(jid, frontier?.timestamp ?? 0))
       if (
-        unreadWeight(this.visibleMessage(decodeMessage(String(row.json)))) ===
-        'message'
+        unreadWeight(
+          this.stored.visibleMessage(decodeMessage(String(row.json))),
+        ) === 'message'
       )
         return Number(row.timestamp);
     return frontier?.timestamp ?? null;
@@ -2194,7 +1867,7 @@ export class Store {
     const group = chatKind(jid) === 'group';
     if (!(isPn(jid) || isLid(jid) || group) || (!group && key.participant))
       return;
-    const stored = this.storedHalf(key);
+    const stored = this.stored.storedHalf(key);
     if (stored !== key) {
       this.observeOwnReadReceipt(
         { remoteJid: stored.remoteJid!, id: key.id, fromMe: false },
@@ -2278,7 +1951,7 @@ export class Store {
     const jid = key.remoteJid;
     if (!jid || !key.id || key.fromMe !== false) return;
     if (this.countedArrivals.get(jid)?.delete(key.id)) return;
-    const message = this.message(key);
+    const message = this.stored.message(key);
     const weight = message && unreadWeight(message);
     const timestamp = activityTimestamp(message?.messageTimestamp);
     if (
@@ -2334,9 +2007,9 @@ export class Store {
     message: { id: string; timestamp: number },
     readAt: number,
   ): void {
-    if (!this.chat(jid)) return;
+    if (!this.contacts.chat(jid)) return;
     // A person is read by the newest incoming message of both halves.
-    for (const half of this.halves(jid)) {
+    for (const half of this.contacts.halves(jid)) {
       const read =
         half === jid ? undefined : this.get<OwnReadCoverage>('own-read', half);
       if (
@@ -2353,7 +2026,7 @@ export class Store {
     // The other half counts something newer that is not stored.
     if (
       answering !== jid &&
-      chatOutput(this.chat(answering)!).unread &&
+      chatOutput(this.contacts.chat(answering)!).unread &&
       Number(
         this.statement(
           "SELECT activity_timestamp FROM chats WHERE jid=? AND activity_source<>'own-send'",
@@ -2389,7 +2062,7 @@ export class Store {
     if (
       shown.every(
         (half) =>
-          chatOutput(this.chat(half)!).unread === false &&
+          chatOutput(this.contacts.chat(half)!).unread === false &&
           !this.effectivePending(half).unread,
       )
     )
@@ -2435,7 +2108,8 @@ export class Store {
         for (const { sequence, key, readAt } of reads)
           if (after !== undefined && sequence > after)
             this.observeOwnReadReceipt(key, readAt);
-        if (chatOutput(this.chat(jid)!).unread === false) counts.read++;
+        if (chatOutput(this.contacts.chat(jid)!).unread === false)
+          counts.read++;
         else counts.skipped++;
       }
       if (receipts.size) this.event('own-read-receipts-repaired', counts);
@@ -2524,7 +2198,7 @@ export class Store {
    */
   private unstoredInState(
     jid: string,
-    chat: ChatUpdate = this.chat(jid) ?? {},
+    chat: ChatUpdate = this.contacts.chat(jid) ?? {},
   ): UnstoredMessage[] {
     const unpaired = this.get<UnstoredMessage[]>('unpaired-upserts', jid) ?? [];
     return [
@@ -2581,7 +2255,7 @@ export class Store {
 
     // A marker the stored state still shows, also as builds before #88 kept it.
     for (const [jid, affected] of linked) {
-      const state = this.chat(jid);
+      const state = this.contacts.chat(jid);
       if (
         state?.markedAsUnread === true ||
         state?.unreadCount === -1 ||
@@ -2788,12 +2462,12 @@ export class Store {
     const reads = candidates.flatMap(({ jid, intent, response }) => {
       const attempt = attempts.get(intent.key);
       const range = ranges.get(intent.key);
-      if (intent.superseded || !this.chat(jid) || !attempt || !range) {
+      if (intent.superseded || !this.contacts.chat(jid) || !attempt || !range) {
         doubts.set(
           jid,
           intent.superseded
             ? 'linked-chat-observed'
-            : !this.chat(jid)
+            : !this.contacts.chat(jid)
               ? 'no-chat'
               : 'no-journaled-range',
         );
@@ -2876,7 +2550,7 @@ export class Store {
       if (
         !stored.length ||
         stored.some(({ json }) =>
-          unreadWeight(this.visibleMessage(decodeMessage(String(json)))),
+          unreadWeight(this.stored.visibleMessage(decodeMessage(String(json)))),
         )
       )
         after(jid, Number(row.sequence), 'message-after');
@@ -2911,7 +2585,7 @@ export class Store {
           doubt(jid, 'unread-marker');
       // The linked chat's own messages are outside this chat's range.
       for (const id of linked) {
-        const state = this.chat(id);
+        const state = this.contacts.chat(id);
         if (state && chatOutput(state).unread) doubt(jid, 'linked-chat-unread');
         if (this.unreadCandidates(id, Math.floor(attempt.at / 1000)).length > 0)
           doubt(jid, 'message-after');
@@ -2997,7 +2671,7 @@ export class Store {
         !jid ||
         message.key?.fromMe !== false ||
         timestamp === null ||
-        !this.isFailedReplay(message)
+        !this.stored.isFailedReplay(message)
       )
         continue;
       const chatTimes = times.get(jid) ?? new Set<number>();
@@ -3033,7 +2707,10 @@ export class Store {
     }
     for (const message of messages) {
       if (isMessageEdit(message)) continue;
-      if (message.key?.remoteJid === chat.id && !this.isFailedReplay(message))
+      if (
+        message.key?.remoteJid === chat.id &&
+        !this.stored.isFailedReplay(message)
+      )
         this.observeActivity(
           chat.id,
           message.messageTimestamp,
@@ -3178,7 +2855,7 @@ export class Store {
       if (!chat) return [];
       const enrichment = {
         ...(include.includes('contact')
-          ? { contact: this.contactSummary(jid) }
+          ? { contact: this.contacts.contactSummary(jid) }
           : {}),
         ...(include.includes('last-message')
           ? { lastMessage: this.lastMessage(jid) }
@@ -3225,7 +2902,7 @@ export class Store {
         this.observeMessageEdit(message);
         return;
       }
-      if (this.isFailedReplay(message)) {
+      if (this.stored.isFailedReplay(message)) {
         // A later decryption failure cannot replace already decoded content,
         // its original time, or the coverage established for that exact key.
         this.event('message-content-unavailable', {
@@ -3234,7 +2911,7 @@ export class Store {
           stubType: message.messageStubType,
           retainedContent: true,
         });
-        this.observeMessageIdentities(message.key);
+        this.contacts.observeMessageIdentities(message.key);
         const jid = message.key.remoteJid;
         if (chatObserved && jid) this.observeChatExistence(jid);
         if (message.status != null)
@@ -3247,7 +2924,7 @@ export class Store {
       // A redelivered message was already accounted for when first counted.
       const stored =
         source !== undefined && message.key.fromMe === false
-          ? this.message(message.key)
+          ? this.stored.message(message.key)
           : undefined;
       const arrival =
         source !== undefined &&
@@ -3269,21 +2946,6 @@ export class Store {
     });
   }
 
-  private isFailedReplay(message: proto.IWebMessageInfo): boolean {
-    if (
-      !message.key ||
-      message.messageStubType !== proto.WebMessageInfo.StubType.CIPHERTEXT ||
-      getContentType(normalizeMessageContent(message.message))
-    )
-      return false;
-    const previous = this.message(message.key);
-    return (
-      // UNKNOWN (0) is no stub, as in the classification.
-      !previous?.messageStubType &&
-      !!getContentType(normalizeMessageContent(previous?.message))
-    );
-  }
-
   private writeObservedMessage(
     message: WAMessage,
     chatObserved: boolean,
@@ -3295,9 +2957,9 @@ export class Store {
       return;
     }
     this.observeRevocation(message);
-    const previousRow = this.messageRow(message.key);
+    const previousRow = this.stored.messageRow(message.key);
     const previous = previousRow
-      ? this.visibleMessage(decodeMessage(String(previousRow.json)))
+      ? this.stored.visibleMessage(decodeMessage(String(previousRow.json)))
       : undefined;
     const merged = {
       ...previous,
@@ -3317,7 +2979,10 @@ export class Store {
     if (
       !applyingEdit &&
       previous?.message &&
-      this.get('message-edit-version', encode(this.deletionKey(message.key)))
+      this.get(
+        'message-edit-version',
+        encode(this.stored.deletionKey(message.key)),
+      )
     ) {
       // An old history snapshot cannot undo an observed edit. It may supply a
       // previously missing secret without restoring its old visible body.
@@ -3342,28 +3007,28 @@ export class Store {
     if (
       barrier !== undefined &&
       toNumber(merged.messageTimestamp ?? 0) * 1000 <= barrier &&
-      !this.deletion(message.key)
+      !this.stored.deletion(message.key)
     ) {
       // The all:true event carries no server time/range. A late old/undated arrival is uncertain.
-      this.markDeleted(message.key, 'chat-delete-boundary', barrier);
+      this.stored.markDeleted(message.key, 'chat-delete-boundary', barrier);
     }
     // A deletion names the author; this history copy carries it only on the message.
     const author = fromMe || participant ? null : messageParticipant(message);
     const authored =
-      author && !this.deletion(message.key)
-        ? this.deletion({ ...message.key, participant: author })
+      author && !this.stored.deletion(message.key)
+        ? this.stored.deletion({ ...message.key, participant: author })
         : undefined;
     if (authored?.source)
-      this.redactStored(
+      this.stored.redactStored(
         message.key,
         authored.source,
         authored.observedAt ?? Date.now(),
       );
     // Classify before a deletion clears the body.
-    const deleted = !!this.deletion(message.key);
+    const deleted = !!this.stored.deletion(message.key);
     const level = fromMe ? 0 : incomingLevel(merged, deleted);
     if (deleted) {
-      this.retainAudit(message.key, merged);
+      this.stored.retainAudit(message.key, merged);
       merged.message = null;
       delete merged.messageStubParameters;
     }
@@ -3383,7 +3048,7 @@ export class Store {
       this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
         Number(previousRow.rowid),
       );
-    this.indexMessage(Number(written!.rowid), jid, timestamp, merged);
+    this.stored.indexMessage(Number(written!.rowid), jid, timestamp, merged);
     // Seeing a message proves the conversation exists, not its archive/read state.
     if (chatObserved) this.observeChatExistence(jid);
     if (chatObserved)
@@ -3393,7 +3058,7 @@ export class Store {
         'message.messageTimestamp',
       );
     // Rewriting an edited body re-reads the original's stored key: no new identity evidence.
-    if (!applyingEdit) this.observeMessageIdentities(message.key);
+    if (!applyingEdit) this.contacts.observeMessageIdentities(message.key);
     const ciphertext =
       message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
     const unexplainedMissingContent =
@@ -3411,98 +3076,6 @@ export class Store {
     // establish the chat.
     if (fromMe && !chatObserved && !previousRow)
       this.ownSendActivity.stored(jid, id);
-  }
-
-  messageRow(key: WAMessageKey) {
-    if (!key.remoteJid || !key.id || typeof key.fromMe !== 'boolean')
-      return undefined;
-    return key.fromMe
-      ? this.statement(
-          'SELECT rowid,participant,json FROM messages WHERE jid=? AND id=? AND from_me=1 ORDER BY rowid LIMIT 1',
-        ).get(key.remoteJid, key.id)
-      : this.statement(
-          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
-        ).get(key.remoteJid, key.id, key.participant ?? '');
-  }
-
-  message(key: WAMessageKey): WAMessage | undefined {
-    const row = this.messageRow(key);
-    return row
-      ? this.visibleMessage(decodeMessage(String(row.json)))
-      : undefined;
-  }
-
-  messages(jid: string, limit = 20, offset = 0): WAMessage[] {
-    return this.statement(
-      `${eitherHalf(
-        (
-          half,
-        ) => `SELECT m.json,d.id IS NOT NULL AS deleted,m.timestamp AS timestamp,m.rowid AS position
-      FROM messages m ${deletionJoin}
-      WHERE m.jid=${half} AND ${notResolvedEdit}`,
-      )} ORDER BY timestamp DESC,position DESC LIMIT ?3 OFFSET ?4`,
-    )
-      .all(jid, this.knownPeer(jid), limit, offset)
-      .map((row) =>
-        this.redactDeleted(
-          decodeMessage(String(row.json)),
-          Number(row.deleted) === 1,
-        ),
-      );
-  }
-
-  /**
-   * Messages of the conversation (both halves of a proven person) after the named one, oldest first, bounded;
-   * from the oldest when it is null or not stored. Order is the sender
-   * timestamp (undated rows first), then the stored key, so it is stable
-   * across receipts and rewrites. A message stored later with an earlier
-   * timestamp (history sync, late delivery) sorts before the anchor and is
-   * not listed after it. The anchor is the first stored row with that ID.
-   * The same rows as messages(): own messages, reaction rows and unresolved
-   * edit envelopes are listed; resolved edit envelopes are not.
-   */
-  messagesAfter(
-    jid: string,
-    after: string | null,
-    limit: number,
-  ): { messages: WAMessage[]; truncated: boolean; afterStored: boolean } {
-    const peer = this.knownPeer(jid);
-    const anchor =
-      after === null
-        ? undefined
-        : this.statement(
-            'SELECT timestamp,id,from_me,participant FROM messages WHERE jid IN (?,?) AND id=? ORDER BY timestamp,id,from_me,participant LIMIT 1',
-          ).get(jid, peer, after);
-    const rows = this.statement(
-      `${eitherHalf(
-        (half) => `SELECT m.json,d.id IS NOT NULL AS deleted,
-      m.timestamp AS timestamp,m.id AS id,m.from_me AS from_me,m.participant AS participant
-      FROM messages m ${deletionJoin}
-      WHERE m.jid=${half}
-      AND (m.timestamp,m.id,m.from_me,m.participant)>(?3,?4,?5,?6)
-      AND ${notResolvedEdit}`,
-      )} ORDER BY timestamp,id,from_me,participant LIMIT ?7`,
-    ).all(
-      jid,
-      peer,
-      anchor ? Number(anchor.timestamp) : -1,
-      anchor ? String(anchor.id) : '',
-      anchor ? Number(anchor.from_me) : 0,
-      anchor ? String(anchor.participant) : '',
-      limit + 1,
-    );
-    return {
-      messages: rows
-        .slice(0, limit)
-        .map((row) =>
-          this.redactDeleted(
-            decodeMessage(String(row.json)),
-            Number(row.deleted) === 1,
-          ),
-        ),
-      truncated: rows.length > limit,
-      afterStored: anchor !== undefined,
-    };
   }
 
   /**
@@ -3595,7 +3168,7 @@ export class Store {
       AND d.from_me=0 AND d.participant=m.participant
       WHERE a.jid=${half} AND a.excluded=0 AND a.sequence>?3${onlyUnavailable ? ' AND a.unavailable=1' : ''}`,
       )} ORDER BY sequence ${order === 'newest-first' ? 'DESC' : 'ASC'}`,
-    ).iterate(jid, this.knownPeer(jid), after);
+    ).iterate(jid, this.contacts.knownPeer(jid), after);
     for (const row of rows) {
       const original = decodeMessage(String(row.original));
       if (!isIncomingUserMessage(original)) continue;
@@ -3632,7 +3205,7 @@ export class Store {
       LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id
       AND d.from_me=0 AND d.participant=m.participant
       WHERE m.jid IN (?,?) AND m.from_me=0 AND m.timestamp>? AND a.excluded=0`,
-    ).iterate(jid, this.knownPeer(jid), timestamp);
+    ).iterate(jid, this.contacts.knownPeer(jid), timestamp);
     for (const row of rows)
       if (isIncomingUserMessage(decodeMessage(String(row.original))))
         return true;
@@ -3656,7 +3229,7 @@ export class Store {
         ? null
         : this.statement(
             'SELECT MIN(COALESCE(first_sequence,sequence)) AS sequence FROM message_arrivals WHERE jid IN (?,?) AND id=?',
-          ).get(jid, this.knownPeer(jid), after)?.sequence;
+          ).get(jid, this.contacts.knownPeer(jid), after)?.sequence;
     const afterStored = anchor != null;
     const rows: IncomingRow[] = [];
     for (const row of this.incomingByArrival(
@@ -3721,7 +3294,9 @@ export class Store {
       after,
       afterStored,
       messages: rows.map((row) => ({
-        ...this.messageView(this.visibleMessage(decodeMessage(row.json))),
+        ...this.messageView(
+          this.stored.visibleMessage(decodeMessage(row.json)),
+        ),
         available: row.available,
       })),
       truncated,
@@ -3738,7 +3313,9 @@ export class Store {
         ) ORDER BY rowid DESC`,
     )
       .all(jid, jid)
-      .map((row) => this.visibleMessage(decodeMessage(String(row.json))));
+      .map((row) =>
+        this.stored.visibleMessage(decodeMessage(String(row.json))),
+      );
   }
 
   /**
@@ -3784,7 +3361,11 @@ export class Store {
     for (const row of this.statement(
       'SELECT timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>0 ORDER BY timestamp DESC',
     ).iterate(jid))
-      if (unreadWeight(this.visibleMessage(decodeMessage(String(row.json))))) {
+      if (
+        unreadWeight(
+          this.stored.visibleMessage(decodeMessage(String(row.json))),
+        )
+      ) {
         last = Number(row.timestamp);
         break;
       }
@@ -3809,7 +3390,8 @@ export class Store {
       if (
         fromMe
           ? !isOwnRangeMessage(stored)
-          : timestamp !== last || !unreadWeight(this.visibleMessage(stored))
+          : timestamp !== last ||
+            !unreadWeight(this.stored.visibleMessage(stored))
       )
         continue;
       const participant = rangeAuthor(jid, stored);
@@ -3847,13 +3429,13 @@ export class Store {
               (half) =>
                 `SELECT message_rowid,timestamp FROM message_text WHERE jid=${half} AND instr(text,?3)>0`,
             )} ORDER BY timestamp DESC,message_rowid DESC LIMIT ?4 OFFSET ?5`,
-          ).all(jid, this.knownPeer(jid), text, limit, offset);
+          ).all(jid, this.contacts.knownPeer(jid), text, limit, offset);
     const body = this.statement('SELECT json FROM messages WHERE rowid=?');
     return rows.map((row) => {
       const stored = body.get(Number(row.message_rowid));
       if (!stored)
         throw new Error('Search projection references a missing message');
-      return this.visibleMessage(decodeMessage(String(stored.json)));
+      return this.stored.visibleMessage(decodeMessage(String(stored.json)));
     });
   }
 
@@ -3882,7 +3464,8 @@ export class Store {
     ).all(...args);
     if (rows.length === 0) {
       // Only an edit of the original may have arrived; name it, never guess.
-      const edits = this.orphanEditRows(ref.jid, ref.id)
+      const edits = this.stored
+        .orphanEditRows(ref.jid, ref.id)
         .filter(
           ({ target }) =>
             (ref.fromMe === undefined || target.fromMe === ref.fromMe) &&
@@ -3890,7 +3473,7 @@ export class Store {
               (target.participant || '') === ref.participant),
         )
         .map(({ message }) => message.key.id!);
-      const storedIn = edits.length ? undefined : this.otherHalfOf(ref);
+      const storedIn = edits.length ? undefined : this.stored.otherHalfOf(ref);
       throw new CommandError(
         'PRECONDITION_FAILED',
         edits.length
@@ -3911,80 +3494,12 @@ export class Store {
         'Ambiguous message ID; provide fromMe and participant',
       );
     const message = decodeMessage(String(rows[0]?.json));
-    if (this.deletion(message.key))
+    if (this.stored.deletion(message.key))
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Message content is unavailable after deletion or an uncertain chat deletion boundary',
       );
     return message;
-  }
-
-  /** The person's other JID, when a message with this ID is stored only there. */
-  private otherHalfOf({ jid, id }: { jid: string; id: string }) {
-    const peer = this.knownPeer(jid);
-    return peer && !this.storesId(jid, id) && this.storesId(peer, id)
-      ? peer
-      : undefined;
-  }
-
-  private storesId(jid: string, id: string): boolean {
-    return (
-      this.statement('SELECT 1 FROM messages WHERE jid=? AND id=? LIMIT 1').get(
-        jid,
-        id,
-      ) !== undefined
-    );
-  }
-
-  /**
-   * The key a late change names, in the half that stores that message: the
-   * person's other JID when exactly one message of the known pair has this ID,
-   * direction and author, and it is there. Otherwise the key as given.
-   */
-  private storedHalf(key: WAMessageKey): WAMessageKey {
-    const { remoteJid: jid, id, fromMe } = key;
-    const peer = jid ? this.knownPeer(jid) : null;
-    if (!peer || !id || typeof fromMe !== 'boolean') return key;
-    const rows = this.statement(
-      'SELECT jid,participant FROM messages WHERE jid IN (?,?) AND id=? AND from_me=?',
-    ).all(jid!, peer, id, Number(fromMe));
-    const participant = key.participant ?? '';
-    return rows.length === 1 &&
-      rows[0]!.jid === peer &&
-      (fromMe || rows[0]!.participant === participant)
-      ? { remoteJid: peer, id, fromMe, participant }
-      : key;
-  }
-
-  /** Traces a change applied to a message stored under the person's other JID. */
-  private recordJoinedChange(
-    change: 'deletion' | 'edit',
-    stored: WAMessageKey,
-    arrivedJid: string,
-    envelopeId?: string | null,
-  ): void {
-    this.event('message-joined-change', {
-      change,
-      jid: stored.remoteJid,
-      id: stored.id,
-      arrivedJid,
-      ...(envelopeId ? { envelopeId } : {}),
-    });
-  }
-
-  /** Marks a message deleted in the half that stores it. */
-  private deleteStored(
-    key: WAMessageKey,
-    source: 'revoke' | 'messages.delete',
-    at = Date.now(),
-    envelopeId?: string | null,
-  ): void {
-    const stored = this.storedHalf(key);
-    if (stored !== key && this.deletion(stored)?.status !== 'deleted')
-      this.recordJoinedChange('deletion', stored, key.remoteJid!, envelopeId);
-    this.markDeleted(stored, source, at);
-    // Also where it arrived, for the edits and quotes kept there.
-    if (stored !== key) this.markDeleted(key, source, at);
   }
 
   /**
@@ -3996,21 +3511,26 @@ export class Store {
   mediaMessage(ref: Parameters<Store['locateMessage']>[0]): WAMessage {
     const message = this.locateMessage({
       ...ref,
-      jid: this.otherHalfOf(ref) ?? ref.jid,
+      jid: this.stored.otherHalfOf(ref) ?? ref.jid,
     });
     return this.withOwnMedia(message);
+  }
+
+  messageRowid(key: WAMessageKey): number | undefined {
+    const row = this.stored.messageRow(key);
+    return row && Number(row.rowid);
   }
 
   /** The same for a stored message already at hand, which must not be deleted. */
   withOwnMedia(message: WAMessage): WAMessage {
     if (!isMessageEdit(message)) return message;
-    const orphan = this.orphanEdit(message);
+    const orphan = this.stored.orphanEdit(message);
     if (!orphan)
       throw new CommandError(
         'PRECONDITION_FAILED',
         'That ID is an edit envelope; download the edited message by its own ID',
       );
-    if (this.deletion(orphan.target))
+    if (this.stored.deletion(orphan.target))
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Message content is unavailable after deletion or an uncertain chat deletion boundary',
@@ -4029,12 +3549,12 @@ export class Store {
     message: WAMessage,
     options: { reactions?: boolean; mediaPreview?: boolean } = {},
   ) {
-    const orphan = this.orphanEdit(message);
+    const orphan = this.stored.orphanEdit(message);
     // The envelope stands in for its missing original: the original's deletion
     // and reactions are this content's too.
     const deletion =
-      this.deletion(message.key) ??
-      (orphan ? this.deletion(orphan.target) : undefined);
+      this.stored.deletion(message.key) ??
+      (orphan ? this.stored.deletion(orphan.target) : undefined);
     return messageOutput(message, {
       ...(options.mediaPreview ? { mediaPreview: true } : {}),
       ...(deletion ? { deletion } : {}),
@@ -4074,12 +3594,12 @@ export class Store {
   ): WAMessage[] {
     const { remoteJid: jid, id } = message.key;
     if (!jid || !id) return [];
-    const peer = this.knownPeer(jid);
+    const peer = this.contacts.knownPeer(jid);
     const envelopes = this.statement(
       `SELECT json FROM messages WHERE jid IN (?,?) AND ${REACTION_TARGET}=?
       AND ${REACTION_TARGET} IS NOT NULL ORDER BY rowid`,
     )
-      .all(jid, peer && !this.storesId(peer, id) ? peer : null, id)
+      .all(jid, peer && !this.stored.storesId(peer, id) ? peer : null, id)
       .map((row) => decodeMessage(String(row.json)));
     if (!envelopes.length) return [];
     const shared = Number(
@@ -4099,145 +3619,6 @@ export class Store {
         (target?.participant || '') === author
       );
     });
-  }
-
-  private deletionKey(
-    key: WAMessageKey,
-  ): [string, string, number, string] | undefined {
-    if (!key.remoteJid || !key.id || typeof key.fromMe !== 'boolean')
-      return undefined;
-    return [
-      key.remoteJid,
-      key.id,
-      Number(key.fromMe),
-      key.fromMe ? '' : (key.participant ?? ''),
-    ];
-  }
-
-  deletion(key: WAMessageKey): Deletion | undefined {
-    const identity = this.deletionKey(key);
-    if (!identity) return undefined;
-    const row = this.statement(
-      'SELECT at,source FROM message_deletions WHERE jid=? AND id=? AND from_me=? AND participant=?',
-    ).get(...identity);
-    if (!row) return undefined;
-    const source =
-      row.source === 'revoke'
-        ? 'revoke'
-        : row.source === 'messages.delete'
-          ? 'messages.delete'
-          : 'chat-delete-boundary';
-    return {
-      status: source === 'chat-delete-boundary' ? 'unknown' : 'deleted',
-      source,
-      observedAt: Number(row.at),
-    };
-  }
-
-  private redactDeleted(message: WAMessage, deleted: boolean): WAMessage {
-    if (!deleted) return message;
-    const visible = { ...message, message: null };
-    delete visible.messageStubParameters;
-    return visible;
-  }
-
-  private visibleMessage(message: WAMessage): WAMessage {
-    return this.redactDeleted(message, Boolean(this.deletion(message.key)));
-  }
-
-  /**
-   * The stored copy of an incoming group message whose author is only on the
-   * message, not its key (group history sync): it lives in the empty slot.
-   */
-  private historySlot(key: WAMessageKey): WAMessageKey | undefined {
-    if (key.fromMe !== false || !key.participant) return undefined;
-    const slot = { ...key, participant: '' };
-    const row = this.messageRow(slot);
-    return row &&
-      messageParticipant(decodeMessage(String(row.json))) === key.participant
-      ? slot
-      : undefined;
-  }
-
-  private retainAudit(key: WAMessageKey, message: WAMessage): void {
-    const identity = this.deletionKey(key);
-    if (!identity || !message.message) return;
-    this.statement(
-      'UPDATE message_deletions SET audit_json=COALESCE(audit_json,?) WHERE jid=? AND id=? AND from_me=? AND participant=?',
-    ).run(encode(message), ...identity);
-  }
-
-  private markDeleted(
-    key: WAMessageKey,
-    source: Exclude<Deletion['source'], null>,
-    at = Date.now(),
-    entireChat = false,
-  ): void {
-    const identity = this.deletionKey(key);
-    const missingAuthor =
-      !key.fromMe &&
-      (key.remoteJid?.endsWith('@g.us') ||
-        key.remoteJid?.endsWith('@broadcast')) &&
-      !key.participant;
-    if (
-      !identity ||
-      (missingAuthor && source !== 'chat-delete-boundary' && !entireChat)
-    ) {
-      this.event('message-deletion-unknown', {
-        jid: key.remoteJid ?? null,
-        id: key.id ?? null,
-        reason: 'incomplete-target-identity',
-      });
-      return;
-    }
-    this.redactStored(key, source, at);
-    const slot = this.historySlot(key);
-    if (slot) this.redactStored(slot, source, at);
-    const [jid, id] = identity;
-    // An edit standing in for this missing original loses its searchable text too.
-    // A whole-chat deletion already reaches every envelope row itself.
-    if (!entireChat)
-      for (const orphan of this.orphanEditRows(jid, id))
-        if (encode(this.deletionKey(orphan.target)) === encode(identity))
-          this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
-            orphan.rowid,
-          );
-  }
-
-  /** Records the deletion of one exact slot and clears the content stored in it. */
-  private redactStored(
-    key: WAMessageKey,
-    source: Exclude<Deletion['source'], null>,
-    at: number,
-  ): void {
-    const identity = this.deletionKey(key);
-    if (!identity) return;
-    this.statement(
-      `INSERT INTO message_deletions VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(jid,id,from_me,participant)
-      DO UPDATE SET at=CASE WHEN source='chat-delete-boundary' THEN excluded.at ELSE at END,
-      source=CASE WHEN source='chat-delete-boundary' THEN excluded.source ELSE source END`,
-    ).run(...identity, at, source);
-    const [jid, id, fromMe, participant] = identity;
-    const rows = fromMe
-      ? this.statement(
-          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=1',
-        ).all(jid, id)
-      : this.statement(
-          'SELECT rowid,json FROM messages WHERE jid=? AND id=? AND from_me=0 AND participant=?',
-        ).all(jid, id, participant);
-    for (const row of rows) {
-      const message = decodeMessage(String(row.json));
-      this.retainAudit(key, message);
-      message.message = null;
-      delete message.messageStubParameters;
-      this.statement('UPDATE messages SET json=? WHERE rowid=?').run(
-        encode(message),
-        Number(row.rowid),
-      );
-      this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
-        Number(row.rowid),
-      );
-    }
   }
 
   deleteMessages(event: BaileysEventMap['messages.delete']): void {
@@ -4267,7 +3648,7 @@ export class Store {
   ): void {
     if ('keys' in event) {
       for (const key of event.keys)
-        this.deleteStored(key, 'messages.delete', at);
+        this.stored.deleteStored(key, 'messages.delete', at);
       return;
     }
     this.set(
@@ -4280,96 +3661,15 @@ export class Store {
       .prepare('SELECT json FROM messages WHERE jid=?')
       .all(event.jid)) {
       const message = decodeMessage(String(row.json));
-      this.markDeleted(message.key, 'messages.delete', at, true);
+      this.stored.markDeleted(message.key, 'messages.delete', at, true);
     }
-  }
-
-  private revocationTarget(message: WAMessage): WAMessageKey | undefined {
-    const protocol = normalizeMessageContent(message.message)?.protocolMessage;
-    if (
-      protocol?.type !== proto.Message.ProtocolMessage.Type.REVOKE ||
-      !protocol.key
-    )
-      return undefined;
-    return this.senderRelativeTarget(message, protocol.key);
-  }
-
-  private senderRelativeTarget(
-    message: WAMessage,
-    target: WAMessageKey,
-  ): WAMessageKey | undefined {
-    const id = target.id;
-    if (
-      !id ||
-      !message.key.remoteJid ||
-      typeof message.key.fromMe !== 'boolean'
-    )
-      return undefined;
-    const jid = message.key.remoteJid;
-    const direct = isPn(jid) || isLid(jid);
-    const me = this.get<Pick<AuthenticationCreds, 'me'>>('auth', 'creds')?.me;
-    const self = [me?.id, me?.lid]
-      .filter((jid): jid is string => Boolean(jid))
-      .map(jidNormalizedUser);
-    // In an inbound 1:1 the sender's remoteJid can name us. Accept that perspective
-    // only against authenticated self identities; the local target stays in this exact chat.
-    const addressedToSelf =
-      !message.key.fromMe &&
-      direct &&
-      target.fromMe === true &&
-      target.remoteJid != null &&
-      self.includes(target.remoteJid);
-    if (
-      target.remoteJid &&
-      !this.halves(jid).includes(target.remoteJid) &&
-      !addressedToSelf
-    )
-      return undefined;
-    // Embedded fromMe is relative to the notification's sender. Only true identifies
-    // that same author; another sender's false cannot establish our account's direction.
-    if (target.fromMe === true) {
-      if (
-        target.participant &&
-        target.participant !== message.key.participant &&
-        !(message.key.fromMe && self.includes(target.participant)) &&
-        !(
-          !message.key.fromMe &&
-          direct &&
-          this.halves(jid).includes(target.participant)
-        )
-      )
-        return undefined;
-      return { ...message.key, id };
-    }
-    if (target.fromMe !== false || message.key.fromMe !== true)
-      return undefined;
-    // Our own administrative revoke supplies account-relative false. In a group it
-    // still needs the original participant, not the administrator on the envelope.
-    if (
-      (message.key.remoteJid?.endsWith('@g.us') ||
-        message.key.remoteJid?.endsWith('@broadcast')) &&
-      !target.participant
-    )
-      return undefined;
-    if (
-      target.participant &&
-      (target.participant === message.key.participant ||
-        self.includes(target.participant))
-    )
-      return undefined;
-    return {
-      remoteJid: message.key.remoteJid,
-      id,
-      fromMe: false,
-      participant: target.participant ?? null,
-    };
   }
 
   /** Retries the edits that waited for this message, under either JID of a person. */
   private retryMessageEdits(key: WAMessageKey): void {
     if (!key.remoteJid) return;
-    for (const remoteJid of this.halves(key.remoteJid)) {
-      const target = this.deletionKey({ ...key, remoteJid });
+    for (const remoteJid of this.contacts.halves(key.remoteJid)) {
+      const target = this.stored.deletionKey({ ...key, remoteJid });
       if (!target) return;
       const identity = encode(target);
       const pending = this.get<WAMessageKey[]>(
@@ -4379,111 +3679,10 @@ export class Store {
       if (!pending?.length) continue;
       this.set('message-edit-pending', identity, null);
       for (const envelopeKey of pending) {
-        const envelope = this.message(envelopeKey);
+        const envelope = this.stored.message(envelopeKey);
         if (envelope?.message) this.observeMessageEdit(envelope);
       }
     }
-  }
-
-  private addPendingEdit(target: WAMessageKey, envelope: WAMessageKey): void {
-    const identity = encode(this.deletionKey(target));
-    const pending =
-      this.get<WAMessageKey[]>('message-edit-pending', identity) ?? [];
-    if (!pending.some((key) => encode(key) === encode(envelope)))
-      this.set('message-edit-pending', identity, [...pending, envelope]);
-  }
-
-  /**
-   * An edit recorded from this account's perspective: our own phone's history
-   * sync stores another person's plain edit this way, and since Baileys 7.2 the
-   * socket rewrites every inbound encrypted edit's target into it too. The
-   * embedded key says fromMe false and, in a group, names the author. Authors
-   * edit only their own messages, so the target must be the envelope author's
-   * message in this exact chat.
-   */
-  private receiverRelativeTarget(
-    envelope: WAMessage,
-    target: WAMessageKey,
-  ): WAMessageKey | undefined {
-    const jid = envelope.key.remoteJid;
-    if (
-      !jid ||
-      !target.id ||
-      envelope.key.fromMe !== false ||
-      !isMessageEdit(envelope) ||
-      (target.remoteJid && !this.halves(jid).includes(target.remoteJid))
-    )
-      return undefined;
-    const author = messageParticipant(envelope);
-    const direct = isPn(jid) || isLid(jid);
-    if (
-      direct
-        ? target.participant && !this.halves(jid).includes(target.participant)
-        : !author || target.participant !== author
-    )
-      return undefined;
-    const exact: WAMessageKey = {
-      remoteJid: jid,
-      id: target.id,
-      fromMe: false,
-      participant: direct ? (envelope.key.participant ?? null) : author,
-    };
-    if (direct || this.messageRow(exact)) return exact;
-    return this.historySlot(exact) ?? exact;
-  }
-
-  /**
-   * The local key an edit names, stored in either half or not; undefined when it names none or itself.
-   * Authors may edit only their own messages. Embedded fromMe is sender-relative;
-   * retain the authenticated envelope's exact local chat/direction/participant.
-   */
-  private localEditTarget(envelope: WAMessage): WAMessageKey | undefined {
-    const raw = messageEditTarget(envelope);
-    const target =
-      raw?.fromMe === true
-        ? this.senderRelativeTarget(envelope, raw)
-        : raw?.fromMe === false
-          ? this.receiverRelativeTarget(envelope, raw)
-          : undefined;
-    if (!target?.id || target.id === envelope.key.id) return undefined;
-    // A deletion recorded where the edit arrived keeps withholding it.
-    return this.deletion(target) ? target : this.storedHalf(target);
-  }
-
-  /**
-   * The local target of a plain edit whose original is not stored, so its own
-   * envelope is the only evidence of the current content.
-   */
-  private orphanEdit(
-    message: WAMessage,
-  ): { target: WAMessageKey; content: proto.IMessage } | undefined {
-    const content = plainEditedContent(message);
-    if (
-      !content ||
-      this.get<boolean>(
-        'resolved-message-edit',
-        encode(this.deletionKey(message.key)),
-      )
-    )
-      return undefined;
-    const target = this.localEditTarget(message);
-    return target && { target, content };
-  }
-
-  /** Stored plain edits in this chat standing in for the missing original `id`. */
-  private orphanEditRows(jid: string, id: string) {
-    return this.statement(
-      `SELECT rowid,json FROM messages WHERE jid=?
-        AND instr(json,'"MESSAGE_EDIT"')>0 AND instr(json,?)>0`,
-    )
-      .all(jid, JSON.stringify(id))
-      .flatMap((row) => {
-        const message = decodeMessage(String(row.json));
-        const target = this.orphanEdit(message)?.target;
-        return target?.id === id
-          ? [{ rowid: Number(row.rowid), message, target }]
-          : [];
-      });
   }
 
   /**
@@ -4522,13 +3721,14 @@ export class Store {
 
   private observeMessageEdit(envelope: WAMessage): void {
     if (!envelope.key.id) return;
-    const target = this.localEditTarget(envelope);
+    const target = this.stored.localEditTarget(envelope);
     if (!target) {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }
-    if (this.deletion(target) || this.deletion(envelope.key)) return;
-    const original = this.message(target);
+    if (this.stored.deletion(target) || this.stored.deletion(envelope.key))
+      return;
+    const original = this.stored.message(target);
     const secret =
       original?.message?.messageContextInfo?.messageSecret ??
       normalizeMessageContent(original?.message)?.messageContextInfo
@@ -4536,7 +3736,7 @@ export class Store {
     const encrypted = !!normalizeMessageContent(envelope.message)
       ?.secretEncryptedMessage;
     if (!original?.message || (encrypted && !secret)) {
-      this.addPendingEdit(target, envelope.key);
+      this.stored.addPendingEdit(target, envelope.key);
       this.event('message-edit-unavailable', {
         jid: target.remoteJid,
         id: target.id,
@@ -4556,7 +3756,7 @@ export class Store {
       if (!jid) continue;
       const normalized = jidNormalizedUser(jid);
       if (!isPn(normalized) && !isLid(normalized)) continue;
-      for (const id of this.resolveMapping(normalized).identities)
+      for (const id of this.contacts.resolveMapping(normalized).identities)
         authors.add(id);
     }
     const protocol = decodeMessageEdit(envelope, original, [...authors]);
@@ -4576,19 +3776,19 @@ export class Store {
         messageEditTimestamp(protocol, envelope),
       )
     ) {
-      const identity = encode(this.deletionKey(envelope.key));
+      const identity = encode(this.stored.deletionKey(envelope.key));
       if (
         target.remoteJid !== envelope.key.remoteJid &&
         !this.get('resolved-message-edit', identity)
       )
-        this.recordJoinedChange(
+        this.stored.recordJoinedChange(
           'edit',
           target,
           envelope.key.remoteJid!,
           envelope.key.id,
         );
       this.set('resolved-message-edit', identity, true);
-      const row = this.messageRow(envelope.key);
+      const row = this.stored.messageRow(envelope.key);
       if (row)
         this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
           Number(row.rowid),
@@ -4602,7 +3802,7 @@ export class Store {
     content: proto.IMessage,
     timestamp: number | null,
   ): boolean {
-    const identity = encode(this.deletionKey(key));
+    const identity = encode(this.stored.deletionKey(key));
     const previous = this.get<{ timestamp: number | null }>(
       'message-edit-version',
       identity,
@@ -4632,17 +3832,17 @@ export class Store {
     const protocol = normalizeMessageContent(message.message)?.protocolMessage;
     if (protocol?.type !== proto.Message.ProtocolMessage.Type.REVOKE) {
       if (message.messageStubType === proto.WebMessageInfo.StubType.REVOKE)
-        this.markDeleted(message.key, 'revoke');
+        this.stored.markDeleted(message.key, 'revoke');
       return;
     }
-    const target = this.revocationTarget(message);
+    const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
         reason: 'inconsistent-protocol-target',
       });
       return;
     }
-    this.deleteStored(target, 'revoke', Date.now(), message.key.id);
+    this.stored.deleteStored(target, 'revoke', Date.now(), message.key.id);
   }
 
   updateMessage(change: WAMessageUpdate): void {
@@ -4654,15 +3854,18 @@ export class Store {
   private writeMessageUpdate({ key, update }: WAMessageUpdate): void {
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
-      const notification = update.key ? this.message(update.key) : undefined;
+      const notification = update.key
+        ? this.stored.message(update.key)
+        : undefined;
       const expected = notification
-        ? this.revocationTarget(notification)
+        ? this.stored.revocationTarget(notification)
         : undefined;
       // The SDK's derived update drops the embedded target's chat/participant. It cannot
       // override the raw notification's rejection, or establish a target without it.
       if (
         !expected ||
-        encode(this.deletionKey(expected)) !== encode(this.deletionKey(key))
+        encode(this.stored.deletionKey(expected)) !==
+          encode(this.stored.deletionKey(key))
       ) {
         this.event('message-deletion-unknown', {
           jid: key.remoteJid ?? null,
@@ -4672,9 +3875,9 @@ export class Store {
         if (update.status != null) this.receipt(key, update.status);
         return;
       }
-      this.deleteStored(key, 'revoke', Date.now(), update.key?.id);
+      this.stored.deleteStored(key, 'revoke', Date.now(), update.key?.id);
     }
-    const previous = this.message(key);
+    const previous = this.stored.message(key);
     // Status/content edits do not establish a newly active conversation.
     if (previous) {
       const merged = { ...previous, ...update, key };
@@ -4697,7 +3900,7 @@ export class Store {
   ): 'deleted' | 'unknown' | undefined {
     const own = this.quoteVisibilityIn(ref);
     if (own || !ref.jid || !ref.id) return own;
-    const peer = this.otherHalfOf({ jid: ref.jid, id: ref.id });
+    const peer = this.stored.otherHalfOf({ jid: ref.jid, id: ref.id });
     return peer
       ? this.quoteVisibilityIn({
           ...ref,
@@ -4822,7 +4025,7 @@ export class Store {
 
   /** An SDK-observed message establishes the conversation independently. */
   private observeChatExistence(jid: string): void {
-    if (!this.chat(jid)) this.observeChat({ id: jid });
+    if (!this.contacts.chat(jid)) this.observeChat({ id: jid });
     else this.set('chat-existence', jid, null);
   }
 
@@ -4838,7 +4041,7 @@ export class Store {
     pn: string,
     route: { jid: string; source: 'baileys.executeUSyncQuery/lid' },
   ): void {
-    if (this.hasMappingConflict(pn, route.jid)) {
+    if (this.contacts.hasMappingConflict(pn, route.jid)) {
       this.event('route-chat-not-established', {
         key,
         jid: route.jid,
@@ -4870,5 +4073,74 @@ export class Store {
     };
     this.set('chat-existence', route.jid, existence);
     this.event('route-chat-established', { jid: route.jid, key, messageId });
+  }
+
+  // Answered by store-contacts.ts.
+
+  observeMapping(
+    pn: unknown,
+    lid: unknown,
+    source: IdentitySource,
+    observedAt?: number | null,
+  ): void {
+    return this.contacts.observeMapping(pn, lid, source, observedAt);
+  }
+
+  observeSdkMapping(id: string, value: unknown): void {
+    return this.contacts.observeSdkMapping(id, value);
+  }
+
+  observeContact(contact: Partial<Contact>, source: IdentitySource): void {
+    return this.contacts.observeContact(contact, source);
+  }
+
+  recipientCheck(jid: string): RecipientCheck | undefined {
+    return this.contacts.recipientCheck(jid);
+  }
+
+  contactView(jid: string) {
+    return this.contacts.contactView(jid);
+  }
+
+  hasMappingConflict(pn: string, lid: string): boolean {
+    return this.contacts.hasMappingConflict(pn, lid);
+  }
+
+  contactSummary(jid: string): ContactSummary | null {
+    return this.contacts.contactSummary(jid);
+  }
+
+  contactSearch(query: string, limit?: number, offset?: number) {
+    return this.contacts.contactSearch(query, limit, offset);
+  }
+
+  chat(jid: string): Chat | undefined {
+    return this.contacts.chat(jid);
+  }
+
+  joined(jid: string): Joined | undefined {
+    return this.contacts.joined(jid);
+  }
+
+  // Answered by store-messages.ts.
+
+  message(key: WAMessageKey): WAMessage | undefined {
+    return this.stored.message(key);
+  }
+
+  messages(jid: string, limit?: number, offset?: number): WAMessage[] {
+    return this.stored.messages(jid, limit, offset);
+  }
+
+  messagesAfter(
+    jid: string,
+    after: string | null,
+    limit: number,
+  ): { messages: WAMessage[]; truncated: boolean; afterStored: boolean } {
+    return this.stored.messagesAfter(jid, after, limit);
+  }
+
+  deletion(key: WAMessageKey): Deletion | undefined {
+    return this.stored.deletion(key);
   }
 }

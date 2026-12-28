@@ -20,6 +20,35 @@ pub struct AccountSettings {
     /// The CLI's name of the account, unless the settings give a directory.
     pub account: Option<String>,
     pub place: Place,
+    pub notifications: Detail,
+}
+
+/// What a notification of the account says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    /// Who wrote, and what, as WhatsApp does. The system keeps notifications in a database of
+    /// its own.
+    #[default]
+    Text,
+    /// Who wrote.
+    Name,
+    /// No notifications.
+    Off,
+}
+
+impl Detail {
+    fn parse(value: Option<&Value>) -> Self {
+        let Some(value) = value else {
+            return Self::default();
+        };
+        match value.as_str() {
+            Some("text") => Self::Text,
+            Some("off") => Self::Off,
+            // A value this version does not know must neither close the account nor show more
+            // than was meant.
+            _ => Self::Name,
+        }
+    }
 }
 
 /// Where the account's runtime listens.
@@ -122,7 +151,14 @@ fn account(value: &Value) -> Result<AccountSettings, String> {
     let object = value.as_object().ok_or("deve ser um objeto.")?;
     known_fields(
         object,
-        &["name", "ssh", "account", "dataDir", "expectAccount"],
+        &[
+            "name",
+            "ssh",
+            "account",
+            "dataDir",
+            "expectAccount",
+            "notifications",
+        ],
         "a conta",
     )?;
     let text = |field: &str| match object.get(field) {
@@ -149,6 +185,7 @@ fn account(value: &Value) -> Result<AccountSettings, String> {
         number: number.to_owned(),
         account: text("account")?.map(str::to_ascii_lowercase),
         place,
+        notifications: Detail::parse(object.get("notifications")),
     })
 }
 
@@ -343,6 +380,25 @@ mod tests {
                 .unwrap_err()
                 .contains("accounts")
         );
+    }
+
+    #[test]
+    fn what_a_notification_says_never_closes_an_account() {
+        let detail = |field: &str| {
+            let account =
+                format!(r#"{{"name":"A","account":"a","expectAccount":"12025550100"{field}}}"#);
+            one(&account).unwrap().notifications
+        };
+        assert_eq!(detail(""), Detail::Text);
+        assert_eq!(detail(r#","notifications":"text""#), Detail::Text);
+        assert_eq!(detail(r#","notifications":"name""#), Detail::Name);
+        assert_eq!(detail(r#","notifications":"off""#), Detail::Off);
+        for unknown in [r#""later""#, "false", "null", "{}"] {
+            assert_eq!(
+                detail(&format!(r#","notifications":{unknown}"#)),
+                Detail::Name
+            );
+        }
     }
 
     #[test]

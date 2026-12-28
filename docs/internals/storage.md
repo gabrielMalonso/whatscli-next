@@ -2,12 +2,16 @@
 
 SQLite belongs exclusively to the single runtime. Responsibilities are split across:
 
-- `store.ts`: observations, visibility, identity, intents, and prepared-statement caching.
+- `store.ts`: the database, its transactions and journal, observations, chat state, intents, and prepared-statement caching. Callers outside use only this class.
+- `store-contacts.ts`: PN/LID mappings, contact names, and the two halves of a person.
+- `store-messages.ts`: one stored message: visibility, deletion, redaction, and edit targets.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
 - `store-classify.ts`: pure message/incoming/person-message classification helpers.
 - `store-codec.ts`: pinned Baileys protobuf JSON serialization and enum recovery.
 - `auth.ts`: Signal/auth key persistence (batched `getMany` reads and transactional `set` writes).
+
+Each part of the store is a class that receives only the functions it needs, never the `Store` itself.
 
 ## Tables, indexes, and query performance
 
@@ -25,7 +29,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 
 ## Joined PN/LID pairs
 
-A `known` pair is joined when reading; no row is rewritten. `Store.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
+A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
 
 - **Active half** (`Store.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
 - **State**: `state-order/<jid>` holds, per field, the position of the half's last read or archive change in one sequence over all chats (`state-order-last`). The later half answers; without positions (rows from older builds) the active half does, unless its state is unknown and the other half is unread or not archived. An SDK observation on a PN whose conversation moved to the LID gets a position only when a message caused it (`observationCounts`), and one captured before a newer PN intent gets none.

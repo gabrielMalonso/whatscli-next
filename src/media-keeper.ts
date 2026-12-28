@@ -206,7 +206,7 @@ export class MediaKeeper {
 
   /** The kept file of a message, checked; one that is missing or damaged is queued again. */
   async stored({ message, media }: Found) {
-    const rowid = this.rowid(message);
+    const rowid = this.store.messageRowid(message.key);
     const row = rowid === undefined ? undefined : this.row(rowid);
     if (rowid === undefined || typeof row?.sha256 !== 'string')
       return undefined;
@@ -240,7 +240,9 @@ export class MediaKeeper {
     { message, media }: Found,
     chunks: AsyncIterable<Buffer>,
   ): AsyncGenerator<Buffer, void, void> {
-    const rowid = this.wanted(message) ? this.rowid(message) : undefined;
+    const rowid = this.wanted(message)
+      ? this.store.messageRowid(message.key)
+      : undefined;
     let copy =
       rowid === undefined || !this.keeping || !this.roomy()
         ? undefined
@@ -705,11 +707,6 @@ export class MediaKeeper {
     return this.store.db
       .prepare('SELECT * FROM media_messages WHERE message_rowid=?')
       .get(rowid);
-  }
-
-  private rowid(message: WAMessage): number | undefined {
-    const row = this.store.messageRow(message.key);
-    return row && Number(row.rowid);
   }
 
   private states(): Map<string, number> {

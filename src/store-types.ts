@@ -1,8 +1,17 @@
+import type { StatementSync } from 'node:sqlite';
 import type { IdentitySource } from './identity.js';
 import type { MessageSelector, ReactionChoice } from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
 import type { SendRoute } from './send-route.js';
+
+/** What the parts of the store share: its rows and its journal. */
+export type StoreRecords = {
+  statement(sql: string): StatementSync;
+  get<T>(category: string, id: string): T | undefined;
+  set(category: string, id: string, value: unknown): void;
+  event(kind: string, value: unknown, at?: number): void;
+};
 
 /**
  * Optional chat-mutation precondition, part of the immutable intent: the ID of
