@@ -121,7 +121,7 @@ function Open({
                 : 'Mensagem'
         }
         quotedTone={quoted && !own ? hue(quoted) : null}
-        target={item.key === view.target}
+        target={item.key === view.target?.key}
         onLanded={history.landed}
       />
     );
@@ -140,9 +140,10 @@ function Open({
   );
   useLayoutEffect(() => people.want([jid]), [people, jid]);
 
-  const title = (group ? view.loaded : people.answered(jid))
-    ? people.name(jid, view.chat?.name)
-    : listed;
+  const title =
+    view.loaded && people.answered(jid)
+      ? people.name(jid, view.chat?.name)
+      : listed;
   const phone = isPerson(jid) ? people.phone(jid) : null;
   const detail = people.conflict(jid)
     ? 'número em conflito'

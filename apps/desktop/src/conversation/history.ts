@@ -23,6 +23,7 @@ export type Chat = {
   /** Both identifiers of a proven person, whose two chats the runtime reads as one. */
   joined: readonly string[];
 };
+export type Target = { readonly key: string };
 export type HistoryView = {
   /** Newest first, as the runtime gives them. */
   messages: readonly Message[];
@@ -32,8 +33,8 @@ export type HistoryView = {
   loaded: boolean;
   hasOlder: boolean;
   reading: 'older' | 'message' | null;
-  /** The message to show and highlight. */
-  target: string | null;
+  /** The message to show and highlight: another object each time it is chosen. */
+  target: Target | null;
   notice: string | null;
   /** Why the last read failed. Reading again is up to the person or to a change. */
   problem: string | null;
@@ -259,7 +260,7 @@ export class History {
           ? {
               notice: 'A mensagem não pode ser mostrada aqui. Veja no celular.',
             }
-          : { target: found.key },
+          : { target: { key: found.key } },
       );
     }
     if (!this.view.hasOlder)

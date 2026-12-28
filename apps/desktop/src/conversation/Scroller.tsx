@@ -1,6 +1,7 @@
 import { Component, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
+import type { Target } from './history.ts';
 import type { Item } from './message.ts';
 import { extendDown, extendUp, most, rangeOf, windowAround } from './window.ts';
 import type { Window } from './window.ts';
@@ -8,7 +9,7 @@ import type { Window } from './window.ts';
 type Props = {
   items: readonly Item[];
   /** The row to bring to the middle, once, when it changes. */
-  target: string | null;
+  target: Target | null;
   hasOlder: boolean;
   /** Above the oldest row. */
   top: ReactNode;
@@ -20,7 +21,7 @@ type Props = {
   onRows: (items: readonly Item[]) => void;
 };
 type State = Window & {
-  target: string | null;
+  target: Target | null;
   /** The newest row when the person left the end; null while there. */
   leftAt: string | null;
 };
@@ -59,7 +60,7 @@ export class Scroller extends Component<Props, State> {
     state: State,
   ): Partial<State> | null {
     if (target === state.target) return null;
-    const index = items.findIndex(({ key }) => key === target);
+    const index = items.findIndex(({ key }) => key === target?.key);
     return index < 0
       ? { target: null }
       : {
@@ -95,7 +96,7 @@ export class Scroller extends Component<Props, State> {
   private arrange(anchor: Anchor | null, toTarget: boolean): void {
     if (toTarget) {
       const area = this.area.current!;
-      const row = this.rowOf(this.state.target!);
+      const row = this.rowOf(this.state.target!.key);
       if (row) {
         const { top, height } = row.getBoundingClientRect();
         const middle = area.getBoundingClientRect().top + area.clientHeight / 2;

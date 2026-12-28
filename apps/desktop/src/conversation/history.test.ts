@@ -106,7 +106,7 @@ test('history that is synced while the chat is open can be reached', async () =>
     history.seek('m0');
     const view = await settled();
     assert.equal(view.messages.length, count + 500);
-    assert.equal(view.target, view.messages.at(-1)!.key);
+    assert.equal(view.target?.key, view.messages.at(-1)!.key);
   }
 });
 
@@ -159,7 +159,7 @@ test('it goes back to a message within a limit, and says when it is not reached'
   history.refresh();
   let view = await settled();
   assert.equal(
-    view.target,
+    view.target?.key,
     view.messages.find(({ id }) => id === 'm2500')!.key,
   );
   assert.equal(view.reading, null);
@@ -172,7 +172,11 @@ test('it goes back to a message within a limit, and says when it is not reached'
   history.seek('m2999');
   view = await settled();
   assert.equal(view.notice, null);
-  assert.equal(view.target, view.messages[0]!.key);
+  // Chosen again before its highlight ends, it is another target.
+  const { target } = view;
+  history.seek('m2999');
+  assert.notEqual((await settled()).target, target);
+  assert.equal(view.target?.key, view.messages[0]!.key);
 });
 
 test('a message that is gone or has nothing to show is explained', async () => {

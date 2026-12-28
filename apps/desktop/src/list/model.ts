@@ -471,7 +471,10 @@ export class ListModel {
 
   /** A name for any address, without guessing a phone number from a LID. */
   readonly personName = (jid: string): string =>
-    this.people.known(jid) ?? addressPhone(jid) ?? unnamed(jid);
+    this.people.known(jid) ??
+    this.people.phone(jid) ??
+    addressPhone(jid) ??
+    unnamed(jid);
 
   previewOf(chat: ChatRow): Preview {
     const known = this.previews.get(chat.jid);
