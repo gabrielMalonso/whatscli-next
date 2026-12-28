@@ -83,6 +83,7 @@ export type Command =
   | { command: 'events'; after: number; tail?: number; kind?: string }
   | { command: 'request'; key: string }
   | { command: 'backup'; path: string }
+  | { command: 'media'; action: 'status' | 'on' | 'off' }
   | { command: 'pair-code'; phone: string }
   | ({
       command: 'send';
@@ -484,6 +485,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
         phone: internationalPhone(string(value.phone, 'phone')),
         ...ackWait(value),
       };
+    case 'media': {
+      const { action } = value;
+      if (action !== 'status' && action !== 'on' && action !== 'off')
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'media action must be status, on or off',
+        );
+      return { command: value.command, action };
+    }
     case 'download': {
       if (value.fromMe !== undefined && typeof value.fromMe !== 'boolean')
         throw new CommandError('INVALID_ARGUMENT', 'fromMe must be a boolean');

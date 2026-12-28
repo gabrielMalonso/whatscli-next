@@ -64,6 +64,7 @@ export async function runDaemon(
     connect: !options.offline,
     ...(options.allowJid === undefined ? {} : { allowedJid: options.allowJid }),
     lifecycle: writeDiagnostic,
+    keepMedia: true,
     // Offline never reaches WhatsApp, including its version lookup.
     ...(options.offline ? {} : { resolveVersion: liveWaVersion }),
     ...(process.env[FRAME_CENSUS_ENV] === '1'

@@ -36,6 +36,7 @@ export function help(): Record<string, unknown> {
           '--jid JID --key KEY --id MESSAGE_ID --from-me true|false [--participant JID] (--emoji EMOJI | --remove) [--wait-ack-ms MS] (the other person sees it)',
         download:
           '--jid JID --id MESSAGE_ID --out PATH [--from-me true|false] [--participant JID]',
+        'media status|on|off': '(keeping of received and sent files)',
         archive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         unarchive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         read: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',

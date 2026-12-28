@@ -267,7 +267,7 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
     join(directory, 'download.txt'),
   );
   assert.equal(offlineDownload.ok, false);
-  assert.match(String(offlineDownload.error), /requires network access/);
+  assert.match(String(offlineDownload.error), /no downloadable media/);
   assert.equal(existsSync(join(directory, 'download.txt')), false);
 
   assert.equal((await cli(directory, 'stop')).running, false);

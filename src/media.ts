@@ -4,7 +4,11 @@ import { isAbsolute } from 'node:path';
 import { Transform } from 'node:stream';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { downloadMediaMessage } from 'baileys';
+import {
+  assertMediaContent,
+  downloadMediaMessage,
+  normalizeMessageContent,
+} from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError, errorResponse } from './errors.js';
 
@@ -18,6 +22,20 @@ export const MAX_MEDIA_STREAMS = 3;
 const REUPLOAD_MS = 60_000;
 /** Without a byte from WhatsApp for this long, the transfer is over. */
 const IDLE_MS = 60_000;
+
+/** The media of a message, as the sender described it. */
+export function mediaContent(message: WAMessage) {
+  try {
+    const content = normalizeMessageContent(message.message);
+    // downloadMediaMessage takes a video note; the SDK's check omits it.
+    return content?.ptvMessage ?? assertMediaContent(content);
+  } catch {
+    throw new CommandError(
+      'PRECONDITION_FAILED',
+      'Message has no downloadable media',
+    );
+  }
+}
 
 type OpenFailures = Record<
   string,
@@ -141,11 +159,11 @@ export async function saveMedia(
 }
 
 const mediaErrors = {
-  expired: () =>
+  expired: (cause: unknown) =>
     new CommandError(
       'PRECONDITION_FAILED',
       'WhatsApp no longer has this file. The phone may still have it: ask again with reupload',
-      { details: { reason: 'media-expired' } },
+      { cause, details: { reason: 'media-expired' } },
     ),
   unavailable: (cause: unknown) =>
     new CommandError(
@@ -169,8 +187,10 @@ const mediaErrors = {
 const statusOf = (error: unknown): unknown =>
   (error as { output?: { statusCode?: unknown } } | null)?.output?.statusCode;
 
+type Chunks = AsyncGenerator<Buffer, void, void>;
+
 /**
- * One media file on its way from WhatsApp, decrypted and never written to disk. The SDK
+ * One media file on its way from WhatsApp or from the kept files, decrypted. The SDK
  * checks the file's MAC only at its end: until `chunks` finishes without an error, the bytes
  * are not to be trusted.
  */
@@ -180,6 +200,7 @@ export class MediaStream {
   private readonly end = new AbortController();
   private timer: NodeJS.Timeout | undefined;
   private source: Readable | undefined;
+  private keep: ((chunks: Chunks) => Chunks) | undefined;
 
   private constructor(
     /** As the sender declared them. */
@@ -195,12 +216,33 @@ export class MediaStream {
     else this.signal.addEventListener('abort', onEnd, { once: true });
   }
 
+  /** A kept file, already checked. */
+  static async stored(
+    source: Readable,
+    options: {
+      data: MediaStream['data'];
+      cancel?: AbortSignal | undefined;
+      onEnd?: () => void;
+    },
+  ): Promise<MediaStream> {
+    const media = new MediaStream(
+      options.data,
+      options.cancel,
+      options.onEnd ?? (() => {}),
+      { idle: IDLE_MS, phone: REUPLOAD_MS },
+    );
+    media.use(source);
+    return media;
+  }
+
   /** `reupload` asks the phone to send an expired file again; without it, that is refused. */
   static async open(
     message: WAMessage,
     options: {
       data: MediaStream['data'];
       reupload?: (message: WAMessage) => Promise<WAMessage>;
+      /** Sees every chunk on its way, to keep a copy. */
+      keep?: (chunks: Chunks) => Chunks;
       cancel?: AbortSignal | undefined;
       onEnd?: () => void;
       limits?: Partial<MediaStream['limits']>;
@@ -216,6 +258,7 @@ export class MediaStream {
         ...options.limits,
       },
     );
+    media.keep = options.keep;
     try {
       media.wait(media.limits.idle, mediaErrors.stalled);
       const source = await media.race(
@@ -223,12 +266,7 @@ export class MediaStream {
         // Too late to be used: do not leave it open.
         (late) => late.destroy(),
       );
-      media.source = source;
-      // Destroying it later is not an error anyone waits for.
-      source.on('error', () => {});
-      media.signal.addEventListener('abort', () => source.destroy(), {
-        once: true,
-      });
+      media.use(source);
       return media;
     } catch (error) {
       media.close();
@@ -238,8 +276,23 @@ export class MediaStream {
     }
   }
 
+  private use(source: Readable): void {
+    this.source = source;
+    // Destroying it later is not an error anyone waits for.
+    source.on('error', () => {});
+    if (this.signal.aborted) source.destroy();
+    this.signal.addEventListener('abort', () => source.destroy(), {
+      once: true,
+    });
+  }
+
+  chunks(): Chunks {
+    const chunks = this.read();
+    return this.keep ? this.keep(chunks) : chunks;
+  }
+
   /** Pulls from WhatsApp only as fast as it is read. */
-  async *chunks(): AsyncGenerator<Buffer, void, void> {
+  private async *read(): Chunks {
     const source = this.source![Symbol.asyncIterator]();
     let bytes = 0;
     try {
@@ -256,6 +309,7 @@ export class MediaStream {
           throw new CommandError(
             'PRECONDITION_FAILED',
             'Media exceeds the 64 MiB limit',
+            { details: { reason: 'media-too-large' } },
           );
         yield next.value;
       }
@@ -288,6 +342,7 @@ export class MediaStream {
       return await fetch(message);
     } catch (error) {
       if (!gone(error)) throw error;
+      if (!reupload) throw mediaErrors.expired(error);
     }
     const again = await this.askPhone(message, reupload);
     try {
@@ -299,9 +354,8 @@ export class MediaStream {
 
   private async askPhone(
     message: WAMessage,
-    reupload?: (message: WAMessage) => Promise<WAMessage>,
+    reupload: (message: WAMessage) => Promise<WAMessage>,
   ): Promise<WAMessage> {
-    if (!reupload) throw mediaErrors.expired();
     this.wait(this.limits.phone, mediaErrors.phone);
     try {
       // The SDK keeps listening after the limit and stores a late answer.

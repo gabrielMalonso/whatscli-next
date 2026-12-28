@@ -66,7 +66,7 @@ const samples = [
   ],
   ...responseFixtures.map(({ action, response }) => [action, response]),
 ];
-// `chat` answers with the same row as `chats` (src/store.ts: buildChatView).
+// `chat` answers with the same row as `chats` (src/store-chats.ts: chatView).
 for (const { action, response } of responseFixtures)
   if (action === 'chats')
     for (const data of response.data)
@@ -80,7 +80,7 @@ for (const jid of [marina, group, helenaLid, noticeOnly]) {
 
 /** What the runtime also sends and those fixtures leave out, from its source. */
 const source = {
-  // src/store.ts: lastMessage; src/store-contacts.ts: contactSummary.
+  // src/store-history.ts: lastMessage; src/store-contacts.ts: contactSummary.
   chats: [
     {
       joined: { jid: '', jids: [''] },
