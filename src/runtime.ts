@@ -5,7 +5,6 @@ import makeWASocket, {
   assertMediaContent,
   chatModificationToAppPatch,
   downloadMediaMessage,
-  jidNormalizedUser,
   normalizeMessageContent,
   toNumber,
   USyncQuery,
@@ -72,6 +71,7 @@ import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
 import type { PendingChatState, RequestRecord } from './store.js';
 import { isUnreadCount } from './output.js';
+import { ownRead } from './own-read.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
@@ -140,6 +140,12 @@ export function createRuntime(
     store.event('accepted-archives-repair-failed', {});
   }
   const auth = sqliteAuth(store);
+  try {
+    store.repairOwnReadReceipts(auth.state.creds.me);
+  } catch {
+    // Rolled back whole, like the archive repair above.
+    store.event('own-read-receipts-repair-failed', {});
+  }
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
   type ExecutionState = {
@@ -1323,19 +1329,8 @@ export function createRuntime(
       key: WAMessageKey,
       receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
     ): void {
-      if (!receipt.userJid || receipt.readTimestamp == null) return;
-      const isSelf = (jid: string): boolean =>
-        [auth.state.creds.me?.id, auth.state.creds.me?.lid].some(
-          (self) => self && jidNormalizedUser(self) === jidNormalizedUser(jid),
-        );
-      if (!isSelf(receipt.userJid)) return;
-      // In a group the SDK puts the reading device in participant; only
-      // another author's JID there narrows which message was read.
-      const { participant, ...target } = key;
-      store.observeOwnReadReceipt(
-        participant && !isSelf(participant) ? key : target,
-        toNumber(receipt.readTimestamp),
-      );
+      const read = ownRead(auth.state.creds.me, { key, receipt });
+      if (read) store.observeOwnReadReceipt(read.key, read.readAt);
     }
     current.ev.on('messages.delete', (event) =>
       persist(() => store.deleteMessages(event)),

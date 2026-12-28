@@ -56,4 +56,4 @@ node dist/src/cli.js --data-dir "$new_data" stop
 
 Missing keys in an older snapshot do not prove actions never ran or authorize resending.
 
-A backup made before 2026-12-10 is no longer repaired when this or a later version opens it, except for archives the server had already accepted ([accepted archive](../internals/read-unread.md#app-state-mutations-and-local-echoes)).
+A backup made before 2026-12-10 is no longer repaired when this or a later version opens it, except for archives the server had already accepted ([accepted archive](../internals/read-unread.md#app-state-mutations-and-local-echoes)) and chats the account had already read on another device ([own read receipts](../internals/read-unread.md#own-device-read-receipts)).
