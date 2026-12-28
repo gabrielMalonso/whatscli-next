@@ -25,6 +25,8 @@ body {
 
 .closing {
   position: fixed;
+  inset: auto;
+  margin: 0;
   bottom: var(--space-page);
   left: 50%;
   padding: var(--space) var(--space-large);

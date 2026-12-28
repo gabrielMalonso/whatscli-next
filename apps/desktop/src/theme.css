@@ -22,6 +22,8 @@
   --message-soft: #b2bcc2;
   --found: #6d6136;
   --shade: rgb(0 0 0 / 22%);
+  /* Behind words over a photo. */
+  --over-photo: rgb(20 24 27 / 72%);
   /* Behind and on the initials of a chat without a photo. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
@@ -65,6 +67,10 @@
   /* About six lines; then it scrolls. */
   --writing-height: 140px;
   --send: 38px;
+  /* The longer side of a photo. */
+  --photo-size: 330px;
+  --sticker-size: 190px;
+  --audio-width: 320px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 66px;

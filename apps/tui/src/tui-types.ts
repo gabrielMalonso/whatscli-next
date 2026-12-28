@@ -26,6 +26,8 @@ export type TuiCommand =
       }
     >;
 export type TuiCall = (command: TuiCommand) => Promise<Record<string, unknown>>;
+/** The data of the runtime's answer; it throws when the runtime refuses. */
+export type Ask = <T>(command: TuiCommand) => Promise<T>;
 export type Message = ReturnType<typeof messageOutput>;
 export type ChatRow = {
   /** The row's name; for the open chat, the exact JID it was opened under. */

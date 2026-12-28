@@ -6,6 +6,7 @@ import { act, call, setVisible, subscribe } from './bridge.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
+import { openFiles } from './media/Media.tsx';
 import { Lists } from './list/model.ts';
 import './theme.css';
 import './app.css';
@@ -26,6 +27,7 @@ subscribe((event) => {
   everyone.receive(event);
   lists.receive(event);
   writings.receive(event);
+  openFiles.receive(event);
 }, closing.show).then(
   () =>
     root.render(

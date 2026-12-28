@@ -1,0 +1,283 @@
+.conversation {
+  /* As wide as the photo, so a caption wraps under it. */
+  .bubble.photo-in,
+  .bubble.sticker-in {
+    position: relative;
+    width: min-content;
+  }
+
+  .photo-in :is(.author, .quoted) {
+    /* A long name must not make it wider. */
+    width: 0;
+    min-width: 100%;
+  }
+
+  .photo {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: calc(var(--photo-size) * min(1, var(--ratio)));
+    max-width: 100%;
+    aspect-ratio: var(--ratio);
+    overflow: hidden;
+    border-radius: var(--bubble-radius);
+    background: var(--shade);
+  }
+
+  .photo:has(+ *:not(.meta)) {
+    margin-bottom: calc(var(--space) / 2);
+  }
+
+  .photo button:has(> img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  .photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .photo .thumbnail {
+    position: absolute;
+    inset: 0;
+    filter: blur(var(--space));
+  }
+
+  .sticker {
+    display: grid;
+    place-items: center;
+    width: var(--sticker-size);
+    max-width: 100%;
+    aspect-ratio: 1;
+  }
+
+  .sticker img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .entry .bubble.sticker-in {
+    border-color: transparent;
+    background: none;
+  }
+
+  /* Without a caption, the time stands over the photo. */
+  .photo-only .meta,
+  .sticker-in .meta {
+    float: none;
+    width: fit-content;
+    margin: 0;
+    padding: 0 calc(var(--space) * 0.75);
+    border-radius: var(--bubble-radius);
+    background: var(--over-photo);
+    color: var(--text);
+  }
+
+  .photo-only .meta {
+    position: relative;
+    margin: calc(-1 * var(--icon) - var(--space)) var(--space) var(--space) auto;
+  }
+
+  .sticker-in .meta {
+    margin-left: auto;
+  }
+
+  .loading {
+    position: relative;
+    width: calc(var(--icon) * 2);
+    height: calc(var(--icon) * 2);
+    border: calc(2 * var(--separator)) solid var(--message-soft);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: media-loading 1s linear infinite;
+  }
+
+  .trouble {
+    position: relative;
+    display: grid;
+    gap: calc(var(--space) / 2);
+    justify-items: center;
+    padding: var(--space);
+    border-radius: var(--bubble-radius);
+    background: var(--over-photo);
+    color: var(--text);
+    font-size: var(--font-size-small);
+    text-align: center;
+    overflow-wrap: break-word;
+    user-select: none;
+  }
+
+  .audio {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) calc(var(--icon) * 2.5);
+    gap: 0 var(--space);
+    align-items: center;
+    justify-items: center;
+    width: var(--audio-width);
+    max-width: 100%;
+    user-select: none;
+  }
+
+  .audio .play {
+    display: grid;
+    place-items: center;
+    padding: var(--space);
+    border: 0;
+    border-radius: 50%;
+    background: none;
+  }
+
+  .audio .play .icon {
+    width: calc(var(--icon) * 1.5);
+    height: calc(var(--icon) * 1.5);
+    fill: currentcolor;
+  }
+
+  .audio .play:disabled {
+    color: var(--message-soft);
+  }
+
+  .audio .rate {
+    padding: 0 calc(var(--space) / 2);
+    border-radius: var(--bubble-radius);
+    font-size: var(--font-size-small);
+  }
+
+  .audio .trouble {
+    grid-auto-flow: column;
+    align-items: center;
+    padding: 0;
+    background: none;
+    color: var(--message-soft);
+  }
+
+  .track {
+    position: relative;
+    width: 100%;
+    height: calc(var(--icon) * 1.75);
+    border-radius: var(--detail-radius);
+  }
+
+  .track:has(:focus-visible) {
+    outline: var(--separator) solid var(--focus);
+  }
+
+  .track svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--message-soft);
+    stroke-linecap: round;
+    stroke-width: 2px;
+  }
+
+  .track path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .track .played {
+    stroke: var(--read);
+  }
+
+  /* The bars are the picture of it; it brings the pointer and the keyboard. */
+  .track input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+  }
+
+  .audio > :last-child {
+    grid-area: 1 / 3;
+  }
+
+  .audio .length {
+    grid-area: 2 / 2;
+    justify-self: start;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--icon);
+  }
+
+  /* On the line of the length. */
+  .audio-in .meta {
+    margin-top: calc(-1 * var(--icon));
+  }
+
+  .viewer {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    padding: var(--space-large);
+    border: 0;
+    background: var(--background);
+    color: var(--text);
+  }
+
+  .viewer[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-large);
+    align-items: center;
+  }
+
+  .viewer header {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: var(--space-large);
+    align-items: center;
+    justify-content: space-between;
+    color: var(--text-soft);
+  }
+
+  .viewer figure {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--space);
+    place-items: center;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .viewer figure img {
+    max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    object-fit: contain;
+  }
+
+  .viewer figcaption {
+    max-width: var(--reading-width);
+    max-height: 5lh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+  }
+
+  .viewer button:disabled {
+    visibility: hidden;
+  }
+}
+
+@keyframes media-loading {
+  to {
+    transform: rotate(1turn);
+  }
+}
