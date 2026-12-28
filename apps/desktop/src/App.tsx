@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Closing } from './closing.ts';
@@ -75,6 +81,15 @@ function Details({ account }: { account: AccountView }) {
   );
 }
 
+/**
+ * Gives the text box the keyboard, to continue a kept draft from its end. The order matters:
+ * in some WebKits, moving the caret of a box that has no keyboard takes it.
+ */
+function write(box: HTMLTextAreaElement): void {
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
 /** As in app.css: only one pane fits. */
 const narrow = matchMedia('(max-width: 760px)');
 const onNarrow = (listener: () => void): (() => void) => {
@@ -101,6 +116,11 @@ function Chats({
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Coming back to an account whose conversation stayed open is like opening it.
+  useLayoutEffect(() => {
+    // With one pane, the list is on screen, and a hidden box must not take the keyboard.
+    if (box.current && !narrow.matches) write(box.current);
+  }, []);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
   return (
@@ -114,7 +134,8 @@ function Chats({
           // The chosen chat is drawn before it gets the keyboard, so what is typed from now
           // on is for it, and nothing typed before is.
           flushSync(() => setReading(true));
-          (box.current ?? back.current)?.focus();
+          if (box.current) write(box.current);
+          else back.current?.focus();
         }}
         onSearch={showList}
       />
