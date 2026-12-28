@@ -7,7 +7,7 @@
     width: min-content;
   }
 
-  :is(.photo-in, .video-in) :is(.author, .quoted) {
+  :is(.photo-in, .video-in, .sticker-in) :is(.author, .quoted) {
     /* A long name must not make it wider. */
     width: 0;
     min-width: 100%;
@@ -42,8 +42,15 @@
     height: 100%;
     padding: 0;
     border: 0;
+    border-radius: var(--radius-inside);
+    outline: none;
     background: none;
     cursor: pointer;
+  }
+
+  /* On the edge of the bubble: over the photo it could be lost. */
+  .photo:has(> button:focus-visible > img) {
+    outline: var(--ring) solid var(--focus);
   }
 
   .photo :is(img, video) {

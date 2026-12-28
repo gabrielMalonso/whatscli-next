@@ -1,7 +1,7 @@
 /*
  * The only place with literal colors, letters, corners and measures. Each value is named for what
  * it does, not for the piece that uses it, so changing the look is changing a few of them.
- * `test/guards.test.ts` refuses literals elsewhere, and text too faint on its background.
+ * `test/guards.test.ts` refuses literal colors, letters and corners elsewhere, and text too faint on its background.
  */
 :root {
   color-scheme: dark;
@@ -33,7 +33,7 @@
   --found: #6d6136;
   --shade: rgb(0 0 0 / 22%);
   /* Behind words over a photo. */
-  --over-photo: rgb(22 23 23 / 72%);
+  --over-photo: rgb(22 23 23 / 80%);
   /* Behind and on the initials of a chat without a photo. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
@@ -81,8 +81,8 @@
   --space: 8px;
   --space-large: 16px;
   --space-page: 28px;
-  /* Beside the messages. */
-  --space-side: clamp(16px, 5vw, 62px);
+  /* Beside the messages: a part of the width they have. */
+  --space-side: clamp(16px, 6cqi, 62px);
   /* Between two rows of the list; two messages in a row; and when the turn changes. */
   --gap-row: 4px;
   --gap: 2px;

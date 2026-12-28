@@ -342,7 +342,10 @@ function Open({
             {detail && <span className="detail">{detail}</span>}
             {view.chat?.archived && <span className="detail">arquivada</span>}
             {view.loaded && !people.agentsKnown && (
-              <span className="detail">
+              <span
+                className="detail long"
+                title="Ainda não se sabe quais mensagens são de agentes"
+              >
                 ainda não se sabe quais mensagens são de agentes
               </span>
             )}

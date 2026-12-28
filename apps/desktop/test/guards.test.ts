@@ -98,7 +98,8 @@ const lineOf = (text: string, index: number) =>
   text.slice(0, index).split('\n').length;
 
 test('style sheets take every color from the theme', () => {
-  const color = /#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/gi;
+  const color =
+    /#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(|(?<=[\s:])(?:white|black)(?![\w-])/gi;
   const found = sheets.flatMap(({ path, text }) =>
     [...text.matchAll(color)].map(
       ({ 0: value, index }) => `${path}:${lineOf(text, index)}: ${value}`,
@@ -119,10 +120,13 @@ test('style sheets take letters and corners from the theme', () => {
   const isShorthand =
     /^var\(--font-size[\w-]*\) \/ var\(--line-height\) var\(--font[\w-]*\)$/;
   const allowed = (property: string, value: string): boolean => {
-    if (value === 'inherit') return true;
+    if (value === 'inherit' || (value === '0' && /radius$/.test(property)))
+      return true;
     if (property === 'font') return isShorthand.test(value);
     const names = tokens.find(([known]) => known.test(property))?.[1];
-    return !names || new RegExp(`^var\\(--${names}[\\w-]*\\)$`).test(value);
+    if (!names) return true;
+    const [, name] = /^var\(--([\w-]+)\)$/.exec(value) ?? [];
+    return !!name?.startsWith(names) && theme.includes(`  --${name}:`);
   };
   const found = sheets.flatMap(({ path, text }) =>
     [...text.matchAll(/(?<=[\s;{])([a-z-]+)\s*:\s*([^;{}]+)(?=[;}])/g)]
@@ -161,7 +165,9 @@ test('every token that is used exists, and every token of the theme is used', ()
 /** Red, green and blue, and how much of what is behind they hide. */
 type Color = [number, number, number, number];
 function colorOf(name: string): Color {
-  const value = new RegExp(`^  --${name}: ([^;]+);`, 'm').exec(theme)?.[1];
+  const value = name.startsWith('#')
+    ? name
+    : new RegExp(`^  --${name}: ([^;]+);`, 'm').exec(theme)?.[1];
   const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
   if (hex) {
     const [red, green, blue] = hex.slice(1).map((part) => parseInt(part, 16));
@@ -222,6 +228,11 @@ test('every text of the theme can be read on what is behind it', () => {
     [['incoming'], ['waiting']],
     [['own'], ['waiting']],
     [['by-agent'], ['agent']],
+    // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
+    [
+      ['#ffffff', 'over-photo'],
+      ['text', 'agent', 'waiting'],
+    ],
     ...people.map((text): [string[], string[]] => [
       [text.replace('-text', '')],
       [text],

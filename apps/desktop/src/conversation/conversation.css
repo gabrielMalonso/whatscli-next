@@ -23,6 +23,7 @@
 
   /* One line, or two when there is more to say. */
   .who {
+    flex: 1;
     min-width: 0;
   }
 
@@ -48,11 +49,18 @@
     user-select: text;
   }
 
+  /* A number or a warning about it is never cut. */
   .detail {
-    overflow: hidden;
+    flex: none;
     font-size: var(--font-size-small);
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .detail.long {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .strip {
@@ -97,6 +105,8 @@
   }
 
   .area {
+    /* The space beside the messages follows this width, not the window's. */
+    container-type: inline-size;
     height: 100%;
     overflow: hidden auto;
     /* Scroller.tsx keeps the place, the same way in every WebKit. */
@@ -163,7 +173,7 @@
     position: relative;
     display: flow-root;
     width: fit-content;
-    max-width: min(80%, var(--bubble-width));
+    max-width: min(86%, var(--bubble-width));
     padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
     border-radius: var(--radius-medium);
     background: var(--incoming);
