@@ -1,4 +1,4 @@
-//! The system's `ssh`, forwarding one account's control socket (as the terminal interface does, #119).
+//! The system's `ssh`, forwarding one account's control socket (as `apps/tui/src/tui-ssh.ts` does).
 //!
 //! Each `ssh` leads its own session, on a terminal whose other end only this process holds.
 //! However the app ends, even killed, the kernel closes that end and hangs `ssh` up, as when

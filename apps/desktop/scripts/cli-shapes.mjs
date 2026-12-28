@@ -2,10 +2,9 @@
  * Writes the shape (field names and types, no values) of the CLI's responses, which the
  * fictional server must match. Run it when the CLI changes them:
  *
- *   node scripts/cli-shapes.mjs [checkout]   # this repository, after `pnpm build` at its root
+ *   node scripts/cli-shapes.mjs [checkout]   # this repository, after `pnpm build` in apps/tui
  *
- * The checkout needs the demo of the terminal interface (#119).
- * It only imports the CLI's demo and response fixtures: no runtime, socket or database.
+ * It only imports the terminal interface's demo and the CLI's response fixtures: no runtime, socket or database.
  */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -15,10 +14,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const cli = resolve(
   process.argv[2] ?? fileURLToPath(new URL('../../..', import.meta.url)),
 );
-const load = (name) =>
-  import(pathToFileURL(`${cli}/dist/test/fixtures/${name}.js`).href);
-const { demoCall, marina, group, helenaLid } = await load('tui-demo');
-const { responseFixtures } = await load('responses');
+const load = (path) =>
+  import(pathToFileURL(`${cli}/apps/tui/dist/${path}.js`).href);
+const { demoCall, marina, group, helenaLid } = await load(
+  'apps/tui/test/fixtures/tui-demo',
+);
+const { responseFixtures } = await load('test/fixtures/responses');
 
 /** Merges examples: every type seen, and each field as required only if always there. */
 function shape(values) {

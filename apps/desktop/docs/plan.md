@@ -2,7 +2,7 @@
 
 ## Goal
 
-One light window to follow and answer several WhatsApp accounts, which agents also operate through the CLI. It should show what WhatsApp Web shows and do what the CLI's terminal interface does ([#119](https://github.com/gabrielMalonso/whatscli-next/pull/119)), use far less memory than one WhatsApp Web tab per account, and be easy to change.
+One light window to follow and answer several WhatsApp accounts, which agents also operate through the CLI. It should show what WhatsApp Web shows and do what the CLI's [terminal interface](../../tui/README.md) does, use far less memory than one WhatsApp Web tab per account, and be easy to change.
 
 ## Decisions (owner, 2026-12-28)
 

@@ -7,6 +7,7 @@
 - Keep this a small, generic WhatsApp CLI for agents. Organization rules, approved-contact lists, scheduling, customer records and downstream integrations belong in their own repositories.
 - Use the pinned Baileys API. Do not introduce another SDK abstraction, plugin framework, elaborate drafts system or multiple-account orchestration. `apps/desktop` only shows several runtimes, as a client of each; this rule still holds for the CLI.
 - One account per data directory. Only the runtime owns the WhatsApp connection and writes SQLite; CLI clients use the private Unix socket.
+- Agents that operate WhatsApp use only the CLI. Open or install the terminal interface (`apps/tui`) or the desktop app (`apps/desktop`) only when the person asks for it explicitly.
 - JSON goes to stdout; diagnostics go to stderr. Preserve the distinction between local, partial, unknown and independently observed state.
 - Never derive a telephone number from a LID or address a recipient by display name. Keep identity provenance and ambiguity explicit.
 - Persist an immutable send intent and message ID before invocation. Preserve idempotency across crashes, concurrent calls and restart. Never automatically resend an uncertain intent.
