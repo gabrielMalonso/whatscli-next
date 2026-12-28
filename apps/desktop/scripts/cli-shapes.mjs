@@ -114,6 +114,18 @@ const source = {
       },
     },
     { editOf: { jid: null, id: null, participant: '' } },
+    // Whom the message and the one it quotes mention, only when they do.
+    {
+      mentions: [''],
+      quote: {
+        reference: { jid: '', id: '', participant: '' },
+        source: '',
+        state: '',
+        text: '',
+        mentions: [''],
+        contentType: '',
+      },
+    },
     // Only what the sender declared; the last two only with `include`.
     {
       media: {
@@ -169,7 +181,8 @@ const linkedPeers = [
 
 /** Puts those fields over a whole example, so the others stay required. */
 function over(example, extra) {
-  if (Array.isArray(extra)) return extra.map((item) => over(example[0], item));
+  if (Array.isArray(extra))
+    return extra.map((item) => over(example?.[0], item));
   if (!extra || typeof extra !== 'object' || !example) return extra;
   const fields = Object.entries(extra);
   return {
