@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
-import { History } from './history.ts';
+import { Histories, History } from './history.ts';
 import { People } from './people.ts';
 
 const jid = '12025550101@s.whatsapp.net';
@@ -40,12 +40,13 @@ function runtime(count: number) {
       state.rows.slice(command.offset, command.offset + command.limit),
     );
   };
-  const history = new History(call, new People(call, '1'), '1', jid);
+  const people = new People(call, '1');
+  const history = new History(call, people, '1', jid);
   const settled = async () => {
     for (let turn = 0; turn < 2000; turn++) await Promise.resolve();
     return history.snapshot();
   };
-  return { state, history, settled };
+  return { state, call, people, history, settled };
 }
 
 test('it opens at the newest page and reads older ones only when asked', async () => {
@@ -103,7 +104,7 @@ test('history that is synced while the chat is open can be reached', async () =>
     await settled();
     state.rows.push(...synced);
     history.refresh();
-    history.seek('m0');
+    history.seek('m0', 1);
     const view = await settled();
     assert.equal(view.messages.length, count + 500);
     assert.equal(view.target?.key, view.messages.at(-1)!.key);
@@ -130,7 +131,13 @@ test('what is on screen is read again after a change', async () => {
   await settled();
   history.older();
   const { messages } = await settled();
-  history.place(messages[200]!.key);
+  history.keep({
+    first: null,
+    last: null,
+    leftAt: messages[0]!.key,
+    key: messages[200]!.key,
+    bottom: 10,
+  });
   state.rows[205]!.reactions = [{ emoji: '🎈' }];
   history.refresh();
   const view = await settled();
@@ -154,7 +161,7 @@ test('a chat that was cleared shows only what is left', async () => {
 
 test('it goes back to a message within a limit, and says when it is not reached', async () => {
   const { state, history, settled } = runtime(3000);
-  history.seek('m2500');
+  history.seek('m2500', 2);
   assert.deepEqual(state.asked, []);
   history.refresh();
   let view = await settled();
@@ -164,17 +171,17 @@ test('it goes back to a message within a limit, and says when it is not reached'
   );
   assert.equal(view.reading, null);
   history.landed();
-  history.seek('m10');
+  history.seek('m10', 3);
   view = await settled();
   assert.equal(view.target, null);
   assert.match(view.notice!, /antiga demais/);
   assert.ok(state.asked.length <= 1 + 20 + 6);
-  history.seek('m2999');
+  history.seek('m2999', 4);
   view = await settled();
   assert.equal(view.notice, null);
   // Chosen again before its highlight ends, it is another target.
   const { target } = view;
-  history.seek('m2999');
+  history.seek('m2999', 5);
   assert.notEqual((await settled()).target, target);
   assert.equal(view.target?.key, view.messages[0]!.key);
 });
@@ -183,9 +190,9 @@ test('a message that is gone or has nothing to show is explained', async () => {
   const { state, history, settled } = runtime(5);
   state.rows[1]!.contentType = 'reactionMessage';
   history.refresh();
-  history.seek('nenhuma');
+  history.seek('nenhuma', 6);
   assert.match((await settled()).notice!, /não aparece mais/);
-  history.seek('m3');
+  history.seek('m3', 7);
   assert.match((await settled()).notice!, /não pode ser mostrada/);
 });
 
@@ -212,7 +219,7 @@ test('a closed chat stops reading', async () => {
   const { state, history, settled } = runtime(3000);
   history.refresh();
   await settled();
-  history.seek('m10');
+  history.seek('m10', 8);
   history.setOpen(false);
   await settled();
   assert.ok(state.asked.length <= 2);
@@ -237,4 +244,35 @@ test('a proven person is one open chat under either identifier, read once', asyn
     view.messages.map((message) => message.jid),
     [jid, jid, jid, jid, lid],
   );
+});
+
+test('each account keeps its open chat, and a message is sought once', async () => {
+  const { state, call, people, settled } = runtime(250);
+  const histories = new Histories(call);
+  const history = histories.of(people, '1', jid);
+  history.refresh();
+  history.seek('m200', 1);
+  await settled();
+  assert.equal(
+    history.snapshot().target?.key,
+    history.snapshot().messages[49]!.key,
+  );
+  // Another account comes on screen, and then this one again.
+  history.setOpen(false);
+  const asked = state.asked.length;
+  assert.notEqual(histories.of(people, '2', jid), history);
+  state.receive(1);
+  await settled();
+  assert.equal(state.asked.length, asked);
+  assert.equal(histories.of(people, '1', jid), history);
+  history.setOpen(true);
+  history.seek('m200', 1);
+  history.refresh();
+  await settled();
+  assert.equal(history.snapshot().messages[0]!.id, 'm250');
+  assert.equal(history.snapshot().target, null);
+  // Another chat takes its place.
+  const other = histories.of(people, '1', '12025550102@s.whatsapp.net');
+  assert.notEqual(other, history);
+  assert.notEqual(histories.of(people, '1', jid), history);
 });
