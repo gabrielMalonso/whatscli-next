@@ -51,7 +51,6 @@ export class Scroller extends Component<Props, State> {
    * that came with it, so sizes come first: the place moved, not the person.
    */
   private readonly check = (): void => {
-    if (this.hidden) return;
     if (this.sizesNow() !== this.arranged) this.restore(this.anchor);
     this.settle();
   };
@@ -86,8 +85,7 @@ export class Scroller extends Component<Props, State> {
   }
 
   override getSnapshotBeforeUpdate(): Anchor | null {
-    if (this.state.leftAt === null) return null;
-    return this.hidden ? this.anchor : this.find();
+    return this.state.leftAt === null ? null : this.find();
   }
 
   override componentDidUpdate(
@@ -110,14 +108,9 @@ export class Scroller extends Component<Props, State> {
           top + Math.min(height, area.clientHeight) / 2 - middle;
       }
     } else this.restore(anchor);
-    if (!this.hidden) this.settle();
+    this.settle();
     const { items } = this.props;
     this.props.onRows(items.slice(...rangeOf(items, this.state)));
-  }
-
-  /** In a narrow window the list can take the whole screen, and rows have no place. */
-  private get hidden(): boolean {
-    return this.area.current!.clientHeight === 0;
   }
 
   private sizesNow(): string {
