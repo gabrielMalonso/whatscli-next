@@ -384,16 +384,19 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
           'lastMessages' in mod ? mod.lastMessages : null,
         ),
         [
-          [
-            {
-              key: {
-                remoteJid: jids.anaLid,
-                id: 'FICTIONAL-REPLY',
-                fromMe: true,
+          {
+            lastMessageTimestamp: T0 - 5,
+            messages: [
+              {
+                key: {
+                  remoteJid: jids.anaLid,
+                  id: 'FICTIONAL-REPLY',
+                  fromMe: true,
+                },
+                timestamp: T0 - 5,
               },
-              messageTimestamp: T0 - 5,
-            },
-          ],
+            ],
+          },
           MARK_READ_RANGE,
         ],
       );

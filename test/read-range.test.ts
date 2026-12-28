@@ -443,11 +443,20 @@ test('reactions, envelopes and system stubs stay out; undecryptable messages cou
   }
 });
 
-test('archive names a history-sync author too, and refuses an unknown one before any intent', async () => {
+test('archive names a history-sync author too, and refuses an unusable one before any intent', async () => {
   const named = fixture(group, [
     {
       ...text('g-history', false, T),
       participant: '200000000000302:4@lid',
+    },
+    // The SDK sends a ready range as it is: the CLI drops the device itself.
+    {
+      ...text('g-own', true, T),
+      key: {
+        id: 'g-own',
+        fromMe: true,
+        participant: '200000000000399:7@lid',
+      },
     },
   ]);
   try {
@@ -455,6 +464,12 @@ test('archive names a history-sync author too, and refuses an unknown one before
       assert.deepEqual(await named.mark('archive', value), {
         last: T,
         messages: [
+          {
+            id: 'g-own',
+            fromMe: true,
+            timestamp: T,
+            participant: '200000000000399@lid',
+          },
           {
             id: 'g-history',
             fromMe: false,
@@ -466,24 +481,26 @@ test('archive names a history-sync author too, and refuses an unknown one before
   } finally {
     await named.close();
   }
-  const anonymous = fixture(group, [text('g-anonymous', false, T)]);
-  try {
-    await assert.rejects(
-      anonymous.mark('archive', true),
-      (error) =>
-        error instanceof CommandError &&
-        error.code === 'PRECONDITION_FAILED' &&
-        error.details?.reason === 'incomplete-message-key',
-    );
-    assert.equal(anonymous.sent.length, 0);
-    assert.equal(
-      await anonymous.runtime.execute({
-        command: 'request',
-        key: 'fictional-archive-1',
-      }),
-      null,
-    );
-  } finally {
-    await anonymous.close();
+  for (const author of [{}, { participant: 'fictional-not-a-jid' }]) {
+    const anonymous = fixture(group, [text('g-anonymous', false, T, author)]);
+    try {
+      await assert.rejects(
+        anonymous.mark('archive', true),
+        (error) =>
+          error instanceof CommandError &&
+          error.code === 'PRECONDITION_FAILED' &&
+          error.details?.reason === 'incomplete-message-key',
+      );
+      assert.equal(anonymous.sent.length, 0);
+      assert.equal(
+        await anonymous.runtime.execute({
+          command: 'request',
+          key: 'fictional-archive-1',
+        }),
+        null,
+      );
+    } finally {
+      await anonymous.close();
+    }
   }
 });

@@ -1534,7 +1534,7 @@
     ]
   },
   "app-state-local-echo": {
-    "input": "The CLI's own archive (newest-second message list) and mark-read (a ready message range in WhatsApp Web's shape: the newest incoming message and a later own reply) through chatModify with a requestId; the fake server accepts each patch at the next version.",
+    "input": "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, through chatModify with a requestId; the fake server accepts each patch at the next version.",
     "shape": [
       "[0] app-state.update = {}",
       "[0] app-state.update.collection = \"regular_low\"",

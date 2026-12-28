@@ -1,11 +1,18 @@
 import {
-  decryptMessageEdit,
-  isEncryptedMessageEdit,
+  messageSecretCrypto,
   normalizeMessageContent,
   proto,
   toNumber,
 } from 'baileys';
 import type { WAMessage, WAMessageUpdate } from 'baileys';
+
+const isEncryptedMessageEdit = (
+  content: proto.IMessage | null | undefined,
+): content is proto.IMessage & {
+  secretEncryptedMessage: proto.Message.ISecretEncryptedMessage;
+} =>
+  content?.secretEncryptedMessage?.secretEncType ===
+  proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT;
 
 /** Legacy envelopes are validated/projected locally; their lossy SDK update
  * must not replace originals inside the SDK buffer before persistence. */
@@ -51,17 +58,21 @@ export function decodeMessageEdit(
       ?.messageSecret;
   if (!secret) return undefined;
   const originalMsgId = original.key.id;
-  if (!originalMsgId) return undefined;
-  for (const originalSenderJid of authors)
-    for (const editorJid of authors) {
+  const { encPayload, encIv } = content.secretEncryptedMessage;
+  if (!originalMsgId || !encPayload || !encIv) return undefined;
+  for (const originalSender of authors)
+    for (const addonSender of authors) {
       try {
-        const decoded = decryptMessageEdit(content.secretEncryptedMessage, {
-          originalSenderJid,
+        // Rejects a secret, IV or payload of the wrong length.
+        const { plaintext } = messageSecretCrypto.decryptAddon(
+          encPayload,
+          encIv,
+          secret,
           originalMsgId,
-          messageSecret: secret,
-          editorJid,
-        });
-        const protocol = decoded.protocolMessage;
+          [{ originalSender, addonSender }],
+          'Message Edit',
+        );
+        const protocol = proto.Message.decode(plaintext).protocolMessage;
         if (
           protocol?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT &&
           protocol.key?.id === original.key.id &&
