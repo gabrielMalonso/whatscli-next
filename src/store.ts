@@ -3413,7 +3413,7 @@ export class Store {
       this.ownSendActivity.stored(jid, id);
   }
 
-  private messageRow(key: WAMessageKey) {
+  messageRow(key: WAMessageKey) {
     if (!key.remoteJid || !key.id || typeof key.fromMe !== 'boolean')
       return undefined;
     return key.fromMe

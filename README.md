@@ -93,18 +93,18 @@ See [Getting started](docs/user/getting-started.md) for data directories, pairin
 
 ## Capabilities
 
-| Area              | What you can do                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Read & search** | List and filter local chats, read message history, search locally stored text, inspect edits, reactions, and deletions.                           |
-| **Identity**      | Resolve international phone numbers, inspect contact identity evidence, and see each proven PN/LID pair as one conversation.                      |
-| **Send & media**  | Send text, quoted replies, documents (up to 64 MiB), and contact cards with durable `--key` idempotency; download received media safely.          |
-| **Chat state**    | Manage read/unread and archive/unarchive state with `--if-latest-incoming` precondition guards and `incoming --after` catch-up loops.             |
-| **Operations**    | Inspect connection and recovery diagnostics, run under `systemd --user`, take online SQLite backups, and enable opt-in local JSONL observability. |
+| Area              | What you can do                                                                                                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Read & search** | List and filter local chats, read message history, search locally stored text, inspect edits, reactions, and deletions.                                                                                                                |
+| **Identity**      | Resolve international phone numbers, inspect contact identity evidence, and see each proven PN/LID pair as one conversation.                                                                                                           |
+| **Send & media**  | Send text, quoted replies, documents (up to 64 MiB), and contact cards with durable `--key` idempotency; received and sent files are kept on your disk from the moment they arrive ([on by default](docs/user/sending.md#kept-media)). |
+| **Chat state**    | Manage read/unread and archive/unarchive state with `--if-latest-incoming` precondition guards and `incoming --after` catch-up loops.                                                                                                  |
+| **Operations**    | Inspect connection and recovery diagnostics, run under `systemd --user`, take online SQLite backups, and enable opt-in local JSONL observability.                                                                                      |
 
 ## Important notes & limitations
 
 - **Unofficial client**: connects to WhatsApp Web via [Baileys](https://github.com/WhiskeySockets/Baileys) and is not affiliated with or endorsed by WhatsApp or Meta.
-- **Local data is not encrypted at rest**: credentials, SQLite databases, QR images, logs, and backups are stored in plaintext inside your private `0700` data directory. Keep them private and out of Git.
+- **Local data is not encrypted at rest**: credentials, SQLite databases, QR images, logs, backups, and every kept photo, video, audio and document are stored in plaintext inside your private `0700` data directory. Keep them private and out of Git.
 - **Honest state boundaries**: local history is always partial, `ok: true` does not prove delivery, and uncertain sends are never retried automatically.
 
 ## Documentation

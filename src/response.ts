@@ -321,6 +321,8 @@ function compactStatus(value: unknown): unknown {
   const result = { ...status };
   if ('observability' in status)
     result.observability = compactObservability(status.observability);
+  // Kept media is only worth a line when it stopped by itself; `media status` has the rest.
+  if (record(status.media)?.paused === null) delete result.media;
   // The envelope carries the active issues and, as `inactiveIssues`, a count of the others.
   if (Array.isArray(status.issueHistory)) delete result.issueHistory;
   return result;

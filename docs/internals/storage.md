@@ -38,3 +38,12 @@ A `known` pair is joined when reading; no row is rewritten. `Store.knownPeer` re
 ## Schema
 
 Schema version is `PRAGMA user_version=1`. `createSchema()` creates all tables and indexes idempotently on open. Do not edit tables directly; unsupported schema versions fail closed without deleting data.
+
+## Kept media
+
+- **Files** (`media-library.ts`): `media/<2 digits>/<SHA-256>`. A file comes in at `media/incoming/<random>` and gets its name only after the SDK checked its MAC, its SHA-256 is the one the message declares, and it is synced. Leftovers in `incoming/` are removed at the start. Reading checks the whole file first; a damaged one is downloaded again.
+- **`media_files`**: hash, size and time. **`media_messages`**: per message `rowid`, its state, hash, link date, attempts and last HTTP status. The disk is the truth: at each start, files that are missing go back to the queue.
+- **Queue** (`media-keeper.ts`): the triggers `media_noted_insert` and `media_noted_update` note a message with a `mediaKey` in the transaction that stores it. Receiving does nothing else, a crash loses nothing, and an older build that opens the database keeps noting. Messages from before the triggers are noted once, in slices of `rowid`.
+- **Downloads** run only while connected and after the offline messages arrived: two for what arrives, one for what expires first. HTTP 403, 404 and 410 end as `expired`. Other failures wait 1 min, 10 min, 1 h, 6 h and then a day each.
+- **Link date**: the `oe` parameter of the link, in hexadecimal seconds. One before the message or more than a year after it is ignored. A link past its date is not tried. The date is no promise: WhatsApp also refuses links that are still good, which `refused` in `media status` counts.
+- **Same file twice**: a message whose hash, encrypted hash and key all equal those of a kept one needs no download. The hash alone is only what the sender says.
