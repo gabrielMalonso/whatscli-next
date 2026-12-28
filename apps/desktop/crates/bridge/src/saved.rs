@@ -59,6 +59,15 @@ pub fn file_name(declared: &str) -> String {
 /// Writes the whole file, readable only by this user, or leaves what was there. It is written
 /// beside its place, so nobody ever finds half of it.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write(path, bytes, mark)
+}
+
+/// The same for a file of the app itself, which nobody downloaded.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write(path, bytes, |_, _| Ok(()))
+}
+
+fn write(path: &Path, bytes: &[u8], mark: fn(&File, u64) -> io::Result<()>) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
     let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let moment = SystemTime::now()

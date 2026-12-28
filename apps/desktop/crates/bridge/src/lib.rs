@@ -10,6 +10,7 @@ mod private;
 mod protocol;
 pub mod saved;
 pub mod settings;
+pub mod transcription;
 mod tunnel;
 
 use std::collections::HashMap;

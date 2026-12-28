@@ -18,6 +18,7 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 
 - Develop and test only against the fictional server. Never connect a test to a real runtime, socket or data directory, and never put real names, numbers, messages, screenshots or account settings in code, tests, commits, PRs or logs.
 - Files of messages stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk unless the person asks: with "Salvar", in the place they choose, or on macOS with "Open with Preview" in Apple's PDF viewer, which leaves a copy in the system's temporary folder ([decision](../../docs/decisions.md)). The app itself never opens a saved file.
+- Nothing leaves for the internet except one voice message at a time, to Groq, on a click ([media](docs/media.md#voice-messages-in-words)). Only `crates/bridge/src/transcription.rs` talks to it. Tests use a fictional Groq; never ask for, read or test with a real key.
 
 ## Checks and style
 

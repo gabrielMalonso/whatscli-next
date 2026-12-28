@@ -246,7 +246,8 @@
     fill: currentcolor;
   }
 
-  .audio .play:disabled {
+  .audio .play:disabled,
+  .transcript button:disabled {
     color: var(--message-soft);
   }
 
@@ -318,8 +319,59 @@
     line-height: var(--icon);
   }
 
-  /* On the line of the length. */
-  .audio-in .meta {
+  .transcript {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2) var(--space);
+    align-items: center;
+    max-width: var(--audio-width);
+  }
+
+  .transcript p {
+    width: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+  }
+
+  .transcript button {
+    font-size: var(--font-size-small);
+  }
+
+  .groq {
+    max-width: var(--reading-width);
+    padding: var(--space-large);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--bubble-radius);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .groq :is(form, label) {
+    display: grid;
+    gap: var(--space);
+  }
+
+  .groq :is(h2, p) {
+    margin: 0;
+  }
+
+  .groq input {
+    padding: var(--space);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--detail-radius);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+  }
+
+  .groq [role='alert'] {
+    color: var(--bad);
+  }
+
+  /* On the line of the length, when nothing stands between them. */
+  .audio + .meta {
     margin-top: calc(-1 * var(--icon));
   }
 

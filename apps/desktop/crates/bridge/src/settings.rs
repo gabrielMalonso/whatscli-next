@@ -1,13 +1,10 @@
 //! The private settings file: which accounts exist and where their runtimes are.
 
-use std::fs::OpenOptions;
-use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::private::socket_path;
+use crate::private::{self, Unread, socket_path};
 
 const MAX_BYTES: u64 = 64 * 1024;
 
@@ -42,37 +39,18 @@ pub enum RemoteDirectory {
 
 /// Reads and validates the file. Errors are for the person, in Portuguese.
 pub fn load(path: &Path) -> Result<Vec<AccountSettings>, String> {
-    let file = OpenOptions::new()
-        .read(true)
-        // O_NONBLOCK: a pipe in its place must not hold the app.
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => {
-                "O arquivo de contas ainda não existe. Veja como criar em docs/accounts.md."
-                    .to_owned()
-            }
-            _ => "Não foi possível abrir o arquivo de contas. Ele deve ser um arquivo comum, seu."
-                .to_owned(),
-        })?;
-    let unreadable = |_| "Não foi possível ler o arquivo de contas.".to_owned();
-    let stat = file.metadata().map_err(unreadable)?;
-    // SAFETY: getuid has no preconditions and cannot fail.
-    if !stat.is_file() || stat.uid() != unsafe { libc::getuid() } {
-        return Err("O arquivo de contas deve ser um arquivo comum, seu.".to_owned());
-    }
-    if stat.mode() & 0o077 != 0 {
-        return Err(
-            "Outros usuários podem abrir o arquivo de contas. Rode chmod 600 nele.".to_owned(),
-        );
-    }
-    let mut text = String::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_string(&mut text)
-        .map_err(unreadable)?;
-    if text.len() as u64 > MAX_BYTES {
-        return Err("O arquivo de contas passa de 64 KiB.".to_owned());
-    }
+    let text = private::read(path, MAX_BYTES).map_err(|why| match why {
+        Unread::Missing => {
+            "O arquivo de contas ainda não existe. Veja como criar em docs/accounts.md."
+        }
+        Unread::Unopened => {
+            "Não foi possível abrir o arquivo de contas. Ele deve ser um arquivo comum, seu."
+        }
+        Unread::NotOwn => "O arquivo de contas deve ser um arquivo comum, seu.",
+        Unread::Shared => "Outros usuários podem abrir o arquivo de contas. Rode chmod 600 nele.",
+        Unread::Unreadable => "Não foi possível ler o arquivo de contas.",
+        Unread::TooLarge => "O arquivo de contas passa de 64 KiB.",
+    })?;
     parse(&text)
 }
 

@@ -1,4 +1,4 @@
-//! The window. It gives the interface eight commands, and nothing else.
+//! The window. It gives the interface ten commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -11,6 +11,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tauri::ipc::{Channel, Response};
 use tauri::{Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Sent, saved, settings,
 };
@@ -52,6 +53,7 @@ struct Shell {
     warned: Mutex<Option<Instant>>,
     /// The address of the document about to be shown. The only one a frame may go to, once.
     document: Arc<Mutex<Option<String>>>,
+    transcriber: Arc<Transcriber>,
 }
 
 #[derive(Serialize)]
@@ -65,6 +67,15 @@ impl From<Fault> for Failure {
         Self {
             code: fault.code(),
             message: fault.message(),
+        }
+    }
+}
+
+impl From<Untold> for Failure {
+    fn from(untold: Untold) -> Self {
+        Self {
+            code: untold.code(),
+            message: untold.message(),
         }
     }
 }
@@ -180,6 +191,38 @@ async fn save_media(
     }
 }
 
+/// The words of an audio of a message, from Groq. The audio goes from here straight there: the
+/// page only says which message it is, and never sees the key.
+#[tauri::command]
+async fn transcribe(
+    shell: State<'_, Shell>,
+    account: String,
+    ticket: String,
+    request: MediaRequest,
+) -> Result<String, Failure> {
+    let transcriber = shell.transcriber.clone();
+    transcriber.check_key()?;
+    let bridge = shell.bridge()?;
+    let media = bridge.media(&account, ticket, request, |_| ()).await?;
+    let mimetype = media.mimetype.ok_or(Fault::MediaType)?;
+    let ask = move || transcriber.words(&media.bytes, mimetype);
+    match tauri::async_runtime::spawn_blocking(ask).await {
+        Ok(words) => Ok(words?),
+        Err(_) => Err(Untold::Answer.into()),
+    }
+}
+
+/// Keeps the key of Groq that the person typed, or forgets the one there is. It never goes back
+/// to the page.
+#[tauri::command]
+fn set_groq_key(shell: State<'_, Shell>, key: Option<&str>) -> Result<(), Failure> {
+    match key {
+        Some(key) => shell.transcriber.keep_key(key)?,
+        None => shell.transcriber.forget_key()?,
+    }
+    Ok(())
+}
+
 /// Lets a frame go to this document, which the page is about to show.
 #[tauri::command]
 fn open_document(shell: State<'_, Shell>, url: String) {
@@ -252,6 +295,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let document = Arc::new(Mutex::new(None));
     app.manage(Shell {
         document: document.clone(),
+        // Beside the accounts, in a file of its own.
+        transcriber: Arc::new(Transcriber::new(path.with_file_name("groq.key"))),
         bridge,
         listener,
         warned: Mutex::default(),
@@ -321,6 +366,8 @@ fn main() {
             cancel_media,
             save_media,
             open_document,
+            transcribe,
+            set_groq_key,
             set_visible
         ])
         .build(tauri::generate_context!())

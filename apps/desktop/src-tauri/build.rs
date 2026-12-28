@@ -8,6 +8,8 @@ fn main() {
         "cancel_media",
         "save_media",
         "open_document",
+        "transcribe",
+        "set_groq_key",
         "set_visible",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))

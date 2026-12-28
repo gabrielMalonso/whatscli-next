@@ -237,6 +237,10 @@ function Open({
     if (emoji === undefined || sameEmoji(emoji, reaction)) return null;
     return emoji ?? reaction;
   };
+  const onCopy = useCallback(
+    (text: string) => void copyText(text, doing),
+    [doing],
+  );
   const scroller = useRef<Scroller>(null);
   const onSend = () => {
     // Until it is read, nobody knows whether the draft is still for this address.
@@ -368,6 +372,7 @@ function Open({
           history={history}
           connected={connected}
           shown={shown}
+          onCopy={onCopy}
         >
           <Scroller
             ref={scroller}
