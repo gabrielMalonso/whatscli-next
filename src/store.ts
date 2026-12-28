@@ -4602,11 +4602,17 @@ export class Store {
     return { ...message, message: orphan.content };
   }
 
-  messageViews(messages: readonly WAMessage[]) {
-    return messages.map((message) => this.messageView(message));
+  messageViews(
+    messages: readonly WAMessage[],
+    options: { mediaPreview?: boolean } = {},
+  ) {
+    return messages.map((message) => this.messageView(message, options));
   }
 
-  messageView(message: WAMessage, options: { reactions?: boolean } = {}) {
+  messageView(
+    message: WAMessage,
+    options: { reactions?: boolean; mediaPreview?: boolean } = {},
+  ) {
     const orphan = this.orphanEdit(message);
     // The envelope stands in for its missing original: the original's deletion
     // and reactions are this content's too.
@@ -4614,6 +4620,7 @@ export class Store {
       this.deletion(message.key) ??
       (orphan ? this.deletion(orphan.target) : undefined);
     return messageOutput(message, {
+      ...(options.mediaPreview ? { mediaPreview: true } : {}),
       ...(deletion ? { deletion } : {}),
       ...(orphan
         ? {

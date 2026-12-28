@@ -30,6 +30,21 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`react`** and its `request`: the send record, with `operation: {kind: "react", jid, target, emoji}` (or `remove: true` instead of `emoji`) and `target: {jid, id, fromMe, participant}`, the message key the reaction named (`participant` is the author of another person's group message, else `null`).
 - **All other commands** (`send*`, `request`, `download`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 
+### `media`
+
+Always `mimetype`, `bytes` and, for a document, `fileName`. The other fields say what the sender's phone declared, and appear only when it did:
+
+| Field             | Meaning                                                     |
+| ----------------- | ----------------------------------------------------------- |
+| `width`, `height` | Pixels of an image, video or sticker                        |
+| `seconds`         | Length of an audio or video                                 |
+| `pages`           | Pages of a document                                         |
+| `voice: true`     | A voice message, not an audio file                          |
+| `animated: true`  | An animated sticker, or a video that plays as a GIF         |
+| `viewOnce: true`  | A message to be seen once; its content belongs on the phone |
+
+An absent field is unknown or does not apply. A client of the socket can also ask `messages` for the thumbnail and the waveform ([overview](../internals/overview.md#media-over-the-socket)); the CLI never prints them.
+
 ### Omitted message defaults
 
 Read optional message fields with defaults (`row.status ?? null`):

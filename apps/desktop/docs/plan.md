@@ -9,7 +9,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **One repository, separate installs.** The app lives in `apps/desktop`, with its own dependencies, lockfiles and checks. Installing the CLI downloads nothing of the app, and the reverse.
 - **A companion of the CLI, not a product by itself.** Having the CLI installed somewhere, with the account paired and its runtime running, is a requirement. The app does not bundle the CLI, pair accounts, or start or upgrade a runtime. When an account cannot connect, it says which case it is, or that it cannot tell, and shows a command without running it.
 - **Tauri 2.** The web side draws, Rust connects. The runtime can be on the same computer or on another one over SSH.
-- **Nothing new in the runtime for the app alone.** What the app needs from the runtime becomes a normal CLI feature, useful for agents too.
+- **Nothing new in the runtime for the app alone.** What the app needs from the runtime becomes a normal CLI feature, useful for agents too. Media is a mode of `download` in the socket protocol, open to any client of the socket but without a command of its own, because the CLI's stdout is JSON ([decision](../../../docs/decisions.md#output-contract)); agents gain the details in `media` and downloads that no longer wait for ever.
 - **Reading comes before acting.**
 - **Audio transcription is built in**, from the [WhatsApp Audio Transcriber](https://github.com/gabrielMalonso/whatsapp-audio-transcriber) (MIT). It sends audio to Groq, so it runs on a click; automatic transcription, if added, is off by default and chosen per account.
 - **The look is steered by use**, so the theme stays in one place: `src/theme.css`.
