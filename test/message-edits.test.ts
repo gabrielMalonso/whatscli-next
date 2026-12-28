@@ -842,3 +842,101 @@ test('deleting a missing original withholds the edit standing in for it, search 
     store.close();
   }
 });
+
+// Decision (docs/decisions.md, identity): a late edit applies to the message
+// the person's other half stores, and stays after a later conflict.
+test('decision: an edit that arrives under the LID replaces its message stored under the PN', () => {
+  const peerPn = '12025550101@s.whatsapp.net';
+  const inPn = original({
+    remoteJid: peerPn,
+    id: 'fictional-original',
+    fromMe: false,
+    participant: '',
+  });
+  const inLid = original();
+  for (const legacy of [false, true])
+    for (const waiting of [false, true]) {
+      const { store } = fixture();
+      try {
+        store.observeMapping(peerPn, peer, 'lid-mapping.update');
+        const envelope = edit(inLid, 14, 'Fictional correction', legacy);
+        const messages = waiting ? [envelope, inPn] : [inPn, envelope];
+        for (const message of messages) store.observeMessage(message);
+        // A repeated delivery changes and records nothing more.
+        store.observeMessage(envelope);
+        const listed = () =>
+          store
+            .messages(peer)
+            .map((row) => [
+              row.key.remoteJid,
+              row.key.id,
+              text(store, row.key),
+            ]);
+        const corrected = [[peerPn, inPn.key.id, 'Fictional correction']];
+        assert.deepEqual(listed(), corrected);
+        assert.deepEqual(
+          store.search('correction', 10, 0).map(({ key }) => key.id),
+          [inPn.key.id],
+        );
+        assert.deepEqual(store.search('typo', 10, 0), []);
+        assert.deepEqual(
+          (store.events(0) as { kind: string; data: unknown }[])
+            .filter(({ kind }) => kind === 'message-joined-change')
+            .map(({ data }) => data),
+          [
+            {
+              change: 'edit',
+              jid: peerPn,
+              id: inPn.key.id,
+              arrivedJid: peer,
+              envelopeId: envelope.key.id,
+            },
+          ],
+        );
+        store.observeMapping('12025550102@s.whatsapp.net', peer, 'message-key');
+        assert.equal(text(store, inPn.key), 'Fictional correction');
+      } finally {
+        store.close();
+      }
+    }
+});
+
+test('an edit under the LID leaves the PN message alone without one exact message of its author in a known pair', () => {
+  const peerPn = '12025550101@s.whatsapp.net';
+  const key = { remoteJid: peerPn, id: 'fictional-original', fromMe: false };
+  const inPn = original({ ...key, participant: '' });
+  const cases: [string, (store: Store) => void, WAMessage?][] = [
+    ['unknown mapping', () => {}],
+    [
+      'conflicting mapping',
+      (store) => {
+        store.observeMapping(peerPn, peer, 'lid-mapping.update');
+        store.observeMapping('12025550102@s.whatsapp.net', peer, 'message-key');
+      },
+    ],
+    [
+      'the ID stored in both halves',
+      (store) => {
+        store.observeMapping(peerPn, peer, 'lid-mapping.update');
+        store.observeMessage(original());
+      },
+    ],
+    [
+      'another author',
+      (store) => store.observeMapping(peerPn, peer, 'lid-mapping.update'),
+      { ...inPn, key: { ...inPn.key, fromMe: true } },
+    ],
+  ];
+  for (const [name, prepare, stored = inPn] of cases)
+    for (const legacy of [false, true]) {
+      const { store } = fixture();
+      try {
+        store.observeMessage(stored);
+        prepare(store);
+        store.observeMessage(edit(original(), 14, 'Fictional change', legacy));
+        assert.equal(text(store, stored.key), 'Fictional typo', name);
+      } finally {
+        store.close();
+      }
+    }
+});

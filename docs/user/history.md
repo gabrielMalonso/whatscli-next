@@ -23,7 +23,7 @@ node dist/src/cli.js group --jid '120363000000000001@g.us'
   - `last-message`: adds `lastMessage: {id, fromMe, timestamp, contentType}` (no text) for the newest stored person message in `messages` order, skipping reactions, protocol/edit envelopes, and system stubs. Use `latestIncoming` (always present on every row) — not `lastMessage` alone — to decide if a chat needs attention.
 - **Ordering and pagination**: sorted by `activityAt` descending, then exact JID ascending. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
 
-A person proven to have both a PN and a LID is [one row and one history](identity.md#one-person-one-conversation), under either JID, with `joined` naming both. Filters, pages, `--after`, `search --jid` and `lastMessage` cover both halves. `unknown` and `conflict` mappings stay two chats.
+A person proven to have both a PN and a LID is [one row and one history](identity.md#one-person-one-conversation), under either JID, with `joined` naming both. Filters, pages, `--after`, `search --jid` and `lastMessage` cover both halves. `unknown` and `conflict` mappings stay two chats. Edits, deletions and reactions that arrive under one JID show on the message stored under the other; an edit or deletion stays there even if the mapping later becomes `conflict`. Clearing a chat on the phone clears only the JID WhatsApp names.
 
 ## Reading messages (`messages`, `search`)
 
