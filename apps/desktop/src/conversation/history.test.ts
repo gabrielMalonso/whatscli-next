@@ -298,11 +298,11 @@ test('what changes between two pages leaves no gap and no repetition', async () 
     );
     const ids = () => history.snapshot().messages.map(({ id }) => id);
     const stored = () => state.rows.map(({ id }) => id);
-    history.refresh();
+    void history.refresh();
     await settled();
     state.receive(350);
     between = moved;
-    history.refresh();
+    void history.refresh();
     await settled();
     // What was read has no hole, and it never says that there is nothing older.
     const last = stored().indexOf(ids().at(-1) ?? '');
@@ -319,7 +319,7 @@ test('what changes between two pages leaves no gap and no repetition', async () 
       `${moved}`,
     );
     // The change that moved them is read next, and going back reaches the first message.
-    history.refresh();
+    void history.refresh();
     await settled();
     while (history.snapshot().hasOlder) {
       history.older();

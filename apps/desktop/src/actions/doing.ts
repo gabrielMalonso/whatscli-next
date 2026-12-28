@@ -58,8 +58,6 @@ export function reactable(
 }
 
 export type Mark = 'archive' | 'mark-read';
-/** What the owner sees of the last action: a passing word, or a problem until it is closed. */
-export type Word = { readonly text: string; readonly problem: boolean };
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -69,7 +67,8 @@ export class Doing {
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
   private readonly marking = new Set<string>();
-  private said: Word | null = null;
+  private said: { readonly text: string } | null = null;
+  private troubles: readonly string[] = [];
 
   constructor(act: Act, account: string) {
     this.act = act;
@@ -86,24 +85,30 @@ export class Doing {
 
   /** The same map until something changes. */
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
-  readonly word = (): Word | null => this.said;
+  /** What was just done. It passes by itself. */
+  readonly word = (): string | null => this.said?.text ?? null;
+  /** What was refused or not confirmed. Each stays until the owner closes them. */
+  readonly problems = (): readonly string[] => this.troubles;
 
   readonly dismiss = (): void => {
-    this.said = null;
+    this.troubles = [];
     this.changed();
   };
 
   readonly warn = (text: string): void => {
-    this.said = { text, problem: true };
+    // Last, also when it was there already.
+    this.troubles = [...this.troubles.filter((item) => item !== text), text];
     this.changed();
   };
 
   readonly confirm = (text: string): void => {
-    const word = { text, problem: false };
+    const word = { text };
     this.said = word;
     this.changed();
     setTimeout(() => {
-      if (this.said === word) this.dismiss();
+      if (this.said !== word) return;
+      this.said = null;
+      this.changed();
     }, confirmedMs);
   };
 
@@ -151,7 +156,6 @@ export class Doing {
       );
     if (!online)
       return this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
-    this.said = null;
     this.setReaction(key, emoji);
     const unconfirmed = 'Sem confirmação ao reagir. Confira no celular.';
     const answer = await this.ask(
@@ -174,7 +178,7 @@ export class Doing {
 
   /**
    * Archives a chat, marks it read, or the reverse, only if nothing arrived after what the
-   * row showed when its menu opened. Null when the row cannot say what that was.
+   * row showed when its menu opened.
    */
   async mark(
     chat: ChatRow,
@@ -182,24 +186,21 @@ export class Doing {
     value: boolean,
     online: boolean,
   ): Promise<void> {
-    const { jid, jids, latestIncoming } = chat;
+    const { jid, jids, title, latestIncoming } = chat;
     if (latestIncoming === undefined) return;
     const state = value ? 'lida' : 'não lida';
+    const named = `“${title}”`;
     const [verb, done] =
       command === 'mark-read'
-        ? [`marcar como ${state}`, `marcada como ${state}`]
+        ? [`marcar ${named} como ${state}`, `marcada como ${state}`]
         : value
-          ? ['arquivar', 'arquivada']
-          : ['desarquivar', 'desarquivada'];
+          ? [`arquivar ${named}`, 'arquivada']
+          : [`desarquivar ${named}`, 'desarquivada'];
     // The row of a person can take the other address meanwhile.
     if (jids.some((item) => this.marking.has(item)))
-      return this.warn(
-        'A mudança anterior desta conversa ainda está a caminho.',
-      );
+      return this.warn(`A mudança anterior de ${named} ainda está a caminho.`);
     if (!online)
       return this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
-    this.said = null;
-    this.changed();
     for (const item of jids) this.marking.add(item);
     const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
     const answer = await this.ask(
@@ -218,7 +219,7 @@ export class Doing {
     if (fields(answer.request)?.attempt !== 'sdk-returned')
       this.warn(unconfirmed);
     else if (fields(answer.feedback)?.latestIncomingChanged === true)
-      this.warn(`Conversa ${done}, mas chegou mensagem nova depois.`);
+      this.warn(`Conversa ${named} ${done}, mas chegou mensagem nova depois.`);
     else this.confirm(`Conversa ${done}`);
   }
 }

@@ -191,6 +191,8 @@ export function List({
     if (steps !== undefined) reveal(model.move(steps));
     else if (
       event.key === 'Enter' &&
+      // Held since a menu, it is still for the menu.
+      !event.repeat &&
       (inBox || event.target === search.current)
     )
       pick(

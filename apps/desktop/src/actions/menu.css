@@ -63,16 +63,23 @@
   background: var(--own);
 }
 
-/* What the last action did, or why it did not. */
-.word {
+/* What the last actions did, or why they did not. */
+.words {
   position: fixed;
   bottom: var(--space-page);
   left: calc(var(--accounts-width) + var(--space-large));
   z-index: 1;
   display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  align-items: flex-start;
+  max-width: calc(var(--list-width) - 2 * var(--space-large));
+}
+
+.word {
+  display: flex;
   gap: var(--space-large);
   align-items: center;
-  max-width: calc(var(--list-width) - 2 * var(--space-large));
   padding: var(--space) var(--space-large);
   border: var(--separator) solid var(--line);
   border-radius: var(--bubble-radius);
@@ -97,7 +104,7 @@
 
 /* Over the open conversation, clear of its text box. */
 @media (max-width: 760px) {
-  .word {
+  .words {
     bottom: calc(var(--send) + 3 * var(--space-large));
   }
 }

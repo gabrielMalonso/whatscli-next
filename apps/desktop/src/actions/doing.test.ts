@@ -59,7 +59,7 @@ test('a reaction is asked once and shows as pending until it was read again', as
   assert.equal(doing.reacting().get(message().key), '👍');
   // A second one cannot overtake it.
   await react('😂');
-  assert.match(doing.word()!.text, /ainda está a caminho/);
+  assert.match(doing.problems().at(-1)!, /ainda está a caminho/);
   assert.equal(asked.length, 1);
   assert.deepEqual(
     { ...asked[0], key: '' },
@@ -97,8 +97,8 @@ test('what was refused and what nobody knows are told apart, and never repeated'
     const done = react('👍');
     answers[0]!.fail(failure);
     await done;
-    assert.match(doing.word()!.text, expected);
-    assert.equal(doing.word()!.problem, true);
+    assert.match(doing.problems().at(-1)!, expected);
+    assert.equal(doing.word(), null);
     assert.equal(asked.length, 1);
     assert.equal(doing.reacting().size, 0);
   }
@@ -107,9 +107,9 @@ test('what was refused and what nobody knows are told apart, and never repeated'
   const done = react('👍');
   answers[0]!.ok({ attempt: 'sdk-returned', acceptance: 'unknown' });
   await done;
-  assert.match(doing.word()!.text, /^Sem confirmação/);
+  assert.match(doing.problems().at(-1)!, /^Sem confirmação/);
   await react('👍', false);
-  assert.match(doing.word()!.text, /sem conexão/);
+  assert.match(doing.problems().at(-1)!, /sem conexão/);
   assert.equal(asked.length, 1);
 });
 
@@ -161,7 +161,7 @@ test('a mark names the newest message its row showed, and is asked once', async 
   const shown = row();
   const first = doing.mark(shown, 'archive', true, true);
   await doing.mark(shown, 'mark-read', true, true);
-  assert.match(doing.word()!.text, /mudança anterior/);
+  assert.match(doing.problems().at(-1)!, /mudança anterior/);
   assert.equal(asked.length, 1);
   assert.deepEqual(
     { ...asked[0], key: '' },
@@ -175,16 +175,16 @@ test('a mark names the newest message its row showed, and is asked once', async 
   );
   answers[0]!.ok({ request: { attempt: 'sdk-returned' }, feedback: {} });
   await first;
-  assert.deepEqual(doing.word(), {
-    text: 'Conversa arquivada',
-    problem: false,
-  });
+  assert.equal(doing.word(), 'Conversa arquivada');
+  // What was done does not take away what the owner has not closed.
+  assert.match(doing.problems()[0]!, /mudança anterior/);
   doing.dismiss();
+  assert.deepEqual(doing.problems(), []);
   const says = async (end: (answer: (typeof answers)[number]) => void) => {
     const done = doing.mark(shown, 'mark-read', false, true);
     end(answers.at(-1)!);
     await done;
-    return doing.word()!.text;
+    return doing.problems().at(-1)!;
   };
   assert.match(
     await says(({ fail }) =>
@@ -194,7 +194,7 @@ test('a mark names the newest message its row showed, and is asked once', async 
         reason: 'newer-incoming',
       }),
     ),
-    /^Não deu para marcar como não lida: chegou mensagem nova/,
+    /^Não deu para marcar “.+” como não lida: chegou mensagem nova/,
   );
   assert.match(
     await says(({ fail }) => fail({ sent: 'unknown' })),

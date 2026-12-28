@@ -172,26 +172,35 @@ function Chats({
           <p className="empty">Escolha uma conversa</p>
         )}
       </main>
-      <LastWord doing={doing} />
+      <LastWords doing={doing} />
     </div>
   );
 }
 
-/** What the last action did. A problem stays until it is closed. */
-function LastWord({ doing }: { doing: Doing }) {
+/** What the last actions did. A problem stays until it is closed. */
+function LastWords({ doing }: { doing: Doing }) {
   const word = useSyncExternalStore(doing.subscribe, doing.word);
-  if (!word) return null;
-  return word.problem ? (
-    <div className="word problem" role="alert">
-      <span>{word.text}</span>
-      <button type="button" onClick={doing.dismiss}>
-        Fechar
-      </button>
+  const problems = useSyncExternalStore(doing.subscribe, doing.problems);
+  return (
+    <div className="words">
+      {problems.length > 0 && (
+        <div className="word problem" role="alert">
+          <div>
+            {problems.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+          </div>
+          <button type="button" onClick={doing.dismiss}>
+            Fechar
+          </button>
+        </div>
+      )}
+      {word && (
+        <p className="word" role="status">
+          {word}
+        </p>
+      )}
     </div>
-  ) : (
-    <p className="word" role="status">
-      {word.text}
-    </p>
   );
 }
 
@@ -249,7 +258,7 @@ export function App({
       )}
       {asked && (
         <p className="closing" popover="manual" ref={showAbove} role="alert">
-          Enviando uma mensagem. Feche de novo para sair assim mesmo.
+          Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.
         </p>
       )}
     </div>

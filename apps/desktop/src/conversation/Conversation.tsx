@@ -58,18 +58,18 @@ export function Conversation({ jid, ...props }: Props) {
   return <Open key={`${id} ${history.jid}`} {...props} history={history} />;
 }
 
+type Selected = { key: string | undefined; text: string };
+
 /** The text selected inside one message, which is then what is copied. */
-function selectedIn(key: string): string {
+function readSelected(): Selected | null {
   const selection = getSelection();
   const node = selection?.anchorNode;
   const row = (node instanceof Element ? node : node?.parentElement)?.closest(
     '[data-key]',
   );
-  return row instanceof HTMLElement &&
-    row.dataset.key === key &&
-    row.contains(selection!.focusNode)
-    ? selection!.toString()
-    : '';
+  return row instanceof HTMLElement && row.contains(selection!.focusNode)
+    ? { key: row.dataset.key, text: selection!.toString() }
+    : null;
 }
 
 function late({ status, online, reason }: AccountView): string | null {
@@ -174,6 +174,8 @@ function Open({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // As the button went down: on macOS, the right button then selects the word under it.
+  const selected = useRef<Selected | null>(null);
   const itemsFor = (message: Message): MenuItem[] => {
     const target = reactable(message, chat);
     const reactions = target
@@ -195,7 +197,8 @@ function Open({
           };
         })
       : [];
-    const text = selectedIn(message.key) || message.text;
+    const picked = selected.current;
+    const text = (picked?.key === message.key && picked.text) || message.text;
     return [
       ...reactions,
       ...(quotable(message, chat)
@@ -321,7 +324,13 @@ function Open({
       ? 'Procurando a mensagem na conversa…'
       : view.notice);
   return (
-    <section className="conversation" aria-label={title}>
+    <section
+      className="conversation"
+      aria-label={title}
+      onMouseDownCapture={() => {
+        selected.current = readSelected();
+      }}
+    >
       <header>
         <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
           <bdi>{title}</bdi>
