@@ -166,7 +166,8 @@ export function createRuntime(
   }
   try {
     store.unreadNumber.seed();
-    // After the seed, which reads activity as a chat's newest known message.
+    // After the seed, which reads activity as a chat's newest known message: a
+    // send there only makes a lower bound weaker, as when it seeds again.
     store.ownSendActivity.fill();
   } catch {
     // Rolled back whole, like the archive repair above.

@@ -8,6 +8,7 @@ import type { WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import type { UnreadBase } from '../src/store-types.js';
 
 // How many unread messages a chat has: docs/internals/read-unread.md.
 
@@ -848,6 +849,12 @@ test('a seeded total with an earlier receipt is not seeded again, and a new rece
     store.set('unread-base', pn, seeded);
     store.unreadNumber.seed();
     assert.equal(seeds(), 2);
+    // The first build with this number noted no receipt: seeded once more.
+    const { seen, ...earlier } = store.get<UnreadBase>('unread-base', pn)!;
+    assert.ok(seen);
+    store.set('unread-base', pn, earlier);
+    for (let start = 0; start < 3; start++) store.unreadNumber.seed();
+    assert.equal(seeds(), 3);
   }));
 
 test('a chat with very many messages from history does not stop the seed', () =>
