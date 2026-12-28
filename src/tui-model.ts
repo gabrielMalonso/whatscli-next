@@ -22,6 +22,7 @@ export type TuiCommand =
           | 'chat'
           | 'contact'
           | 'messages'
+          | 'search'
           | 'events'
           | 'request'
           | 'send'
@@ -79,9 +80,16 @@ export type Outgoing = {
   state: 'sending' | 'sent' | 'uncertain';
   request: RequestRecord | null;
 };
+/** A message the runtime found, with the matched text apart when it can be located. */
+export type FoundMessage = {
+  jid: string;
+  message: Message;
+  excerpt: { before: string; match: string; after: string } | null;
+};
 export type Filter = 'all' | 'unread' | 'archived';
 export type Action =
   | { do: 'open'; jid: string }
+  | { do: 'open-found'; found: FoundMessage }
   | { do: 'filter'; filter: Filter }
   | { do: 'choose'; index: number }
   | {
@@ -117,6 +125,15 @@ const chatPage = 100;
 const listPage = 50;
 const messagePage = 60;
 const idleRefreshMs = 15000;
+/** Typing rests this long before the runtime searches messages. */
+export const searchDelayMs = 250;
+/** Shorter text matches almost every message. */
+export const searchMinimum = 2;
+const foundPage = 50;
+/** How far back a found message is looked for: pages of the runtime's largest size. */
+const seekPage = 100;
+export const seekPages = 20;
+const markMs = 2500;
 /** Runtime answers that prove nothing was sent. */
 const refused = new Set([
   'INVALID_ARGUMENT',
@@ -128,6 +145,39 @@ const refused = new Set([
 
 export const plainSearch = (value: string): string =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * Where the runtime's search, which compares NFKC lowercase text, matched.
+ * Null when that place cannot be mapped back to the text as shown.
+ */
+export function excerpt(text: string, query: string): FoundMessage['excerpt'] {
+  const plain = (value: string) => value.normalize('NFKC').toLowerCase();
+  const safe = safeText(text);
+  const wanted = plain(query);
+  const from = plain(safe).indexOf(wanted);
+  if (from < 0) return null;
+  const to = from + wanted.length;
+  let before = '';
+  let match = '';
+  let after = '';
+  let at = 0;
+  for (const grapheme of graphemes(safe)) {
+    const end = at + plain(grapheme).length;
+    if (end <= from) before += grapheme;
+    else if (at < to) match += grapheme;
+    else after += grapheme;
+    at = end;
+    if (after.length > 300) break;
+  }
+  if (!plain(match).includes(wanted)) return null;
+  const line = (value: string) => value.replace(/\s+/g, ' ');
+  return {
+    // More than the widest list shows, so what is cut here is cut there.
+    before: line(before).trimStart().slice(-300),
+    match: line(match),
+    after: line(after).trimEnd(),
+  };
+}
 
 /** Grouped as WhatsApp writes it, for display only: identifiers keep their digits. */
 export function formatPhone(phone: string): string {
@@ -213,6 +263,9 @@ function latestReaction(
 
 export const messageKey = (message: Message): string =>
   `${message.fromMe} ${message.participant} ${message.id}`;
+
+const sameFound = (a: FoundMessage, b: FoundMessage): boolean =>
+  a.jid === b.jid && messageKey(a.message) === messageKey(b.message);
 
 /** The chats WhatsApp lets this account write to, archive or mark. */
 const writable = (jid: string): boolean =>
@@ -314,6 +367,16 @@ export class Model {
   /** The message the draft answers. It belongs to the chat, like the draft. */
   quote: Message | null = null;
   cursor = 0;
+  /** What the message search is doing; `short` also when nothing is searched. */
+  searching: 'short' | 'waiting' | 'more' | 'done' | 'failed' = 'short';
+  /** The message result the arrows are on, if any. */
+  picked: FoundMessage | null = null;
+  /** The message being brought to the screen, `loaded` once the chat has it. */
+  sought: { key: string; loaded: boolean } | null = null;
+  /** The message highlighted for a moment after it was opened. */
+  marked: string | null = null;
+  /** Whether the list keeps its selection in view; the wheel lets it go. */
+  follow = true;
   menu: Menu | null = null;
   agents = false;
   agentScroll = 0;
@@ -361,7 +424,11 @@ export class Model {
   private wanted = listPage;
   private work: Promise<void> | undefined;
   private side: Promise<void> | undefined;
-  private older: Promise<void> | undefined;
+  private older: Promise<boolean> | undefined;
+  private found: FoundMessage[] = [];
+  /** The search on screen. Answers to any other one are dropped. */
+  private lookup = { query: '', offset: 0, busy: false };
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   /** Archive and read marks waiting for their answer. */
   private changing = 0;
@@ -375,6 +442,7 @@ export class Model {
 
   stop(): void {
     this.stopped = true;
+    clearTimeout(this.searchTimer);
   }
 
   private async ask<T>(command: TuiCommand): Promise<T> {
@@ -392,9 +460,14 @@ export class Model {
     return response.data as T;
   }
 
+  /** What is searched for: spaces around it do not count. */
+  get searchText(): string {
+    return this.query.trim();
+  }
+
   /** The chat rows for the search text, or the loaded list. */
   get visibleChats(): ChatRow[] {
-    const query = plainSearch(this.query.trim());
+    const query = plainSearch(this.searchText);
     if (!query) return this.chats;
     const digits = query.replace(/\D/g, '');
     const number = /^[\d\s+().-]+$/.test(query) || digits.length > 3;
@@ -411,6 +484,31 @@ export class Model {
     );
   }
 
+  /** Message results, newest first, under the list's own rules. */
+  get foundMessages(): FoundMessage[] {
+    return this.found.filter(({ jid }) => {
+      const chat = this.seen.get(jid);
+      return jid !== 'status@broadcast' && (!chat || isListed(chat));
+    });
+  }
+
+  /** The latest row of a chat, or an empty one while it was not read. */
+  row(jid: string): ChatRow {
+    return (
+      this.seen.get(jid) ?? {
+        jid,
+        name: null,
+        contact: null,
+        unread: null,
+        unreadCount: null,
+        archived: null,
+        latestIncoming: undefined,
+        timestamp: null,
+        lastMessage: null,
+      }
+    );
+  }
+
   /** The row of the open chat, or the one shown for the same person; else -1. */
   position(chats: readonly ChatRow[]): number {
     const { current } = this;
@@ -419,6 +517,11 @@ export class Model {
     return exact < 0
       ? chats.findIndex((chat) => samePerson(chat, current))
       : exact;
+  }
+
+  /** A message result is chosen, but its chat is not the open one. */
+  get pickedElsewhere(): boolean {
+    return !!this.picked && this.picked.jid !== this.current?.jid;
   }
 
   /** The other chat of the open chat's person, once any list or search read it. */
@@ -676,14 +779,15 @@ export class Model {
     );
   }
 
-  olderMessages(): void {
+  /** Reads one older page, and answers whether the runtime gave it. */
+  olderMessages(limit = messagePage): Promise<boolean> {
     const jid = this.current?.jid;
-    if (!jid || !this.hasOlder || this.older) return;
-    this.older = (async () => {
+    if (!jid || !this.hasOlder) return Promise.resolve(true);
+    this.older ??= (async () => {
       const page = await this.ask<Message[]>({
         command: 'messages',
         jid,
-        limit: messagePage,
+        limit,
         offset: this.messages.length,
       });
       if (jid !== this.current?.jid) return;
@@ -692,14 +796,20 @@ export class Model {
         ...page.toReversed().filter((item) => !known.has(messageKey(item))),
         ...this.messages,
       ];
-      this.hasOlder = page.length === messagePage;
+      this.hasOlder = page.length === limit;
+      // Pages on the way to a found message change nothing on screen.
+      if (this.sought) return;
       this.changed();
       this.loadDetails();
     })()
-      .catch(() => {})
+      .then(
+        () => true,
+        () => false,
+      )
       .finally(() => {
         this.older = undefined;
       });
+    return this.older;
   }
 
   private addAttempts(
@@ -876,24 +986,134 @@ export class Model {
     this.loadDetails();
   }
 
+  /** Starts over for the text now in the box, once typing rests. */
+  private searchMessages(): void {
+    const query = this.searchText;
+    if (query === this.lookup.query) return;
+    clearTimeout(this.searchTimer);
+    this.lookup = { query, offset: 0, busy: false };
+    this.found = [];
+    this.picked = null;
+    this.searching = 'short';
+    if (graphemes(query).length < searchMinimum) return;
+    this.searching = 'waiting';
+    this.searchTimer = setTimeout(() => {
+      this.searching = 'more';
+      void this.moreFound();
+    }, searchDelayMs);
+  }
+
+  private retryFound(): void {
+    if (this.searching !== 'failed') return;
+    this.searching = 'more';
+    void this.moreFound();
+  }
+
+  /** Reads the next page of message results. */
+  async moreFound(): Promise<void> {
+    const { lookup } = this;
+    if (lookup.busy || this.searching !== 'more') return;
+    lookup.busy = true;
+    let page: Message[] | null = null;
+    try {
+      page = await this.ask<Message[]>({
+        command: 'search',
+        query: lookup.query,
+        limit: foundPage,
+        offset: lookup.offset,
+      });
+    } catch {
+      // Said in the list, where scrolling or typing tries again.
+    }
+    if (lookup !== this.lookup || this.stopped) return;
+    lookup.busy = false;
+    if (page) {
+      lookup.offset += page.length;
+      for (const message of page) {
+        if (message.jid === null) continue;
+        const item: FoundMessage = {
+          jid: message.jid,
+          message,
+          excerpt: excerpt(message.text ?? '', lookup.query),
+        };
+        // A message that arrived since moves the pages by one.
+        if (!this.found.some((other) => sameFound(other, item)))
+          this.found.push(item);
+      }
+      this.searching = page.length === foundPage ? 'more' : 'done';
+    } else this.searching = 'failed';
+    this.changed();
+  }
+
+  /** Opens the exact chat of a found message, scrolled to it. */
+  private async openFound(found: FoundMessage): Promise<void> {
+    this.open(found.jid);
+    this.picked = found;
+    this.marked = null;
+    this.notice = null;
+    const sought = { key: messageKey(found.message), loaded: false };
+    this.sought = sought;
+    if (this.loadingMessages) await this.refresh();
+    const has = () =>
+      this.messages.some((item) => messageKey(item) === sought.key);
+    let failed = this.loadingMessages;
+    let pages = 0;
+    while (
+      this.sought === sought &&
+      !this.stopped &&
+      !failed &&
+      !has() &&
+      this.hasOlder &&
+      pages < seekPages &&
+      // Past its date the chat does not list it anymore.
+      (this.messages[0]?.timestamp ?? Infinity) >=
+        (found.message.timestamp ?? 0)
+    ) {
+      failed = !(await this.olderMessages(seekPage));
+      pages++;
+    }
+    if (this.sought !== sought || this.stopped) return;
+    if (has()) sought.loaded = true;
+    else {
+      this.sought = null;
+      this.warn(
+        failed
+          ? 'O runtime não respondeu, e a mensagem não foi alcançada. Escolha-a de novo para tentar.'
+          : pages === seekPages && this.hasOlder
+            ? 'A mensagem é antiga demais para ser alcançada aqui. Veja no celular.'
+            : 'A mensagem não aparece mais nesta conversa.',
+      );
+    }
+    this.changed();
+    this.loadDetails();
+  }
+
+  /** The screen scrolled to the sought message, or has no bubble for it. */
+  arrived(shown: boolean): void {
+    const { sought } = this;
+    this.sought = null;
+    if (!sought) return;
+    if (shown) {
+      this.marked = sought.key;
+      setTimeout(() => {
+        if (this.marked !== sought.key) return;
+        this.marked = null;
+        this.changed();
+      }, markMs).unref();
+    } else this.warn('A mensagem não pode ser mostrada aqui. Veja no celular.');
+    this.changed();
+  }
+
   open(jid: string): void {
+    this.picked = null;
+    this.sought = null;
     if (this.current?.jid === jid) return;
     if (this.current)
       this.drafts.set(this.current.jid, {
         text: this.draft,
         quote: this.quote,
       });
-    this.current = this.seen.get(jid) ?? {
-      jid,
-      name: null,
-      contact: null,
-      unread: null,
-      unreadCount: null,
-      archived: null,
-      latestIncoming: undefined,
-      timestamp: null,
-      lastMessage: null,
-    };
+    this.current = this.row(jid);
     const { text, quote } = this.drafts.get(jid) ?? { text: '', quote: null };
     this.draft = text;
     this.quote = quote;
@@ -911,17 +1131,25 @@ export class Model {
     if (this.filter === filter) return;
     this.filter = filter;
     this.listScroll = 0;
+    this.follow = true;
     this.wanted = listPage;
     this.chats = [];
     void this.refresh(true);
   }
 
+  /** Arrows open chats as they go, but only choose a message result. */
   private move(delta: number): void {
-    const chats = this.visibleChats;
-    if (!chats.length) return;
-    const index = this.position(chats) + delta;
-    const next = Math.max(0, Math.min(chats.length - 1, index));
-    this.open(chats[next]!.jid);
+    const { picked, visibleChats: chats, foundMessages: found } = this;
+    const total = chats.length + found.length;
+    const index = picked
+      ? chats.length + found.indexOf(picked)
+      : this.position(chats);
+    this.follow = true;
+    if (delta > 0 && index >= total - 1) this.retryFound();
+    if (!total) return;
+    const next = Math.max(0, Math.min(total - 1, index + delta));
+    if (next < chats.length) this.open(chats[next]!.jid);
+    else this.picked = found[next - chats.length]!;
     if (next > chats.length - 10) this.moreChats();
   }
 
@@ -932,6 +1160,8 @@ export class Model {
     else if (area === 'agents') this.agentScroll += direction;
     else {
       this.listScroll += direction;
+      this.follow = false;
+      if (direction > 0) this.retryFound();
       if (this.listScroll > this.chats.length - 30) this.moreChats();
     }
     this.changed();
@@ -941,6 +1171,11 @@ export class Model {
     switch (action.do) {
       case 'open':
         this.open(action.jid);
+        this.focus = 'composer';
+        if (this.narrow) this.agents = false;
+        break;
+      case 'open-found':
+        void this.openFound(action.found);
         this.focus = 'composer';
         if (this.narrow) this.agents = false;
         break;
@@ -955,6 +1190,7 @@ export class Model {
         break;
       case 'bottom':
         this.scroll = 0;
+        this.sought = null;
         break;
       case 'agents':
         this.agents = !this.agents;
@@ -1211,6 +1447,7 @@ export class Model {
     this.cursor = 0;
     this.drafts.delete(jid);
     this.scroll = 0;
+    this.sought = null;
     this.notice = null;
     this.changed();
     try {
@@ -1368,7 +1605,9 @@ export class Model {
         } else if (name === 'enter') {
           const chats = this.visibleChats;
           const chosen = chats[this.position(chats)] ?? chats[0];
-          if (chosen) this.act({ do: 'open', jid: chosen.jid });
+          const found = this.picked ?? (chosen ? null : this.foundMessages[0]);
+          if (found) this.act({ do: 'open-found', found });
+          else if (chosen) this.act({ do: 'open', jid: chosen.jid });
         } else if (name === 'up' || name === 'down')
           this.move(name === 'up' ? -1 : 1);
         else if (name === 'backspace')
@@ -1380,9 +1619,12 @@ export class Model {
         if (name === 'escape') this.query = '';
         else if (name === 'up' || name === 'k') this.move(-1);
         else if (name === 'down' || name === 'j') this.move(1);
-        else if (name === 'enter' || name === 'right') this.focus = 'composer';
-        else if (name === '/') this.focus = 'search';
-        else if (name === 'm') {
+        else if (name === 'enter' || name === 'right') {
+          if (this.picked) this.act({ do: 'open-found', found: this.picked });
+          else this.focus = 'composer';
+        } else if (name === '/') this.focus = 'search';
+        // Another chat's message is chosen: the menu would act on the open one.
+        else if (name === 'm' && !this.pickedElsewhere) {
           const row = this.painted.get(this.current?.jid ?? '');
           if (row) this.openMenu({ chat: row.chat }, row.at, 0);
         } else if (/^[1-3]$/.test(name))
@@ -1409,6 +1651,8 @@ export class Model {
     }
     if (this.query !== before) {
       this.listScroll = 0;
+      this.follow = true;
+      this.searchMessages();
       if (!before) {
         this.pool = null;
         void this.loadPool().catch(() => {});

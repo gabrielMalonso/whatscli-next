@@ -304,6 +304,19 @@ const chats: DemoChat[] = [
   {
     jid: pn(8),
     lines: [
+      // More than two pages of history, to open a message from its start.
+      {
+        ago: 400000,
+        from: pn(8),
+        text: 'Guarde o molde da *cristaleira*, vou precisar dele no ano que vem',
+      },
+      ...Array.from({ length: 170 }, (_, index) => ({
+        ago: 390000 - index * 2000,
+        text: `Medida ${index + 1} conferida`,
+        ...(index % 3
+          ? { from: pn(8) }
+          : { own: 'device' as const, status: 4 }),
+      })),
       {
         ago: 7300,
         from: pn(8),
@@ -571,6 +584,18 @@ export const demoCall: TuiCall = async (command) => {
           command.offset + command.limit,
         ),
       );
+    case 'search': {
+      const plain = (text: string) => text.normalize('NFKC').toLowerCase();
+      return liveResponse(
+        [...history.values()]
+          .flat()
+          .filter(({ text }) =>
+            plain(text ?? '').includes(plain(command.query)),
+          )
+          .toSorted((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
+          .slice(command.offset, command.offset + command.limit),
+      );
+    }
     case 'contact':
       return liveResponse({
         mapping: { status: 'unknown' },

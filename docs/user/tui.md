@@ -29,6 +29,17 @@ It follows WhatsApp Web's main list, over what the runtime stored:
 - When the newest activity is a reaction, the preview names its emoji and message only if one of the chat's latest messages lists that person's reaction at that time. Otherwise it says "atualizou uma reação", which can also be a removed reaction.
 - Phone numbers are grouped for display; search still finds them by digits. A LID without a name stays as its raw identifier, in gray.
 
+## Search
+
+Ctrl+K or `/` searches as WhatsApp Web does, in every chat whatever the filter:
+
+- **Conversas**: chats by name or number. Accents and case do not matter.
+- **Mensagens**: message text and captions, newest first, from the runtime's own [`search`](history.md#reading-messages-messages-search). Case does not matter but **accents do**: `manha` finds the contact "Manhã", not a message that says "manhã". Archived chats' messages appear marked "arquivada".
+
+Messages are searched from 2 characters on, once typing rests for a quarter of a second; spaces around the text do not count. More results load on scrolling. They are a snapshot: type again to include what arrived since.
+
+Up and Down open chats as they go, but only choose a message: Enter or a click opens it. Its exact chat opens at that message, highlighted for a moment, and nothing is marked read. Older history is read as needed, up to about 2000 messages back; when the message is not reached, the chat opens anyway and the notice says why.
+
 ## Menus
 
 Right-click a chat in the list, or the header of the open chat, or press `m` in the list:
@@ -48,18 +59,18 @@ Copying uses the terminal's clipboard sequence (OSC 52), also over SSH; some ter
 
 ## Keys
 
-| Key                       | Action                                                       |
-| ------------------------- | ------------------------------------------------------------ |
-| Up, Down                  | Choose a chat; in the text box, move between lines or scroll |
-| Enter                     | Write in the chosen chat; in the text box, send              |
-| Shift+Enter or Alt+Enter  | New line (Ctrl+J where the terminal does not report it)      |
-| Esc, Tab                  | Back to the list; switch between list and text box           |
-| Ctrl+K or `/`             | Search chats by name or number                               |
-| `m`                       | Menu of the chosen chat; Up, Down, Enter and Esc work in it  |
-| `1` to `3`                | All, unread, archived (in the list)                          |
-| Page Up, Page Down, wheel | Scroll; older messages load at the top                       |
-| Ctrl+O                    | Agents panel                                                 |
-| `q`, Ctrl+C               | Quit (`q` in the list)                                       |
+| Key                       | Action                                                      |
+| ------------------------- | ----------------------------------------------------------- |
+| Up, Down                  | Choose a chat or result; in the text box, move or scroll    |
+| Enter                     | Open the chosen chat or message; in the text box, send      |
+| Shift+Enter or Alt+Enter  | New line (Ctrl+J where the terminal does not report it)     |
+| Esc, Tab                  | Back to the list; switch between list and text box          |
+| Ctrl+K or `/`             | Search chats and messages                                   |
+| `m`                       | Menu of the chosen chat; Up, Down, Enter and Esc work in it |
+| `1` to `3`                | All, unread, archived (in the list)                         |
+| Page Up, Page Down, wheel | Scroll; older messages load at the top                      |
+| Ctrl+O                    | Agents panel                                                |
+| `q`, Ctrl+C               | Quit (`q` in the list)                                      |
 
 The mouse works on chats, filters, search, the text box and the panel. Hold Shift to select text.
 
