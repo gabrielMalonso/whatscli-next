@@ -44,7 +44,7 @@ For a `known` PN/LID pair, a change can arrive under one JID for a message store
 - **Edits and deletions** are written to the row of the stored message and remain after a later conflict ([decision](../decisions.md#identity-and-lid)). `message-joined-change` journals `{change, jid, id, arrivedJid, envelopeId}`: `jid` stores the message and `arrivedJid` is where the change arrived. A deletion is recorded under both JIDs, so edits and quotes kept where it arrived stay hidden too, also after a conflict.
 - **Reactions** are never written across: `reactionEnvelopes` reads both halves, except when the other half stores the same ID.
 - **Waiting**: an edit that arrives before its message is applied when the message is stored in either half. A deletion or an own read receipt does not wait for a message of the other half.
-- **Limits**: a chat cleared on the phone clears only the JID the event names. Edits, deletions and receipts processed by builds before this rule are not repaired.
+- **Limits**: a chat cleared on the phone clears only the JID the event names. Edits, deletions and receipts processed by builds before this rule are not repaired. A deletion that arrives where its message is stored is recorded only there, so an edit or quote kept under the other JID can be readable again after a conflict, and a never applied edit can still match a search.
 
 ## Activity derivation
 
