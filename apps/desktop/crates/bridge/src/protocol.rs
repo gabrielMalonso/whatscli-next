@@ -9,13 +9,14 @@ use serde_json::value::RawValue;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
+use crate::action::{ActionCommand, Failed};
 use crate::private::check_socket;
 
 const MAX_REQUEST: usize = 128 * 1024;
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 
-/// Everything the app may ask a runtime. A command that is not here cannot be written to a
-/// socket. All of them only read.
+/// Everything the app may read from a runtime. A command that is neither here nor in
+/// [`ActionCommand`] cannot be written to a socket.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(
     tag = "command",
@@ -154,7 +155,7 @@ impl Fault {
 }
 
 /// Codes of the CLI's `src/errors.ts`. Anything else is unknown.
-fn known_code(code: Option<&str>) -> &'static str {
+pub fn known_code(code: Option<&str>) -> &'static str {
     [
         "INVALID_ARGUMENT",
         "PRECONDITION_FAILED",
@@ -178,9 +179,9 @@ pub struct Answer {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Request<'a> {
+struct Request<'a, Command> {
     #[serde(flatten)]
-    command: &'a ReadCommand,
+    command: &'a Command,
     #[serde(skip_serializing_if = "Option::is_none")]
     expect_account: Option<&'a str>,
     id: &'a str,
@@ -192,17 +193,30 @@ struct Response {
     ok: bool,
     data: Option<Box<RawValue>>,
     code: Option<String>,
+    details: Option<Details>,
     connection: Option<String>,
     pid: Option<u64>,
 }
 
-/// Asks once. With `expect`, the runtime itself refuses if it holds another account.
-/// The caller sets the time limit.
-pub async fn exchange(
+#[derive(Deserialize)]
+struct Details {
+    reason: Option<String>,
+}
+
+/// A request that can still be given up: nothing was written yet.
+pub struct Ready {
+    stream: UnixStream,
+    id: String,
+    line: Vec<u8>,
+}
+
+/// Connects for one request. With `expect`, the runtime itself refuses if it holds another
+/// account.
+async fn prepare(
     socket: &Path,
-    command: &ReadCommand,
+    command: &impl Serialize,
     expect: Option<&str>,
-) -> Result<Answer, Fault> {
+) -> Result<Ready, Fault> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let id = format!(
         "desktop-{}-{}",
@@ -224,7 +238,17 @@ pub async fn exchange(
         _ => Fault::Unusable,
     };
     check_socket(socket).map_err(refused)?;
-    let mut stream = UnixStream::connect(socket).await.map_err(refused)?;
+    let stream = UnixStream::connect(socket).await.map_err(refused)?;
+    Ok(Ready { stream, id, line })
+}
+
+/// Asks once and reads the answer, which can be a refusal.
+async fn ask(ready: Ready) -> Result<Response, Fault> {
+    let Ready {
+        mut stream,
+        id,
+        line,
+    } = ready;
     stream.write_all(&line).await.map_err(|_| Fault::Closed)?;
     let mut answer = Vec::new();
     BufReader::new(stream)
@@ -243,15 +267,51 @@ pub async fn exchange(
     if response.id.as_deref() != Some(&id) {
         return Err(Fault::Protocol);
     }
+    Ok(response)
+}
+
+impl From<Response> for Answer {
+    fn from(response: Response) -> Self {
+        Self {
+            pid: response.pid,
+            online: response.connection.as_deref() == Some("open"),
+            data: response.data.unwrap_or_else(|| RawValue::NULL.to_owned()),
+        }
+    }
+}
+
+/// Reads once. The caller sets the time limit.
+pub async fn exchange(
+    socket: &Path,
+    command: &ReadCommand,
+    expect: Option<&str>,
+) -> Result<Answer, Fault> {
+    let response = ask(prepare(socket, command, expect).await?).await?;
     if !response.ok {
         return Err(match response.code.as_deref() {
             Some("ACCOUNT_MISMATCH") => Fault::WrongAccount,
             code => Fault::Refused(known_code(code)),
         });
     }
-    Ok(Answer {
-        pid: response.pid,
-        online: response.connection.as_deref() == Some("open"),
-        data: response.data.unwrap_or_else(|| RawValue::NULL.to_owned()),
-    })
+    Ok(response.into())
+}
+
+/// The first half of an action, which still proves that nothing was done when it fails. The
+/// account is always named, so the runtime itself refuses an action meant for another one.
+pub async fn prepare_action(
+    socket: &Path,
+    command: &ActionCommand,
+    account: &str,
+) -> Result<Ready, Fault> {
+    prepare(socket, command, Some(account)).await
+}
+
+/// The second half. From here on, only the runtime can say that nothing was done.
+pub async fn act(ready: Ready) -> Result<Answer, Failed> {
+    let response = ask(ready).await.map_err(Failed::unknown)?;
+    if response.ok {
+        return Ok(response.into());
+    }
+    let reason = response.details.and_then(|details| details.reason);
+    Err(Failed::refused(response.code.as_deref(), reason.as_deref()))
 }

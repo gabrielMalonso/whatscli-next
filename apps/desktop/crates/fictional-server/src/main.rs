@@ -7,7 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fictional_server::{World, listen, serve};
+use fictional_server::{Mood, World, listen, serve};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -75,6 +75,9 @@ async fn main() -> Result<(), Failure> {
     println!("Type 1 or 2, and optionally a text, to receive a message there. Ctrl+C ends.");
     println!("Start the text with @Name to choose the chat by a word of its name: 1 @Clube Oi!");
     println!("Only @ is the newest chat.");
+    println!("Start it with ! to change how the account answers: 1 !normal, 1 !slow 5 (seconds),");
+    println!("!refuse, !uncertain, !lost (sent, but no answer), !offline, !online,");
+    println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         let (account, text) = match line.trim().split_once(' ') {
@@ -85,6 +88,14 @@ async fn main() -> Result<(), Failure> {
             "1" | "2" => {
                 let world = &worlds[usize::from(account == "2")];
                 let mut world = world.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(order) = text.and_then(|text| text.strip_prefix('!')) {
+                    if obey(&mut world, order) {
+                        println!("Account {account}: {order}");
+                    } else {
+                        println!("Unknown order.");
+                    }
+                    continue;
+                }
                 let chat = match text.and_then(|text| text.strip_prefix('@')) {
                     Some(rest) => {
                         let (name, text) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -102,4 +113,21 @@ async fn main() -> Result<(), Failure> {
     }
     // Without a terminal, keep serving.
     std::future::pending().await
+}
+
+fn obey(world: &mut World, order: &str) -> bool {
+    let (order, seconds) = order.split_once(' ').unwrap_or((order, "5"));
+    match order {
+        "normal" => world.set_mood(Mood::Normal),
+        "slow" => world.set_mood(Mood::Slow(seconds.parse().unwrap_or(5))),
+        "refuse" => world.set_mood(Mood::Refuse),
+        "uncertain" => world.set_mood(Mood::Uncertain),
+        "lost" => world.set_mood(Mood::Lost),
+        "offline" => world.set_online(false),
+        "online" => world.set_online(true),
+        "split" => world.set_joined(false),
+        "join" => world.set_joined(true),
+        _ => return false,
+    }
+    true
 }

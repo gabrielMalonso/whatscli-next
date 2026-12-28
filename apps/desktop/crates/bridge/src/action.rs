@@ -1,0 +1,238 @@
+//! What the owner can do in an account. The list is closed and apart from the reads: nothing
+//! here can be asked as a read, and no read can act. Nothing is ever tried twice.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::protocol::Fault;
+
+/// Every key made by the app starts so, which tells the owner's actions from an agent's.
+const KEY: &str = "whatscli-desktop-";
+/// The CLI's own limits (`src/protocol.ts`).
+const MAX_TEXT: usize = 64 * 1024;
+const MAX_ID: usize = 200;
+const MAX_WAIT_MS: u32 = 30_000;
+/// One emoji can join many characters. The runtime checks that it is exactly one.
+const MAX_EMOJI: usize = 128;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(
+    tag = "command",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ActionCommand {
+    Send {
+        key: String,
+        jid: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<Selector>,
+    },
+    React {
+        key: String,
+        jid: String,
+        target: Selector,
+        /// This, or `remove: true`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        emoji: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remove: Option<bool>,
+        wait_ack_ms: u32,
+    },
+    Archive {
+        key: String,
+        jid: String,
+        value: bool,
+        #[serde(deserialize_with = "required")]
+        if_latest_incoming: Option<String>,
+    },
+    MarkRead {
+        key: String,
+        jid: String,
+        value: bool,
+        #[serde(deserialize_with = "required")]
+        if_latest_incoming: Option<String>,
+    },
+}
+
+/// One exact message of the chat.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Selector {
+    id: String,
+    from_me: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    participant: Option<String>,
+}
+
+/// Null is an answer, "there is no incoming message", but leaving the guard out is not.
+fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(value)
+}
+
+impl ActionCommand {
+    /// Refuses what the interface should never ask, before any socket is touched.
+    pub fn check(&self) -> Result<(), Fault> {
+        let (key, jid, valid) = match self {
+            Self::Send {
+                key,
+                jid,
+                text,
+                quote,
+            } => (
+                key,
+                jid,
+                !text.trim().is_empty()
+                    && text.len() <= MAX_TEXT
+                    && quote.as_ref().is_none_or(Selector::valid),
+            ),
+            Self::React {
+                key,
+                jid,
+                target,
+                emoji,
+                remove,
+                wait_ack_ms,
+            } => (
+                key,
+                jid,
+                target.valid()
+                    && *wait_ack_ms <= MAX_WAIT_MS
+                    && match (emoji, remove) {
+                        (Some(emoji), None) => !emoji.is_empty() && emoji.len() <= MAX_EMOJI,
+                        (None, Some(remove)) => *remove,
+                        _ => false,
+                    },
+            ),
+            Self::Archive {
+                key,
+                jid,
+                if_latest_incoming,
+                ..
+            }
+            | Self::MarkRead {
+                key,
+                jid,
+                if_latest_incoming,
+                ..
+            } => (key, jid, if_latest_incoming.as_deref().is_none_or(valid_id)),
+        };
+        if valid && valid_key(key) && valid_chat(jid) {
+            Ok(())
+        } else {
+            Err(Fault::NotAllowed)
+        }
+    }
+}
+
+impl Selector {
+    fn valid(&self) -> bool {
+        valid_id(&self.id) && self.participant.as_deref().is_none_or(valid_chat)
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_ID
+}
+
+/// The prefix and a UUID, so that no two actions share a key.
+fn valid_key(key: &str) -> bool {
+    key.strip_prefix(KEY).is_some_and(|id| {
+        id.len() == 36
+            && id.bytes().enumerate().all(|(index, byte)| match index {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_hexdigit(),
+            })
+    })
+}
+
+/// A person or a group: never status posts or channels.
+fn valid_chat(jid: &str) -> bool {
+    let Some((user, server)) = jid.split_once('@') else {
+        return false;
+    };
+    let digits = |extra: &[u8]| {
+        !user.is_empty()
+            && user.len() <= 64
+            && user
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || extra.contains(&byte))
+    };
+    match server {
+        "s.whatsapp.net" | "lid" => digits(b""),
+        "g.us" => digits(b"-"),
+        _ => false,
+    }
+}
+
+/// Whether an action that failed can have happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sent {
+    /// It was never asked, or the runtime said that it refused.
+    No,
+    /// It was asked, and nobody knows what came of it. It must not be asked again.
+    Unknown,
+}
+
+/// Why an action has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed {
+    pub fault: Fault,
+    pub sent: Sent,
+    /// The runtime's reason for refusing, when it is one the app knows.
+    pub reason: Option<&'static str>,
+}
+
+impl Failed {
+    /// Before a byte was written.
+    pub fn unsent(fault: Fault) -> Self {
+        Self {
+            fault,
+            sent: Sent::No,
+            reason: None,
+        }
+    }
+
+    pub fn unknown(fault: Fault) -> Self {
+        Self {
+            fault,
+            sent: Sent::Unknown,
+            reason: None,
+        }
+    }
+
+    /// The runtime answered that it did not do it. Only these codes prove that nothing was
+    /// done; a failure inside the runtime can come after the message left.
+    pub fn refused(code: Option<&str>, reason: Option<&str>) -> Self {
+        let code = match code {
+            Some("ACCOUNT_MISMATCH") => return Self::unsent(Fault::WrongAccount),
+            Some("INVALID_ARGUMENT") => "INVALID_ARGUMENT",
+            Some("KEY_CONFLICT") => "KEY_CONFLICT",
+            Some("PRECONDITION_FAILED") => "PRECONDITION_FAILED",
+            code => return Self::unknown(Fault::Refused(crate::protocol::known_code(code))),
+        };
+        Self {
+            fault: Fault::Refused(code),
+            sent: Sent::No,
+            reason: REASONS.into_iter().find(|known| Some(*known) == reason),
+        }
+    }
+}
+
+/// `details.reason` of the CLI's refusals. Anything else is not passed on.
+const REASONS: [&str; 12] = [
+    "connection-not-open",
+    "recipient-not-allowed",
+    "recipient-not-observed",
+    "mapping-conflict",
+    "newer-incoming",
+    "unavailable-incoming",
+    "incomplete-message-key",
+    "no-timestamped-message",
+    "target-not-reactable",
+    "cross-domain-route",
+    "community-announcement-group",
+    "group-not-verified",
+];

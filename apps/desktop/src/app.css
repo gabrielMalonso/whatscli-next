@@ -23,6 +23,18 @@ body {
   height: 100%;
 }
 
+.closing {
+  position: fixed;
+  bottom: var(--space-page);
+  left: 50%;
+  padding: var(--space) var(--space-large);
+  border: var(--separator) solid var(--waiting);
+  border-radius: var(--bubble-radius);
+  background: var(--selected);
+  color: var(--waiting);
+  transform: translateX(-50%);
+}
+
 .accounts {
   overflow: hidden auto;
   background: var(--surface);

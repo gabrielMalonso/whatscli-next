@@ -1,10 +1,10 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. It only reads: it asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and nothing that marks or sends. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The only action is `send`, when the person presses Enter or the button. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What it shows
 
-- **Gray** is received. **Green** is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
+- **Gray** is received. **Green** is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
@@ -20,7 +20,27 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - It reads again when the bridge says that the account changed: the newest page, more until something known, and the page on screen. There are no timers.
 - At the end it follows new messages, and stays there when the window changes size. Elsewhere it keeps the place, and a button goes to the newest ones.
 - Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
-- A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting, reacting and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
+- A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting uses, and reacting and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
+
+## Writing
+
+`Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
+
+- **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed.
+- **Answers**: the arrow beside a message. It is offered only for what the runtime can quote: text and captions, stored where the answer will go. Esc or the X cancels it.
+- **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
+- **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
+
+| On screen                                    | What is known                                                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Clock                                        | On its way, or the runtime handed it to WhatsApp without an answer yet                                     |
+| Ticks                                        | What the runtime says of the message, as for any other                                                     |
+| "Não confirmada"                             | Nobody knows whether it left. It is never sent again, here or by the bridge, and there is no button for it |
+| "Não enviada", with the text back in its box | It is proven that nothing left: the runtime refused it, or was never asked                                 |
+
+A message on its way is not part of the history. It goes away when the runtime lists it, found by its ID or by its key in the journal. After a change in the account, an unconfirmed one is looked up by its key (`request`), which only reads.
+
+**Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
 
 ## Speed and memory
 
@@ -28,6 +48,9 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 
 ## Limits
 
+- WhatsApp keeps drafts when it is closed; this app does not.
+- A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
+- A group where only administrators write is not known before sending.
 - **Edited messages** show their current text without a mark. The runtime says that a message was edited only when it does not have the original.
 - **Duration of audio and video**: the runtime does not give it.
 - A photo, a file or a poll shows only what the runtime projects as text: the content of polls, places and events is not there.

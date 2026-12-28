@@ -2,8 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
 import { App, Problem } from './App.tsx';
-import { call, setVisible, subscribe } from './bridge.ts';
+import { act, call, setVisible, subscribe } from './bridge.ts';
+import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
+import { Writings } from './conversation/writing.ts';
 import { Lists } from './list/model.ts';
 import './theme.css';
 import './app.css';
@@ -13,6 +15,8 @@ const root = createRoot(document.getElementById('root')!);
 const accounts = new Accounts(call);
 const everyone = new Everyone(call);
 const lists = new Lists(call, everyone);
+const writings = new Writings(act, call);
+const closing = new Closing();
 
 document.addEventListener('visibilitychange', () => {
   void setVisible(!document.hidden);
@@ -21,11 +25,17 @@ subscribe((event) => {
   accounts.receive(event);
   everyone.receive(event);
   lists.receive(event);
-}).then(
+  writings.receive(event);
+}, closing.show).then(
   () =>
     root.render(
       <StrictMode>
-        <App accounts={accounts} lists={lists} />
+        <App
+          accounts={accounts}
+          lists={lists}
+          writings={writings}
+          closing={closing}
+        />
       </StrictMode>,
     ),
   (reason: unknown) => root.render(<Problem reason={String(reason)} />),
