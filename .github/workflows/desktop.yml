@@ -1,8 +1,16 @@
 name: Desktop app
 
-# ci.yml calls this when a change touches the app.
+# ci.yml calls this for Linux when a change touches the app. macOS runs apart, after a merge or by
+# hand: GitHub often has no macOS machine free, and a cancelled job must not hold a pull request.
 on:
   workflow_call:
+    inputs:
+      called:
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +30,7 @@ env:
 jobs:
   linux:
     name: Desktop app on Linux
+    if: ${{ inputs.called || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps: &steps
@@ -69,6 +78,7 @@ jobs:
 
   macos:
     name: Desktop app on macOS
+    if: ${{ !inputs.called }}
     runs-on: macos-15
     timeout-minutes: 30
     steps: *steps

@@ -22,7 +22,7 @@ The [CI workflow](.github/workflows/ci.yml) runs these checks without an account
 
 The terminal interface in [`apps/tui`](apps/tui/AGENTS.md) has its own package, checks and CI job. It compiles modules of `src/`, so its job also runs when those change.
 
-The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which CI calls only when the app changes. The `All checks` job passes when every job that a change needed has passed.
+The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which CI calls only when the app changes. It builds on Linux there, and on macOS after a merge, so `All checks` does not wait for macOS. The `All checks` job passes when every job that a change needed has passed.
 
 ### What the checks look for
 
