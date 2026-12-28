@@ -1,6 +1,7 @@
 import { Tiktoken } from 'js-tiktoken/lite';
 import o200k from 'js-tiktoken/ranks/o200k_base';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatResponse } from '../src/response.js';
@@ -52,7 +53,9 @@ const scenarios = responseFixtures.map(({ name, action, response }) => {
  * --limit 1 per row. New: one chats --kind direct --include call.
  */
 function triage() {
-  const directory = mkdtempSync(join(tmpdir(), 'benchmark-triage-'));
+  const directory = mkdtempSync(
+    join(realpathSync(tmpdir()), 'benchmark-triage-'),
+  );
   const store = new Store(directory);
   try {
     const at = 1700000000;
@@ -168,6 +171,13 @@ process.stdout.write(
       truncation: 'none',
       limits:
         'Fictional fixtures; payload tokens only, not model-specific billing or chat/tool framing. No claim of exact GPT-6.1 token counts.',
+      help: measure(
+        JSON.parse(
+          execFileSync(process.execPath, ['dist/src/cli.js', 'help'], {
+            encoding: 'utf8',
+          }),
+        ),
+      ),
       scenarios,
       triage: triage(),
     },

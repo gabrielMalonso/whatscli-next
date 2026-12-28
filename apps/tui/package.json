@@ -18,6 +18,7 @@
     "test": "pnpm build && node --test \"dist/apps/tui/test/*.test.js\"",
     "demo": "node dist/apps/tui/test/fixtures/tui-demo-cli.js",
     "lint": "../../node_modules/.bin/eslint --max-warnings 0 \"{src,test}/**/*.ts\" eslint.config.mjs",
+    "knip": "../../node_modules/.bin/knip",
     "format:check": "../../node_modules/.bin/prettier --check \"{src,test}/**/*.ts\" \"*.{mjs,json,md}\" pnpm-workspace.yaml",
     "format": "../../node_modules/.bin/prettier --write \"{src,test}/**/*.ts\" \"*.{mjs,json,md}\" pnpm-workspace.yaml"
   },
