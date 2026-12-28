@@ -1096,7 +1096,7 @@ export class Store {
       this.acceptArchive(
         request.key,
         request.operation.jid,
-        request.appStateResponse.serverVersion,
+        request.appStateResponse,
       );
   }
 
@@ -1106,7 +1106,11 @@ export class Store {
    * puts the requested value in effect, with that basis, until a newer
    * observation or intent. Only while it is still the chat's current intent.
    */
-  private acceptArchive(key: string, jid: string, serverVersion: number): void {
+  private acceptArchive(
+    key: string,
+    jid: string,
+    response: { serverVersion: number; receivedAt: number },
+  ): void {
     const pending = this.get<PendingChatState>('pending-chat', jid);
     const intent = pending?.archived;
     if (!pending || intent?.key !== key) return;
@@ -1114,13 +1118,131 @@ export class Store {
       source: 'server-accepted',
       key,
       value: intent.value,
-      serverVersion,
-      at: Date.now(),
+      serverVersion: response.serverVersion,
+      at: response.receivedAt,
     };
     delete pending.archived;
     this.setOrClear('pending-chat', jid, pending);
     this.set('archive-basis', jid, basis);
     this.event('chat-archive-effective', { jid, ...basis });
+  }
+
+  /**
+   * One-off repair, run once per data directory when the runtime starts. Builds
+   * before #82 stored a version-matched archive response without applying it,
+   * so the intent stayed pending forever. Applies it now through
+   * `acceptArchive`, unless something after the intent may have undone it: a
+   * chat wrongly shown as archived hides its messages, so any doubt leaves the
+   * chat pending. One transaction with its completion marker; sends nothing.
+   */
+  repairAcceptedArchives(): void {
+    const marker = 'accepted-archives';
+    if (this.get<unknown>('store-repair', marker) !== undefined) return;
+    this.transaction(() => {
+      const counts = { accepted: 0, skipped: 0 };
+      const candidates = this.ids('pending-chat').flatMap((jid) => {
+        const intent = this.get<PendingChatState>(
+          'pending-chat',
+          jid,
+        )?.archived;
+        if (!intent) return [];
+        const request = this.request(intent.key);
+        const response = request?.appStateResponse;
+        return request?.operation.kind === 'archive' &&
+          response?.status === 'version-matched'
+          ? [{ jid, intent, response }]
+          : [];
+      });
+      const newest = candidates.length
+        ? this.newestArchiveEvidence()
+        : new Map<string, number>();
+      for (const { jid, intent, response } of candidates) {
+        if (
+          intent.superseded ||
+          !this.chat(jid) ||
+          this.archiveMayBeUndone(jid, intent, newest)
+        ) {
+          counts.skipped++;
+          continue;
+        }
+        this.acceptArchive(intent.key, jid, response);
+        const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
+        delete sdkReported.archived;
+        this.setOrClear('sdk-chat-state', jid, sdkReported);
+        counts.accepted++;
+      }
+      if (candidates.length) this.event('accepted-archives-repaired', counts);
+      this.set('store-repair', marker, { at: Date.now(), ...counts });
+    });
+  }
+
+  /**
+   * Whether anything after an archive intent, in its chat or in a JID ever
+   * mapped to it, may have undone it. Starts at the intent, not the response:
+   * what arrived in between has no provable order. A message counts whatever
+   * its kind and the `unarchiveChats` setting now: older builds derived nothing
+   * from their own sends, nor the SDK from a message it could not decrypt, and
+   * past values of the setting are not recorded.
+   */
+  private archiveMayBeUndone(
+    jid: string,
+    intent: { key: string; value: boolean },
+    newest: ReadonlyMap<string, number>,
+  ): boolean {
+    const attempt = this.statement(
+      `SELECT sequence,at FROM events WHERE kind='operation-attempt'
+        AND json_extract(json,'$.key')=? ORDER BY sequence LIMIT 1`,
+    ).get(intent.key);
+    if (!attempt) return true;
+    const undoing = intent.value
+      ? ['deleted', 'unarchived', 'message']
+      : ['deleted', 'archived'];
+    const linked = this.statement(
+      'SELECT lid AS jid FROM identity_mappings WHERE pn=?1 UNION SELECT pn FROM identity_mappings WHERE lid=?1',
+    )
+      .all(jid)
+      .map((row) => String(row.jid));
+    return [jid, ...linked].some(
+      (id) =>
+        undoing.some(
+          (what) =>
+            (newest.get(`${what} ${id}`) ?? 0) > Number(attempt.sequence),
+        ) ||
+        // History sync stores messages without journaling their keys. Not the
+        // same second: a reply sent just before its archive shares it.
+        (intent.value &&
+          this.statement(
+            'SELECT 1 FROM messages WHERE jid=? AND timestamp>? LIMIT 1',
+          ).get(id, Math.floor(Number(attempt.at) / 1000)) !== undefined),
+    );
+  }
+
+  /** Last journal sequence of each `<what> <jid>` that can change an archive. */
+  private newestArchiveEvidence(): Map<string, number> {
+    const archived = (value: string) =>
+      `CASE ${value} WHEN 1 THEN 'archived' WHEN 0 THEN 'unarchived' END`;
+    return new Map(
+      this.statement(
+        `SELECT what||' '||jid AS id,MAX(sequence) AS sequence FROM (
+          SELECT 'deleted' AS what,d.value AS jid,sequence
+            FROM events e,json_each(e.json) d WHERE kind='chats.delete'
+          UNION ALL
+          SELECT ${archived("json_extract(c.value,'$.archived')")},json_extract(c.value,'$.id'),sequence
+            FROM events e,json_each(e.json) c WHERE kind='chats.update'
+          UNION ALL
+          SELECT ${archived("json_extract(json,'$.action.archived')")},json_extract(json,'$.jid'),sequence
+            FROM events WHERE kind='app-state.chat-action' AND json_extract(json,'$.source')='sync'
+          UNION ALL
+          SELECT 'message',json_extract(k.value,'$.remoteJid'),sequence
+            FROM events e,json_each(e.json,'$.keys') k WHERE kind='messages.upsert'
+          UNION ALL
+          SELECT 'message',json_extract(json,'$.jid'),sequence
+            FROM events WHERE kind='operation-attempt' AND json_extract(json,'$.messageId') IS NOT NULL
+        ) WHERE what IS NOT NULL AND jid IS NOT NULL GROUP BY what,jid`,
+      )
+        .all()
+        .map((row) => [String(row.id), Number(row.sequence)]),
+    );
   }
 
   /**

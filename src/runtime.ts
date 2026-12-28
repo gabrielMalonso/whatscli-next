@@ -133,6 +133,12 @@ export function createRuntime(
       ? undefined
       : recipientJid(options.allowedJid);
   const store = new Store(options.dataDir);
+  try {
+    store.repairAcceptedArchives();
+  } catch {
+    // Rolled back whole; no details, never blocks the start, retried on the next one.
+    store.event('accepted-archives-repair-failed', {});
+  }
   const auth = sqliteAuth(store);
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
