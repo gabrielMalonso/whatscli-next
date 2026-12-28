@@ -1,0 +1,403 @@
+//! One account: its link, its confirmed number and its journal. Nothing here is shared with
+//! another account.
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use tokio::sync::{Notify, Semaphore};
+use tokio::time::timeout;
+
+use crate::help::{self, Help};
+use crate::private::socket_path;
+use crate::protocol::{Answer, Fault, Include, ReadCommand, exchange};
+use crate::settings::{AccountSettings, Place, RemoteDirectory};
+use crate::tunnel::{Tunnel, remote_directory};
+use crate::{Event, Options, Sink};
+
+/// Calls of the interface at once, per account. The journal has its own turn, so slow calls
+/// never stop it.
+const CALLS: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    Connecting,
+    Connected,
+    Offline,
+    WrongAccount,
+}
+
+/// What the interface knows about an account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountState {
+    /// The expected number, which identifies the account everywhere in the app.
+    pub account: String,
+    pub name: String,
+    /// The SSH host, or null for a runtime on this machine.
+    pub host: Option<String>,
+    pub status: Status,
+    /// Whether the runtime is connected to WhatsApp; null while that is unknown.
+    pub online: Option<bool>,
+    pub reason: Option<String>,
+    /// For the person to run, never run here.
+    pub command: Option<String>,
+}
+
+/// A confirmed runtime. Without one, nothing is asked.
+#[derive(Clone, PartialEq, Eq)]
+struct Link {
+    socket: Arc<Path>,
+    /// The account's own, on its machine.
+    directory: Arc<str>,
+    pid: Option<u64>,
+}
+
+pub struct Account {
+    settings: AccountSettings,
+    options: Arc<Options>,
+    visible: Arc<AtomicBool>,
+    sink: Sink,
+    current: Mutex<(AccountState, Option<Link>)>,
+    calls: Semaphore,
+    /// Ends the current wait: the window came back, or the link was lost.
+    pub wake: Notify,
+}
+
+impl Account {
+    pub fn new(
+        settings: AccountSettings,
+        options: Arc<Options>,
+        visible: Arc<AtomicBool>,
+        sink: Sink,
+    ) -> Self {
+        let state = AccountState {
+            account: settings.number.clone(),
+            name: settings.name.clone(),
+            host: match &settings.place {
+                Place::Local(_) => None,
+                Place::Remote { host, .. } => Some(host.clone()),
+            },
+            status: Status::Connecting,
+            online: None,
+            reason: None,
+            command: None,
+        };
+        Self {
+            settings,
+            options,
+            visible,
+            sink,
+            current: Mutex::new((state, None)),
+            calls: Semaphore::new(CALLS),
+            wake: Notify::new(),
+        }
+    }
+
+    fn current(&self) -> MutexGuard<'_, (AccountState, Option<Link>)> {
+        self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn state(&self) -> AccountState {
+        self.current().0.clone()
+    }
+
+    fn link(&self) -> Option<Link> {
+        self.current().1.clone()
+    }
+
+    fn set(&self, status: Status, online: Option<bool>, help: Option<Help>, link: Option<Link>) {
+        let (reason, command) = help.map_or((None, None), |help| (Some(help.reason), help.command));
+        let state = {
+            let mut current = self.current();
+            let state = AccountState {
+                status,
+                online,
+                reason,
+                command,
+                ..current.0.clone()
+            };
+            current.1 = link;
+            if state == current.0 {
+                return;
+            }
+            current.0 = state.clone();
+            state
+        };
+        (self.sink)(Event::State(state));
+    }
+
+    fn lose(&self, directory: &str, fault: &Fault) {
+        let status = match fault {
+            Fault::WrongAccount => Status::WrongAccount,
+            Fault::Restarted => Status::Connecting,
+            _ => Status::Offline,
+        };
+        let help = help::runtime(&self.settings, directory, fault);
+        self.set(status, None, Some(help), None);
+    }
+
+    /// Keeps the account connected for as long as the app runs.
+    pub async fn run(&self) -> Infallible {
+        match &self.settings.place {
+            Place::Local(directory) => {
+                // The settings already checked the length.
+                let socket = socket_path(directory).unwrap_or_default();
+                self.serve(&socket, &directory.to_string_lossy()).await
+            }
+            Place::Remote { host, directory } => self.keep_tunnel(host, directory).await,
+        }
+    }
+
+    async fn keep_tunnel(&self, host: &str, directory: &RemoteDirectory) -> Infallible {
+        let mut found = None;
+        let mut retry = self.options.retry;
+        loop {
+            let reason = match self.open_tunnel(host, directory, &mut found).await {
+                Ok((mut tunnel, remote)) => {
+                    retry = self.options.retry;
+                    let socket = tunnel.socket().to_owned();
+                    tokio::select! {
+                        reason = tunnel.ended(host) => reason,
+                        never = self.serve(&socket, &remote) => match never {},
+                    }
+                }
+                Err(reason) => reason,
+            };
+            self.set(Status::Offline, None, Some(help::ssh(host, reason)), None);
+            self.wait(retry).await;
+            retry = (retry * 2).min(self.options.max_retry);
+        }
+    }
+
+    async fn open_tunnel(
+        &self,
+        host: &str,
+        directory: &RemoteDirectory,
+        found: &mut Option<String>,
+    ) -> Result<(Tunnel, String), String> {
+        let Options { ssh, open, .. } = &*self.options;
+        let remote = match found {
+            Some(remote) => remote,
+            None => found.insert(remote_directory(ssh, host, directory, *open).await?),
+        };
+        let tunnel = Tunnel::open(ssh, host, remote, *open).await?;
+        Ok((tunnel, remote.clone()))
+    }
+
+    /// Confirms the account and watches its journal, again after every loss.
+    async fn serve(&self, socket: &Path, directory: &str) -> Infallible {
+        let socket: Arc<Path> = socket.into();
+        let directory: Arc<str> = directory.into();
+        loop {
+            let (fault, wait) = match self.confirm(&socket, &directory).await {
+                Ok(sequence) => match self.watch(sequence).await {
+                    // It answered a moment ago, so confirm the new process at once.
+                    Fault::Restarted => (Fault::Restarted, Duration::ZERO),
+                    fault => (fault, self.options.retry),
+                },
+                Err(fault) => (fault, self.options.retry),
+            };
+            self.lose(&directory, &fault);
+            self.wait(if fault == Fault::WrongAccount {
+                self.options.max_retry
+            } else {
+                wait
+            })
+            .await;
+        }
+    }
+
+    /// Allows other commands only after `status` named the expected account. Returns the
+    /// journal position from before the interface reads anything, so no change is missed.
+    async fn confirm(&self, socket: &Arc<Path>, directory: &Arc<str>) -> Result<u64, Fault> {
+        let answer = self.ask(socket, &ReadCommand::Status {}, None).await?;
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Linked {
+            account_jid: Option<String>,
+            has_linked_credentials: Option<bool>,
+        }
+        let linked: Linked =
+            serde_json::from_str(answer.data.get()).map_err(|_| Fault::Protocol)?;
+        // While a pairing code waits, the number is already there but nothing is linked.
+        if linked.has_linked_credentials == Some(false) {
+            return Err(Fault::NotPaired);
+        }
+        let jid = linked.account_jid.ok_or(Fault::NotPaired)?;
+        if account_number(&jid) != Some(&self.settings.number) {
+            return Err(Fault::WrongAccount);
+        }
+        self.check_version(socket).await?;
+        let link = Link {
+            socket: socket.clone(),
+            directory: directory.clone(),
+            pid: answer.pid,
+        };
+        let (sequence, online) = self.journal(&link).await?;
+        self.set(Status::Connected, Some(online), None, Some(link));
+        Ok(sequence)
+    }
+
+    /// Tells a runtime too old for the app. It ignores options it does not know, and `include`
+    /// is the newest one used here (whatscli-next #56, after `expectAccount` and `tail`), so
+    /// a row without its fields proves it. With no chat stored, it cannot be told.
+    async fn check_version(&self, socket: &Path) -> Result<(), Fault> {
+        let command = ReadCommand::Chats {
+            limit: 1,
+            offset: 0,
+            include: vec![Include::Contact, Include::LastMessage],
+            unread: None,
+            archived: None,
+        };
+        let answer = self
+            .ask(socket, &command, Some(&self.settings.number))
+            .await
+            .map_err(|fault| match fault {
+                // The request is right, so this runtime does not know it.
+                Fault::Refused("INVALID_ARGUMENT") => Fault::Outdated,
+                fault => fault,
+            })?;
+        let rows: Vec<HashMap<String, IgnoredAny>> =
+            serde_json::from_str(answer.data.get()).map_err(|_| Fault::Protocol)?;
+        let known =
+            |row: &HashMap<_, _>| row.contains_key("contact") && row.contains_key("lastMessage");
+        if rows.iter().all(known) {
+            Ok(())
+        } else {
+            Err(Fault::Outdated)
+        }
+    }
+
+    /// One cheap journal read per interval, until the link is lost.
+    async fn watch(&self, mut known: u64) -> Fault {
+        loop {
+            let interval = if self.visible.load(Ordering::Relaxed) {
+                self.options.interval
+            } else {
+                self.options.hidden_interval
+            };
+            self.wait(interval).await;
+            // A call found out first that this is no longer the confirmed runtime.
+            let Some(link) = self.link() else {
+                return if self.state().status == Status::WrongAccount {
+                    Fault::WrongAccount
+                } else {
+                    Fault::Restarted
+                };
+            };
+            match self.journal(&link).await {
+                Ok((sequence, online)) => {
+                    if self.link().as_ref() == Some(&link) {
+                        self.set(Status::Connected, Some(online), None, Some(link));
+                    }
+                    if sequence != known {
+                        known = sequence;
+                        (self.sink)(Event::Changed {
+                            account: self.settings.number.clone(),
+                        });
+                    }
+                }
+                Err(fault) => return fault,
+            }
+        }
+    }
+
+    async fn journal(&self, link: &Link) -> Result<(u64, bool), Fault> {
+        #[derive(Deserialize)]
+        struct Entry {
+            sequence: u64,
+        }
+        let command = ReadCommand::Events {
+            after: 0,
+            tail: Some(1),
+            kind: None,
+        };
+        let answer = self
+            .ask(&link.socket, &command, Some(&self.settings.number))
+            .await?;
+        if answer.pid != link.pid {
+            return Err(Fault::Restarted);
+        }
+        let entries: Vec<Entry> =
+            serde_json::from_str(answer.data.get()).map_err(|_| Fault::Protocol)?;
+        Ok((
+            entries.last().map_or(0, |entry| entry.sequence),
+            answer.online,
+        ))
+    }
+
+    async fn ask(
+        &self,
+        socket: &Path,
+        command: &ReadCommand,
+        expect: Option<&str>,
+    ) -> Result<Answer, Fault> {
+        timeout(self.options.timeout, exchange(socket, command, expect))
+            .await
+            .unwrap_or(Err(Fault::Timeout))
+    }
+
+    /// One read for the interface. The time limit includes the wait for a turn.
+    pub async fn call(&self, command: &ReadCommand) -> Result<Box<RawValue>, Fault> {
+        let work = async {
+            let _turn = self.calls.acquire().await;
+            let link = self.link().ok_or(Fault::NotConnected)?;
+            let answer = exchange(&link.socket, command, Some(&self.settings.number)).await;
+            let fault = match answer {
+                Ok(answer) if answer.pid == link.pid => return Ok(answer.data),
+                Ok(_) => Fault::Restarted,
+                Err(fault) => fault,
+            };
+            if matches!(fault, Fault::Restarted | Fault::WrongAccount)
+                && self.link().as_ref() == Some(&link)
+            {
+                self.lose(&link.directory, &fault);
+                self.wake.notify_one();
+            }
+            Err(fault)
+        };
+        timeout(self.options.timeout, work)
+            .await
+            .unwrap_or(Err(Fault::Timeout))
+    }
+
+    async fn wait(&self, time: Duration) {
+        let _ = timeout(time, self.wake.notified()).await;
+    }
+}
+
+/// The number of a linked account's own PN JID. A LID is never read as a number.
+fn account_number(jid: &str) -> Option<&str> {
+    let user = jid.strip_suffix("@s.whatsapp.net")?;
+    let (number, device) = user.split_once(':').unwrap_or((user, "0"));
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    (digits(number) && digits(device)).then_some(number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::account_number;
+
+    #[test]
+    fn reads_only_a_phone_number_jid() {
+        assert_eq!(
+            account_number("12025550100:3@s.whatsapp.net"),
+            Some("12025550100")
+        );
+        assert_eq!(
+            account_number("12025550100@s.whatsapp.net"),
+            Some("12025550100")
+        );
+        assert_eq!(account_number("12025550100@lid"), None);
+        assert_eq!(account_number("12025550100"), None);
+        assert_eq!(account_number("12025550100:x@s.whatsapp.net"), None);
+    }
+}

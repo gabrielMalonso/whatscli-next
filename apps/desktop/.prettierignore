@@ -1,0 +1,9 @@
+node_modules/
+dist/
+target/
+.tmp/
+.private/
+src-tauri/gen/
+# Generated.
+pnpm-lock.yaml
+crates/fictional-server/tests/cli-shapes.json

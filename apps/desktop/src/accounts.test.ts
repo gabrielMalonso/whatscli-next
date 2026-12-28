@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import { Accounts } from './accounts.ts';
+import type { AccountState } from './bridge.ts';
+
+const state = (
+  account: string,
+  status: AccountState['status'] = 'connected',
+): AccountState => ({
+  account,
+  name: account,
+  host: null,
+  status,
+  online: status === 'connected' ? true : null,
+  reason: null,
+  command: null,
+});
+const chats = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    jid: `${index}@lid`,
+    lastMessage: {},
+  }));
+
+/** Answers in the order the test says. */
+function setup() {
+  const asked: { account: string; answer: (data: unknown) => void }[] = [];
+  const accounts = new Accounts(
+    (account) =>
+      new Promise((answer) => {
+        asked.push({ account, answer });
+      }),
+  );
+  const counts = () =>
+    accounts.snapshot().map(({ unread }) => unread?.count ?? null);
+  return { asked, accounts, counts };
+}
+
+test('each account is read when connected and when it changes, and only it', async () => {
+  const { asked, accounts, counts } = setup();
+  accounts.receive({
+    type: 'accounts',
+    accounts: [state('1'), state('2', 'connecting')],
+  });
+  assert.deepEqual(
+    asked.map(({ account }) => account),
+    ['1'],
+  );
+  asked[0]!.answer(chats(3));
+  await settle();
+  assert.deepEqual(counts(), [3, null]);
+  accounts.receive({ type: 'state', ...state('2') });
+  asked[1]!.answer(chats(5));
+  await settle();
+  accounts.receive({ type: 'changed', account: '1' });
+  assert.equal(asked.length, 3);
+  asked[2]!.answer(chats(4));
+  await settle();
+  assert.deepEqual(counts(), [4, 5]);
+});
+
+test('changes during a read cause one more read', async () => {
+  const { asked, accounts, counts } = setup();
+  accounts.receive({ type: 'accounts', accounts: [state('1')] });
+  for (let index = 0; index < 5; index++)
+    accounts.receive({ type: 'changed', account: '1' });
+  assert.equal(asked.length, 1);
+  asked[0]!.answer(chats(1));
+  await settle();
+  assert.equal(asked.length, 2);
+  asked[1]!.answer(chats(2));
+  await settle();
+  assert.deepEqual(counts(), [2]);
+  assert.equal(asked.length, 2);
+});
+
+test('a lost account shows no count, even from a late answer', async () => {
+  const { asked, accounts, counts } = setup();
+  accounts.receive({ type: 'accounts', accounts: [state('1')] });
+  accounts.receive({ type: 'state', ...state('1', 'wrong-account') });
+  asked[0]!.answer(chats(9));
+  await settle();
+  assert.deepEqual(counts(), [null]);
+});

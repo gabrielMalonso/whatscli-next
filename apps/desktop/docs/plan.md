@@ -1,0 +1,42 @@
+# Plan
+
+## Goal
+
+One light window to follow and answer several WhatsApp accounts, which agents also operate through the CLI. It should show what WhatsApp Web shows and do what the CLI's [terminal interface](../../tui/README.md) does, use far less memory than one WhatsApp Web tab per account, and be easy to change.
+
+## Decisions (owner, 2026-12-28)
+
+- **One repository, separate installs.** The app lives in `apps/desktop`, with its own dependencies, lockfiles and checks. Installing the CLI downloads nothing of the app, and the reverse.
+- **A companion of the CLI, not a product by itself.** Having the CLI installed somewhere, with the account paired and its runtime running, is a requirement. The app does not bundle the CLI, pair accounts, or start or upgrade a runtime. When an account cannot connect, it says which case it is, or that it cannot tell, and shows a command without running it.
+- **Tauri 2.** The web side draws, Rust connects. The runtime can be on the same computer or on another one over SSH.
+- **Nothing new in the runtime for the app alone.** What the app needs from the runtime becomes a normal CLI feature, useful for agents too.
+- **Reading comes before acting.**
+- **Audio transcription is built in**, from the [WhatsApp Audio Transcriber](https://github.com/gabrielMalonso/whatsapp-audio-transcriber) (MIT). It sends audio to Groq, so it runs on a click; automatic transcription, if added, is off by default and chosen per account.
+- **The look is steered by use**, so the theme stays in one place: `src/theme.css`.
+
+## Shape
+
+- **Bridge** (`crates/bridge`, Rust, no Tauri dependency): accounts, the system's `ssh` forwarding each control socket, the newline JSON protocol, the allowed commands, later media files.
+- **Shell** (`src-tauri`): window, permissions, commands and events over the bridge.
+- **Interface** (`src`, React and TypeScript): accounts, later chats and conversation. List rules, guards and wording follow the terminal interface.
+- **Fictional server** (`crates/fictional-server`): answers the same socket commands with invented accounts, for development, tests and screenshots.
+
+## Steps
+
+1. **Base**: project, checks, bridge, fictional server, connection state and unread count of each account.
+2. **Reading**: chat list, filters, conversation, search.
+3. **Acting**: text, quotes, reactions, archive, read and unread, with the same guards and wording as the terminal interface.
+4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click.
+5. **Audio transcription** on a click.
+6. **Notifications and customization**: colors, font size, spacing.
+
+Memory with two accounts open is measured at each step.
+
+## Operating systems
+
+macOS and Linux are built and tested in CI. Windows is not supported. It would need:
+
+- **A runtime elsewhere**: the CLI's runtime uses a private Unix socket with POSIX permissions, so it does not run natively on Windows. A Windows app would connect to a runtime on Linux or macOS over SSH, or in WSL.
+- **Another end for the tunnel**: Windows' own `ssh` would have to forward a local TCP port or a named pipe to the remote socket. Any program of any user can open a local port, so that needs its own access check first. Whether that `ssh` can listen on a Unix socket was not checked.
+- **Another way to end `ssh` with the app**: the bridge uses a terminal hang-up, which Windows does not have. A job object that ends its processes when closed is the likely equivalent.
+- **Other checks for private files**: the bridge checks owner and mode; Windows has access control lists.

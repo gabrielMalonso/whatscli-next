@@ -1,0 +1,147 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+  font: var(--font-size) / var(--line-height) var(--font);
+  cursor: default;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: var(--accounts-width) minmax(0, 1fr);
+  height: 100%;
+}
+
+.accounts {
+  overflow-y: auto;
+  background: var(--surface);
+  border-right: var(--separator) solid var(--line);
+}
+
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space);
+  width: 100%;
+  padding: var(--space) var(--space-large);
+  border: 0;
+  border-bottom: var(--separator) solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.account:hover,
+.account[aria-current='true'] {
+  background: var(--selected);
+}
+
+.account:focus-visible {
+  outline: var(--separator) solid var(--focus);
+  outline-offset: calc(-1 * var(--separator));
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unread {
+  font-variant-numeric: tabular-nums;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space);
+  color: var(--text-soft);
+}
+
+.account .state {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-small);
+}
+
+.state::before {
+  content: '';
+  width: var(--mark);
+  height: var(--mark);
+  background: var(--tone);
+}
+
+.good {
+  --tone: var(--good);
+}
+
+.waiting {
+  --tone: var(--waiting);
+}
+
+.bad {
+  --tone: var(--bad);
+}
+
+.details {
+  overflow-y: auto;
+  padding: var(--space-page);
+}
+
+.details h1 {
+  margin-bottom: var(--space-large);
+  font-size: var(--font-size-title);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.reason {
+  max-width: var(--reading-width);
+  margin-bottom: var(--space-large);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  user-select: text;
+}
+
+.command {
+  max-width: var(--reading-width);
+  margin-bottom: var(--space-large);
+  padding: var(--space);
+  border: var(--separator) solid var(--line);
+  background: var(--surface);
+  font: var(--font-size-small) / var(--line-height) var(--font-code);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  max-width: var(--reading-width);
+}
+
+dt,
+dd {
+  padding: var(--space) 0;
+  border-top: var(--separator) solid var(--line);
+}
+
+dt {
+  padding-right: var(--space-page);
+  color: var(--text-soft);
+}
+
+dd {
+  user-select: text;
+}
