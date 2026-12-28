@@ -2,9 +2,7 @@ import { Writable } from 'node:stream';
 import makeWASocket, {
   ALL_WA_PATCH_NAMES,
   areJidsSameUser,
-  assertMediaContent,
   chatModificationToAppPatch,
-  normalizeMessageContent,
   toNumber,
   USyncQuery,
   USyncUser,
@@ -66,17 +64,13 @@ import type { SendRoute } from './send-route.js';
 import { contactCard } from './contact-card.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
 import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
-import {
-  MAX_FILE_BYTES,
-  MAX_MEDIA_STREAMS,
-  MediaStream,
-  prepareFile,
-  saveMedia,
-} from './media.js';
+import { prepareFile } from './media.js';
+import type { KeeperIO } from './media-keeper.js';
+import { MediaService } from './media-service.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
 import type { PendingChatState, RequestRecord } from './store.js';
-import { byteCount, isUnreadCount, isViewOnce } from './output.js';
+import { isUnreadCount } from './output.js';
 import { ownRead } from './own-read.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
@@ -119,6 +113,8 @@ export type RuntimeOptions = {
   resolveVersion?: VersionResolver;
   /** Temporary stanza-envelope census for diagnosing stalled sessions; off unless given. */
   frameCensus?: FrameSink;
+  /** Downloads and keeps the account's media by itself. The daemon does; embedders and tests ask. */
+  keepMedia?: boolean | Partial<KeeperIO>;
 };
 
 /** The one Baileys connection and the one database writer shared by both transports. */
@@ -198,9 +194,14 @@ export function createRuntime(
   let receivedPendingNotifications = false;
   let attempts = 0;
   let stopped = false;
-  /** Ends media transfers, which would otherwise hold the shutdown. */
-  const mediaStop = new AbortController();
-  let mediaStreams = 0;
+  const media = new MediaService(store, {
+    network: options.connect,
+    ready: () =>
+      !stopped && connection === 'open' && receivedPendingNotifications,
+    reupload: async (message) => connected().updateMediaMessage(message),
+    keep: Boolean(options.keepMedia),
+    io: typeof options.keepMedia === 'object' ? options.keepMedia : undefined,
+  });
   let started = false;
   let owner: object | undefined;
   /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
@@ -881,6 +882,7 @@ export function createRuntime(
       fatal();
     }
     settleAckWaits();
+    media.wake();
   }
   /**
    * The SDK's app-state notices, before the chat events of the same actions.
@@ -1417,6 +1419,7 @@ export function createRuntime(
           accountJid: auth.state.creds.me?.id ?? null,
           accountLid: auth.state.creds.me?.lid ?? null,
           allowedJid: allowedJid ?? null,
+          media: media.summary(),
           networkEnabled: options.connect,
           qrAvailable: qr !== undefined,
           protocol: {
@@ -1774,77 +1777,10 @@ export function createRuntime(
           },
         );
       }
-      case 'download': {
-        if (!options.connect)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Media download requires network access; restart without --offline',
-          );
-        const message = store.mediaMessage({
-          ...command,
-          id: command.messageId,
-        });
-        let media: ReturnType<typeof assertMediaContent>;
-        try {
-          const content = normalizeMessageContent(message.message);
-          // downloadMediaMessage takes a video note; the SDK's check omits it.
-          media = content?.ptvMessage ?? assertMediaContent(content);
-        } catch {
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Message has no downloadable media',
-          );
-        }
-        const bytes = byteCount(media.fileLength);
-        if (bytes !== null && bytes > MAX_FILE_BYTES)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Media exceeds the 64 MiB limit',
-          );
-        const open = (
-          reupload: boolean,
-          cancel: AbortSignal,
-          onEnd?: () => void,
-        ) =>
-          MediaStream.open(message, {
-            data: {
-              mimetype: media.mimetype ?? null,
-              bytes,
-            },
-            cancel,
-            ...(reupload
-              ? {
-                  reupload: async (item) =>
-                    connected().updateMediaMessage(item),
-                }
-              : {}),
-            ...(onEnd ? { onEnd } : {}),
-          });
-        if (!('stream' in command))
-          return saveMedia(command.path, async () =>
-            (await open(true, mediaStop.signal)).chunks(),
-          );
-        if (isViewOnce(message.message))
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'This message can be seen once, on the phone only',
-            { details: { reason: 'view-once' } },
-          );
-        if (mediaStreams >= MAX_MEDIA_STREAMS)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            `Already streaming ${MAX_MEDIA_STREAMS} files; try again when one ends`,
-            { details: { reason: 'too-many-media-streams' } },
-          );
-        mediaStreams++;
-        return open(
-          command.reupload === true,
-          state.cancel
-            ? AbortSignal.any([state.cancel, mediaStop.signal])
-            : mediaStop.signal,
-          () => mediaStreams--,
-        );
-      }
+      case 'download':
+        return media.download(command, state.cancel);
+      case 'media':
+        return media.command(command.action);
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;
@@ -2075,9 +2011,7 @@ export function createRuntime(
   function shutdown(): Promise<void> {
     if (ending) return ending;
     stopped = true;
-    mediaStop.abort(
-      new CommandError('PRECONDITION_FAILED', 'Daemon is stopping'),
-    );
+    media.stop();
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({
@@ -2167,6 +2101,7 @@ export function createRuntime(
     start() {
       if (started || stopped) return;
       started = true;
+      media.start();
       observability.record('lifecycle', {
         label: 'startup',
         build: buildFingerprint,
@@ -2229,6 +2164,7 @@ export function createRuntime(
         // SQLite's native backup is asynchronous and still owns the source handle.
         // A disconnected/timed-out client never cancels it or releases ownership early.
         await backupWork?.catch(() => {});
+        await media.close();
         auth.save({});
         observability.record('lifecycle', {
           label: 'shutdown',

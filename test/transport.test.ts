@@ -122,7 +122,7 @@ test('download wire requires a messageId independently of correlation, including
   assert.equal(replies[0]?.id, 'no-target');
   assert.match(String(replies[0]?.error), /messageId/);
   assert.equal(replies[1]?.id, 'explicit-target');
-  assert.match(String(replies[1]?.error), /requires network access/);
+  assert.match(String(replies[1]?.error), /not stored/);
   assert.equal(replies[2]?.ok, true);
   assert.equal(existsSync(command.path), false);
 });
