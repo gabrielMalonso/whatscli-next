@@ -6,8 +6,8 @@ import type {
   PendingChatState,
   RequestRecord,
 } from '../../../../src/store-types.js';
-import { jidsOf } from '../../src/tui-model.js';
-import type { Attempt, Message, TuiCall } from '../../src/tui-model.js';
+import { jidsOf } from '../../src/tui-chats.js';
+import type { Attempt, Message, TuiCall } from '../../src/tui-types.js';
 import { liveResponse } from '../../../../test/fixtures/responses.js';
 
 /** 2024-03-12, a Tuesday, at 16:42 local time. */

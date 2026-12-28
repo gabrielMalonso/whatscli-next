@@ -2,136 +2,62 @@ import { randomUUID } from 'node:crypto';
 import { CommandError } from '../../../src/errors.js';
 import { isLid, isPn } from '../../../src/identity.js';
 import { record } from '../../../src/protocol.js';
-import type { Command, MessageSelector } from '../../../src/protocol.js';
-import type { messageOutput } from '../../../src/output.js';
-import type {
-  ContactSummary,
-  Joined,
-  PendingChatState,
-  RequestRecord,
-} from '../../../src/store-types.js';
-import { graphemes, safeText } from './tui-screen.js';
+import type { MessageSelector } from '../../../src/protocol.js';
+import type { Joined, RequestRecord } from '../../../src/store-types.js';
+import {
+  chatState,
+  covers,
+  formatPhone,
+  isListed,
+  jidsOf,
+  labelName,
+  listed,
+  movedOn,
+  previewKey,
+  writable,
+} from './tui-chats.js';
+import type { ChatState } from './tui-chats.js';
 import type { TypedEvent } from './tui-input.js';
+import {
+  excerpt,
+  latestReaction,
+  messageKey,
+  ownReaction,
+  plainSearch,
+  quotable,
+  sameEmoji,
+  sameFound,
+  unreactable,
+} from './tui-messages.js';
 import type { Arrival } from './tui-notify.js';
-
-export type TuiCommand =
-  | { command: 'status' }
-  | Extract<
-      Command,
-      {
-        command:
-          | 'chats'
-          | 'chat'
-          | 'contact'
-          | 'messages'
-          | 'search'
-          | 'events'
-          | 'request'
-          | 'send'
-          | 'react'
-          | 'archive'
-          | 'mark-read';
-      }
-    >;
-export type TuiCall = (command: TuiCommand) => Promise<Record<string, unknown>>;
-export type Message = ReturnType<typeof messageOutput>;
-export type ChatRow = {
-  /** The row's name; for the open chat, the exact JID it was opened under. */
-  jid: string;
-  /** Both JIDs of a proven person, while the runtime answers for them as one. */
-  joined: Joined | undefined;
-  name: string | null;
-  contact: ContactSummary | null;
-  /** Read and archive state as last asked for here or by an agent, else as observed. */
-  unread: boolean | null;
-  unreadCount: number | null;
-  archived: boolean | null;
-  /** The newest incoming message ID, null without one; undefined while not read. */
-  latestIncoming: string | null | undefined;
-  timestamp: number | null;
-  lastMessage: {
-    id: string;
-    fromMe: boolean;
-    contentType: string | null;
-  } | null;
-};
-/** What a list row shows under the name. */
-export type Preview = {
-  /** The last message and activity it was read for. */
-  key: string;
-  message: Message | undefined;
-  reaction: LatestReaction | undefined;
-};
-/** `target` is null when no loaded message proves what the reaction was for. */
-export type LatestReaction = {
-  row: Message;
-  emoji: string | null;
-  target: Message | null;
-};
-/** One mutation the runtime recorded before invoking WhatsApp. */
-export type Attempt = {
-  sequence: number;
-  at: number;
-  key: string;
-  kind: RequestRecord['operation']['kind'];
-  jid: string;
-  messageId: string | null;
-};
-/** Text left unsent, and whether both JIDs of a person were one chat then. */
-type Draft = { text: string; quote: Message | null; joined: boolean };
-/** A message typed here, shown until the runtime lists it in this chat. */
-export type Outgoing = {
-  jid: string;
-  /** The JID its text was written for; an answer can go to the other one. */
-  writtenFor: string;
-  joined: boolean;
-  text: string;
-  quote: Message | null;
-  at: number;
-  state: 'sending' | 'sent' | 'uncertain';
-  request: RequestRecord | null;
-};
-/** A message the runtime found, with the matched text apart when it can be located. */
-export type FoundMessage = {
-  jid: string;
-  message: Message;
-  excerpt: { before: string; match: string; after: string } | null;
-};
-export type Filter = 'all' | 'unread' | 'archived';
-export type Action =
-  | { do: 'open'; jid: string }
-  | { do: 'open-found'; found: FoundMessage }
-  | { do: 'filter'; filter: Filter }
-  | { do: 'choose'; index: number }
-  | {
-      do:
-        | 'search'
-        | 'compose'
-        | 'bottom'
-        | 'agents'
-        | 'send'
-        | 'unquote'
-        | 'close-menu';
-    };
-/** What a right click is about: a chat, or one message of the open chat. */
-export type MenuTarget = { chat: ChatRow; message?: Message };
-export type Point = { x: number; y: number };
-export type MenuItem = { label: string; run: () => void } & (
-  | {
-      icon: 'opened' | 'unopened' | 'archive' | 'unarchive' | 'copy' | 'reply';
-    }
-  /** An emoji of the first row; `mine` is the account's reaction now. */
-  | { icon: null; mine: boolean }
-);
-export const isEmojiItem = (
-  item: MenuItem,
-): item is Extract<MenuItem, { icon: null }> => item.icon === null;
-export type Menu = MenuTarget & {
-  at: Point;
-  items: MenuItem[];
-  /** -1 while nothing is highlighted. */
-  selected: number;
-};
+import {
+  mayBeForEither,
+  reactionRefusal,
+  refusal,
+  refusals,
+  refused,
+  separated,
+} from './tui-refusals.js';
+import { graphemes, safeText } from './tui-screen.js';
+import { isEmojiItem } from './tui-types.js';
+import type {
+  Action,
+  Attempt,
+  ChatRow,
+  Draft,
+  Filter,
+  FoundMessage,
+  LatestReaction,
+  Menu,
+  MenuItem,
+  MenuTarget,
+  Message,
+  Outgoing,
+  Point,
+  Preview,
+  TuiCall,
+  TuiCommand,
+} from './tui-types.js';
 
 export const filters: readonly Filter[] = ['all', 'unread', 'archived'];
 /** Keys of messages typed in this program. */
@@ -159,284 +85,6 @@ export const seekPages = 20;
 const markMs = 2500;
 /** After this long without the journal, what arrived meanwhile is no longer news. */
 const missedMs = 60000;
-/** Runtime answers that prove nothing was sent. */
-const refused = new Set([
-  'INVALID_ARGUMENT',
-  'KEY_CONFLICT',
-  'PRECONDITION_FAILED',
-  'ACCOUNT_MISMATCH',
-  'NOT_RUNNING',
-]);
-
-const plainSearch = (value: string): string =>
-  value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
-/**
- * Where the runtime's search, which compares NFKC lowercase text, matched.
- * Null when that place cannot be mapped back to the text as shown.
- */
-export function excerpt(text: string, query: string): FoundMessage['excerpt'] {
-  const plain = (value: string) => value.normalize('NFKC').toLowerCase();
-  const safe = safeText(text);
-  const wanted = plain(query);
-  const from = plain(safe).indexOf(wanted);
-  if (from < 0) return null;
-  const to = from + wanted.length;
-  let before = '';
-  let match = '';
-  let after = '';
-  let at = 0;
-  for (const grapheme of graphemes(safe)) {
-    const end = at + plain(grapheme).length;
-    if (end <= from) before += grapheme;
-    else if (at < to) match += grapheme;
-    else after += grapheme;
-    at = end;
-    if (after.length > 300) break;
-  }
-  if (!plain(match).includes(wanted)) return null;
-  const line = (value: string) => value.replace(/\s+/g, ' ');
-  return {
-    // More than the widest list shows, so what is cut here is cut there.
-    before: line(before).trimStart().slice(-300),
-    match: line(match),
-    after: line(after).trimEnd(),
-  };
-}
-
-/** Grouped as WhatsApp writes it, for display only: identifiers keep their digits. */
-export function formatPhone(phone: string): string {
-  return phone
-    .replace(/^\+55(\d\d)(\d{4,5})(\d{4})$/, '+55 $1 $2-$3')
-    .replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2-$3');
-}
-
-type Conversation = Pick<ChatRow, 'jid' | 'joined'>;
-
-/** The JIDs a chat answers for: only the runtime says that two are one person. */
-export const jidsOf = ({ jid, joined }: Conversation): readonly string[] =>
-  joined?.jids ?? [jid];
-
-/** Whether this chat has what is stored under that JID. */
-const covers = (chat: Conversation, jid: string): boolean =>
-  jidsOf(chat).includes(jid);
-
-/** Whether sends to this JID go on to the person's LID. */
-const movedOn = (chat: ChatRow, jid: string): boolean =>
-  isPn(jid) && (!!chat.joined || chat.contact?.mapping === 'known');
-
-/** WhatsApp Web lists no chat that holds only system notices, and no status posts. */
-const isListed = (chat: ChatRow): boolean =>
-  chat.lastMessage !== null && chat.jid !== 'status@broadcast';
-
-/** The rows to show, newest first. A row that moved between two pages shows once. */
-function listed(rows: readonly ChatRow[]): ChatRow[] {
-  const result: ChatRow[] = [];
-  const jids = new Set<string>();
-  for (const row of rows) {
-    if (!isListed(row) || jidsOf(row).some((jid) => jids.has(jid))) continue;
-    for (const jid of jidsOf(row)) jids.add(jid);
-    result.push(row);
-  }
-  return result;
-}
-
-const previewKey = (chat: ChatRow): string =>
-  `${chat.lastMessage?.id} ${chat.timestamp}`;
-
-const isReaction = ({ contentType }: Message): boolean =>
-  contentType === 'reactionMessage' || contentType === 'encReactionMessage';
-
-/**
- * The reaction newer than the chat's last message. Its row names no emoji and
- * no target, so both come from the one loaded message that lists a reaction by
- * the same person at the same time. Anything ambiguous stays unknown.
- */
-function latestReaction(
-  rows: readonly Message[],
-  lastId: string,
-  activity: number | null,
-): LatestReaction | undefined {
-  const last = rows.findIndex(({ id }) => id === lastId);
-  const row = rows.slice(0, last < 0 ? undefined : last).find(
-    (item) =>
-      isReaction(item) &&
-      // One the runtime sent is no activity, and may not be accepted yet.
-      !(item.fromMe && (item.timestamp ?? 0) > (activity ?? Infinity)),
-  );
-  if (!row) return undefined;
-  const group = row.jid?.endsWith('@g.us');
-  const matches = (
-    fromMe: boolean | null,
-    sender: string | null,
-    timestamp: number | null,
-  ) =>
-    fromMe === row.fromMe &&
-    (fromMe || !group || (!!sender && sender === row.participant)) &&
-    timestamp !== null &&
-    row.timestamp !== null &&
-    // One clock is the sender's and the other is the server's.
-    Math.abs(timestamp - row.timestamp) <= 5;
-  const found = rows.flatMap((target) =>
-    target.reactions
-      .filter((item) => matches(item.fromMe, item.sender, item.timestamp))
-      .map(({ emoji }) => ({ emoji, target })),
-  );
-  const events = rows.filter(
-    (item) =>
-      isReaction(item) &&
-      matches(item.fromMe, item.participant, item.timestamp),
-  );
-  return found.length === 1 && events.length === 1
-    ? { row, ...found[0]! }
-    : { row, emoji: null, target: null };
-}
-
-/** Both halves of a person can store a message with the same ID. */
-export const messageKey = (message: Message): string =>
-  `${message.jid} ${message.fromMe} ${message.participant} ${message.id}`;
-
-/** The emoji this account reacted to a message with, as the runtime reports it. */
-const ownReaction = (message: Message): string | null =>
-  message.reactions.find(({ fromMe }) => fromMe)?.emoji ?? null;
-
-/** The same emoji with or without its presentation selector. */
-const sameEmoji = (a: string | null, b: string | null): boolean =>
-  a?.replaceAll('\ufe0f', '') === b?.replaceAll('\ufe0f', '');
-
-const sameFound = (a: FoundMessage, b: FoundMessage): boolean =>
-  messageKey(a.message) === messageKey(b.message);
-
-/** The chats WhatsApp lets this account write to, archive or mark. */
-const writable = (jid: string): boolean =>
-  isPn(jid) || isLid(jid) || jid.endsWith('@g.us');
-
-type ChatState = Pick<
-  ChatRow,
-  'name' | 'unread' | 'unreadCount' | 'archived'
-> & {
-  joined?: Joined;
-  pending: PendingChatState;
-  latestIncoming: { id: string } | null;
-  activity: { timestamp: number | null };
-};
-
-/** A pending intent is what was last asked for, unless a newer state retired it. */
-function chatState(row: ChatState) {
-  const { unread, archived } = row.pending;
-  const asked = unread && !unread.superseded ? unread.value : undefined;
-  const filed = archived && !archived.superseded ? archived.value : undefined;
-  return {
-    name: row.name,
-    joined: row.joined,
-    unread: asked ?? row.unread,
-    unreadCount: row.unreadCount,
-    archived: filed ?? row.archived,
-    latestIncoming: row.latestIncoming?.id ?? null,
-    timestamp: row.activity.timestamp,
-  };
-}
-
-const quotable = new Set([
-  'conversation',
-  'extendedTextMessage',
-  'imageMessage',
-  'videoMessage',
-  'documentMessage',
-]);
-
-/** Content that acts on another message, or that nobody reads as one. */
-const unreactable = new Set([
-  'reactionMessage',
-  'encReactionMessage',
-  'protocolMessage',
-  'pollUpdateMessage',
-  'encEventResponseMessage',
-  'encCommentMessage',
-  'pinInChatMessage',
-  'keepInChatMessage',
-  'secretEncryptedMessage',
-]);
-
-const separated = 'Os dois endereços desta pessoa se separaram.';
-const mayBeForEither = `${separated} Confira o rascunho antes de enviar.`;
-
-/** Why the runtime refused, for the owner. Refusals change nothing. */
-const refusals: Record<string, string> = {
-  'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
-  'unavailable-incoming':
-    'uma mensagem recebida ainda está sem conteúdo. Espere ela chegar.',
-  'incomplete-message-key':
-    'falta o autor de uma mensagem recente. Faça no celular.',
-  'no-timestamped-message':
-    'nenhuma mensagem com data foi guardada. Faça no celular.',
-  'connection-not-open': 'sem conexão com o WhatsApp.',
-  'mapping-conflict': 'o número desta conversa está em conflito.',
-  'recipient-not-allowed': 'este runtime não pode mexer nesta conversa.',
-  'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
-  NOT_RUNNING: 'o runtime não está rodando.',
-  ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
-};
-const refusal = (error: CommandError): string =>
-  refusals[String(error.details?.reason)] ??
-  refusals[error.code] ??
-  error.message;
-
-const reactionRefusals: Record<string, string> = {
-  'target-not-reactable': 'esta mensagem não aceita reação.',
-  'incomplete-message-key':
-    'falta o autor desta mensagem do grupo. Faça no celular.',
-  'cross-domain-route':
-    'a conversa mudou de endereço no WhatsApp, e ninguém veria uma reação a esta mensagem antiga. Faça no celular.',
-  'recipient-not-observed':
-    'só dá para reagir aqui depois que a pessoa responder. Faça no celular.',
-  'community-announcement-group':
-    'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
-  'group-not-verified':
-    'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
-};
-/** Always in Portuguese: a reason this program does not know has its own text. */
-function reactionRefusal(error: CommandError): string {
-  const reason = error.details?.reason;
-  if (error.details?.storedIn)
-    return 'esta mensagem está guardada no outro endereço desta pessoa. Abra a conversa de novo.';
-  // What a runtime older than the command answers.
-  if (error.code === 'INVALID_ARGUMENT' && error.message === 'Unknown command')
-    return 'o runtime desta conta é antigo e ainda não sabe reagir. Atualize-o.';
-  return (
-    reactionRefusals[String(reason)] ??
-    refusals[String(reason)] ??
-    refusals[error.code] ??
-    (error.code === 'PRECONDITION_FAILED' && !reason
-      ? 'o runtime não tem mais esta mensagem, ou ela foi apagada.'
-      : 'o runtime recusou esta reação.')
-  );
-}
-
-/** The account's saved name wins; a name people gave themselves is marked "~" as in WhatsApp. */
-function labelName(
-  labels: readonly { field: string; value: string; jid: string }[],
-  jid: string,
-  conflict: boolean,
-  title: string | null = null,
-): string | null {
-  const value = (field: string) =>
-    labels
-      .find(
-        (label) =>
-          label.field === field &&
-          label.value.trim() &&
-          (!conflict || label.jid === jid),
-      )
-      ?.value.trim();
-  const notify = value('notify');
-  const name =
-    value('name') ??
-    (title?.trim() || undefined) ??
-    value('verifiedName') ??
-    (notify ? `~${notify}` : null);
-  return name === null ? null : safeText(name).replace(/\n/g, ' ');
-}
 
 export class Model {
   chats: ChatRow[] = [];

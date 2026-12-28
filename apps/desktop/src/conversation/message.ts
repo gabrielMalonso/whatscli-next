@@ -153,7 +153,7 @@ export function place(
   ]);
 }
 
-// The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-view.ts.
+// The rules and words below come from the CLI's terminal interface: tui-bubble.ts and tui-parts.ts in apps/tui/src.
 
 const hiddenTypes = new Set([
   'reactionMessage',

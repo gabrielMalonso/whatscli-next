@@ -3,10 +3,11 @@ import { CommandError } from '../../../src/errors.js';
 import { parseInput } from './tui-input.js';
 import type { InputEvent, MouseEvent } from './tui-input.js';
 import { Model } from './tui-model.js';
-import type { TuiCall } from './tui-model.js';
+import type { TuiCall } from './tui-types.js';
 import { Notifier, windowTitle } from './tui-notify.js';
-import { color, render } from './tui-view.js';
-import type { View } from './tui-view.js';
+import { color } from './tui-parts.js';
+import { render } from './tui-view.js';
+import type { View } from './tui-parts.js';
 
 // Keep the title where the terminal can, alternate screen, no line wrap, mouse
 // clicks and wheel, bracketed paste, and the window background in the same
