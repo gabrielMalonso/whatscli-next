@@ -60,7 +60,7 @@
   display: flex;
   gap: var(--space-large);
   align-items: center;
-  max-width: var(--reading-width);
+  max-width: calc(var(--list-width) - 2 * var(--space-large));
   padding: var(--space) var(--space-large);
   border: var(--separator) solid var(--line);
   border-radius: var(--bubble-radius);
@@ -74,10 +74,18 @@
 }
 
 .word button {
+  flex: none;
   padding: calc(var(--space) / 4) var(--space);
   border: var(--separator) solid var(--line);
   border-radius: var(--detail-radius);
   background: none;
   color: var(--text);
   font: inherit;
+}
+
+/* Over the open conversation, clear of its text box. */
+@media (max-width: 760px) {
+  .word {
+    bottom: calc(var(--send) + 3 * var(--space-large));
+  }
 }

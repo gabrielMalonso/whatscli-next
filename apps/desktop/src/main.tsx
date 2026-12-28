@@ -21,6 +21,11 @@ const writings = new Writings(act, call);
 const doings = new Doings(act);
 const closing = new Closing();
 
+// The menu of the web view offers to reload, which would lose what was written.
+document.addEventListener('contextmenu', (event) => {
+  if (!(event.target as Element).closest('input, textarea'))
+    event.preventDefault();
+});
 document.addEventListener('visibilitychange', () => {
   void setVisible(!document.hidden);
 });
