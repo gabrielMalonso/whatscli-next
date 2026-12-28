@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. It only reads: it asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and nothing that marks or sends. Its rules and wording follow the CLI's terminal interface ([#119](https://github.com/gabrielMalonso/whatscli-next/pull/119)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. It only reads: it asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and nothing that marks or sends. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What it shows
 

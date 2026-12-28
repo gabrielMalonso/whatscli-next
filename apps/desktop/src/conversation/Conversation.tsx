@@ -49,9 +49,9 @@ export function Conversation({ account, jid, messageId }: Props) {
   );
 }
 
-function late({ status, online }: AccountView): string | null {
+function late({ status, online, reason }: AccountView): string | null {
   if (status !== 'connected')
-    return 'Conta desconectada. As mensagens podem estar atrasadas.';
+    return `${reason ?? 'Conta desconectada.'}\nAs mensagens podem estar atrasadas.`;
   return online
     ? null
     : 'O runtime está sem conexão com o WhatsApp. As mensagens podem estar atrasadas.';
@@ -102,7 +102,10 @@ function Open({
     return (
       <Row
         key={item.key}
-        item={item}
+        id={item.key}
+        message={message}
+        day={item.day}
+        joined={item.joined}
         sender={message ? senderOf(message) : 'other'}
         author={
           group && message?.participant && !message.fromMe && !item.joined
@@ -168,6 +171,7 @@ function Open({
       {strip && (
         <div className="strip" role="status">
           <span>{strip}</span>
+          {delay && account.command && <code>{account.command}</code>}
           {strip === view.notice && (
             <button type="button" onClick={history.dismiss}>
               Fechar
@@ -191,7 +195,9 @@ function Open({
           top={
             <p className="top">
               {view.hasOlder
-                ? 'Carregando mensagens mais antigas…'
+                ? connected &&
+                  !view.problem &&
+                  'Carregando mensagens mais antigas…'
                 : items.length
                   ? 'Não há mensagens mais antigas guardadas.'
                   : 'Nenhuma mensagem guardada nesta conversa.'}

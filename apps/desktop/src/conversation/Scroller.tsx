@@ -179,7 +179,8 @@ export class Scroller extends Component<Props, State> {
       if (start > 0)
         this.setState((state) => extendUp(items, state, selecting(area)));
       else if (hasOlder) onOlder();
-    } else if (below < area.clientHeight && end < items.length)
+    }
+    if (below < area.clientHeight && end < items.length)
       this.setState((state) => extendDown(items, state, selecting(area)));
   };
 

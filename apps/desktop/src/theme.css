@@ -48,5 +48,7 @@
   --reading-width: 560px;
   --conversation-width: 880px;
   --bubble-width: 600px;
+  --bubble-radius: 8px;
+  --detail-radius: 4px;
   --icon: 16px;
 }

@@ -2,7 +2,7 @@ import type { Call } from '../bridge.ts';
 import { fields, oneLine, rows, string } from './message.ts';
 import type { Fields, Message } from './message.ts';
 
-/** Sends of the CLI's terminal interface are the owner's own (src/tui-model.ts, #119). */
+/** Sends of the CLI's terminal interface are the owner's own (apps/tui/src/tui-model.ts). */
 const ownerKey = 'whatscli-tui-';
 const attemptKind = 'operation-attempt';
 /** Contacts read at once, so the messages keep their turn at the bridge. */
@@ -19,7 +19,7 @@ type Person = {
 export const isPerson = (jid: string): boolean =>
   jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
 
-/** Grouped as WhatsApp writes it, for display only (src/tui-model.ts, #119). */
+/** Grouped as WhatsApp writes it, for display only (apps/tui/src/tui-model.ts). */
 export const formatPhone = (phone: string): string =>
   phone
     .replace(/^\+55(\d\d)(\d{4,5})(\d{4})$/, '+55 $1 $2-$3')
@@ -46,6 +46,8 @@ export class People {
   private range: { oldest: number; newest: number; key: unknown } | null = null;
   private complete = false;
   private work: Promise<void> | undefined;
+  /** Something changed while reading. */
+  private again = false;
 
   constructor(call: Call, account: string) {
     this.call = call;
@@ -128,7 +130,7 @@ export class People {
     this.reading++;
     for (let jid; (jid = this.wanted.shift());) {
       const known = this.people.get(jid);
-      // Until the answer comes, and for a while after a failure, it is not asked again.
+      // Until the answer comes it is not asked again, nor for a while after a refusal.
       const waiting = { labels: [], phone: null, conflict: false };
       this.people.set(jid, { ...(known ?? waiting), readAt: Date.now() });
       try {
@@ -138,7 +140,9 @@ export class People {
         });
         this.people.set(jid, readPerson(answer));
         this.changed();
-      } catch {
+      } catch (error) {
+        // The runtime does not take every identifier that a quote can name.
+        if (string(fields(error)?.code) === 'INVALID_ARGUMENT') continue;
         if (known) this.people.set(jid, known);
         else this.people.delete(jid);
         break;
@@ -149,15 +153,18 @@ export class People {
 
   /** Reads what agents did since the last time, and once everything from before. */
   update(): Promise<void> {
-    this.work ??= this.read().then(
-      () => {
-        this.work = undefined;
-      },
-      () => {
+    this.again = true;
+    this.work ??= (async () => {
+      try {
+        while (this.again) {
+          this.again = false;
+          await this.read();
+        }
+      } catch {
         // The next change tries again; until then it says that this is not known.
-        this.work = undefined;
-      },
-    );
+      }
+      this.work = undefined;
+    })();
     return this.work;
   }
 

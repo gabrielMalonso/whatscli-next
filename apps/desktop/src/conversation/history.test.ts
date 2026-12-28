@@ -89,9 +89,25 @@ test('a change reads the newest page, and as many as arrived meanwhile', async (
     view.messages.map(({ id }) => id),
     state.rows.map(({ id }) => id),
   );
-  assert.equal(view.hasOlder, false);
   history.refresh();
   assert.equal((await settled()).messages, view.messages);
+});
+
+test('history that is synced while the chat is open can be reached', async () => {
+  for (const count of [5, 150]) {
+    const { state, history, settled } = runtime(count + 500);
+    const synced = state.rows.splice(count);
+    history.refresh();
+    await settled();
+    history.older();
+    await settled();
+    state.rows.push(...synced);
+    history.refresh();
+    history.seek('m0');
+    const view = await settled();
+    assert.equal(view.messages.length, count + 500);
+    assert.equal(view.target, view.messages.at(-1)!.key);
+  }
 });
 
 test('older pages find their place when others arrived first', async () => {

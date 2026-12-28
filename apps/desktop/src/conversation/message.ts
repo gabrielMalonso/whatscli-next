@@ -11,8 +11,6 @@ export const messagesQuery = (jid: string, offset: number): ReadCommand => ({
 });
 
 export type Quote = {
-  jid: string | null;
-  id: string | null;
   participant: string | null;
   deleted: boolean;
   text: string | null;
@@ -67,11 +65,8 @@ export function rows(answer: unknown): Fields[] {
 function quoteOf(value: unknown): Quote | null {
   const quote = fields(value);
   if (!quote) return null;
-  const reference = fields(quote.reference);
   return {
-    jid: string(reference?.jid),
-    id: string(reference?.id),
-    participant: string(reference?.participant) || null,
+    participant: string(fields(quote.reference)?.participant) || null,
     deleted: quote.state === 'deleted',
     text: string(quote.text),
     contentType: string(quote.contentType),
@@ -162,8 +157,8 @@ export function place(
   ]);
 }
 
-// The rules and words below come from the CLI's terminal interface: src/tui-view.ts,
-// src/tui-model.ts and src/tui-screen.ts in pull request #119.
+// The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-view.ts,
+// tui-model.ts and tui-screen.ts.
 
 /** Without control characters, nor invisible ones that reorder text. Emoji keep theirs. */
 export const safeText = (value: string): string =>

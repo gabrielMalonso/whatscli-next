@@ -179,7 +179,11 @@ const fullTime = (timestamp: number): string =>
   new Date(timestamp * 1000).toLocaleString('pt-BR');
 
 type RowProps = {
-  item: Item;
+  /** Names the row for the scroller. */
+  id: string;
+  message: Item['message'];
+  day: Item['day'];
+  joined: Item['joined'];
   sender: Sender;
   /** Shown above the first message of each person in a group. */
   author: string | null;
@@ -191,13 +195,13 @@ type RowProps = {
 
 /** Drawn again only when its own message, names or sender change. */
 export const Row = memo(function Row(props: RowProps) {
-  const { item, sender, author, quoted, quotedTone, target } = props;
-  const { message, day, joined } = item;
+  const { message, day, joined, sender, author, quoted, quotedTone, target } =
+    props;
   const classes = ['row', sender, joined && 'joined', target && 'target'];
   return (
     <li
       className={classes.filter(Boolean).join(' ')}
-      data-key={item.key}
+      data-key={props.id}
       onAnimationEnd={target ? props.onLanded : undefined}
     >
       {day && <h3 className="day">{day}</h3>}

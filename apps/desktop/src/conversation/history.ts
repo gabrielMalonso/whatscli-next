@@ -204,8 +204,6 @@ export class History {
       page = [...page, ...next];
       messages = place(known, page, true);
     }
-    // Without known messages after them, these are all there is so far.
-    const hasOlder = messages ? this.view.hasOlder : full;
     messages ??= reuse(known, page);
     // What is on screen can also have changed: ticks, reactions, deletions.
     const index = this.shown
@@ -217,7 +215,8 @@ export class History {
     }
     this.show({
       messages,
-      hasOlder,
+      // Even when the oldest was known: a history sync can add others before it.
+      hasOlder: full,
       chat: chat && {
         name: string(chat.name),
         archived: chat.archived === true,
