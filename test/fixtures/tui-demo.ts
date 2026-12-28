@@ -1,7 +1,7 @@
 /** Fictional account for the TUI: no session, database, socket or WhatsApp connection. */
 import type { WAMessage } from 'baileys';
 import { messageOutput } from '../../src/output.js';
-import type { RequestRecord } from '../../src/store-types.js';
+import type { PendingChatState, RequestRecord } from '../../src/store-types.js';
 import type { Attempt, Message, TuiCall } from '../../src/tui-model.js';
 import { liveResponse } from './responses.js';
 
@@ -10,6 +10,7 @@ export const demoNow = new Date(2024, 2, 12, 16, 42).getTime();
 const minutes = (value: number) => Math.floor(demoNow / 1000) - value * 60;
 const pn = (suffix: number) =>
   `120255501${String(suffix).padStart(2, '0')}@s.whatsapp.net`;
+const demoAccount = '12025550199@s.whatsapp.net';
 export const marina = pn(1);
 export const group = '120363000000000001@g.us';
 
@@ -33,6 +34,7 @@ type DemoChat = {
   /** null: unread, without a known number. */
   unread?: number | null;
   archived?: boolean;
+  pending?: PendingChatState;
   /** The phone number a proven mapping gives this chat. */
   knownPhone?: string;
   lines: Line[];
@@ -253,6 +255,8 @@ const chats: DemoChat[] = [
         from: pn(8),
         text: 'O elevador de serviço volta a funcionar amanhã às 8h',
       },
+      // Still encrypted: the runtime refuses to mark or archive over it.
+      { ago: 1690, from: pn(8), stub: 2 },
     ],
   },
   {
@@ -445,6 +449,31 @@ recordAttempt(
   null,
 );
 
+/** The newest message a person sent here, which guards archive and read marks. */
+const latestIncoming = (jid: string) =>
+  history
+    .get(jid)!
+    .find(
+      (row) =>
+        !row.fromMe &&
+        (row.contentType !== 'reactionMessage' || row.stubType === 2) &&
+        (!row.stubType || row.stubType === 2),
+    ) ?? null;
+
+/** The row fields `chat` and `chats` share. */
+function state({ jid, name, unread, archived, pending = {} }: DemoChat) {
+  return {
+    jid,
+    name: name ?? null,
+    unread: pending.unread ? null : unread === null || !!unread,
+    unreadCount: pending.unread ? null : unread === undefined ? 0 : unread,
+    archived: !!archived,
+    pending,
+    latestIncoming: latestIncoming(jid),
+    activity: { timestamp: history.get(jid)![0]!.timestamp },
+  };
+}
+
 /** Answers like a connected runtime and "sends" only into memory. */
 export const demoCall: TuiCall = async (command) => {
   switch (command.command) {
@@ -459,21 +488,22 @@ export const demoCall: TuiCall = async (command) => {
           (chat) =>
             (command.archived === undefined ||
               (command.archived === true) === !!chat.archived) &&
-            (!command.unread || chat.unread === null || chat.unread) &&
+            (!command.unread ||
+              (chat.pending?.unread
+                ? chat.pending.unread.value
+                : chat.unread === null || chat.unread)) &&
             (!command.kinds || chat.jid.endsWith('@g.us')),
         )
-        .map(({ jid, name, unread, archived, knownPhone }) => {
+        .map((chat) => {
+          const { jid, knownPhone } = chat;
           const rows = history.get(jid)!;
           const last = rows.find(
-            (row) => !row.stubType && row.contentType !== 'reactionMessage',
+            (row) =>
+              row.stubType === 2 ||
+              (!row.stubType && row.contentType !== 'reactionMessage'),
           );
           return {
-            jid,
-            name: name ?? null,
-            unread: unread === null || !!unread,
-            unreadCount: unread === undefined ? 0 : unread,
-            archived: !!archived,
-            activity: { timestamp: rows[0]!.timestamp },
+            ...state(chat),
             lastMessage: last
               ? {
                   id: last.id,
@@ -499,6 +529,40 @@ export const demoCall: TuiCall = async (command) => {
         )
         .slice(command.offset, command.offset + command.limit);
       return liveResponse(rows);
+    }
+    case 'chat': {
+      const chat = chats.find(({ jid }) => jid === command.jid);
+      return liveResponse(chat ? state(chat) : null);
+    }
+    case 'archive':
+    case 'mark-read': {
+      const { jid, key, value } = command;
+      const chat = chats.find((item) => item.jid === jid)!;
+      const waiting = history.get(jid)!.some(({ stubType }) => stubType === 2);
+      const newer =
+        (latestIncoming(jid)?.id ?? null) !== command.ifLatestIncoming;
+      if (newer || waiting)
+        return {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          error: 'Nothing was changed',
+          details: {
+            reason: newer ? 'newer-incoming' : 'unavailable-incoming',
+          },
+        };
+      // As in the runtime: an accepted archive is in effect, a read mark stays pending.
+      if (command.command === 'archive') chat.archived = value;
+      else chat.pending = { unread: { key, value: !value } };
+      return liveResponse({
+        request: recordAttempt(
+          { kind: command.command, jid, value },
+          minutes(0),
+          key,
+          2,
+          null,
+        ),
+        feedback: { latestIncomingChanged: false },
+      });
     }
     case 'messages':
       return liveResponse(
@@ -532,14 +596,44 @@ export const demoCall: TuiCall = async (command) => {
       return liveResponse(requests.get(command.key) ?? null);
     case 'send': {
       const id = `FICTIONAL-SENT-${sequence + 1}`;
+      const { jid, text, quote } = command;
+      const quoted = history
+        .get(jid)
+        ?.find((row) => row.id === quote?.id && row.fromMe === quote?.fromMe);
+      if (quote && !quoted?.text)
+        return {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          error: 'Quote requires stored text',
+        };
       add(
-        command.jid,
-        { ago: 0, own: 'here', status: 2, text: command.text },
+        jid,
+        {
+          ago: 0,
+          own: 'here',
+          status: 2,
+          ...(quoted
+            ? {
+                message: {
+                  extendedTextMessage: {
+                    text,
+                    contextInfo: {
+                      stanzaId: quoted.id,
+                      participant:
+                        quoted.participant ??
+                        (quoted.fromMe ? demoAccount : jid),
+                      quotedMessage: { conversation: quoted.text },
+                    },
+                  },
+                },
+              }
+            : { text }),
+        },
         id,
       );
       return liveResponse(
         recordAttempt(
-          { kind: 'send', jid: command.jid, text: command.text },
+          { kind: 'send', jid, text, ...(quote ? { quote } : {}) },
           minutes(0),
           command.key,
           2,

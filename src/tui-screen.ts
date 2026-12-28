@@ -166,14 +166,27 @@ export class Canvas {
   }
 
   fill(x: number, y: number, w: number, h: number, color: number): void {
+    this.erase(x, y, w, h);
     for (let row = y; row < y + h; row++)
       for (let column = x; column < x + w; column++) {
         if (!this.inside(column, row)) continue;
         const cell = row * this.width + column;
-        this.chars[cell] = ' ';
         this.bg[cell] = color;
-        this.attrs[cell] = 0;
         this.dots.delete(cell);
+      }
+  }
+
+  /** Removes the text in these cells, with any wide character they cut in half. */
+  erase(x: number, y: number, w: number, h: number): void {
+    for (let row = y; row < y + h; row++)
+      for (let column = x; column <= x + w; column++) {
+        if (!this.inside(column, row)) continue;
+        const cell = row * this.width + column;
+        const half = this.chars[cell] === '';
+        if (column === x && half && column > 0) this.chars[cell - 1] = ' ';
+        if (column === x + w && !half) continue;
+        this.chars[cell] = ' ';
+        this.attrs[cell] = 0;
       }
   }
 

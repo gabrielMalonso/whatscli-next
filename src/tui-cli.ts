@@ -69,7 +69,9 @@ async function main(): Promise<void> {
         rpc(
           directory,
           command,
-          command.command === 'send' ? undefined : 8000,
+          ['send', 'archive', 'mark-read'].includes(command.command)
+            ? undefined
+            : 8000,
           undefined,
           false,
           expected,
@@ -81,7 +83,7 @@ async function main(): Promise<void> {
 }
 
 main().then(
-  // A send still waiting for its answer must not keep the program open.
+  // A command still waiting for its answer must not keep the program open.
   () => process.exit(),
   (error: unknown) => {
     process.stderr.write(

@@ -7,13 +7,15 @@ import {
   wrapSpans,
 } from './tui-screen.js';
 import type { Span, Style } from './tui-screen.js';
-import { filters, formatPhone } from './tui-model.js';
+import { filters, formatPhone, messageKey } from './tui-model.js';
 import type {
   Action,
   Attempt,
   ChatRow,
   Filter,
   LatestReaction,
+  Menu,
+  MenuTarget,
   Message,
   Model,
   Outgoing,
@@ -26,6 +28,8 @@ export const color = {
   wall: 0x0c0e0e,
   raised: 0x242626,
   selected: 0x2e3030,
+  menu: 0x323535,
+  pointed: 0x454949,
   incoming: 0x242626,
   own: 0x144d37,
   agent: 0x17435c,
@@ -72,6 +76,8 @@ const icon = {
   unopened: '\u{f01ee}',
   place: '\u{f034e}',
   poll: '\u{f0128}',
+  copy: '\u{f018f}',
+  reply: '\u{f045a}',
 };
 
 export type Hit = {
@@ -79,7 +85,9 @@ export type Hit = {
   y: number;
   w: number;
   h: number;
-  action: Action;
+  action?: Action;
+  /** What a right click here is about. */
+  menu?: MenuTarget;
 };
 export type Area = 'list' | 'messages' | 'agents';
 export type View = {
@@ -263,6 +271,8 @@ type Bubble = {
   quote: { from: number; to: number; fg: number } | null;
   width: number;
   reactions: string;
+  /** The stored message, which a menu can act on. */
+  message?: Message;
 };
 type Block =
   | { type: 'bubble'; bubble: Bubble; joined: boolean }
@@ -391,6 +401,17 @@ function metaSpans(
   ];
 }
 
+/** Who wrote a message, as a quote of it says. */
+function quoteAuthor(
+  model: Model,
+  message: Message,
+): { name: string; fg: number } {
+  const jid = message.participant || (model.current?.jid ?? '');
+  return message.fromMe
+    ? { name: 'Você', fg: color.green }
+    : { name: model.personName(jid), fg: hue(jid)[1] };
+}
+
 function blocks(model: Model, limit: number, now: Date): Block[] {
   const result: Block[] = [];
   const group = model.current?.jid.endsWith('@g.us') ?? false;
@@ -430,40 +451,43 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
     result.push({
       type: 'bubble',
       joined,
-      bubble: bubble(message, {
-        limit,
-        bg: !message.fromMe
-          ? color.incoming
-          : by === 'agent'
-            ? color.agent
-            : color.own,
-        author:
-          group && !message.fromMe && !joined && person
-            ? {
-                text: author,
-                style:
-                  author === person
-                    ? titleStyle(author, person)
-                    : { fg: hue(person)[1], bold: true },
-              }
-            : null,
-        meta: metaSpans(
-          message.timestamp,
-          message.fromMe ? by : 'device',
-          message.fromMe ? tick(message.status) : null,
-        ),
-        note: message.deletion.source
-          ? `${icon.blocked} ${message.deletion.source === 'chat-delete-boundary' ? 'Conteúdo indisponível' : 'Mensagem apagada'}`
-          : kind === 'waiting'
-            ? `${icon.clock} Aguardando esta mensagem`
-            : null,
-        quoteAuthor: quotedOwn
-          ? 'Você'
-          : quoted
-            ? model.personName(quoted)
-            : 'Mensagem',
-        quoteColor: quoted && !quotedOwn ? hue(quoted)[1] : color.green,
-      }),
+      bubble: Object.assign(
+        bubble(message, {
+          limit,
+          bg: !message.fromMe
+            ? color.incoming
+            : by === 'agent'
+              ? color.agent
+              : color.own,
+          author:
+            group && !message.fromMe && !joined && person
+              ? {
+                  text: author,
+                  style:
+                    author === person
+                      ? titleStyle(author, person)
+                      : { fg: hue(person)[1], bold: true },
+                }
+              : null,
+          meta: metaSpans(
+            message.timestamp,
+            message.fromMe ? by : 'device',
+            message.fromMe ? tick(message.status) : null,
+          ),
+          note: message.deletion.source
+            ? `${icon.blocked} ${message.deletion.source === 'chat-delete-boundary' ? 'Conteúdo indisponível' : 'Mensagem apagada'}`
+            : kind === 'waiting'
+              ? `${icon.clock} Aguardando esta mensagem`
+              : null,
+          quoteAuthor: quotedOwn
+            ? 'Você'
+            : quoted
+              ? model.personName(quoted)
+              : 'Mensagem',
+          quoteColor: quoted && !quotedOwn ? hue(quoted)[1] : color.green,
+        }),
+        { message },
+      ),
     });
   }
   for (const item of model.outbox) {
@@ -472,15 +496,17 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
     result.push({
       type: 'bubble',
       joined: run === 'true here',
-      bubble: outgoing(item, limit),
+      bubble: outgoing(model, item, limit),
     });
     run = 'true here';
   }
   return result;
 }
 
-function outgoing(item: Outgoing, limit: number): Bubble {
+function outgoing(model: Model, item: Outgoing, limit: number): Bubble {
   const uncertain = item.state === 'uncertain';
+  const { quote } = item;
+  const author = quote && quoteAuthor(model, quote);
   return bubble(
     {
       text: item.text,
@@ -488,7 +514,17 @@ function outgoing(item: Outgoing, limit: number): Bubble {
       fromMe: true,
       media: null,
       contacts: null,
-      quote: null,
+      quote: quote && {
+        reference: {
+          jid: quote.jid,
+          id: quote.id,
+          participant: quote.participant,
+        },
+        source: 'embedded',
+        state: 'available',
+        text: quote.text,
+        contentType: quote.contentType,
+      },
       reactions: [],
     },
     {
@@ -496,8 +532,8 @@ function outgoing(item: Outgoing, limit: number): Bubble {
       bg: color.own,
       author: null,
       note: null,
-      quoteAuthor: '',
-      quoteColor: 0,
+      quoteAuthor: author?.name ?? '',
+      quoteColor: author?.fg ?? 0,
       meta: uncertain
         ? [
             {
@@ -535,7 +571,13 @@ function heights(list: readonly Block[]): { top: number; rows: number }[] {
   });
 }
 
-function drawBubble(canvas: Canvas, area: Rect, y: number, item: Bubble): void {
+/** Returns the columns the bubble takes. */
+function drawBubble(
+  canvas: Canvas,
+  area: Rect,
+  y: number,
+  item: Bubble,
+): { x: number; w: number } {
   const width = item.width + 4;
   const x = item.side === 'in' ? area.x + 2 : area.x + area.w - 2 - width;
   // One third of a row above and below the text.
@@ -568,6 +610,7 @@ function drawBubble(canvas: Canvas, area: Rect, y: number, item: Bubble): void {
       fg: color.text,
       bg: 0x333636,
     });
+  return { x, w: width };
 }
 
 /** One line of what a message says, for the list. */
@@ -654,6 +697,17 @@ const filterNames: Record<Filter, string> = {
   archived: 'Arquivadas',
 };
 
+/** Up to three lines, so a refusal is readable in a narrow window. */
+function noticeLines(text: string, width: number): string[] {
+  if (!text) return [];
+  const lines = wrapSpans([{ text: safeText(text) }], width).map((line) =>
+    line.map((span) => span.text).join(''),
+  );
+  return lines.length > 3
+    ? [...lines.slice(0, 2), clip(lines.slice(2).join(' '), width)]
+    : lines;
+}
+
 function drawList(
   view: View,
   model: Model,
@@ -719,9 +773,14 @@ function drawList(
       : model.reachable && model.connection !== 'open'
         ? 'Sem conexão com o WhatsApp'
         : null;
-  const bottom = area.h - (notice ? 2 : 0);
-  if (notice)
-    canvas.text(x + 2, area.h - 1, clip(notice, w - 3), { fg: color.warning });
+  // With one pane on screen, what an action answered shows here.
+  const said = model.narrow ? (model.toast ?? model.notice) : null;
+  const lines = noticeLines(said ?? notice ?? '', w - 4);
+  const bottom = area.h - (lines.length ? lines.length + 1 : 0);
+  for (const [index, line] of lines.entries())
+    canvas.text(x + 2, area.h - lines.length + index, line, {
+      fg: said && said === model.toast ? color.text : color.warning,
+    });
   const chats = model.visibleChats;
   const capacity = Math.max(1, Math.floor((bottom - top) / 3));
   const selected = model.position(chats);
@@ -756,15 +815,27 @@ function drawList(
       if (!chat) break;
       const y = top + index * 3;
       view.shown.push(chat.jid);
+      model.painted.set(chat.jid, { chat, at: { x: x + 9, y: y + 1 } });
       drawChat(
         canvas,
         model,
         chat,
         { x, y, w, h: 3 },
-        index + model.listScroll === selected,
+        index + model.listScroll === selected
+          ? color.selected
+          : model.menu?.chat.jid === chat.jid && !model.menu.message
+            ? color.raised
+            : null,
         now,
       );
-      hits.push({ x, y, w, h: 3, action: { do: 'open', jid: chat.jid } });
+      hits.push({
+        x,
+        y,
+        w,
+        h: 3,
+        action: { do: 'open', jid: chat.jid },
+        menu: { chat },
+      });
     }
   });
 }
@@ -774,13 +845,12 @@ function drawChat(
   model: Model,
   chat: ChatRow,
   area: Rect,
-  selected: boolean,
+  background: number | null,
   now: Date,
 ): void {
   const { x, y, w } = area;
-  if (selected) {
-    canvas.roundRect((x + 1) * 2 - 1, y * 3, (w - 1) * 2, 9, color.selected);
-  }
+  if (background !== null)
+    canvas.roundRect((x + 1) * 2 - 1, y * 3, (w - 1) * 2, 9, background);
   const title = model.title(chat);
   avatar(canvas, x + 2, y, chat.jid, title);
   const left = x + 9;
@@ -849,6 +919,9 @@ function drawChatPane(
     return;
   }
   canvas.fill(x, 0, w, 3, color.panel);
+  if (!model.painted.has(chat.jid))
+    model.painted.set(chat.jid, { chat, at: { x: x + 9, y: 2 } });
+  hits.push({ x, y: 0, w, h: 3, menu: { chat } });
   const title = model.title(chat);
   avatar(canvas, x + 2, 0, chat.jid, title);
   const button = `${icon.agent} Agentes`;
@@ -871,6 +944,7 @@ function drawChatPane(
       w: textWidth(note),
       h: 1,
       action: { do: 'open', jid: other.jid },
+      menu: { chat },
     });
   }
   const phone = chat.contact?.phone && formatPhone(chat.contact.phone);
@@ -918,15 +992,44 @@ function drawChatPane(
     cursorRow++;
     cursorColumn = 0;
   }
-  const visible = Math.min(8, Math.max(1, lines.length, cursorRow + 1));
-  const first = Math.max(0, cursorRow - visible + 1);
-  const boxTop = h - visible - 3;
   const active = model.focus === 'composer' && model.canWrite;
+  const said = model.toast ?? model.notice;
+  const hints = said
+    ? noticeLines(said, w - 8)
+    : [
+        clip(
+          active
+            ? model.quote
+              ? 'Enter envia   Shift+Enter quebra a linha   Esc cancela'
+              : 'Enter envia   Shift+Enter quebra a linha   Esc volta à lista'
+            : model.focus === 'search'
+              ? '↑↓ escolhe   Enter abre   Esc limpa'
+              : '↑↓ escolhe   Enter escreve   m menu   ^K pesquisa   ^O agentes   q sai',
+          w - 8,
+        ),
+      ];
+  for (const [index, line] of hints.entries())
+    canvas.text(x + 5, h - hints.length + index, line, {
+      fg: !said
+        ? color.faint
+        : said === model.toast
+          ? color.text
+          : color.warning,
+    });
+  const strip = model.quote ? 3 : 0;
+  // The header and a few rows of messages stay in view.
+  const visible = Math.min(
+    8,
+    Math.max(1, lines.length, cursorRow + 1),
+    h - strip - hints.length - 8,
+  );
+  const first = Math.max(0, cursorRow - visible + 1);
+  const boxTop = h - visible - 2 - hints.length;
   canvas.roundRect(
     (x + 2) * 2,
-    boxTop * 3 + 2,
+    (boxTop - strip) * 3 + 2,
     boxWidth * 2,
-    visible * 3 + 2,
+    (visible + strip) * 3 + 2,
     color.raised,
   );
   if (!model.draft)
@@ -950,6 +1053,24 @@ function drawChatPane(
     h: visible + 2,
     action: { do: 'compose' },
   });
+  if (model.quote) {
+    const top = boxTop - strip + 1;
+    const { name, fg } = quoteAuthor(model, model.quote);
+    canvas.fill(x + 4, top, boxWidth - 4, 2, color.wall);
+    for (const row of [0, 1]) canvas.text(x + 4, top + row, '▌', { fg });
+    canvas.text(x + 6, top, clip(name, boxWidth - 12), { fg, bold: true });
+    const [line = [], more] = wrapSpans(summary(model.quote), boxWidth - 9);
+    const end = canvas.spans(x + 6, top + 1, line, { fg: quotedText });
+    if (more) canvas.text(end, top + 1, '…', { fg: quotedText });
+    canvas.text(x + w - 6, top, '✕', { fg: color.muted });
+    hits.push({
+      x: x + w - 8,
+      y: top,
+      w: 5,
+      h: 2,
+      action: { do: 'unquote' },
+    });
+  }
   hits.push({
     x: x + w - 7,
     y: boxTop,
@@ -962,19 +1083,9 @@ function drawChatPane(
       x: x + 5 + cursorColumn,
       y: boxTop + 1 + cursorRow - first,
     };
-  const hint =
-    model.notice ??
-    (active
-      ? 'Enter envia   Shift+Enter quebra a linha   Esc volta à lista'
-      : model.focus === 'search'
-        ? '↑↓ escolhe   Enter abre   Esc limpa'
-        : '↑↓ escolhe   Enter escreve   ^K pesquisa   ^O agentes   q sai');
-  canvas.text(x + 5, h - 1, clip(hint, w - 8), {
-    fg: model.notice ? color.warning : color.faint,
-  });
 
   const top = 3;
-  const bottom = boxTop;
+  const bottom = boxTop - strip;
   view.pageRows = Math.max(1, bottom - top - 3);
   const limit = Math.max(16, Math.min(76, Math.floor(w * 0.68)) - 4);
   const list = blocks(model, limit, now);
@@ -989,8 +1100,18 @@ function drawChatPane(
       const { top: blockTop, rows } = places[index]!;
       const y = offset + blockTop;
       if (y >= bottom || y + rows <= top) continue;
-      if (block.type === 'bubble') drawBubble(canvas, area, y, block.bubble);
-      else {
+      if (block.type === 'bubble') {
+        const place = drawBubble(canvas, area, y, block.bubble);
+        const { message } = block.bubble;
+        const from = Math.max(top, y);
+        if (message)
+          hits.push({
+            ...place,
+            y: from,
+            h: Math.min(bottom, y + rows) - from,
+            menu: { chat, message },
+          });
+      } else {
         const width = textWidth(block.text) + 4;
         const left = x + Math.floor((w - width) / 2);
         if (block.tone === 'day')
@@ -1089,6 +1210,8 @@ function drawAgents(view: View, model: Model, area: Rect, now: Date): void {
   const { canvas, hits } = view;
   const { x, w, h } = area;
   canvas.fill(x, 0, w, h, color.panel);
+  // Nothing under the panel takes a click.
+  hits.push({ x, y: 0, w, h });
   for (let y = 0; y < h; y++) canvas.text(x, y, '▏', { fg: 0x2c2f2f });
   canvas.text(x + 3, 1, 'O que os agentes fizeram', {
     fg: color.text,
@@ -1150,6 +1273,52 @@ function drawAgents(view: View, model: Model, area: Rect, now: Date): void {
   });
 }
 
+function drawMenu(view: View, menu: Menu): void {
+  const { canvas, hits } = view;
+  const w = Math.max(...menu.items.map(({ label }) => textWidth(label))) + 10;
+  const h = menu.items.length + 2;
+  const { width, height } = canvas;
+  // Away from the pointer, on the side that has room.
+  const { x: px, y: py } = menu.at;
+  const x = px + w <= width ? px : Math.max(0, Math.min(px + 1, width) - w);
+  const y = py + h <= height ? py : Math.max(0, Math.min(py + 1, height) - h);
+  canvas.erase(x, y, w, h);
+  canvas.roundRect(x * 2 + 1, y * 3, w * 2 - 2, h * 3, color.menu);
+  hits.push({
+    x: 0,
+    y: 0,
+    w: width,
+    h: height,
+    action: { do: 'close-menu' },
+  });
+  // The border takes the click without closing.
+  hits.push({ x, y, w, h });
+  for (const [index, item] of menu.items.entries()) {
+    const row = y + 1 + index;
+    if (index === menu.selected)
+      canvas.pill(x + 1, row, ' '.repeat(w - 4), {
+        fg: color.text,
+        bg: color.pointed,
+      });
+    canvas.text(x + 3, row, icon[item.icon], { fg: color.muted });
+    canvas.text(x + 6, row, item.label, { fg: color.text });
+    hits.push({ x, y: row, w, h: 1, action: { do: 'choose', index } });
+  }
+  view.cursor = null;
+}
+
+/** A menu closes with the chat or message it is about. */
+function menuStands(model: Model, { chat, message }: Menu): boolean {
+  if (!message) return model.painted.has(chat.jid);
+  return (
+    model.current?.jid === chat.jid &&
+    model.messages.some(
+      (item) =>
+        messageKey(item) === messageKey(message) && !item.deletion.source,
+    )
+  );
+}
+
 export function render(
   model: Model,
   width: number,
@@ -1170,7 +1339,9 @@ export function render(
     shown: [],
     pageRows: 10,
   };
+  model.painted.clear();
   if (width < 44 || height < 16) {
+    model.menu = null;
     canvas.text(
       1,
       0,
@@ -1209,6 +1380,9 @@ export function render(
     if (view.cursor && view.cursor.x >= area.x) view.cursor = null;
     drawAgents(view, model, area, now);
     view.areas.push({ area: 'agents', from: area.x, to: width });
+    if (!split) model.painted.clear();
   }
+  if (model.menu && !menuStands(model, model.menu)) model.menu = null;
+  if (model.menu) drawMenu(view, model.menu);
   return view;
 }
