@@ -393,7 +393,7 @@ function publish(root: string, input: string): void {
   mkdirSync(dirname(body), { recursive: true });
   writeFileSync(
     body,
-    `Consume our validated SDK release ${next.version} (previous ${current.version}).\n\nSDK source: https://github.com/${sdkRepository}/commit/${next.sourceCommit}\n\nSDK source maintenance and tests belong to that repository. This PR changes only the pinned CLI dependency and its provenance. The update workflow squash-merges it once both required CLI checks pass on this exact head; otherwise it stays open and an issue explains why.\n`,
+    `Consume our validated SDK release ${next.version} (previous ${current.version}).\n\nSDK source: https://github.com/${sdkRepository}/commit/${next.sourceCommit}\n\nSDK source maintenance and tests belong to that repository. This PR changes only the pinned CLI dependency and its provenance. The update workflow squash-merges it once the required CLI checks pass on this exact head; otherwise it stays open and an issue explains why.\n`,
   );
   if (pr)
     run(root, 'gh', [
@@ -436,10 +436,11 @@ function publish(root: string, input: string): void {
 /** The one branch (and pull request) the update automation owns. */
 export const updateBranch = 'automation/baileys-update';
 export const bot = 'github-actions[bot]';
-/** CI jobs that branch protection requires on main. */
+/** CI jobs that must pass before `land` merges; branch protection requires no others. */
 export const requiredChecks = [
   'Owned Baileys package',
   'Lint, format, types, tests and build',
+  'All checks',
 ];
 /** The only files an SDK update PR may change. */
 export const pinFiles = [manifestPath, 'package.json', 'pnpm-lock.yaml'];
