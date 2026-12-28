@@ -16,6 +16,8 @@ Read the [architecture overview](docs/internals/overview.md) and [repository ins
 
 Before submitting a change, run `pnpm verify`. It compares the branch with `origin/main` and runs every check that the changes can break, in the CLI and in both apps, then prints the output of the ones that failed. `pnpm verify --all` runs everything, and `pnpm verify lint knip` only those steps.
 
+If several projects share one busy machine, you can make an executable `~/.config/whatscli-dev/queue`. `pnpm verify`, the whole `pnpm test`, and `pnpm verify` and `pnpm app:build` in `apps/desktop` then run as `queue verify COMMAND...`, so it decides when each one starts; without the file, and in CI, they run at once.
+
 `pnpm test` builds the project before running the offline suite. It gives the tests a private temporary directory and removes it at the end, also when a test fails. To run one file the same way, use `pnpm test dist/test/<name>.test.js`; a direct `node --test` leaves its fixtures in the system temporary directory. Use `pnpm format` for mechanical formatting, and review those changes separately from behavior changes.
 
 The [CI workflow](.github/workflows/ci.yml) runs these checks without an account or secrets. A separate package check runs `pnpm sdk:verify` against our pinned compiled SDK release. SDK source maintenance, tests and releases belong to [gabrielMalonso/Baileys](https://github.com/gabrielMalonso/Baileys); see the [dependency guide](docs/internals/baileys.md).

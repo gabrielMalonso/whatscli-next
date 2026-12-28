@@ -1,4 +1,9 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import {
+  execFileSync,
+  spawn,
+  spawnSync,
+  type ChildProcess,
+} from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -93,6 +98,9 @@ const lanes: Lane[] = [
   },
 ];
 
+/** Steps that wait for their turn in the machine's queue (scripts/queue.ts). */
+const heavy = ['test', 'tui:test', 'desktop:web', 'desktop:rust'];
+
 const stepLimitMs = 15 * 60_000;
 const running = new Set<ChildProcess>();
 const stop = (child: ChildProcess, signal: NodeJS.Signals) => {
@@ -170,6 +178,19 @@ async function main(args: string[]): Promise<void> {
     .map(({ steps }) =>
       steps.filter(({ name }) => !names.length || names.includes(name)),
     );
+  if (
+    !process.env.WHATSCLI_QUEUED &&
+    chosen.flat().some(({ name }) => heavy.includes(name))
+  ) {
+    // Before any clock starts: waiting for a turn is not part of a time limit.
+    const { status } = spawnSync(
+      process.execPath,
+      ['scripts/queue.ts', 'verify', 'node scripts/verify.ts', ...args],
+      { stdio: 'inherit' },
+    );
+    process.exitCode = status ?? 1;
+    return;
+  }
   const failed: string[] = [];
   const started = performance.now();
   const seconds = (since: number) =>

@@ -11,7 +11,7 @@
   "packageManager": "pnpm@10.24.0",
   "scripts": {
     "app": "tauri dev",
-    "app:build": "tauri build --no-bundle",
+    "app:build": "node ../../scripts/queue.ts verify \"tauri build --no-bundle\"",
     "fictional": "cargo run --quiet -p fictional-server --",
     "dev": "vite",
     "build": "vite build",
@@ -21,7 +21,7 @@
     "knip": "knip",
     "format:check": "prettier --check . && cargo fmt --all --check",
     "format": "prettier --write . && cargo fmt --all",
-    "verify": "pnpm verify:web && pnpm verify:bridge && pnpm verify:app",
+    "verify": "node ../../scripts/queue.ts verify \"pnpm verify:web && pnpm verify:bridge && pnpm verify:app\"",
     "verify:web": "pnpm lint && pnpm format:check && pnpm knip && pnpm check && pnpm test && pnpm build",
     "verify:bridge": "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked",
     "verify:app": "cargo clippy --locked -p whatscli-desktop -- -D warnings"
