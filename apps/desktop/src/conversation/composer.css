@@ -57,8 +57,8 @@
   }
 
   .field:focus-within {
-    outline: var(--ring) solid var(--focus);
-    outline-offset: calc(-1 * var(--ring));
+    outline: var(--separator) solid var(--focus);
+    outline-offset: calc(-1 * var(--separator));
   }
 
   .field::after,

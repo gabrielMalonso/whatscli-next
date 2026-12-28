@@ -36,10 +36,6 @@
     margin-bottom: calc(var(--space) / 2);
   }
 
-  .photo-only .photo {
-    margin-bottom: calc(var(--bubble-edge) - var(--bubble-bottom));
-  }
-
   .photo button:has(> img) {
     display: block;
     width: 100%;
@@ -199,11 +195,13 @@
 
   .photo-only .meta {
     position: relative;
-    margin: calc(-1 * var(--icon) - var(--space)) var(--space) var(--space) auto;
+    margin: calc(-1 * var(--icon) - var(--space)) 0
+      calc(var(--space) + var(--bubble-edge) - var(--bubble-bottom)) auto;
   }
 
   .sticker-in .meta {
     margin-left: auto;
+    background: var(--incoming);
   }
 
   .loading {

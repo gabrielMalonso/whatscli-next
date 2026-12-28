@@ -71,6 +71,7 @@
   }
 
   button {
+    flex: none;
     padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
     border: var(--separator) solid var(--line);
     border-radius: var(--radius-full);
