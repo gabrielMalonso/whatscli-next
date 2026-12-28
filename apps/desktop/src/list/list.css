@@ -67,7 +67,7 @@
   color: var(--text-soft);
 }
 
-.search:focus-within {
+.search:has(input:focus) {
   outline: var(--separator) solid var(--focus);
   outline-offset: calc(-1 * var(--separator));
 }

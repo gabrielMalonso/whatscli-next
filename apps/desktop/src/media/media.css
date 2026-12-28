@@ -16,6 +16,8 @@
   .photo {
     position: relative;
     display: grid;
+    /* Not wider than itself, whatever stands in it. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     /* Closer to the edge of the bubble than words are. */
     --beside: calc(var(--bubble-side) - var(--bubble-edge));
@@ -118,6 +120,11 @@
   .arriving progress {
     width: 100%;
     height: var(--space);
+    accent-color: var(--good);
+  }
+
+  /* Before the first bytes, the system's own bar moves. */
+  .arriving progress:not(:indeterminate) {
     appearance: none;
   }
 
@@ -429,6 +436,10 @@
     height: 100%;
     border: 0;
     border-radius: var(--radius-medium);
+  }
+
+  .viewer button > .icon {
+    display: block;
   }
 
   .viewer:not(.reading) button:disabled {

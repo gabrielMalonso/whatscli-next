@@ -99,7 +99,7 @@ const lineOf = (text: string, index: number) =>
 
 test('style sheets take every color from the theme', () => {
   const color =
-    /#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(|(?<=[\s:])(?:white|black)(?![\w-])/gi;
+    /#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(|(?<=[\s:])(?:white|black|gr[ae]y|silver|red|green|blue|yellow|orange|purple|pink|brown|cyan|magenta|teal|navy)(?![\w-])/gi;
   const found = sheets.flatMap(({ path, text }) =>
     [...text.matchAll(color)].map(
       ({ 0: value, index }) => `${path}:${lineOf(text, index)}: ${value}`,
@@ -231,7 +231,7 @@ test('every text of the theme can be read on what is behind it', () => {
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [
       ['#ffffff', 'over-photo'],
-      ['text', 'agent', 'waiting'],
+      ['text', 'message-soft', 'read', 'agent', 'waiting'],
     ],
     ...people.map((text): [string[], string[]] => [
       [text.replace('-text', '')],
