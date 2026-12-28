@@ -19,5 +19,7 @@ export const image = (path: string): proto.IMessage => ({
     directPath: `/${path}`,
     mimetype: 'image/jpeg',
     mediaKey,
+    // As a stored message has it: text, not a number.
+    fileLength: '20' as unknown as number,
   },
 });

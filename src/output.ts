@@ -45,7 +45,7 @@ export function messageParticipant(
 }
 
 /** A stored length is a protobuf Long, number or (after JSON) decimal string. */
-function byteCount(value: unknown): number | null {
+export function byteCount(value: unknown): number | null {
   if (value == null) return null;
   const number =
     typeof value === 'object'

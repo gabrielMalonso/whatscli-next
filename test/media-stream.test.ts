@@ -11,7 +11,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { WAMessage } from 'baileys';
-import { pino } from 'pino';
 import { CommandError } from '../src/errors.js';
 import { MediaStream, saveMedia, writeMedia } from '../src/media.js';
 import { messageOutput } from '../src/output.js';
@@ -140,13 +139,20 @@ function client(directory: string, command: object) {
 }
 
 test('a streamed download arrives whole, says so at the end, and is refused where it cannot work', async () => {
-  const runtime = await daemon(['photo', 'corrupt', 'expired', 'expired-lost']);
+  const runtime = await daemon([
+    'photo',
+    'corrupt',
+    'expired',
+    'expired-lost',
+    'old',
+    'old-lost',
+  ]);
   try {
     const photo = runtime.ask('photo');
     assert.partialDeepStrictEqual(await photo.line(), {
       id: 'media',
       ok: true,
-      data: { mimetype: 'image/jpeg', bytes: null },
+      data: { mimetype: 'image/jpeg', bytes: 20 },
     });
     const body = Buffer.from('Fictional file photo');
     const sha256 = createHash('sha256').update(body).digest('hex');
@@ -160,17 +166,32 @@ test('a streamed download arrives whole, says so at the end, and is refused wher
     assert.equal((await corrupt.line()).ok, true);
     assert.equal((await corrupt.rest()).last.ok, false);
 
-    // Showing a chat must not ask the phone for anything.
-    const expired = await runtime.ask('expired').line();
-    assert.equal(expired.details.reason, 'media-expired');
+    // Showing a chat must not ask the phone for anything. WhatsApp answers 410 for some of
+    // the files it no longer has, and 403 for others.
+    for (const id of ['expired', 'old']) {
+      const { code, details } = await runtime.ask(id).line();
+      assert.deepEqual(
+        [code, details.reason],
+        ['PRECONDITION_FAILED', 'media-expired'],
+      );
+    }
     assert.ok(!runtime.told.some((message) => message.reupload));
-    const again = runtime.ask('expired', { reupload: true });
-    assert.equal((await again.line()).ok, true);
-    assert.equal((await again.rest()).last.ok, true);
-    const lost = await runtime.ask('expired-lost', { reupload: true }).line();
+    for (const id of ['expired', 'old']) {
+      const again = runtime.ask(id, { reupload: true });
+      assert.equal((await again.line()).ok, true);
+      assert.equal((await again.rest()).last.ok, true);
+    }
+    // The phone refuses, or answers and WhatsApp still does not have the file.
+    for (const id of ['expired-lost', 'old-lost']) {
+      const lost = await runtime.ask(id, { reupload: true }).line();
+      assert.deepEqual(
+        [lost.code, lost.details.reason],
+        ['UNKNOWN', 'media-unavailable'],
+      );
+    }
     assert.deepEqual(
-      [lost.code, lost.details.reason],
-      ['UNKNOWN', 'media-unavailable'],
+      runtime.told.flatMap(({ reupload }) => reupload ?? []),
+      ['expired', 'old', 'expired-lost', 'old-lost'],
     );
 
     const once = await runtime.ask('once').line();
@@ -233,7 +254,6 @@ async function drain(media: MediaStream): Promise<void> {
 }
 
 test('waiting for the phone or for WhatsApp has an end that says what to do', async (t) => {
-  const logger = pino({ level: 'silent' });
   const data = { mimetype: null, bytes: null };
   let phoneFails: (error: Error) => void;
   const phone = new Promise<WAMessage>((_, reject) => {
@@ -242,11 +262,10 @@ test('waiting for the phone or for WhatsApp has an end that says what to do', as
   t.mock.method(
     globalThis,
     'fetch',
-    async () => new Response(null, { status: 404 }),
+    async () => new Response(null, { status: 403 }),
   );
   const options = {
     data,
-    logger,
     reupload: () => phone,
     limits: { phone: 20, idle: 20 },
   };
@@ -348,7 +367,6 @@ test('a transfer cut while its client is slow still ends with whole blocks and t
   const stop = new AbortController();
   const media = await MediaStream.open(received('cut'), {
     data: { mimetype: null, bytes: null },
-    logger: pino({ level: 'silent' }),
     cancel: stop.signal,
   });
   const sent: Buffer[] = [];
