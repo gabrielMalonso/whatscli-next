@@ -16,15 +16,15 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --test \"{src,test}/**/*.test.ts\"",
     "lint": "eslint --max-warnings 0 .",
     "knip": "knip",
     "format:check": "prettier --check . && cargo fmt --all --check",
     "format": "prettier --write . && cargo fmt --all",
     "verify": "node ../../scripts/queue.ts verify \"pnpm verify:web && pnpm verify:bridge && pnpm verify:app\"",
-    "verify:web": "pnpm lint && pnpm format:check && pnpm knip && pnpm check && pnpm test && pnpm build",
-    "verify:bridge": "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked",
-    "verify:app": "cargo clippy --locked -p whatscli-desktop -- -D warnings"
+    "verify:web": "pnpm lint && pnpm format:check && pnpm knip && pnpm check && pnpm test && pnpm build && node scripts/bundle-size.mjs",
+    "verify:bridge": "cargo clippy --locked --all-targets -- -D warnings && cargo clippy --locked -p whatscli-bridge --lib -- -D warnings -D clippy::unwrap_used -D clippy::expect_used && cargo test --locked",
+    "verify:app": "cargo clippy --locked -p whatscli-desktop -- -D warnings -D clippy::unwrap_used"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

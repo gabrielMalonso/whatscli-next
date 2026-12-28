@@ -91,7 +91,8 @@ const lanes: Lane[] = [
     steps: [
       {
         name: 'desktop:rust',
-        command: 'cargo fmt --all --check && pnpm verify:bridge',
+        command:
+          'cargo fmt --all --check && pnpm verify:bridge && pnpm verify:app',
         cwd: 'apps/desktop',
       },
     ],
