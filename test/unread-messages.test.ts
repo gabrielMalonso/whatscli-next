@@ -559,6 +559,28 @@ test('an older synced read takes nothing newer, and a buffered message is not co
   });
 });
 
+test('deleting the LID chat covers a message of the PN half still in the buffer', () =>
+  withStore((store) => {
+    known(store);
+    const p1 = message(pn, 'p1', base + 1);
+    store.announceMessages([p1], true);
+    store.observeChatDeletion(lid);
+    arrive(store, p1);
+    assert.equal(count(store), undefined);
+    arrive(store, message(pn, 'p2', base + 5));
+    assert.deepEqual(count(store), atLeast(1));
+  }));
+
+test('a receipt under one JID leaves a doubt about older messages under the other', () =>
+  withStore((store) => {
+    arrive(store, message(lid, 'l1', base));
+    arrive(store, message(pn, 'p1', base + 2));
+    known(store);
+    receipt(store, 'p1', base + 3);
+    arrive(store, message(pn, 'p2', base + 5));
+    assert.deepEqual(count(store), atLeast(1));
+  }));
+
 test('counting stops at 1,000', () =>
   withStore((store) => {
     unread(store, 1);

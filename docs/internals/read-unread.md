@@ -71,7 +71,7 @@ The rule follows WhatsApp Web, observed as described in [WhatsApp Web parity](we
 - **Databases of older builds** (`UnreadNumber.seed`, at start, in one transaction) never give an exact number. Each chat starts at the last read any stored evidence proves, for either half: receipts, `chat-read-action`, `app-state.chat-action`, journaled zeros, `chat-read-effective` and deletions (also `chats.delete`). Later messages count only if the journal shows they arrived live. A stored count with no later read stands as a total. It journals `unread-bases-seeded` `{read, total}`, or `unread-bases-seed-failed` after a rollback (retried on the next start).
 - **After a rollback** an older build changes state without moving the bases. `unread-bases-order` copies `state-order-last` on every state change of this build; when they differ at start, the seed runs again and every number becomes a lower bound.
 
-Known limits: times of reads come from the clock of the device that read. A rollback in which the older build saw only receipts, with no other state change, is not noticed. A PN/LID pair that arrives in the same SDK buffer window as the deletion of its LID chat leaves the PN half unread, as before. Very old builds that journaled no app-state action can hide a synced read from the seed.
+Known limits: times of reads come from the clock of the device that read. A rollback in which the older build saw only receipts, with no other state change, is not noticed. Very old builds that journaled no app-state action can hide a synced read from the seed.
 
 What WhatsApp Web shows in the cases not observed yet is in [web parity](web-parity.md#fifth-example-number-of-unread-messages).
 

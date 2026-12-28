@@ -108,7 +108,10 @@ export class UnreadNumber {
     if (!start) return undefined;
     const { half, base } = start;
     const later = new Set<string>();
-    let atLeast = base.doubt !== undefined;
+    let atLeast = halves.some((one) => {
+      const doubt = this.base(one)?.doubt;
+      return doubt !== undefined && (one === half || doubt >= base.timestamp);
+    });
     for (const row of this.store
       .statement(
         `SELECT m.id,m.timestamp,m.json,a.unavailable ${counted}
@@ -179,16 +182,17 @@ export class UnreadNumber {
   receipt(jid: string, read: Read, readAt: number): void {
     for (const half of this.store.halves(jid)) {
       const base = this.base(half);
-      if (!base?.total) {
-        this.move(half, read);
-        continue;
-      }
-      const made = seconds(base.at);
+      const made = base?.total ? seconds(base.at) : 0;
       // Read before the newest message of the total: already out of it.
       if (readAt < made) continue;
-      if (readAt === made) this.move(half, { timestamp: made });
+      // The other half's own unread messages may be from before it was joined.
+      const apart = half !== jid && this.unreadBefore(half, read.timestamp);
+      const doubt = apart ? read.timestamp : 0;
+      if (!base?.total) this.move(half, read, false, doubt);
+      else if (readAt === made) this.move(half, { timestamp: made });
       // Of the total, what is stored after the message is left.
-      else this.save(half, read, Math.max(base.timestamp, base.doubt ?? 0));
+      else
+        this.save(half, read, Math.max(doubt, base.timestamp, base.doubt ?? 0));
     }
   }
 
@@ -211,8 +215,10 @@ export class UnreadNumber {
 
   /** Deleting the LID chat covers the PN half; the reverse does not. */
   chatDeleted(jid: string, through: number): void {
-    const announced = this.newestUnstored(jid);
     const halves = isLid(jid) ? this.store.halves(jid) : [jid];
+    const announced = Math.max(
+      ...halves.map((half) => this.newestUnstored(half)),
+    );
     for (const half of halves) {
       const timestamp = Math.max(
         through,
