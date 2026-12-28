@@ -1,0 +1,211 @@
+import { until } from './until.ts';
+
+/** The key that WebDriver gives to elements. */
+const reference = 'element-6066-11e4-a52e-4f735466cecf';
+export type Element = { [reference]: string };
+
+/** What can have each role here. The name that WebKit computes decides among them. */
+const candidates = {
+  button: 'button',
+  option: '[role=option]',
+  combobox: '[role=combobox]',
+  textbox: 'textarea',
+  region: 'section[aria-label], [role=region]',
+} as const;
+export type Role = keyof typeof candidates;
+
+const keys = {
+  Enter: '\uE007',
+  Control: '\uE009',
+} as const;
+type Key = keyof typeof keys | (string & {});
+
+/** What a click says when the page was drawn again meanwhile. Nothing was clicked. */
+const moved = /stale element|no such element|not interactable|intercepted/;
+
+/** The app's window, through WebKit's own WebDriver, as a person sees and uses it. */
+export class Page {
+  private readonly url: string;
+
+  private constructor(url: string) {
+    this.url = url;
+  }
+
+  static async open(driver: string, binary: string): Promise<Page> {
+    const { sessionId } = await request<{ sessionId: string }>(
+      'POST',
+      `${driver}/session`,
+      {
+        capabilities: {
+          alwaysMatch: { 'webkitgtk:browserOptions': { binary, args: [] } },
+        },
+      },
+    );
+    return new Page(`${driver}/session/${sessionId}`);
+  }
+
+  /** Closes the window, so the app ends as when the person closes it. */
+  async close(): Promise<void> {
+    await request('DELETE', this.url);
+  }
+
+  /** Runs in the page, so it can use nothing from outside but its arguments. */
+  run<Result, Arguments extends unknown[]>(
+    script: (...values: Arguments) => Result,
+    ...args: Arguments
+  ): Promise<Result> {
+    return request('POST', `${this.url}/execute/sync`, {
+      script: `return (${script})(...arguments)`,
+      args,
+    });
+  }
+
+  /** Every element on screen with this role and name, in the order of the page. */
+  async all(role: Role, name: string | RegExp): Promise<Element[]> {
+    const shown = await this.run(
+      (selector) =>
+        [...document.querySelectorAll(selector)].filter((element) =>
+          element.checkVisibility({ visibilityProperty: true }),
+        ),
+      candidates[role] as string,
+    );
+    const found: Element[] = [];
+    for (const element of shown as unknown as Element[]) {
+      const url = `${this.url}/element/${element[reference]}`;
+      const label = (
+        await request<string>('GET', `${url}/computedlabel`)
+      ).replace(/\s+/g, ' ');
+      if (typeof name === 'string' ? label !== name : !name.test(label))
+        continue;
+      if ((await request('GET', `${url}/computedrole`)) === role)
+        found.push(element);
+    }
+    return found;
+  }
+
+  /** The first one, as soon as there is one. */
+  find(role: Role, name: string | RegExp): Promise<Element> {
+    return until(
+      `${role} ${name}`,
+      async () => (await this.all(role, name))[0],
+    );
+  }
+
+  async click(role: Role, name: string | RegExp): Promise<void> {
+    await until(
+      `a click on ${role} ${name}`,
+      async () => {
+        const [element] = await this.all(role, name);
+        if (!element) return false;
+        await request(
+          'POST',
+          `${this.url}/element/${element[reference]}/click`,
+          {},
+        );
+        return true;
+      },
+      undefined,
+      moved,
+    );
+  }
+
+  /** Waits for a text on screen, in the whole window or inside one element. */
+  async see(text: string, inside?: Element): Promise<void> {
+    await until(`"${text}" on screen`, () => this.sees(text, inside));
+  }
+
+  sees(text: string, inside?: Element): Promise<boolean> {
+    return this.run(
+      (wanted, element) =>
+        ((element as HTMLElement | null) ?? document.body).innerText
+          .replace(/\s+/g, ' ')
+          .includes(wanted),
+      text,
+      (inside ?? null) as unknown,
+    );
+  }
+
+  /** Presses the keys together, and lets them go. */
+  async press(...names: Key[]): Promise<void> {
+    const values = names.map((name) => keys[name as keyof typeof keys] ?? name);
+    await this.act({
+      type: 'key',
+      id: 'keyboard',
+      actions: [
+        ...values.map((value) => ({ type: 'keyDown', value })),
+        ...values.toReversed().map((value) => ({ type: 'keyUp', value })),
+      ],
+    });
+  }
+
+  /** Types into what has the keyboard, one key at a time. */
+  async type(text: string): Promise<void> {
+    await this.act({
+      type: 'key',
+      id: 'keyboard',
+      actions: Array.from(text).flatMap((value) => [
+        { type: 'keyDown', value },
+        { type: 'keyUp', value },
+      ]),
+    });
+  }
+
+  /** Turns the mouse wheel over an element: down, or up when negative. */
+  async wheel(over: Element, pixels: number): Promise<void> {
+    await this.act({
+      type: 'wheel',
+      id: 'wheel',
+      actions: [
+        {
+          type: 'scroll',
+          x: 0,
+          y: 0,
+          deltaX: 0,
+          deltaY: pixels,
+          duration: 0,
+          origin: over,
+        },
+      ],
+    });
+  }
+
+  private async act(source: object): Promise<void> {
+    await request('POST', `${this.url}/actions`, { actions: [source] });
+    // WebKit tells only what changed since the last action: a second turn of the wheel by as much
+    // would be nothing.
+    await request('DELETE', `${this.url}/actions`);
+  }
+
+  async resize(width: number, height: number): Promise<void> {
+    await request('POST', `${this.url}/window/rect`, { width, height });
+    await until(`a window of ${width} by ${height}`, () =>
+      this.run(
+        (width, height) => innerWidth === width && innerHeight === height,
+        width,
+        height,
+      ),
+    );
+  }
+
+  async screenshot(): Promise<Buffer> {
+    const image = await request<string>('GET', `${this.url}/screenshot`);
+    return Buffer.from(image, 'base64');
+  }
+}
+
+async function request<T>(
+  method: string,
+  url: string,
+  body?: object,
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    signal: AbortSignal.timeout(30_000),
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  const { value } = (await response.json()) as {
+    value: T & { error?: string; message?: string };
+  };
+  if (!response.ok) throw new Error(`${value.error}: ${value.message}`);
+  return value;
+}
