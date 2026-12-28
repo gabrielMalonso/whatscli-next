@@ -2544,10 +2544,10 @@ export class Store {
       args.push(Number(ref.fromMe));
     }
     if (ref.participant !== undefined) {
-      // The same author as messageParticipant: group history sync can carry it
-      // only on the message, not in its key.
+      // The same author as messageParticipant: group history sync and a late
+      // placeholder resend can carry it only on the message, not in its key.
       clauses.push(
-        "COALESCE(json_extract(json,'$.key.participant'),NULLIF(json_extract(json,'$.participant'),''))=?",
+        "COALESCE(NULLIF(json_extract(json,'$.key.participant'),''),NULLIF(json_extract(json,'$.participant'),''),json_extract(json,'$.key.participant'))=?",
       );
       args.push(ref.participant);
     }

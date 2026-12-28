@@ -25,15 +25,17 @@ type Reaction = {
 };
 
 /**
- * The message's author as WhatsApp recorded it: the key's participant (an
- * empty one is kept as stored) or, when the key has none (group history sync),
- * the message's own participant field.
+ * The message's author as WhatsApp recorded it: the key's participant or, when
+ * the key has none (group history sync) or an empty one (a late placeholder
+ * resend), the message's own participant field. With neither, an empty key
+ * participant is kept as stored.
  * Never the key's alternate addressing, the chat or a PN/LID mapping.
  */
 export function messageParticipant(
   message: Pick<WAMessage, 'key' | 'participant'>,
 ): string | null {
-  return message.key.participant ?? (message.participant || null);
+  const { participant } = message.key;
+  return participant || message.participant || (participant ?? null);
 }
 
 /** A stored length is a protobuf Long, number or (after JSON) decimal string. */

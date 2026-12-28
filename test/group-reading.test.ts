@@ -99,6 +99,13 @@ test('group history authors come from the message when its key has none, never f
       messageTimestamp: base + 1,
       message: { conversation: 'Fictional live' },
     };
+    // A late placeholder resend since Baileys 7.3: the SDK empties the missing key author.
+    const resent: WAMessage = {
+      key: { remoteJid: group, id: 'resent-1', fromMe: false, participant: '' },
+      participant: alice,
+      messageTimestamp: base + 1,
+      message: { conversation: 'Fictional resend' },
+    };
     // Only the alternate addressing: not an author for this projection.
     const altOnly: WAMessage = {
       key: {
@@ -115,7 +122,7 @@ test('group history authors come from the message when its key has none, never f
       messageTimestamp: base,
       message: { conversation: 'Fictional direct' },
     };
-    for (const message of [synced, live, altOnly, direct])
+    for (const message of [synced, live, resent, altOnly, direct])
       store.observeMessage(message);
     const view = (jid: string) =>
       Object.fromEntries(
@@ -127,6 +134,7 @@ test('group history authors come from the message when its key has none, never f
     assert.deepEqual(view(group), {
       'history-1': alice,
       'live-1': bob,
+      'resent-1': alice,
       'alt-only': null,
     });
     // An empty key participant stays exactly as stored.
@@ -143,6 +151,7 @@ test('group history authors come from the message when its key has none, never f
       compact.map((row) => [row.id, row.participant]),
       [
         ['alt-only', undefined],
+        ['resent-1', alice],
         ['live-1', bob],
         ['history-1', alice],
       ],
@@ -156,6 +165,12 @@ test('group history authors come from the message when its key has none, never f
       participant: alice,
     });
     assert.equal(located.key.id, 'history-1');
+    const resend = store.locateMessage({
+      jid: group,
+      id: 'resent-1',
+      participant: alice,
+    });
+    assert.equal(resend.key.id, 'resent-1');
     assert.throws(
       () =>
         store.locateMessage({
