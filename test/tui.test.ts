@@ -177,7 +177,7 @@ test('the unread chip has no number when a full page cannot prove it', async () 
     );
   });
   assert.equal(model.unread, null);
-  assert.match(screen().canvas.plain().join('\n'), /Não lidas\ue0b4/);
+  assert.match(screen().canvas.plain().join('\n'), /Não lidas {2}/);
 });
 
 test('one person with a proven mapping is one row, and the header opens the other chat', async () => {
@@ -196,7 +196,7 @@ test('one person with a proven mapping is one row, and the header opens the othe
   model.draft = 'rascunho';
   await settle();
   const view = screen();
-  assert.match(view.canvas.plain()[2]!, /outra conversa deste número ●/);
+  assert.match(view.canvas.plain()[2]!, /outra conversa deste número ■/);
   const link = view.hits.find(
     ({ action }) => action?.do === 'open' && action.jid === helenaPn,
   );

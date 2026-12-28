@@ -127,8 +127,8 @@ function sextant(bits: number): string {
 
 /**
  * A grid of cells. Each cell also has 2x3 dots, so shapes can end at a third
- * of a row and have round corners. Dots are resolved to one character with two
- * colors when the frame is written.
+ * of a row. Dots are resolved to one character with two colors when the frame
+ * is written.
  */
 export class Canvas {
   readonly chars: string[];
@@ -203,10 +203,8 @@ export class Canvas {
     dots[(py - y * 3) * 2 + (px - x * 2)] = color;
   }
 
-  /** A rounded rectangle in dots: two per column, three per row. */
-  roundRect(px: number, py: number, w: number, h: number, color: number): void {
-    const corner = (x: number, y: number) =>
-      Math.min(x - px, px + w - 1 - x) + Math.min(y - py, py + h - 1 - y) < 1;
+  /** A rectangle in dots: two per column, three per row. */
+  rect(px: number, py: number, w: number, h: number, color: number): void {
     const firstRow = Math.ceil(py / 3);
     const lastRow = Math.floor((py + h) / 3);
     const firstColumn = Math.ceil(px / 2);
@@ -227,21 +225,7 @@ export class Canvas {
           cellX < lastColumn &&
           cellY >= firstRow &&
           cellY < lastRow;
-        if (!corner(x, y)) {
-          if (!whole) this.dot(x, y, color);
-        }
-      }
-  }
-
-  /** A circle five columns wide and three rows tall. */
-  circle(x: number, y: number, color: number): void {
-    for (let row = 0; row < 9; row++)
-      for (let column = 0; column < 10; column++) {
-        // A dot is half a cell wide and two thirds of a cell width tall.
-        const dx = (column - 4.5) / 2;
-        const dy = ((row - 4) * 2) / 3;
-        if (dx * dx + dy * dy <= 5.6)
-          this.dot(x * 2 + column, y * 3 + row, color);
+        if (!whole) this.dot(x, y, color);
       }
   }
 
@@ -289,17 +273,14 @@ export class Canvas {
     return column;
   }
 
-  /** A one-row label with round ends. Returns the column after it. */
-  pill(
+  /** A one-row label on its own background. Returns the column after it. */
+  tag(
     x: number,
     y: number,
     value: string,
     style: { fg: number; bg: number; bold?: boolean },
   ): number {
-    this.text(x, y, '\ue0b6', { fg: style.bg });
-    const end = this.text(x + 1, y, value, style);
-    this.text(end, y, '\ue0b4', { fg: style.bg });
-    return end + 1;
+    return this.text(x, y, ` ${value} `, style);
   }
 
   /** The visible characters, without colors. */

@@ -37,11 +37,14 @@ export const color = {
   text: 0xf4f5f5,
   muted: 0x9a9d9d,
   faint: 0x6b6e6e,
+  line: 0x303333,
   green: 0x21c063,
   read: 0x53bdeb,
   warning: 0xf5c451,
   danger: 0xf77c8c,
 };
+/** Rows of a chat in the list: three of text and the line below it. */
+const chatRows = 4;
 /** Text quoted from another message. */
 const quotedText = 0xc3c6c6;
 /** Quiet background and light text pairs, as WhatsApp gives chats without a photo. */
@@ -133,7 +136,8 @@ function avatar(
   title: string,
 ): void {
   const [bg, fg] = hue(jid);
-  canvas.circle(x, y, bg);
+  // Five columns by seven thirds of a row look square.
+  canvas.rect(x * 2, y * 3 + 1, 10, 7, bg);
   const text =
     (title === jid ? '' : initials(title)) ||
     (jid.endsWith('@g.us') ? icon.group : icon.contact);
@@ -581,13 +585,7 @@ function drawBubble(
   const width = item.width + 4;
   const x = item.side === 'in' ? area.x + 2 : area.x + area.w - 2 - width;
   // One third of a row above and below the text.
-  canvas.roundRect(
-    x * 2,
-    y * 3 + 2,
-    width * 2,
-    item.rows.length * 3 + 2,
-    item.bg,
-  );
+  canvas.rect(x * 2, y * 3 + 2, width * 2, item.rows.length * 3 + 2, item.bg);
   if (item.quote) {
     const { from, to, fg } = item.quote;
     const shade = ((item.bg >> 1) & 0x7f7f7f) + 0x060606;
@@ -606,7 +604,7 @@ function drawBubble(
     );
   }
   if (item.reactions)
-    canvas.pill(x + 2, y + item.rows.length + 1, ` ${item.reactions} `, {
+    canvas.tag(x + 2, y + item.rows.length + 1, ` ${item.reactions} `, {
       fg: color.text,
       bg: 0x333636,
     });
@@ -726,14 +724,14 @@ function drawList(
   const online = model.reachable !== false && model.connection === 'open';
   const right = x + w - 2 - textWidth(account);
   canvas.text(right, 1, account, { fg: color.muted });
-  canvas.text(right - 2, 1, '●', {
+  canvas.text(right - 2, 1, '■', {
     fg: online
       ? color.green
       : model.reachable === null
         ? color.faint
         : color.warning,
   });
-  canvas.roundRect((x + 1) * 2, 3 * 3 - 1, (w - 2) * 2, 5, color.raised);
+  canvas.rect((x + 1) * 2, 3 * 3 - 1, (w - 2) * 2, 5, color.raised);
   canvas.text(x + 3, 3, icon.search, {
     fg: model.focus === 'search' ? color.green : color.muted,
   });
@@ -753,7 +751,7 @@ function drawList(
   for (const filter of filters) {
     const active = model.filter === filter;
     const count = filter === 'unread' && model.unread ? ` ${model.unread}` : '';
-    const next = canvas.pill(column, 5, filterNames[filter] + count, {
+    const next = canvas.tag(column, 5, filterNames[filter] + count, {
       fg: active ? 0xd9fdd3 : color.muted,
       bg: active ? color.own : color.raised,
     });
@@ -782,7 +780,7 @@ function drawList(
       fg: said && said === model.toast ? color.text : color.warning,
     });
   const chats = model.visibleChats;
-  const capacity = Math.max(1, Math.floor((bottom - top) / 3));
+  const capacity = Math.max(1, Math.floor((bottom - top + 1) / chatRows));
   const selected = model.position(chats);
   if (model.focus !== 'composer' && selected >= 0)
     model.listScroll = Math.min(
@@ -813,7 +811,7 @@ function drawList(
     for (let index = 0; index <= capacity; index++) {
       const chat = chats[model.listScroll + index];
       if (!chat) break;
-      const y = top + index * 3;
+      const y = top + index * chatRows;
       view.shown.push(chat.jid);
       model.painted.set(chat.jid, { chat, at: { x: x + 9, y: y + 1 } });
       drawChat(
@@ -828,11 +826,12 @@ function drawList(
             : null,
         now,
       );
+      canvas.text(x + 1, y + 3, '─'.repeat(w - 2), { fg: color.line });
       hits.push({
         x,
         y,
         w,
-        h: 3,
+        h: chatRows,
         action: { do: 'open', jid: chat.jid },
         menu: { chat },
       });
@@ -849,8 +848,7 @@ function drawChat(
   now: Date,
 ): void {
   const { x, y, w } = area;
-  if (background !== null)
-    canvas.roundRect((x + 1) * 2 - 1, y * 3, (w - 1) * 2, 9, background);
+  if (background !== null) canvas.fill(x + 1, y, w - 2, 3, background);
   const title = model.title(chat);
   avatar(canvas, x + 2, y, chat.jid, title);
   const left = x + 9;
@@ -871,15 +869,15 @@ function drawChat(
     if (chat.unreadCount && chat.unreadCount > 0) {
       const badge = String(chat.unreadCount);
       const width = badge.length + 2;
-      canvas.pill(right - width, y + 1, badge, {
+      canvas.tag(right - width, y + 1, badge, {
         fg: color.panel,
         bg: color.green,
         bold: true,
       });
       room -= width + 1;
     } else {
-      // Unread without a known number is a dot, as WhatsApp marks it.
-      canvas.text(right - 2, y + 1, '●', { fg: color.green });
+      // Unread without a known number is a small square, where WhatsApp has a dot.
+      canvas.text(right - 2, y + 1, '■', { fg: color.green });
       room -= 3;
     }
   }
@@ -937,7 +935,7 @@ function drawChatPane(
     const note = 'outra conversa deste número';
     const end = canvas.text(x + 9, 2, note, { fg: color.read });
     // The list shows only this half's state, so say when the other is unread.
-    if (other.unread) canvas.text(end + 1, 2, '●', { fg: color.green });
+    if (other.unread) canvas.text(end + 1, 2, '■', { fg: color.green });
     hits.push({
       x: x + 9,
       y: 2,
@@ -959,7 +957,7 @@ function drawChatPane(
   canvas.text(nameEnd + 2, 1, clip(detail, buttonX - nameEnd - 3), {
     fg: color.muted,
   });
-  canvas.pill(buttonX, 1, button, {
+  canvas.tag(buttonX, 1, button, {
     fg: model.agents ? 0xffffff : color.agentText,
     bg: model.agents ? color.agent : color.raised,
   });
@@ -1025,7 +1023,7 @@ function drawChatPane(
   );
   const first = Math.max(0, cursorRow - visible + 1);
   const boxTop = h - visible - 2 - hints.length;
-  canvas.roundRect(
+  canvas.rect(
     (x + 2) * 2,
     (boxTop - strip) * 3 + 2,
     boxWidth * 2,
@@ -1115,7 +1113,7 @@ function drawChatPane(
         const width = textWidth(block.text) + 4;
         const left = x + Math.floor((w - width) / 2);
         if (block.tone === 'day')
-          canvas.pill(left, y, ` ${block.text} `, {
+          canvas.tag(left, y, ` ${block.text} `, {
             fg: 0xc3c6c6,
             bg: color.raised,
           });
@@ -1138,7 +1136,7 @@ function drawChatPane(
     if (model.scroll > 0) {
       const label = `${icon.down} Mais recentes`;
       const left = x + w - textWidth(label) - 5;
-      canvas.pill(left, bottom - 1, label, { fg: color.text, bg: 0x333636 });
+      canvas.tag(left, bottom - 1, label, { fg: color.text, bg: 0x333636 });
       hits.push({
         x: left,
         y: bottom - 1,
@@ -1282,8 +1280,7 @@ function drawMenu(view: View, menu: Menu): void {
   const { x: px, y: py } = menu.at;
   const x = px + w <= width ? px : Math.max(0, Math.min(px + 1, width) - w);
   const y = py + h <= height ? py : Math.max(0, Math.min(py + 1, height) - h);
-  canvas.erase(x, y, w, h);
-  canvas.roundRect(x * 2 + 1, y * 3, w * 2 - 2, h * 3, color.menu);
+  canvas.fill(x, y, w, h, color.menu);
   hits.push({
     x: 0,
     y: 0,
@@ -1296,7 +1293,7 @@ function drawMenu(view: View, menu: Menu): void {
   for (const [index, item] of menu.items.entries()) {
     const row = y + 1 + index;
     if (index === menu.selected)
-      canvas.pill(x + 1, row, ' '.repeat(w - 4), {
+      canvas.tag(x + 1, row, ' '.repeat(w - 4), {
         fg: color.text,
         bg: color.pointed,
       });
