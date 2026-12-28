@@ -128,8 +128,8 @@ export function saveMedia(
   return invoke('save_media', { account, ticket, request, name, arrived });
 }
 
-/** Must be done before a frame goes to that address, each time. */
-export const openDocument = (url: string): Promise<void> =>
+/** Must be done before a frame goes to that address, each time; and with null once it is closed. */
+export const openDocument = (url: string | null): Promise<void> =>
   invoke('open_document', { url });
 
 /** Ends the transfer with that ticket, if it still runs. */
