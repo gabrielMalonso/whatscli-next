@@ -99,3 +99,17 @@ On 21 chats where WhatsApp Web showed a number, the raw count the CLI had stored
 | The account reacts to a message                 | stays            | stays                 | agrees   | kept                                                              |
 | A chat without any message from a person        | not listed       | listed                | open     | `chats --with-messages` leaves it out; the default is unchanged   |
 | A chat whose messages were cleared, not deleted | not observed     | listed, text withheld | open     | provisional: `--with-messages` keeps it while messages are stored |
+
+## Seventh example: unread here, read on WhatsApp Web
+
+The archived chats of two accounts were compared with WhatsApp Web, by totals and states only, from backups. Of about 10,000 chats, 3 were unread here and read there. In two of them no own receipt for the newest incoming message was on record, only for an older one. The third kept a mark made by hand on another device: no `read=true` was on record, only an own receipt for the newest message.
+
+One of the first two had been answered from another device, so answering was a possible reason. It is not a general one: of the 10 chats that are unread here and whose last message was sent from another device, WhatsApp Web showed 8 with a count, 1 marked unread and 1 read.
+
+| Scenario                                                | WhatsApp Web            | CLI before | Class     | Rule now                                                                   |
+| ------------------------------------------------------- | ----------------------- | ---------- | --------- | -------------------------------------------------------------------------- |
+| Answered from another device, no receipt for the newest | unread in 9 of 10       | unread     | guarantee | kept: own messages never read a chat                                       |
+| The receipt for the newest message is not on record     | read (2 archived chats) | unread     | guarantee | kept: without evidence the chat stays unread, the safe side for an agent   |
+| Marked by hand, then read, and no `read=true` on record | read (1 archived chat)  | unread     | guarantee | kept: a receipt does not clear a mark; a newer message or `read=true` does |
+
+Why the evidence was missing is not known. Any later zero, `read=true` or own receipt for the newest message settles the first two; the mark leaves as in [manual unread markers](read-unread.md#manual-unread-markers).
