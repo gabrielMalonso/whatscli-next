@@ -666,3 +666,130 @@ test('a file that never matches its message is given up soon', async () => {
   await live.until({ failed: 1, queued: 0 });
   assert.equal(live.asked.length, 3);
 });
+
+const status = (id: string, value: number) => ({
+  key: message(id).key,
+  update: { status: value },
+});
+
+test('a receipt does not bring a file up again', async () => {
+  const live = runtime({
+    messages: [message('kept'), message('refused')],
+    answer: (path) =>
+      path === 'refused' ? new Response(null, { status: 403 }) : undefined,
+  });
+  await live.until({ files: 1, expired: 1 });
+  for (const value of [2, 3, 4]) {
+    live.events.emit('messages.update', [
+      status('kept', value),
+      status('refused', value),
+    ]);
+    await live.until({ files: 1, expired: 1, queued: 0 });
+    await delay(10);
+  }
+  assert.deepEqual(live.asked.sort(), ['kept', 'refused']);
+});
+
+test('files that always fail do not hold the ones behind them', async () => {
+  const bad = Array.from({ length: 6 }, (_, index) => `bad-${index}`);
+  const good = Array.from({ length: 5 }, (_, index) => `good-${index}`);
+  const live = runtime({
+    messages: [...bad, ...good].map((name, index) =>
+      message(
+        name,
+        picture(name, { expires: sent * 1000 + 20 * DAY + index * 1000 }),
+      ),
+    ),
+    answer: (path) =>
+      path.startsWith('bad') ? new Response(null, { status: 500 }) : undefined,
+  });
+  // Ten minutes at a time, for two hours.
+  for (let turn = 0; turn < 12; turn++) {
+    await delay(40);
+    live.advance(600_000);
+  }
+  await live.until({ files: 5 });
+});
+
+test('a file whose folder cannot be used waits longer each time', async () => {
+  const directory = temporary();
+  const folder = digest(body('a')).digest('hex').slice(0, 2);
+  mkdirSync(join(directory, 'media'));
+  writeFileSync(join(directory, 'media', folder), 'in the way');
+  const live = runtime({ directory, messages: [message('a')] });
+  for (let turn = 0; turn < 30; turn++) {
+    await delay(15);
+    live.advance(60_000);
+  }
+  await live.until({ files: 0, queued: 1 });
+  assert.ok(live.asked.length <= 4, String(live.asked.length));
+  live.receive(message('b'));
+  live.advance(60_000);
+  await live.until({ files: 1 });
+});
+
+test('a clock set back does not stretch a pause', async () => {
+  const live = runtime({
+    messages: [message('a')],
+    answer: () => new Response(null, { status: 429 }),
+  });
+  await settled(() => live.asked.length === 1);
+  live.state.now -= 30 * 3_600_000;
+  live.state.answer = () => undefined;
+  live.receive(message('b'));
+  await live.until({ files: 2, queued: 0, retryAt: null });
+});
+
+test('a message that changes during its download is not judged by the old one', async () => {
+  const waiting = new Map<string, (response: Response | undefined) => void>();
+  const live = runtime({
+    messages: [message('a'), message('b')],
+    answer: (path) =>
+      path === 'a' || path === 'b'
+        ? new Promise((resolve) => waiting.set(path, resolve))
+        : undefined,
+  });
+  await settled(() => waiting.size > 0);
+  const change = (id: string, content: proto.IMessage) =>
+    live.events.emit('messages.update', [
+      { key: message(id).key, update: { message: content } },
+    ]);
+  const newLink = picture('new-link', { declared: body('new-link') });
+  const newFile = picture('new-file');
+  for (const [id, content, answer] of [
+    ['a', newFile, undefined],
+    ['b', newLink, new Response(null, { status: 403 })],
+  ] as const) {
+    await settled(() => waiting.has(id));
+    change(id, content);
+    await delay(20);
+    waiting.get(id)!(answer);
+  }
+  await live.until({ files: 2, expired: 0, queued: 0 });
+  assert.equal(await live.download('a'), body('new-file'));
+  assert.equal(await live.download('b'), body('new-link'));
+});
+
+test('one bad transfer after trouble with the network does not give a file up', async () => {
+  const live = runtime({
+    messages: [message('a')],
+    answer: () => new Response(null, { status: 503 }),
+  });
+  await settled(() => live.asked.length === 1);
+  live.advance(60_000);
+  await settled(() => live.asked.length === 2);
+  live.state.answer = () => new Response(Buffer.alloc(64));
+  live.advance(600_000);
+  await settled(() => live.asked.length === 3);
+  live.state.answer = () => undefined;
+  live.advance(3_600_000);
+  await live.until({ files: 1, failed: 0 });
+});
+
+test('media without a link are given up without asking', async () => {
+  const content = picture('a');
+  delete content.imageMessage!.url;
+  const live = runtime({ messages: [message('a', content)] });
+  await live.until({ failed: 1, queued: 0 });
+  assert.deepEqual(live.asked, []);
+});

@@ -45,6 +45,9 @@ export type KeeperIO = {
 };
 
 type Filled = { done: number; last: number };
+type Pause = { until: number; length: number };
+const NO_PAUSE: Pause = { until: 0, length: 0 };
+const NO_TROUBLE = { failures: 0, rests: 0, rest: NO_PAUSE };
 type Media = ReturnType<typeof mediaContent>;
 type Found = { message: WAMessage; media: Media };
 
@@ -98,9 +101,9 @@ export class MediaKeeper {
   private started = false;
   private paused: 'low-disk' | 'storage-error' | null = null;
   /** After trouble with the disk, nothing is tried before this. */
-  private diskAt = 0;
+  private diskPause = NO_PAUSE;
   /** The same for WhatsApp: failures in a row, and how many rests they already took. */
-  private trouble = { failures: 0, rests: 0, until: 0 };
+  private trouble = NO_TROUBLE;
   private timer: { at: number; cancel: () => void } | undefined;
   /** The last file compared with the disk at this start; undefined when all were. */
   private checked: string | undefined = '';
@@ -146,6 +149,8 @@ export class MediaKeeper {
 
   switch(on: boolean): void {
     this.store.set('media', 'off', on ? null : true);
+    this.trouble = NO_TROUBLE;
+    this.diskPause = NO_PAUSE;
     if (!on) {
       this.stop.abort();
       this.stop = new AbortController();
@@ -193,6 +198,9 @@ export class MediaKeeper {
       tooLarge: states.get('too-large') ?? 0,
       failed: states.get('failed') ?? 0,
       freeBytes: this.io.freeBytes(),
+      /** Set while the whole queue rests, after WhatsApp or the network failed it. */
+      retryAt:
+        this.left(this.trouble.rest) > 0 ? this.trouble.rest.until : null,
     };
   }
 
@@ -214,13 +222,12 @@ export class MediaKeeper {
     let file: Awaited<ReturnType<MediaLibrary['read']>>;
     try {
       file = await this.library.read(sha256);
+      if (this.closed) return file;
+      if (file && !current) this.record(rowid, sha256, file.bytes);
+      if (!file && current) this.lost(sha256);
     } catch {
-      // The disk may give it another time; now it is as if it were not here.
-      return undefined;
+      // A file that cannot be read is as if it were not here; one that was read is good.
     }
-    if (this.closed) return file;
-    if (file && !current) this.record(rowid, sha256, file.bytes);
-    if (!file && current) this.lost(sha256);
     this.wake();
     return file;
   }
@@ -252,8 +259,11 @@ export class MediaKeeper {
         yield chunk;
       }
       await this.local(async () => {
-        const file = await copy?.publish(declaredHash(media));
-        if (file && !this.closed) this.record(rowid!, file.sha256, file.bytes);
+        // It may have been deleted, or have another file now.
+        if (!copy || this.closed || !this.unchanged(rowid!, media)) return;
+        const file = await copy.publish(declaredHash(media));
+        if (file && !this.closed && this.unchanged(rowid!, media))
+          this.record(rowid!, file.sha256, file.bytes);
       });
     } finally {
       await drop();
@@ -271,7 +281,7 @@ export class MediaKeeper {
 
   private diskTrouble(): void {
     this.paused = 'storage-error';
-    this.diskAt = this.io.now() + MINUTE;
+    this.diskPause = this.pause(MINUTE);
   }
 
   /** Runs disk work; a failure pauses the keeping instead of failing the caller. */
@@ -285,7 +295,7 @@ export class MediaKeeper {
   }
 
   private roomy(): boolean {
-    if (this.paused === 'storage-error' && this.wait(this.diskAt) > 0)
+    if (this.paused === 'storage-error' && this.left(this.diskPause) > 0)
       return false;
     const free = this.io.freeBytes();
     const least =
@@ -294,18 +304,22 @@ export class MediaKeeper {
     return this.paused === null;
   }
 
-  /** Until `at`, and never longer than any wait here: the clock can be set back. */
-  private wait(at: number): number {
-    const wait = at - this.io.now();
-    return wait > DAY ? 0 : wait;
+  private pause(length: number): Pause {
+    return { until: this.io.now() + length, length };
+  }
+
+  /** What is left of a pause; none when the clock was set back past its start. */
+  private left({ until, length }: Pause): number {
+    const left = until - this.io.now();
+    return left > length ? 0 : Math.max(left, 0);
   }
 
   /** One slice of local work, then the downloads that have a place. */
   private turn(): void {
     if (this.closed) return;
     try {
-      const trouble = this.paused === 'storage-error' && this.wait(this.diskAt);
-      if (trouble && trouble > 0) {
+      const trouble = this.left(this.diskPause);
+      if (this.paused === 'storage-error' && trouble > 0) {
         this.wake(trouble);
         return;
       }
@@ -318,7 +332,7 @@ export class MediaKeeper {
         this.wake(MINUTE);
         return;
       }
-      const rest = this.wait(this.trouble.until);
+      const rest = this.left(this.trouble.rest);
       if (rest > 0) {
         this.wake(rest);
         return;
@@ -366,9 +380,12 @@ export class MediaKeeper {
         'SELECT sha256,bytes FROM media_files WHERE sha256>? ORDER BY sha256 LIMIT ?',
       )
       .all(this.checked, CHECK_FILES);
-    for (const row of rows)
-      if (!this.has(String(row.sha256), Number(row.bytes)))
-        this.lost(String(row.sha256));
+    // Together: each transaction alone waits for the disk.
+    this.store.transaction(() => {
+      for (const row of rows)
+        if (!this.has(String(row.sha256), Number(row.bytes)))
+          this.lost(String(row.sha256));
+    });
     this.checked =
       rows.length < CHECK_FILES ? undefined : String(rows.at(-1)!.sha256);
     // A file that was missing at an earlier start may be back.
@@ -398,7 +415,7 @@ export class MediaKeeper {
         .run(sha256);
       this.store.db
         .prepare(
-          "UPDATE media_messages SET state='new',attempts=0,next_at=0 WHERE sha256=? AND state='stored'",
+          "UPDATE media_messages SET state='new',attempts=0,bad_content=0,next_at=0 WHERE sha256=? AND state='stored'",
         )
         .run(sha256);
     });
@@ -436,6 +453,11 @@ export class MediaKeeper {
     );
     const expiresAt = linkExpiry(media, sentAt * 1000);
     if (this.alreadyKept(rowid, media)) return undefined;
+    // The SDK refuses these before asking anyone.
+    if (!('url' in media)) {
+      this.set(rowid, 'failed', { expiresAt });
+      return undefined;
+    }
     const row = this.row(rowid);
     const back =
       onDisk &&
@@ -508,7 +530,7 @@ export class MediaKeeper {
     const due = (after: number, order: string) =>
       this.store.db
         .prepare(
-          `SELECT message_rowid AS id FROM media_messages WHERE state='queued' AND next_at<=? AND message_rowid>? ORDER BY ${order} LIMIT ?`,
+          `SELECT message_rowid AS id FROM media_messages WHERE state='queued' AND (next_at<=?1 OR next_at>?1+${DAY}) AND message_rowid>?2 ORDER BY attempts, ${order} LIMIT ?3`,
         )
         .all(this.io.now(), after, DOWNLOADS + 1)
         .map((row) => Number(row.id))
@@ -542,17 +564,17 @@ export class MediaKeeper {
 
   /** Downloads one file and records how it went; how long until the next turn. */
   private async fetch(rowid: number): Promise<number> {
+    const { signal } = this.stop;
     let found = this.examine(rowid);
     if (!found) return 0;
     if (typeof this.row(rowid)?.sha256 === 'string') {
       const file = await this.stored(found);
       file?.source.destroy();
-      if (this.closed || file) return 0;
+      if (this.closed || file || signal.aborted) return 0;
       found = this.examine(rowid, false);
       if (!found) return 0;
     }
     const wanted = found;
-    const { signal } = this.stop;
     try {
       const stream = await MediaStream.open(wanted.message, {
         data: { mimetype: null, bytes: null },
@@ -565,61 +587,85 @@ export class MediaKeeper {
       await chunks.return();
     } catch (error) {
       if (signal.aborted || !this.ready()) return 0;
-      this.failed(rowid, error);
+      this.failed(rowid, wanted.media, error);
       return 0;
     }
-    this.trouble = { failures: 0, rests: 0, until: 0 };
-    if (this.closed) return 0;
-    if (signal.aborted) return 0;
+    this.trouble = NO_TROUBLE;
+    if (this.closed || signal.aborted) return 0;
     // The disk refused it, or the content was not what the message declared.
-    if (this.paused) return MINUTE;
-    this.failed(rowid, undefined);
+    if (this.paused) {
+      const row = this.row(rowid);
+      // It can be this file's folder alone, so it waits its turn like any failure.
+      if (this.paused === 'storage-error' && row?.state === 'queued')
+        this.set(rowid, 'queued', this.later(Number(row.attempts) + 1));
+      return MINUTE;
+    }
+    this.failed(rowid, wanted.media, undefined);
     return 0;
   }
 
-  private failed(rowid: number, error: unknown): void {
+  private failed(rowid: number, wanted: Media, error: unknown): void {
     const status = httpStatus(error);
-    // The SDK's own word for a file whose content does not match its key.
+    const reason = (error as { details?: { reason?: string } } | undefined)
+      ?.details?.reason;
+    const gone = reason === 'media-expired';
+    const large = reason === 'media-too-large';
+    // 400 is the SDK's own word for a file whose content does not match its key.
     const bad = error === undefined || status === 400;
-    const details = (error as { details?: { reason?: string } } | undefined)
-      ?.details;
-    const gone = details?.reason === 'media-expired';
-    if (gone || bad) this.trouble = { failures: 0, rests: 0, until: 0 };
+    if (gone || large || bad) this.trouble = NO_TROUBLE;
     else this.rest(status === 429);
-    // Meanwhile a download someone asked for may have kept it, or the message changed.
-    if (this.row(rowid)?.state !== 'queued') return;
-    if (gone) {
-      this.set(rowid, 'expired', { status });
-      return;
-    }
-    if (details?.reason === 'media-too-large') {
-      this.set(rowid, 'too-large');
-      return;
-    }
-    const attempts = Number(this.row(rowid)?.attempts ?? 0) + 1;
-    this.set(
-      rowid,
-      attempts >= (bad ? MAX_BAD_CONTENT : MAX_ATTEMPTS) ? 'failed' : 'queued',
-      {
-        attempts,
-        nextAt: this.io.now() + (RETRIES[attempts - 1] ?? DAY),
+    const row = this.row(rowid);
+    // Meanwhile a download someone asked for may have kept it.
+    if (!row || row.state === 'stored') return;
+    // Or the message changed, and this says nothing about what it has now.
+    if (!this.unchanged(rowid, wanted, true)) this.set(rowid, 'new');
+    else if (gone) this.set(rowid, 'expired', { status });
+    else if (large) this.set(rowid, 'too-large');
+    else {
+      const badContent = Number(row.bad_content) + Number(bad);
+      const attempts = Number(row.attempts) + 1;
+      const given = badContent >= MAX_BAD_CONTENT || attempts >= MAX_ATTEMPTS;
+      this.set(rowid, given ? 'failed' : 'queued', {
+        ...this.later(attempts),
+        badContent,
         status,
-      },
+      });
+    }
+  }
+
+  private later(attempts: number) {
+    return {
+      attempts,
+      nextAt: this.io.now() + (RETRIES[attempts - 1] ?? DAY),
+    };
+  }
+
+  /** Whether the message still has the file, and optionally the link, that were downloaded. */
+  private unchanged(rowid: number, media: Media, link = false): boolean {
+    const now = this.find(rowid)?.media;
+    return (
+      now !== undefined &&
+      hex(now.mediaKey) === hex(media.mediaKey) &&
+      declaredHash(now) === declaredHash(media) &&
+      (!link || now.directPath === media.directPath)
     );
   }
 
   /** When everything fails, or WhatsApp says it is too much, the whole queue waits. */
-  private rest(now: boolean): void {
-    const { rests, until } = this.trouble;
+  private rest(tooMuch: boolean): void {
+    const { rests, rest } = this.trouble;
     const failures = this.trouble.failures + 1;
-    this.trouble =
-      (now || failures >= TROUBLE) && this.wait(until) <= 0
-        ? {
-            failures,
-            rests: rests + 1,
-            until: this.io.now() + (RETRIES[rests] ?? RETRIES.at(-1)!),
-          }
-        : { failures, rests, until };
+    if ((!tooMuch && failures < TROUBLE) || this.left(rest) > 0) {
+      this.trouble = { failures, rests, rest };
+      return;
+    }
+    // Without WhatsApp's word for it, a few bad files must not hold the others for long.
+    const longest = tooMuch ? RETRIES.length - 1 : 1;
+    this.trouble = {
+      failures,
+      rests: rests + 1,
+      rest: this.pause(RETRIES[Math.min(rests, longest)]!),
+    };
   }
 
   private set(
@@ -630,15 +676,17 @@ export class MediaKeeper {
       expiresAt?: number | null;
       nextAt?: number;
       attempts?: number;
+      badContent?: number;
       status?: number | undefined;
     } = {},
   ): void {
     this.store.db
       .prepare(
-        `INSERT INTO media_messages(message_rowid,state,sha256,expires_at,next_at,attempts,http_status,changed_at)
-          VALUES (?1,?2,?3,?4,COALESCE(?5,0),COALESCE(?6,0),?7,?8)
+        `INSERT INTO media_messages(message_rowid,state,sha256,expires_at,next_at,attempts,http_status,changed_at,bad_content)
+          VALUES (?1,?2,?3,?4,COALESCE(?5,0),COALESCE(?6,0),?7,?8,COALESCE(?9,0))
           ON CONFLICT(message_rowid) DO UPDATE SET state=?2,sha256=COALESCE(?3,sha256),expires_at=COALESCE(?4,expires_at),
-          next_at=COALESCE(?5,next_at),attempts=COALESCE(?6,attempts),http_status=?7,changed_at=?8`,
+          next_at=COALESCE(?5,next_at),attempts=COALESCE(?6,attempts),http_status=?7,changed_at=?8,
+          bad_content=COALESCE(?9,bad_content)`,
       )
       .run(
         rowid,
@@ -649,6 +697,7 @@ export class MediaKeeper {
         values.attempts ?? null,
         values.status ?? null,
         this.io.now(),
+        values.badContent ?? null,
       );
   }
 

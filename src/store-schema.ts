@@ -13,20 +13,22 @@ export const REACTION_TARGET = `(CASE WHEN json_valid(json) THEN COALESCE(json_e
  */
 const noteNew = `INSERT INTO media_messages(message_rowid,state) SELECT new.rowid,'new'
           WHERE NOT EXISTS (SELECT 1 FROM media_messages WHERE message_rowid=new.rowid);`;
-/** The start of a field's value, enough to tell one key or link from another. */
-const start = (row: 'old' | 'new', field: string): string =>
-  `CASE WHEN instr(${row}.json,'"${field}"') THEN substr(${row}.json,instr(${row}.json,'"${field}"'),400) END`;
+/** The key, whichever way its bytes are written, and the link alone: a receipt changes neither. */
+const mediaIdentity = (row: 'old' | 'new'): string => {
+  const link = `substr(${row}.json,instr(${row}.json,'"directPath":"')+14,1000)`;
+  return `CASE WHEN instr(${row}.json,'"mediaKey"') THEN substr(${row}.json,instr(${row}.json,'"mediaKey"'),57) END
+          || CASE WHEN instr(${row}.json,'"directPath":"') THEN substr(${link},1,instr(${link},'"')-1) ELSE '' END`;
+};
 const NOTE_MEDIA = `
     CREATE TRIGGER IF NOT EXISTS media_noted_insert
       AFTER INSERT ON messages WHEN instr(new.json,'"mediaKey"')
       BEGIN ${noteNew} END;
     CREATE TRIGGER IF NOT EXISTS media_noted_update
-      AFTER UPDATE OF json ON messages WHEN instr(new.json,'"mediaKey"') AND (
-        ${start('new', 'mediaKey')} IS NOT ${start('old', 'mediaKey')}
-        OR ${start('new', 'directPath')} IS NOT ${start('old', 'directPath')})
+      AFTER UPDATE OF json ON messages WHEN instr(new.json,'"mediaKey"') AND
+        ${mediaIdentity('new')} IS NOT ${mediaIdentity('old')}
       BEGIN
         ${noteNew}
-        UPDATE media_messages SET state='new',next_at=0,attempts=0 WHERE message_rowid=new.rowid;
+        UPDATE media_messages SET state='new',next_at=0,attempts=0,bad_content=0 WHERE message_rowid=new.rowid;
       END;`;
 
 /** Schema v1: SDK bodies and private audit stay outside the narrow search table. */
@@ -82,7 +84,7 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE TABLE IF NOT EXISTS media_messages (
       message_rowid INTEGER PRIMARY KEY, state TEXT NOT NULL, sha256 TEXT, expires_at INTEGER,
-      next_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, http_status INTEGER, changed_at INTEGER
+      next_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, bad_content INTEGER NOT NULL DEFAULT 0, http_status INTEGER, changed_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS media_message_state ON media_messages(state,next_at);
     CREATE INDEX IF NOT EXISTS media_message_file ON media_messages(sha256) WHERE sha256 IS NOT NULL;
