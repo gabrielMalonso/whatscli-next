@@ -6,9 +6,10 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 
 - The app is a client. It never opens a WhatsApp connection, reads a runtime's SQLite file, or starts, stops, restarts or upgrades a runtime.
 - One runtime per account. The app shows many and never mixes their data: every message, draft, action, cache entry and notification carries its account.
-- The Rust side owns SSH, sockets and files, and accepts only an explicit list of socket commands. The web side never gets a general shell, file system or network permission.
-- Opening a chat marks nothing read and sends nothing.
-- When sending arrives: one key per action, never reused, never resent when the result is uncertain, and archive or read marks always name the newest message on screen.
+- The Rust side owns SSH, sockets and files, and accepts only two explicit lists of socket commands, one that reads and one that acts. The web side never gets a general shell, file system or network permission.
+- Opening a chat marks nothing read and sends nothing. Only Enter or the send button sends.
+- Every action has one key, never reused, and is never repeated when the result is uncertain: the app does not even offer it. A text goes back to its box only when the bridge says `sent: "no"`. Archive and read marks always name the newest message on screen.
+- A text goes to the address its chat was opened with, and an answer to the address that stores its message. A draft never moves to another person, chat or account.
 - Unknown is shown as unknown. Never merge two chats without a mapping the runtime calls known.
 - Message text, names and files are untrusted input. No remote content, no HTML from messages.
 - What the app needs from the runtime becomes a normal CLI feature, useful for agents too, never something for the app alone.

@@ -14,9 +14,10 @@ use serde_json::value::RawValue;
 use tokio::sync::{Notify, Semaphore};
 use tokio::time::timeout;
 
+use crate::action::{ActionCommand, Failed};
 use crate::help::{self, Help};
 use crate::private::socket_path;
-use crate::protocol::{Answer, Fault, Include, ReadCommand, exchange};
+use crate::protocol::{Answer, Fault, Include, ReadCommand, act, exchange, prepare_action};
 use crate::settings::{AccountSettings, Place, RemoteDirectory};
 use crate::tunnel::{Tunnel, remote_directory};
 use crate::{Event, Options, Sink};
@@ -24,6 +25,8 @@ use crate::{Event, Options, Sink};
 /// Calls of the interface at once, per account. The journal has its own turn, so slow calls
 /// never stop it.
 const CALLS: usize = 4;
+/// Actions at once, per account, so that none waits for the reads.
+const ACTIONS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -67,6 +70,7 @@ pub struct Account {
     sink: Sink,
     current: Mutex<(AccountState, Option<Link>)>,
     calls: Semaphore,
+    actions: Semaphore,
     /// Ends the current wait: the window came back, or the link was lost.
     pub wake: Notify,
 }
@@ -97,6 +101,7 @@ impl Account {
             sink,
             current: Mutex::new((state, None)),
             calls: Semaphore::new(CALLS),
+            actions: Semaphore::new(ACTIONS),
             wake: Notify::new(),
         }
     }
@@ -356,17 +361,52 @@ impl Account {
                 Ok(_) => Fault::Restarted,
                 Err(fault) => fault,
             };
-            if matches!(fault, Fault::Restarted | Fault::WrongAccount)
-                && self.link().as_ref() == Some(&link)
-            {
-                self.lose(&link.directory, &fault);
-                self.wake.notify_one();
-            }
+            self.doubt(&link, &fault);
             Err(fault)
         };
         timeout(self.options.timeout, work)
             .await
             .unwrap_or(Err(Fault::Timeout))
+    }
+
+    /// Another process or account answered: nothing more is asked until it is confirmed again.
+    fn doubt(&self, link: &Link, fault: &Fault) {
+        if matches!(fault, Fault::Restarted | Fault::WrongAccount)
+            && self.link().as_ref() == Some(link)
+        {
+            self.lose(&link.directory, fault);
+            self.wake.notify_one();
+        }
+    }
+
+    /// Does one thing, once. Nothing is tried again, also when the link is lost midway.
+    pub async fn act(&self, command: &ActionCommand) -> Result<Box<RawValue>, Failed> {
+        let before = async {
+            let turn = self.actions.acquire().await;
+            let link = self.link().ok_or(Fault::NotConnected)?;
+            let ready = prepare_action(&link.socket, command, &self.settings.number).await?;
+            Ok((turn, link, ready))
+        };
+        let (_turn, link, ready) = timeout(self.options.timeout, before)
+            .await
+            .unwrap_or(Err(Fault::Timeout))
+            .map_err(Failed::unsent)?;
+        let answer = timeout(self.options.action_timeout, act(ready))
+            .await
+            .unwrap_or(Err(Failed::unknown(Fault::Timeout)));
+        match answer {
+            Ok(answer) => {
+                // The runtime checked the account itself, so what it did is done.
+                if answer.pid != link.pid {
+                    self.doubt(&link, &Fault::Restarted);
+                }
+                Ok(answer.data)
+            }
+            Err(failed) => {
+                self.doubt(&link, &failed.fault);
+                Err(failed)
+            }
+        }
     }
 
     async fn wait(&self, time: Duration) {

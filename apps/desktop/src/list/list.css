@@ -262,6 +262,15 @@
   color: var(--text-soft);
 }
 
+.draft {
+  flex: none;
+  color: var(--good);
+}
+
+.draft.bad {
+  color: var(--bad);
+}
+
 .note-text {
   font-style: italic;
 }
