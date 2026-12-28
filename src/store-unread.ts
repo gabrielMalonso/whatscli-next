@@ -590,6 +590,12 @@ export class UnreadNumber {
         FROM events WHERE kind='chat-read-effective' GROUP BY 1`,
     ))
       read(row.jid, row.at);
+    // A message in the same buffer window is stored after the deletion.
+    for (const row of all(
+      `SELECT c.value AS jid,MAX(e.at) AS at FROM events e,json_each(e.json) c
+        WHERE e.kind='chats.delete' GROUP BY 1`,
+    ))
+      read(row.jid, row.at);
     // The SDK's buffer can merge a zero into a later count; the action stays.
     for (const row of all(
       `SELECT json_extract(json,'$.jid') AS jid,MAX(json_extract(json,'$.timestamp')) AS at

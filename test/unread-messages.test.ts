@@ -802,6 +802,20 @@ test('the first start gives existing chats a lower bound, once', async () => {
       atLeast(1),
     ],
     [
+      'a message stored after the deletion of the same buffer window',
+      (store: Store) => {
+        arrive(store, message(pn, 'm0', base));
+        store.observeChatDeletion(pn);
+        store.event('chats.delete', [pn]);
+        store.db
+          .prepare("UPDATE events SET at=? WHERE kind='chats.delete'")
+          .run((base + 6) * 1000);
+        arrive(store, message(pn, 'm1', base + 5));
+        arrive(store, message(pn, 'm2', base + 9));
+      },
+      atLeast(1),
+    ],
+    [
       'history stored after a deletion, then one message',
       (store: Store) => {
         store.observeMessage(message(pn, 'm0', base));
