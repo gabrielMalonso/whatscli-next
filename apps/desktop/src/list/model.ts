@@ -490,16 +490,22 @@ export class ListModel {
 
   previewOf(chat: ChatRow): Preview {
     const known = this.previews.get(chat.jid);
-    return preview(chat, known?.latest, this.personName, (id) =>
-      this.people.isAgent(id),
+    return preview(
+      chat,
+      known?.latest,
+      (jid) => (this.people.isSelf(jid) ? 'Você' : this.personName(jid)),
+      (id) => this.people.isAgent(id),
     );
   }
 
   /** Previews come after the rows, a few at a time, and names after what mentions them. */
   private details(): void {
     if (!this.viewers) return;
-    this.people.want(this.authors());
-    if (this.visible.some(({ last }) => last.fromMe)) this.people.start();
+    const { authors, mentions } = this.named();
+    this.people.want([...authors, ...mentions]);
+    // Which numbers are the account's own is known only then.
+    if (mentions.length || this.visible.some(({ last }) => last.fromMe))
+      this.people.start();
     while (this.running < lanes) {
       const job = this.nextPreview();
       if (!job) return;
@@ -552,13 +558,22 @@ export class ListModel {
     return null;
   }
 
-  private authors(): string[] {
-    return this.visible.flatMap(({ jid }) => {
-      const latest = this.previews.get(jid)?.latest;
-      return [latest?.reaction, latest?.message].flatMap((row) =>
-        row && !row.fromMe && row.participant ? [row.participant] : [],
-      );
-    });
+  /** Who the rows on screen name. */
+  private named(): { authors: string[]; mentions: string[] } {
+    const latest = this.visible.flatMap(
+      ({ jid }) => this.previews.get(jid)?.latest ?? [],
+    );
+    return {
+      authors: latest
+        .flatMap(({ reaction, message }) => [reaction, message])
+        .flatMap((row) =>
+          row && !row.fromMe && row.participant ? [row.participant] : [],
+        ),
+      mentions: latest.flatMap(({ reaction, message }) => [
+        ...(reaction?.target?.mentions ?? []),
+        ...(message?.mentions ?? []),
+      ]),
+    };
   }
 }
 

@@ -101,3 +101,36 @@ test('system notices and status posts are not listed; anything else is refused',
   for (const data of [null, {}, [1], [{ jid: 1 }]])
     assert.throws(() => readPage(data));
 });
+
+test('a line names who it mentions, never by the number of a LID', () => {
+  const row = chat();
+  const text = 'Vem, @9000100001! E o @77?';
+  const result = preview(
+    row,
+    readLatest([message({ text, mentions: ['9000100001@lid'] })], row),
+    (jid) => (jid === '7@lid' ? 'Dona Marmota' : 'Contato sem nome'),
+    () => false,
+  );
+  assert.equal(
+    result.text.map(({ text }) => text).join(''),
+    'Dona: Vem, @Contato sem nome! E o @77?',
+  );
+});
+
+test('the number of unread messages, only while the chat is unread', () => {
+  const unread = (extra: object) => chat(extra).unreadMessages;
+  const counted = { unread: true, unreadMessages: { count: 3 } };
+  assert.deepEqual(unread(counted), { count: 3, more: false });
+  assert.deepEqual(
+    unread({ unread: true, unreadMessages: { count: 3, atLeast: true } }),
+    { count: 3, more: true },
+  );
+  // Marked by hand, or by a runtime that does not count: the mark alone.
+  assert.equal(unread({ unread: true }), null);
+  assert.equal(unread({ unread: true, unreadMessages: { count: 0 } }), null);
+  // Marked read, and WhatsApp did not say so yet.
+  assert.equal(
+    unread({ ...counted, pending: { unread: { value: false } } }),
+    null,
+  );
+});

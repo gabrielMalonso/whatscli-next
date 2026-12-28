@@ -174,6 +174,9 @@ impl World {
                         &mut chat.unread
                     };
                     *state = Some(value == archive);
+                    if !archive {
+                        chat.by_hand = !value;
+                    }
                 }
             }
         }

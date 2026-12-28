@@ -7,6 +7,7 @@ import {
   labelName,
   listTime,
   rich,
+  withNames,
 } from './text.ts';
 
 test('an address gives a number only when it is one', () => {
@@ -62,4 +63,22 @@ test('today shows the time, then the day', () => {
   assert.equal(at(2026, 5, 8, 12, 0), 'segunda-feira');
   assert.equal(at(2026, 5, 3, 12, 0), '03/06/2026');
   assert.equal(listTime(null, now), '');
+});
+
+test('who a message mentions has a name, and other numbers stay as written', () => {
+  const names = new Map([
+    ['12@lid', 'Ana *B*'],
+    ['123@s.whatsapp.net', '+123'],
+  ]);
+  const said = (text: string, mentions = [...names.keys()]) =>
+    withNames(text, mentions, (jid) => names.get(jid)!)
+      .map(({ text, mention }) => (mention ? `[${text}]` : text))
+      .join('');
+  // One number can start another.
+  assert.equal(said('@12, @123 e @1234'), '[@Ana *B*], [@+123] e @1234');
+  assert.equal(
+    said('fale com 12 ou a@12.com'),
+    'fale com 12 ou a[@Ana *B*].com',
+  );
+  assert.equal(said('@12', []), '@12');
 });

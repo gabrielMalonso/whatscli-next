@@ -2,7 +2,7 @@ import type { ReadCommand } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { mediaKinds } from '../list/previews.ts';
 import type { MediaIcon } from '../list/previews.ts';
-import { list, number, text as string } from '../list/rows.ts';
+import { list, number, strings, text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
 
 export type Fields = Record<string, unknown>;
@@ -55,6 +55,8 @@ export type Message = {
   /** Why the content is gone, or null. */
   deletion: string | null;
   text: string | null;
+  /** Who the text mentions, as `@` and the digits of each address. */
+  mentions: string[];
   contentType: string | null;
   stubType: number | null;
   status: number | null;
@@ -122,6 +124,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       timestamp: number(row.timestamp),
       deletion: string(fields(row.deletion)?.source),
       text: string(row.text),
+      mentions: strings(row.mentions),
       contentType: string(row.contentType),
       stubType: number(row.stubType),
       status: number(row.status),

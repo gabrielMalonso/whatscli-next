@@ -498,6 +498,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   },
   cards: [],
   media: null,
+  mentions: [],
   reactions: [],
   reaction: null,
 });
