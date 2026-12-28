@@ -39,6 +39,8 @@ type DemoChat = {
   knownPhone?: string;
   lines: Line[];
 };
+/** Refuses reactions, as a community's announcement group does. */
+export const announcements = '120363000000000002@g.us';
 const names: Record<string, string> = {
   [pn(1)]: 'Marina Duarte',
   [pn(2)]: 'Otávio Reis',
@@ -247,7 +249,7 @@ const chats: DemoChat[] = [
     ],
   },
   {
-    jid: '120363000000000002@g.us',
+    jid: announcements,
     name: 'Condomínio Ipê',
     lines: [
       {
@@ -474,6 +476,8 @@ const latestIncoming = (jid: string) =>
         (!row.stubType || row.stubType === 2),
     ) ?? null;
 
+const reactedId = 'FICTIONAL-REACTED-';
+
 /** The row fields `chat` and `chats` share. */
 function state({ jid, name, unread, archived, pending = {} }: DemoChat) {
   return {
@@ -484,7 +488,11 @@ function state({ jid, name, unread, archived, pending = {} }: DemoChat) {
     archived: !!archived,
     pending,
     latestIncoming: latestIncoming(jid),
-    activity: { timestamp: history.get(jid)![0]!.timestamp },
+    // As in the runtime, a reaction it sent is no activity.
+    activity: {
+      timestamp: history.get(jid)!.find(({ id }) => !id?.startsWith(reactedId))!
+        .timestamp,
+    },
   };
 }
 
@@ -634,6 +642,71 @@ export const demoCall: TuiCall = async (command) => {
       );
     case 'request':
       return liveResponse(requests.get(command.key) ?? null);
+    case 'react': {
+      const { jid, key, target } = command;
+      const choice =
+        'emoji' in command
+          ? { emoji: command.emoji }
+          : { remove: command.remove };
+      const rows = history.get(jid)!;
+      const refuse = (reason?: string) => ({
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        error: 'Nothing was sent',
+        ...(reason ? { details: { reason } } : {}),
+      });
+      if (jid === announcements) return refuse('community-announcement-group');
+      const row = rows.find(
+        ({ id, fromMe }) => id === target.id && fromMe === target.fromMe,
+      );
+      if (!row) return refuse();
+      const id = `${reactedId}${sequence + 1}`;
+      add(
+        jid,
+        {
+          ago: 0,
+          own: 'here',
+          status: 2,
+          message: {
+            reactionMessage: { text: 'emoji' in choice ? choice.emoji : '' },
+          },
+        },
+        id,
+      );
+      // A new row: what was already read must not change by itself.
+      history.set(
+        jid,
+        history.get(jid)!.map((item) =>
+          item === row
+            ? {
+                ...row,
+                reactions: [
+                  ...row.reactions.filter(({ fromMe }) => !fromMe),
+                  ...('emoji' in choice
+                    ? [
+                        {
+                          emoji: choice.emoji,
+                          fromMe: true,
+                          sender: null,
+                          timestamp: minutes(0),
+                        },
+                      ]
+                    : []),
+                ],
+              }
+            : item,
+        ),
+      );
+      return liveResponse(
+        recordAttempt(
+          { kind: 'react', jid, target, ...choice },
+          minutes(0),
+          key,
+          2,
+          id,
+        ),
+      );
+    }
     case 'send': {
       const id = `FICTIONAL-SENT-${sequence + 1}`;
       const { jid, text, quote } = command;

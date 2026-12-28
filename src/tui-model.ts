@@ -27,6 +27,7 @@ export type TuiCommand =
           | 'events'
           | 'request'
           | 'send'
+          | 'react'
           | 'archive'
           | 'mark-read';
       }
@@ -106,11 +107,16 @@ export type Action =
 /** What a right click is about: a chat, or one message of the open chat. */
 export type MenuTarget = { chat: ChatRow; message?: Message };
 export type Point = { x: number; y: number };
-export type MenuItem = {
-  icon: 'opened' | 'unopened' | 'archive' | 'unarchive' | 'copy' | 'reply';
-  label: string;
-  run: () => void;
-};
+export type MenuItem = { label: string; run: () => void } & (
+  | {
+      icon: 'opened' | 'unopened' | 'archive' | 'unarchive' | 'copy' | 'reply';
+    }
+  /** An emoji of the first row; `mine` is the account's reaction now. */
+  | { icon: null; mine: boolean }
+);
+export const isEmojiItem = (
+  item: MenuItem,
+): item is Extract<MenuItem, { icon: null }> => item.icon === null;
 export type Menu = MenuTarget & {
   at: Point;
   items: MenuItem[];
@@ -121,6 +127,10 @@ export type Menu = MenuTarget & {
 export const filters: readonly Filter[] = ['all', 'unread', 'archived'];
 /** Keys of messages typed in this program; every other recorded key is an agent's. */
 export const ownKey = 'whatscli-tui-';
+/** The emoji WhatsApp offers first, in the form phones send. */
+export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
+/** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
+const reactionAckMs = 5000;
 const chatPage = 100;
 /** Rows the list asks for at a time, more than any screen shows. */
 const listPage = 50;
@@ -233,9 +243,15 @@ const isReaction = ({ contentType }: Message): boolean =>
 function latestReaction(
   rows: readonly Message[],
   lastId: string,
+  activity: number | null,
 ): LatestReaction | undefined {
   const last = rows.findIndex(({ id }) => id === lastId);
-  const row = rows.slice(0, last < 0 ? undefined : last).find(isReaction);
+  const row = rows.slice(0, last < 0 ? undefined : last).find(
+    (item) =>
+      isReaction(item) &&
+      // One the runtime sent is no activity, and may not be accepted yet.
+      !(item.fromMe && (item.timestamp ?? 0) > (activity ?? Infinity)),
+  );
   if (!row) return undefined;
   const group = row.jid?.endsWith('@g.us');
   const matches = (
@@ -266,6 +282,14 @@ function latestReaction(
 
 export const messageKey = (message: Message): string =>
   `${message.fromMe} ${message.participant} ${message.id}`;
+
+/** The emoji this account reacted to a message with, as the runtime reports it. */
+export const ownReaction = (message: Message): string | null =>
+  message.reactions.find(({ fromMe }) => fromMe)?.emoji ?? null;
+
+/** The same emoji with or without its presentation selector. */
+const sameEmoji = (a: string | null, b: string | null): boolean =>
+  a?.replaceAll('\ufe0f', '') === b?.replaceAll('\ufe0f', '');
 
 const sameFound = (a: FoundMessage, b: FoundMessage): boolean =>
   a.jid === b.jid && messageKey(a.message) === messageKey(b.message);
@@ -306,6 +330,19 @@ const quotable = new Set([
   'documentMessage',
 ]);
 
+/** Content that acts on another message, or that nobody reads as one. */
+const unreactable = new Set([
+  'reactionMessage',
+  'encReactionMessage',
+  'protocolMessage',
+  'pollUpdateMessage',
+  'encEventResponseMessage',
+  'encCommentMessage',
+  'pinInChatMessage',
+  'keepInChatMessage',
+  'secretEncryptedMessage',
+]);
+
 /** Why the runtime refused, for the owner. Refusals change nothing. */
 const refusals: Record<string, string> = {
   'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
@@ -326,6 +363,33 @@ const refusal = (error: CommandError): string =>
   refusals[String(error.details?.reason)] ??
   refusals[error.code] ??
   error.message;
+
+const reactionRefusals: Record<string, string> = {
+  'target-not-reactable': 'esta mensagem não aceita reação.',
+  'incomplete-message-key':
+    'falta o autor desta mensagem do grupo. Faça no celular.',
+  'cross-domain-route':
+    'o WhatsApp continua este número em outra conversa, onde ninguém veria a reação. Faça no celular.',
+  'community-announcement-group':
+    'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
+  'group-not-verified':
+    'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
+};
+/** Always in Portuguese: a reason this program does not know has its own text. */
+function reactionRefusal(error: CommandError): string {
+  const reason = error.details?.reason;
+  // What a runtime older than the command answers.
+  if (error.code === 'INVALID_ARGUMENT' && error.message === 'Unknown command')
+    return 'o runtime desta conta é antigo e ainda não sabe reagir. Atualize-o.';
+  return (
+    reactionRefusals[String(reason)] ??
+    refusals[String(reason)] ??
+    refusals[error.code] ??
+    (error.code === 'PRECONDITION_FAILED' && !reason
+      ? 'o runtime não tem mais esta mensagem, ou ela foi apagada.'
+      : 'o runtime recusou esta reação.')
+  );
+}
 
 /** The account's saved name wins; a name people gave themselves is marked "~" as in WhatsApp. */
 function labelName(
@@ -435,8 +499,10 @@ export class Model {
   private lookup = { query: '', offset: 0, busy: false };
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
-  /** Archive and read marks waiting for their answer. */
+  /** Archive marks, read marks and reactions waiting for their answer. */
   private changing = 0;
+  /** What each message is being reacted with (null removes), until the answer. */
+  private readonly reacting = new Map<string, string | null>();
 
   constructor(
     private readonly call: TuiCall,
@@ -963,7 +1029,7 @@ export class Model {
             this.previews.set(jid, {
               key,
               message: rows.find((row) => row.id === last.id),
-              reaction: latestReaction(rows, last.id),
+              reaction: latestReaction(rows, last.id, chat.timestamp),
             });
           });
       }
@@ -1353,6 +1419,21 @@ export class Model {
 
   private messageItems(message: Message): MenuItem[] {
     const items: MenuItem[] = [];
+    const target = this.reactionTarget(message);
+    if (this.current && target) {
+      const { jid } = this.current;
+      const own = ownReaction(message);
+      for (const emoji of quickEmoji) {
+        const mine = sameEmoji(emoji, own);
+        items.push({
+          icon: null,
+          mine,
+          label: emoji,
+          // What was drawn is what is done, also if the reaction changed since.
+          run: () => void this.react(jid, message, target, mine ? null : emoji),
+        });
+      }
+    }
     if (this.quoteSelector(message))
       items.push({
         icon: 'reply',
@@ -1408,6 +1489,125 @@ export class Model {
     )
       return null;
     return { id, fromMe, ...(participant ? { participant } : {}) };
+  }
+
+  /**
+   * The exact selector of a message the runtime could react to, else null, as
+   * far as it is known here. A phone chat known to continue in a LID chat
+   * cannot react.
+   */
+  private reactionTarget(message: Message): MessageSelector | null {
+    const chat = this.current;
+    const { id, fromMe, participant, status, contentType } = message;
+    if (!chat || !this.canWrite || !id || fromMe === null) return null;
+    const group = chat.jid.endsWith('@g.us');
+    if (
+      (isPn(chat.jid) && chat.contact?.mapping === 'known') ||
+      message.deletion.source ||
+      message.stubType ||
+      message.editOf ||
+      contentType === null ||
+      unreactable.has(contentType) ||
+      // Refused by WhatsApp, or on its way. A group never reports that it left.
+      (fromMe && (status === 0 || (status === 1 && !group))) ||
+      (group && !fromMe && !participant)
+    )
+      return null;
+    const author =
+      group &&
+      !fromMe &&
+      participant &&
+      (isPn(participant) || isLid(participant))
+        ? participant
+        : null;
+    return { id, fromMe, ...(author ? { participant: author } : {}) };
+  }
+
+  private reactionKey(jid: string | undefined, message: Message): string {
+    return `${jid} ${messageKey(message)}`;
+  }
+
+  /** What a message of the open chat is being reacted with, while not shown. */
+  pendingReaction(message: Message): 'adding' | 'removing' | null {
+    const emoji = this.reacting.get(
+      this.reactionKey(this.current?.jid, message),
+    );
+    if (emoji === undefined || sameEmoji(emoji, ownReaction(message)))
+      return null;
+    return emoji === null ? 'removing' : 'adding';
+  }
+
+  /**
+   * Reacts once, or removes the reaction. The key is never reused, nothing is
+   * tried again, and the bubble changes only when the runtime reports it. One
+   * message has one reaction on its way at a time, so none overtakes another.
+   */
+  private async react(
+    jid: string,
+    message: Message,
+    target: MessageSelector,
+    emoji: string | null,
+  ): Promise<void> {
+    const verb = emoji === null ? 'remover a reação' : 'reagir';
+    const key = this.reactionKey(jid, message);
+    if (this.reacting.has(key)) {
+      this.warn('A reação anterior a esta mensagem ainda está a caminho.');
+      return;
+    }
+    if (this.connection !== 'open') {
+      this.warn(`Não deu para ${verb}: ${refusals['connection-not-open']}`);
+      return;
+    }
+    this.notice = null;
+    this.changing++;
+    this.reacting.set(key, emoji);
+    const unconfirmed = 'Sem confirmação ao reagir. Confira no celular.';
+    try {
+      const request = await this.ask<RequestRecord>({
+        command: 'react',
+        key: `${ownKey}${randomUUID()}`,
+        jid,
+        target,
+        ...(emoji === null ? { remove: true } : { emoji }),
+        waitAckMs: reactionAckMs,
+      });
+      if (request.acceptance !== 'server-ack') this.warn(unconfirmed);
+    } catch (error) {
+      this.warn(
+        error instanceof CommandError && refused.has(error.code)
+          ? `Não deu para ${verb}: ${reactionRefusal(error)}`
+          : unconfirmed,
+      );
+    }
+    this.changing--;
+    this.changed();
+    // The accepted reaction and the end of the pending mark show together.
+    await this.refresh(true);
+    await this.reread(jid, message).catch(() => {});
+    this.reacting.delete(key);
+    this.changed();
+  }
+
+  /** Reads again a message older than the page every refresh reads. */
+  private async reread(jid: string, message: Message): Promise<void> {
+    const place = () =>
+      jid === this.current?.jid
+        ? this.messages.findIndex(
+            (item) => messageKey(item) === messageKey(message),
+          )
+        : -1;
+    const offset = this.messages.length - 1 - place();
+    if (place() < 0 || offset < messagePage) return;
+    const page = await this.ask<Message[]>({
+      command: 'messages',
+      jid,
+      limit: messagePage,
+      // What arrived or was deleted since moves it a little.
+      offset: offset - messagePage / 2,
+    });
+    const fresh = page.find((item) => messageKey(item) === messageKey(message));
+    const index = place();
+    if (fresh && index >= 0) this.messages = this.messages.with(index, fresh);
   }
 
   private copyText(text: string): void {
@@ -1637,14 +1837,29 @@ export class Model {
 
   /** An open menu takes every key and paste, except closing the program. */
   private menuKey(menu: Menu, event: TypedEvent): void {
-    if (event.type === 'paste') return;
-    const { length } = menu.items;
+    // Text meant for the box below: its Enter must not choose an item.
+    if (event.type === 'paste') return this.point(-1);
+    // The emoji are one row: Up and Down pass it whole, Left and Right move in it.
+    const { selected } = menu;
+    const emoji = menu.items.filter(isEmojiItem).length;
+    const stops = menu.items.flatMap((item, index) =>
+      index && isEmojiItem(item) ? [] : [index],
+    );
+    const inRow = selected < emoji;
+    const at = inRow && selected > 0 ? 0 : stops.indexOf(selected);
+    const go = (stop: number) => {
+      if (stop !== at) this.point(stops[stop]!);
+    };
     if (event.name === 'escape') this.closeMenu();
-    else if (event.name === 'down') this.point((menu.selected + 1) % length);
-    else if (event.name === 'up')
-      this.point(menu.selected > 0 ? menu.selected - 1 : length - 1);
-    else if (event.name === 'enter' && menu.selected >= 0)
-      this.act({ do: 'choose', index: menu.selected });
+    else if (event.name === 'down') go((at + 1) % stops.length);
+    else if (event.name === 'up') go(at > 0 ? at - 1 : stops.length - 1);
+    else if (event.name === 'right') {
+      if (emoji && inRow) this.point((selected + 1) % emoji);
+    } else if (event.name === 'left') {
+      if (emoji && inRow) this.point(selected > 0 ? selected - 1 : emoji - 1);
+    } else if (event.name === 'enter') {
+      if (selected >= 0) this.act({ do: 'choose', index: selected });
+    } else this.point(-1);
   }
 
   /** Returns true when the person asked to close the program. */

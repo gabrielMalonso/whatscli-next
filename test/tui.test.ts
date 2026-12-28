@@ -11,6 +11,7 @@ import {
   excerpt,
   formatPhone,
   ownKey,
+  quickEmoji,
   searchDelayMs,
   seekPages,
 } from '../src/tui-model.js';
@@ -20,10 +21,11 @@ import type {
   TuiCall,
   TuiCommand,
 } from '../src/tui-model.js';
-import { textWidth, wrapSpans } from '../src/tui-screen.js';
+import { Canvas, textWidth, wrapSpans } from '../src/tui-screen.js';
 import { tunnelArguments } from '../src/tui-ssh.js';
 import { render } from '../src/tui-view.js';
 import {
+  announcements,
   demoCall,
   demoNow,
   group,
@@ -99,6 +101,9 @@ async function open(call: TuiCall = demoCall) {
     changes,
   };
 }
+
+const parseKey = (keys: string) =>
+  parseInput(keys, true).events[0] as Parameters<Model['input']>[0];
 
 /** The demo with some fields of its chat rows replaced. */
 const withChats =
@@ -1614,4 +1619,438 @@ test('the matched text is found as the runtime compares it, and stays in a safe 
       /….*contexto ALVO 👩‍👩‍👧 .*…/,
     );
   }
+});
+
+const thanks = 'Ótimo, muito obrigada!';
+/** Reactions asked for, in order. */
+const reactions = (commands: TuiCommand[]) =>
+  commands.flatMap((command) => (command.command === 'react' ? [command] : []));
+/** The demo with another answer to `react`. */
+const reacting =
+  (answer: TuiCall): TuiCall =>
+  (command) =>
+    command.command === 'react' ? answer(command) : demoCall(command);
+/** The demo with this account's reaction to the newest messages of a chat. */
+const withReaction =
+  (emoji: () => string | null, answer: TuiCall): TuiCall =>
+  async (command) => {
+    if (command.command === 'react') return answer(command);
+    const response = await demoCall(command);
+    if (command.command !== 'messages') return response;
+    const own = emoji();
+    return {
+      ...response,
+      data: (response.data as Message[]).map((row) => ({
+        ...row,
+        reactions: own
+          ? [{ emoji: own, fromMe: true, sender: null, timestamp: 1 }]
+          : [],
+      })),
+    };
+  };
+const answered = (acceptance: 'server-ack' | 'unknown') => async () =>
+  liveResponse({ attempt: 'sdk-returned', acceptance });
+
+test('a chosen emoji sends one reaction, marks the current one, and choosing it again removes it', async () => {
+  const { model, commands, press, rightClick, screen, labels } = await open();
+  const own = () =>
+    model.messages
+      .find(({ text }) => text === thanks)!
+      .reactions.map(({ emoji }) => emoji);
+  const { id } = model.messages.find(({ text }) => text === thanks)!;
+  const before = screen().canvas.plain().slice(0, 40).join('\n');
+  const list = () =>
+    model.chats.map(({ jid, unread, archived, latestIncoming, timestamp }) => ({
+      jid,
+      unread,
+      archived,
+      latestIncoming,
+      timestamp,
+    }));
+  const rows = list();
+  assert.match(before, /Ótimo, muito obrigada!/);
+  rightClick(marina, thanks);
+  assert.deepEqual(labels(), [...quickEmoji, 'Responder', 'Copiar texto']);
+  press('\x1b[C\x1b[C\r');
+  await settle();
+  assert.deepEqual(own(), ['❤️']);
+  assert.match(screen().canvas.plain().join('\n'), / {2}❤️ {2}/);
+  // Another emoji replaces it.
+  rightClick(marina, thanks);
+  assert.deepEqual(
+    model.menu!.items.flatMap((item) =>
+      item.icon === null && item.mine ? [item.label] : [],
+    ),
+    ['❤️'],
+  );
+  press('\x1b[D\r');
+  await settle();
+  assert.deepEqual(own(), ['🙏']);
+  rightClick(marina, thanks);
+  press('\x1b[D\r');
+  await settle();
+  assert.deepEqual(own(), []);
+
+  const sent = reactions(commands);
+  const target = { id, fromMe: false };
+  assert.deepEqual(
+    sent.map(({ key: _key, waitAckMs: _wait, ...command }) => command),
+    [
+      { command: 'react', jid: marina, target, emoji: '❤️' },
+      { command: 'react', jid: marina, target, emoji: '🙏' },
+      { command: 'react', jid: marina, target, remove: true },
+    ],
+  );
+  assert.ok(sent.every(({ key }) => key.startsWith(ownKey)));
+  assert.equal(new Set(sent.map(({ key }) => key)).size, 3);
+  // Nothing else about the chats changed, nor what the list says of them.
+  assert.deepEqual(list(), rows);
+  model.act({ do: 'open', jid: cecilia });
+  await settle();
+  rightClick(cecilia, 'Te ligo mais tarde então, beijo');
+  press('\x1b[C\r');
+  await settle();
+  const again = await open();
+  assert.match(
+    again.screen().canvas.plain().join('\n'),
+    /Cecília +14:32 .*\n.* Te ligo mais tarde então, beijo/,
+  );
+
+  // In a group the author is named, except for own messages.
+  model.act({ do: 'open', jid: group });
+  await settle();
+  for (const text of [
+    'Centro com trânsito parado',
+    'Rota de hoje: Jardim Aurora, Vila Nova e Centro.',
+  ]) {
+    rightClick(group, text);
+    press('\x1b[C\r');
+    await settle();
+  }
+  assert.deepEqual(
+    reactions(commands)
+      .slice(4)
+      .map(({ target: { id: _id, ...rest } }) => rest),
+    [
+      { fromMe: false, participant: '12025550107@s.whatsapp.net' },
+      { fromMe: true },
+    ],
+  );
+});
+
+test('a reaction is offered only where the runtime could accept it', async () => {
+  const deleted = { status: 'deleted', source: 'revoke', observedAt: 1 };
+  const cases: [string, Partial<Message>, boolean][] = [
+    [marina, {}, true],
+    [marina, { contentType: 'audioMessage', text: null }, true],
+    [marina, { deletion: deleted } as Partial<Message>, false],
+    [marina, { stubType: 2, contentType: null, text: null }, false],
+    [marina, { stubType: 39, contentType: null, text: null }, false],
+    [marina, { contentType: null, text: null }, false],
+    [marina, { contentType: 'pinInChatMessage', text: null }, false],
+    [marina, { editOf: { jid: marina, id: 'x', participant: null } }, false],
+    [marina, { fromMe: true, status: 0 }, false],
+    [marina, { fromMe: true, status: 1 }, false],
+    [marina, { fromMe: true, status: 2 }, true],
+    [helenaPn, {}, false],
+    [helenaLid, {}, true],
+    [helenaLid, { fromMe: true, status: 3 }, true],
+    [group, { participant: null }, false],
+    // A group never reports the status of an own message.
+    [group, { fromMe: true, status: 1 }, true],
+    ['status@broadcast', {}, false],
+  ];
+  for (const [jid, patch, expected] of cases) {
+    const { model, labels } = await open();
+    model.act({ do: 'open', jid });
+    await settle();
+    const message = {
+      ...model.messages[0]!,
+      fromMe: false,
+      participant: jid === group ? '12025550107@s.whatsapp.net' : null,
+      ...patch,
+    };
+    model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
+    assert.equal(
+      labels()?.includes('👍') ?? false,
+      expected,
+      JSON.stringify([jid, patch]),
+    );
+  }
+});
+
+test('opening the menu, moving over the emoji or closing it sends no reaction', async () => {
+  const { model, commands, press, screen, rightClick } = await open();
+  const at = (action: 'press' | 'move' | 'menu', x: number, y: number) =>
+    mouse(model, screen(), { type: 'mouse', action, x, y });
+  const emoji = () =>
+    screen().hits.filter(({ action }) => action?.do === 'choose')[0]!;
+  rightClick(marina, thanks);
+  press('\r');
+  assert.ok(model.menu);
+  const { x, y } = emoji();
+  for (let column = 0; column < 24; column++) at('move', x + column, y);
+  assert.equal(model.menu.selected, 5);
+  // Text meant for the box below: its Enter must not choose what was passed over.
+  press('ok\r');
+  at('move', x, y);
+  press('\x1b[200~ok\x1b[201~\r');
+  assert.equal(model.menu.selected, -1);
+  press('\x1b[C\x1b[D\x1b[B\x1b[A\x1b');
+  assert.equal(model.menu, null);
+  // Outside, the border, and the right button over an emoji.
+  rightClick(marina, thanks);
+  at('press', 1, 1);
+  assert.equal(model.menu, null);
+  rightClick(marina, thanks);
+  at('press', x - 1, y);
+  assert.ok(model.menu);
+  at('menu', x, y);
+  assert.equal(model.menu, null);
+  // A click meant for a menu already gone does not act on the next one.
+  rightClick(marina, thanks);
+  const old = screen();
+  model.closeMenu();
+  rightClick(marina, 'Quero sim. De manhã seria melhor, saio às 13h');
+  mouse(model, old, { type: 'mouse', action: 'press', x, y });
+  await settle();
+  assert.deepEqual(reactions(commands), []);
+});
+
+test('Up and Down pass the emoji as one row, Left and Right move in it', async () => {
+  const { model, press, rightClick } = await open();
+  rightClick(marina, thanks);
+  const path = (keys: string[]) =>
+    keys.map((key) => {
+      press(`\x1b[${key}`);
+      return model.menu!.selected;
+    });
+  assert.deepEqual(
+    path(['B', 'C', 'C', 'B', 'C', 'B', 'B', 'D', 'A', 'A', 'A', 'C']),
+    [0, 1, 2, 6, 6, 7, 0, 5, 7, 6, 0, 1],
+  );
+  model.closeMenu();
+  // Only emoji: a photo without a caption has nothing to copy or quote.
+  const message = {
+    ...model.messages.find(({ text }) => text === thanks)!,
+    text: null,
+  };
+  model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
+  assert.deepEqual(path(['A', 'C', 'B', 'A']), [0, 1, 1, 1]);
+});
+
+test('a reaction shows as pending until the runtime reports it, and a second one is refused meanwhile', async () => {
+  let own: string | null = null;
+  let answer!: (response: Record<string, unknown>) => void;
+  const { model, commands, press, rightClick, screen } = await open(
+    withReaction(
+      () => own,
+      () => new Promise((resolve) => (answer = resolve)),
+    ),
+  );
+  const text = () => screen().canvas.plain().join('\n');
+  rightClick(marina, thanks);
+  press('\x1b[C\r');
+  await settle();
+  assert.match(text(), /reagindo…/);
+  assert.doesNotMatch(text(), /👍 {2}/);
+  await model.refresh(true);
+  assert.match(text(), /reagindo…/);
+
+  rightClick(marina, thanks);
+  press('\x1b[C\x1b[C\r');
+  await settle();
+  assert.equal(reactions(commands).length, 1);
+  assert.match(model.notice ?? '', /ainda está a caminho/);
+  // Closing asks once, as for an archive or read mark.
+  assert.equal(model.input(parseKey('\x03'), 10), false);
+  assert.match(model.notice ?? '', /Aguardando o WhatsApp/);
+  assert.equal(model.input(parseKey('\x03'), 10), true);
+
+  // The updated message can come before the answer, which still holds the next one.
+  own = '👍';
+  await model.refresh(true);
+  assert.doesNotMatch(text(), /reagindo…/);
+  assert.match(text(), / {2}👍 {2}/);
+  answer(await answered('server-ack')());
+  await settle();
+  rightClick(marina, thanks);
+  press('\x1b[C\r');
+  await settle();
+  assert.match(text(), /👍 .*removendo…/);
+  own = null;
+  answer(await answered('server-ack')());
+  await settle();
+  assert.doesNotMatch(text(), /removendo…/);
+  assert.equal(reactions(commands).length, 2);
+  assert.equal(model.input(parseKey('\x03'), 10), true);
+});
+
+test('refused and unconfirmed reactions say so in Portuguese and are never repeated', async () => {
+  const refusal =
+    (code: string, reason?: string, error = 'English text'): TuiCall =>
+    async () => ({
+      ok: false,
+      code,
+      error,
+      ...(reason ? { details: { reason } } : {}),
+    });
+  const failed: TuiCall = async () => {
+    throw new CommandError('TIMEOUT', 'x');
+  };
+  const unconfirmed = /^Sem confirmação ao reagir\. Confira no celular\.$/;
+  const outcomes: [TuiCall, RegExp][] = [
+    ...Object.entries({
+      'target-not-reactable': /não aceita reação/,
+      'incomplete-message-key': /falta o autor/,
+      'cross-domain-route': /outra conversa/,
+      'community-announcement-group': /avisos da comunidade/,
+      'group-not-verified': /verificar este grupo/,
+      'connection-not-open': /sem conexão/,
+      'recipient-not-allowed': /não pode mexer/,
+      'a-later-reason': /recusou esta reação/,
+    }).map(([reason, expected]): [TuiCall, RegExp] => [
+      refusal('PRECONDITION_FAILED', reason),
+      expected,
+    ]),
+    [refusal('PRECONDITION_FAILED'), /não tem mais esta mensagem/],
+    [
+      refusal('INVALID_ARGUMENT', undefined, 'Unknown command'),
+      /é antigo e ainda não sabe reagir/,
+    ],
+    [refusal('INVALID_ARGUMENT'), /recusou esta reação/],
+    [refusal('NOT_RUNNING'), /não está rodando/],
+    [failed, unconfirmed],
+    [refusal('LOCAL_STATE'), unconfirmed],
+    [refusal('UNKNOWN'), unconfirmed],
+    [answered('unknown'), unconfirmed],
+    [
+      async () => liveResponse({ attempt: 'uncertain', acceptance: 'unknown' }),
+      unconfirmed,
+    ],
+  ];
+  await Promise.all(
+    outcomes.map(async ([answer, expected]) => {
+      const { model, commands, press, rightClick, screen } = await open(
+        reacting(answer),
+      );
+      const before = model.messages;
+      rightClick(marina, thanks);
+      press('\x1b[C\r');
+      await settle();
+      await model.refresh(true);
+      assert.equal(reactions(commands).length, 1);
+      assert.match(model.notice ?? '', expected);
+      assert.doesNotMatch(model.notice ?? '', /English/);
+      assert.deepEqual(model.messages, before);
+      assert.doesNotMatch(screen().canvas.plain().join('\n'), /reagindo…/);
+    }),
+  );
+  const offline = await open(async (command) => ({
+    ...(await demoCall(command)),
+    connection: 'offline',
+  }));
+  offline.rightClick(marina, thanks);
+  offline.press('\x1b[C\r');
+  assert.deepEqual(reactions(offline.commands), []);
+  assert.match(offline.model.notice ?? '', /sem conexão/);
+
+  // The demo has a chat that refuses, too.
+  const demo = await open();
+  demo.model.act({ do: 'open', jid: announcements });
+  await settle();
+  demo.rightClick(
+    announcements,
+    'O elevador de serviço volta a funcionar amanhã às 8h',
+  );
+  demo.press('\x1b[C\r');
+  await settle();
+  assert.match(demo.model.notice ?? '', /avisos da comunidade/);
+});
+
+test('a reaction to an old message shows although refreshes read only the newest ones', async () => {
+  const { model, commands, press } = await open();
+  model.act({ do: 'open', jid: '12025550108@s.whatsapp.net' });
+  await settle();
+  await model.olderMessages();
+  const message = model.messages[10]!;
+  model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
+  press('\x1b[C\r');
+  await settle();
+  assert.equal(reactions(commands)[0]?.target.id, message.id);
+  assert.equal(model.messages[10]?.id, message.id);
+  assert.equal(model.messages[10].reactions[0]?.emoji, '👍');
+});
+
+test('the emoji row stays aligned and each emoji takes its own clicks at any edge', async () => {
+  const { model, screen } = await open();
+  const message = model.messages.find(({ text }) => text === thanks)!;
+  for (const [width, height] of [
+    [44, 16],
+    [70, 30],
+    [96, 30],
+    [150, 44],
+  ] as const)
+    for (const x of [0, 43, width - 1])
+      for (const y of [0, 13, height - 1]) {
+        model.focus = 'composer';
+        model.openMenu({ chat: model.current!, message }, { x, y });
+        const view = screen(width, height);
+        for (const row of view.canvas.plain())
+          assert.equal(textWidth(row), width);
+        const cells = view.hits
+          .filter(({ action }) => action?.do === 'choose')
+          .slice(0, 6);
+        for (const [index, hit] of cells.entries()) {
+          const at = hit.y * width + hit.x;
+          assert.deepEqual(
+            view.canvas.chars.slice(at, at + 4),
+            [' ', quickEmoji[index], '', ' '],
+            `${width} ${x},${y}`,
+          );
+          assert.deepEqual([hit.w, hit.x], [4, cells[0]!.x + index * 4]);
+          mouse(model, view, {
+            type: 'mouse',
+            action: 'move',
+            x: hit.x + 3,
+            y: hit.y,
+          });
+          assert.equal(model.menu?.selected, index);
+        }
+      }
+  // Where a terminal draws the heart in one cell, the other one is painted too.
+  const canvas = new Canvas(6, 1, 0);
+  canvas.text(1, 0, '❤️x');
+  assert.ok(canvas.rows()[0]!.includes('  \x1b[2G❤️\x1b[4Gx'));
+});
+
+test('the agents panel names reactions and their removal', async () => {
+  const operations = [
+    { kind: 'react', jid: marina, emoji: '👍' },
+    { kind: 'react', jid: marina, remove: true },
+  ];
+  const { model, screen } = await open(async (command) => {
+    if (command.command === 'events' && command.kind)
+      return liveResponse(
+        command.after
+          ? []
+          : operations.map(({ kind, jid }, index) => ({
+              sequence: index + 1,
+              at: demoNow,
+              data: { key: `agent-${index}`, kind, jid, messageId: null },
+            })),
+      );
+    if (command.command === 'request')
+      return liveResponse({
+        key: command.key,
+        operation: operations[Number(command.key.at(-1))],
+        acceptance: 'server-ack',
+      });
+    return demoCall(command);
+  });
+  model.act({ do: 'agents' });
+  await settle();
+  const text = screen().canvas.plain().join('\n');
+  assert.match(text, /Reagiu com 👍/);
+  assert.match(text, /Removeu a reação/);
 });

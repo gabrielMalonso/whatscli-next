@@ -343,10 +343,12 @@ export class Canvas {
         if (background !== bg) output += `\x1b[48;2;${rgb((bg = background))}m`;
         if (foreground !== fg && char !== ' ')
           output += `\x1b[38;2;${rgb((fg = foreground))}m`;
+        const wide = this.chars[cell + 1] === '' && x + 1 < this.width;
+        // Where a terminal draws this one in a single cell, the other is blank.
+        if (wide && char.includes('\ufe0f')) output += `  \x1b[${x + 1}G`;
         output += char;
         // Terminals disagree about the width of some emoji: say where the next cell is.
-        if (this.chars[cell + 1] === '' && x + 1 < this.width)
-          output += `\x1b[${x + 3}G`;
+        if (wide) output += `\x1b[${x + 3}G`;
       }
       return output;
     });
