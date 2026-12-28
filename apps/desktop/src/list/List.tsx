@@ -139,10 +139,6 @@ export function List({
     model.pick(item.key);
     onOpen();
   };
-  const clear = () => {
-    model.search('');
-    box.current?.focus();
-  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -169,8 +165,10 @@ export function List({
         items[model.active] ??
           items.find(({ type }) => type === 'chat' || type === 'found'),
       );
-    else if (event.key === 'Escape') clear();
-    else if (filter) model.choose(filter[0]);
+    else if (event.key === 'Escape') {
+      model.search('');
+      box.current?.focus();
+    } else if (filter) model.choose(filter[0]);
     else return;
     event.preventDefault();
   };
@@ -214,7 +212,14 @@ export function List({
           onChange={(event) => model.search(event.target.value)}
         />
         {model.query && (
-          <button type="button" aria-label="Limpar pesquisa" onClick={clear}>
+          <button
+            type="button"
+            aria-label="Limpar pesquisa"
+            onClick={() => {
+              model.search('');
+              search.current?.focus();
+            }}
+          >
             <Icon name="close" />
           </button>
         )}
@@ -305,8 +310,23 @@ export function List({
   );
 }
 
-function Title({ title, named }: { title: string; named: boolean }) {
-  return <bdi className={named ? 'title' : 'title unnamed'}>{title}</bdi>;
+/** Without a name, the identifier is only in the hint: it tells two of them apart. */
+function Title({
+  jid,
+  title,
+  named,
+}: {
+  jid: string;
+  title: string;
+  named: boolean;
+}) {
+  return named ? (
+    <bdi className="title">{title}</bdi>
+  ) : (
+    <bdi className="title unnamed" title={jid}>
+      {title}
+    </bdi>
+  );
 }
 
 const Text = ({ spans }: { spans: readonly Span[] }) =>
@@ -343,7 +363,7 @@ function Chat({ chat, model }: { chat: ChatRow; model: ListModel }) {
       <span className={`avatar person-${hue(jid)}`} aria-hidden="true">
         {letters || <Icon name={jid.endsWith('@g.us') ? 'group' : 'person'} />}
       </span>
-      <Title title={title} named={named} />
+      <Title jid={jid} title={title} named={named} />
       <time className={unread ? 'fresh' : ''}>
         {listTime(chat.timestamp, model.now)}
       </time>
@@ -364,13 +384,10 @@ function Chat({ chat, model }: { chat: ChatRow; model: ListModel }) {
 
 function FoundMessage({ found, model }: { found: Found; model: ListModel }) {
   const { jid, brief, excerpt } = found;
-  const chat = model.chat(jid);
+  const { title, named, archived } = model.chatOf(jid);
   return (
     <>
-      <Title
-        title={chat?.title ?? model.personName(jid)}
-        named={chat?.named ?? false}
-      />
+      <Title jid={jid} title={title} named={named} />
       <time>{listTime(brief.timestamp, model.now)}</time>
       <span className="preview">
         {brief.icon && <Icon name={brief.icon} />}
@@ -386,7 +403,7 @@ function FoundMessage({ found, model }: { found: Found; model: ListModel }) {
           )}
         </bdi>
       </span>
-      {chat?.archived && (
+      {archived && (
         <span className="filed">
           <Icon name="archive" /> arquivada
         </span>

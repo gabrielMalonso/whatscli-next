@@ -75,15 +75,17 @@ function Details({ account }: { account: AccountView }) {
 /** Stands where the conversation will be. */
 function Conversation({
   jid,
+  title,
 }: {
   account: AccountView;
   jid: string;
+  title: string;
   messageId: string | null;
 }) {
   return (
     <div className="empty">
       <p>A conversa ainda não aparece nesta versão.</p>
-      <p>{jid}</p>
+      <p title={jid}>{title}</p>
     </div>
   );
 }
@@ -126,6 +128,7 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
             key={`${opened.jid} ${opened.turn}`}
             account={account}
             jid={opened.jid}
+            title={opened.title}
             messageId={opened.messageId}
           />
         ) : (

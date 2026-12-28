@@ -78,6 +78,20 @@ test('a pending intent is shown unless something newer retired it', () => {
   assert.equal(chat({ unread: false, pending: retired }).unread, false);
 });
 
+test('an identifier is never a title, and only a phone-number address gives a number', () => {
+  const titles = ['9001@lid', '12025550101@s.whatsapp.net', '1@g.us'].map(
+    (jid) => {
+      const { title, named } = chat({ jid, name: null });
+      return [title, named];
+    },
+  );
+  assert.deepEqual(titles, [
+    ['Contato sem nome', false],
+    ['+1 202 555-0101', true],
+    ['Grupo sem nome', false],
+  ]);
+});
+
 test('system notices and status posts are not listed; anything else is refused', () => {
   const page = readPage([
     { jid: '1@lid', lastMessage: null },

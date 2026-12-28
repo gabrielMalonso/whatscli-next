@@ -34,7 +34,7 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats with only system notices and status posts are hidden. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
-- A green square is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; a LID without a name stays as it is, in gray.
+- A green square is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
 - One tick is sent, two are delivered, two in blue are read. The small robot marks what an agent sent.
 - The search box finds chats by name or number, without regard to accents, in every filter. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
 
@@ -48,6 +48,11 @@ It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arqui
 | `1` to `3`              | Choose a filter, in the list                               |
 
 In a narrow window the list and the conversation take turns on screen.
+
+Known limits, both from the order the runtime gives:
+
+- A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.
+- Searching, or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
 
 ## Develop
 

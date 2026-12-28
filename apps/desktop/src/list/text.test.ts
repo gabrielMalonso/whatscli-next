@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addressTitle,
+  addressPhone,
   excerpt,
   initials,
   labelName,
@@ -10,8 +10,8 @@ import {
 } from './text.ts';
 
 test('an address gives a number only when it is one', () => {
-  assert.equal(addressTitle('12025550101@s.whatsapp.net'), '+1 202 555-0101');
-  assert.equal(addressTitle('9001@lid'), '9001@lid');
+  assert.equal(addressPhone('12025550101@s.whatsapp.net'), '+1 202 555-0101');
+  assert.equal(addressPhone('9001@lid'), null);
 });
 
 test('names: saved, then their own with a mark, never a conflicting one', () => {

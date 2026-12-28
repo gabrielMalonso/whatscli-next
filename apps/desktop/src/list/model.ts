@@ -6,11 +6,12 @@ import type { Brief, Latest, Preview } from './previews.ts';
 import { list, number, readLabels, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import {
-  addressTitle,
+  addressPhone,
   excerpt,
   graphemes,
   labelName,
   plainSearch,
+  unnamed,
 } from './text.ts';
 import type { Excerpt, Label } from './text.ts';
 
@@ -30,7 +31,12 @@ export type Item =
   | { type: 'heading'; key: string; text: string }
   | { type: 'note'; key: string; text: string };
 /** What the conversation shows. `turn` changes when the same message is chosen again. */
-export type Opened = { jid: string; messageId: string | null; turn: number };
+export type Opened = {
+  jid: string;
+  title: string;
+  messageId: string | null;
+  turn: number;
+};
 
 /** Shorter text matches almost every message. */
 export const searchMinimum = 2;
@@ -337,9 +343,13 @@ export class ListModel {
     );
   }
 
-  /** The chat of a found message, once it was read. */
-  chat(jid: string): ChatRow | undefined {
-    return this.pool?.rows.find((chat) => chat.jids.includes(jid));
+  /** The chat of a found message. Before it is read, nothing is said about its name. */
+  chatOf(jid: string): Pick<ChatRow, 'title' | 'named' | 'archived'> {
+    const chat = this.pool?.rows.find(({ jids }) => jids.includes(jid));
+    if (chat) return chat;
+    const phone = addressPhone(jid);
+    const title = phone ?? (this.pool?.complete ? unnamed(jid) : '…');
+    return { title, named: phone !== null, archived: null };
   }
 
   /** What the screen shows of `items`, so that only that is read. */
@@ -407,23 +417,26 @@ export class ListModel {
   /** Opens a chat, or a message in its chat. Nothing is marked read. */
   pick(key: string): void {
     const item = this.items.find((item) => item.key === key);
-    if (item?.type === 'chat') this.start(item.chat.jid, null, item.chat.jids);
+    if (item?.type === 'chat') this.start(item.chat, null, item.chat.jids);
     else if (item?.type === 'found')
-      this.start(item.found.jid, item.found.brief.id);
+      this.start(
+        { jid: item.found.jid, title: this.chatOf(item.found.jid).title },
+        item.found.brief.id,
+      );
     else return;
     this.cursor = key;
     this.emit(false);
   }
 
   private start(
-    jid: string,
+    { jid, title }: { jid: string; title: string },
     messageId: string | null,
     jids: readonly string[] = [jid],
   ): void {
     const { opened } = this;
     if (opened && jids.includes(opened.jid) && !opened.messageId && !messageId)
       return;
-    this.opened = { jid, messageId, turn: (opened?.turn ?? 0) + 1 };
+    this.opened = { jid, title, messageId, turn: (opened?.turn ?? 0) + 1 };
   }
 
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */
@@ -463,7 +476,7 @@ export class ListModel {
 
   /** A name for any address, without guessing a phone number from a LID. */
   readonly personName = (jid: string): string =>
-    this.names.get(jid)?.name ?? addressTitle(jid);
+    this.names.get(jid)?.name ?? addressPhone(jid) ?? unnamed(jid);
 
   previewOf(chat: ChatRow): Preview {
     const known = this.previews.get(chat.jid);

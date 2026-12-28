@@ -74,12 +74,17 @@ export const formatPhone = (phone: string): string =>
     .replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2-$3');
 
 /** A number only from a phone-number address, never from a LID. */
-export function addressTitle(jid: string): string {
+export function addressPhone(jid: string): string | null {
   const [user, server] = jid.split('@');
   return server === 's.whatsapp.net' && /^\d+$/.test(user!)
     ? formatPhone(`+${user}`)
-    : oneLine(jid);
+    : null;
 }
+
+const unnamedPerson = 'Contato sem nome';
+/** Instead of an identifier, which means nothing to a person. */
+export const unnamed = (jid: string): string =>
+  jid.endsWith('@g.us') ? 'Grupo sem nome' : unnamedPerson;
 
 export type Label = { field: string; value: string; jid: string };
 
@@ -109,7 +114,7 @@ export function labelName(
 }
 
 export const firstName = (name: string): string =>
-  name.startsWith('+') ? name : name.split(' ')[0]!;
+  name.startsWith('+') || name === unnamedPerson ? name : name.split(' ')[0]!;
 
 /** Empty when the title has no word to take them from, such as a number. */
 export function initials(title: string): string {

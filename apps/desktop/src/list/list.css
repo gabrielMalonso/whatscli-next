@@ -232,7 +232,7 @@
   font-weight: 600;
 }
 
-/* An identifier must not look like a name. */
+/* Not a name: it only says that there is none. */
 .title.unnamed {
   color: var(--text-soft);
   font-weight: 400;

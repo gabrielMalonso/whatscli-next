@@ -246,7 +246,12 @@ test('filters and search have their own place, and leaving the search returns to
   );
   const found = model.items.find(({ type }) => type === 'found')!;
   model.pick(found.key);
-  assert.deepEqual(model.opened, { jid: '3@lid', messageId: 'm', turn: 1 });
+  assert.deepEqual(model.opened, {
+    jid: '3@lid',
+    title: 'Capitão Farol',
+    messageId: 'm',
+    turn: 1,
+  });
   model.pick(found.key);
   assert.equal(model.opened!.turn, 2);
   model.search('');
@@ -259,7 +264,9 @@ test('filters and search have their own place, and leaving the search returns to
 });
 
 test('the arrows start at the open chat and skip headings', async () => {
-  const { model } = setup(many(5));
+  const rows: Row[] = many(5);
+  rows[4]!.name = 'Capitão Farol';
+  const { model } = setup(rows);
   model.show();
   await rest();
   assert.equal(model.move(1), 0);
@@ -267,12 +274,12 @@ test('the arrows start at the open chat and skip headings', async () => {
   assert.equal(model.move(1), 3);
   assert.equal(model.move(Infinity), 4);
   assert.equal(model.move(-Infinity), 0);
-  model.search('4@');
+  model.search('capitão');
   await rest();
   assert.equal(model.move(1), 1);
   assert.equal(model.move(1), 1);
   // The open chat is only one of the results.
-  model.search('@lid');
+  model.search('contato');
   await rest();
   assert.equal(model.active, -1);
 });
@@ -290,7 +297,11 @@ test('an open chat stays the same one when the runtime joins it under its other 
   // It moves up as the LID, while the page it was in may still hold the number.
   const jids = ['3@lid', '12025550101@s.whatsapp.net'];
   state.rows = rows.filter((_, index) => index !== 120);
-  state.rows[3] = { ...rows[3]!, joined: jids };
+  state.rows[3] = {
+    ...rows[3]!,
+    name: 'Dona Marmota',
+    joined: jids,
+  };
   model.change();
   await rest();
   assert.equal(model.active, 3);
@@ -305,5 +316,5 @@ test('an open chat stays the same one when the runtime joins it under its other 
   // A found message keeps the address it is stored under.
   model.search('ol');
   await rest();
-  assert.equal(model.chat(jids[1]!)?.jid, '3@lid');
+  assert.equal(model.chatOf(jids[1]!).title, 'Dona Marmota');
 });

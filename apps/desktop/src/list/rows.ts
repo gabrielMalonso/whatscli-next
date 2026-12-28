@@ -1,5 +1,11 @@
 import { record } from '../json.ts';
-import { addressTitle, formatPhone, labelName, oneLine } from './text.ts';
+import {
+  addressPhone,
+  formatPhone,
+  labelName,
+  oneLine,
+  unnamed,
+} from './text.ts';
 import type { Label } from './text.ts';
 
 /** What the list keeps of a chat. */
@@ -11,7 +17,7 @@ export type ChatRow = {
    */
   jids: readonly string[];
   title: string;
-  /** False for an identifier nobody named, which must not look like a name. */
+  /** False when `title` only says that there is no name or number. */
   named: boolean;
   phone: string | null;
   /** Read and archive state as last asked for, by a person or an agent, else as observed. */
@@ -84,16 +90,16 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     contact?.mapping === 'conflict',
     text(row.name),
   );
-  const title =
-    name ?? (phone ? formatPhone(oneLine(phone)) : addressTitle(jid));
+  const known =
+    name ?? (phone ? formatPhone(oneLine(phone)) : addressPhone(jid));
   const joined = list(record(row.joined)?.jids).filter(
     (item) => typeof item === 'string',
   );
   return {
     jid,
     jids: [...new Set([jid, ...joined])],
-    title,
-    named: name !== null || title !== oneLine(jid),
+    title: known ?? unnamed(jid),
+    named: known !== null,
     phone,
     unread: asked(pending?.unread) ?? flag(row.unread),
     archived: asked(pending?.archived) ?? flag(row.archived),
