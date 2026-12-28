@@ -1,0 +1,884 @@
+import { randomUUID } from 'node:crypto';
+import { CommandError } from './errors.js';
+import { isLid, isPn } from './identity.js';
+import { record } from './protocol.js';
+import type { Command } from './protocol.js';
+import type { messageOutput } from './output.js';
+import type { ContactSummary, RequestRecord } from './store-types.js';
+import { graphemes, safeText } from './tui-screen.js';
+import type { InputEvent } from './tui-input.js';
+
+export type TuiCommand =
+  | { command: 'status' }
+  | Extract<
+      Command,
+      {
+        command:
+          'chats' | 'contact' | 'messages' | 'events' | 'request' | 'send';
+      }
+    >;
+export type TuiCall = (command: TuiCommand) => Promise<Record<string, unknown>>;
+export type Message = ReturnType<typeof messageOutput>;
+export type ChatRow = {
+  jid: string;
+  name: string | null;
+  contact: ContactSummary | null;
+  unread: boolean | null;
+  unreadCount: number | null;
+  archived: boolean | null;
+  timestamp: number | null;
+  lastMessage: {
+    id: string;
+    fromMe: boolean;
+    contentType: string | null;
+  } | null;
+};
+/** One mutation the runtime recorded before invoking WhatsApp. */
+export type Attempt = {
+  sequence: number;
+  at: number;
+  key: string;
+  kind: RequestRecord['operation']['kind'];
+  jid: string;
+  messageId: string | null;
+};
+/** A message typed here, shown until the runtime lists it in this chat. */
+export type Outgoing = {
+  jid: string;
+  text: string;
+  at: number;
+  state: 'sending' | 'sent' | 'uncertain';
+  request: RequestRecord | null;
+};
+export type Filter = 'all' | 'unread' | 'group' | 'archived';
+export type Action =
+  | { do: 'open'; jid: string }
+  | { do: 'filter'; filter: Filter }
+  | { do: 'search' | 'compose' | 'bottom' | 'agents' | 'send' };
+
+export const filters: readonly Filter[] = [
+  'all',
+  'unread',
+  'group',
+  'archived',
+];
+/** Keys of messages typed in this program; every other recorded key is an agent's. */
+export const ownKey = 'whatscli-tui-';
+const chatPage = 100;
+const messagePage = 60;
+const idleRefreshMs = 15000;
+/** Runtime answers that prove nothing was sent. */
+const refused = new Set([
+  'INVALID_ARGUMENT',
+  'KEY_CONFLICT',
+  'PRECONDITION_FAILED',
+  'ACCOUNT_MISMATCH',
+  'NOT_RUNNING',
+]);
+
+export const plainSearch = (value: string): string =>
+  value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+const messageKey = (message: Message): string =>
+  `${message.fromMe} ${message.participant} ${message.id}`;
+
+/** The account's saved name wins; a name people gave themselves is marked "~" as in WhatsApp. */
+function labelName(
+  labels: readonly { field: string; value: string; jid: string }[],
+  jid: string,
+  conflict: boolean,
+  title: string | null = null,
+): string | null {
+  const value = (field: string) =>
+    labels
+      .find(
+        (label) =>
+          label.field === field &&
+          label.value.trim() &&
+          (!conflict || label.jid === jid),
+      )
+      ?.value.trim();
+  const notify = value('notify');
+  const name =
+    value('name') ??
+    (title?.trim() || undefined) ??
+    value('verifiedName') ??
+    (notify ? `~${notify}` : null);
+  return name === null ? null : safeText(name).replace(/\n/g, ' ');
+}
+
+export class Model {
+  chats: ChatRow[] = [];
+  current: ChatRow | null = null;
+  messages: Message[] = [];
+  outbox: Outgoing[] = [];
+  /** Newest first. */
+  attempts: Attempt[] = [];
+  requests = new Map<string, RequestRecord>();
+  previews = new Map<string, Message>();
+  filter: Filter = 'all';
+  focus: 'list' | 'search' | 'composer' = 'list';
+  query = '';
+  draft = '';
+  cursor = 0;
+  agents = false;
+  agentScroll = 0;
+  listScroll = 0;
+  /** Rows above the newest message. */
+  scroll = 0;
+  connection = 'unknown';
+  phone: string | null = null;
+  private self: string[] = [];
+  /** Whether the runtime answered the last refresh, and why not. */
+  reachable: boolean | null = null;
+  problem = '';
+  /** One pane at a time; set by the screen. */
+  narrow = false;
+  notice: string | null = null;
+  loadingMessages = false;
+  hasOlder = false;
+
+  private readonly byMessage = new Map<string, Attempt>();
+  private readonly byKey = new Map<string, Attempt>();
+  private readonly names = new Map<
+    string,
+    { name: string | null; at: number }
+  >();
+  private readonly drafts = new Map<string, string>();
+  private shown: string[] = [];
+  private again = false;
+  private pool: ChatRow[] | null = null;
+  private sequence = -1;
+  private loadedAt = 0;
+  private dirty = true;
+  /** The selected chat changed: only its messages are needed. */
+  private opened = false;
+  private readonly missing = new Map<string, string>();
+  private backfilled = false;
+  private hasMoreChats = false;
+  private chatPages = 1;
+  private work: Promise<void> | undefined;
+  private side: Promise<void> | undefined;
+  private older: Promise<void> | undefined;
+  private stopped = false;
+
+  constructor(
+    private readonly call: TuiCall,
+    private readonly changed: () => void,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  stop(): void {
+    this.stopped = true;
+  }
+
+  private async ask<T>(command: TuiCommand): Promise<T> {
+    const response = await this.call(command);
+    if (response.ok !== true)
+      throw new CommandError(
+        typeof response.code === 'string'
+          ? (response.code as CommandError['code'])
+          : 'UNKNOWN',
+        typeof response.error === 'string' ? response.error : 'Falha',
+      );
+    if (typeof response.connection === 'string')
+      this.connection = response.connection;
+    return response.data as T;
+  }
+
+  /** The chat rows for the search text, or the loaded list. */
+  get visibleChats(): ChatRow[] {
+    const query = plainSearch(this.query.trim());
+    if (!query) return this.chats;
+    const digits = query.replace(/\D/g, '');
+    return (this.pool ?? this.chats).filter(
+      (chat) =>
+        plainSearch(this.title(chat)).includes(query) ||
+        (digits.length > 3 && (chat.contact?.phone ?? '').includes(digits)),
+    );
+  }
+
+  title(chat: ChatRow): string {
+    return (
+      labelName(
+        chat.contact?.labels ?? [],
+        chat.jid,
+        chat.contact?.mapping === 'conflict',
+        chat.name,
+      ) ??
+      this.names.get(chat.jid)?.name ??
+      chat.contact?.phone ??
+      this.address(chat.jid)
+    );
+  }
+
+  /** A name for any JID, without guessing a phone number from a LID. */
+  personName(jid: string): string {
+    const chat = this.chats.find((row) => row.jid === jid);
+    if (chat) return this.title(chat);
+    return this.names.get(jid)?.name ?? this.address(jid);
+  }
+
+  private address(jid: string): string {
+    return isPn(jid) ? `+${jid.split('@')[0]}` : jid;
+  }
+
+  isSelf(jid: string): boolean {
+    return this.self.includes(jid.split(/[:@]/)[0]!);
+  }
+
+  /** Who wrote an own message: this screen, an agent, or another device. */
+  origin(message: Pick<Message, 'fromMe' | 'id'>): 'here' | 'agent' | 'device' {
+    const attempt = message.fromMe
+      ? this.byMessage.get(message.id ?? '')
+      : undefined;
+    if (!attempt) return 'device';
+    return attempt.key.startsWith(ownKey) ? 'here' : 'agent';
+  }
+
+  get agentAttempts(): Attempt[] {
+    return this.attempts.filter((attempt) => !attempt.key.startsWith(ownKey));
+  }
+
+  get canWrite(): boolean {
+    const jid = this.current?.jid ?? '';
+    return isPn(jid) || isLid(jid) || jid.endsWith('@g.us');
+  }
+
+  /** One cheap journal read; everything else is read only when something changed. */
+  refresh(force = false): Promise<void> {
+    if (force) this.dirty = true;
+    this.work ??= (async () => {
+      do await this.load();
+      while ((this.dirty || this.opened) && this.reachable && !this.stopped);
+    })().finally(() => {
+      this.work = undefined;
+    });
+    return this.work;
+  }
+
+  private async load(): Promise<void> {
+    if (this.stopped) return;
+    const before = [this.connection, this.reachable, this.problem].join();
+    try {
+      if (this.opened && this.reachable) {
+        this.opened = false;
+        await this.loadMessages();
+        this.changed();
+        this.loadDetails();
+        return;
+      }
+      const [last] = await this.ask<{ sequence: number }[]>({
+        command: 'events',
+        after: 0,
+        tail: 1,
+      });
+      const sequence = last?.sequence ?? 0;
+      const due = this.now() - this.loadedAt > idleRefreshMs;
+      if (this.dirty || due || sequence !== this.sequence) {
+        this.dirty = false;
+        this.opened = false;
+        if (this.phone === null) {
+          const status = await this.ask<{
+            accountJid: string | null;
+            accountLid: string | null;
+          }>({ command: 'status' });
+          this.self = [status.accountJid, status.accountLid].flatMap((jid) =>
+            jid ? [jid.split(/[:@]/)[0]!] : [],
+          );
+          this.phone = status.accountJid
+            ? `+${status.accountJid.split(/[:@]/)[0]}`
+            : null;
+        }
+        await Promise.all([this.loadChats(), this.loadAttempts()]);
+        await this.loadMessages();
+        this.sequence = sequence;
+        this.loadedAt = this.now();
+        this.reachable = true;
+        this.changed();
+        this.loadDetails();
+      }
+      this.reachable = true;
+    } catch (error) {
+      this.reachable = false;
+      this.dirty = true;
+      const code = error instanceof CommandError ? error.code : null;
+      this.problem =
+        code === 'NOT_RUNNING'
+          ? 'Nenhum runtime rodando nesta conta. Tentando de novo.'
+          : code === 'ACCOUNT_MISMATCH'
+            ? 'O número conectado aqui não é o esperado.'
+            : 'O runtime não respondeu. Tentando de novo.';
+    }
+    if (before !== [this.connection, this.reachable, this.problem].join())
+      this.changed();
+  }
+
+  private chatQuery(offset: number): TuiCommand {
+    return {
+      command: 'chats',
+      limit: chatPage,
+      offset,
+      include: ['contact', 'last-message'],
+      archived: this.filter === 'archived' ? true : 'not-true',
+      ...(this.filter === 'unread' ? { unread: true } : {}),
+      ...(this.filter === 'group' ? { kinds: ['group'] } : {}),
+    };
+  }
+
+  private async readChats(command: TuiCommand): Promise<ChatRow[]> {
+    const rows = await this.ask<
+      (Omit<ChatRow, 'timestamp'> & {
+        activity: { timestamp: number | null };
+      })[]
+    >(command);
+    return rows.map((row) => ({
+      jid: row.jid,
+      name: row.name,
+      contact: row.contact,
+      unread: row.unread,
+      unreadCount: row.unreadCount,
+      archived: row.archived,
+      timestamp: row.activity.timestamp,
+      lastMessage: row.lastMessage,
+    }));
+  }
+
+  private async loadChats(): Promise<void> {
+    const filter = this.filter;
+    const chats: ChatRow[] = [];
+    let more = true;
+    for (let page = 0; page < this.chatPages && more; page++) {
+      const rows = await this.readChats(this.chatQuery(page * chatPage));
+      if (filter !== this.filter) return;
+      const known = new Set(chats.map((chat) => chat.jid));
+      chats.push(...rows.filter((row) => !known.has(row.jid)));
+      more = rows.length === chatPage;
+    }
+    this.hasMoreChats = more;
+    this.chats = chats;
+    const jid = this.current?.jid;
+    this.current =
+      chats.find((chat) => chat.jid === jid) ??
+      this.current ??
+      chats[0] ??
+      null;
+  }
+
+  moreChats(): void {
+    if (!this.hasMoreChats || this.query) return;
+    this.hasMoreChats = false;
+    this.chatPages++;
+    void this.refresh(true);
+  }
+
+  private async loadMessages(): Promise<void> {
+    const jid = this.current?.jid;
+    if (!jid) return;
+    const page = (
+      await this.ask<Message[]>({
+        command: 'messages',
+        jid,
+        limit: messagePage,
+        offset: 0,
+      })
+    ).toReversed();
+    if (jid !== this.current?.jid) return;
+    const listed = new Set(page.map(messageKey));
+    const overlaps = this.messages.some((item) => listed.has(messageKey(item)));
+    const first = page[0]?.timestamp ?? 0;
+    // Keep older pages only while they still connect to the newest one.
+    const kept = overlaps
+      ? this.messages.filter(
+          (item) =>
+            !listed.has(messageKey(item)) && (item.timestamp ?? 0) <= first,
+        )
+      : [];
+    if (!kept.length) this.hasOlder = page.length === messagePage;
+    this.messages = [...kept, ...page];
+    this.loadingMessages = false;
+    const ids = new Set(page.map((message) => message.id));
+    this.outbox = this.outbox.filter(
+      (item) =>
+        item.jid !== jid ||
+        !item.request?.messageId ||
+        !ids.has(item.request.messageId),
+    );
+  }
+
+  olderMessages(): void {
+    const jid = this.current?.jid;
+    if (!jid || !this.hasOlder || this.older) return;
+    this.older = (async () => {
+      const page = await this.ask<Message[]>({
+        command: 'messages',
+        jid,
+        limit: messagePage,
+        offset: this.messages.length,
+      });
+      if (jid !== this.current?.jid) return;
+      const known = new Set(this.messages.map(messageKey));
+      this.messages = [
+        ...page.toReversed().filter((item) => !known.has(messageKey(item))),
+        ...this.messages,
+      ];
+      this.hasOlder = page.length === messagePage;
+      this.changed();
+      this.loadDetails();
+    })()
+      .catch(() => {})
+      .finally(() => {
+        this.older = undefined;
+      });
+  }
+
+  private addAttempts(
+    rows: { sequence: number; at: number; data: unknown }[],
+  ): void {
+    for (const { sequence, at, data } of rows) {
+      const value = record(data);
+      if (typeof value?.key !== 'string' || this.byKey.has(value.key)) continue;
+      const attempt = { ...(value as Omit<Attempt, 'at'>), sequence, at };
+      this.byKey.set(attempt.key, attempt);
+      if (attempt.messageId) this.byMessage.set(attempt.messageId, attempt);
+      this.attempts.push(attempt);
+    }
+    this.attempts.sort((a, b) => b.sequence - a.sequence);
+  }
+
+  private async loadAttempts(): Promise<void> {
+    const kind = 'operation-attempt';
+    const newest = this.attempts[0]?.sequence;
+    if (newest === undefined) {
+      this.addAttempts(
+        await this.ask({ command: 'events', after: 0, tail: 100, kind }),
+      );
+      return;
+    }
+    for (let after = newest; ;) {
+      const rows = await this.ask<
+        { sequence: number; at: number; data: unknown }[]
+      >({ command: 'events', after, kind });
+      this.addAttempts(rows);
+      if (rows.length < 100) return;
+      after = rows.at(-1)!.sequence;
+    }
+  }
+
+  /** The screen reports which chats it drew, so only their previews are read. */
+  showing(jids: string[]): void {
+    if (jids.join() === this.shown.join()) return;
+    this.shown = jids;
+    this.loadDetails();
+  }
+
+  /** Previews, names and results load after the screen, a few at a time. */
+  loadDetails(): void {
+    this.again = this.side !== undefined;
+    this.side ??= (async () => {
+      const jobs: (() => Promise<void>)[] = [];
+      for (const chat of this.visibleChats) {
+        if (!this.shown.includes(chat.jid)) continue;
+        const { lastMessage: last, jid } = chat;
+        if (!last || this.missing.get(jid) === last.id) continue;
+        const known = this.previews.get(jid);
+        // A recent own message can still gain its delivery and read marks.
+        const settled =
+          !last.fromMe ||
+          (known?.status ?? 0) > 3 ||
+          this.now() / 1000 - (known?.timestamp ?? 0) > 3600;
+        if (known?.id !== last.id || !settled)
+          jobs.push(async () => {
+            const rows = await this.ask<Message[]>({
+              command: 'messages',
+              jid,
+              limit: 10,
+              offset: 0,
+            });
+            const found = rows.find((row) => row.id === last.id);
+            if (found) this.previews.set(jid, found);
+            else this.missing.set(jid, last.id);
+          });
+      }
+      await this.run(jobs);
+      const people = new Set<string>();
+      for (const { fromMe, participant, quote } of this.messages) {
+        if (!fromMe && participant) people.add(participant);
+        if (quote?.reference.participant)
+          people.add(quote.reference.participant);
+      }
+      for (const { participant, fromMe } of this.previews.values())
+        if (!fromMe && participant) people.add(participant);
+      const recent = this.agentAttempts.slice(0, 60);
+      if (this.agents) for (const { jid } of recent) people.add(jid);
+      for (const jid of people) {
+        const known = this.names.get(jid);
+        if (
+          (!isPn(jid) && !isLid(jid)) ||
+          (known && this.now() - known.at < 300000)
+        )
+          continue;
+        jobs.push(async () => {
+          const view = await this.ask<{
+            mapping: { status: string };
+            contacts: {
+              jid: string;
+              metadata: Record<string, { value: string }>;
+            }[];
+          }>({ command: 'contact', jid });
+          const labels = view.contacts.flatMap((contact) =>
+            Object.entries(contact.metadata).map(([field, { value }]) => ({
+              field,
+              value,
+              jid: contact.jid,
+            })),
+          );
+          this.names.set(jid, {
+            name: labelName(labels, jid, view.mapping.status === 'conflict'),
+            at: this.now(),
+          });
+        });
+      }
+      if (this.agents)
+        for (const [index, { key }] of recent.entries())
+          if (!this.requests.has(key) || index < 10)
+            jobs.push(async () => {
+              const request = await this.ask<RequestRecord | null>({
+                command: 'request',
+                key,
+              });
+              if (request) this.requests.set(key, request);
+            });
+      await this.run(jobs);
+      await this.backfill();
+    })().finally(() => {
+      this.side = undefined;
+      if (this.again && !this.stopped) this.loadDetails();
+    });
+  }
+
+  private async run(jobs: (() => Promise<void>)[]): Promise<void> {
+    while (jobs.length && !this.stopped) {
+      await Promise.all(jobs.splice(0, 4).map((job) => job().catch(() => {})));
+      this.changed();
+    }
+  }
+
+  /** Older attempts, so older messages also show which ones agents sent. */
+  private async backfill(): Promise<void> {
+    if (this.backfilled) return;
+    const oldest = this.attempts.at(-1)?.sequence ?? 0;
+    try {
+      for (let after = 0; after < oldest && !this.stopped;) {
+        const rows = await this.ask<
+          { sequence: number; at: number; data: unknown }[]
+        >({ command: 'events', after, kind: 'operation-attempt' });
+        this.addAttempts(rows);
+        after = rows.at(-1)?.sequence ?? oldest;
+      }
+      this.backfilled = true;
+      this.changed();
+    } catch {
+      // The next refresh tries again.
+    }
+  }
+
+  private async loadPool(): Promise<void> {
+    const pool: ChatRow[] = [];
+    for (let offset = 0; !this.stopped && this.query; offset += chatPage) {
+      const rows = await this.readChats({
+        command: 'chats',
+        limit: chatPage,
+        offset,
+        include: ['contact', 'last-message'],
+      });
+      pool.push(...rows);
+      this.pool = [...pool];
+      this.changed();
+      if (rows.length < chatPage) break;
+    }
+    this.loadDetails();
+  }
+
+  open(jid: string): void {
+    if (this.current?.jid === jid) return;
+    if (this.current) this.drafts.set(this.current.jid, this.draft);
+    this.current = [...this.chats, ...(this.pool ?? [])].find(
+      (chat) => chat.jid === jid,
+    ) ?? {
+      jid,
+      name: null,
+      contact: null,
+      unread: null,
+      unreadCount: null,
+      archived: null,
+      timestamp: null,
+      lastMessage: null,
+    };
+    this.draft = this.drafts.get(jid) ?? '';
+    this.cursor = this.draft.length;
+    this.messages = [];
+    this.scroll = 0;
+    this.hasOlder = false;
+    this.loadingMessages = true;
+    this.notice = null;
+    this.opened = true;
+    void this.refresh();
+  }
+
+  private setFilter(filter: Filter): void {
+    if (this.filter === filter) return;
+    this.filter = filter;
+    this.listScroll = 0;
+    this.chatPages = 1;
+    this.chats = [];
+    void this.refresh(true);
+  }
+
+  private move(delta: number): void {
+    const chats = this.visibleChats;
+    if (!chats.length) return;
+    const index = chats.findIndex((chat) => chat.jid === this.current?.jid);
+    const next = Math.max(0, Math.min(chats.length - 1, index + delta));
+    this.open(chats[next]!.jid);
+    if (next > chats.length - 10) this.moreChats();
+  }
+
+  wheel(area: 'list' | 'messages' | 'agents', direction: -1 | 1): void {
+    if (area === 'messages')
+      this.scroll = Math.max(0, this.scroll - direction * 3);
+    else if (area === 'agents') this.agentScroll += direction;
+    else {
+      this.listScroll += direction;
+      if (this.listScroll > this.chats.length - 30) this.moreChats();
+    }
+    this.changed();
+  }
+
+  act(action: Action): void {
+    switch (action.do) {
+      case 'open':
+        this.open(action.jid);
+        this.focus = 'composer';
+        if (this.narrow) this.agents = false;
+        break;
+      case 'filter':
+        this.setFilter(action.filter);
+        break;
+      case 'search':
+        this.focus = 'search';
+        break;
+      case 'compose':
+        this.focus = 'composer';
+        break;
+      case 'bottom':
+        this.scroll = 0;
+        break;
+      case 'agents':
+        this.agents = !this.agents;
+        this.agentScroll = 0;
+        if (this.agents) this.loadDetails();
+        break;
+      case 'send':
+        void this.send();
+        break;
+    }
+    this.changed();
+  }
+
+  /** Sends once. The key is never reused and an unconfirmed message is never sent again. */
+  async send(): Promise<void> {
+    const jid = this.current?.jid;
+    const text = this.draft.trim();
+    if (!jid || !text || !this.canWrite) return;
+    if (this.connection !== 'open') {
+      this.notice = 'Sem conexão com o WhatsApp. A mensagem continua aqui.';
+      this.changed();
+      return;
+    }
+    const item: Outgoing = {
+      jid,
+      text,
+      at: Math.floor(this.now() / 1000),
+      state: 'sending',
+      request: null,
+    };
+    this.outbox.push(item);
+    this.draft = '';
+    this.cursor = 0;
+    this.drafts.delete(jid);
+    this.scroll = 0;
+    this.notice = null;
+    this.changed();
+    try {
+      item.request = await this.ask<RequestRecord>({
+        command: 'send',
+        key: `${ownKey}${randomUUID()}`,
+        jid,
+        text,
+      });
+      item.state =
+        item.request.attempt === 'sdk-returned' ? 'sent' : 'uncertain';
+    } catch (error) {
+      if (error instanceof CommandError && refused.has(error.code)) {
+        this.outbox = this.outbox.filter((other) => other !== item);
+        if (this.current?.jid === jid && !this.draft) {
+          this.draft = text;
+          this.cursor = text.length;
+        } else this.drafts.set(jid, text);
+        this.notice = `Não enviada: ${error.message}`;
+      } else item.state = 'uncertain';
+    }
+    this.changed();
+    void this.refresh(true);
+  }
+
+  private insert(text: string): void {
+    const clean = safeText(text);
+    this.draft =
+      this.draft.slice(0, this.cursor) + clean + this.draft.slice(this.cursor);
+    this.cursor += clean.length;
+  }
+
+  private step(direction: -1 | 1, word: boolean): number {
+    if (word) {
+      if (direction < 0)
+        return this.draft.slice(0, this.cursor).search(/\S+\s*$/) < 0
+          ? 0
+          : this.draft.slice(0, this.cursor).search(/\S+\s*$/);
+      const next = /^\s*\S+/.exec(this.draft.slice(this.cursor));
+      return next ? this.cursor + next[0].length : this.draft.length;
+    }
+    if (direction < 0)
+      return (
+        this.cursor -
+        (graphemes(this.draft.slice(0, this.cursor)).at(-1)?.length ?? 0)
+      );
+    return (
+      this.cursor + (graphemes(this.draft.slice(this.cursor))[0]?.length ?? 0)
+    );
+  }
+
+  private edit(name: string, word: boolean): boolean {
+    const cut = (from: number, to: number) => {
+      this.draft = this.draft.slice(0, from) + this.draft.slice(to);
+      this.cursor = from;
+    };
+    const lineStart = this.draft.lastIndexOf('\n', this.cursor - 1) + 1;
+    const nextBreak = this.draft.indexOf('\n', this.cursor);
+    const lineEnd = nextBreak < 0 ? this.draft.length : nextBreak;
+    if (name === 'left') this.cursor = this.step(-1, word);
+    else if (name === 'right') this.cursor = this.step(1, word);
+    else if (name === 'home') this.cursor = lineStart;
+    else if (name === 'end') this.cursor = lineEnd;
+    else if (name === 'backspace') cut(this.step(-1, word), this.cursor);
+    else if (name === 'delete') cut(this.cursor, this.step(1, word));
+    else if (name === 'up' || name === 'down') {
+      const target =
+        name === 'up'
+          ? lineStart > 0
+            ? this.draft.lastIndexOf('\n', lineStart - 2) + 1
+            : -1
+          : nextBreak < 0
+            ? -1
+            : nextBreak + 1;
+      if (target < 0) return false;
+      const end = this.draft.indexOf('\n', target);
+      this.cursor = Math.min(
+        target + this.cursor - lineStart,
+        end < 0 ? this.draft.length : end,
+      );
+    } else return false;
+    return true;
+  }
+
+  /** A message on its way holds the first request to close, so its result is seen. */
+  private mayClose(): boolean {
+    const closing = 'Enviando uma mensagem. Repita para fechar assim mesmo.';
+    if (
+      this.notice === closing ||
+      !this.outbox.some((item) => item.state === 'sending')
+    )
+      return true;
+    this.notice = closing;
+    this.changed();
+    return false;
+  }
+
+  /** Returns true when the person asked to close the program. */
+  input(
+    event: Exclude<InputEvent, { type: 'mouse' }>,
+    pageRows: number,
+  ): boolean {
+    const before = this.query;
+    if (event.type === 'paste') {
+      if (this.focus === 'search')
+        this.query += safeText(event.text).replace(/\n/g, ' ');
+      else if (this.canWrite) {
+        this.focus = 'composer';
+        this.insert(event.text);
+      }
+    } else {
+      const { name, ctrl, alt, shift } = event;
+      const typed = !ctrl && !alt && graphemes(name).length === 1 ? name : '';
+      if (ctrl && name === 'c') return this.mayClose();
+      if (ctrl && name === 'k') this.focus = 'search';
+      else if (ctrl && name === 'o') this.act({ do: 'agents' });
+      else if (name === 'pageup') this.scroll += pageRows;
+      else if (name === 'pagedown')
+        this.scroll = Math.max(0, this.scroll - pageRows);
+      else if (name === 'tab')
+        this.focus = this.focus === 'composer' ? 'list' : 'composer';
+      else if (this.focus === 'search') {
+        if (name === 'escape') {
+          this.query = '';
+          this.focus = 'list';
+        } else if (name === 'enter') {
+          const chats = this.visibleChats;
+          const chosen =
+            chats.find((chat) => chat.jid === this.current?.jid) ?? chats[0];
+          if (chosen) this.act({ do: 'open', jid: chosen.jid });
+        } else if (name === 'up' || name === 'down')
+          this.move(name === 'up' ? -1 : 1);
+        else if (name === 'backspace')
+          this.query = alt ? '' : graphemes(this.query).slice(0, -1).join('');
+        else if (ctrl && (name === 'u' || name === 'w')) this.query = '';
+        else if (typed) this.query += typed;
+      } else if (this.focus === 'list') {
+        if (name === 'q') return this.mayClose();
+        if (name === 'escape') this.query = '';
+        else if (name === 'up' || name === 'k') this.move(-1);
+        else if (name === 'down' || name === 'j') this.move(1);
+        else if (name === 'enter' || name === 'right') this.focus = 'composer';
+        else if (name === '/') this.focus = 'search';
+        else if (/^[1-4]$/.test(name))
+          this.setFilter(filters[Number(name) - 1]!);
+      } else if (name === 'escape') this.focus = 'list';
+      else if (name === 'enter') {
+        if (shift || alt) this.insert('\n');
+        else void this.send();
+      } else if (ctrl && name === 'w') this.edit('backspace', true);
+      else if (ctrl && name === 'u') {
+        this.draft = this.draft.slice(this.cursor);
+        this.cursor = 0;
+      } else if (ctrl && (name === 'a' || name === 'e'))
+        this.edit(name === 'a' ? 'home' : 'end', false);
+      else if (alt && (name === 'b' || name === 'f'))
+        this.edit(name === 'b' ? 'left' : 'right', true);
+      else if (typed && this.canWrite) this.insert(typed);
+      else if (!this.edit(name, alt || ctrl)) {
+        if (name === 'up') this.scroll += 3;
+        if (name === 'down') this.scroll = Math.max(0, this.scroll - 3);
+      }
+    }
+    if (this.query !== before) {
+      this.listScroll = 0;
+      if (!before) {
+        this.pool = null;
+        void this.loadPool().catch(() => {});
+      }
+    }
+    this.changed();
+    return false;
+  }
+}

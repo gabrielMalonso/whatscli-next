@@ -110,6 +110,7 @@ Browse the full [documentation index](docs/README.md) or jump straight to:
 - [JSON output contract](docs/user/output.md) — compact JSON defaults, `--max-text`, and error codes.
 - [Sending, replies, media, and evidence](docs/user/sending.md) — `--key`, `--wait-ack-ms`, quotes, files, and downloads.
 - [History and search](docs/user/history.md) — filters, pagination, edits, reactions, and deletions.
+- [Terminal interface](docs/user/tui.md) — `whatscli-tui`, a WhatsApp-like screen to follow the agents and write yourself.
 - [Runtime and recovery](docs/operations/runtime.md) — connection states, retries, shutdown, and limits.
 - [Product decisions](docs/decisions.md) — rules every change and SDK overhaul must keep, with the tests that pin them.
 

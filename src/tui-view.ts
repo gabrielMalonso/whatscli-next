@@ -1,0 +1,1135 @@
+import {
+  Canvas,
+  clip,
+  safeText,
+  spansWidth,
+  textWidth,
+  wrapSpans,
+} from './tui-screen.js';
+import type { Span, Style } from './tui-screen.js';
+import { filters } from './tui-model.js';
+import type {
+  Action,
+  Attempt,
+  ChatRow,
+  Filter,
+  Message,
+  Model,
+  Outgoing,
+} from './tui-model.js';
+import type { RequestRecord } from './store-types.js';
+
+/** WhatsApp Web's dark colors, plus one for what agents sent. */
+export const color = {
+  panel: 0x161717,
+  wall: 0x0c0e0e,
+  raised: 0x242626,
+  selected: 0x2e3030,
+  incoming: 0x242626,
+  own: 0x144d37,
+  agent: 0x17435c,
+  agentText: 0x8fd0f0,
+  text: 0xf4f5f5,
+  muted: 0x9a9d9d,
+  faint: 0x6b6e6e,
+  green: 0x21c063,
+  read: 0x53bdeb,
+  warning: 0xf5c451,
+  danger: 0xf77c8c,
+};
+/** Quiet background and light text pairs, as WhatsApp gives chats without a photo. */
+const people: [number, number][] = [
+  [0x123d2b, 0x5fd69a],
+  [0x3d2b12, 0xf0b660],
+  [0x3f1d2b, 0xf58fb0],
+  [0x1b2f4d, 0x8ab8f5],
+  [0x33234d, 0xbfa0f7],
+  [0x12393d, 0x62cfd9],
+  [0x43241a, 0xf79a78],
+];
+const icon = {
+  search: '\u{f0349}',
+  sent: '\u{f012c}',
+  delivered: '\u{f012d}',
+  clock: '\u{f0954}',
+  agent: '\u{f06a9}',
+  send: '\u{f048a}',
+  image: '\u{f02e9}',
+  video: '\u{f0567}',
+  audio: '\u{f036c}',
+  file: '\u{f0219}',
+  contact: '\u{f0004}',
+  blocked: '\u{f073a}',
+  alert: '\u{f0026}',
+  down: '\u{f0045}',
+  archive: '\u{f003c}',
+  unarchive: '\u{f0f73}',
+  opened: '\u{f01ef}',
+  unopened: '\u{f01ee}',
+  place: '\u{f034e}',
+  poll: '\u{f0128}',
+};
+
+export type Hit = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  action: Action;
+};
+export type Area = 'list' | 'messages' | 'agents';
+export type View = {
+  canvas: Canvas;
+  hits: Hit[];
+  /** Columns where the wheel scrolls each area. */
+  areas: { area: Area; from: number; to: number }[];
+  cursor: { x: number; y: number } | null;
+  shown: string[];
+  pageRows: number;
+};
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+function hue(jid: string): [number, number] {
+  let hash = 0;
+  for (const character of jid) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+  return people[Math.abs(hash) % people.length]!;
+}
+
+function initials(title: string): string {
+  const words = title
+    .normalize('NFC')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => /^\p{L}/u.test(word));
+  return (
+    words.length > 1
+      ? words[0]![0]! + words.at(-1)![0]!
+      : (words[0]?.slice(0, 1) ?? '#')
+  ).toUpperCase();
+}
+
+function avatar(
+  canvas: Canvas,
+  x: number,
+  y: number,
+  jid: string,
+  title: string,
+): void {
+  const [bg, fg] = hue(jid);
+  canvas.circle(x, y, bg);
+  const text = initials(title);
+  canvas.text(x + (textWidth(text) > 1 ? 1 : 2), y + 1, text, {
+    fg,
+    bold: true,
+  });
+}
+
+const two = (value: number) => String(value).padStart(2, '0');
+const clock = (date: Date) =>
+  `${two(date.getHours())}:${two(date.getMinutes())}`;
+
+function dayDistance(date: Date, now: Date): number {
+  const start = (value: Date) =>
+    Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+  return (start(now) - start(date)) / 86400000;
+}
+
+function dayLabel(date: Date, now: Date): string {
+  const days = dayDistance(date, now);
+  if (days === 0) return 'Hoje';
+  if (days === 1) return 'Ontem';
+  if (days > 1 && days < 7) {
+    const name = date.toLocaleDateString('pt-BR', { weekday: 'long' });
+    return name[0]!.toUpperCase() + name.slice(1);
+  }
+  return date.toLocaleDateString('pt-BR');
+}
+
+function listTime(timestamp: number | null, now: Date): string {
+  if (!timestamp) return '';
+  const date = new Date(timestamp * 1000);
+  const label = dayLabel(date, now);
+  return label === 'Hoje' ? clock(date) : label.replace('-feira', '');
+}
+
+const mediaKinds: Record<string, [string, string]> = {
+  imageMessage: [icon.image, 'Foto'],
+  videoMessage: [icon.video, 'Vídeo'],
+  ptvMessage: [icon.video, 'Recado de vídeo'],
+  audioMessage: [icon.audio, 'Áudio'],
+  documentMessage: [icon.file, 'Documento'],
+  stickerMessage: [icon.image, 'Figurinha'],
+  lottieStickerMessage: [icon.image, 'Figurinha'],
+  contactMessage: [icon.contact, 'Contato'],
+  contactsArrayMessage: [icon.contact, 'Contatos'],
+  locationMessage: [icon.place, 'Localização'],
+  liveLocationMessage: [icon.place, 'Localização em tempo real'],
+  pollCreationMessage: [icon.poll, 'Enquete'],
+  pollCreationMessageV3: [icon.poll, 'Enquete'],
+};
+
+function size(bytes: number | null): string {
+  if (bytes === null) return '';
+  return bytes < 1e6
+    ? `${Math.max(1, Math.round(bytes / 1000))} kB`
+    : `${(bytes / 1e6).toFixed(1).replace('.', ',')} MB`;
+}
+
+/** The attachment line of a message: icon and what it is. */
+function attachment(
+  type: string | null,
+  message?: Pick<Message, 'media' | 'contacts'>,
+): string | null {
+  const kind = type ? mediaKinds[type] : undefined;
+  if (!kind) return null;
+  const card = message?.contacts?.cards[0];
+  const name = message?.media?.fileName ?? card?.displayName ?? card?.name;
+  return `${kind[0]} ${name ? safeText(name).replace(/\n/g, ' ') : kind[1]}`;
+}
+
+const hiddenTypes = new Set([
+  'reactionMessage',
+  'encReactionMessage',
+  'protocolMessage',
+  'senderKeyDistributionMessage',
+  'pollUpdateMessage',
+]);
+
+/** Content the runtime could not read yet, a system event, or a normal message. */
+function kindOf(message: Message): 'hidden' | 'system' | 'waiting' | 'normal' {
+  if (message.deletion.source) return 'normal';
+  // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
+  if (message.stubType === 2) return 'waiting';
+  if (message.stubType) return 'system';
+  if (message.contentType === null) return 'waiting';
+  return hiddenTypes.has(message.contentType) ? 'hidden' : 'normal';
+}
+
+/** *bold*, _italic_, ~strike~ and links, as WhatsApp shows them. */
+function rich(text: string): Span[] {
+  const spans: Span[] = [];
+  const pattern =
+    /(https?:\/\/\S+)|(?<![\p{L}\p{N}])([*_~])(?=\S)([^\n]*?\S)\2(?![\p{L}\p{N}])/gu;
+  let at = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > at) spans.push({ text: text.slice(at, match.index) });
+    const [whole, link, mark, inner] = match;
+    spans.push(
+      link
+        ? { text: link, style: { fg: color.read } }
+        : {
+            text: inner!,
+            style:
+              mark === '*'
+                ? { bold: true }
+                : mark === '_'
+                  ? { italic: true }
+                  : { strike: true },
+          },
+    );
+    at = match.index + whole.length;
+  }
+  if (at < text.length) spans.push({ text: text.slice(at) });
+  return spans;
+}
+
+function tick(status: number | null): Span | null {
+  if (status === 0) return { text: icon.alert, style: { fg: color.danger } };
+  if (status === 1) return { text: icon.clock };
+  if (status === 2) return { text: icon.sent };
+  if (status === 3) return { text: icon.delivered };
+  if (status !== null && status > 3)
+    return { text: icon.delivered, style: { fg: color.read } };
+  return null;
+}
+
+type Bubble = {
+  side: 'in' | 'out';
+  bg: number;
+  rows: Span[][];
+  /** Rows drawn over a quote box. */
+  quote: { from: number; to: number; fg: number } | null;
+  width: number;
+  reactions: string;
+};
+type Block =
+  | { type: 'bubble'; bubble: Bubble; joined: boolean }
+  | { type: 'label'; text: string; tone: 'day' | 'system' };
+
+function bubble(
+  message: Pick<
+    Message,
+    | 'text'
+    | 'contentType'
+    | 'media'
+    | 'contacts'
+    | 'quote'
+    | 'reactions'
+    | 'fromMe'
+  >,
+  options: {
+    limit: number;
+    bg: number;
+    author: Span | null;
+    meta: Span[];
+    note: string | null;
+    quoteAuthor: string;
+    quoteColor: number;
+  },
+): Bubble {
+  const { limit, meta, author, note } = options;
+  const rows: Span[][] = [];
+  const soft: Style = { fg: color.muted };
+  if (author) rows.push([{ ...author, text: clip(author.text, limit) }]);
+  let quote: Bubble['quote'] = null;
+  if (message.quote) {
+    const body =
+      message.quote.state === 'deleted'
+        ? 'Mensagem apagada'
+        : (message.quote.text ??
+          attachment(message.quote.contentType) ??
+          'Mensagem indisponível');
+    const from = rows.length;
+    rows.push([
+      { text: '  ' },
+      {
+        text: clip(options.quoteAuthor, limit - 4),
+        style: { fg: options.quoteColor, bold: true },
+      },
+      { text: '  ' },
+    ]);
+    const lines = wrapSpans([{ text: safeText(body) }], limit - 4);
+    for (const [index, line] of lines.slice(0, 2).entries())
+      rows.push([
+        { text: '  ' },
+        {
+          text:
+            line.map((span) => span.text).join('') +
+            (index === 1 && lines.length > 2 ? '…' : ''),
+          style: { fg: 0xc3c6c6 },
+        },
+        { text: '  ' },
+      ]);
+    quote = { from, to: rows.length, fg: options.quoteColor };
+  }
+  if (note)
+    rows.push(
+      ...wrapSpans([{ text: note, style: { ...soft, italic: true } }], limit),
+    );
+  else {
+    const file = attachment(message.contentType, message);
+    if (file) {
+      const detail = message.media ? size(message.media.bytes) : '';
+      rows.push([
+        {
+          text: clip(file, limit - detail.length - 2),
+          style: { fg: 0xd7dada },
+        },
+        ...(detail ? [{ text: `  ${detail}`, style: soft }] : []),
+      ]);
+    }
+    if (message.text)
+      rows.push(...wrapSpans(rich(safeText(message.text)), limit));
+    else if (!file)
+      rows.push([
+        { text: 'Abra no celular para ver', style: { ...soft, italic: true } },
+      ]);
+  }
+  const metaWidth = spansWidth(meta);
+  const last = rows.at(-1)!;
+  const content = Math.max(...rows.map(spansWidth));
+  const inline = spansWidth(last) + 2 + metaWidth;
+  let width = Math.max(content, metaWidth);
+  if (inline <= limit) {
+    width = Math.max(width, inline);
+    last.push(
+      { text: ' '.repeat(width - spansWidth(last) - metaWidth) },
+      ...meta,
+    );
+  } else rows.push([{ text: ' '.repeat(width - metaWidth) }, ...meta]);
+  const counts = new Map<string, number>();
+  for (const { emoji } of message.reactions)
+    if (emoji) counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+  return {
+    side: message.fromMe ? 'out' : 'in',
+    bg: options.bg,
+    rows,
+    quote,
+    width,
+    reactions: [...counts]
+      .map(
+        ([emoji, count]) => `${safeText(emoji)}${count > 1 ? ` ${count}` : ''}`,
+      )
+      .join(' '),
+  };
+}
+
+function metaSpans(
+  at: number | null,
+  by: 'here' | 'agent' | 'device',
+  mark: Span | null,
+): Span[] {
+  const style: Style = { fg: by === 'agent' ? color.agentText : 0xb0b8b4 };
+  return [
+    ...(by === 'agent' ? [{ text: `${icon.agent} agente  `, style }] : []),
+    { text: at ? clock(new Date(at * 1000)) : '--:--', style },
+    ...(mark ? [{ text: ` ${mark.text}`, style: mark.style ?? style }] : []),
+  ];
+}
+
+function blocks(model: Model, limit: number, now: Date): Block[] {
+  const result: Block[] = [];
+  const group = model.current?.jid.endsWith('@g.us') ?? false;
+  let day = '';
+  let run = '';
+  const separate = (timestamp: number | null) => {
+    if (!timestamp) return;
+    const label = dayLabel(new Date(timestamp * 1000), now);
+    if (label === day) return;
+    day = label;
+    run = '';
+    result.push({ type: 'label', text: label, tone: 'day' });
+  };
+  for (const message of model.messages) {
+    const kind = kindOf(message);
+    if (kind === 'hidden') continue;
+    separate(message.timestamp);
+    if (kind === 'system') {
+      const last = result.at(-1);
+      if (last?.type !== 'label' || last.tone !== 'system')
+        result.push({
+          type: 'label',
+          text: 'Atualização da conversa',
+          tone: 'system',
+        });
+      run = '';
+      continue;
+    }
+    const by = model.origin(message);
+    const person = message.participant ?? '';
+    const next = `${message.fromMe} ${message.fromMe ? by : person}`;
+    const joined = next === run;
+    run = next;
+    const quoted = message.quote?.reference.participant;
+    const quotedOwn = quoted ? model.isSelf(quoted) : false;
+    result.push({
+      type: 'bubble',
+      joined,
+      bubble: bubble(message, {
+        limit,
+        bg: !message.fromMe
+          ? color.incoming
+          : by === 'agent'
+            ? color.agent
+            : color.own,
+        author:
+          group && !message.fromMe && !joined && person
+            ? {
+                text: model.personName(person),
+                style: { fg: hue(person)[1], bold: true },
+              }
+            : null,
+        meta: metaSpans(
+          message.timestamp,
+          message.fromMe ? by : 'device',
+          message.fromMe ? tick(message.status) : null,
+        ),
+        note: message.deletion.source
+          ? `${icon.blocked} ${message.deletion.source === 'chat-delete-boundary' ? 'Conteúdo indisponível' : 'Mensagem apagada'}`
+          : kind === 'waiting'
+            ? `${icon.clock} Aguardando esta mensagem`
+            : null,
+        quoteAuthor: quotedOwn
+          ? 'Você'
+          : quoted
+            ? model.personName(quoted)
+            : 'Mensagem',
+        quoteColor: quoted && !quotedOwn ? hue(quoted)[1] : color.green,
+      }),
+    });
+  }
+  for (const item of model.outbox) {
+    if (item.jid !== model.current?.jid) continue;
+    separate(item.at);
+    result.push({
+      type: 'bubble',
+      joined: run === 'true here',
+      bubble: outgoing(item, limit),
+    });
+    run = 'true here';
+  }
+  return result;
+}
+
+function outgoing(item: Outgoing, limit: number): Bubble {
+  const uncertain = item.state === 'uncertain';
+  return bubble(
+    {
+      text: item.text,
+      contentType: 'conversation',
+      fromMe: true,
+      media: null,
+      contacts: null,
+      quote: null,
+      reactions: [],
+    },
+    {
+      limit,
+      bg: color.own,
+      author: null,
+      note: null,
+      quoteAuthor: '',
+      quoteColor: 0,
+      meta: uncertain
+        ? [
+            {
+              text: `${icon.alert} Não confirmada. Confira no celular antes de reenviar`,
+              style: { fg: color.warning },
+            },
+          ]
+        : metaSpans(
+            item.at,
+            'here',
+            item.state === 'sending' ? tick(1) : tick(2),
+          ),
+    },
+  );
+}
+
+/** Rows a block takes, and the gap before it. */
+function heights(list: readonly Block[]): { top: number; rows: number }[] {
+  let y = 0;
+  return list.map((block, index) => {
+    const before = list[index - 1];
+    if (block.type === 'label') {
+      const top = y + (index ? 1 : 0);
+      y = top + 1;
+      return { top, rows: 1 };
+    }
+    // The last row of a bubble and the first of the next one in its group share
+    // a screen row, a third each.
+    const shared =
+      block.joined && before?.type === 'bubble' && !before.bubble.reactions;
+    const top = shared ? y - 1 : y;
+    const rows = block.bubble.rows.length + 2;
+    y = top + rows;
+    return { top, rows };
+  });
+}
+
+function drawBubble(canvas: Canvas, area: Rect, y: number, item: Bubble): void {
+  const width = item.width + 4;
+  const x = item.side === 'in' ? area.x + 2 : area.x + area.w - 2 - width;
+  // One third of a row above and below the text.
+  canvas.roundRect(
+    x * 2,
+    y * 3 + 2,
+    width * 2,
+    item.rows.length * 3 + 2,
+    item.bg,
+  );
+  if (item.quote) {
+    const { from, to, fg } = item.quote;
+    const shade = ((item.bg >> 1) & 0x7f7f7f) + 0x060606;
+    canvas.fill(x + 2, y + 1 + from, item.width, to - from, shade);
+    for (let row = from; row < to; row++)
+      canvas.text(x + 2, y + 1 + row, '▌', { fg });
+  }
+  for (const [index, row] of item.rows.entries()) {
+    const quoted =
+      item.quote && index >= item.quote.from && index < item.quote.to;
+    canvas.spans(
+      x + 2 + (quoted ? 2 : 0),
+      y + 1 + index,
+      quoted ? row.slice(1) : row,
+      { fg: color.text },
+    );
+  }
+  if (item.reactions)
+    canvas.pill(x + 2, y + item.rows.length + 1, ` ${item.reactions} `, {
+      fg: color.text,
+      bg: 0x333636,
+    });
+}
+
+function preview(model: Model, chat: ChatRow): Span[] {
+  const last = chat.lastMessage;
+  if (!last) return [];
+  const message = model.previews.get(chat.jid);
+  const current = message?.id === last.id ? message : undefined;
+  const spans: Span[] = [];
+  if (last.fromMe) {
+    if (current && model.origin(current) === 'agent')
+      spans.push({ text: `${icon.agent} `, style: { fg: color.agentText } });
+    const mark = current ? tick(current.status) : null;
+    if (mark) spans.push({ ...mark, text: `${mark.text} ` });
+  } else if (chat.jid.endsWith('@g.us') && current?.participant)
+    spans.push({
+      text: `${model.personName(current.participant).split(' ')[0]}: `,
+    });
+  if (!current) {
+    const file = attachment(last.contentType);
+    return file ? [...spans, { text: file }] : spans;
+  }
+  if (current.deletion.source)
+    spans.push({
+      text: `${icon.blocked} Mensagem apagada`,
+      style: { italic: true },
+    });
+  else {
+    const file = attachment(current.contentType, current);
+    const text = safeText(current.text ?? '')
+      .replace(/\s+/g, ' ')
+      .slice(0, 300);
+    if (file) spans.push({ text: text ? `${file.split(' ')[0]} ` : file });
+    if (text) spans.push({ text });
+    if (!file && !text)
+      spans.push({
+        text:
+          kindOf(current) === 'waiting'
+            ? 'Aguardando esta mensagem'
+            : 'Mensagem',
+        style: { italic: true },
+      });
+  }
+  return spans;
+}
+
+const filterNames: Record<Filter, string> = {
+  all: 'Tudo',
+  unread: 'Não lidas',
+  group: 'Grupos',
+  archived: 'Arquivadas',
+};
+
+function drawList(
+  view: View,
+  model: Model,
+  area: Rect,
+  label: string,
+  now: Date,
+): void {
+  const { canvas, hits } = view;
+  const { x, w } = area;
+  canvas.fill(x, 0, w, area.h, color.panel);
+  canvas.text(x + 2, 1, 'WhatsApp', { fg: color.text, bold: true });
+  const account = clip([label, model.phone].filter(Boolean).join('  '), w - 16);
+  const online = model.reachable !== false && model.connection === 'open';
+  const right = x + w - 2 - textWidth(account);
+  canvas.text(right, 1, account, { fg: color.muted });
+  canvas.text(right - 2, 1, '●', {
+    fg: online
+      ? color.green
+      : model.reachable === null
+        ? color.faint
+        : color.warning,
+  });
+  canvas.roundRect((x + 1) * 2, 3 * 3 - 1, (w - 2) * 2, 5, color.raised);
+  canvas.text(x + 3, 3, icon.search, {
+    fg: model.focus === 'search' ? color.green : color.muted,
+  });
+  const room = w - 9;
+  const query = model.query;
+  const shown =
+    textWidth(query) > room ? `…${query.slice(-(room - 1))}` : query;
+  const end = canvas.text(
+    x + 6,
+    3,
+    query || model.focus === 'search' ? shown : 'Pesquisar',
+    { fg: query ? color.text : color.muted },
+  );
+  if (model.focus === 'search') view.cursor = { x: end, y: 3 };
+  hits.push({ x: x + 1, y: 2, w: w - 2, h: 3, action: { do: 'search' } });
+  let column = x + 1;
+  for (const filter of filters) {
+    const active = model.filter === filter;
+    const next = canvas.pill(column, 5, filterNames[filter], {
+      fg: active ? 0xd9fdd3 : color.muted,
+      bg: active ? color.own : color.raised,
+    });
+    hits.push({
+      x: column,
+      y: 5,
+      w: next - column,
+      h: 1,
+      action: { do: 'filter', filter },
+    });
+    column = next + 1;
+  }
+  const top = 7;
+  const notice =
+    model.reachable === false
+      ? model.problem
+      : model.reachable && model.connection !== 'open'
+        ? 'Sem conexão com o WhatsApp'
+        : null;
+  const bottom = area.h - (notice ? 2 : 0);
+  if (notice)
+    canvas.text(x + 2, area.h - 1, clip(notice, w - 3), { fg: color.warning });
+  const chats = model.visibleChats;
+  const capacity = Math.max(1, Math.floor((bottom - top) / 3));
+  const selected = chats.findIndex((chat) => chat.jid === model.current?.jid);
+  if (model.focus !== 'composer' && selected >= 0)
+    model.listScroll = Math.min(
+      selected,
+      Math.max(model.listScroll, selected - capacity + 1),
+    );
+  model.listScroll = Math.max(
+    0,
+    Math.min(model.listScroll, chats.length - capacity),
+  );
+  if (!chats.length)
+    canvas.text(
+      x + 2,
+      top + 1,
+      clip(
+        query
+          ? 'Nenhuma conversa com esse nome ou número.'
+          : model.reachable === null
+            ? 'Carregando conversas…'
+            : model.filter === 'unread'
+              ? 'Nenhuma conversa não lida.'
+              : 'Nenhuma conversa aqui.',
+        w - 3,
+      ),
+      { fg: color.muted },
+    );
+  canvas.clipRows(top, bottom, () => {
+    for (let index = 0; index <= capacity; index++) {
+      const chat = chats[model.listScroll + index];
+      if (!chat) break;
+      const y = top + index * 3;
+      view.shown.push(chat.jid);
+      drawChat(
+        canvas,
+        model,
+        chat,
+        { x, y, w, h: 3 },
+        index + model.listScroll === selected,
+        now,
+      );
+      hits.push({ x, y, w, h: 3, action: { do: 'open', jid: chat.jid } });
+    }
+  });
+}
+
+function drawChat(
+  canvas: Canvas,
+  model: Model,
+  chat: ChatRow,
+  area: Rect,
+  selected: boolean,
+  now: Date,
+): void {
+  const { x, y, w } = area;
+  if (selected) {
+    canvas.roundRect((x + 1) * 2 - 1, y * 3, (w - 1) * 2, 9, color.selected);
+  }
+  const title = model.title(chat);
+  avatar(canvas, x + 2, y, chat.jid, title);
+  const left = x + 9;
+  const right = x + w - 2;
+  const unread = chat.unread === true;
+  const time = listTime(chat.timestamp, now);
+  canvas.text(right - textWidth(time), y, time, {
+    fg: unread ? color.green : color.muted,
+  });
+  canvas.text(left, y, clip(title, right - left - textWidth(time) - 1), {
+    fg: color.text,
+    bold: true,
+  });
+  let room = right - left;
+  if (unread) {
+    const badge =
+      chat.unreadCount && chat.unreadCount > 0 ? String(chat.unreadCount) : ' ';
+    const width = badge.length + 2;
+    canvas.pill(right - width, y + 1, badge, {
+      fg: color.panel,
+      bg: color.green,
+      bold: true,
+    });
+    room -= width + 1;
+  }
+  const lines = wrapSpans(preview(model, chat), room);
+  for (const [index, line] of lines.slice(0, 2).entries()) {
+    const end = canvas.spans(left, y + 1 + index, line, {
+      fg: unread ? 0xc9cccc : color.muted,
+    });
+    if (index === 1 && lines.length > 2)
+      canvas.text(Math.min(end, left + room - 1), y + 2, '…', {
+        fg: color.muted,
+      });
+  }
+}
+
+function drawChatPane(
+  view: View,
+  model: Model,
+  area: Rect,
+  now: Date,
+  back: boolean,
+): void {
+  const { canvas, hits } = view;
+  const { x, w, h } = area;
+  canvas.fill(x, 0, w, h, color.wall);
+  const chat = model.current;
+  if (!chat) {
+    const text = 'Escolha uma conversa';
+    canvas.text(
+      x + Math.floor((w - text.length) / 2),
+      Math.floor(h / 2),
+      text,
+      {
+        fg: color.muted,
+      },
+    );
+    return;
+  }
+  canvas.fill(x, 0, w, 3, color.panel);
+  const title = model.title(chat);
+  avatar(canvas, x + 2, 0, chat.jid, title);
+  const button = `${icon.agent} Agentes`;
+  const buttonX = x + w - textWidth(button) - 4;
+  const nameEnd = canvas.text(x + 9, 1, clip(title, buttonX - x - 11), {
+    fg: color.text,
+    bold: true,
+  });
+  const phone = chat.contact?.phone;
+  const detail =
+    chat.contact?.mapping === 'conflict'
+      ? 'número em conflito'
+      : phone && phone !== title
+        ? phone
+        : chat.archived
+          ? 'arquivada'
+          : '';
+  canvas.text(nameEnd + 2, 1, clip(detail, buttonX - nameEnd - 3), {
+    fg: color.muted,
+  });
+  canvas.pill(buttonX, 1, button, {
+    fg: model.agents ? 0xffffff : color.agentText,
+    bg: model.agents ? color.agent : color.raised,
+  });
+  hits.push({
+    x: buttonX,
+    y: 0,
+    w: x + w - buttonX,
+    h: 3,
+    action: { do: 'agents' },
+  });
+
+  // Text box: grows up to eight lines.
+  const boxWidth = w - 4;
+  const inner = boxWidth - 8;
+  const before = wrapSpans(
+    [{ text: model.draft.slice(0, model.cursor) }],
+    inner,
+  );
+  const lines = wrapSpans([{ text: model.draft }], inner).map((line) =>
+    line.map((span) => span.text).join(''),
+  );
+  let cursorRow = before.length - 1;
+  let cursorColumn = spansWidth(before.at(-1)!);
+  // A word still being typed can wrap only once its next letters count.
+  if (textWidth(lines[cursorRow] ?? '') < cursorColumn) {
+    cursorRow++;
+    cursorColumn = 0;
+  }
+  if (cursorColumn >= inner) {
+    cursorRow++;
+    cursorColumn = 0;
+  }
+  const visible = Math.min(8, Math.max(1, lines.length, cursorRow + 1));
+  const first = Math.max(0, cursorRow - visible + 1);
+  const boxTop = h - visible - 3;
+  const active = model.focus === 'composer' && model.canWrite;
+  canvas.roundRect(
+    (x + 2) * 2,
+    boxTop * 3 + 2,
+    boxWidth * 2,
+    visible * 3 + 2,
+    color.raised,
+  );
+  if (!model.draft)
+    canvas.text(
+      x + 5,
+      boxTop + 1,
+      model.canWrite ? 'Digite uma mensagem' : 'Só dá para ler esta conversa',
+      { fg: color.muted },
+    );
+  for (let row = 0; row < visible; row++)
+    canvas.text(x + 5, boxTop + 1 + row, lines[first + row] ?? '', {
+      fg: color.text,
+    });
+  canvas.text(x + w - 5, boxTop + visible, icon.send, {
+    fg: model.draft.trim() ? color.green : color.faint,
+  });
+  hits.push({
+    x: x + 2,
+    y: boxTop,
+    w: boxWidth,
+    h: visible + 2,
+    action: { do: 'compose' },
+  });
+  hits.push({
+    x: x + w - 7,
+    y: boxTop,
+    w: 5,
+    h: visible + 2,
+    action: { do: 'send' },
+  });
+  if (active)
+    view.cursor = {
+      x: x + 5 + cursorColumn,
+      y: boxTop + 1 + cursorRow - first,
+    };
+  const hint =
+    model.notice ??
+    (active
+      ? 'Enter envia   Shift+Enter quebra a linha   Esc volta à lista'
+      : model.focus === 'search'
+        ? '↑↓ escolhe   Enter abre   Esc limpa'
+        : '↑↓ escolhe   Enter escreve   ^K pesquisa   ^O agentes   q sai');
+  canvas.text(x + 5, h - 1, clip(hint, w - 8), {
+    fg: model.notice ? color.warning : color.faint,
+  });
+
+  const top = 3;
+  const bottom = boxTop;
+  view.pageRows = Math.max(1, bottom - top - 3);
+  const limit = Math.max(16, Math.min(76, Math.floor(w * 0.68)) - 4);
+  const list = blocks(model, limit, now);
+  const places = heights(list);
+  const total = places.length ? places.at(-1)!.top + places.at(-1)!.rows : 0;
+  const maximum = Math.max(0, total + 1 - (bottom - top));
+  if (model.scroll > maximum) model.scroll = maximum;
+  if (maximum - model.scroll < 10) model.olderMessages();
+  const offset = bottom - total + model.scroll;
+  canvas.clipRows(top, bottom, () => {
+    for (const [index, block] of list.entries()) {
+      const { top: blockTop, rows } = places[index]!;
+      const y = offset + blockTop;
+      if (y >= bottom || y + rows <= top) continue;
+      if (block.type === 'bubble') drawBubble(canvas, area, y, block.bubble);
+      else {
+        const width = textWidth(block.text) + 4;
+        const left = x + Math.floor((w - width) / 2);
+        if (block.tone === 'day')
+          canvas.pill(left, y, ` ${block.text} `, {
+            fg: 0xc3c6c6,
+            bg: color.raised,
+          });
+        else canvas.text(left + 2, y, block.text, { fg: color.faint });
+      }
+    }
+    if (!list.length) {
+      const text = model.loadingMessages
+        ? 'Carregando mensagens…'
+        : 'Nenhuma mensagem guardada nesta conversa';
+      canvas.text(
+        x + Math.floor((w - text.length) / 2),
+        Math.floor((top + bottom) / 2),
+        text,
+        {
+          fg: color.faint,
+        },
+      );
+    }
+    if (model.scroll > 0) {
+      const label = `${icon.down} Mais recentes`;
+      const left = x + w - textWidth(label) - 5;
+      canvas.pill(left, bottom - 1, label, { fg: color.text, bg: 0x333636 });
+      hits.push({
+        x: left,
+        y: bottom - 1,
+        w: textWidth(label) + 2,
+        h: 1,
+        action: { do: 'bottom' },
+      });
+    }
+  });
+  if (back) canvas.text(x, 1, '‹', { fg: color.muted });
+}
+
+function describe(
+  attempt: Attempt,
+  request: RequestRecord | undefined,
+): [string, string] {
+  const operation = request?.operation;
+  switch (attempt.kind) {
+    case 'send':
+      return [
+        icon.send,
+        operation?.kind === 'send' ? operation.text : 'Mensagem',
+      ];
+    case 'send-file':
+      return [
+        icon.file,
+        operation?.kind === 'send-file'
+          ? `Arquivo ${operation.path.split('/').at(-1)}${operation.caption ? `: ${operation.caption}` : ''}`
+          : 'Arquivo',
+      ];
+    case 'send-contact':
+      return [
+        icon.contact,
+        operation?.kind === 'send-contact'
+          ? `Contato ${operation.name}`
+          : 'Contato',
+      ];
+    case 'archive': {
+      const undo = operation?.kind === 'archive' && !operation.value;
+      return [
+        undo ? icon.unarchive : icon.archive,
+        undo ? 'Desarquivou' : 'Arquivou',
+      ];
+    }
+    case 'mark-read': {
+      const undo = operation?.kind === 'mark-read' && !operation.value;
+      return [
+        undo ? icon.unopened : icon.opened,
+        undo ? 'Marcou como não lida' : 'Marcou como lida',
+      ];
+    }
+  }
+}
+
+function outcome(request: RequestRecord | undefined): [string, number] {
+  if (!request) return ['', color.muted];
+  // An accepted archive or read mark needs no second line.
+  if (request.appStateResponse?.status === 'version-matched')
+    return ['', color.muted];
+  if (request.read === 'read') return ['Lida', color.read];
+  if (request.delivery === 'delivered') return ['Entregue', color.muted];
+  if (request.acceptance === 'server-ack') return ['Enviada', color.muted];
+  return request.errorObserved || request.attempt === 'uncertain'
+    ? ['Não confirmado', color.warning]
+    : ['Sem confirmação ainda', color.muted];
+}
+
+function drawAgents(view: View, model: Model, area: Rect, now: Date): void {
+  const { canvas, hits } = view;
+  const { x, w, h } = area;
+  canvas.fill(x, 0, w, h, color.panel);
+  for (let y = 0; y < h; y++) canvas.text(x, y, '▏', { fg: 0x2c2f2f });
+  canvas.text(x + 3, 1, 'O que os agentes fizeram', {
+    fg: color.text,
+    bold: true,
+  });
+  canvas.text(x + w - 3, 1, '✕', { fg: color.muted });
+  hits.push({ x: x + w - 5, y: 0, w: 5, h: 3, action: { do: 'agents' } });
+  const attempts = model.agentAttempts;
+  if (!attempts.length)
+    canvas.text(x + 3, 4, clip('Nenhuma ação registrada nesta conta.', w - 5), {
+      fg: color.muted,
+    });
+  model.agentScroll = Math.max(
+    0,
+    Math.min(model.agentScroll, attempts.length - 1),
+  );
+  let y = 3;
+  let day = '';
+  canvas.clipRows(3, h, () => {
+    for (const attempt of attempts.slice(model.agentScroll)) {
+      if (y >= h) break;
+      const date = new Date(attempt.at);
+      const label = dayLabel(date, now);
+      if (label !== day) {
+        day = label;
+        canvas.text(x + 3, y, label, { fg: color.faint });
+        y += 2;
+      }
+      const request = model.requests.get(attempt.key);
+      const [mark, text] = describe(attempt, request);
+      const jid = request?.route?.jid ?? attempt.jid;
+      const start = y;
+      canvas.text(x + 3, y, mark, { fg: color.agentText });
+      const time = clock(date);
+      canvas.text(x + w - 3 - time.length, y, time, { fg: color.muted });
+      canvas.text(x + 6, y, clip(model.personName(attempt.jid), w - 16), {
+        fg: color.text,
+        bold: true,
+      });
+      const lines = wrapSpans(rich(safeText(text).replace(/\s+/g, ' ')), w - 9);
+      for (const [index, line] of lines.slice(0, 2).entries())
+        canvas.spans(
+          x + 6,
+          ++y,
+          index === 1 && lines.length > 2 ? [...line, { text: '…' }] : line,
+          { fg: 0xc3c6c6 },
+        );
+      const [result, tone] = outcome(request);
+      if (result) canvas.text(x + 6, ++y, result, { fg: tone });
+      hits.push({
+        x,
+        y: start,
+        w,
+        h: y - start + 1,
+        action: { do: 'open', jid },
+      });
+      y += 2;
+    }
+  });
+}
+
+export function render(
+  model: Model,
+  width: number,
+  height: number,
+  label: string,
+  now = new Date(),
+): View {
+  const canvas = new Canvas(
+    Math.max(1, width),
+    Math.max(1, height),
+    color.wall,
+  );
+  const view: View = {
+    canvas,
+    hits: [],
+    areas: [],
+    cursor: null,
+    shown: [],
+    pageRows: 10,
+  };
+  if (width < 44 || height < 16) {
+    canvas.text(
+      1,
+      0,
+      clip('Aumente a janela para ver as conversas.', width - 2),
+      {
+        fg: color.warning,
+      },
+    );
+    return view;
+  }
+  const split = width >= 96;
+  model.narrow = !split;
+  const listWidth = split
+    ? Math.max(44, Math.min(54, Math.floor(width * 0.3)))
+    : width;
+  const drawer = model.agents ? (width >= 150 ? 46 : split ? 42 : width) : 0;
+  const pane: Rect = {
+    x: split ? listWidth : 0,
+    y: 0,
+    w: Math.max(
+      split ? 50 : 44,
+      width - (split ? listWidth : 0) - (split ? drawer : 0),
+    ),
+    h: height,
+  };
+  if (split || model.focus !== 'composer') {
+    drawList(view, model, { x: 0, y: 0, w: listWidth, h: height }, label, now);
+    view.areas.push({ area: 'list', from: 0, to: listWidth });
+  }
+  if (split || model.focus === 'composer') {
+    drawChatPane(view, model, pane, now, !split);
+    view.areas.push({ area: 'messages', from: pane.x, to: pane.x + pane.w });
+  }
+  if (drawer) {
+    const area = { x: width - drawer, y: 0, w: drawer, h: height };
+    if (view.cursor && view.cursor.x >= area.x) view.cursor = null;
+    drawAgents(view, model, area, now);
+    view.areas.push({ area: 'agents', from: area.x, to: width });
+  }
+  return view;
+}
