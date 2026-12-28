@@ -27,9 +27,9 @@ scenario(
     await until('the reaction in its bubble, no longer on its way', () =>
       page.run(
         (bubble) =>
-          (bubble as unknown as HTMLElement).querySelector<HTMLElement>(
+          (bubble as unknown as HTMLElement).querySelector(
             '[aria-label="Reações"]',
-          )?.innerText === '👍' &&
+          )?.textContent === '👍' &&
           !document.querySelector('[aria-label="Reação a caminho"]'),
         bubble,
       ),

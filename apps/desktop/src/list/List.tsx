@@ -339,12 +339,13 @@ export function List({
                 {item.type === 'chat' ? (
                   <>
                     <Chat chat={item.chat} model={model} writing={writing} />
+                    {/* Only for the mouse: its name would join the name of the row. */}
                     <button
                       type="button"
                       className="more"
                       tabIndex={-1}
-                      aria-label="Abrir menu da conversa"
-                      aria-haspopup="menu"
+                      title="Abrir menu da conversa"
+                      aria-hidden="true"
                       onClick={(event) => {
                         event.stopPropagation();
                         const { left, bottom } =
