@@ -330,6 +330,15 @@ impl World {
             })
         };
         let me = pn(self.base);
+        let lid = |last: u16| format!("9000{}00{last}@lid", self.base);
+        let mentioned = json!([lid(2), pn(self.base + 2), lid(1)]);
+        let invitation = format!(
+            "Venham @9000{0}002, @1202555{1:04} e @9000{0}001!",
+            self.base,
+            self.base + 2
+        );
+        let mut quoted = quote(&jid, "available", json!(invitation), json!("conversation"));
+        quoted["mentions"] = mentioned.clone();
         let captioned = |mut content: Value, text: &str| {
             content["text"] = json!(text);
             content
@@ -345,13 +354,7 @@ impl World {
                 true,
                 json!({ "status": 0, "text": "Lista de compras:\n- balões\n- *fita* azul\n- cola\n\nOrdem:\n1. cortar\n2. colar\n\n> texto citado à mão\n\n```\nfn main() {\n    println!(\"oi\");\n}\n```" }),
             ),
-            (
-                false,
-                json!({
-                    "text": format!("Venham @9000{0}002, @1202555{1:04} e @9000{0}001!", self.base, self.base + 2),
-                    "mentions": [format!("9000{}002@lid", self.base), pn(self.base + 2), format!("9000{}001@lid", self.base)],
-                }),
-            ),
+            (false, json!({ "text": invitation, "mentions": mentioned })),
             (
                 false,
                 json!({ "text": "Endereço: https://exemplo.invalid/caminho_com_sublinhado?x=1. É só texto, não abre." }),
@@ -435,6 +438,10 @@ impl World {
                 true,
                 json!({ "status": 1, "text": "Resposta à própria mensagem", "contentType": "extendedTextMessage",
                     "quote": quote(&me, "available", json!("O *começo* de uma mensagem longa, que a citação corta depois de duas linhas para não ocupar a tela inteira com o texto de outra mensagem, como faz o aplicativo do celular."), json!("conversation")) }),
+            ),
+            (
+                false,
+                json!({ "text": "Resposta ao convite", "contentType": "extendedTextMessage", "quote": quoted }),
             ),
             (
                 false,

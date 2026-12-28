@@ -3,7 +3,7 @@
  * wording come from the CLI's terminal interface (`apps/tui/src`, #119).
  */
 import { record } from '../json.ts';
-import { list, number, strange, strings, text } from './rows.ts';
+import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import { firstName, oneLine, rich, withNames } from './text.ts';
 import type { Span } from './text.ts';
@@ -83,7 +83,7 @@ function readBrief(value: unknown): Brief {
     text: deleted
       ? 'Mensagem apagada'
       : said || file || (waiting ? 'Aguardando esta mensagem' : 'Mensagem'),
-    mentions: strings(row.mentions),
+    mentions: mentionsOf(row),
     note: deleted || (!said && !file),
   };
 }
@@ -171,6 +171,18 @@ export function readLatest(data: unknown, chat: ChatRow): Latest {
   };
 }
 
+/** The text with its styles, and names for who it mentions. */
+export const spansOf = (
+  { text, mentions }: Brief,
+  name: (jid: string) => string,
+): Span[] =>
+  rich(text).flatMap((span) =>
+    withNames(span.text, mentions, name).map(({ text }) => ({
+      ...span,
+      text,
+    })),
+  );
+
 /** A line of a row, ready to draw. */
 export type Preview = {
   agent: boolean;
@@ -190,13 +202,6 @@ export function preview(
 ): Preview {
   const group = chat.jid.endsWith('@g.us');
   const reaction = latest?.reaction;
-  const spans = ({ text, mentions }: Brief): Span[] =>
-    rich(text).flatMap((span) =>
-      withNames(span.text, mentions, personName).map(({ text }) => ({
-        ...span,
-        text,
-      })),
-    );
   const line: Preview = {
     agent: false,
     status: null,
@@ -221,7 +226,7 @@ export function preview(
           {
             text: say(`reagiu ${emoji ? `com ${oneLine(emoji)} ` : ''}a: "`),
           },
-          ...spans(target),
+          ...spansOf(target, personName),
           { text: '"' },
         ]
       : [{ text: say('atualizou uma reação') }];
@@ -248,6 +253,6 @@ export function preview(
       : [];
   line.icon = message.icon;
   line.note = message.note;
-  line.text = [...author, ...spans(message)];
+  line.text = [...author, ...spansOf(message, personName)];
   return line;
 }

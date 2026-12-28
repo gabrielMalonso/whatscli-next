@@ -3,9 +3,12 @@ import {
   chooseAccount,
   draft,
   inConversation,
+  messageWith,
   openChat,
   search,
+  seesMessage,
 } from './support/conversation.ts';
+import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -77,4 +80,53 @@ scenario(
     assert.equal(account.actions.length, 1);
   },
   { actions: ['send'] },
+);
+
+scenario(
+  'what is typed after a click on the messages enters the box, but not with a menu or photo open',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, 'Mostruário de Mensagens');
+    await page.type('Guarde');
+    const holds = (whole: string) =>
+      until(`"${whole}"`, async () => (await draft(page)) === whole);
+    const clickOnWords = async (text: string) =>
+      page.clickOn(
+        await page.run(
+          (row) =>
+            (row as HTMLElement).querySelector('.bubble') as unknown as Element,
+          (await messageWith(page, text)) as unknown,
+        ),
+      );
+    await clickOnWords('Invertida');
+    // Already, not with the first key: that is too late for an accent.
+    assert.equal(
+      await page.run(() => document.activeElement?.tagName),
+      'TEXTAREA',
+    );
+    await page.type(' é');
+    await holds('Guarde é');
+
+    // These belong to the photo and to the menu.
+    const photo = 'Uma foto com';
+    await search(page, photo);
+    await page.click('option', new RegExp(photo));
+    const row = await messageWith(page, photo);
+    await seesMessage(page, photo);
+    await page.click('button', 'Abrir a foto', row);
+    await page.find('dialog', 'Foto');
+    await page.type('x');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+    assert.equal(await draft(page), 'Guarde é');
+    // Its button has the keyboard again.
+    await page.type('!');
+    await holds('Guarde é!');
+    await page.rightClick(row);
+    await page.find('menuitem', 'Responder');
+    await page.type('x');
+    await page.press('Escape');
+    await page.gone('menuitem', 'Responder');
+    assert.equal(await draft(page), 'Guarde é!');
+  },
 );

@@ -51,7 +51,7 @@ const flag = (value: unknown): boolean | null =>
 export const list = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
 
-export const strings = (value: unknown): string[] =>
+const strings = (value: unknown): string[] =>
   list(value).filter((item) => typeof item === 'string');
 
 /** The runtime's answer is not a page: another version, or something else. */
@@ -134,3 +134,15 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     },
   };
 }
+
+/**
+ * Who a message or quote mentions. The runtime says it only when there is someone, and an older
+ * one never does, so then a number as long as a LID, longer than any telephone, is taken for one:
+ * it must not show as it is.
+ */
+export const mentionsOf = (row: Record<string, unknown>): string[] =>
+  Array.isArray(row.mentions)
+    ? strings(row.mentions)
+    : [...(text(row.text) ?? '').matchAll(/@(\d{14,})/g)].map(
+        ([, user]) => `${user}@lid`,
+      );

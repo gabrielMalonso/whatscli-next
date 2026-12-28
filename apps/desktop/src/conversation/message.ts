@@ -2,7 +2,7 @@ import type { ReadCommand } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { mediaKinds } from '../list/previews.ts';
 import type { MediaIcon } from '../list/previews.ts';
-import { list, number, strings, text as string } from '../list/rows.ts';
+import { list, mentionsOf, number, text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
 
 export type Fields = Record<string, unknown>;
@@ -40,6 +40,7 @@ export type Quote = {
   participant: string | null;
   deleted: boolean;
   text: string | null;
+  mentions: readonly string[];
   contentType: string | null;
 };
 /** What the runtime tells about a message, reduced to what the interface uses. */
@@ -56,7 +57,7 @@ export type Message = {
   deletion: string | null;
   text: string | null;
   /** Who the text mentions, as `@` and the digits of each address. */
-  mentions: string[];
+  mentions: readonly string[];
   contentType: string | null;
   stubType: number | null;
   status: number | null;
@@ -88,6 +89,7 @@ function quoteOf(value: unknown): Quote | null {
     participant: string(fields(quote.reference)?.participant) || null,
     deleted: quote.state === 'deleted',
     text: string(quote.text),
+    mentions: mentionsOf(quote),
     contentType: string(quote.contentType),
   };
 }
@@ -124,7 +126,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       timestamp: number(row.timestamp),
       deletion: string(fields(row.deletion)?.source),
       text: string(row.text),
-      mentions: strings(row.mentions),
+      mentions: mentionsOf(row),
       contentType: string(row.contentType),
       stubType: number(row.stubType),
       status: number(row.status),

@@ -11,6 +11,7 @@ import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
+import { typeInto } from './conversation/typing.ts';
 import type { Writing, Writings } from './conversation/writing.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
@@ -138,6 +139,14 @@ function Chats({
     () => (shown && jid ? watch(number, jid) : undefined),
     [shown, number, jid],
   );
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (box.current) typeInto(box.current, event);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shown]);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
   return (

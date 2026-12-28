@@ -99,6 +99,12 @@ export function withNames(
   return parts;
 }
 
+/** The same as one text, for what cannot tell them apart. */
+export const saidWithNames = (...said: Parameters<typeof withNames>): string =>
+  withNames(...said)
+    .map(({ text }) => text)
+    .join('');
+
 /** Grouped as WhatsApp writes it, for display only: identifiers keep their digits. */
 export const formatPhone = (phone: string): string =>
   phone
