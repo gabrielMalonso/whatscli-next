@@ -1,0 +1,256 @@
+import type { BridgeEvent, MediaRequest } from '../bridge.ts';
+import type { Message } from '../conversation/message.ts';
+import { record } from '../json.ts';
+import { text } from '../list/rows.ts';
+
+export type Show = MediaRequest['show'];
+export type File =
+  | { state: 'waiting' }
+  | { state: 'ready'; url: string }
+  | { state: 'failed'; code: string; reason: string };
+
+export type Source = {
+  bring: (
+    account: string,
+    ticket: string,
+    request: MediaRequest,
+  ) => Promise<Blob>;
+  cancel: (ticket: string) => void;
+  toUrl: (blob: Blob) => string;
+  dropUrl: (url: string) => void;
+};
+
+type Entry = {
+  request: MediaRequest;
+  file: File;
+  size: number;
+  users: number;
+  /** Names the transfer while it runs. */
+  ticket: string | null;
+};
+
+/** The runtime allows three streams, and this app is not its only client. */
+const atOnce = 2;
+/** Before asking again a runtime that streams all it can, in milliseconds. */
+const busyWait = 500;
+/** What is kept in memory for coming back to it. */
+const limit = 32 * 1024 * 1024;
+
+const waiting: File = { state: 'waiting' };
+/** Failures of the link to the runtime, not of the file. */
+const linkCodes = ['NOT_CONNECTED', 'NOT_RUNNING'];
+
+/**
+ * The files of one open chat, in memory only. A file comes while something on screen wants
+ * it; one nobody wants any more is not brought, and leaves when the memory is needed.
+ */
+export class Files {
+  /** The one used longest ago first. */
+  private readonly entries = new Map<string, Entry>();
+  private readonly listeners = new Set<() => void>();
+  private readonly source: Source;
+  private readonly account: string;
+  private connected = false;
+  private closed = false;
+  private pause: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(source: Source, account: string, connected: boolean) {
+    this.source = source;
+    this.account = account;
+    this.connected = connected;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Null when nothing wanted it so far. */
+  readonly get = (key: string): File | null =>
+    this.entries.get(key)?.file ?? null;
+
+  /** Brings the file, and keeps it until the returned function is called. */
+  want(message: Message, show: Show): () => void {
+    const { key } = message;
+    const entry: Entry = this.entries.get(key) ?? {
+      request: {
+        jid: message.jid,
+        messageId: message.id!,
+        fromMe: message.fromMe,
+        ...(message.participant && !message.fromMe
+          ? { participant: message.participant }
+          : {}),
+        show,
+      },
+      file: waiting,
+      size: 0,
+      users: 0,
+      ticket: null,
+    };
+    entry.users++;
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    this.pump();
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      entry.users--;
+      // A redrawn row lets go and wants again at once: that must not stop a transfer.
+      queueMicrotask(() => this.settle(key, entry));
+    };
+  }
+
+  /** Tries a failed file again. Only a click may ask the phone for it. */
+  retry(key: string, reupload: boolean): void {
+    const entry = this.entries.get(key);
+    if (entry?.file.state !== 'failed') return;
+    entry.request = { ...entry.request, reupload };
+    entry.file = waiting;
+    this.pump();
+    this.tell();
+  }
+
+  /** While the account is down nothing is asked, and only what is in use stays. */
+  setConnected(connected: boolean): void {
+    if (connected === this.connected) return;
+    this.connected = connected;
+    for (const [key, entry] of this.entries) {
+      const { file } = entry;
+      if (
+        connected &&
+        file.state === 'failed' &&
+        linkCodes.includes(file.code)
+      ) {
+        entry.file = waiting;
+        // The click that asked the phone was for that time only.
+        entry.request = { ...entry.request, reupload: false };
+      }
+      if (!connected && !entry.users) this.drop(key, entry);
+    }
+    this.pump();
+    this.tell();
+  }
+
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.pause ?? undefined);
+    for (const [key, entry] of this.entries) this.drop(key, entry);
+  }
+
+  private tell(): void {
+    for (const listener of this.listeners) listener();
+  }
+
+  private drop(key: string, entry: Entry): void {
+    if (this.entries.get(key) === entry) this.entries.delete(key);
+    this.stop(entry);
+    if (entry.file.state === 'ready') this.source.dropUrl(entry.file.url);
+    entry.file = waiting;
+  }
+
+  private stop(entry: Entry): void {
+    if (entry.ticket !== null) this.source.cancel(entry.ticket);
+    entry.ticket = null;
+  }
+
+  private settle(key: string, entry: Entry): void {
+    if (entry.users || this.entries.get(key) !== entry) return;
+    if (!this.connected || entry.file.state === 'waiting')
+      this.drop(key, entry);
+    this.trim();
+    this.pump();
+  }
+
+  private trim(): void {
+    let total = 0;
+    for (const { size } of this.entries.values()) total += size;
+    for (const [key, entry] of this.entries) {
+      if (total <= limit) return;
+      if (entry.users || !entry.size) continue;
+      total -= entry.size;
+      this.drop(key, entry);
+    }
+  }
+
+  private pump(): void {
+    if (!this.connected || this.closed || this.pause !== null) return;
+    const entries = [...this.entries.values()];
+    let free = atOnce - entries.filter(({ ticket }) => ticket !== null).length;
+    for (const entry of entries) {
+      if (free <= 0) return;
+      if (!entry.users || entry.ticket !== null || entry.file !== waiting)
+        continue;
+      free--;
+      void this.bring(entry);
+    }
+  }
+
+  private async bring(entry: Entry): Promise<void> {
+    const ticket = crypto.randomUUID();
+    entry.ticket = ticket;
+    let file: File;
+    let size = 0;
+    try {
+      const blob = await this.source.bring(this.account, ticket, entry.request);
+      if (entry.ticket !== ticket) return;
+      ({ size } = blob);
+      file = { state: 'ready', url: this.source.toUrl(blob) };
+    } catch (error) {
+      if (entry.ticket !== ticket) return;
+      const code = text(record(error)?.code) ?? 'UNKNOWN';
+      if (code === 'MEDIA_BUSY') {
+        // A transfer that was just cancelled can still hold its place there.
+        entry.ticket = null;
+        this.pause ??= setTimeout(() => {
+          this.pause = null;
+          this.pump();
+        }, busyWait);
+        return;
+      }
+      file = {
+        state: 'failed',
+        code,
+        reason: text(record(error)?.message) ?? '',
+      };
+    }
+    entry.ticket = null;
+    entry.size = size;
+    entry.file = file;
+    this.trim();
+    this.pump();
+    this.tell();
+  }
+}
+
+/** One per account: another chat lets go of the files of the last one. */
+export class OpenFiles {
+  private readonly open = new Map<string, { chat: object; files: Files }>();
+  private readonly connected = new Set<string>();
+  private readonly source: Source;
+
+  constructor(source: Source) {
+    this.source = source;
+  }
+
+  /** Files leave with the connection, also in an account that is not on screen. */
+  readonly receive = (event: BridgeEvent): void => {
+    if (event.type === 'changed') return;
+    const states = event.type === 'accounts' ? event.accounts : [event];
+    for (const { account, status } of states) {
+      const connected = status === 'connected';
+      if (connected) this.connected.add(account);
+      else this.connected.delete(account);
+      this.open.get(account)?.files.setConnected(connected);
+    }
+  };
+
+  of(account: string, chat: object): Files {
+    const known = this.open.get(account);
+    if (known?.chat === chat) return known.files;
+    known?.files.close();
+    const files = new Files(this.source, account, this.connected.has(account));
+    this.open.set(account, { chat, files });
+    return files;
+  }
+}

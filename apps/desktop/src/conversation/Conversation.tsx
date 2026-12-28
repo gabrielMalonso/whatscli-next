@@ -11,6 +11,7 @@ import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { hue, unnamed } from '../list/text.ts';
 import { Composer } from './Composer.tsx';
+import { MediaScene } from '../media/Media.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
 import { itemsOf } from './message.ts';
@@ -34,6 +35,8 @@ type Props = {
   title: string;
   /** The message to open at, or null for the newest. */
   messageId: string | null;
+  /** Whether it is on screen: in a narrow window the list can be instead. */
+  shown: boolean;
   /** Changes when the same message is chosen again. */
   turn: number;
 };
@@ -64,6 +67,7 @@ function Open({
   title: listed,
   messageId,
   turn,
+  shown,
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
@@ -258,28 +262,35 @@ function Open({
         </div>
       )}
       {view.loaded ? (
-        <Scroller
-          ref={scroller}
-          items={items}
-          target={view.target}
-          hasOlder={view.hasOlder}
-          top={
-            <p className="top">
-              {view.hasOlder
-                ? connected &&
-                  !view.problem &&
-                  'Carregando mensagens mais antigas…'
-                : items.length
-                  ? 'Não há mensagens mais antigas guardadas.'
-                  : 'Nenhuma mensagem guardada nesta conversa.'}
-            </p>
-          }
-          row={row}
-          onOlder={history.older}
-          place={history.place}
-          onPlace={history.keep}
-          onRows={onRows}
-        />
+        <MediaScene
+          account={id}
+          history={history}
+          connected={connected}
+          shown={shown}
+        >
+          <Scroller
+            ref={scroller}
+            items={items}
+            target={view.target}
+            hasOlder={view.hasOlder}
+            top={
+              <p className="top">
+                {view.hasOlder
+                  ? connected &&
+                    !view.problem &&
+                    'Carregando mensagens mais antigas…'
+                  : items.length
+                    ? 'Não há mensagens mais antigas guardadas.'
+                    : 'Nenhuma mensagem guardada nesta conversa.'}
+              </p>
+            }
+            row={row}
+            onOlder={history.older}
+            place={history.place}
+            onPlace={history.keep}
+            onRows={onRows}
+          />
+        </MediaScene>
       ) : (
         <p className="top">
           {connected && !view.problem && 'Carregando as mensagens…'}

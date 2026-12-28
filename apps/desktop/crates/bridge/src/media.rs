@@ -1,0 +1,189 @@
+//! One file of a message, streamed by the runtime into memory: nothing is written to disk.
+//! The framing is the CLI's (docs/internals/overview.md, "Media over the socket").
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufRead, AsyncReadExt};
+use tokio::time::timeout;
+
+use crate::protocol::{Fault, Response, prepare, read_line, send};
+
+/// As the runtime's own limit for one file.
+const MAX_FILE: usize = 64 * 1024 * 1024;
+
+/// Which message, and how the interface will show it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaRequest {
+    jid: String,
+    message_id: String,
+    from_me: bool,
+    #[serde(default)]
+    participant: Option<String>,
+    /// The phone may be asked for a file WhatsApp no longer has.
+    #[serde(default)]
+    reupload: bool,
+    show: Show,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Show {
+    Image,
+    Audio,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Download<'a> {
+    command: &'static str,
+    stream: bool,
+    jid: &'a str,
+    message_id: &'a str,
+    from_me: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    participant: Option<&'a str>,
+    reupload: bool,
+}
+
+/// A whole file, and its type as its own first bytes tell it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Media {
+    pub mimetype: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// The only types the interface shows. What the sender declared decides nothing.
+fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
+    let at = |from: usize, mark: &[u8]| bytes.get(from..from + mark.len()) == Some(mark);
+    match show {
+        Show::Image if at(0, b"\xff\xd8\xff") => Some("image/jpeg"),
+        Show::Image if at(0, b"\x89PNG\r\n\x1a\n") => Some("image/png"),
+        Show::Image if at(0, b"RIFF") && at(8, b"WEBP") => Some("image/webp"),
+        Show::Image if at(0, b"GIF8") => Some("image/gif"),
+        Show::Audio if at(0, b"OggS") => Some("audio/ogg"),
+        Show::Audio if at(4, b"ftyp") => Some("audio/mp4"),
+        Show::Audio if at(0, b"ID3") => Some("audio/mpeg"),
+        // An MPEG frame: layer 3 is MP3, and "layer 0" is AAC without a container.
+        Show::Audio if bytes.first() == Some(&0xff) => match bytes.get(1)? & 0xf6 {
+            0xf2 => Some("audio/mpeg"),
+            0xf0 => Some("audio/aac"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Brings one file. `wait` is for each part of it, and once more for the phone.
+/// Dropping this closes the connection, which is how the runtime learns to stop.
+pub async fn fetch(
+    socket: &Path,
+    request: &MediaRequest,
+    expect: &str,
+    pid: Option<u64>,
+    wait: Duration,
+) -> Result<Media, Fault> {
+    let command = Download {
+        command: "download",
+        stream: true,
+        jid: &request.jid,
+        message_id: &request.message_id,
+        from_me: request.from_me,
+        participant: request.participant.as_deref(),
+        reupload: request.reupload,
+    };
+    let (id, mut stream) = send(prepare(socket, &command, Some(expect)).await?).await?;
+    let first = if request.reupload { wait * 2 } else { wait };
+    let header = within(first, answer(&mut stream, &id)).await?;
+    if header.pid != pid {
+        return Err(Fault::Restarted);
+    }
+    let mut bytes = Vec::new();
+    while within(wait, block(&mut stream, &mut bytes)).await? {}
+    // Only this line says that the file is whole and is the one that was sent.
+    within(wait, answer(&mut stream, &id)).await?;
+    let mimetype = type_of(request.show, &bytes).ok_or(Fault::MediaType)?;
+    Ok(Media { mimetype, bytes })
+}
+
+async fn within<T>(
+    limit: Duration,
+    work: impl Future<Output = Result<T, Fault>>,
+) -> Result<T, Fault> {
+    timeout(limit, work).await.unwrap_or(Err(Fault::Timeout))
+}
+
+async fn answer(stream: &mut (impl AsyncBufRead + Unpin), id: &str) -> Result<Response, Fault> {
+    let response = read_line(stream, id).await?;
+    if response.ok {
+        return Ok(response);
+    }
+    Err(match (response.reason(), response.code.as_deref()) {
+        (Some("media-expired"), _) => Fault::MediaExpired,
+        (Some("media-unavailable"), _) => Fault::MediaGone,
+        (Some("media-reupload-timeout"), _) => Fault::MediaLate,
+        (Some("too-many-media-streams"), _) => Fault::MediaBusy,
+        (Some("view-once"), _) => Fault::ViewOnce,
+        // The request is right, so this runtime cannot stream yet.
+        (None, Some("INVALID_ARGUMENT")) => Fault::MediaOutdated,
+        _ => response.fault(),
+    })
+}
+
+/// Adds one block to the file. False at the empty one, which ends it.
+async fn block(
+    stream: &mut (impl AsyncBufRead + Unpin),
+    bytes: &mut Vec<u8>,
+) -> Result<bool, Fault> {
+    let length = stream.read_u32().await.map_err(|_| Fault::Closed)? as usize;
+    if length > MAX_FILE - bytes.len() {
+        return Err(Fault::Protocol);
+    }
+    let read = stream
+        .take(length as u64)
+        .read_to_end(bytes)
+        .await
+        .map_err(|_| Fault::Closed)?;
+    if read < length {
+        return Err(Fault::Closed);
+    }
+    Ok(length > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Show, type_of};
+
+    #[test]
+    fn a_file_is_only_what_its_own_bytes_say() {
+        let webp = b"RIFF\x10\0\0\0WEBPVP8 ";
+        assert_eq!(type_of(Show::Image, webp), Some("image/webp"));
+        assert_eq!(
+            type_of(Show::Image, b"\xff\xd8\xff\xe0"),
+            Some("image/jpeg")
+        );
+        assert_eq!(type_of(Show::Audio, b"OggS\0"), Some("audio/ogg"));
+        assert_eq!(
+            type_of(Show::Audio, b"\0\0\0\x20ftypM4A "),
+            Some("audio/mp4")
+        );
+        assert_eq!(type_of(Show::Audio, b"\xff\xfb\x90"), Some("audio/mpeg"));
+        assert_eq!(type_of(Show::Audio, b"\xff\xf1\x50"), Some("audio/aac"));
+        for other in [
+            &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..],
+            b"<!doctype html><script>",
+            b"%PDF-1.7",
+            b"RIFF\x10\0\0\0WAVE",
+            b"\xff",
+            b"",
+        ] {
+            assert_eq!(type_of(Show::Image, other), None);
+            assert_eq!(type_of(Show::Audio, other), None);
+        }
+        // Nor is one kind shown as the other.
+        assert_eq!(type_of(Show::Image, b"OggS\0"), None);
+        assert_eq!(type_of(Show::Audio, webp), None);
+    }
+}
