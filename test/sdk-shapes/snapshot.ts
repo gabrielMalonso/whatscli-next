@@ -8,7 +8,7 @@ export const SNAPSHOT_PATH = fileURLToPath(
   new URL('../../../test/sdk-shapes/snapshot.json', import.meta.url),
 );
 
-export type Entry = { input: string; shape: string[] };
+type Entry = { input: string; shape: string[] };
 export type Snapshot = Record<string, Entry>;
 
 /** The observable shape of a fixture: every step, then values an SDK call returned. */

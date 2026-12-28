@@ -16,7 +16,7 @@ import {
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
-import { stampBuild } from '../scripts/stamp-build.js';
+import { pruneBuild, stampBuild } from '../scripts/stamp-build.js';
 import { verifyBuild } from '../scripts/verify-build.js';
 
 process.umask(0o077);
@@ -214,4 +214,35 @@ test('verification rejects invalid source and compiler configuration without emi
   const config = snapshot(invalid);
   assert.throws(() => verifyBuild(invalid), /outDir dist/);
   assert.deepEqual(snapshot(invalid), config);
+});
+
+test('a build removes only compiled files whose source is gone, and nothing from a copy without sources', () => {
+  const root = source();
+  compile(root);
+  const file = (path: string) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), 'fictional');
+    return path;
+  };
+  const stale = ['src/gone.js', 'src/gone.js.map', 'test/old/gone.test.js'];
+  for (const path of stale) file(`dist/${path}`);
+  const kept = [
+    'dist/src/notes.txt',
+    'dist/other/unknown.js',
+    'dist/loose.js',
+    'dist/src/runtime.js',
+    'outside/gone.js',
+  ];
+  for (const path of kept) if (!existsSync(join(root, path))) file(path);
+  symlinkSync(join(root, 'outside'), join(root, 'dist/src/linked'));
+  symlinkSync(join(root, 'outside/gone.js'), join(root, 'dist/src/link.js'));
+
+  renameSync(join(root, 'src'), join(root, 'elsewhere'));
+  assert.deepEqual(pruneBuild(root), [], 'a copy without sources');
+  renameSync(join(root, 'elsewhere'), join(root, 'src'));
+
+  assert.deepEqual(pruneBuild(root), stale);
+  for (const path of [...kept, 'dist/src/linked', 'dist/src/link.js'])
+    assert.ok(lstatSync(join(root, path)), path);
+  assert.deepEqual(pruneBuild(root), []);
 });
