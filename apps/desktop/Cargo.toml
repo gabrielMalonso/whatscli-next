@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/bridge", "crates/fictional-server", "src-tauri"]
-# What CI builds: the app itself needs system web libraries.
+# What a plain `cargo test` or `cargo clippy` covers: the app needs system web libraries.
 default-members = ["crates/bridge", "crates/fictional-server"]
 resolver = "3"
 
