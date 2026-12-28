@@ -63,7 +63,8 @@ Use the invented accounts, never a real one:
 ```sh
 pnpm fictional   # serves two invented accounts and prints how to open the app and receive messages
 pnpm fictional --large   # the first account gets 5,500 more chat rows, as a long-used one
-pnpm verify      # every check: web, bridge and app
+pnpm verify      # every check but the end-to-end tests: web, bridge and app
+pnpm e2e:build && pnpm e2e   # uses the built app as a person does, on Linux: see e2e/README.md
 ```
 
 Type `!` orders in its terminal to see how the app takes a slow, refused, unconfirmed or lost send: `1 !uncertain`, `1 !normal`. It lists them when it starts.
@@ -74,5 +75,6 @@ Type `!` orders in its terminal to see how the app takes a slow, refused, unconf
 | `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                                                                  |
 | `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `set_visible`, `set_open_chat`                           |
 | `src`                                                  | The interface; `src/list` is the chat list, filters and search; `src/conversation` is one open chat, `src/media` what plays or shows in it |
+| `e2e`                                                  | [End-to-end tests](e2e/README.md): the built app, driven over the invented accounts                                                        |
 | `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                        |
 | `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                   |

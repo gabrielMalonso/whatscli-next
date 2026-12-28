@@ -299,7 +299,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         notifications,
     });
     let config = &app.config().app.windows[0];
-    WebviewWindowBuilder::from_config(app.handle(), config)?
+    let window = WebviewWindowBuilder::from_config(app.handle(), config)?;
+    // WebKitGTK gives no WebDriver to a private window, so the end-to-end tests ask for a normal
+    // one, with the variable that Tauri itself reads to allow WebDriver. Only on Linux, where
+    // they run: elsewhere the window is always private.
+    #[cfg(target_os = "linux")]
+    let window = if std::env::var_os("TAURI_WEBVIEW_AUTOMATION").is_some_and(|on| on == "true") {
+        window.incognito(false)
+    } else {
+        window
+    };
+    window
         // The window shows only the app itself, wherever a link points.
         .on_navigation(|url| {
             url.scheme() == "tauri"

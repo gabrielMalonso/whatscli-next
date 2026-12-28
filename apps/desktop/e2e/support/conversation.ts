@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import type { Element, Page } from './page.ts';
+import { until } from './until.ts';
+
+/** A message and where its lower edge is, from the top of the visible part of the history. */
+export type Reading = { key: string; bottom: number };
+
+/** What a person does in the list and in a conversation, over the page. */
+export async function openChat(page: Page, name: string): Promise<void> {
+  await page.click('option', new RegExp(`^${name}`));
+  await inConversation(page, name);
+}
+
+export async function inConversation(page: Page, name: string): Promise<void> {
+  await page.find('region', name);
+  await until(`the messages of ${name}`, () => position(page));
+}
+
+export async function chooseAccount(page: Page, name: string): Promise<void> {
+  await page.click('button', new RegExp(name));
+}
+
+export async function search(page: Page, text: string): Promise<void> {
+  await page.press('Control', 'k');
+  await page.type(text);
+}
+
+export const history = (page: Page): Promise<Element> =>
+  page.find('region', 'Mensagens');
+
+/** Where a message is, or the first one on screen without a key. */
+export function position(page: Page, key?: string): Promise<Reading | null> {
+  return page.run((key) => {
+    const area = document.querySelector('[aria-label="Mensagens"]');
+    if (!area) return null;
+    const top = area.getBoundingClientRect().top;
+    for (const row of area.querySelectorAll<HTMLElement>('[data-key]')) {
+      const bottom = row.getBoundingClientRect().bottom - top;
+      if (key === null ? bottom > 0 : row.dataset.key === key)
+        return { key: row.dataset.key!, bottom };
+    }
+    return null;
+  }, key ?? null);
+}
+
+/** Waits for the message to be where it should. A pixel is what rounding can take. */
+export async function staysAt(page: Page, wanted: Reading): Promise<void> {
+  let last: Reading | null = null;
+  await until('the message to be in its place', async () => {
+    last = await position(page, wanted.key);
+    return last !== null && Math.abs(last.bottom - wanted.bottom) <= 1.5;
+  }).catch((error: unknown) => {
+    assert.deepEqual(last, wanted, String(error));
+  });
+}
+
+/** Scrolls up a little, and waits for the messages to have moved by exactly that. */
+export async function scrollUp(page: Page, pixels = 300): Promise<void> {
+  // Older messages load near the top. Without them there is nothing to scroll to.
+  await until('room to scroll up', () =>
+    page.run(
+      (pixels) =>
+        document.querySelector('[aria-label="Mensagens"]')!.scrollTop > pixels,
+      pixels,
+    ),
+  );
+  const before = (await position(page))!;
+  await page.wheel(await history(page), -pixels);
+  await staysAt(page, { ...before, bottom: before.bottom + pixels });
+}
+
+/** The text of the last message in the document, and what its tick says. */
+export const lastRow = (page: Page) =>
+  page.run(() => {
+    const area = document.querySelector('[aria-label="Mensagens"]');
+    const row = [...area!.querySelectorAll<HTMLElement>('[data-key]')].at(-1);
+    return row
+      ? {
+          text: row.innerText,
+          tick: row
+            .querySelector('.meta [aria-label]')
+            ?.getAttribute('aria-label'),
+        }
+      : null;
+  });
+
+/** Whether the last message in the document has this text and is whole on screen. */
+export async function seesLast(page: Page, text: string): Promise<void> {
+  await until(`"${text}" at the end of the screen`, () =>
+    page.run((text) => {
+      const area = document.querySelector('[aria-label="Mensagens"]')!;
+      const row = [...area.querySelectorAll<HTMLElement>('[data-key]')].at(-1);
+      if (!row?.innerText.includes(text)) return false;
+      const [inner, outer] = [row, area].map((element) =>
+        element.getBoundingClientRect(),
+      );
+      return inner!.top >= outer!.top - 1 && inner!.bottom <= outer!.bottom + 1;
+    }, text),
+  );
+}
+
+/** Whether the message with this text is on screen, not only in the document. */
+export async function seesMessage(page: Page, text: string): Promise<void> {
+  await until(`the message "${text}" on screen`, () =>
+    page.run((text) => {
+      const area = document.querySelector('[aria-label="Mensagens"]');
+      if (!area) return false;
+      const { top, bottom } = area.getBoundingClientRect();
+      return [...area.querySelectorAll<HTMLElement>('[data-key]')].some(
+        (row) => {
+          const place = row.getBoundingClientRect();
+          return (
+            row.innerText.includes(text) &&
+            place.top >= top - 1 &&
+            place.bottom <= bottom + 1
+          );
+        },
+      );
+    }, text),
+  );
+}
+
+/** Nothing that is drawn goes past the right edge of the window. */
+export async function fits(page: Page): Promise<void> {
+  const outside = await page.run(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[aria-label="Mensagens"], [data-key], h1, h2, header, button, textarea, [role=option]',
+      ),
+    ]
+      .filter((element) => element.checkVisibility())
+      .filter(
+        (element) =>
+          element.getBoundingClientRect().right > innerWidth + 1 ||
+          (element.matches('[aria-label="Mensagens"]') &&
+            element.scrollWidth > element.clientWidth),
+      )
+      .map((element) => element.outerHTML.slice(0, 120)),
+  );
+  assert.deepEqual(outside, []);
+}
