@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { lastRow, openChat, seesLast } from './support/conversation.ts';
+import {
+  lastRow,
+  messageWith,
+  onOneLine,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -33,6 +39,17 @@ scenario(
     await page.type('Queime o mapa');
     await page.press('Enter');
     await page.see(unconfirmed);
+    // The words take the room of the time beside them. Larger, as with the wider letters of
+    // other systems: with the ones of Linux there is room for both.
+    await page.resize(480, 640);
+    const zoom = (scale: string) =>
+      page.run((scale) => {
+        document.documentElement.style.zoom = scale;
+      }, scale);
+    await zoom('1.5');
+    const row = await messageWith(page, 'Queime o mapa');
+    await onOneLine(page, row, '\\d\\d:\\d\\d');
+    await zoom('1');
     const lost = account.actions.find(({ text }) => text === 'Queime o mapa')!;
 
     // Back, the app asks what came of it, and does not send it again.
