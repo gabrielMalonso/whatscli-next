@@ -1301,6 +1301,7 @@ export function createRuntime(
         // Keep historical records, but signal that their current existence is no longer known.
         for (const jid of jids) store.observeChatDeletion(jid);
         store.event('chats.delete', jids);
+        store.unreadNumber.followed();
       }),
     );
     current.ev.on('messages.upsert', (event) =>
