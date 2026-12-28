@@ -4,6 +4,7 @@ import { isLid, isPn } from '../../../src/identity.js';
 import { record } from '../../../src/protocol.js';
 import type { MessageSelector } from '../../../src/protocol.js';
 import type { Joined, RequestRecord } from '../../../src/store-types.js';
+import { Arrivals } from './tui-arrivals.js';
 import {
   chatState,
   covers,
@@ -12,22 +13,20 @@ import {
   jidsOf,
   labelName,
   listed,
-  movedOn,
   previewKey,
   writable,
 } from './tui-chats.js';
 import type { ChatState } from './tui-chats.js';
 import type { TypedEvent } from './tui-input.js';
+import { Journal, ownKey } from './tui-journal.js';
+import { chatItems, messageItems, pointed } from './tui-menu-items.js';
 import {
-  excerpt,
   latestReaction,
   messageKey,
   ownReaction,
+  quoteSelector,
   plainSearch,
-  quotable,
   sameEmoji,
-  sameFound,
-  unreactable,
 } from './tui-messages.js';
 import type { Arrival } from './tui-notify.js';
 import {
@@ -39,7 +38,8 @@ import {
   separated,
 } from './tui-refusals.js';
 import { graphemes, safeText } from './tui-screen.js';
-import { isEmojiItem } from './tui-types.js';
+import { Search } from './tui-search.js';
+import { edit } from './tui-text.js';
 import type {
   Action,
   Attempt,
@@ -49,7 +49,6 @@ import type {
   FoundMessage,
   LatestReaction,
   Menu,
-  MenuItem,
   MenuTarget,
   Message,
   Outgoing,
@@ -60,13 +59,6 @@ import type {
 } from './tui-types.js';
 
 export const filters: readonly Filter[] = ['all', 'unread', 'archived'];
-/** Keys of messages typed in this program. */
-export const ownKey = 'whatscli-tui-';
-/** The owner also types in the desktop app (apps/desktop). Every other key is an agent's. */
-const byOwner = (key: string): boolean =>
-  key.startsWith(ownKey) || key.startsWith('whatscli-desktop-');
-/** The emoji WhatsApp offers first, in the form phones send. */
-export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 /** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
 const reactionAckMs = 5000;
 const chatPage = 100;
@@ -74,25 +66,15 @@ const chatPage = 100;
 const listPage = 50;
 const messagePage = 60;
 const idleRefreshMs = 15000;
-/** Typing rests this long before the runtime searches messages. */
-export const searchDelayMs = 250;
-/** Shorter text matches almost every message. */
-export const searchMinimum = 2;
-const foundPage = 50;
 /** How far back a found message is looked for: pages of the runtime's largest size. */
 const seekPage = 100;
 export const seekPages = 20;
 const markMs = 2500;
-/** After this long without the journal, what arrived meanwhile is no longer news. */
-const missedMs = 60000;
-
 export class Model {
   chats: ChatRow[] = [];
   current: ChatRow | null = null;
   messages: Message[] = [];
   outbox: Outgoing[] = [];
-  /** Newest first. */
-  attempts: Attempt[] = [];
   requests = new Map<string, RequestRecord>();
   previews = new Map<string, Preview>();
   /** Chats the unread filter lists, or null when that is not completely known. */
@@ -104,8 +86,6 @@ export class Model {
   /** The message the draft answers. It belongs to the chat, like the draft. */
   quote: Message | null = null;
   cursor = 0;
-  /** What the message search is doing; `short` also when nothing is searched. */
-  searching: 'short' | 'waiting' | 'more' | 'done' | 'failed' = 'short';
   /** The message result the arrows are on, if any. */
   picked: FoundMessage | null = null;
   /** The message being brought to the screen, `loaded` once the chat has it. */
@@ -136,8 +116,12 @@ export class Model {
   loadingMessages = false;
   hasOlder = false;
 
-  private readonly byMessage = new Map<string, Attempt>();
-  private readonly byKey = new Map<string, Attempt>();
+  private readonly journal = new Journal((command) => this.ask(command));
+  private readonly search = new Search(
+    (command) => this.ask(command),
+    () => this.changed(),
+  );
+  private readonly arrivals: Arrivals;
   private readonly names = new Map<
     string,
     { name: string | null; at: number }
@@ -157,21 +141,14 @@ export class Model {
   private pool: ChatRow[] | null = null;
   private sequence = -1;
   private loadedAt = 0;
-  /** The journal entry up to which arrivals were told, and when that was read. */
-  private heard: { sequence: number; at: number } | null = null;
   private dirty = true;
   /** The selected chat changed: only its messages are needed. */
   private opened = false;
-  private backfilled = false;
   private hasMoreChats = false;
   private wanted = listPage;
   private work: Promise<void> | undefined;
   private side: Promise<void> | undefined;
   private older: Promise<boolean> | undefined;
-  private found: FoundMessage[] = [];
-  /** The search on screen. Answers to any other one are dropped. */
-  private lookup = { query: '', offset: 0, busy: false };
-  private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   /** Archive marks, read marks and reactions waiting for their answer. */
   private changing = 0;
@@ -185,11 +162,19 @@ export class Model {
     private readonly copy: (text: string) => void = () => {},
     /** Told what arrives in direct chats of the main list; null reads nothing for it. */
     private readonly arrived: ((arrival: Arrival) => void) | null = null,
-  ) {}
+  ) {
+    this.arrivals = new Arrivals(
+      (command) => this.ask(command),
+      now,
+      () => this.readChats(this.chatQuery('all')),
+      (chat) => this.title(chat),
+      messagePage,
+    );
+  }
 
   stop(): void {
     this.stopped = true;
-    clearTimeout(this.searchTimer);
+    this.search.stop();
   }
 
   private async ask<T>(command: TuiCommand): Promise<T> {
@@ -241,9 +226,14 @@ export class Model {
     );
   }
 
+  /** What the message search is doing; `short` also when nothing is searched. */
+  get searching(): Search['state'] {
+    return this.search.state;
+  }
+
   /** Message results, newest first, under the list's own rules. */
   get foundMessages(): FoundMessage[] {
-    return this.found.filter(({ jid }) => {
+    return this.search.found.filter(({ jid }) => {
       const chat = this.seen.get(jid);
       return jid !== 'status@broadcast' && (!chat || isListed(chat));
     });
@@ -328,16 +318,11 @@ export class Model {
 
   /** Who wrote an own message: this screen, an agent, or another device. */
   origin(message: Pick<Message, 'fromMe' | 'id'>): 'here' | 'agent' | 'device' {
-    const attempt = message.fromMe
-      ? this.byMessage.get(message.id ?? '')
-      : undefined;
-    if (!attempt) return 'device';
-    if (attempt.key.startsWith(ownKey)) return 'here';
-    return byOwner(attempt.key) ? 'device' : 'agent';
+    return this.journal.origin(message);
   }
 
   get agentAttempts(): Attempt[] {
-    return this.attempts.filter((attempt) => !byOwner(attempt.key));
+    return this.journal.byAgents();
   }
 
   /** Whether this chat's messages are open and drawn. */
@@ -400,7 +385,7 @@ export class Model {
         await Promise.all([
           this.loadChats(),
           this.loadUnread(),
-          this.loadAttempts(),
+          this.journal.load(),
         ]);
         await Promise.all([this.loadCurrent(), this.loadMessages()]);
         this.sequence = sequence;
@@ -409,7 +394,7 @@ export class Model {
         this.changed();
         this.loadDetails();
       }
-      if (this.arrived) await this.loadArrivals(this.arrived, sequence);
+      if (this.arrived) await this.arrivals.load(this.arrived, sequence);
       this.reachable = true;
     } catch (error) {
       this.reachable = false;
@@ -663,106 +648,6 @@ export class Model {
     return this.older;
   }
 
-  private addAttempts(
-    rows: { sequence: number; at: number; data: unknown }[],
-  ): void {
-    for (const { sequence, at, data } of rows) {
-      const value = record(data);
-      if (typeof value?.key !== 'string' || this.byKey.has(value.key)) continue;
-      const attempt = { ...(value as Omit<Attempt, 'at'>), sequence, at };
-      this.byKey.set(attempt.key, attempt);
-      if (attempt.messageId) this.byMessage.set(attempt.messageId, attempt);
-      this.attempts.push(attempt);
-    }
-    this.attempts.sort((a, b) => b.sequence - a.sequence);
-  }
-
-  private async loadAttempts(): Promise<void> {
-    const kind = 'operation-attempt';
-    const newest = this.attempts[0]?.sequence;
-    if (newest === undefined) {
-      this.addAttempts(
-        await this.ask({ command: 'events', after: 0, tail: 100, kind }),
-      );
-      return;
-    }
-    for (let after = newest; ;) {
-      const rows = await this.ask<
-        { sequence: number; at: number; data: unknown }[]
-      >({ command: 'events', after, kind });
-      this.addAttempts(rows);
-      if (rows.length < 100) return;
-      after = rows.at(-1)!.sequence;
-    }
-  }
-
-  /**
-   * What the journal recorded as arriving now: `notify`, never the `append` of
-   * history, own sends and messages that waited for a reconnection.
-   */
-  private async loadArrivals(
-    arrived: (arrival: Arrival) => void,
-    sequence: number,
-  ): Promise<void> {
-    const at = this.now();
-    const { heard } = this;
-    if (
-      heard &&
-      heard.sequence < sequence &&
-      Math.abs(at - heard.at) <= missedMs
-    ) {
-      const chats = new Map<string, Map<string, number>>();
-      for (let after = heard.sequence; ;) {
-        const rows = await this.ask<
-          { sequence: number; at: number; data: unknown }[]
-        >({ command: 'events', after, kind: 'messages.upsert' });
-        for (const row of rows) {
-          const data = record(row.data);
-          if (data?.type !== 'notify' || !Array.isArray(data.keys)) continue;
-          for (const item of data.keys) {
-            const { remoteJid: jid, id, fromMe } = record(item) ?? {};
-            if (typeof jid !== 'string' || typeof id !== 'string') continue;
-            if (fromMe !== false || (!isPn(jid) && !isLid(jid))) continue;
-            chats.set(jid, (chats.get(jid) ?? new Map()).set(id, row.at));
-          }
-        }
-        after = rows.at(-1)?.sequence ?? after;
-        sequence = Math.max(sequence, after);
-        if (rows.length < 100) break;
-      }
-      // Their newest activity puts these chats on the main list's first page.
-      const rows = chats.size
-        ? await this.readChats(this.chatQuery('all'))
-        : [];
-      const arrivals: Arrival[] = [];
-      for (const chat of rows.filter(isListed)) {
-        const ids = new Map(
-          jidsOf(chat).flatMap((jid) => [...(chats.get(jid) ?? [])]),
-        );
-        if (!ids.size) continue;
-        const messages = await this.ask<Message[]>({
-          command: 'messages',
-          jid: chat.jid,
-          limit: messagePage,
-          offset: 0,
-        });
-        arrivals.push({
-          jid: chat.jid,
-          jids: jidsOf(chat),
-          name: this.title(chat),
-          messages: messages.flatMap((message) => {
-            const stored = ids.get(message.id ?? '');
-            return stored === undefined || message.fromMe !== false
-              ? []
-              : [{ message, at: stored }];
-          }),
-        });
-      }
-      arrivals.forEach(arrived);
-    }
-    this.heard = { sequence, at };
-  }
-
   /** The screen reports which chats it drew, so only their previews are read. */
   showing(jids: string[]): void {
     if (jids.join() === this.shown.join()) return;
@@ -855,7 +740,7 @@ export class Model {
               if (request) this.requests.set(key, request);
             });
       await this.run(jobs);
-      await this.backfill();
+      await this.journal.backfill(() => this.stopped, this.changed);
     })().finally(() => {
       this.side = undefined;
       if (this.again && !this.stopped) this.loadDetails();
@@ -866,25 +751,6 @@ export class Model {
     while (jobs.length && !this.stopped) {
       await Promise.all(jobs.splice(0, 4).map((job) => job().catch(() => {})));
       this.changed();
-    }
-  }
-
-  /** Older attempts, so older messages also show which ones agents sent. */
-  private async backfill(): Promise<void> {
-    if (this.backfilled) return;
-    const oldest = this.attempts.at(-1)?.sequence ?? 0;
-    try {
-      for (let after = 0; after < oldest && !this.stopped;) {
-        const rows = await this.ask<
-          { sequence: number; at: number; data: unknown }[]
-        >({ command: 'events', after, kind: 'operation-attempt' });
-        this.addAttempts(rows);
-        after = rows.at(-1)?.sequence ?? oldest;
-      }
-      this.backfilled = true;
-      this.changed();
-    } catch {
-      // The next refresh tries again.
     }
   }
 
@@ -905,63 +771,9 @@ export class Model {
     this.loadDetails();
   }
 
-  /** Starts over for the text now in the box, once typing rests. */
-  private searchMessages(): void {
-    const query = this.searchText;
-    if (query === this.lookup.query) return;
-    clearTimeout(this.searchTimer);
-    this.lookup = { query, offset: 0, busy: false };
-    this.found = [];
-    this.picked = null;
-    this.searching = 'short';
-    if (graphemes(query).length < searchMinimum) return;
-    this.searching = 'waiting';
-    this.searchTimer = setTimeout(() => {
-      this.searching = 'more';
-      void this.moreFound();
-    }, searchDelayMs);
-  }
-
-  private retryFound(): void {
-    if (this.searching !== 'failed') return;
-    this.searching = 'more';
-    void this.moreFound();
-  }
-
   /** Reads the next page of message results. */
-  async moreFound(): Promise<void> {
-    const { lookup } = this;
-    if (lookup.busy || this.searching !== 'more') return;
-    lookup.busy = true;
-    let page: Message[] | null = null;
-    try {
-      page = await this.ask<Message[]>({
-        command: 'search',
-        query: lookup.query,
-        limit: foundPage,
-        offset: lookup.offset,
-      });
-    } catch {
-      // Said in the list, where scrolling or typing tries again.
-    }
-    if (lookup !== this.lookup || this.stopped) return;
-    lookup.busy = false;
-    if (page) {
-      lookup.offset += page.length;
-      for (const message of page) {
-        if (message.jid === null) continue;
-        const item: FoundMessage = {
-          jid: message.jid,
-          message,
-          excerpt: excerpt(message.text ?? '', lookup.query),
-        };
-        // A message that arrived since moves the pages by one.
-        if (!this.found.some((other) => sameFound(other, item)))
-          this.found.push(item);
-      }
-      this.searching = page.length === foundPage ? 'more' : 'done';
-    } else this.searching = 'failed';
-    this.changed();
+  moreFound(): Promise<void> {
+    return this.search.more();
   }
 
   /** Opens the chat of a found message, scrolled to it. */
@@ -1061,7 +873,7 @@ export class Model {
       ? chats.length + found.indexOf(picked)
       : this.position(chats);
     this.follow = true;
-    if (delta > 0 && index >= total - 1) this.retryFound();
+    if (delta > 0 && index >= total - 1) this.search.retry();
     if (!total) return;
     const next = Math.max(0, Math.min(total - 1, index + delta));
     if (next < chats.length) this.open(chats[next]!.jid);
@@ -1077,7 +889,7 @@ export class Model {
     else {
       this.listScroll += direction;
       this.follow = false;
-      if (direction > 0) this.retryFound();
+      if (direction > 0) this.search.retry();
       if (this.listScroll > this.chats.length - 30) this.moreChats();
     }
     this.changed();
@@ -1132,11 +944,30 @@ export class Model {
     this.changed();
   }
 
+  private readonly doing = {
+    change: (chat: ChatRow, command: 'archive' | 'mark-read', value: boolean) =>
+      void this.change(chat, command, value),
+    react: (
+      jid: string,
+      message: Message,
+      target: MessageSelector,
+      emoji: string | null,
+    ) => void this.react(jid, message, target, emoji),
+    reply: (message: Message) => {
+      // The two JIDs can have separated since the menu opened.
+      if (!quoteSelector(message, this.current, this.phone)) return;
+      this.quote = message;
+      this.startDraft();
+      this.focus = 'composer';
+    },
+    copy: (text: string) => this.copyText(text),
+  };
+
   /** Opens the menu for what was drawn there, with the state drawn there. */
   openMenu(target: MenuTarget, at: Point, selected = -1): void {
     const items = target.message
-      ? this.messageItems(target.message)
-      : this.chatItems(target.chat);
+      ? messageItems(target.message, this.current, this.phone, this.doing)
+      : chatItems(target.chat, this.doing);
     if (!items.length) return;
     this.menu = { ...target, at, items, selected };
     this.changed();
@@ -1153,149 +984,6 @@ export class Model {
     if (!this.menu || this.menu.selected === index) return;
     this.menu.selected = index;
     this.changed();
-  }
-
-  private chatItems(chat: ChatRow): MenuItem[] {
-    const items: MenuItem[] = [];
-    // Without the newest incoming message there is nothing to guard with.
-    if (writable(chat.jid) && chat.latestIncoming !== undefined) {
-      const read = chat.unread !== false;
-      const archive = chat.archived !== true;
-      items.push(
-        {
-          icon: read ? 'opened' : 'unopened',
-          label: read ? 'Marcar como lida' : 'Marcar como não lida',
-          run: () => void this.change(chat, 'mark-read', read),
-        },
-        {
-          icon: archive ? 'archive' : 'unarchive',
-          label: archive ? 'Arquivar' : 'Desarquivar',
-          run: () => void this.change(chat, 'archive', archive),
-        },
-      );
-    }
-    const phone = chat.contact?.phone;
-    if (phone && chat.contact?.mapping !== 'conflict')
-      items.push({
-        icon: 'copy',
-        label: 'Copiar número',
-        run: () => this.copyText(phone),
-      });
-    return items;
-  }
-
-  private messageItems(message: Message): MenuItem[] {
-    const items: MenuItem[] = [];
-    const target = this.reactionTarget(message);
-    if (this.current && target) {
-      const jid = message.jid ?? this.current.jid;
-      const own = ownReaction(message);
-      for (const emoji of quickEmoji) {
-        const mine = sameEmoji(emoji, own);
-        items.push({
-          icon: null,
-          mine,
-          label: emoji,
-          // What was drawn is what is done, also if the reaction changed since.
-          run: () => void this.react(jid, message, target, mine ? null : emoji),
-        });
-      }
-    }
-    if (this.quoteSelector(message))
-      items.push({
-        icon: 'reply',
-        label: 'Responder',
-        run: () => {
-          // The two JIDs can have separated since the menu opened.
-          if (!this.quoteSelector(message)) return;
-          this.quote = message;
-          this.startDraft();
-          this.focus = 'composer';
-        },
-      });
-    const { text } = message;
-    if (text)
-      items.push({
-        icon: 'copy',
-        label: 'Copiar texto',
-        run: () => this.copyText(text),
-      });
-    return items;
-  }
-
-  /**
-   * The exact selector of a message the runtime can quote, else null. It quotes
-   * text and captions, and own messages only where they carry the account's
-   * phone number. A message stored under a number known to continue in a LID
-   * cannot be quoted: the answer would go to the LID, which does not have it.
-   */
-  private quoteSelector(message: Message): MessageSelector | null {
-    const chat = this.current;
-    const { id, fromMe, text } = message;
-    const jid = message.jid ?? chat?.jid ?? '';
-    if (
-      !chat ||
-      !covers(chat, jid) ||
-      !this.canWrite ||
-      movedOn(chat, jid) ||
-      !id ||
-      fromMe === null ||
-      message.deletion.source ||
-      message.stubType ||
-      message.editOf ||
-      !quotable.has(message.contentType ?? '') ||
-      !text ||
-      Buffer.byteLength(text) > 65536
-    )
-      return null;
-    const participant = message.participant || null;
-    const group = jid.endsWith('@g.us');
-    const own = this.phone && `${this.phone.slice(1)}@s.whatsapp.net`;
-    const author = participant ?? (group ? null : fromMe ? own : jid);
-    if (
-      !author ||
-      (fromMe
-        ? author !== own || isLid(jid)
-        : group
-          ? !isPn(author) && !isLid(author)
-          : author !== jid)
-    )
-      return null;
-    return { id, fromMe, ...(participant ? { participant } : {}) };
-  }
-
-  /**
-   * The exact selector of a message the runtime could react to, else null, as
-   * far as it is known here. A message stored under a number known to continue
-   * in a LID takes no reaction: devices would look for it under the LID.
-   */
-  private reactionTarget(message: Message): MessageSelector | null {
-    const chat = this.current;
-    const { id, fromMe, participant, status, contentType } = message;
-    if (!chat || !this.canWrite || !id || fromMe === null) return null;
-    const jid = message.jid ?? chat.jid;
-    const group = jid.endsWith('@g.us');
-    if (
-      !covers(chat, jid) ||
-      movedOn(chat, jid) ||
-      message.deletion.source ||
-      message.stubType ||
-      message.editOf ||
-      contentType === null ||
-      unreactable.has(contentType) ||
-      // Refused by WhatsApp, or on its way. A group never reports that it left.
-      (fromMe && (status === 0 || (status === 1 && !group))) ||
-      (group && !fromMe && !participant)
-    )
-      return null;
-    const author =
-      group &&
-      !fromMe &&
-      participant &&
-      (isPn(participant) || isLid(participant))
-        ? participant
-        : null;
-    return { id, fromMe, ...(author ? { participant: author } : {}) };
   }
 
   /** What a message of the open chat is being reacted with, while not shown. */
@@ -1486,7 +1174,7 @@ export class Model {
       return;
     }
     const { quote } = this;
-    const selector = quote && this.quoteSelector(quote);
+    const selector = quote && quoteSelector(quote, this.current, this.phone);
     if (quote && !selector) {
       this.warn('Esta mensagem não pode mais ser citada. Cancele a resposta.');
       this.changed();
@@ -1557,55 +1245,11 @@ export class Model {
     this.cursor += clean.length;
   }
 
-  private step(direction: -1 | 1, word: boolean): number {
-    if (word) {
-      if (direction < 0)
-        return this.draft.slice(0, this.cursor).search(/\S+\s*$/) < 0
-          ? 0
-          : this.draft.slice(0, this.cursor).search(/\S+\s*$/);
-      const next = /^\s*\S+/.exec(this.draft.slice(this.cursor));
-      return next ? this.cursor + next[0].length : this.draft.length;
-    }
-    if (direction < 0)
-      return (
-        this.cursor -
-        (graphemes(this.draft.slice(0, this.cursor)).at(-1)?.length ?? 0)
-      );
-    return (
-      this.cursor + (graphemes(this.draft.slice(this.cursor))[0]?.length ?? 0)
-    );
-  }
-
   private edit(name: string, word: boolean): boolean {
-    const cut = (from: number, to: number) => {
-      this.draft = this.draft.slice(0, from) + this.draft.slice(to);
-      this.cursor = from;
-    };
-    const lineStart = this.draft.lastIndexOf('\n', this.cursor - 1) + 1;
-    const nextBreak = this.draft.indexOf('\n', this.cursor);
-    const lineEnd = nextBreak < 0 ? this.draft.length : nextBreak;
-    if (name === 'left') this.cursor = this.step(-1, word);
-    else if (name === 'right') this.cursor = this.step(1, word);
-    else if (name === 'home') this.cursor = lineStart;
-    else if (name === 'end') this.cursor = lineEnd;
-    else if (name === 'backspace') cut(this.step(-1, word), this.cursor);
-    else if (name === 'delete') cut(this.cursor, this.step(1, word));
-    else if (name === 'up' || name === 'down') {
-      const target =
-        name === 'up'
-          ? lineStart > 0
-            ? this.draft.lastIndexOf('\n', lineStart - 2) + 1
-            : -1
-          : nextBreak < 0
-            ? -1
-            : nextBreak + 1;
-      if (target < 0) return false;
-      const end = this.draft.indexOf('\n', target);
-      this.cursor = Math.min(
-        target + this.cursor - lineStart,
-        end < 0 ? this.draft.length : end,
-      );
-    } else return false;
+    const box = edit({ text: this.draft, cursor: this.cursor }, name, word);
+    if (!box) return false;
+    this.draft = box.text;
+    this.cursor = box.cursor;
     return true;
   }
 
@@ -1628,27 +1272,13 @@ export class Model {
   private menuKey(menu: Menu, event: TypedEvent): void {
     // Text meant for the box below: its Enter must not choose an item.
     if (event.type === 'paste') return this.point(-1);
-    // The emoji are one row: Up and Down pass it whole, Left and Right move in it.
-    const { selected } = menu;
-    const emoji = menu.items.filter(isEmojiItem).length;
-    const stops = menu.items.flatMap((item, index) =>
-      index && isEmojiItem(item) ? [] : [index],
-    );
-    const inRow = selected < emoji;
-    const at = inRow && selected > 0 ? 0 : stops.indexOf(selected);
-    const go = (stop: number) => {
-      if (stop !== at) this.point(stops[stop]!);
-    };
     if (event.name === 'escape') this.closeMenu();
-    else if (event.name === 'down') go((at + 1) % stops.length);
-    else if (event.name === 'up') go(at > 0 ? at - 1 : stops.length - 1);
-    else if (event.name === 'right') {
-      if (emoji && inRow) this.point((selected + 1) % emoji);
-    } else if (event.name === 'left') {
-      if (emoji && inRow) this.point(selected > 0 ? selected - 1 : emoji - 1);
-    } else if (event.name === 'enter') {
-      if (selected >= 0) this.act({ do: 'choose', index: selected });
-    } else this.point(-1);
+    else if (event.name === 'enter') {
+      if (menu.selected >= 0) this.act({ do: 'choose', index: menu.selected });
+    } else {
+      const index = pointed(menu, event.name);
+      if (index !== null) this.point(index);
+    }
   }
 
   /** Returns true when the person asked to close the program. */
@@ -1735,7 +1365,7 @@ export class Model {
     if (this.query !== before) {
       this.listScroll = 0;
       this.follow = true;
-      this.searchMessages();
+      if (this.search.start(this.searchText)) this.picked = null;
       if (!before) {
         this.pool = null;
         void this.loadPool().catch(() => {});
