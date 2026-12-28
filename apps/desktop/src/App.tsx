@@ -75,6 +75,16 @@ function Details({ account }: { account: AccountView }) {
   );
 }
 
+/** As in app.css: only one pane fits. */
+const narrow = matchMedia('(max-width: 760px)');
+const onNarrow = (listener: () => void): (() => void) => {
+  narrow.addEventListener('change', listener);
+  return () => narrow.removeEventListener('change', listener);
+};
+
+/** Over everything, also an open photo. */
+const showAbove = (notice: HTMLElement | null): void => notice?.showPopover();
+
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
 function Chats({
   account,
@@ -87,6 +97,7 @@ function Chats({
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(false);
+  const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -126,6 +137,7 @@ function Chats({
             title={opened.title}
             messageId={opened.messageId}
             turn={opened.turn}
+            shown={reading || !onePane}
             people={model.people}
             writing={writing}
             box={box}
@@ -188,7 +200,7 @@ export function App({
         <Details account={current} />
       )}
       {asked && (
-        <p className="closing" role="alert">
+        <p className="closing" popover="manual" ref={showAbove} role="alert">
           Enviando uma mensagem. Feche de novo para sair assim mesmo.
         </p>
       )}

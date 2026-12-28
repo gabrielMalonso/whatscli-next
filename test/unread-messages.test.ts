@@ -795,6 +795,29 @@ test('a chat only deleted by an older build after a rollback is seeded again', (
     assert.deepEqual(count(store), atLeast(1));
   }));
 
+test('a chat an older build only saw partly read after a rollback is seeded again', () => {
+  for (const start of [
+    (store: Store) => unread(store, 3),
+    (store: Store) => {
+      for (const n of [1, 2, 3]) arrive(store, message(pn, `m${n}`, base + n));
+      snapshot(store, 3, base + 3);
+    },
+  ])
+    withStore((store) => {
+      store.unreadNumber.seed();
+      start(store);
+      const kept = store.get('unread-base', pn);
+      receipt(store, 'm2', base + 10);
+      store.unreadNumber.seed();
+      assert.notEqual(count(store)?.count, 3);
+      // As an older build leaves it: the receipt noted, the base not moved.
+      store.set('unread-base', pn, kept);
+      assert.equal(count(store)?.count, 3);
+      store.unreadNumber.seed();
+      assert.deepEqual(count(store), atLeast(1));
+    });
+});
+
 test('reading the message before an unavailable one leaves a doubt', () =>
   withStore((store) => {
     arrive(store, message(pn, 'm0', base));

@@ -114,6 +114,20 @@ const source = {
       },
     },
     { editOf: { jid: null, id: null, participant: '' } },
+    // Only what the sender declared; the last two only with `include`.
+    {
+      media: {
+        width: 0,
+        height: 0,
+        seconds: 0,
+        pages: 0,
+        voice: true,
+        animated: true,
+        viewOnce: true,
+        thumbnail: '',
+        waveform: '',
+      },
+    },
   ],
   // src/runtime.ts: status.
   status: {

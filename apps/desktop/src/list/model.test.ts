@@ -321,3 +321,19 @@ test('an open chat stays the same one when the runtime joins it under its other 
   await rest();
   assert.equal(model.chatOf(jids[1]!).title, 'Dona Marmota');
 });
+
+test('an old chat that comes to the end of exactly one full page shows', async () => {
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    jid: `${1000 + index}@lid`,
+    at: 1000 - index,
+  }));
+  const { model, state } = setup(rows);
+  model.show();
+  await settle();
+  model.look(85, 100);
+  await settle();
+  state.rows = [...rows, { jid: '5000@lid', at: 1 }];
+  model.change();
+  await settle();
+  assert.equal(model.items.length, 101);
+});

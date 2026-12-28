@@ -276,3 +276,55 @@ test('each account keeps its open chat, and a message is sought once', async () 
   assert.notEqual(other, history);
   assert.notEqual(histories.of(people, '1', jid), history);
 });
+
+test('what changes between two pages leaves no gap and no repetition', async () => {
+  // Messages that arrive between the two reads, or that go when negative.
+  for (const moved of [1, 9, 10, 11, 99, 101, 189, 190, 250, -9, -10, -20]) {
+    const { state, call, people, settled } = runtime(1);
+    let between = 0;
+    const history = new History(
+      async (account, command) => {
+        const answer = await call(account, command);
+        if (command.command === 'messages' && between) {
+          if (between > 0) state.receive(between);
+          else state.rows.splice(0, -between);
+          between = 0;
+        }
+        return answer;
+      },
+      people,
+      '1',
+      jid,
+    );
+    const ids = () => history.snapshot().messages.map(({ id }) => id);
+    const stored = () => state.rows.map(({ id }) => id);
+    history.refresh();
+    await settled();
+    state.receive(350);
+    between = moved;
+    history.refresh();
+    await settled();
+    // What was read has no hole, and it never says that there is nothing older.
+    const last = stored().indexOf(ids().at(-1) ?? '');
+    assert.deepEqual(
+      ids().filter((id) => state.rows.some((row) => row.id === id)),
+      stored().slice(
+        moved > 0 ? stored().indexOf(ids()[0] ?? '') : 0,
+        last + 1,
+      ),
+      `${moved}`,
+    );
+    assert.ok(
+      history.snapshot().hasOlder || last === stored().length - 1,
+      `${moved}`,
+    );
+    // The change that moved them is read next, and going back reaches the first message.
+    history.refresh();
+    await settled();
+    while (history.snapshot().hasOlder) {
+      history.older();
+      await settled();
+    }
+    assert.deepEqual(ids(), stored(), `${moved}`);
+  }
+});

@@ -599,6 +599,23 @@ export class UnreadNumber {
     else this.store.set('unread-bases-order', 'all', order);
   }
 
+  /** Whether an own receipt did not move its base, as every one does in this build. */
+  private readBehindBases(): boolean {
+    return (
+      this.store
+        .statement(
+          `SELECT 1 FROM values_store r JOIN values_store b
+              ON b.category='unread-base' AND b.id=r.id
+            WHERE r.category='own-read' AND (
+              json_extract(r.json,'$.timestamp')>json_extract(b.json,'$.timestamp')
+              OR (json_extract(b.json,'$.total')>0
+                AND json_extract(r.json,'$.readAt')*1000>=json_extract(b.json,'$.at')))
+            LIMIT 1`,
+        )
+        .get() !== undefined
+    );
+  }
+
   /** The place in the journal of the last chat deletion, by any build. */
   private lastDeletion(): number {
     return Number(
@@ -619,7 +636,8 @@ export class UnreadNumber {
     if (
       store.get('store-repair', marker) !== undefined &&
       (store.get<number>('unread-bases-order', 'all') ?? 0) === order &&
-      (store.get<number>('unread-bases-deletion', 'all') ?? 0) === deletion
+      (store.get<number>('unread-bases-deletion', 'all') ?? 0) === deletion &&
+      !this.readBehindBases()
     )
       return;
     // Those builds kept no time for these; the next read covers them.

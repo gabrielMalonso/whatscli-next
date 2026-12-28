@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 use crate::action::{ActionCommand, Failed};
@@ -46,6 +46,8 @@ pub enum ReadCommand {
         jid: String,
         limit: u32,
         offset: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        include: Vec<MessageInclude>,
     },
     Events {
         after: u64,
@@ -71,6 +73,12 @@ pub enum ReadCommand {
 pub enum Include {
     Contact,
     LastMessage,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MessageInclude {
+    MediaPreview,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -110,6 +118,19 @@ pub enum Fault {
     NotPaired,
     /// The runtime lacks something the app reads.
     Outdated,
+    /// The runtime is from before files could be streamed. The rest of the app works.
+    MediaOutdated,
+    /// The runtime streams as many files as it can: this one can come in a moment.
+    MediaBusy,
+    /// WhatsApp no longer has the file; the phone can be asked.
+    MediaExpired,
+    /// Nor does the phone.
+    MediaGone,
+    /// The phone was asked and did not answer in time.
+    MediaLate,
+    /// Not a type the interface shows.
+    MediaType,
+    ViewOnce,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -127,6 +148,13 @@ impl Fault {
             Self::Unusable => "PRECONDITION_FAILED",
             Self::Protocol => "PROTOCOL",
             Self::WrongAccount => "ACCOUNT_MISMATCH",
+            Self::MediaOutdated => "MEDIA_OUTDATED",
+            Self::MediaBusy => "MEDIA_BUSY",
+            Self::MediaExpired => "MEDIA_EXPIRED",
+            Self::MediaGone => "MEDIA_GONE",
+            Self::MediaLate => "MEDIA_LATE",
+            Self::MediaType => "MEDIA_TYPE",
+            Self::ViewOnce => "VIEW_ONCE",
             Self::Refused(code) => code,
         }
     }
@@ -149,6 +177,13 @@ impl Fault {
             Self::WrongAccount => "O número conectado neste runtime não é o esperado.",
             Self::NotPaired => "Nenhum número foi pareado neste runtime.",
             Self::Outdated => "O runtime é antigo demais para este aplicativo.",
+            Self::MediaOutdated => "Atualize o runtime desta conta para ver aqui.",
+            Self::MediaBusy => "O runtime está baixando outros arquivos.",
+            Self::MediaExpired => "Não está mais no servidor.",
+            Self::MediaGone => "Não está mais disponível.",
+            Self::MediaLate => "O celular não respondeu a tempo. O arquivo ainda pode chegar.",
+            Self::MediaType => "Este formato não abre aqui. Veja no celular.",
+            Self::ViewOnce => "Abra no celular para ver.",
             Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }
@@ -188,19 +223,33 @@ struct Request<'a, Command> {
 }
 
 #[derive(Deserialize)]
-struct Response {
+pub struct Response {
     id: Option<String>,
-    ok: bool,
+    pub ok: bool,
     data: Option<Box<RawValue>>,
-    code: Option<String>,
+    pub code: Option<String>,
     details: Option<Details>,
     connection: Option<String>,
-    pid: Option<u64>,
+    pub pid: Option<u64>,
 }
 
 #[derive(Deserialize)]
 struct Details {
     reason: Option<String>,
+}
+
+impl Response {
+    pub fn reason(&self) -> Option<&str> {
+        self.details.as_ref()?.reason.as_deref()
+    }
+
+    /// Why a read was refused.
+    pub fn fault(&self) -> Fault {
+        match self.code.as_deref() {
+            Some("ACCOUNT_MISMATCH") => Fault::WrongAccount,
+            code => Fault::Refused(known_code(code)),
+        }
+    }
 }
 
 /// A request that can still be given up: nothing was written yet.
@@ -212,7 +261,7 @@ pub struct Ready {
 
 /// Connects for one request. With `expect`, the runtime itself refuses if it holds another
 /// account.
-async fn prepare(
+pub async fn prepare(
     socket: &Path,
     command: &impl Serialize,
     expect: Option<&str>,
@@ -242,16 +291,30 @@ async fn prepare(
     Ok(Ready { stream, id, line })
 }
 
-/// Asks once and reads the answer, which can be a refusal.
-async fn ask(ready: Ready) -> Result<Response, Fault> {
+/// Writes the request. Returns its ID and where the answer comes.
+pub async fn send(ready: Ready) -> Result<(String, BufReader<UnixStream>), Fault> {
     let Ready {
         mut stream,
         id,
         line,
     } = ready;
     stream.write_all(&line).await.map_err(|_| Fault::Closed)?;
+    Ok((id, BufReader::new(stream)))
+}
+
+/// Asks once and reads the answer, which can be a refusal.
+async fn ask(ready: Ready) -> Result<Response, Fault> {
+    let (id, mut stream) = send(ready).await?;
+    read_line(&mut stream, &id).await
+}
+
+/// One JSON line of the answer to the request `id`.
+pub async fn read_line(
+    stream: &mut (impl AsyncBufRead + Unpin),
+    id: &str,
+) -> Result<Response, Fault> {
     let mut answer = Vec::new();
-    BufReader::new(stream)
+    stream
         .take(MAX_RESPONSE as u64 + 1)
         .read_until(b'\n', &mut answer)
         .await
@@ -264,7 +327,7 @@ async fn ask(ready: Ready) -> Result<Response, Fault> {
         });
     }
     let response: Response = serde_json::from_slice(&answer).map_err(|_| Fault::Protocol)?;
-    if response.id.as_deref() != Some(&id) {
+    if response.id.as_deref() != Some(id) {
         return Err(Fault::Protocol);
     }
     Ok(response)
@@ -288,10 +351,7 @@ pub async fn exchange(
 ) -> Result<Answer, Fault> {
     let response = ask(prepare(socket, command, expect).await?).await?;
     if !response.ok {
-        return Err(match response.code.as_deref() {
-            Some("ACCOUNT_MISMATCH") => Fault::WrongAccount,
-            code => Fault::Refused(known_code(code)),
-        });
+        return Err(response.fault());
     }
     Ok(response.into())
 }
@@ -312,6 +372,5 @@ pub async fn act(ready: Ready) -> Result<Answer, Failed> {
     if response.ok {
         return Ok(response.into());
     }
-    let reason = response.details.and_then(|details| details.reason);
-    Err(Failed::refused(response.code.as_deref(), reason.as_deref()))
+    Err(Failed::refused(response.code.as_deref(), response.reason()))
 }

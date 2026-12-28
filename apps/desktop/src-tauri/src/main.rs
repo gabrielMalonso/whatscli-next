@@ -1,4 +1,4 @@
-//! The window. It gives the interface four commands over the bridge, and nothing else.
+//! The window. It gives the interface six commands over the bridge, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, Response};
 use tauri::{Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent};
-use whatscli_bridge::{AccountState, Bridge, Event, Failed, Fault, Options, Sent, settings};
+use whatscli_bridge::{
+    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Sent, settings,
+};
 
 /// How long the end of the app waits for actions on their way, before the tunnels close.
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
@@ -56,6 +58,22 @@ struct Failure {
     message: &'static str,
 }
 
+impl From<Fault> for Failure {
+    fn from(fault: Fault) -> Self {
+        Self {
+            code: fault.code(),
+            message: fault.message(),
+        }
+    }
+}
+
+impl Shell {
+    fn bridge(&self) -> Result<&Bridge, Failure> {
+        let bridge = self.bridge.as_ref();
+        bridge.map_err(|_| Fault::UnknownAccount.into())
+    }
+}
+
 /// Replaces the listener of a page that was reloaded.
 #[tauri::command]
 fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), String> {
@@ -78,17 +96,31 @@ async fn call(
     account: String,
     command: Value,
 ) -> Result<Box<RawValue>, Failure> {
-    let fault = match &shell.bridge {
-        Ok(bridge) => match bridge.call(&account, command).await {
-            Ok(data) => return Ok(data),
-            Err(fault) => fault,
-        },
-        Err(_) => Fault::UnknownAccount,
-    };
-    Err(Failure {
-        code: fault.code(),
-        message: fault.message(),
-    })
+    Ok(shell.bridge()?.call(&account, command).await?)
+}
+
+/// Brings one file of a message, in memory only: its type, a zero byte, and its bytes.
+#[tauri::command]
+async fn media(
+    shell: State<'_, Shell>,
+    account: String,
+    ticket: String,
+    request: MediaRequest,
+) -> Result<Response, Failure> {
+    let media = shell.bridge()?.media(&account, ticket, request).await?;
+    let mut answer = Vec::with_capacity(media.mimetype.len() + 1 + media.bytes.len());
+    answer.extend_from_slice(media.mimetype.as_bytes());
+    answer.push(0);
+    answer.extend_from_slice(&media.bytes);
+    Ok(Response::new(answer))
+}
+
+/// The interface no longer needs that file.
+#[tauri::command]
+fn cancel_media(shell: State<'_, Shell>, ticket: &str) {
+    if let Ok(bridge) = &shell.bridge {
+        bridge.cancel_media(ticket);
+    }
 }
 
 #[derive(Serialize)]
@@ -196,7 +228,14 @@ fn main() {
                 api.prevent_close();
             }
         })
-        .invoke_handler(tauri::generate_handler![subscribe, call, act, set_visible])
+        .invoke_handler(tauri::generate_handler![
+            subscribe,
+            call,
+            act,
+            media,
+            cancel_media,
+            set_visible
+        ])
         .build(tauri::generate_context!())
         .expect("the window can open")
         .run(|app, event| {
