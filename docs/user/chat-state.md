@@ -49,7 +49,7 @@ While a PN and a LID are [proven to be the same person](identity.md#one-person-o
 
 - Name either JID. The guard covers both halves, so a newer or unreadable incoming message in either one refuses the mark.
 - The CLI sends one patch, to the half with the newest stored message (the LID on a tie), citing only that half's message keys. When that is not the JID you named, `request.patchJid` records it.
-- `unread` and `archived` each come from the half whose state changed last, whether by an observation or by your mark. For state recorded before this order was kept, the half with the newest message answers; if its state is unknown, the other half still shows the person as unread or not archived, never as read or archived. An old PN record replayed by a resync does not count after the conversation moved to the LID.
+- `unread` and `archived` each come from the half whose state changed last, whether by an observation or by your mark. For state recorded before this order was kept, the half with the newest message answers; if its state is unknown, the other half still shows the person as unread or not archived, never as read or archived. After the conversation moved to the LID, an old PN record replayed by a resync does not take the answer from the LID. It can still change the answer while the PN half is the one that answers, because nothing was observed on the LID yet.
 - Deleting the LID chat on another device also hides the PN half, until a new message arrives there.
 
 Baileys puts the exact JID in the app-state index (`["archive", JID]`, `["markChatAsRead", JID]`) and translates nothing between PN and LID. WhatsApp Web lists a moved conversation only under the LID, so the CLI does not patch its old PN half.
