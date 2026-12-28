@@ -1,5 +1,13 @@
+import { isLid, isPn } from '../../../src/identity.js';
+import type { MessageSelector } from '../../../src/protocol.js';
+import { covers, movedOn, writable } from './tui-chats.js';
 import { graphemes, safeText } from './tui-screen.js';
-import type { FoundMessage, LatestReaction, Message } from './tui-types.js';
+import type {
+  ChatRow,
+  FoundMessage,
+  LatestReaction,
+  Message,
+} from './tui-types.js';
 
 export const plainSearch = (value: string): string =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -100,7 +108,7 @@ export const sameEmoji = (a: string | null, b: string | null): boolean =>
 export const sameFound = (a: FoundMessage, b: FoundMessage): boolean =>
   messageKey(a.message) === messageKey(b.message);
 
-export const quotable = new Set([
+const quotable = new Set([
   'conversation',
   'extendedTextMessage',
   'imageMessage',
@@ -109,7 +117,7 @@ export const quotable = new Set([
 ]);
 
 /** Content that acts on another message, or that nobody reads as one. */
-export const unreactable = new Set([
+const unreactable = new Set([
   'reactionMessage',
   'encReactionMessage',
   'protocolMessage',
@@ -120,3 +128,80 @@ export const unreactable = new Set([
   'keepInChatMessage',
   'secretEncryptedMessage',
 ]);
+
+/**
+ * The exact selector of a message the runtime can quote, else null. It quotes
+ * text and captions, and own messages only where they carry the account's
+ * phone number. A message stored under a number known to continue in a LID
+ * cannot be quoted: the answer would go to the LID, which does not have it.
+ */
+export function quoteSelector(
+  message: Message,
+  chat: ChatRow | null,
+  phone: string | null,
+): MessageSelector | null {
+  const { id, fromMe, text } = message;
+  const jid = message.jid ?? chat?.jid ?? '';
+  if (
+    !chat ||
+    !covers(chat, jid) ||
+    !writable(chat.jid) ||
+    movedOn(chat, jid) ||
+    !id ||
+    fromMe === null ||
+    message.deletion.source ||
+    message.stubType ||
+    message.editOf ||
+    !quotable.has(message.contentType ?? '') ||
+    !text ||
+    Buffer.byteLength(text) > 65536
+  )
+    return null;
+  const participant = message.participant || null;
+  const group = jid.endsWith('@g.us');
+  const own = phone && `${phone.slice(1)}@s.whatsapp.net`;
+  const author = participant ?? (group ? null : fromMe ? own : jid);
+  if (
+    !author ||
+    (fromMe
+      ? author !== own || isLid(jid)
+      : group
+        ? !isPn(author) && !isLid(author)
+        : author !== jid)
+  )
+    return null;
+  return { id, fromMe, ...(participant ? { participant } : {}) };
+}
+
+/**
+ * The exact selector of a message the runtime could react to, else null, as
+ * far as it is known here. A message stored under a number known to continue
+ * in a LID takes no reaction: devices would look for it under the LID.
+ */
+export function reactionTarget(
+  message: Message,
+  chat: ChatRow | null,
+): MessageSelector | null {
+  const { id, fromMe, participant, status, contentType } = message;
+  if (!chat || !writable(chat.jid) || !id || fromMe === null) return null;
+  const jid = message.jid ?? chat.jid;
+  const group = jid.endsWith('@g.us');
+  if (
+    !covers(chat, jid) ||
+    movedOn(chat, jid) ||
+    message.deletion.source ||
+    message.stubType ||
+    message.editOf ||
+    contentType === null ||
+    unreactable.has(contentType) ||
+    // Refused by WhatsApp, or on its way. A group never reports that it left.
+    (fromMe && (status === 0 || (status === 1 && !group))) ||
+    (group && !fromMe && !participant)
+  )
+    return null;
+  const author =
+    group && !fromMe && participant && (isPn(participant) || isLid(participant))
+      ? participant
+      : null;
+  return { id, fromMe, ...(author ? { participant: author } : {}) };
+}

@@ -6,13 +6,10 @@ import type { TestContext } from 'node:test';
 import { CommandError } from '../../../src/errors.js';
 import { mouse, runTui, leaveTerminal, reportFocus } from '../src/tui.js';
 import { parseInput } from '../src/tui-input.js';
-import {
-  Model,
-  ownKey,
-  quickEmoji,
-  searchDelayMs,
-  seekPages,
-} from '../src/tui-model.js';
+import { Model, seekPages } from '../src/tui-model.js';
+import { ownKey } from '../src/tui-journal.js';
+import { quickEmoji } from '../src/tui-menu-items.js';
+import { searchDelayMs } from '../src/tui-search.js';
 import { excerpt } from '../src/tui-messages.js';
 import { formatPhone, jidsOf } from '../src/tui-chats.js';
 import type {
