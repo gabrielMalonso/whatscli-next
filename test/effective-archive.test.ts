@@ -571,3 +571,350 @@ test('deleting a chat retires its unconfirmed archive intent, so a new conversat
     await f.close();
   }
 });
+
+// Startup repair of archives the server accepted before #82 applied them.
+
+/** Runs one live session as the builds before #82 did: no derived archive state. */
+async function before82(
+  live: (f: ReturnType<typeof fixture>) => Promise<void>,
+  { matched = true, unarchiveChats = true } = {},
+) {
+  const old = Store.prototype as unknown as Record<string, () => void>;
+  const { acceptArchive, unarchiveForOwnSend } = old;
+  old.acceptArchive = old.unarchiveForOwnSend = () => undefined;
+  const f = fixture(unarchiveChats, matched);
+  try {
+    await live(f);
+  } finally {
+    await f.close();
+    Object.assign(old, { acceptArchive, unarchiveForOwnSend });
+  }
+  stored(f.directory, (store) =>
+    store.set('store-repair', 'accepted-archives', null),
+  );
+  return f.directory;
+}
+
+function stored<T>(directory: string, read: (store: Store) => T): T {
+  const store = new Store(directory);
+  try {
+    return read(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** One offline start of the upgraded build, then what it left stored. */
+async function upgrade(directory: string) {
+  const runtime = createRuntime({ dataDir: directory, connect: false });
+  try {
+    const chat = object(await runtime.execute({ command: 'chat', jid: group }));
+    const events = (
+      (await runtime.execute({ command: 'events', after: 0 })) as unknown[]
+    ).map(object);
+    const kind = (name: string) =>
+      events.filter((event) => event.kind === name).map((event) => event.data);
+    return {
+      chat,
+      repaired: kind('accepted-archives-repaired'),
+      failed: kind('accepted-archives-repair-failed'),
+      effective: kind('chat-archive-effective'),
+    };
+  } finally {
+    await runtime.close();
+  }
+}
+
+const upsert = (
+  f: ReturnType<typeof fixture>,
+  message: Partial<WAMessage> & Pick<WAMessage, 'key'>,
+) =>
+  f.ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{ messageTimestamp: 1700000000, ...message }],
+  });
+
+for (const value of [true, false])
+  test(`an ${value ? 'archive' : 'unarchive'} accepted before #82 takes effect once, on the next start`, async () => {
+    const directory = await before82(async (f) => {
+      // Replying and archiving right away must not look like a later reply.
+      await f.runtime.execute({
+        command: 'send',
+        key: 'fictional-before',
+        jid: group,
+        text: 'Fictional reply',
+      });
+      await f.runtime.execute({
+        command: 'mark-read',
+        jid: group,
+        value: true,
+        key: 'fictional-read',
+      });
+      await f.runtime.execute(archive('fictional-old', value));
+      if (!value)
+        upsert(f, {
+          key: {
+            remoteJid: group,
+            id: 'fictional-later',
+            fromMe: false,
+            participant: member,
+          },
+          message: { conversation: 'Fictional later question' },
+        });
+      const chat = await f.chat();
+      assert.equal(chat.archived, null);
+      assert.equal(object(chat.pending).archived !== undefined, true);
+    });
+    const response = stored(
+      directory,
+      (store) => store.request('fictional-old')!.appStateResponse!,
+    );
+    assert.equal(response.status, 'version-matched');
+    const first = await upgrade(directory);
+    assert.equal(first.chat.archived, value);
+    const basis = {
+      source: 'server-accepted',
+      key: 'fictional-old',
+      serverVersion: response.serverVersion,
+      at: response.receivedAt,
+    };
+    assert.deepEqual(first.chat.archivedBasis, basis);
+    // Read intents are not this repair's: they wait for their own evidence.
+    assert.deepEqual(first.chat.pending, {
+      unread: { key: 'fictional-read', value: false },
+    });
+    assert.deepEqual(Object.keys(object(first.chat.sdkReported)), ['unread']);
+    assert.deepEqual(first.effective, [{ jid: group, ...basis, value }]);
+    assert.deepEqual(first.repaired, [{ accepted: 1, skipped: 0 }]);
+    const second = await upgrade(directory);
+    assert.deepEqual(second.chat, first.chat);
+    assert.deepEqual(second.repaired, first.repaired);
+    assert.deepEqual(second.effective, first.effective);
+  });
+
+const later = Math.floor(Date.now() / 1000) + 3600;
+const undone: [
+  string,
+  {
+    live?: (f: ReturnType<typeof fixture>) => unknown;
+    edit?: (store: Store) => void;
+    unarchiveChats?: boolean;
+  },
+][] = [
+  [
+    'an incoming message that could not be decrypted',
+    {
+      live: (f) =>
+        upsert(f, {
+          key: {
+            remoteJid: group,
+            id: 'fictional-undecrypted',
+            fromMe: false,
+            participant: member,
+          },
+          messageStubType: 2,
+        }),
+    },
+  ],
+  [
+    'a message with keep-archived on now',
+    {
+      unarchiveChats: false,
+      live: (f) =>
+        upsert(f, {
+          key: { remoteJid: group, id: 'fictional-phone', fromMe: true },
+          message: { conversation: 'Fictional phone reply' },
+        }),
+    },
+  ],
+  [
+    'a CLI send',
+    {
+      live: (f) =>
+        f.runtime.execute({
+          command: 'send',
+          key: 'fictional-later-send',
+          jid: group,
+          text: 'Fictional later reply',
+        }),
+    },
+  ],
+  [
+    'a message only history sync stored',
+    {
+      edit: (store) =>
+        store.observeMessage({
+          key: {
+            remoteJid: group,
+            id: 'fictional-history',
+            fromMe: false,
+            participant: member,
+          },
+          messageTimestamp: later,
+          message: { conversation: 'Fictional history' },
+        }),
+    },
+  ],
+  [
+    'an unarchive synced from another device but never applied',
+    {
+      edit: (store) =>
+        store.recordAppStateChatAction({
+          source: 'sync',
+          collection: 'regular_low',
+          version: 9,
+          initialSync: true,
+          jid: group,
+          action: { kind: 'archive', archived: false },
+        }),
+    },
+  ],
+  [
+    'an unarchive in a chat update',
+    {
+      edit: (store) =>
+        store.event('chats.update', [{ id: group, archived: false }]),
+    },
+  ],
+  [
+    'a deletion, in a build that kept the intent',
+    { edit: (store) => store.event('chats.delete', [group]) },
+  ],
+  [
+    'an observation on the linked LID',
+    {
+      edit: (store) => {
+        const pending = store.get<Record<string, object>>(
+          'pending-chat',
+          group,
+        )!;
+        store.set('pending-chat', group, {
+          archived: {
+            ...pending.archived,
+            superseded: { jid: '123450001@lid' },
+          },
+        });
+      },
+    },
+  ],
+  [
+    'an unknown time (no journaled attempt)',
+    {
+      edit: (store) =>
+        store.db.exec("DELETE FROM events WHERE kind='operation-attempt'"),
+    },
+  ],
+];
+for (const [name, { live, edit, unarchiveChats = true }] of undone)
+  test(`an archive accepted before #82 stays pending after ${name}`, async () => {
+    const directory = await before82(
+      async (f) => {
+        await f.runtime.execute(archive('fictional-old'));
+        await live?.(f);
+      },
+      { unarchiveChats },
+    );
+    if (edit) stored(directory, edit);
+    const { chat, repaired, effective } = await upgrade(directory);
+    assert.equal(chat.archived, null);
+    assert.equal(
+      object(object(chat.pending).archived).key,
+      'fictional-old',
+      'the intent stays pending',
+    );
+    assert.equal('archivedBasis' in chat, false);
+    assert.deepEqual(repaired, [{ accepted: 0, skipped: 1 }]);
+    assert.deepEqual(effective, []);
+    // Done, even with a chat left: the next start does not look again.
+    assert.deepEqual((await upgrade(directory)).repaired, repaired);
+  });
+
+test('a message under the linked LID keeps an archive accepted before #82 on the PN pending', () => {
+  const pn = '12025550102@s.whatsapp.net';
+  const lid = '123450002@lid';
+  for (const replied of [true, false]) {
+    const { store, request } = storeFixture();
+    try {
+      store.observeMapping(pn, lid, 'lid-mapping.update', 100);
+      store.observeChat({ id: pn });
+      const operation = { kind: 'archive', jid: pn, value: true } as const;
+      request('arch', operation);
+      store.event('operation-attempt', { key: 'arch', ...operation });
+      store.saveRequest({
+        ...store.request('arch')!,
+        appStateResponse: {
+          collection: 'regular_low',
+          version: 4,
+          receivedAt: 1700000000000,
+          status: 'version-matched',
+          serverVersion: 4,
+        },
+      });
+      if (replied)
+        store.event('messages.upsert', {
+          type: 'notify',
+          keys: [{ remoteJid: lid, id: 'fictional-linked', fromMe: false }],
+        });
+      store.repairAcceptedArchives();
+      assert.equal(store.chatView(pn)?.archived, replied ? null : true);
+    } finally {
+      store.close();
+    }
+  }
+});
+
+test('the repair leaves an unmatched response, a newer intent and an observed state alone', async () => {
+  const unmatched = await before82(
+    async (f) => {
+      await f.runtime.execute(archive('fictional-old'));
+    },
+    { matched: false },
+  );
+  const observed = await before82(async (f) => {
+    await f.runtime.execute(archive('fictional-old'));
+    f.ev.emit('chats.update', [{ id: group, archived: false }]);
+  });
+  const newer = await before82(async (f) => {
+    await f.runtime.execute(archive('fictional-old'));
+  });
+  stored(newer, (store) => {
+    const operation = { kind: 'archive', jid: group, value: false } as const;
+    store.saveRequest({
+      ...store.request('fictional-old')!,
+      key: 'fictional-newer',
+      operation,
+      attempt: 'uncertain',
+      appStateResponse: undefined,
+    } as unknown as RequestRecord);
+    store.invalidateChatState('fictional-newer', operation);
+  });
+  for (const [directory, archived, key] of [
+    [unmatched, null, 'fictional-old'],
+    [observed, false, undefined],
+    [newer, null, 'fictional-newer'],
+  ] as const) {
+    const { chat, repaired } = await upgrade(directory);
+    assert.equal(chat.archived, archived);
+    const intent = object(chat.pending).archived;
+    assert.equal(intent && object(intent).key, key);
+    assert.equal('archivedBasis' in chat, false);
+    assert.deepEqual(repaired, []);
+  }
+});
+
+test('a failed archive repair applies nothing, does not block the start, and runs whole on the next one', async () => {
+  const directory = await before82(async (f) => {
+    await f.runtime.execute(archive('fictional-old'));
+  });
+  stored(directory, (store) =>
+    store.db
+      .exec(`CREATE TRIGGER fictional_failure BEFORE INSERT ON values_store
+      WHEN NEW.category='store-repair' BEGIN SELECT RAISE(ABORT,'fictional'); END`),
+  );
+  const interrupted = await upgrade(directory);
+  assert.equal(interrupted.chat.archived, null);
+  assert.deepEqual(interrupted.failed, [{}]);
+  assert.deepEqual(interrupted.effective, []);
+  stored(directory, (store) => store.db.exec('DROP TRIGGER fictional_failure'));
+  assert.equal((await upgrade(directory)).chat.archived, true);
+});
