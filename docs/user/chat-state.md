@@ -58,19 +58,21 @@ Why both, and never one for the other: Baileys 7.2 puts the exact `--jid` in the
 
 After a mutation, the affected field (`archived` or `unread`) becomes `null` with a `pending` intent until it resolves. Do not repeat a command or resync just because state is pending.
 
-- **`read` / `unread`**: the intent stays pending until an independent SDK observation arrives.
-- **`archive` / `unarchive`**: WhatsApp never echoes this device's own app-state patch back to it, so the server's acceptance is the last evidence that arrives. With `feedback.serverResponse: "version-matched"` the requested value is in effect at once: `archived` shows it, `archivedBasis.source` is `"server-accepted"`, `pending.archived` is gone, and `feedback.stateObservation` is `"accepted"`. Treat the chat as archived (or unarchived); no observation will follow. With `"response-received"` or `"unknown"`, the intent stays pending as for read state.
+- **`read`**: with `feedback.serverResponse: "version-matched"` the chat counts as read: `unread` is `false`, `unreadBasis` says why, `pending.unread` is gone, and `feedback.stateObservation` is `"accepted"`. WhatsApp often sends no observation afterwards. It holds only for the messages the command covered; see [read answer](#read-answer). Otherwise the intent stays pending until an SDK observation arrives.
+- **`unread`**: the intent stays pending until an independent SDK observation arrives.
+- **`archive` / `unarchive`**: WhatsApp never echoes this device's own app-state patch back to it, so the server's acceptance is the last evidence that arrives. With `feedback.serverResponse: "version-matched"` the requested value is in effect at once: `archived` shows it, `archivedBasis.source` is `"server-accepted"`, `pending.archived` is gone, and `feedback.stateObservation` is `"accepted"`. Treat the chat as archived (or unarchived); no observation will follow. With `"response-received"` or `"unknown"`, the intent stays pending.
 
-| Field                       | Values & meaning                                                                                                                                                        |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `feedback.serverResponse`   | `"version-matched"` (server version matched patch), `"response-received"` (unmatched), or `"unknown"`.                                                                  |
-| `feedback.stateObservation` | `"pending"`, `"accepted"` (archive patch accepted and in effect), `"superseded"` (newer intent or state replaced it), `"available"` (observed boolean), or `"unknown"`. |
-| `archivedBasis`             | Why `archived` is in effect without an SDK observation; see [archive answer](#archive-answer). Absent when `archived` is observed or `null`.                            |
-| `sdkReported`               | SDK's correlated local echo (`source: "sdk-local-echo"`, `requestKey`, `reportedAt`). Not independent proof.                                                            |
-| `pending`                   | Active requested intent `{key, value}` (plus optional `superseded` marker on a linked PN).                                                                              |
+| Field                       | Values & meaning                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `feedback.serverResponse`   | `"version-matched"` (server version matched patch), `"response-received"` (unmatched), or `"unknown"`.                                                                          |
+| `feedback.stateObservation` | `"pending"`, `"accepted"` (archive or read patch accepted and in effect), `"superseded"` (newer intent or state replaced it), `"available"` (observed boolean), or `"unknown"`. |
+| `archivedBasis`             | Why `archived` is in effect without an SDK observation; see [archive answer](#archive-answer). Absent when `archived` is observed or `null`.                                    |
+| `unreadBasis`               | Why `unread: false` is in effect without an SDK observation; see [read answer](#read-answer). Absent when `unread` is observed or `null`.                                       |
+| `sdkReported`               | SDK's correlated local echo (`source: "sdk-local-echo"`, `requestKey`, `reportedAt`). Not independent proof.                                                                    |
+| `pending`                   | Active requested intent `{key, value}` (plus optional `superseded` marker on a linked PN).                                                                                      |
 
-- `request.appStateResponse` persists the server response metadata and is inspectable via `request --key KEY`; `events --kind chat-archive-effective` lists each accepted or derived archive state.
-- Boolean and `not-true` `chats` filters include pending intents (`matchedBy.FIELD: "pending-intent"`) and accepted or derived archive state (`matchedBy.archived: "server-accepted" | "own-send"`) by default. Use `--observed-only` to match only SDK observations.
+- `request.appStateResponse` persists the server response metadata and is inspectable via `request --key KEY`; `events --kind chat-archive-effective` lists each accepted or derived archive state, and `events --kind chat-read-effective` each accepted read.
+- Boolean and `not-true` `chats` filters include pending intents (`matchedBy.FIELD: "pending-intent"`) and accepted or derived archive state (`matchedBy.archived: "server-accepted" | "own-send"`) and an accepted read (`matchedBy.unread: "server-accepted"`) by default. Use `--observed-only` to match only SDK observations.
 
 ## Archive answer
 
@@ -87,6 +89,14 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 - **What counts as a message**: the CLI rule covers only its own user messages, so `react` unarchives nothing. The SDK's rule (Baileys' `isRealMessage`) excludes reactions, protocol/edit envelopes and content-free stubs, which matches the `lastMessage` filter, with one WhatsApp exception kept as observed: someone reacting to your own message unarchives too.
 - **No backfill**: chats whose archive state was never observed stay `null` until a sync, a message or one of your actions touches them.
 - **Pending intents on a linked PN**: if a person's conversation moved from PN to LID and the runtime independently observes `unread` or `archived` on the known LID, the PN's older pending intent is marked `pending.FIELD.superseded` (with `source: "linked-peer-observation"`). It stops matching `chats` boolean filters as `pending-intent` while the mapping stays `known`, without copying the LID value onto the PN (`unread`/`archived` stay `null`).
+
+## Read answer
+
+`unread` is the one read answer per chat: `true`, `false`, or `null` (unknown, or an intent is pending). `unreadBasis: {source: "server-accepted", key, serverVersion, at}` appears only when `unread: false` comes from this CLI's `read`, which the server accepted, and not from an SDK observation. `unreadCount` is then `null`.
+
+- **It covers only what the command knew.** The server's acceptance does not prove that the phone applied the mark, so the chat stops counting as read (`unread: true` or `null`) as soon as the CLI sees an incoming message that the command did not cover: a newer one, an older one that arrives late, one that cannot be decrypted, or late content for one that could not.
+- **Newer wins**: a manual unread mark on any device, this CLI's `unread`, an unread count or a chat deletion ends it. An SDK observation of the read state replaces it and drops `unreadBasis`.
+- **Accepted but still pending**: if such a message arrived before the response, or one was already known but not stored, `serverResponse` is `"version-matched"` and `stateObservation` is `"pending"`. Read what arrived (`incoming --after`), then decide on a new `read` with a new key.
 
 ## Reading observations and own-device receipts
 

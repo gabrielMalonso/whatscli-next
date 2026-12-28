@@ -468,7 +468,7 @@ test("a message older than the CLI's acceptance resolves the pending intent but 
   }
 });
 
-test("a receipt resolves the CLI's pending read intent; the CLI's read clears an older marker", async () => {
+test("a receipt replaces the CLI's accepted read with an observation; the CLI's read clears an older marker", async () => {
   const f = fixture();
   try {
     const msg = f.incoming(f.message('marked', base + 10));
@@ -479,13 +479,11 @@ test("a receipt resolves the CLI's pending read intent; the CLI's read clears an
       value: true,
       key: 'fictional-read',
     });
-    assert.deepEqual(object((await f.chat()).pending).unread, {
-      key: 'fictional-read',
-      value: false,
-    });
+    assert.equal(object((await f.chat()).unreadBasis).key, 'fictional-read');
     f.receipt(msg.key, base + 60);
     const chat = await f.chat();
     assert.equal(chat.unread, false);
+    assert.equal(chat.unreadBasis, undefined);
     assert.deepEqual(chat.pending, {});
     assert.equal(observation(chat).source, 'own-device-receipts');
   } finally {
@@ -1205,19 +1203,32 @@ test("another member's receipt never reads a group on the next start", async () 
   assert.equal((await upgrade(directory, group)).chat.unread, true);
 });
 
-test('the repair leaves an unknown read state alone', async () => {
-  const directory = await before88(async (f) => {
-    const msg = stuck(f);
-    await f.runtime.execute({
-      command: 'mark-read',
-      jid,
-      value: true,
-      key: 'fictional-read',
-    });
-    f.receipt(msg.key);
-  });
+test('the repair leaves a pending CLI read alone', async () => {
+  const directory = await before88(
+    async (f) => {
+      const msg = stuck(f);
+      await f.runtime.execute({
+        command: 'mark-read',
+        jid,
+        value: true,
+        key: 'fictional-read',
+      });
+      f.receipt(msg.key);
+    },
+    {
+      // Those builds kept an accepted read pending.
+      edit: (store) => {
+        store.set('cli-read', jid, null);
+        store.set('pending-chat', jid, {
+          unread: { key: 'fictional-read', value: false },
+        });
+      },
+    },
+  );
   const { chat, repaired } = await upgrade(directory);
-  assert.equal(chat.unread, null);
+  // The read repair settles it, by the server's acceptance.
+  assert.equal(object(chat.unreadBasis).key, 'fictional-read');
+  assert.equal(chat.readObservation, undefined);
   assert.deepEqual(repaired, []);
 });
 

@@ -142,6 +142,30 @@ export type ArchiveBasisOutput =
   | Omit<Extract<ArchiveBasis, { source: 'server-accepted' }>, 'value'>
   | Omit<Extract<ArchiveBasis, { source: 'own-send' }>, 'value'>;
 
+/**
+ * This CLI's newest `read` whose message range covers every counted incoming
+ * message known here: the range it sent (`timestamp` is its boundary second,
+ * `ids` the messages it lists) and `arrival`, the last stored-order position at
+ * that moment. Dropped by the first evidence of something unread the range does
+ * not cover, so its presence means none was seen. `accepted` is set once the
+ * server version-matched the patch: the chat then counts as read.
+ */
+export type CliRead = {
+  key: string;
+  timestamp: number;
+  ids: string[];
+  arrival: number;
+  accepted?: { serverVersion: number; at: number };
+};
+
+/** Why `unread: false` is in effect without an SDK observation. */
+export type UnreadBasisOutput = {
+  source: 'server-accepted';
+  key: string;
+  serverVersion: number;
+  at: number;
+};
+
 /** Pending keys of a LID's known PN peer when a chat observation was captured. */
 export type PeerPendingKeys = {
   jid: string;
@@ -176,6 +200,7 @@ export type LinkedPeer =
       hasMessages: boolean;
       activity: { timestamp: unknown; source: unknown } | null;
       unread: boolean | null;
+      unreadBasis?: UnreadBasisOutput;
       archived: boolean | null;
       archivedBasis?: ArchiveBasisOutput;
       latestIncoming: LatestIncoming | null;
