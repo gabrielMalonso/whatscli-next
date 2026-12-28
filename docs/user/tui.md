@@ -78,10 +78,10 @@ Right-click a message:
 ### Reactions
 
 - The account's current reaction is marked in green in the row, and choosing it again removes it. Another emoji replaces it. A current reaction outside these six is not marked, and is removed on the phone or with the CLI.
-- Only an emoji's own four cells send. Opening the menu, moving over the row, its border and a click that closes the menu send nothing.
+- Only an emoji's own four cells send. Opening the menu, moving over the row, its border and a click that closes the menu send nothing. Typing or pasting while the menu is open clears the highlight, so the next Enter sends nothing either.
 - The row is offered only where the runtime could accept it: not for system notices, deleted, unreadable or still sending messages, and not in a phone-number chat known to continue in a LID chat. The runtime can still [refuse](sending.md#reactions-react), and the notice says why. A runtime older than `react` is named as such.
 - Until the runtime answers, the bubble says "reagindo…" or "removendo…" in gray, without the emoji. The reaction itself changes only when the runtime reports it accepted, for up to 5 seconds of waiting.
-- Without that acceptance the notice says "Sem confirmação ao reagir. Confira no celular.", and it is never sent again. The bubble still changes if the acceptance comes later.
+- Without that acceptance the notice says "Sem confirmação ao reagir. Confira no celular.", and it is never sent again. If the acceptance comes later, the bubble still changes, for an old message once the chat is opened again.
 - A second reaction to the same message is refused while the first is on its way.
 
 ### Archive and read marks

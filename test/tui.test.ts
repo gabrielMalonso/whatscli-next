@@ -1791,6 +1791,11 @@ test('opening the menu, moving over the emoji or closing it sends no reaction', 
   const { x, y } = emoji();
   for (let column = 0; column < 24; column++) at('move', x + column, y);
   assert.equal(model.menu.selected, 5);
+  // Text meant for the box below: its Enter must not choose what was passed over.
+  press('ok\r');
+  at('move', x, y);
+  press('\x1b[200~ok\x1b[201~\r');
+  assert.equal(model.menu.selected, -1);
   press('\x1b[C\x1b[D\x1b[B\x1b[A\x1b');
   assert.equal(model.menu, null);
   // Outside, the border, and the right button over an emoji.

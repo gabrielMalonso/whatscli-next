@@ -335,14 +335,12 @@ const unreactable = new Set([
   'reactionMessage',
   'encReactionMessage',
   'protocolMessage',
-  'senderKeyDistributionMessage',
   'pollUpdateMessage',
   'encEventResponseMessage',
   'encCommentMessage',
   'pinInChatMessage',
   'keepInChatMessage',
   'secretEncryptedMessage',
-  'call',
 ]);
 
 /** Why the runtime refused, for the owner. Refusals change nothing. */
@@ -1839,7 +1837,8 @@ export class Model {
 
   /** An open menu takes every key and paste, except closing the program. */
   private menuKey(menu: Menu, event: TypedEvent): void {
-    if (event.type === 'paste') return;
+    // Text meant for the box below: its Enter must not choose an item.
+    if (event.type === 'paste') return this.point(-1);
     // The emoji are one row: Up and Down pass it whole, Left and Right move in it.
     const { selected } = menu;
     const emoji = menu.items.filter(isEmojiItem).length;
@@ -1854,12 +1853,13 @@ export class Model {
     if (event.name === 'escape') this.closeMenu();
     else if (event.name === 'down') go((at + 1) % stops.length);
     else if (event.name === 'up') go(at > 0 ? at - 1 : stops.length - 1);
-    else if (event.name === 'right' && emoji && inRow)
-      this.point((selected + 1) % emoji);
-    else if (event.name === 'left' && emoji && inRow)
-      this.point(selected > 0 ? selected - 1 : emoji - 1);
-    else if (event.name === 'enter' && menu.selected >= 0)
-      this.act({ do: 'choose', index: menu.selected });
+    else if (event.name === 'right') {
+      if (emoji && inRow) this.point((selected + 1) % emoji);
+    } else if (event.name === 'left') {
+      if (emoji && inRow) this.point(selected > 0 ? selected - 1 : emoji - 1);
+    } else if (event.name === 'enter') {
+      if (selected >= 0) this.act({ do: 'choose', index: selected });
+    } else this.point(-1);
   }
 
   /** Returns true when the person asked to close the program. */
