@@ -34,7 +34,7 @@ type Props = {
 };
 
 /** One chat, read only: opening it marks nothing read and sends nothing. */
-export function Conversation({ account, jid, messageId, turn }: Props) {
+export function Conversation({ account, jid, messageId, turn = 0 }: Props) {
   const id = account.account;
   const create = () => new History(call, peopleOf(id), id, jid);
   const [history, setHistory] = useState(create);
@@ -65,7 +65,7 @@ function Open({
   history,
   messageId,
   turn,
-}: Omit<Props, 'jid'> & { history: History }) {
+}: Omit<Props, 'jid'> & { history: History; turn: number }) {
   const id = account.account;
   const { jid } = history;
   const people = peopleOf(id);

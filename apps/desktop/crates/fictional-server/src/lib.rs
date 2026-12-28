@@ -498,13 +498,13 @@ impl World {
         self.receive_in(3 + self.received % 9, text)
     }
 
-    /// The same in the first chat with `name` in its name; an empty one means the newest.
+    /// The same in the newest chat with `name` in its name or JID; an empty one fits all.
     pub fn receive_from(&mut self, name: &str, text: Option<&str>) -> Option<String> {
         let shown = |chat: &&(usize, &Chat)| !chat.1.last_message().is_null();
         let mut chats = self.chats.iter().enumerate().collect::<Vec<_>>();
         chats.sort_by_key(|(_, chat)| std::cmp::Reverse(chat.timestamp()));
         let (index, _) = chats.iter().filter(shown).find(|(_, chat)| {
-            name.is_empty()
+            chat.jid.contains(name)
                 || chat
                     .name
                     .as_deref()
