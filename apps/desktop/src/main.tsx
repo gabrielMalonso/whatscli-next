@@ -7,7 +7,7 @@ import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
-import { openFiles } from './media/Media.tsx';
+import { openFiles } from './media/scene.tsx';
 import { Lists } from './list/model.ts';
 import './theme.css';
 import './app.css';

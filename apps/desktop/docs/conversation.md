@@ -8,7 +8,7 @@
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
-- **Media**: photos, stickers and audio show in place ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
+- **Media**: photos, stickers, audio, videos and documents ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
 
 Message text is untrusted: it is parsed to a tree and drawn as text, never as HTML, and characters that are invisible or reorder text are removed.

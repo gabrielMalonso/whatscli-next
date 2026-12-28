@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type { Message } from '../conversation/message.ts';
+import { size } from '../conversation/message.ts';
+import { Icon } from '../list/icons.tsx';
+import { duration, ratioOf } from './look.ts';
+import {
+  Arriving,
+  Failure,
+  Thumbnail,
+  Unplayable,
+  player,
+  useFile,
+  useNear,
+  useScene,
+} from './scene.tsx';
+
+/** Waits for a click, comes whole, and plays in its place. */
+export function Video({ message }: { message: Message }) {
+  const { files } = useScene();
+  const { key } = message;
+  const media = message.media!;
+  const box = useRef<HTMLDivElement>(null);
+  const near = useNear(box);
+  // `keep`: asked for, and the person went on reading, so it comes but does not start.
+  const [asked, ask] = useState<'no' | 'play' | 'keep'>('no');
+  const [broken, setBroken] = useState(false);
+  /** Where it was, in seconds, for coming back to it. */
+  const timeRef = useRef(0);
+  const file = useFile(message, 'video', asked !== 'no');
+
+  // Out of sight it stops, and its memory can go to something else.
+  useEffect(() => {
+    if (!near) return;
+    return () =>
+      ask((now) =>
+        now === 'no' || files.get(key)?.state === 'ready' ? 'no' : 'keep',
+      );
+  }, [near, files, key]);
+
+  const url = near && asked !== 'no' && file?.state === 'ready' && file.url;
+  const style = {
+    '--ratio':
+      message.contentType === 'ptvMessage' ? 1 : ratioOf(message.media!),
+  } as CSSProperties;
+  const { thumbnail, animated, seconds, bytes } = media;
+  return (
+    <div ref={box} className="photo video" style={style}>
+      {!url && thumbnail && <Thumbnail base64={thumbnail} />}
+      {broken ? (
+        <Unplayable />
+      ) : url ? (
+        <Playing
+          url={url}
+          gif={animated}
+          start={asked === 'play'}
+          timeRef={timeRef}
+          onBroken={() => setBroken(true)}
+        />
+      ) : asked === 'no' || file?.state === 'ready' ? (
+        <button
+          type="button"
+          className="start"
+          aria-label={animated ? 'Tocar o GIF' : 'Tocar o vídeo'}
+          onClick={() => ask('play')}
+        >
+          <Icon name="play" />
+          <span className="size">
+            {[
+              animated ? 'GIF' : seconds !== null && duration(seconds),
+              size(bytes),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </button>
+      ) : file?.state === 'failed' ? (
+        <Failure
+          failed={file}
+          onRetry={(reupload) => files.retry(key, reupload)}
+        />
+      ) : (
+        near && (
+          <Arriving
+            arrived={file?.arrived ?? 0}
+            message={message}
+            onCancel={() => ask('no')}
+          />
+        )
+      )}
+    </div>
+  );
+}
+
+function Playing({
+  url,
+  gif,
+  start,
+  timeRef,
+  onBroken,
+}: {
+  url: string;
+  gif: boolean;
+  start: boolean;
+  timeRef: { current: number };
+  onBroken: () => void;
+}) {
+  const hold = useCallback(
+    (video: HTMLVideoElement) => {
+      video.muted = gif;
+      video.src = url;
+      return () => {
+        player.forget(video);
+        // Without this, WebKit keeps the decoder until it next cleans up.
+        video.removeAttribute('src');
+        video.load();
+      };
+    },
+    [url, gif],
+  );
+  return (
+    <video
+      ref={hold}
+      aria-label={gif ? 'GIF' : 'Vídeo'}
+      autoPlay={start}
+      loop={gif}
+      controls={!gif}
+      playsInline
+      // Neither to another screen of the house nor to a file of its own.
+      disableRemotePlayback
+      controlsList="nodownload noremoteplayback"
+      onLoadedMetadata={(event) => {
+        event.currentTarget.currentTime = timeRef.current;
+      }}
+      onTimeUpdate={(event) => {
+        timeRef.current = event.currentTarget.currentTime;
+      }}
+      onEnded={() => {
+        timeRef.current = 0;
+      }}
+      onPlay={(event) => {
+        if (!gif) player.give(event.currentTarget);
+      }}
+      onClick={(event) => {
+        const video = event.currentTarget;
+        if (!gif) return;
+        if (video.paused) void video.play().catch(() => {});
+        else video.pause();
+      }}
+      onError={(event) => {
+        if (event.currentTarget.hasAttribute('src')) onBroken();
+      }}
+    />
+  );
+}

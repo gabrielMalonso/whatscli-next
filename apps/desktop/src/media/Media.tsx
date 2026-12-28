@@ -1,48 +1,34 @@
 import {
-  createContext,
-  useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { CSSProperties, ReactNode, RefObject } from 'react';
-import { bringMedia, cancelMedia } from '../bridge.ts';
+import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import type { History } from '../conversation/history.ts';
 import { clock } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
+import { Text } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
-import { safeText } from '../list/text.ts';
-import { OpenFiles } from './files.ts';
-import type { File, Files, Show } from './files.ts';
+import { Document, DocumentViewer } from './Document.tsx';
 import { duration, inPlace, levelsOf, ratioOf, voiceAfter } from './look.ts';
-import { Player } from './player.ts';
+import {
+  Pending,
+  SceneContext,
+  Thumbnail,
+  Unplayable,
+  closeOver,
+  openFiles,
+  player,
+  useFile,
+  useNear,
+  useScene,
+} from './scene.tsx';
+import { Video } from './Video.tsx';
 import './media.css';
 
-export const openFiles = new OpenFiles({
-  bring: bringMedia,
-  cancel: cancelMedia,
-  toUrl: (blob) => URL.createObjectURL(blob),
-  dropUrl: (url) => URL.revokeObjectURL(url),
-});
-const player = new Player(new Audio());
-
-type Scene = {
-  files: Files;
-  connected: boolean;
-  /** Whether the conversation is on screen: in a narrow window the list can be instead. */
-  shown: boolean;
-  /** Newest first. */
-  messages: () => readonly Message[];
-  /** Opens a photo over the window. */
-  open: (key: string) => void;
-};
-const SceneContext = createContext<Scene | null>(null);
-const useScene = (): Scene => useContext(SceneContext)!;
-
-/** The files of the open chat for the rows inside, and the photo opened from them. */
+/** The files of the open chat for the rows inside, and what is opened from them. */
 export function MediaScene({
   account,
   history,
@@ -57,108 +43,30 @@ export function MediaScene({
   children: ReactNode;
 }) {
   const files = openFiles.of(account, history);
-  const [opened, open] = useState<string | null>(null);
+  const [opened, open] = useState<Message | null>(null);
   useEffect(() => (shown ? () => player.stop() : undefined), [files, shown]);
   const scene = useMemo(
     () => ({
+      account,
       files,
       connected,
       shown,
       messages: () => history.snapshot().messages,
       open,
     }),
-    [files, connected, shown, history],
+    [account, files, connected, shown, history],
   );
   return (
     <SceneContext value={scene}>
       {children}
-      {opened !== null && <Viewer first={opened} onClose={() => open(null)} />}
+      {opened &&
+        (inPlace(opened) === 'document' ? (
+          <DocumentViewer message={opened} onClose={() => open(null)} />
+        ) : (
+          <Viewer first={opened.key} onClose={() => open(null)} />
+        ))}
     </SceneContext>
   );
-}
-
-/** Whether it is on screen, or less than one screen away. */
-function useNear(box: RefObject<HTMLElement | null>): boolean {
-  const { shown } = useScene();
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const element = box.current!;
-    const observer = new IntersectionObserver(
-      (entries) => setNear(entries.at(-1)!.isIntersecting),
-      { root: element.closest('.area'), rootMargin: '100% 0px' },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [box]);
-  return near && shown;
-}
-
-function useFile(message: Message, show: Show, wanted: boolean): File | null {
-  const { files } = useScene();
-  useEffect(
-    () => (wanted ? files.want(message, show) : undefined),
-    [files, message, show, wanted],
-  );
-  return useSyncExternalStore(files.subscribe, () => files.get(message.key));
-}
-
-/** Why there is nothing to see or hear yet, and what the person can do about it. */
-function Pending({
-  file,
-  onRetry,
-}: {
-  file: File | null;
-  onRetry: (reupload: boolean) => void;
-}) {
-  const { connected } = useScene();
-  if (file?.state !== 'failed')
-    return connected ? (
-      <span className="loading" role="status" aria-label="Carregando" />
-    ) : (
-      <span className="trouble">Aguardando a conexão da conta</span>
-    );
-  const { code, reason } = file;
-  const own = code.startsWith('MEDIA_') || code === 'VIEW_ONCE';
-  const expired = code === 'MEDIA_EXPIRED';
-  const again = expired || code === 'MEDIA_LATE' || !own;
-  return (
-    <span className="trouble" role="status">
-      {own ? reason : 'Não foi possível baixar.'}
-      {again && (
-        <button type="button" onClick={() => onRetry(expired)}>
-          {expired ? 'Pedir ao celular' : 'Tentar de novo'}
-        </button>
-      )}
-    </span>
-  );
-}
-
-/** It came whole, but this system cannot draw or play it. */
-const Unplayable = () => (
-  <span className="trouble" role="status">
-    Este formato não abre aqui. Veja no celular.
-  </span>
-);
-
-/** The few pixels that came with the message, until the photo is here. */
-function Thumbnail({ base64 }: { base64: string }) {
-  const show = useCallback(
-    (image: HTMLImageElement) => {
-      let url = '';
-      try {
-        const bytes = Uint8Array.from(atob(base64), (byte) =>
-          byte.charCodeAt(0),
-        );
-        url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-        image.src = url;
-      } catch {
-        // Said by the sender: anything can be there.
-      }
-      return () => URL.revokeObjectURL(url);
-    },
-    [base64],
-  );
-  return <img ref={show} className="thumbnail" alt="" />;
 }
 
 /** The image once it is here, or null; and what to show instead. */
@@ -198,7 +106,7 @@ function Photo({ message }: { message: Message }) {
         <button
           type="button"
           aria-label="Abrir a foto"
-          onClick={() => open(message.key)}
+          onClick={() => open(message)}
         >
           <img src={url} alt="Foto" draggable={false} onError={onError} />
         </button>
@@ -258,6 +166,14 @@ function Sound({ message }: { message: Message }) {
   const done = length ? Math.round((time / length) * bars) : 0;
   const failed = file?.state === 'failed';
   const loading = playing?.playing && file?.state === 'waiting';
+  const fixed = !playing || loading;
+  // The slider stops half its thumb before each end, so a click on it would miss.
+  const seek = (event: PointerEvent<HTMLElement>) => {
+    if (fixed || !(event.buttons & 1)) return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const part = (event.clientX - left) / width;
+    player.seek(Math.min(1, Math.max(0, part)) * length);
+  };
   return (
     <div ref={box} className="audio">
       <button
@@ -281,7 +197,14 @@ function Sound({ message }: { message: Message }) {
           }}
         />
       ) : (
-        <div className="track">
+        <div
+          className="track"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            seek(event);
+          }}
+          onPointerMove={seek}
+        >
           <svg viewBox={`0 0 ${bars * 4} 24`} preserveAspectRatio="none">
             <path className="played" d={draw(levels, 0, done)} />
             <path d={draw(levels, done, bars)} />
@@ -294,7 +217,7 @@ function Sound({ message }: { message: Message }) {
             max={length || 1}
             step="any"
             value={Math.min(time, length || 1)}
-            disabled={!playing || loading}
+            disabled={fixed}
             onChange={(event) => player.seek(event.target.valueAsNumber)}
           />
         </div>
@@ -306,7 +229,7 @@ function Sound({ message }: { message: Message }) {
             ? duration(playing ? time : length)
             : ''}
       </span>
-      {playing ? (
+      {playing && voice ? (
         <button
           type="button"
           className="rate"
@@ -334,6 +257,10 @@ export function Media({ message }: { message: Message }) {
       return <Sticker message={message} />;
     case 'audio':
       return <Sound message={message} />;
+    case 'video':
+      return <Video message={message} />;
+    case 'document':
+      return <Document message={message} />;
     default:
       return null;
   }
@@ -375,7 +302,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         // Beside the photo, wherever that is.
         const target = event.target as Element;
         if (!target.closest('img, figcaption, button, .trouble'))
-          dialog.current!.close();
+          closeOver(event);
       }}
     >
       <header>
@@ -383,11 +310,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
           {message?.timestamp &&
             `${new Date(message.timestamp * 1000).toLocaleDateString('pt-BR')} ${clock(message.timestamp)}`}
         </time>
-        <button
-          type="button"
-          aria-label="Fechar"
-          onClick={() => dialog.current!.close()}
-        >
+        <button type="button" aria-label="Fechar" onClick={closeOver}>
           <Icon name="close" />
         </button>
       </header>
@@ -424,7 +347,9 @@ function Large({ message }: { message: Message }) {
     <figure>
       {url ? <img src={url} alt="Foto" onError={onError} /> : pending}
       {message.text && (
-        <figcaption dir="auto">{safeText(message.text)}</figcaption>
+        <figcaption>
+          <Text text={message.text} />
+        </figcaption>
       )}
     </figure>
   );

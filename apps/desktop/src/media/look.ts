@@ -1,8 +1,9 @@
-import type { Message } from '../conversation/message.ts';
+import type { MediaInfo, Message } from '../conversation/message.ts';
 import { kindOf } from '../conversation/message.ts';
+import { oneLine } from '../list/text.ts';
 
 /** What a message shows in place, instead of a line of words. */
-export type InPlace = 'photo' | 'sticker' | 'audio';
+export type InPlace = 'photo' | 'sticker' | 'audio' | 'video' | 'document';
 
 export function inPlace(message: Message): InPlace | null {
   const { media, id, deletion, contentType } = message;
@@ -14,6 +15,11 @@ export function inPlace(message: Message): InPlace | null {
       return 'sticker';
     case 'audioMessage':
       return 'audio';
+    case 'videoMessage':
+    case 'ptvMessage':
+      return 'video';
+    case 'documentMessage':
+      return 'document';
     default:
       return null;
   }
@@ -28,6 +34,17 @@ export function ratioOf({
   height: number | null;
 }): number {
   return width && height ? Math.min(2, Math.max(0.5, width / height)) : 1;
+}
+
+/** Whether it says it is a PDF. Its first bytes decide, once it is here. */
+export const isPdf = ({ mimetype, fileName }: MediaInfo): boolean =>
+  /^application\/pdf\b/i.test(mimetype ?? '') ||
+  /\.pdf\s*$/i.test(fileName ?? '');
+
+/** The end of the name in capitals, as people know a kind of file. */
+export function typeOf(media: MediaInfo): string {
+  const end = /\.([a-z\d]{1,5})$/i.exec(oneLine(media.fileName ?? ''))?.[1];
+  return end?.toUpperCase() ?? (isPdf(media) ? 'PDF' : '');
 }
 
 /** `bars` levels from 0 to 1. Without a waveform, all of them are low. */

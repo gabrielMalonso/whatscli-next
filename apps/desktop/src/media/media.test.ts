@@ -6,9 +6,18 @@ import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Files, OpenFiles } from './files.ts';
 import type { Source } from './files.ts';
-import { duration, inPlace, levelsOf, ratioOf, voiceAfter } from './look.ts';
+import {
+  duration,
+  inPlace,
+  isPdf,
+  levelsOf,
+  ratioOf,
+  typeOf,
+  voiceAfter,
+} from './look.ts';
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
+import { Saves } from './saves.ts';
 
 const chat = '12025550101@s.whatsapp.net';
 const message = (id: string, row: object = {}): Message =>
@@ -23,11 +32,13 @@ const voice = (id: string) =>
 function pretend() {
   const asked: { id: string; ticket: string; request: MediaRequest }[] = [];
   const answers = new Map<string, (answer: Blob | object) => void>();
+  const arrive = new Map<string, (bytes: number) => void>();
   const cancelled: string[] = [];
   const alive = new Set<string>();
   let urls = 0;
   const source: Source = {
-    bring: (_account, ticket, request) => {
+    bring: (_account, ticket, request, onArrived) => {
+      arrive.set(request.messageId, onArrived);
       asked.push({ id: request.messageId, ticket, request });
       return new Promise((resolve, reject) =>
         answers.set(request.messageId, (answer) =>
@@ -49,6 +60,7 @@ function pretend() {
     asked,
     cancelled,
     alive,
+    arrive: (id: string, bytes: number) => arrive.get(id)!(bytes),
     ids: () => asked.map(({ id }) => id),
     answer: async (id: string, answer: Blob | object = new Blob(['x'])) => {
       answers.get(id)!(answer);
@@ -158,18 +170,88 @@ test('nothing is asked while the account is down, and it goes on by itself after
   assert.deepEqual(net.ids(), ['a', 'a', 'b']);
 });
 
-test('a runtime that streams all it can is asked again in a moment', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('a large file says how much of it is here, and leaves a place for photos', async () => {
   const { net, files } = start();
+  const [a, b] = [message('a'), message('b')];
+  const drop = files.want(a, 'video');
+  files.want(b, 'pdf');
+  files.want(message('c'), 'image');
+  assert.deepEqual(net.ids(), ['a', 'c']);
+  net.arrive('a', 5);
+  assert.deepEqual(files.get(a.key), { state: 'waiting', arrived: 5 });
+  // Still the same transfer, and not one more.
+  await net.answer('c');
+  assert.deepEqual(net.ids(), ['a', 'c']);
+  drop();
+  await settle();
+  assert.deepEqual(net.cancelled, ['a']);
+  assert.deepEqual(net.ids(), ['a', 'c', 'b']);
+  net.arrive('a', 9);
+  assert.equal(files.get(a.key), null);
+});
+
+test('a save goes on by itself, once at a time, until it ends or is cancelled', async () => {
+  const asked: {
+    ticket: string;
+    request: object;
+    arrive: (bytes: number | null) => void;
+    end: (saved: boolean) => void;
+    fail: (error: object) => void;
+  }[] = [];
+  const stopped: string[] = [];
+  const saves = new Saves(
+    (_account, ticket, request, _name, arrive) =>
+      new Promise((end, fail) =>
+        asked.push({ ticket, request, arrive, end, fail }),
+      ),
+    (ticket) => stopped.push(ticket),
+  );
   const one = message('a');
-  files.want(one, 'image');
-  await net.answer('a', { code: 'MEDIA_BUSY', message: 'Fictional' });
-  assert.equal(state(files, one), 'waiting');
-  assert.deepEqual(net.ids(), ['a']);
-  t.mock.timers.tick(500);
-  assert.deepEqual(net.ids(), ['a', 'a']);
-  await net.answer('a');
-  assert.equal(state(files, one), 'ready');
+  const save = () => saves.get('one', one)?.state;
+  const begin = (reupload = false) =>
+    void saves.start('one', one, 'nota.pdf', reupload);
+
+  begin();
+  begin();
+  assert.equal(asked.length, 1);
+  assert.equal(save(), 'choosing');
+  // The same message in another account is another file.
+  assert.equal(saves.get('two', one), null);
+  asked[0]!.end(false);
+  await settle();
+  assert.equal(save(), undefined);
+
+  begin();
+  asked[1]!.arrive(7);
+  assert.deepEqual(saves.get('one', one), { state: 'saving', arrived: 7 });
+  saves.cancel('one', one);
+  assert.deepEqual(stopped, [asked[1]!.ticket]);
+  begin();
+  // What the cancelled one still says is not about this one.
+  asked[1]!.arrive(8);
+  asked[1]!.fail({ code: 'NOT_RUNNING' });
+  await settle();
+  assert.equal(save(), 'choosing');
+  asked[2]!.fail({ code: 'MEDIA_EXPIRED', message: 'Fictional' });
+  await settle();
+  assert.equal(save(), 'failed');
+  begin(true);
+  assert.deepEqual(
+    asked.map(({ request }) => 'reupload' in request && request.reupload),
+    [false, false, false, true],
+  );
+  // It is being written: a click on what is still drawn must not say that it was cancelled.
+  asked[3]!.arrive(null);
+  saves.cancel('one', one);
+  begin();
+  assert.equal(save(), 'writing');
+  assert.equal(asked.length, 4);
+  asked[3]!.end(true);
+  await settle();
+  assert.equal(save(), 'saved');
+  // The last event can come after the answer.
+  asked[3]!.arrive(null);
+  assert.equal(save(), 'saved');
 });
 
 /** An audio element without sound. */
@@ -237,6 +319,28 @@ test('one audio plays at a time, and the voice messages after it follow', async 
   assert.equal(player.of(b.key), null);
   assert.equal(player.isBroken(b.key), true);
 
+  // The speed is of voice messages: a song has its own, always the same.
+  const song = message('s', { contentType: 'audioMessage' });
+  player.toggle(files, song, next);
+  assert.equal(player.of(song.key)?.rate, 1);
+  assert.equal(sound.playbackRate, 1);
+  player.toggle(files, b, next);
+  assert.equal(sound.playbackRate, 1.5);
+  player.stop();
+
+  // A video that starts stops the audio and the video before it, and an audio stops a video.
+  const paused: string[] = [];
+  const video = (name: string) => ({ pause: () => paused.push(name) });
+  const [first, second] = [video('first'), video('second')];
+  player.toggle(files, a, next);
+  player.give(first);
+  assert.equal(player.of(a.key), null);
+  player.give(second);
+  assert.deepEqual(paused, ['first']);
+  player.toggle(files, a, next);
+  assert.deepEqual(paused, ['first', 'second']);
+  player.forget(second);
+
   // Leaving the chat while a file is on its way plays nothing later.
   player.toggle(files, c, next);
   player.stop();
@@ -250,7 +354,18 @@ test('what the sender declared is only a hint', () => {
   assert.equal(kind({ media: { viewOnce: true } }), null);
   assert.equal(kind({ media: null }), null);
   assert.equal(kind({ deletion: { source: 'revoke' } }), null);
-  assert.equal(kind({ contentType: 'videoMessage' }), null);
+  assert.equal(kind({ contentType: 'videoMessage' }), 'video');
+  assert.equal(
+    kind({ contentType: 'videoMessage', media: { viewOnce: true } }),
+    null,
+  );
+  const file = (media: object) =>
+    message('x', { contentType: 'documentMessage', media }).media!;
+  assert.equal(typeOf(file({ fileName: 'a.b.XLSX' })), 'XLSX');
+  assert.equal(typeOf(file({ fileName: 'sem tipo. nenhum' })), '');
+  assert.equal(typeOf(file({ mimetype: 'application/pdf' })), 'PDF');
+  assert.equal(isPdf(file({ fileName: 'NOTA.PDF' })), true);
+  assert.equal(isPdf(file({ fileName: 'nota.pdf.exe' })), false);
   assert.equal(ratioOf({ width: 900, height: 1200 }), 0.75);
   assert.equal(ratioOf({ width: 1, height: 9000 }), 0.5);
   assert.equal(ratioOf({ width: null, height: 100 }), 1);

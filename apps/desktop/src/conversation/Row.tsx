@@ -1,77 +1,20 @@
 import { memo, useMemo } from 'react';
-import type { ReactNode } from 'react';
 import type { MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
-import { parseInline, parseText } from './format.ts';
-import type { Inline } from './format.ts';
+import { parseInline } from './format.ts';
 import { clock, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
+import { Text, inline } from './Text.tsx';
 
 /** Quotes show two lines, so there is no reason to read more. */
 const quotedLength = 300;
-const inline = (nodes: readonly Inline[]): ReactNode[] =>
-  nodes.map((node, index) => {
-    if (typeof node === 'string') return node;
-    switch (node.type) {
-      case 'bold':
-        return <strong key={index}>{inline(node.children)}</strong>;
-      case 'italic':
-        return <em key={index}>{inline(node.children)}</em>;
-      case 'strike':
-        return <s key={index}>{inline(node.children)}</s>;
-      case 'code':
-        return <code key={index}>{node.text}</code>;
-      case 'link':
-        // Text, not a link: nothing here leaves the window.
-        return (
-          <span key={index} className="link">
-            {node.text}
-          </span>
-        );
-    }
-  });
-
-const Text = memo(({ text }: { text: string }) =>
-  parseText(safeText(text)).map((block, index) => {
-    switch (block.type) {
-      case 'code':
-        return <pre key={index}>{block.text}</pre>;
-      case 'quote':
-        return (
-          <blockquote key={index} dir="auto">
-            {inline(block.children)}
-          </blockquote>
-        );
-      case 'list': {
-        const items = block.items.map((item, at) => (
-          <li key={at} dir="auto">
-            {inline(item)}
-          </li>
-        ));
-        return block.start === null ? (
-          <ul key={index}>{items}</ul>
-        ) : (
-          <ol key={index} start={block.start}>
-            {items}
-          </ol>
-        );
-      }
-      case 'text':
-        return (
-          <span key={index} className="text">
-            {inline(block.children)}
-          </span>
-        );
-    }
-  }),
-);
 
 /**
- * What a message carries besides text: the photo, sticker or audio itself, or a line of
- * words.
+ * What a message carries besides text: the photo, sticker, audio, video or document itself,
+ * or a line of words.
  */
 function Attachment({ message }: { message: Message }) {
   const kind = mediaKind(message.contentType);
@@ -166,7 +109,8 @@ function Body({ message }: { message: Message }) {
 function bubbleOf(message: Message): string {
   const kind = inPlace(message);
   if (!kind) return 'bubble';
-  return `bubble ${kind}-in ${kind === 'photo' && !message.text ? 'photo-only' : ''}`;
+  const alone = kind === 'photo' && !message.text;
+  return `bubble ${kind}-in ${alone ? 'photo-only' : ''}`;
 }
 
 const fullTime = (timestamp: number): string =>

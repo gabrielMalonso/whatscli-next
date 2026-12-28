@@ -1,0 +1,182 @@
+//! A file that the person asked to keep: the name it suggests, and how it gets to the disk.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
+use std::time::SystemTime;
+
+/// File systems allow 255 bytes.
+const MAX_NAME: usize = 200;
+
+/// Shared by the files being written, which do not wait for each other. The end of the app
+/// takes it alone.
+static WRITING: RwLock<()> = RwLock::new(());
+
+/// Waits for the files being written, if any. None starts while the answer is kept, so the app
+/// that ends with it leaves no half of a file behind.
+pub fn last_write() -> RwLockWriteGuard<'static, ()> {
+    WRITING.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Characters that nobody sees, some of which change the order of the others: with them a
+/// name can seem to end in `.pdf` and end in something else.
+fn is_hidden(character: char) -> bool {
+    character.is_control()
+        || matches!(character,
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// The declared name as one that is only a name: no folder, nothing hidden, not too long.
+pub fn file_name(declared: &str) -> String {
+    let visible: String = declared
+        .chars()
+        .filter(|character| !is_hidden(*character))
+        .map(|character| match character {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            other => other,
+        })
+        .collect();
+    // A name that starts with a dot is of a hidden file.
+    let name = visible.trim_start_matches(['.', ' ']);
+    let name = name.trim_end_matches(['.', ' ']);
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if name.len() - dot <= 16 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let mut end = stem.len().min(MAX_NAME - extension.len());
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    match format!("{}{extension}", &stem[..end]) {
+        empty if empty.is_empty() => "documento".to_owned(),
+        name => name,
+    }
+}
+
+/// Writes the whole file, readable only by this user, or leaves what was there. It is written
+/// beside its place, so nobody ever finds half of it.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
+    let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let moment = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    let name = format!(".whatsnext-{}-{}", std::process::id(), moment.as_nanos());
+    let beside = directory.join(name);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&beside)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| mark(&file, moment.as_secs()))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&beside, path));
+    if written.is_err() {
+        // What failed is what the person hears.
+        let _ = fs::remove_file(&beside);
+    }
+    written
+}
+
+/// As a browser marks a download, so macOS checks it and asks before it runs anything.
+#[cfg(target_os = "macos")]
+fn mark(file: &File, seconds: u64) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let value = format!("0081;{seconds:x};WhatsNext;");
+    // SAFETY: the descriptor is open, and both the name and the value outlive the call.
+    let result = unsafe {
+        libc::fsetxattr(
+            file.as_raw_fd(),
+            c"com.apple.quarantine".as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    if result == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    // Some disks, such as a server's, have no room for marks.
+    if error.raw_os_error() == Some(libc::ENOTSUP) {
+        return Ok(());
+    }
+    Err(error)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mark(_file: &File, _seconds: u64) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_name_is_only_a_name() {
+        for (declared, name) in [
+            ("Relatório 2026.pdf", "Relatório 2026.pdf"),
+            ("../../.ssh/config", "_.._.ssh_config"),
+            ("..\\C:\\nota.txt", "_C__nota.txt"),
+            // It reads "fotofdp.exe" backwards from the mark on.
+            ("foto\u{202e}fdp.exe", "fotofdp.exe"),
+            ("linha\nnova\0.pdf", "linhanova.pdf"),
+            (".bashrc", "bashrc"),
+            ("...", "documento"),
+            ("", "documento"),
+        ] {
+            assert_eq!(file_name(declared), name, "{declared:?}");
+        }
+        let long = file_name(&format!("{}.pdf", "é".repeat(400)));
+        assert!(long.len() <= MAX_NAME && long.ends_with("é.pdf"));
+        assert_eq!(file_name(&"a".repeat(400)).len(), MAX_NAME);
+    }
+
+    #[test]
+    fn a_file_is_whole_and_private_or_what_was_there_stays() {
+        let root = std::env::temp_dir().join(format!("wn-saved-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("nota.pdf");
+        fs::write(&path, "an older and longer file").unwrap();
+        write_whole(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // A folder is in the way: the last step fails, and nothing stays beside it.
+        let taken = root.join("taken");
+        fs::create_dir_all(taken.join("inside")).unwrap();
+        assert!(write_whole(&taken, b"new").is_err());
+        assert!(write_whole(&root.join("missing/nota.pdf"), b"new").is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_end_of_the_app_and_a_write_wait_for_each_other() {
+        let root = std::env::temp_dir().join(format!("wn-last-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("nota.pdf");
+        let end = last_write();
+        let writing = std::thread::spawn({
+            let path = path.clone();
+            move || write_whole(&path, b"new")
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // The app is ending: nothing of it is on the disk, not even beside its place.
+        assert!(!writing.is_finished());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        drop(end);
+        writing.join().unwrap().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
