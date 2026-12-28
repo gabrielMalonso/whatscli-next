@@ -1160,14 +1160,14 @@ export class Store {
         (other) => other !== half && this.unreadBefore(other, base.timestamp),
       );
     }
-    atLeast ||=
-      count < 1 ||
-      halves.some((one) =>
-        this.missesUnread(one, one === answering ? chat : this.chat(one), base),
-      );
+    // Nothing is provably left, though the chat is unread: unknown, not zero.
+    if (count < 1) return {};
+    atLeast ||= halves.some((one) =>
+      this.missesUnread(one, one === answering ? chat : this.chat(one), base),
+    );
     return {
       unreadMessages: {
-        count: Math.max(count, 1),
+        count,
         ...(atLeast ? { atLeast: true as const } : {}),
       },
     };
@@ -1285,10 +1285,13 @@ export class Store {
     const synced = action?.read ? action.timestamp : undefined;
     const at = Math.min(synced ?? now, now);
     const until = Math.floor(at / 1000);
-    const read: { timestamp: number; ids?: string[] } = this.newestCounted(
+    const newest = this.newestCounted(
       this.halves(jid),
       synced === undefined ? undefined : until,
-    ) ?? { timestamp: until };
+    );
+    // What arrives late from before a synced read was read too.
+    const read: { timestamp: number; ids?: string[] } =
+      synced === undefined && newest ? newest : { timestamp: until };
     for (const [half, current] of this.unreadBases(jid)) {
       // The base already speaks for a later moment than this read.
       if (synced !== undefined && current && at <= current.at) continue;
@@ -1300,7 +1303,7 @@ export class Store {
           ? // Derived from receipts, which may not reach the end of a total.
             source !== 'update' && (current?.doubt || Boolean(current?.total))
           : // A message of that very second may be newer than the read.
-            timestamp === until;
+            newest?.timestamp === until;
       this.set('unread-base', half, {
         total: 0,
         timestamp,
@@ -1346,10 +1349,10 @@ export class Store {
       if (base.total === 0 && base.at >= at) return;
       if (half !== jid || base.timestamp < timestamp) continue;
       // The same total again, or two for one moment: the lower one is safe.
-      if (base.timestamp === timestamp && total < base.total)
+      if (base.timestamp === timestamp && total !== base.total)
         this.set('unread-base', jid, {
           ...base,
-          total,
+          total: Math.min(total, base.total),
           doubt: true,
         } satisfies UnreadBase);
       return;
@@ -1364,6 +1367,11 @@ export class Store {
       at,
       ...(position && !apart ? {} : { doubt: true }),
     } satisfies UnreadBase);
+    for (const { readAt } of this.get<OrphanReceipt[]>(
+      'own-read-orphans',
+      jid,
+    ) ?? [])
+      this.advanceUnknownRead(jid, readAt);
   }
 
   /**
@@ -1467,7 +1475,7 @@ export class Store {
         ).get()?.at ?? 0,
       );
       const counted = new Set<string>();
-      const zeroAt = new Map<string, number>();
+      const readAt = new Map<string, number>();
       for (const row of this.statement(
         `SELECT json_extract(c.value,'$.id') AS jid,
             json_extract(c.value,'$.unreadCount') AS count,MAX(e.at) AS at
@@ -1477,8 +1485,18 @@ export class Store {
           GROUP BY 1,2`,
       ).iterate()) {
         counted.add(String(row.jid));
-        if (row.count === 0) zeroAt.set(String(row.jid), Number(row.at));
+        if (row.count === 0) readAt.set(String(row.jid), Number(row.at));
       }
+      // This CLI's own reads: a later message ends them, not what they read.
+      for (const row of this.statement(
+        `SELECT json_extract(json,'$.jid') AS jid,
+            MAX(json_extract(json,'$.at')) AS at FROM events
+          WHERE kind='chat-read-effective' GROUP BY 1`,
+      ).iterate())
+        readAt.set(
+          String(row.jid),
+          Math.max(Number(row.at), readAt.get(String(row.jid)) ?? 0),
+        );
       // Older builds kept no time for these; the next read covers them.
       this.statement(
         `UPDATE values_store SET json=? WHERE category='unstored-arrival' AND json='true'`,
@@ -1493,7 +1511,7 @@ export class Store {
           jid,
           decode<Chat>(String(row.json)),
           Number(row.activity_timestamp ?? 0),
-          { chunkAt, zeroAt: zeroAt.get(jid) ?? 0, counted: counted.has(jid) },
+          { chunkAt, readAt, counted: counted.has(jid) },
         );
         if (!base) continue;
         this.set('unread-base', jid, base);
@@ -1504,12 +1522,52 @@ export class Store {
     });
   }
 
+  /**
+   * The last read of the person an older build recorded. Only a receipt names
+   * its message; for the others, what came after the read time is surely unread.
+   */
+  private lastOlderRead(
+    jid: string,
+    journaled: ReadonlyMap<string, number>,
+  ): Omit<UnreadBase, 'total'> | undefined {
+    const timed = (seconds: number, at: number) => ({
+      timestamp: seconds,
+      at,
+      doubt: true as const,
+    });
+    return this.halves(jid)
+      .flatMap((half): Omit<UnreadBase, 'total'>[] => {
+        const coverage = this.get<OwnReadCoverage>('own-read', half);
+        const at = journaled.get(half);
+        return [
+          ...(coverage
+            ? [
+                {
+                  timestamp: coverage.timestamp,
+                  ids: coverage.ids,
+                  at: coverage.readAt * 1000 + 999,
+                },
+              ]
+            : []),
+          ...(at ? [timed(Math.floor(at / 1000), at)] : []),
+          ...(this.get<OrphanReceipt[]>('own-read-orphans', half) ?? []).map(
+            ({ readAt }) => timed(readAt, readAt * 1000 + 999),
+          ),
+        ];
+      })
+      .sort((a, b) => b.at - a.at)[0];
+  }
+
   /** What a chat row of an older build proves about its unread messages. */
   private olderUnreadBase(
     jid: string,
     chat: Chat,
     activity: number,
-    journal: { chunkAt: number; zeroAt: number; counted: boolean },
+    journal: {
+      chunkAt: number;
+      readAt: ReadonlyMap<string, number>;
+      counted: boolean;
+    },
   ): UnreadBase | undefined {
     const read = this.get<CliRead>('cli-read', jid);
     if (read?.accepted)
@@ -1538,44 +1596,30 @@ export class Store {
         ? chat.unreadCount
         : 0;
     const total = count > 1 && journal.chunkAt > 0 && !journal.counted;
-    const coverage = this.get<OwnReadCoverage>('own-read', jid);
-    const readAt = coverage ? coverage.readAt * 1000 + 999 : 0;
-    if (coverage && readAt >= journal.zeroAt) {
+    const last = this.lastOlderRead(jid, journal.readAt);
+    // Read before the newest message of a total: already out of it.
+    if (last && !(total && last.at < at)) {
+      const halves = this.halves(jid);
       const left = Number(
         this.statement(
           `SELECT COUNT(*) AS n FROM messages m
             JOIN message_arrivals a ON a.jid=m.jid AND a.id=m.id
               AND a.participant=m.participant AND a.excluded=0
-            WHERE m.jid=? AND m.from_me=0 AND m.timestamp>=?`,
-        ).get(jid, coverage.timestamp)?.n,
+            WHERE m.jid IN (?,?) AND m.from_me=0 AND m.timestamp>=?`,
+        ).get(halves[0]!, halves[1] ?? null, last.timestamp)?.n,
       );
       // A later chunk may have brought a smaller count than what is stored.
-      if (journal.chunkAt <= readAt || !count || left <= count)
+      if (journal.chunkAt <= last.at || !count || left <= count)
         return {
           total: 0,
-          timestamp: coverage.timestamp,
-          ids: coverage.ids,
-          at: readAt,
+          ...last,
           // The rest of a total may not be stored.
-          ...(total || coverage.timestamp * 1000 <= journal.chunkAt
+          ...(total || last.timestamp * 1000 <= journal.chunkAt
             ? { doubt: true }
             : {}),
         };
     }
     if (!count) return undefined;
-    const unknownRead = Math.max(
-      0,
-      ...(this.get<OrphanReceipt[]>('own-read-orphans', jid) ?? []).map(
-        (orphan) => orphan.readAt,
-      ),
-    );
-    if (unknownRead > 0 && unknownRead >= timestamp)
-      return {
-        total: 0,
-        timestamp: unknownRead,
-        at: unknownRead * 1000 + 999,
-        doubt: true,
-      };
     return {
       total: count,
       timestamp,

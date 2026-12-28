@@ -84,7 +84,7 @@ On 21 chats where WhatsApp Web showed a number, the raw count the CLI had stored
 | ------------------------------------------- | ------------ | ---------- | -------- | -------------------------------------------------------- |
 | History snapshot with a count               | that number  | no number  | rigidity | the phone's total, exact until something may be missing  |
 | Messages after a known read point           | their number | no number  | rigidity | stored messages after it                                 |
-| An unread message is deleted for everyone   | not observed | no number  | open     | provisional: it stops counting                           |
+| An unread message is deleted for everyone   | not observed | no number  | open     | provisional: it stops counting; none left, no number     |
 | An unread message that cannot be decrypted  | not observed | no number  | open     | provisional: not counted, `atLeast`                      |
 | A missed call                               | not observed | no number  | open     | provisional: not counted, `atLeast`                      |
 | A chat with 3 unread, marked unread by hand | not observed | no number  | open     | provisional: no number while the mark stands             |
