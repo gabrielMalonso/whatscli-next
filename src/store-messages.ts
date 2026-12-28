@@ -22,7 +22,7 @@ import type { StoreRecords } from './store-types.js';
 type Source = Pick<StoreRecords, 'statement' | 'get' | 'set' | 'event'> &
   Pick<Contacts, 'knownPeer' | 'halves'>;
 
-/** Stored messages one by one: what is visible, deleted or edited, and which message another one points to. */
+/** Stored messages: the pages of a chat, what is visible, deleted or edited, and which message another one points to. */
 export class StoredMessages {
   constructor(private readonly store: Source) {}
 
