@@ -52,7 +52,7 @@ pub struct Journal {
 
 /// People and groups, by the CLI's own rule (`recipientJid` in `src/identity.ts`): the runtime
 /// refuses to read any other. Not status posts, channels, or WhatsApp's own chat.
-fn is_chat(jid: &str) -> bool {
+pub fn is_chat(jid: &str) -> bool {
     let is_number = |text: &str| {
         !text.is_empty() && !text.starts_with('0') && text.bytes().all(|byte| byte.is_ascii_digit())
     };

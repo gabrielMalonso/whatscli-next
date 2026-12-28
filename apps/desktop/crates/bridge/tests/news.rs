@@ -174,6 +174,30 @@ async fn a_busy_group_keeps_one_notification_and_is_heard_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_mention_says_the_name_the_runtime_knows() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    // Someone saved, someone who is only a LID, and someone who is only a number.
+    let mentions = [
+        "9000100002@lid",
+        "9000100001@lid",
+        "12025550121@s.whatsapp.net",
+    ];
+    let text = "@9000100002 @9000100001 @12025550121 vêm?";
+    let content = json!({ "text": text, "participant": PERSON, "mentions": mentions });
+    desktop.act(|world| world.bring(GROUP, content, "notify"));
+    let body = desktop.shown().await.body;
+    let (_, said) = body.split_once(": ").unwrap();
+    assert_eq!(said, "@Astronauta Pipoca @contato @contato vêm?");
+    // In a direct chat too, but there an older runtime's text stays as it is.
+    let content = json!({ "text": "@9000100002", "mentions": ["9000100002@lid"] });
+    desktop.act(|world| world.bring(PERSON, content, "notify"));
+    assert_eq!(desktop.shown().await.body, "@Astronauta Pipoca");
+    let content = json!({ "text": "@9000100002 vem?", "participant": PERSON });
+    desktop.act(|world| world.bring(GROUP, content, "notify"));
+    assert!(desktop.shown().await.body.ends_with(": @contato vem?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_account_can_hide_the_text_or_say_nothing() {
     let mut desktop = Desktop::open(Detail::Name).await;
     for chat in [PERSON, GROUP] {
