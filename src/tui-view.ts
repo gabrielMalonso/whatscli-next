@@ -7,12 +7,13 @@ import {
   wrapSpans,
 } from './tui-screen.js';
 import type { Span, Style } from './tui-screen.js';
-import { filters } from './tui-model.js';
+import { filters, formatPhone } from './tui-model.js';
 import type {
   Action,
   Attempt,
   ChatRow,
   Filter,
+  LatestReaction,
   Message,
   Model,
   Outgoing,
@@ -37,6 +38,8 @@ export const color = {
   warning: 0xf5c451,
   danger: 0xf77c8c,
 };
+/** Text quoted from another message. */
+const quotedText = 0xc3c6c6;
 /** Quiet background and light text pairs, as WhatsApp gives chats without a photo. */
 const people: [number, number][] = [
   [0x123d2b, 0x5fd69a],
@@ -59,6 +62,7 @@ const icon = {
   audio: '\u{f036c}',
   file: '\u{f0219}',
   contact: '\u{f0004}',
+  group: '\u{f000e}',
   blocked: '\u{f073a}',
   alert: '\u{f0026}',
   down: '\u{f0045}',
@@ -104,10 +108,15 @@ function initials(title: string): string {
   return (
     words.length > 1
       ? words[0]![0]! + words.at(-1)![0]!
-      : (words[0]?.slice(0, 1) ?? '#')
+      : (words[0]?.slice(0, 1) ?? '')
   ).toUpperCase();
 }
 
+/** A chat nobody named shows its identifier, which must not look like a name. */
+const titleStyle = (title: string, jid: string): Style =>
+  title === jid ? { fg: color.muted } : { fg: color.text, bold: true };
+
+/** Phone numbers and unnamed chats get a figure instead of letters. */
 function avatar(
   canvas: Canvas,
   x: number,
@@ -117,7 +126,9 @@ function avatar(
 ): void {
   const [bg, fg] = hue(jid);
   canvas.circle(x, y, bg);
-  const text = initials(title);
+  const text =
+    (title === jid ? '' : initials(title)) ||
+    (jid.endsWith('@g.us') ? icon.group : icon.contact);
   canvas.text(x + (textWidth(text) > 1 ? 1 : 2), y + 1, text, {
     fg,
     bold: true,
@@ -149,7 +160,8 @@ function listTime(timestamp: number | null, now: Date): string {
   if (!timestamp) return '';
   const date = new Date(timestamp * 1000);
   const label = dayLabel(date, now);
-  return label === 'Hoje' ? clock(date) : label.replace('-feira', '');
+  if (label === 'Hoje') return clock(date);
+  return label === 'Ontem' ? label : label.toLowerCase();
 }
 
 const mediaKinds: Record<string, [string, string]> = {
@@ -206,7 +218,7 @@ function kindOf(message: Message): 'hidden' | 'system' | 'waiting' | 'normal' {
 }
 
 /** *bold*, _italic_, ~strike~ and links, as WhatsApp shows them. */
-function rich(text: string): Span[] {
+function rich(text: string, linkStyle: Style = { fg: color.read }): Span[] {
   const spans: Span[] = [];
   const pattern =
     /(https?:\/\/\S+)|(?<![\p{L}\p{N}])([*_~])(?=\S)([^\n]*?\S)\2(?![\p{L}\p{N}])/gu;
@@ -216,7 +228,7 @@ function rich(text: string): Span[] {
     const [whole, link, mark, inner] = match;
     spans.push(
       link
-        ? { text: link, style: { fg: color.read } }
+        ? { text: link, style: linkStyle }
         : {
             text: inner!,
             style:
@@ -298,15 +310,17 @@ function bubble(
       },
       { text: '  ' },
     ]);
-    const lines = wrapSpans([{ text: safeText(body) }], limit - 4);
+    const lines = wrapSpans(rich(safeText(body), {}), limit - 4);
     for (const [index, line] of lines.slice(0, 2).entries())
       rows.push([
         { text: '  ' },
+        ...line.map(({ text, style }) => ({
+          text,
+          style: { fg: quotedText, ...style },
+        })),
         {
-          text:
-            line.map((span) => span.text).join('') +
-            (index === 1 && lines.length > 2 ? '…' : ''),
-          style: { fg: 0xc3c6c6 },
+          text: index === 1 && lines.length > 2 ? '…' : '',
+          style: { fg: quotedText },
         },
         { text: '  ' },
       ]);
@@ -407,6 +421,7 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
     }
     const by = model.origin(message);
     const person = message.participant ?? '';
+    const author = model.personName(person);
     const next = `${message.fromMe} ${message.fromMe ? by : person}`;
     const joined = next === run;
     run = next;
@@ -425,8 +440,11 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
         author:
           group && !message.fromMe && !joined && person
             ? {
-                text: model.personName(person),
-                style: { fg: hue(person)[1], bold: true },
+                text: author,
+                style:
+                  author === person
+                    ? titleStyle(author, person)
+                    : { fg: hue(person)[1], bold: true },
               }
             : null,
         meta: metaSpans(
@@ -552,10 +570,67 @@ function drawBubble(canvas: Canvas, area: Rect, y: number, item: Bubble): void {
     });
 }
 
+/** One line of what a message says, for the list. */
+function summary(message: Message): Span[] {
+  if (message.deletion.source)
+    return [
+      { text: `${icon.blocked} Mensagem apagada`, style: { italic: true } },
+    ];
+  const file = attachment(message.contentType, message);
+  const text = safeText(message.text ?? '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 300);
+  if (!file && !text)
+    return [
+      {
+        text:
+          kindOf(message) === 'waiting'
+            ? 'Aguardando esta mensagem'
+            : 'Mensagem',
+        style: { italic: true },
+      },
+    ];
+  return [
+    ...(file ? [{ text: text ? `${file.split(' ')[0]} ` : file }] : []),
+    ...rich(text, {}),
+  ];
+}
+
+const firstName = (name: string): string =>
+  name.startsWith('+') ? name : name.split(' ')[0]!;
+
+function reactionPreview(
+  model: Model,
+  chat: ChatRow,
+  { row, emoji, target }: LatestReaction,
+): Span[] {
+  const title = model.title(chat);
+  const who = row.fromMe
+    ? 'Você '
+    : row.participant
+      ? `${firstName(model.personName(row.participant))} `
+      : title === chat.jid || chat.jid.endsWith('@g.us')
+        ? ''
+        : `${firstName(title)} `;
+  const say = (text: string) =>
+    who ? who + text : text[0]!.toUpperCase() + text.slice(1);
+  // Without its target it can also be a removed reaction.
+  if (!target) return [{ text: say('atualizou uma reação') }];
+  return [
+    {
+      text: say(`reagiu ${emoji ? `com ${safeText(emoji)} ` : ''}a: "`),
+    },
+    ...summary(target),
+    { text: '"' },
+  ];
+}
+
 function preview(model: Model, chat: ChatRow): Span[] {
   const last = chat.lastMessage;
   if (!last) return [];
-  const message = model.previews.get(chat.jid);
+  const reaction = model.newestReaction(chat);
+  if (reaction) return reactionPreview(model, chat, reaction);
+  const message = model.previews.get(chat.jid)?.message;
   const current = message?.id === last.id ? message : undefined;
   const spans: Span[] = [];
   if (last.fromMe) {
@@ -565,34 +640,11 @@ function preview(model: Model, chat: ChatRow): Span[] {
     if (mark) spans.push({ ...mark, text: `${mark.text} ` });
   } else if (chat.jid.endsWith('@g.us') && current?.participant)
     spans.push({
-      text: `${model.personName(current.participant).split(' ')[0]}: `,
+      text: `${firstName(model.personName(current.participant))}: `,
     });
-  if (!current) {
-    const file = attachment(last.contentType);
-    return file ? [...spans, { text: file }] : spans;
-  }
-  if (current.deletion.source)
-    spans.push({
-      text: `${icon.blocked} Mensagem apagada`,
-      style: { italic: true },
-    });
-  else {
-    const file = attachment(current.contentType, current);
-    const text = safeText(current.text ?? '')
-      .replace(/\s+/g, ' ')
-      .slice(0, 300);
-    if (file) spans.push({ text: text ? `${file.split(' ')[0]} ` : file });
-    if (text) spans.push({ text });
-    if (!file && !text)
-      spans.push({
-        text:
-          kindOf(current) === 'waiting'
-            ? 'Aguardando esta mensagem'
-            : 'Mensagem',
-        style: { italic: true },
-      });
-  }
-  return spans;
+  if (current) return [...spans, ...summary(current)];
+  const file = attachment(last.contentType);
+  return file ? [...spans, { text: file }] : spans;
 }
 
 const filterNames: Record<Filter, string> = {
@@ -613,7 +665,10 @@ function drawList(
   const { x, w } = area;
   canvas.fill(x, 0, w, area.h, color.panel);
   canvas.text(x + 2, 1, 'WhatsApp', { fg: color.text, bold: true });
-  const account = clip([label, model.phone].filter(Boolean).join('  '), w - 16);
+  const account = clip(
+    [label, model.phone && formatPhone(model.phone)].filter(Boolean).join('  '),
+    w - 16,
+  );
   const online = model.reachable !== false && model.connection === 'open';
   const right = x + w - 2 - textWidth(account);
   canvas.text(right, 1, account, { fg: color.muted });
@@ -643,7 +698,8 @@ function drawList(
   let column = x + 1;
   for (const filter of filters) {
     const active = model.filter === filter;
-    const next = canvas.pill(column, 5, filterNames[filter], {
+    const count = filter === 'unread' && model.unread ? ` ${model.unread}` : '';
+    const next = canvas.pill(column, 5, filterNames[filter] + count, {
       fg: active ? 0xd9fdd3 : color.muted,
       bg: active ? color.own : color.raised,
     });
@@ -668,7 +724,7 @@ function drawList(
     canvas.text(x + 2, area.h - 1, clip(notice, w - 3), { fg: color.warning });
   const chats = model.visibleChats;
   const capacity = Math.max(1, Math.floor((bottom - top) / 3));
-  const selected = chats.findIndex((chat) => chat.jid === model.current?.jid);
+  const selected = model.position(chats);
   if (model.focus !== 'composer' && selected >= 0)
     model.listScroll = Math.min(
       selected,
@@ -734,21 +790,28 @@ function drawChat(
   canvas.text(right - textWidth(time), y, time, {
     fg: unread ? color.green : color.muted,
   });
-  canvas.text(left, y, clip(title, right - left - textWidth(time) - 1), {
-    fg: color.text,
-    bold: true,
-  });
+  canvas.text(
+    left,
+    y,
+    clip(title, right - left - textWidth(time) - 1),
+    titleStyle(title, chat.jid),
+  );
   let room = right - left;
   if (unread) {
-    const badge =
-      chat.unreadCount && chat.unreadCount > 0 ? String(chat.unreadCount) : ' ';
-    const width = badge.length + 2;
-    canvas.pill(right - width, y + 1, badge, {
-      fg: color.panel,
-      bg: color.green,
-      bold: true,
-    });
-    room -= width + 1;
+    if (chat.unreadCount && chat.unreadCount > 0) {
+      const badge = String(chat.unreadCount);
+      const width = badge.length + 2;
+      canvas.pill(right - width, y + 1, badge, {
+        fg: color.panel,
+        bg: color.green,
+        bold: true,
+      });
+      room -= width + 1;
+    } else {
+      // Unread without a known number is a dot, as WhatsApp marks it.
+      canvas.text(right - 2, y + 1, '●', { fg: color.green });
+      room -= 3;
+    }
   }
   const lines = wrapSpans(preview(model, chat), room);
   for (const [index, line] of lines.slice(0, 2).entries()) {
@@ -790,11 +853,27 @@ function drawChatPane(
   avatar(canvas, x + 2, 0, chat.jid, title);
   const button = `${icon.agent} Agentes`;
   const buttonX = x + w - textWidth(button) - 4;
-  const nameEnd = canvas.text(x + 9, 1, clip(title, buttonX - x - 11), {
-    fg: color.text,
-    bold: true,
-  });
-  const phone = chat.contact?.phone;
+  const nameEnd = canvas.text(
+    x + 9,
+    1,
+    clip(title, buttonX - x - 11),
+    titleStyle(title, chat.jid),
+  );
+  const other = model.otherChat;
+  if (other) {
+    const note = 'outra conversa deste número';
+    const end = canvas.text(x + 9, 2, note, { fg: color.read });
+    // The list shows only this half's state, so say when the other is unread.
+    if (other.unread) canvas.text(end + 1, 2, '●', { fg: color.green });
+    hits.push({
+      x: x + 9,
+      y: 2,
+      w: textWidth(note),
+      h: 1,
+      action: { do: 'open', jid: other.jid },
+    });
+  }
+  const phone = chat.contact?.phone && formatPhone(chat.contact.phone);
   const detail =
     chat.contact?.mapping === 'conflict'
       ? 'número em conflito'

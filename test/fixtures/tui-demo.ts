@@ -21,7 +21,21 @@ type Line = {
   own?: 'device' | 'agent' | 'here';
   status?: number;
   message?: WAMessage['message'];
+  /** A system notice of this type, with no content. */
+  stub?: number;
   reactions?: [string, number][];
+  /** This line is a reaction to that line of the same chat. */
+  reactsTo?: { line: number; emoji: string };
+};
+type DemoChat = {
+  jid: string;
+  name?: string;
+  /** null: unread, without a known number. */
+  unread?: number | null;
+  archived?: boolean;
+  /** The phone number a proven mapping gives this chat. */
+  knownPhone?: string;
+  lines: Line[];
 };
 const names: Record<string, string> = {
   [pn(1)]: 'Marina Duarte',
@@ -32,204 +46,268 @@ const names: Record<string, string> = {
   [pn(6)]: 'Clínica Horizonte',
   [pn(7)]: 'Bruno Sá',
   [pn(8)]: 'Tereza Pinho',
+  [pn(9)]: 'Helena Couto',
 };
+/** Helena's two chats: one under the phone number, one under the LID. */
+export const helenaPn = pn(9);
+export const helenaLid = '123450009@lid';
+names[helenaLid] = 'Helena Couto';
+const helena = `+${helenaPn.split('@')[0]}`;
 
-const chats: { jid: string; name?: string; unread?: number; lines: Line[] }[] =
-  [
-    {
-      jid: marina,
-      unread: 0,
-      lines: [
-        {
-          ago: 1500,
-          from: marina,
-          text: 'Oi! Vocês entregam a estante montada ou eu preciso contratar alguém?',
-        },
-        {
-          ago: 1496,
-          own: 'agent',
-          status: 4,
-          text: 'Oi, Marina! A montagem está incluída. A equipe leva cerca de *duas horas* e recolhe a embalagem.',
-        },
-        {
-          ago: 1490,
-          from: marina,
-          text: 'Perfeito, então pode reservar 🙌',
-          reactions: [['❤️', 1]],
-        },
-        { ago: 64, from: marina, text: 'Boa tarde! Consegui medir a parede' },
-        {
-          ago: 63,
-          from: marina,
-          message: {
-            imageMessage: {
-              mimetype: 'image/jpeg',
-              fileLength: 284000,
-              caption:
-                'Tem 2,40 m de ponta a ponta, mas o rodapé come uns 2 cm',
-            },
+const chats: DemoChat[] = [
+  {
+    jid: marina,
+    unread: 0,
+    lines: [
+      {
+        ago: 1500,
+        from: marina,
+        text: 'Oi! Vocês entregam a estante montada ou eu preciso contratar alguém?',
+      },
+      {
+        ago: 1496,
+        own: 'agent',
+        status: 4,
+        text: 'Oi, Marina! A montagem está incluída. A equipe leva cerca de *duas horas* e recolhe a embalagem.',
+      },
+      {
+        ago: 1490,
+        from: marina,
+        text: 'Perfeito, então pode reservar 🙌',
+        reactions: [['❤️', 1]],
+      },
+      { ago: 64, from: marina, text: 'Boa tarde! Consegui medir a parede' },
+      {
+        ago: 63,
+        from: marina,
+        message: {
+          imageMessage: {
+            mimetype: 'image/jpeg',
+            fileLength: 284000,
+            caption:
+              'Tem *2,40 m* de ponta a ponta, mas o rodapé come uns 2 cm',
           },
         },
-        {
-          ago: 58,
-          own: 'agent',
-          status: 4,
-          message: {
-            extendedTextMessage: {
-              text: 'Obrigado pela foto! Com 2,38 m livres, o módulo de *2,20 m* cabe com folga dos dois lados. Quer que eu mantenha a entrega de quinta?',
-              contextInfo: {
-                stanzaId: 'x',
-                participant: marina,
-                quotedMessage: {
-                  conversation:
-                    'Tem 2,40 m de ponta a ponta, mas o rodapé come uns 2 cm',
-                },
+      },
+      {
+        ago: 58,
+        own: 'agent',
+        status: 4,
+        message: {
+          extendedTextMessage: {
+            text: 'Obrigado pela foto! Com 2,38 m livres, o módulo de *2,20 m* cabe com folga dos dois lados. Quer que eu mantenha a entrega de quinta?',
+            contextInfo: {
+              stanzaId: 'x',
+              participant: marina,
+              quotedMessage: {
+                conversation:
+                  'Tem *2,40 m* de ponta a ponta, mas o rodapé come uns 2 cm',
               },
             },
           },
         },
-        {
-          ago: 41,
-          from: marina,
-          text: 'Quero sim. De manhã seria melhor, saio às 13h',
-        },
-        {
-          ago: 39,
-          own: 'agent',
-          status: 4,
-          text: 'Combinado: quinta, entre 9h e 11h.',
-        },
-        {
-          ago: 38,
-          own: 'agent',
-          status: 3,
-          message: {
-            documentMessage: {
-              mimetype: 'application/pdf',
-              fileName: 'pedido-estante.pdf',
-              fileLength: 91000,
-            },
+      },
+      {
+        ago: 41,
+        from: marina,
+        text: 'Quero sim. De manhã seria melhor, saio às 13h',
+      },
+      {
+        ago: 39,
+        own: 'agent',
+        status: 4,
+        text: 'Combinado: quinta, entre 9h e 11h.',
+      },
+      {
+        ago: 38,
+        own: 'agent',
+        status: 3,
+        message: {
+          documentMessage: {
+            mimetype: 'application/pdf',
+            fileName: 'pedido-estante.pdf',
+            fileLength: 91000,
           },
         },
-        {
-          ago: 12,
-          own: 'device',
-          status: 3,
-          text: 'Marina, aqui é do escritório. Já deixei a portaria avisada.',
+      },
+      {
+        ago: 12,
+        own: 'device',
+        status: 3,
+        text: 'Marina, aqui é do escritório. Já deixei a portaria avisada.',
+      },
+      { ago: 3, from: marina, text: 'Ótimo, muito obrigada!' },
+    ],
+  },
+  {
+    jid: group,
+    name: 'Entregas da semana',
+    unread: 4,
+    lines: [
+      { ago: 52, from: pn(2), text: 'Van carregada, saindo agora' },
+      {
+        ago: 50,
+        own: 'agent',
+        status: 3,
+        text: 'Rota de hoje: Jardim Aurora, Vila Nova e Centro.',
+      },
+      { ago: 22, from: pn(7), text: 'Centro com trânsito parado' },
+      {
+        ago: 7,
+        from: pn(2),
+        text: 'Terminei a Vila Nova, faltam duas paradas. Devo chegar no Centro perto das cinco e meia',
+      },
+      {
+        ago: 5,
+        from: pn(7),
+        reactsTo: { line: 1, emoji: '✅' },
+      },
+    ],
+  },
+  {
+    jid: pn(3),
+    unread: 1,
+    lines: [
+      {
+        ago: 18,
+        from: pn(3),
+        message: {
+          audioMessage: { mimetype: 'audio/ogg', fileLength: 41000 },
         },
-        { ago: 3, from: marina, text: 'Ótimo, muito obrigada!' },
-      ],
-    },
-    {
-      jid: group,
-      name: 'Entregas da semana',
-      unread: 4,
-      lines: [
-        { ago: 52, from: pn(2), text: 'Van carregada, saindo agora' },
-        {
-          ago: 50,
-          own: 'agent',
-          status: 3,
-          text: 'Rota de hoje: Jardim Aurora, Vila Nova e Centro.',
-        },
-        { ago: 22, from: pn(7), text: 'Centro com trânsito parado' },
-        {
-          ago: 7,
-          from: pn(2),
-          text: 'Terminei a Vila Nova, faltam duas paradas. Devo chegar no Centro perto das cinco e meia',
-        },
-      ],
-    },
-    {
-      jid: pn(3),
-      unread: 1,
-      lines: [
-        {
-          ago: 18,
-          from: pn(3),
-          message: {
-            audioMessage: { mimetype: 'audio/ogg', fileLength: 41000 },
+      },
+    ],
+  },
+  {
+    jid: helenaLid,
+    knownPhone: helena,
+    unread: null,
+    lines: [
+      {
+        ago: 26,
+        from: helenaLid,
+        text: 'Pode ser na cor *carvalho claro*, a mesma da porta?',
+      },
+    ],
+  },
+  {
+    jid: helenaPn,
+    knownPhone: helena,
+    lines: [
+      {
+        ago: 3100,
+        own: 'device',
+        status: 4,
+        text: 'Helena, o orçamento da mesa segue válido até sexta.',
+      },
+    ],
+  },
+  {
+    jid: '5561990000101@s.whatsapp.net',
+    lines: [
+      {
+        ago: 44,
+        from: '5561990000101@s.whatsapp.net',
+        text: 'Segue o comprovante do sinal',
+      },
+      { ago: 43, own: 'device', reactsTo: { line: 0, emoji: '👍' } },
+    ],
+  },
+  {
+    jid: pn(4),
+    lines: [
+      {
+        ago: 95,
+        own: 'agent',
+        status: 4,
+        text: 'Recebemos as portas, ficaram ótimas. O pagamento sai na sexta.',
+      },
+    ],
+  },
+  {
+    jid: pn(5),
+    lines: [{ ago: 130, from: pn(5), text: 'Te ligo mais tarde então, beijo' }],
+  },
+  {
+    jid: pn(6),
+    lines: [
+      {
+        ago: 1290,
+        own: 'device',
+        status: 2,
+        message: {
+          documentMessage: {
+            mimetype: 'application/pdf',
+            fileName: 'orcamento-recepcao.pdf',
+            fileLength: 1240000,
           },
         },
-      ],
-    },
-    {
-      jid: pn(4),
-      lines: [
-        {
-          ago: 95,
-          own: 'agent',
-          status: 4,
-          text: 'Recebemos as portas, ficaram ótimas. O pagamento sai na sexta.',
-        },
-      ],
-    },
-    {
-      jid: pn(5),
-      lines: [
-        { ago: 130, from: pn(5), text: 'Te ligo mais tarde então, beijo' },
-      ],
-    },
-    {
-      jid: pn(6),
-      lines: [
-        {
-          ago: 1290,
-          own: 'device',
-          status: 2,
-          message: {
-            documentMessage: {
-              mimetype: 'application/pdf',
-              fileName: 'orcamento-recepcao.pdf',
-              fileLength: 1240000,
-            },
-          },
-        },
-      ],
-    },
-    {
-      jid: '120363000000000002@g.us',
-      name: 'Condomínio Ipê',
-      lines: [
-        {
-          ago: 1700,
-          from: pn(8),
-          text: 'O elevador de serviço volta a funcionar amanhã às 8h',
-        },
-      ],
-    },
-    {
-      jid: '123450001@lid',
-      lines: [
-        {
-          ago: 2900,
-          from: '123450001@lid',
-          text: 'Vi o anúncio da mesa. Ainda está disponível?',
-        },
-      ],
-    },
-    {
-      jid: pn(7),
-      lines: [
-        {
-          ago: 4500,
-          own: 'agent',
-          status: 3,
-          text: 'Bruno, o conserto ficou pronto. Pode retirar até sábado.',
-        },
-      ],
-    },
-    {
-      jid: pn(8),
-      lines: [
-        {
-          ago: 7300,
-          from: pn(8),
-          message: { stickerMessage: { mimetype: 'image/webp' } },
-        },
-      ],
-    },
-  ];
+      },
+    ],
+  },
+  {
+    jid: '120363000000000002@g.us',
+    name: 'Condomínio Ipê',
+    lines: [
+      {
+        ago: 1700,
+        from: pn(8),
+        text: 'O elevador de serviço volta a funcionar amanhã às 8h',
+      },
+    ],
+  },
+  {
+    jid: '123450001@lid',
+    lines: [
+      {
+        ago: 2900,
+        from: '123450001@lid',
+        text: 'Vi o anúncio da mesa. Ainda está disponível?',
+      },
+    ],
+  },
+  {
+    jid: pn(7),
+    lines: [
+      {
+        ago: 4500,
+        own: 'agent',
+        status: 3,
+        text: 'Bruno, o conserto ficou pronto. Pode retirar até sábado.',
+      },
+    ],
+  },
+  {
+    jid: 'status@broadcast',
+    lines: [{ ago: 9, from: pn(8), text: 'Publicação no status' }],
+  },
+  {
+    jid: '5561990000102@s.whatsapp.net',
+    archived: true,
+    lines: [
+      {
+        ago: 9000,
+        from: '5561990000102@s.whatsapp.net',
+        text: 'Obrigado pelo atendimento!',
+      },
+    ],
+  },
+  // History sync leaves chats that hold only the encryption notice: more than
+  // one of the runtime's pages, and newer than most conversations.
+  ...Array.from({ length: 120 }, (_, index) => ({
+    jid: `98765${String(index).padStart(4, '0')}@lid`,
+    lines: [{ ago: 10 + index / 60, stub: 39 }],
+  })),
+  {
+    jid: pn(8),
+    lines: [
+      {
+        ago: 7300,
+        from: pn(8),
+        message: { stickerMessage: { mimetype: 'image/webp' } },
+      },
+    ],
+  },
+];
 
 const history = new Map<string, Message[]>();
 const attempts: {
@@ -289,7 +367,13 @@ function add(jid: string, line: Line, id: string): void {
         ...(isGroup && line.from ? { participant: line.from } : {}),
       },
       messageTimestamp: at,
-      message: line.message ?? { conversation: line.text ?? '' },
+      ...(line.stub
+        ? { messageStubType: line.stub }
+        : {
+            message: line.reactsTo
+              ? { reactionMessage: { text: line.reactsTo.emoji } }
+              : (line.message ?? { conversation: line.text ?? '' }),
+          }),
       ...(line.status === undefined ? {} : { status: line.status }),
     } as WAMessage,
     {
@@ -301,7 +385,15 @@ function add(jid: string, line: Line, id: string): void {
       })),
     },
   );
-  history.set(jid, [message, ...(history.get(jid) ?? [])]);
+  const before = history.get(jid) ?? [];
+  if (line.reactsTo)
+    before.at(-1 - line.reactsTo.line)!.reactions.push({
+      emoji: line.reactsTo.emoji,
+      fromMe: !!line.own,
+      sender: message.participant,
+      timestamp: at,
+    });
+  history.set(jid, [message, ...before]);
 }
 
 const planned = chats
@@ -362,42 +454,50 @@ export const demoCall: TuiCall = async (command) => {
         accountLid: null,
       });
     case 'chats': {
-      if (command.archived === true || command.offset > 0)
-        return liveResponse([]);
       const rows = chats
         .filter(
           (chat) =>
-            (!command.unread || chat.unread) &&
+            (command.archived === undefined ||
+              (command.archived === true) === !!chat.archived) &&
+            (!command.unread || chat.unread === null || chat.unread) &&
             (!command.kinds || chat.jid.endsWith('@g.us')),
         )
-        .map(({ jid, name, unread }) => {
-          const last = history.get(jid)![0]!;
+        .map(({ jid, name, unread, archived, knownPhone }) => {
+          const rows = history.get(jid)!;
+          const last = rows.find(
+            (row) => !row.stubType && row.contentType !== 'reactionMessage',
+          );
           return {
             jid,
             name: name ?? null,
-            unread: !!unread,
-            unreadCount: unread ?? 0,
-            archived: false,
-            activity: { timestamp: last.timestamp },
-            lastMessage: {
-              id: last.id,
-              fromMe: last.fromMe,
-              contentType: last.contentType,
-            },
+            unread: unread === null || !!unread,
+            unreadCount: unread === undefined ? 0 : unread,
+            archived: !!archived,
+            activity: { timestamp: rows[0]!.timestamp },
+            lastMessage: last
+              ? {
+                  id: last.id,
+                  fromMe: last.fromMe,
+                  contentType: last.contentType,
+                }
+              : null,
             contact: jid.endsWith('@g.us')
               ? null
               : {
-                  phone: jid.endsWith('@lid') ? null : `+${jid.split('@')[0]}`,
-                  mapping: 'unknown',
+                  phone:
+                    knownPhone ??
+                    (jid.endsWith('@lid') ? null : `+${jid.split('@')[0]}`),
+                  mapping: knownPhone ? 'known' : 'unknown',
                   labels: names[jid]
                     ? [{ field: 'name', value: names[jid], jid }]
-                    : [{ field: 'notify', value: 'Joana', jid }],
+                    : [],
                 },
           };
         })
         .toSorted(
           (a, b) => (b.activity.timestamp ?? 0) - (a.activity.timestamp ?? 0),
-        );
+        )
+        .slice(command.offset, command.offset + command.limit);
       return liveResponse(rows);
     }
     case 'messages':

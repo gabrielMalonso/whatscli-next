@@ -19,6 +19,16 @@ node dist/test/fixtures/tui-demo-cli.js                       # fictional accoun
 - Ticks: one is sent, two are delivered, two in blue are read. "Não confirmada" means the result is unknown: check on the phone, because it is never sent again automatically.
 - The "Agentes" panel lists what agents sent, archived or marked, newest first, with the evidence so far. Agents that only read leave no entry, and refused commands are not recorded.
 
+## The chat list
+
+It follows WhatsApp Web's main list, over what the runtime stored:
+
+- Chats with no stored message from a person, such as those holding only the encryption notice from history sync, and status posts are hidden from every filter and from search.
+- When a person's PN and LID chats have a proven mapping and are both in the list on screen, only the one with the newest activity is shown; histories, unread states and drafts are never merged. "outra conversa deste número" in the header opens the other one, once any filter or search has read it, with a green dot when that one is unread. A chat whose other half is archived, or does not match the filter, is listed on its own.
+- A green dot is a chat known to be unread without a known number of messages. "Não lidas 3" counts the chats that filter lists, and has no number when there are too many to read at once or none.
+- When the newest activity is a reaction, the preview names its emoji and message only if one of the chat's latest messages lists that person's reaction at that time. Otherwise it says "atualizou uma reação", which can also be a removed reaction.
+- Phone numbers are grouped for display; search still finds them by digits. A LID without a name stays as its raw identifier, in gray.
+
 ## Keys
 
 | Key                       | Action                                                       |
@@ -39,5 +49,5 @@ The mouse works on chats, filters, search, the text box and the panel. Hold Shif
 
 - Opening a chat never marks it read, here or for agents. Only an explicit `read` does.
 - Text only: media appears as a labeled line, and files, replies, reactions, archive and read marks still need the CLI or a phone.
-- PN and LID chats stay separate. A message sent to a phone number on a [proven route](sending.md) is stored in the LID chat.
+- PN and LID chats stay separate, even when the list shows one row. A message sent to a phone number on a [proven route](sending.md) is stored in the LID chat.
 - Each second it reads the latest journal entry, and reloads the chats, messages and agent actions only when that changed, or every 15 seconds. With [observability](../operations/observability.md) enabled, the runtime logs these requests with the agents', within the same size limit.
