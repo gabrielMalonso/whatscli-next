@@ -20,10 +20,14 @@ export type ChatRow = {
   /** False when `title` only says that there is no name or number. */
   named: boolean;
   phone: string | null;
+  /** The evidence for that number contradicts itself. */
+  conflict: boolean;
   /** Read and archive state as last asked for, by a person or an agent, else as observed. */
   unread: boolean | null;
   archived: boolean | null;
   timestamp: number | null;
+  /** The newest incoming message, null for none, or undefined when the runtime did not say. */
+  latestIncoming: string | null | undefined;
   last: { id: string; fromMe: boolean; contentType: string | null };
 };
 
@@ -101,9 +105,14 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     title: known ?? unnamed(jid),
     named: known !== null,
     phone,
+    conflict: contact?.mapping === 'conflict',
     unread: asked(pending?.unread) ?? flag(row.unread),
     archived: asked(pending?.archived) ?? flag(row.archived),
     timestamp: number(record(row.activity)?.timestamp),
+    latestIncoming:
+      row.latestIncoming === null
+        ? null
+        : (text(record(row.latestIncoming)?.id) ?? undefined),
     last: {
       id,
       fromMe: last.fromMe === true,

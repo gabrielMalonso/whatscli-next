@@ -121,7 +121,7 @@ async function play(steps: readonly Step[], start: number) {
         assert.equal(at, order[index - 1]! + 1, 'a gap or a repetition');
   };
 
-  history.refresh();
+  void history.refresh();
   let turns = 0;
   for (const action of steps) {
     const { messages } = history.snapshot();
@@ -133,7 +133,7 @@ async function play(steps: readonly Step[], start: number) {
       const at = action.at % Math.max(1, rows.length);
       if (rows[at]) rows = rows.with(at, { ...rows[at], text: 'mudou' });
     } else if (action.do === 'change') {
-      if (isOpen) history.refresh();
+      if (isOpen) void history.refresh();
     } else if (action.do === 'older') history.older();
     else if (action.do === 'seek') {
       const sought = rows[action.at % Math.max(1, rows.length)]?.id;
@@ -149,7 +149,7 @@ async function play(steps: readonly Step[], start: number) {
     } else if (action.do === 'open') {
       isOpen = true;
       history.setOpen(true);
-      history.refresh();
+      void history.refresh();
     } else if (action.do === 'fail') owed.shift()?.fail();
     else await answer(action.count);
     await turn();
@@ -159,7 +159,7 @@ async function play(steps: readonly Step[], start: number) {
   // The runtime answers everything, and the chat is read once more.
   await quiet();
   history.setOpen(true);
-  history.refresh();
+  void history.refresh();
   await quiet();
   check();
   let view = history.snapshot();
@@ -194,7 +194,7 @@ async function play(steps: readonly Step[], start: number) {
     });
     rows = rows.with(-1, { ...rows.at(-1)!, text: 'mudou de novo' });
   }
-  history.refresh();
+  void history.refresh();
   await quiet();
   view = history.snapshot();
   assert.equal(view.messages.at(-1)?.text, rows.at(-1)?.text);

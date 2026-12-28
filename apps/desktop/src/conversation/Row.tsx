@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import type { MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
@@ -186,15 +187,25 @@ type RowProps = {
   onLanded: () => void;
   /** Sent from here, and nobody knows whether it arrived. */
   unconfirmed: boolean;
-  /** Answers this message, when it can be answered. */
-  onReply: ((message: Message) => void) | null;
+  /** The emoji on its way, or one being removed, until the runtime reports it. */
+  reacting: string | null;
+  /** Opens the menu of the message there. */
+  onMenu: (message: Message, at: MenuPlace) => void;
 };
 
 /** Drawn again only when its own message, names or sender change. */
 export const Row = memo(function Row(props: RowProps) {
   const { message, day, joined, sender, author, quoted, quotedTone, target } =
     props;
-  const classes = ['entry', sender, joined && 'joined', target && 'target'];
+  const reacted =
+    message !== null && (message.reactions.length > 0 || props.reacting);
+  const classes = [
+    'entry',
+    sender,
+    joined && 'joined',
+    target && 'target',
+    reacted && 'reacted',
+  ];
   return (
     <li
       className={classes.filter(Boolean).join(' ')}
@@ -203,7 +214,13 @@ export const Row = memo(function Row(props: RowProps) {
     >
       {day && <h3 className="day">{day}</h3>}
       {message ? (
-        <div className={bubbleOf(message)}>
+        <div
+          className={bubbleOf(message)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            props.onMenu(message, { x: event.clientX, y: event.clientY });
+          }}
+        >
           {author !== null && message.participant && (
             <div className={`author tone-${hue(message.participant)}`}>
               <bdi>{author}</bdi>
@@ -233,19 +250,21 @@ export const Row = memo(function Row(props: RowProps) {
               </span>
             )}
           </span>
-          {props.onReply && (
-            <button
-              type="button"
-              className="reply"
-              tabIndex={-1}
-              aria-label="Responder"
-              title="Responder"
-              onClick={() => props.onReply!(message)}
-            >
-              <Icon name="reply" />
-            </button>
-          )}
-          {message.reactions.length > 0 && (
+          <button
+            type="button"
+            className="more"
+            tabIndex={-1}
+            aria-label="Abrir menu da mensagem"
+            aria-haspopup="menu"
+            onClick={(event) => {
+              const { left, bottom } =
+                event.currentTarget.getBoundingClientRect();
+              props.onMenu(message, { x: left, y: bottom });
+            }}
+          >
+            <Icon name="menu" />
+          </button>
+          {(message.reactions.length > 0 || props.reacting) && (
             <div className="reactions" aria-label="Reações">
               {message.reactions.map(({ emoji, count }) => (
                 <span key={emoji}>
@@ -253,6 +272,12 @@ export const Row = memo(function Row(props: RowProps) {
                   {count > 1 && ` ${count}`}
                 </span>
               ))}
+              {props.reacting && (
+                <span className="reacting" role="status">
+                  {props.reacting}
+                  <Icon name="clock" label="Reação a caminho" />
+                </span>
+              )}
             </div>
           )}
         </div>

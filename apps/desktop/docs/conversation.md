@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The only action is `send`, when the person presses Enter or the button. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, and `react`, from a message's menu. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What it shows
 
@@ -20,14 +20,14 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - It reads again when the bridge says that the account changed: the newest page, more until something known, and the page on screen. There are no timers.
 - At the end it follows new messages, and stays there when the window changes size. Elsewhere it keeps the place, and a button goes to the newest ones.
 - Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
-- A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting uses, and reacting and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
+- A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting and reacting use, and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
 
 ## Writing
 
 `Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
 
 - **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed. So does coming back to an account whose chat stayed open. A kept draft is continued from its end.
-- **Answers**: the arrow beside a message. It is offered only for what the runtime can quote: text and captions, stored where the answer will go. Esc or the X cancels it.
+- **Answers**: "Responder" in the menu of a message. It is offered only for what the runtime can quote: text and captions, stored where the answer will go. Esc or the X cancels it.
 - **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
 
@@ -42,12 +42,22 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
 
+## Menus
+
+The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
+
+- **A message**: six emoji, "Responder" and "Copiar", which copies the selected part when there is one. What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
+- **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
+- **What became of it** shows below the list: a passing word when it was done, and a notice that stays until it is closed when it was refused or not confirmed, also if something else is done meanwhile. Nothing is tried again.
+
 ## Speed and memory
 
 Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller.tsx` keeps the place while rows come and go, since WebKit has no scroll anchoring. All the messages read stay in memory until another chat is opened in that account. Contact names and the keys of recorded sends stay for each account.
 
 ## Limits
 
+- Only the six emoji of the menu can be sent. The menu of a message needs the mouse.
 - WhatsApp keeps drafts when it is closed; this app does not.
 - A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
 - A group where only administrators write is not known before sending.

@@ -61,6 +61,8 @@ export type Message = {
   cards: string[];
   media: MediaInfo | null;
   reactions: { emoji: string; count: number }[];
+  /** The emoji this account reacted with. */
+  reaction: string | null;
 };
 
 /** A list from the runtime, or an error when the answer is something else. */
@@ -92,6 +94,12 @@ function reactionsOf(value: unknown): Message['reactions'] {
   }
   return [...counts].map(([emoji, count]) => ({ emoji, count }));
 }
+
+const ownReactionIn = (value: unknown): string | null =>
+  list(value)
+    .map(fields)
+    .map((item) => (item?.fromMe === true ? string(item.emoji) : null))
+    .find((emoji) => emoji) ?? null;
 
 /** Reads one page as the runtime gives it, newest first. `chat` is the chat asked for. */
 export const readMessages = (answer: unknown, chat: string): Message[] =>
@@ -131,6 +139,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         waveform: string(media.waveform),
       },
       reactions: reactionsOf(row.reactions),
+      reaction: ownReactionIn(row.reactions),
     };
   });
 
