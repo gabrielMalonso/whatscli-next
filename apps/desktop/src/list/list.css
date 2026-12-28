@@ -278,24 +278,13 @@
   gap: calc(var(--space) / 2);
 }
 
-.badge,
+/* Where WhatsApp has a dot: the runtime does not know how many are unread. */
 .mark {
   align-self: center;
   justify-self: end;
-  background: var(--good);
-}
-
-.badge {
-  padding: 0 calc(var(--space) / 2);
-  color: var(--background);
-  font-size: var(--font-size-small);
-  font-weight: 600;
-}
-
-/* Unread without a known number, where WhatsApp has a dot. */
-.mark {
   width: var(--mark);
   height: var(--mark);
+  background: var(--good);
 }
 
 .bold {

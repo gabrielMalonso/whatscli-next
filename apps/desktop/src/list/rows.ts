@@ -11,7 +11,6 @@ export type ChatRow = {
   phone: string | null;
   /** Read and archive state as last asked for, by a person or an agent, else as observed. */
   unread: boolean | null;
-  unreadCount: number | null;
   archived: boolean | null;
   timestamp: number | null;
   last: { id: string; fromMe: boolean; contentType: string | null };
@@ -88,7 +87,6 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     named: name !== null || title !== oneLine(jid),
     phone,
     unread: asked(pending?.unread) ?? flag(row.unread),
-    unreadCount: number(row.unreadCount),
     archived: asked(pending?.archived) ?? flag(row.archived),
     timestamp: number(record(row.activity)?.timestamp),
     last: {

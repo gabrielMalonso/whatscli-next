@@ -12,6 +12,7 @@ type Row = {
   own?: boolean;
   unread?: boolean;
   name?: string;
+  deleted?: boolean;
 };
 const agent = 'agent-message';
 
@@ -34,17 +35,23 @@ function setup(rows: Row[]) {
         .filter((row) => command.unread !== true || row.unread)
         .toSorted((a, b) => b.at - a.at)
         .slice(command.offset, command.offset + command.limit)
-        .map(({ jid, at, listed = true, own = false, unread, name }) => ({
-          jid,
-          name: name ?? null,
-          contact: null,
-          unread: unread ?? false,
-          pending: {},
-          activity: { timestamp: at },
-          lastMessage: listed
-            ? { id: own ? agent : 'last', fromMe: own, contentType: 'x' }
-            : null,
-        }));
+        .map(
+          ({ jid, at, listed = true, own = false, unread, name, deleted }) => ({
+            jid,
+            name: name ?? null,
+            contact: null,
+            unread: unread ?? false,
+            pending: {},
+            activity: { timestamp: at },
+            lastMessage: listed
+              ? {
+                  id: own ? agent : 'last',
+                  fromMe: own,
+                  contentType: deleted ? null : 'x',
+                }
+              : null,
+          }),
+        );
     if (command.command === 'messages') {
       const own = state.rows.find(({ jid }) => jid === command.jid)?.own;
       return [
@@ -193,6 +200,12 @@ test('previews are read for the rows on screen, and again only while they can ch
   model.change();
   await rest();
   assert.deepEqual(take(), ['chats 0', 'events']);
+  // Unless they are deleted.
+  rows[2]!.deleted = true;
+  model.change();
+  await rest();
+  await look(0, 3);
+  assert.ok(take().includes('messages 2@lid'));
 });
 
 test('filters and search have their own place, and leaving the search returns to it', async (t: TestContext) => {
@@ -247,4 +260,8 @@ test('the arrows start at the open chat and skip headings', async () => {
   await rest();
   assert.equal(model.move(1), 1);
   assert.equal(model.move(1), 1);
+  // The open chat is only one of the results.
+  model.search('@lid');
+  await rest();
+  assert.equal(model.active, -1);
 });

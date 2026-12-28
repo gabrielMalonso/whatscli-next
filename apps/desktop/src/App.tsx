@@ -93,6 +93,7 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(false);
   const rows = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
   return (
@@ -101,11 +102,16 @@ function Chats({ account, model }: { account: AccountView; model: ListModel }) {
         account={account}
         model={model}
         box={rows}
-        onOpen={() => setReading(true)}
+        onOpen={() => {
+          flushSync(() => setReading(true));
+          // Only in a narrow window, where the list just left the screen.
+          back.current?.focus();
+        }}
         onSearch={showList}
       />
       <main className="conversation">
         <button
+          ref={back}
           type="button"
           className="back"
           onClick={() => {

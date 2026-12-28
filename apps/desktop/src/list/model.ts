@@ -49,14 +49,16 @@ const eventPage = 100;
 const typedKey = 'whatscli-tui-';
 
 type Known = {
-  /** The last message and activity it was read for. */
+  /** The last message, its type and the activity it was read for. */
   key: string;
   turn: number;
   failed: boolean;
   latest: Latest;
 };
 const nothing: Latest = { message: null, reaction: null };
-const previewKey = (chat: ChatRow) => `${chat.last.id} ${chat.timestamp}`;
+/** The type goes when the message is deleted, and comes when its content does. */
+const previewKey = ({ last, timestamp }: ChatRow) =>
+  `${last.id} ${last.contentType} ${timestamp}`;
 
 /** Whether a message can still change without a newer one: a tick, an edit, a deletion. */
 function settled({ message }: Latest, now: number): boolean {
@@ -419,12 +421,12 @@ export class ListModel {
     this.opened = { jid, messageId, turn: (opened?.turn ?? 0) + 1 };
   }
 
-  /** The item the keyboard acts on: where the arrows left it, else the open chat. */
+  /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */
   get active(): number {
     const at = (key: string) =>
       this.items.findIndex((item) => item.key === key);
     const cursor = this.cursor === null ? -1 : at(this.cursor);
-    if (cursor >= 0 || !this.opened) return cursor;
+    if (cursor >= 0 || !this.opened || this.searchText) return cursor;
     return at(`chat:${this.opened.jid}`);
   }
 

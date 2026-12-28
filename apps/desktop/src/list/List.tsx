@@ -355,14 +355,7 @@ function Chat({ chat, model }: { chat: ChatRow; model: ListModel }) {
           <Text spans={line.text} />
         </bdi>
       </span>
-      {unread &&
-        (chat.unreadCount ? (
-          <span className="badge" aria-label={`${chat.unreadCount} não lidas`}>
-            {chat.unreadCount}
-          </span>
-        ) : (
-          <span className="mark" role="img" aria-label="Não lida" />
-        ))}
+      {unread && <span className="mark" role="img" aria-label="Não lida" />}
     </>
   );
 }
