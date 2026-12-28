@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -63,7 +64,9 @@ afterEach(async () => {
   globalThis.fetch = realFetch;
 });
 
-type Answer = (path: string) => Response | undefined | Promise<undefined>;
+type Answer = (
+  path: string,
+) => Response | undefined | Promise<Response | undefined>;
 
 /** A runtime with a fictional socket, files, clock and disk. */
 function runtime(
@@ -186,6 +189,12 @@ function runtime(
   };
 }
 
+/** Until it holds, and still holds a little later. */
+async function settled(condition: () => boolean) {
+  for (let turn = 0; turn < 300 && !condition(); turn++) await delay(5);
+  await delay(20);
+  assert.ok(condition());
+}
 const kept = (directory: string, content: string) => {
   const name = digest(content).digest('hex');
   return join(directory, 'media', name.slice(0, 2), name);
@@ -489,4 +498,171 @@ test('the totals carry no identity, name or hash', async () => {
   ])
     assert.ok(!text.includes(secret), secret);
   assert.ok(!JSON.stringify(await live.status()).includes(live.directory));
+});
+
+test('a late refusal in the queue does not undo a file a download already kept', async () => {
+  let refuse = (_: Response) => {};
+  let first = true;
+  const live = runtime({
+    messages: [message('a')],
+    answer: () => {
+      if (!first) return undefined;
+      first = false;
+      return new Promise((resolve) => (refuse = resolve));
+    },
+  });
+  await settled(() => live.asked.length === 1);
+  assert.equal(await live.download('a'), body('a'));
+  refuse(new Response(null, { status: 403 }));
+  await delay(20);
+  await live.until({ files: 1, expired: 0, queued: 0 });
+  assert.equal(await live.download('a'), body('a'));
+  assert.equal(live.asked.length, 2);
+});
+
+test('new media come also after the computer slept through a retry', async () => {
+  const live = runtime({
+    messages: [message('a')],
+    answer: () => new Response(null, { status: 503 }),
+  });
+  await settled(() => live.asked.length === 1);
+  // The clock moved, the timer did not.
+  live.state.now += 3 * 3_600_000;
+  live.state.answer = () => undefined;
+  live.receive(message('b'));
+  await live.until({ files: 2, queued: 0 });
+});
+
+test('a stored message that cannot be read does not hold the others', async () => {
+  const directory = temporary();
+  const store = new Store(directory);
+  store.db
+    .prepare('INSERT INTO messages VALUES (?,?,?,?,?,?)')
+    .run(jid, 'broken', 0, '', sent, '{"message":{"mediaKey"');
+  store.close();
+  const live = runtime({ directory, messages: [message('a')] });
+  await live.until({ files: 1, queued: 0, paused: null });
+});
+
+test('a disk that stays in trouble is left alone, whatever arrives', async () => {
+  const directory = temporary();
+  writeFileSync(join(directory, 'media'), 'in the way');
+  const live = runtime({ directory, messages: [message('a')] });
+  await live.until({ paused: 'storage-error' });
+  const before = live.asked.length;
+  for (let index = 0; index < 20; index++) {
+    live.receive(message(`text-${index}`, { conversation: 'Fictional' }));
+    await delay(3);
+  }
+  assert.equal(live.asked.length, before);
+  await live.until({ paused: 'storage-error' });
+});
+
+test('trouble with the kept copy never fails the download', async () => {
+  const live = runtime({ messages: [message('a')] });
+  await live.until({ files: 1 });
+  const path = kept(live.directory, body('a'));
+  rmSync(path);
+  mkdirSync(path);
+  assert.equal(await live.download('a'), body('a'));
+  // The database refuses the record of the next one.
+  const db = new DatabaseSync(join(live.directory, 'probe.sqlite'));
+  db.exec('DROP TABLE media_files');
+  db.close();
+  live.receive(message('b'));
+  assert.equal(await live.download('b'), body('b'));
+});
+
+test('a status posted in a group is not kept', async () => {
+  const group = '120363000000000001@g.us';
+  const post = message(
+    'post',
+    { groupStatusMessageV2: { message: picture('post') } },
+    group,
+  );
+  post.key.participant = other;
+  const live = runtime({ messages: [post, message('a')] });
+  await live.until({ files: 1, queued: 0 });
+  assert.deepEqual(live.asked, ['a']);
+});
+
+test('files that were away at one start are found again when they are back', async () => {
+  const first = runtime({ messages: [message('a')] });
+  await first.until({ files: 1 });
+  await first.close();
+  const media = join(first.directory, 'media');
+  renameSync(media, `${first.directory}-away`);
+  const gone = () => new Response(null, { status: 410 });
+  const without = runtime({ directory: first.directory, answer: gone });
+  await without.until({ files: 0, expired: 1 });
+  await without.close();
+  rmSync(media, { recursive: true, force: true });
+  renameSync(`${first.directory}-away`, media);
+  const live = runtime({ directory: first.directory, answer: gone });
+  await live.until({ files: 1, expired: 0 });
+  assert.deepEqual(live.asked, []);
+  assert.equal(await live.download('a'), body('a'));
+});
+
+test('when WhatsApp refuses for being too much, the whole queue waits', async () => {
+  const names = Array.from({ length: 20 }, (_, index) => `many-${index}`);
+  const live = runtime({
+    messages: names.map((name) => message(name)),
+    answer: () => new Response(null, { status: 429 }),
+  });
+  await settled(() => live.asked.length === 1);
+  live.receive(message('one-more'));
+  await settled(() => live.asked.length === 1);
+  live.state.answer = () => undefined;
+  live.advance(60_000);
+  await live.until({ files: 21, queued: 0 });
+});
+
+test('a group message stored twice, with and without its author, is kept', async () => {
+  const group = '120363000000000001@g.us';
+  const directory = temporary();
+  const store = new Store(directory);
+  const direct = message('a', picture('a'), group);
+  store.observeMessage({
+    ...direct,
+    key: { ...direct.key, participant: other },
+  });
+  store.db.exec(
+    "INSERT INTO messages SELECT jid,id,from_me,'',timestamp,json FROM messages",
+  );
+  store.close();
+  const live = runtime({ directory });
+  await live.until({ files: 1, queued: 0 });
+});
+
+test('a message that gets another file or a new link is looked at again', async () => {
+  const live = runtime({
+    messages: [message('a'), message('b')],
+    answer: (path) =>
+      path === 'b' ? new Response(null, { status: 403 }) : undefined,
+  });
+  await live.until({ files: 1, expired: 1 });
+  const change = (id: string, path: string) => {
+    const content = picture(path);
+    if (path === 'other') content.imageMessage!.mediaKey = Buffer.alloc(32, 7);
+    live.events.emit('messages.update', [
+      { key: message(id).key, update: { message: content } },
+    ]);
+  };
+  change('a', 'other');
+  change('b', 'b-again');
+  await live.until({ files: 3, expired: 0, queued: 0 });
+  assert.equal(await live.download('a'), body('other'));
+});
+
+test('a file that never matches its message is given up soon', async () => {
+  const live = runtime({
+    messages: [message('a', picture('a', { declared: 'something else' }))],
+  });
+  for (const [turn, wait] of [60_000, 600_000].entries()) {
+    await settled(() => live.asked.length === turn + 1);
+    live.advance(wait);
+  }
+  await live.until({ failed: 1, queued: 0 });
+  assert.equal(live.asked.length, 3);
 });

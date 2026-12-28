@@ -74,11 +74,11 @@ node dist/src/cli.js media off
 node dist/src/cli.js media on
 ```
 
-- **Never kept**: status, broadcast lists, channels, view-once messages, and files over 64 MiB.
+- **Never kept**: status (also one posted in a group), broadcast lists, channels, view-once messages, and files over 64 MiB.
 - **Older messages**: those whose link is still good are brought one at a time, the ones that expire first before the others. The phone is never asked for a file by itself; when a `download` you ask for gets one through the phone, it is kept too.
 - **Disk**: below 5 GiB free the keeping pauses (`paused: "low-disk"`) and goes on from 6 GiB. Nothing is ever deleted to make room.
 - **Deleted messages**: a kept file stays on disk, and `download` refuses it like the rest of the message. A file not yet here is not brought any more.
 - **`media off`** holds over restarts. What is already here stays and is still served. What arrives meanwhile is brought after `media on`, if WhatsApp still has it.
-- **`media status`**: `keeping`, `paused` (`null`, `"low-disk"` or `"storage-error"`), `files` and `bytes` on disk, `queued`, `expired`, `refused` (of the expired, how many WhatsApp refused by HTTP status, although their link was not past its date), `tooLarge`, `failed` (given up after about a month of attempts) and `freeBytes`. These are totals only.
+- **`media status`**: `keeping` (the setting; with `--offline` nothing arrives), `paused` (`null`, `"low-disk"` or `"storage-error"`), `files` and `bytes` on disk, `queued`, `expired`, `refused` (of the expired, how many WhatsApp refused by HTTP status, although the link had no date or was not past it), `tooLarge`, `failed` (given up after repeated attempts) and `freeBytes`. These are totals only.
 
 A [backup](../operations/backup.md) does not include these files.

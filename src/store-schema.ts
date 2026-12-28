@@ -8,15 +8,25 @@ import type { DatabaseSync } from 'node:sqlite';
 export const REACTION_TARGET = `(CASE WHEN json_valid(json) THEN COALESCE(json_extract(json,'$.message.reactionMessage.key.id'),json_extract(json,'$.message.encReactionMessage.targetMessageKey.id')) END)`;
 
 /**
- * Notes a message with media in the transaction that stores it (`media-keeper.ts` takes it from
+ * Notes a message with media, or whose media or link changed, in the transaction that stores it (`media-keeper.ts` takes it from
  * there). In the database, it also works while an older build runs.
  */
-const noteMedia = (event: 'INSERT' | 'UPDATE OF json'): string => `
-    CREATE TRIGGER IF NOT EXISTS media_noted_${event === 'INSERT' ? 'insert' : 'update'}
-      AFTER ${event} ON messages WHEN instr(new.json,'"mediaKey"')
+const noteNew = `INSERT INTO media_messages(message_rowid,state) SELECT new.rowid,'new'
+          WHERE NOT EXISTS (SELECT 1 FROM media_messages WHERE message_rowid=new.rowid);`;
+/** The start of a field's value, enough to tell one key or link from another. */
+const start = (row: 'old' | 'new', field: string): string =>
+  `CASE WHEN instr(${row}.json,'"${field}"') THEN substr(${row}.json,instr(${row}.json,'"${field}"'),400) END`;
+const NOTE_MEDIA = `
+    CREATE TRIGGER IF NOT EXISTS media_noted_insert
+      AFTER INSERT ON messages WHEN instr(new.json,'"mediaKey"')
+      BEGIN ${noteNew} END;
+    CREATE TRIGGER IF NOT EXISTS media_noted_update
+      AFTER UPDATE OF json ON messages WHEN instr(new.json,'"mediaKey"') AND (
+        ${start('new', 'mediaKey')} IS NOT ${start('old', 'mediaKey')}
+        OR ${start('new', 'directPath')} IS NOT ${start('old', 'directPath')})
       BEGIN
-        INSERT INTO media_messages(message_rowid,state) SELECT new.rowid,'new'
-          WHERE NOT EXISTS (SELECT 1 FROM media_messages WHERE message_rowid=new.rowid);
+        ${noteNew}
+        UPDATE media_messages SET state='new',next_at=0,attempts=0 WHERE message_rowid=new.rowid;
       END;`;
 
 /** Schema v1: SDK bodies and private audit stay outside the narrow search table. */
@@ -76,8 +86,7 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS media_message_state ON media_messages(state,next_at);
     CREATE INDEX IF NOT EXISTS media_message_file ON media_messages(sha256) WHERE sha256 IS NOT NULL;
-    ${noteMedia('INSERT')}
-    ${noteMedia('UPDATE OF json')}
+    ${NOTE_MEDIA}
     PRAGMA user_version=1;
   `);
 }

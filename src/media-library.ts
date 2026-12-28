@@ -49,10 +49,10 @@ export class MediaLibrary {
     return bavail * bsize;
   }
 
-  has(sha256: string, bytes: number): boolean {
+  has(sha256: string, bytes?: number): boolean {
     try {
       const stat = lstatSync(this.path(sha256));
-      return stat.isFile() && stat.size === bytes;
+      return stat.isFile() && (bytes ?? stat.size) === stat.size;
     } catch (error) {
       if (isMissing(error)) return false;
       throw error;
