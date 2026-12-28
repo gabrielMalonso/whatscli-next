@@ -1906,6 +1906,7 @@ test('refused and unconfirmed reactions say so in Portuguese and are never repea
       'group-not-verified': /verificar este grupo/,
       'connection-not-open': /sem conexão/,
       'recipient-not-allowed': /não pode mexer/,
+      'recipient-not-observed': /depois que a pessoa responder/,
       'a-later-reason': /recusou esta reação/,
     }).map(([reason, expected]): [TuiCall, RegExp] => [
       refusal('PRECONDITION_FAILED', reason),
@@ -2062,6 +2063,8 @@ test('the agents panel names reactions and their removal', async () => {
   assert.match(text, /Removeu a reação/);
 });
 
+const question = 'Pode ser na cor *carvalho claro*, a mesma da porta?';
+
 test('a joined person is one row with the whole history, read once and marked once', async () => {
   const { model, commands, changes, screen, rightClick, choose } = await open(
     (command) =>
@@ -2150,7 +2153,6 @@ test('a row renamed from the number to the LID keeps the chat open, its draft an
   );
   assert.deepEqual(model.outbox, []);
   // An answer and a reaction go to the JID that stores their message.
-  const question = 'Pode ser na cor *carvalho claro*, a mesma da porta?';
   rightClick(helenaPn, question);
   choose('Responder');
   press('pode\r');
@@ -2220,12 +2222,42 @@ test('a conflict splits the person in two, and no draft moves to the other one',
   assert.equal(model.draft, 'para o LID');
   assert.ok(!commands.some(({ command }) => command === 'send'));
 
-  // Also for an open chat that the loaded list does not have.
+  // An answer belongs to the JID that stores its message, not to the open one.
+  helena.pair = 'before';
+  const answering = await open();
+  answering.model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  helena.pair = 'joined';
+  await answering.model.refresh(true);
+  answering.rightClick(helenaPn, question);
+  answering.choose('Responder');
+  answering.press('resposta para o LID');
+  helena.pair = 'conflict';
+  await answering.model.refresh(true);
+  assert.deepEqual(
+    [
+      answering.model.current?.jid,
+      answering.model.draft,
+      answering.model.quote,
+    ],
+    [helenaPn, '', null],
+  );
+  assert.match(answering.model.notice ?? '', /se separaram/);
+  answering.model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  assert.equal(answering.model.draft, 'resposta para o LID');
+  assert.equal(answering.model.quote?.jid, helenaLid);
+
+  // Also for an open chat that the loaded list does not have. It opens under
+  // the row's name, or under the JID named when text was already written.
   helena.pair = 'joined';
   const hidden = await open(withoutHelena);
   hidden.model.act({ do: 'open', jid: helenaPn });
   await settle();
-  assert.equal(hidden.model.current?.joined?.jid, helenaLid);
+  assert.equal(hidden.model.current?.jid, helenaLid);
+  assert.notEqual(hidden.model.current.latestIncoming, undefined);
+  hidden.model.act({ do: 'open', jid: marina });
+  hidden.model.act({ do: 'open', jid: helenaPn });
   hidden.press('para quem abri');
   helena.pair = 'conflict';
   await hidden.model.refresh(true);

@@ -377,6 +377,8 @@ const reactionRefusals: Record<string, string> = {
     'falta o autor desta mensagem do grupo. Faça no celular.',
   'cross-domain-route':
     'a conversa mudou de endereço no WhatsApp, e ninguém veria uma reação a esta mensagem antiga. Faça no celular.',
+  'recipient-not-observed':
+    'só dá para reagir aqui depois que a pessoa responder. Faça no celular.',
   'community-announcement-group':
     'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
   'group-not-verified':
@@ -488,7 +490,7 @@ export class Model {
     string,
     { text: string; quote: Message | null }
   >();
-  /** The JID the text in the box was written for. */
+  /** The JID the text in the box was written for, while it answers no message. */
   private draftFor = '';
   /** The JIDs whose messages are loaded. */
   private loaded = '';
@@ -812,7 +814,11 @@ export class Model {
     if (before?.joined && !row.joined && row.contact === before.contact)
       chat.contact = null;
     this.current = chat;
-    if ((!this.draft && !this.quote) || covers(chat, this.draftFor)) return;
+    if (
+      (!this.draft && !this.quote) ||
+      covers(chat, this.quote?.jid ?? this.draftFor)
+    )
+      return;
     // The two JIDs separated: the text stays with the one it was written for.
     this.putAway();
     this.warn(
@@ -822,8 +828,15 @@ export class Model {
 
   /** Empties the text box, keeping what it had under the JID it was written for. */
   private putAway(): void {
-    if (this.draft || this.quote)
-      this.drafts.set(this.draftFor, { text: this.draft, quote: this.quote });
+    if (this.draft || this.quote) {
+      // An answer is for whoever wrote in the JID that stores its message.
+      const jid = this.quote?.jid ?? this.draftFor;
+      const left = this.drafts.get(jid);
+      this.drafts.set(jid, {
+        text: [left?.text, this.draft].filter(Boolean).join('\n'),
+        quote: this.quote ?? left?.quote ?? null,
+      });
+    }
     this.draft = '';
     this.quote = null;
     this.cursor = 0;
@@ -871,8 +884,7 @@ export class Model {
   /** Reads one chat's own state, for a chat the loaded list does not have. */
   private async readChat(jid: string): Promise<void> {
     const state = await this.ask<ChatState | null>({ command: 'chat', jid });
-    const before =
-      this.seen.get(jid) ?? (this.current?.jid === jid ? this.current : null);
+    const before = this.seen.get(jid) ?? (this.has(jid) ? this.current : null);
     if (!state || !before) return;
     const chat = {
       ...before,
@@ -916,6 +928,9 @@ export class Model {
     });
     if (jid !== this.current?.jid) return;
     const page = data.toReversed();
+    // The list may not have the chat: its first answer has the row's name.
+    if (this.loadingMessages && joined && !this.draft && !this.quote)
+      this.current = { ...this.current, jid: joined.jid };
     this.update({ ...this.current, joined });
     const loaded = jidsOf({ jid, joined }).join();
     const listed = new Set(page.map(messageKey));
@@ -959,7 +974,7 @@ export class Model {
       if (jid !== this.current?.jid) return;
       if (jidsOf({ jid, joined }).join() !== this.loaded) {
         // The history gained or lost a half: this page is not its next one.
-        void this.refresh(true);
+        await this.refresh(true);
         return;
       }
       const known = new Set(this.messages.map(messageKey));
@@ -1343,7 +1358,7 @@ export class Model {
     this.changed();
   }
 
-  /** Opens the listed row that has this JID, under the row's name; else this JID. */
+  /** Opens the chat that has this JID, under the name of its row in `chats`. */
   open(jid: string): void {
     this.picked = null;
     this.sought = null;
