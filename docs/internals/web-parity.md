@@ -75,3 +75,41 @@ Two accounts were compared with WhatsApp Web, by totals only, from backups. 41 p
 | Mark on that person                                      | one chat to patch           | one patch per half           | rigidity  | one patch, to the half with the newest message          |
 | A person with messages only under the PN, marked archive | archived where it was found | patch to the PN              | agrees    | kept: the patch goes to the PN (8 cases, weak evidence) |
 | Mapping `unknown` or `conflict`                          | not compared                | two chats                    | guarantee | kept: never joined by name or by guess                  |
+
+## Fifth example: number of unread messages
+
+On 21 chats where WhatsApp Web showed a number, the raw count the CLI had stored from the history snapshot was the same in 19 of the 20 without a read point (values 1 to 7) and missing in one. The only chat with a read point had the same count of stored messages after it. In 7 of the 21 the CLI had stored fewer incoming messages than the number, so counting rows alone would be wrong. Totals only; chats and contents are omitted.
+
+| Scenario                                    | WhatsApp Web | CLI before | Class    | Rule now                                                                           |
+| ------------------------------------------- | ------------ | ---------- | -------- | ---------------------------------------------------------------------------------- |
+| History snapshot with a count               | that number  | no number  | rigidity | the phone's total, exact until something may be missing                            |
+| Messages after a known read point           | their number | no number  | rigidity | stored messages after it                                                           |
+| An unread message is deleted for everyone   | not observed | no number  | open     | provisional: it stops counting; none left, no number                               |
+| An unread message that cannot be decrypted  | not observed | no number  | open     | provisional: not counted, `atLeast`                                                |
+| A missed call                               | not observed | no number  | open     | provisional: not counted, `atLeast`                                                |
+| A chat with 3 unread, marked unread by hand | not observed | no number  | open     | provisional: no number while the mark stands                                       |
+| The phone reads only part of the messages   | not observed | no number  | open     | provisional: what is left after the newest receipted one, `atLeast` inside a total |
+| The largest number shown                    | not observed | no number  | open     | provisional: counting stops at 1,000, `atLeast`                                    |
+
+## Sixth example: order and list of chats
+
+| Scenario                                        | WhatsApp Web     | CLI before            | Class    | Rule now                                                          |
+| ----------------------------------------------- | ---------------- | --------------------- | -------- | ----------------------------------------------------------------- |
+| The account answers a chat                      | moves to the top | stays where it was    | rigidity | a CLI send moves it once accepted                                 |
+| The account reacts to a message                 | stays            | stays                 | agrees   | kept                                                              |
+| A chat without any message from a person        | not listed       | listed                | open     | `chats --with-messages` leaves it out; the default is unchanged   |
+| A chat whose messages were cleared, not deleted | not observed     | listed, text withheld | open     | provisional: `--with-messages` keeps it while messages are stored |
+
+## Seventh example: unread here, read on WhatsApp Web
+
+The archived chats of two accounts were compared with WhatsApp Web, by totals and states only, from backups. Of about 10,000 chats, 3 were unread here and read there. In two of them no own receipt for the newest incoming message was on record, only for an older one. The third kept a mark made by hand on another device: no `read=true` was on record, only an own receipt for the newest message.
+
+One of the first two had been answered from another device, so answering was a possible reason. It is not a general one: of the 10 chats that are unread here and whose last message was sent from another device, WhatsApp Web showed 8 with a count, 1 marked unread and 1 read.
+
+| Scenario                                                | WhatsApp Web            | CLI before | Class     | Rule now                                                                   |
+| ------------------------------------------------------- | ----------------------- | ---------- | --------- | -------------------------------------------------------------------------- |
+| Answered from another device, no receipt for the newest | unread in 9 of 10       | unread     | guarantee | kept: own messages never read a chat                                       |
+| The receipt for the newest message is not on record     | read (2 archived chats) | unread     | guarantee | kept: without evidence the chat stays unread, the safe side for an agent   |
+| Marked by hand, then read, and no `read=true` on record | read (1 archived chat)  | unread     | guarantee | kept: a receipt does not clear a mark; a newer message or `read=true` does |
+
+Why the evidence was missing is not known. Any later zero, `read=true` or own receipt for the newest message settles the first two; the mark leaves as in [manual unread markers](read-unread.md#manual-unread-markers).

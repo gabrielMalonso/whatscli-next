@@ -224,6 +224,30 @@ export type OwnReadCoverage = {
   readAt: number;
 };
 
+/**
+ * Where the number of unread messages starts: `total` were unread up to and
+ * including `timestamp` (seconds), 0 for a read point. At that exact second only
+ * `ids` are surely included, or every message when absent. `at` (milliseconds)
+ * is when it was learned; for a history total, the newest message it was made
+ * with. `doubt` makes the number a lower bound until a read goes past that
+ * second. A total also keeps `after`, up to where the chat was read before it,
+ * and `joined`, when it covers a person's two JIDs. `seen` is the read time of
+ * the own receipt a seeded total already took into account.
+ */
+export type UnreadBase = {
+  total: number;
+  timestamp: number;
+  ids?: string[];
+  at: number;
+  doubt?: number;
+  after?: number;
+  joined?: true;
+  seen?: number;
+};
+
+/** Unread messages of a chat; `atLeast` when some may be missing from `count`. */
+export type UnreadMessages = { count: number; atLeast?: true };
+
 /** An own-device receipt whose incoming message is not stored yet. */
 export type OrphanReceipt = {
   id: string;
@@ -272,7 +296,9 @@ export type ActivitySource =
   | 'chat.conversationTimestamp'
   | 'chat.lastMsgTimestamp'
   | 'chat.lastMessageRecvTimestamp'
-  | 'message.messageTimestamp';
+  | 'message.messageTimestamp'
+  /** This CLI's own message, once accepted; its time, not the acceptance's. */
+  | 'own-send';
 
 export type ContactMetadata = Partial<
   Record<

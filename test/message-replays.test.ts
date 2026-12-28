@@ -223,7 +223,8 @@ test('retaining an outgoing body still records independent send receipts without
     assert.ok(chat);
     assert.equal(chat.unread, null);
     assert.equal(chat.archived, null);
-    assert.equal(chat.activity.timestamp, null);
+    // The accepted send, not the failed replay's receive time.
+    assert.deepEqual(chat.activity, { timestamp: base, source: 'own-send' });
     assert.deepEqual(
       await perform(
         store,

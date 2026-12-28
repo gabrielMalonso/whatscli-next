@@ -3,14 +3,13 @@
   "lines": {
     "apps/desktop/crates/fictional-server/src/lib.rs": 1100,
     "apps/tui/src/tui-model.ts": 1400,
-    "src/cli.ts": 1000,
     "src/runtime.ts": 2300,
     "src/store.ts": 4900
   },
   "tokens": {
-    "help": 968,
+    "help": 974,
     "triage": 1178,
-    "chats-states-pending": 196,
+    "chats-states-pending": 209,
     "history-quotes-cards-deletions": 345,
     "search-exact-jids": 129,
     "contact-conflict": 205,

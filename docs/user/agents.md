@@ -35,12 +35,14 @@ node dist/src/cli.js contact --jid '123450001@lid'
 ```
 
 - Always use `--archived not-true` for triage (`--archived false` hides chats with `archived: null`).
+- Triage with `--unread true`. Without it, the first page is ordered by activity and includes chats you have just answered, which can push out one still waiting.
 - Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone). `latestIncoming` is the latest **stored** incoming message, which the guard checks; with `notNewestByTimestamp: true`, history sync stored it after newer messages. Still guard with its ID, not the newest-by-timestamp one.
 - Re-read without `--max-text` if `textTruncated: true` and you need the full body.
 - Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).
 - `joined` means the answer already covers both JIDs of one person: read, guard and mark it once, with either JID. Do not repeat it under `linkedPeer.jid`. A row's own `jid` is where that message is stored; use it for `--quote-id` and `react` ([identity](identity.md#one-person-one-conversation)).
 - `archived` is the archive answer. With `archivedBasis`, it is in effect from your accepted `archive`/`unarchive` or your acknowledged send; no observation will follow, so do not re-check or repeat it. `archived: null` with `pending.archived` is an unresolved intent: inspect `request --key`, do not repeat ([archive answer](chat-state.md#archive-answer)).
 - `unread` is the read answer. With `unreadBasis`, `unread: false` is in effect from your accepted `read`; a later message ends it, so do not re-check or repeat it. `unread: null` with `pending.unread` is an unresolved intent: do not repeat it ([read answer](chat-state.md#read-answer)).
+- `unreadMessages: {count, atLeast?}` says how many messages are unread; with `atLeast: true` there may be more, and without the field the number is unknown, not zero ([details](chat-state.md#how-many-unread-messages)). To read them, use `messages` or `incoming`; do not use the number as a guard.
 - Add `--observed-only` to `chats` to exclude pending intents, accepted reads and accepted or derived archive state.
 
 ## 4. Send safely

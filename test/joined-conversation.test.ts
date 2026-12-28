@@ -376,6 +376,11 @@ test('chats equals chatView for every person, filter and page, over random pairs
         `seed ${seed}`,
       );
       assert.ok(all.length > people && all.length < people * 2);
+      assert.deepEqual(
+        store.chats(1000, 0, { withMessages: true }).map((chat) => chat.jid),
+        all.map((chat) => chat.jid).filter((jid) => store.lastMessage(jid)),
+        `seed ${seed}`,
+      );
       const views = new Map(
         all.map((chat) => [chat.jid, store.chatView(chat.jid)!]),
       );
@@ -1204,3 +1209,35 @@ test('a list of 6,000 chats stays fast with every mapping known', () =>
     // A plan that rescans all rows for each row takes many seconds.
     assert.ok(performance.now() - start < 2000);
   }));
+
+test('an accepted read of a joined person starts the unread number after both halves', async () => {
+  const { runtime, ev, mark, close } = live((store) => {
+    known(store);
+    store.observeMessage(message(pn, 'p1', base));
+    store.observeChat(row(pn, 0, false));
+    store.observeChat(row(lid, 0, false));
+    for (const n of [1, 2])
+      store.observeMessage(message(lid, `l${n}`, base + n));
+    store.observeChat(row(lid, 2, false));
+    // The newest stored row, so the patch goes to the PN half.
+    store.observeMessage(message(pn, 'own', base + 5, { fromMe: true }));
+  });
+  try {
+    await mark('mark-read', lid, 'fictional-read');
+    const chat = async () =>
+      object(await runtime.execute({ command: 'chat', jid: lid }));
+    assert.equal((await chat()).unread, false);
+    const next = message(lid, 'l3', base + 10);
+    ev.emit('messages.upsert', { messages: [next], type: 'notify' });
+    ev.emit('chats.update', [
+      { id: lid, unreadCount: 1, messages: [{ message: next }] },
+    ]);
+    // The start gave a lower bound, which this read did not go past.
+    assert.deepEqual((await chat()).unreadMessages, {
+      count: 1,
+      atLeast: true,
+    });
+  } finally {
+    await close();
+  }
+});

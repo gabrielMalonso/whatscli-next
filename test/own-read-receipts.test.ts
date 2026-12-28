@@ -1191,7 +1191,10 @@ for (const [name, live, edit] of staysUnread)
     const before = stored(directory, (store) => store.chatView(jid));
     assert.equal(before?.unread, true);
     const { chat, reads, failed } = await upgrade(directory);
-    assert.deepEqual(chat, JSON.parse(JSON.stringify(before)));
+    // The start also gives the chat a number of unread messages.
+    const { unreadMessages: _, ...state } = chat;
+    const { unreadMessages: __, ...stateBefore } = before!;
+    assert.deepEqual(state, JSON.parse(JSON.stringify(stateBefore)));
     assert.deepEqual([reads, failed], [[], []]);
   });
 

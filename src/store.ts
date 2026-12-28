@@ -39,6 +39,17 @@ import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
+import { OwnSendActivity } from './store-own-send.js';
+import { UnreadNumber } from './store-unread.js';
+import {
+  deletionJoin,
+  notResolvedEdit,
+  talkedSql,
+  eitherHalf,
+  newestSql,
+  namedByLidSql,
+  pnDeletedSql,
+} from './store-sql.js';
 import { REACTION_TARGET, createSchema } from './store-schema.js';
 import {
   activityTimestamp,
@@ -158,40 +169,6 @@ const OWN_CLOCK_MARGIN_SECONDS = 2;
 /** WhatsApp Web lists at most this many messages in a message range. */
 const MESSAGE_RANGE_LIMIT = 1000;
 
-/** Joins `d`, the recorded deletion of message `m`; an own one has no participant. */
-const deletionJoin = `LEFT JOIN message_deletions d ON d.jid=m.jid AND d.id=m.id AND d.from_me=m.from_me
-      AND d.participant=CASE WHEN m.from_me=1 THEN '' ELSE m.participant END`;
-
-/** One listing over both halves of a person: `?1` is one JID, `?2` the other or NULL. */
-const eitherHalf = (select: (jid: '?1' | '?2') => string): string =>
-  `${select('?1')} UNION ALL ${select('?2')}`;
-
-/** The newest stored message of a chat, or 0. */
-const newestSql = (jid: string): string =>
-  `COALESCE((SELECT MAX(timestamp) FROM messages WHERE jid=${jid}),0)`;
-
-/**
- * Whether a proven person goes by the LID: once that half has a row and a
- * stored message, unless only our own send established it, which leaves it no
- * send target. Also when the PN half has no row to show (`pnShown`).
- */
-const namedByLidSql = (lid: string, lidRow: string, pnShown: string): string =>
-  `(${lidRow} IS NOT NULL AND (NOT (${pnShown}) OR (
-    EXISTS (SELECT 1 FROM messages WHERE jid=${lid})
-    AND NOT EXISTS (SELECT 1 FROM values_store WHERE category='chat-existence' AND id=${lid}))))`;
-
-/** A PN row whose messages all predate the deletion of the person's LID chat. */
-const pnDeletedSql = (pn: string, lid: string): string =>
-  `COALESCE((SELECT CAST(json AS INTEGER)>=${newestSql(pn)} FROM values_store
-    WHERE category='chat-deleted-through' AND id=${lid}),0)`;
-
-/** Leaves out of a listing each edit envelope `m` already applied to its message. */
-const notResolvedEdit = `NOT EXISTS (
-        SELECT 1 FROM values_store v WHERE v.category='resolved-message-edit'
-        AND v.id=json_array(m.jid,m.id,m.from_me,CASE WHEN m.from_me=1 THEN '' ELSE m.participant END)
-        AND v.json='true'
-      )`;
-
 type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
 
 type UnstoredMessage = { id: string; timestamp: number | null };
@@ -259,6 +236,29 @@ export class Store {
   private readonly countedArrivals = new Map<string, Set<string>>();
   readonly directory: string;
 
+  readonly unreadNumber = new UnreadNumber({
+    transaction: (work) => this.transaction(work),
+    statement: (sql) => this.statement(sql),
+    get: (category, id) => this.get(category, id),
+    set: (category, id, value) => this.set(category, id, value),
+    event: (kind, data) => this.event(kind, data),
+    chat: (jid) => this.chat(jid),
+    halves: (jid) => this.halves(jid),
+    hasIncoming: (jid, id) => this.hasIncoming(jid, id),
+    unstored: (jid, chat) => this.unstoredInState(jid, chat),
+  });
+
+  readonly ownSendActivity = new OwnSendActivity({
+    transaction: (work) => this.transaction(work),
+    statement: (sql) => this.statement(sql),
+    get: (category, id) => this.get(category, id),
+    set: (category, id, value) => this.set(category, id, value),
+    event: (kind, data) => this.event(kind, data),
+    updateMessage: (change) => this.updateMessage(change),
+    observeActivity: (jid, timestamp) =>
+      this.observeActivity(jid, timestamp, 'own-send'),
+  });
+
   constructor(directory: string) {
     this.directory = resolve(directory);
     ensurePrivateDirectory(this.directory);
@@ -311,6 +311,9 @@ export class Store {
       createSchema(this.db);
       this.db.function('chat_kind', { deterministic: true }, (value) =>
         chatKind(String(value)),
+      );
+      this.db.function('person_message', { deterministic: true }, (value) =>
+        Number(isPersonMessage(decodeMessage(String(value)))),
       );
       // The same exact PN/LID test as contactSummary, so SQL pages agree with it.
       this.db.function('contact_jid', { deterministic: true }, (value) =>
@@ -799,9 +802,6 @@ export class Store {
 
   observeChatDeletion(jid: string): void {
     this.dropCliRead(jid);
-    this.statement(
-      `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
-    ).run(jid);
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     // A late receipt for a message from before the deletion reads nothing.
     // WhatsApp keeps one chat per person, under the LID: deleting it covers what
@@ -812,6 +812,10 @@ export class Store {
       ),
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
+    this.unreadNumber.chatDeleted(jid, through);
+    this.statement(
+      `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
+    ).run(jid);
     for (const category of [
       'chat-existence',
       'archive-basis',
@@ -960,6 +964,7 @@ export class Store {
   private markStateChange(jid: string, field: keyof PendingChatState): void {
     const next = (this.get<number>('state-order-last', 'all') ?? 0) + 1;
     this.set('state-order-last', 'all', next);
+    this.unreadNumber.followed(next);
     this.set('state-order', jid, {
       ...this.get<StateOrder>('state-order', jid),
       [field]: next,
@@ -987,8 +992,10 @@ export class Store {
     const state = (half: string) => {
       const pending = this.effectivePending(half);
       const sdkReported = this.get<SdkChatState>('sdk-chat-state', half) ?? {};
+      const chat = decode<Chat>(String(rows.get(half)!.json));
       return {
-        output: chatOutput(decode<Chat>(String(rows.get(half)!.json))),
+        chat,
+        output: chatOutput(chat),
         pending,
         sdkReported,
       };
@@ -1046,6 +1053,7 @@ export class Store {
       ...(readObservation ? { readObservation } : {}),
       ...(readReconciliation ? { readReconciliation } : {}),
       ...(Object.keys(sdkReported).length ? { sdkReported } : {}),
+      ...this.unreadNumber.output(jid, conversation.unread, unread),
       latestIncoming: this.latestIncoming(jid),
       observedAt: Math.max(
         ...[...rows.values()].map((row) => Number(row.observed_at)),
@@ -1463,6 +1471,7 @@ export class Store {
     delete pending.unread;
     this.setOrClear('pending-chat', jid, pending);
     this.set('cli-read', jid, { ...read, accepted } satisfies CliRead);
+    this.unreadNumber.accepted(jid, read);
     this.event('chat-read-effective', { jid, ...this.unreadBasis(jid) });
     return true;
   }
@@ -1541,7 +1550,7 @@ export class Store {
    * Messages as the SDK announces them, before its buffer can hold them back:
    * a chat must not count as read meanwhile, or after a stop that loses them.
    */
-  announceMessages(messages: readonly WAMessage[]): void {
+  announceMessages(messages: readonly WAMessage[], live = false): void {
     for (const message of messages) {
       const { remoteJid: jid, id, fromMe } = message.key ?? {};
       if (!jid || !id || this.isFailedReplay(message)) continue;
@@ -1549,10 +1558,17 @@ export class Store {
         fromMe === false &&
         unreadWeight(message) &&
         !this.hasIncoming(jid, id)
-      )
+      ) {
         // Kept on disk until stored: the SDK acknowledges a message before its
         // buffer delivers it, so one lost in a stop may never come again.
-        this.set('unstored-arrival', `${jid} ${id}`, true);
+        this.set(
+          'unstored-arrival',
+          `${jid} ${id}`,
+          activityTimestamp(message.messageTimestamp) ??
+            Math.floor(Date.now() / 1000),
+        );
+        if (live) this.unreadNumber.announced(message);
+      }
       this.checkCliRead(message);
     }
   }
@@ -1813,7 +1829,7 @@ export class Store {
 
   observeChat(
     chat: ChatUpdate,
-    source: 'snapshot' | 'update' | 'buffered' = 'snapshot',
+    source: 'history' | 'snapshot' | 'update' | 'buffered' = 'snapshot',
     pendingKeys?: Partial<Record<keyof PendingChatState, string | null>>,
     failedReplayTimes?: ReadonlySet<number>,
     peerPendingKeys?: PeerPendingKeys | null,
@@ -1878,7 +1894,7 @@ export class Store {
     }
     const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
     const basis = this.archiveBasis(jid);
-    const stateChange = (field: keyof PendingChatState): void => {
+    const stateChange = (field: keyof PendingChatState): boolean => {
       // Captured without the PN half's current intent: not newer than it.
       const pn =
         peerPendingKeys !== undefined && isLid(jid)
@@ -1891,9 +1907,10 @@ export class Store {
           : this.readIntentKey(pn));
       const captured =
         peerPendingKeys?.jid === pn ? peerPendingKeys?.[field] : null;
-      if (intent && intent !== captured) return;
-      if (this.observationCounts(chat, source))
-        this.markStateChange(jid, field);
+      if (intent && intent !== captured) return false;
+      if (!this.observationCounts(chat, source)) return false;
+      this.markStateChange(jid, field);
+      return true;
     };
     if (
       typeof chat.archived === 'boolean' &&
@@ -1915,7 +1932,7 @@ export class Store {
       if (newer) {
         delete pending.unread;
         delete sdkReported.unread;
-        stateChange('unread');
+        if (stateChange('unread')) this.unreadNumber.observe(jid, chat, source);
       }
       // Unread ends this CLI's `read` in any order; only a newer zero replaces it.
       if (newer || chatOutput(chat).unread) this.set('cli-read', jid, null);
@@ -2025,7 +2042,7 @@ export class Store {
   private trackUnreadObservation(
     jid: string,
     chat: ChatUpdate,
-    source: 'snapshot' | 'update',
+    source: 'history' | 'snapshot' | 'update',
   ): boolean {
     if (chat.unreadCount === -1 || chat.markedAsUnread === true) {
       const marker = this.get<UnreadMarker>('unread-marker', jid);
@@ -2205,6 +2222,7 @@ export class Store {
         readAt,
       });
       this.set('own-read-orphans', jid, orphans.slice(-ORPHAN_RECEIPTS));
+      this.unreadNumber.unknownReceipt(jid, readAt);
       return;
     }
     // One message per ID in a chat; an ambiguous group ID proves nothing.
@@ -2214,7 +2232,6 @@ export class Store {
     if (
       timestamp <= 0 ||
       readAt < timestamp ||
-      timestamp <= (this.get<number>('chat-deleted-through', jid) ?? 0) ||
       // A deleted row no longer looks like a person's message; the increment
       // that counted it proves it was one.
       !(
@@ -2226,6 +2243,11 @@ export class Store {
       )
     )
       return;
+    if (timestamp <= (this.get<number>('chat-deleted-through', jid) ?? 0)) {
+      // It arrived late, after the deletion: a history total may count it.
+      this.unreadNumber.receipt(jid, { timestamp, ids: [key.id] }, readAt);
+      return;
+    }
     const current = this.get<OwnReadCoverage>('own-read', jid);
     const coverage: OwnReadCoverage =
       !current || timestamp > current.timestamp
@@ -2243,6 +2265,7 @@ export class Store {
             readAt: Math.max(readAt, current.readAt),
           };
     this.set('own-read', jid, coverage);
+    this.unreadNumber.receipt(jid, coverage, readAt);
     this.settleOwnRead(jid, coverage, { id: key.id, timestamp }, readAt);
   }
 
@@ -2332,9 +2355,9 @@ export class Store {
       answering !== jid &&
       chatOutput(this.chat(answering)!).unread &&
       Number(
-        this.statement('SELECT activity_timestamp FROM chats WHERE jid=?').get(
-          answering,
-        )?.activity_timestamp ?? 0,
+        this.statement(
+          "SELECT activity_timestamp FROM chats WHERE jid=? AND activity_source<>'own-send'",
+        ).get(answering)?.activity_timestamp ?? 0,
       ) > Math.max(coverage.timestamp, this.newestTimestamp(answering))
     )
       return;
@@ -2499,11 +2522,14 @@ export class Store {
    * chat row is written before the SDK's buffer, the journal and messages after
    * it: a stop in between leaves the last increment only in the row.
    */
-  private unstoredInState(jid: string): UnstoredMessage[] {
+  private unstoredInState(
+    jid: string,
+    chat: ChatUpdate = this.chat(jid) ?? {},
+  ): UnstoredMessage[] {
     const unpaired = this.get<UnstoredMessage[]>('unpaired-upserts', jid) ?? [];
     return [
       ...unpaired.filter(({ id }) => !this.hasIncoming(jid, id)),
-      ...this.unstoredMessages(jid, this.chat(jid) ?? {}),
+      ...this.unstoredMessages(jid, chat),
     ];
   }
 
@@ -2948,15 +2974,16 @@ export class Store {
     jid: string,
     value: Chat['conversationTimestamp'],
     source: ActivitySource,
-  ): void {
+  ): boolean {
     const timestamp = activityTimestamp(value);
-    if (timestamp === null) return;
+    if (timestamp === null) return false;
     // Preserve the maximum event time; late history and metadata arrival time cannot bump it.
     // Equal timestamps choose a stable field provenance regardless of observation order.
-    this.statement(
+    const { changes } = this.statement(
       `UPDATE chats SET activity_timestamp=?,activity_source=? WHERE jid=? AND
       (activity_timestamp IS NULL OR activity_timestamp<? OR (activity_timestamp=? AND activity_source>?))`,
     ).run(timestamp, source, jid, timestamp, timestamp, source);
+    return Number(changes) > 0;
   }
 
   failedReplayTimes(
@@ -3050,6 +3077,12 @@ export class Store {
       );
       values.push(...filters.kinds);
     }
+    // The person's row, whichever half has the messages and gives it its name.
+    if (filters.withMessages)
+      clauses.push(`jid<>'status@broadcast' AND jid IN (
+        SELECT jid FROM talked
+        UNION ALL SELECT lid FROM known WHERE pn IN (SELECT jid FROM talked)
+        UNION ALL SELECT pn FROM known WHERE lid IN (SELECT jid FROM talked))`);
     // Reading state from every row is most of the cost: only what a filter needs.
     const fields = (['unread', 'archived'] as const).filter(
       (field) => filters[field] !== undefined,
@@ -3099,6 +3132,7 @@ export class Store {
           JOIN (SELECT lid,MIN(pn) AS pn FROM identity_mappings GROUP BY lid HAVING MIN(pn)=MAX(pn)) b
           ON b.lid=a.lid AND b.pn=a.pn
       ),
+      ${filters.withMessages ? talkedSql : ''}
       person AS MATERIALIZED (
         SELECT k.pn,k.lid,l.jid AS lid_row,${pnDeletedSql('k.pn', 'k.lid')} AS pn_deleted,
           (${newestSql('k.lid')},COALESCE(l.activity_timestamp,0))>=
@@ -3221,6 +3255,7 @@ export class Store {
           !unreadWeight(stored) ||
           activityTimestamp(stored.messageTimestamp) !==
             activityTimestamp(message.messageTimestamp));
+      if (source === undefined) this.unreadNumber.fromHistory(message);
       this.writeObservedMessage(message, chatObserved);
       this.retryMessageEdits(message.key);
       // Group history sync can carry the author only on the message, not its key.
@@ -3333,9 +3368,12 @@ export class Store {
       delete merged.messageStubParameters;
     }
     const timestamp = toNumber(merged.messageTimestamp ?? 0);
-    const inserted = this.statement(
-      'INSERT OR REPLACE INTO messages VALUES (?,?,?,?,?,?)',
-    ).run(jid, id, Number(fromMe), participantSlot, timestamp, encode(merged));
+    // A row written again keeps its rowid, its place within its second.
+    const written = this.statement(
+      `INSERT INTO messages VALUES (?,?,?,?,?,?)
+        ON CONFLICT(jid,id,from_me,participant)
+        DO UPDATE SET timestamp=excluded.timestamp,json=excluded.json RETURNING rowid`,
+    ).get(jid, id, Number(fromMe), participantSlot, timestamp, encode(merged));
     if (!fromMe) {
       this.recordArrival(jid, id, participantSlot, level);
       this.set('unstored-arrival', `${jid} ${id}`, null);
@@ -3345,7 +3383,7 @@ export class Store {
       this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
         Number(previousRow.rowid),
       );
-    this.indexMessage(Number(inserted.lastInsertRowid), jid, timestamp, merged);
+    this.indexMessage(Number(written!.rowid), jid, timestamp, merged);
     // Seeing a message proves the conversation exists, not its archive/read state.
     if (chatObserved) this.observeChatExistence(jid);
     if (chatObserved)
@@ -3369,6 +3407,10 @@ export class Store {
     }
     if (message.status !== null && message.status !== undefined)
       this.receipt(message.key, message.status);
+    // Its acceptance may have arrived first. After the receipt above, which may
+    // establish the chat.
+    if (fromMe && !chatObserved && !previousRow)
+      this.ownSendActivity.stored(jid, id);
   }
 
   private messageRow(key: WAMessageKey) {
@@ -3688,7 +3730,7 @@ export class Store {
     };
   }
 
-  /** Receipt updates can reorder equal-second rowids; keep the whole newest boundary. */
+  /** Older builds reordered equal-second rowids; keep the whole newest boundary. */
   chatMutationMessages(jid: string): WAMessage[] {
     return this.statement(
       `SELECT json FROM messages WHERE jid=? AND timestamp=(
@@ -4764,33 +4806,8 @@ export class Store {
           request.route,
         );
       this.unarchiveForOwnSend(request.key, destination, key.id);
+      this.ownSendActivity.accepted(destination, key.id);
     }
-  }
-
-  /**
-   * A group reports only per-participant receipts, never a message status. Any
-   * device's receipt for a reaction this CLI sent proves the server accepted
-   * it, which is when it may show; it says nothing about the other members.
-   */
-  observeReactionReceipt(key: WAMessageKey): void {
-    const { remoteJid, id, fromMe } = key;
-    if (fromMe !== true || !id || !remoteJid?.endsWith('@g.us')) return;
-    const waiting = this.statement(
-      "SELECT json FROM requests WHERE json_extract(json,'$.messageId')=?",
-    )
-      .all(id)
-      .map((row) => decode<RequestRecord>(String(row.json)))
-      .some(
-        ({ operation, acceptance }) =>
-          operation.kind === 'react' &&
-          operation.jid === remoteJid &&
-          acceptance === 'unknown',
-      );
-    if (waiting)
-      this.updateMessage({
-        key: { remoteJid, id, fromMe },
-        update: { status: proto.WebMessageInfo.Status.SERVER_ACK },
-      });
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */

@@ -213,8 +213,9 @@ const chats = [
     activity: { timestamp: 1699999800, source: 'message.messageTimestamp' },
   },
   {
-    ...row({ id: group }),
+    ...row({ id: group, unreadCount: 1 }),
     pending: {},
+    unreadMessages: { count: 3, atLeast: true },
     latestIncoming: null,
     observedAt,
     activity: { timestamp: null, source: null },

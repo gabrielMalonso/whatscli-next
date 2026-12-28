@@ -682,3 +682,56 @@ test('SQL contact lookup equals a brute-force oracle over summaries, including c
     store.close();
   }
 });
+
+test('--with-messages lists what lastMessage names, in full pages, and changes nothing else', () => {
+  const store = new Store(temporary());
+  const text = (jid: string, id: string, at: number, fromMe = false) =>
+    store.observeMessage(incoming(jid, id, at, fromMe));
+  try {
+    seed(store);
+    const talked = (limit = 100, offset = 0) =>
+      store
+        .chats(limit, offset, { withMessages: true })
+        .map((chat) => chat.jid);
+    store.db.exec(
+      'DELETE FROM messages; DELETE FROM message_text; DELETE FROM message_deletions; DELETE FROM message_arrivals',
+    );
+    assert.deepEqual(talked(), []);
+    // Only a reaction, a system notice or a status post: not listed.
+    store.observeMessage({
+      key: { remoteJid: lidNoName, id: 'reaction', fromMe: true },
+      messageTimestamp: 10,
+      message: {
+        reactionMessage: { key: { remoteJid: lidNoName, id: 'x' }, text: '👍' },
+      },
+    });
+    store.observeMessage({
+      key: { remoteJid: newsletter, id: 'stub', fromMe: false },
+      messageTimestamp: 10,
+      messageStubType: proto.WebMessageInfo.StubType.GROUP_CREATE,
+    });
+    text(status, 'post', 10);
+    assert.deepEqual(talked(), []);
+    text(group, 'theirs', 10);
+    text(lidConflict, 'mine', 10, true);
+    // Under the PN of a person the LID half may name.
+    text(pnJoao, 'moved', 10);
+    const all = store.chats(100, 0, {}, ['last-message']);
+    const expected = all
+      .filter((chat) => chat.lastMessage && chat.jid !== status)
+      .map((chat) => chat.jid);
+    assert.equal(expected.length, 3);
+    assert.deepEqual(talked(), expected);
+    assert.deepEqual([...talked(2), ...talked(2, 2)], expected);
+    // A cleared chat keeps its deleted messages here, and so stays listed.
+    store.deleteMessages({ jid: group, all: true });
+    assert.ok(store.lastMessage(group));
+    assert.ok(talked().includes(group));
+  } finally {
+    store.close();
+  }
+  assert.throws(
+    () => parseCommand({ command: 'chats', withMessages: 'true' }),
+    /withMessages must be boolean/,
+  );
+});
