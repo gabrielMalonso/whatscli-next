@@ -28,7 +28,7 @@ Logic already in the CLI, on API the original Baileys 7.2.0 and 7.3.1 export:
 - **Encrypted edits** (`src/message-edits.ts`): `messageSecretCrypto.decryptAddon` with the `Message Edit` use case, once per author pair. The higher-level `decryptMessageAddon` is not used: it is asynchronous, resolves authors by itself and enforces an edit window, so it would change which edits apply.
 - **Archive and read ranges** (`src/store.ts`): both are ready `SyncActionMessageRange` objects. The SDK checks and normalizes only a message list, so the CLI refuses a missing timestamp or group author and normalizes `participant` itself. See [read/unread](read-unread.md).
 
-`src/` still needs the fork for the `app-state.update` event and its types, `chatModify`'s `requestId`, and `sendMessage`'s `additionalAttributes`.
+`src/` still needs the fork for the `app-state.update` event and its types, `chatModify`'s `requestId`, and `sendMessage`'s `additionalAttributes`. It also relies on two fork behaviors listed above: the skipped `REMOVE` records and the `isRealMessage` fix.
 
 ## Verify or update
 

@@ -167,8 +167,8 @@ async function anaWritesToGroup(
 }
 
 /**
- * MESSAGE_EDIT envelope as a WhatsApp phone encrypts it (the SDK has no
- * encryptor): the inverse of the SDK's decryptMessageEdit.
+ * WhatsApp's MESSAGE_EDIT encryption, written independently of the SDK's
+ * `messageSecretCrypto` so that it also checks the key derivation.
  */
 function encryptEdit(
   original: proto.IMessageKey & { id: string },
