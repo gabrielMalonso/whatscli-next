@@ -1,6 +1,6 @@
 import { attachment, summary, tick } from './tui-bubble.js';
 import { formatPhone } from './tui-chats.js';
-import { filters, searchMinimum } from './tui-model.js';
+import { filters } from './tui-model.js';
 import type { Model } from './tui-model.js';
 import {
   avatar,
@@ -21,6 +21,7 @@ import {
   wrapSpans,
 } from './tui-screen.js';
 import type { Span } from './tui-screen.js';
+import { searchMinimum } from './tui-search.js';
 import type {
   ChatRow,
   Filter,

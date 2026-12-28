@@ -90,6 +90,16 @@ function write(box: HTMLTextAreaElement): void {
   box.setSelectionRange(box.value.length, box.value.length);
 }
 
+/** As in app.css: only one pane fits. */
+const narrow = matchMedia('(max-width: 760px)');
+const onNarrow = (listener: () => void): (() => void) => {
+  narrow.addEventListener('change', listener);
+  return () => narrow.removeEventListener('change', listener);
+};
+
+/** Over everything, also an open photo. */
+const showAbove = (notice: HTMLElement | null): void => notice?.showPopover();
+
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
 function Chats({
   account,
@@ -102,12 +112,14 @@ function Chats({
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(false);
+  const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   // Coming back to an account whose conversation stayed open is like opening it.
   useLayoutEffect(() => {
-    if (box.current) write(box.current);
+    // With one pane, the list is on screen, and a hidden box must not take the keyboard.
+    if (box.current && !narrow.matches) write(box.current);
   }, []);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
@@ -146,6 +158,7 @@ function Chats({
             title={opened.title}
             messageId={opened.messageId}
             turn={opened.turn}
+            shown={reading || !onePane}
             people={model.people}
             writing={writing}
             box={box}
@@ -208,7 +221,7 @@ export function App({
         <Details account={current} />
       )}
       {asked && (
-        <p className="closing" role="alert">
+        <p className="closing" popover="manual" ref={showAbove} role="alert">
           Enviando uma mensagem. Feche de novo para sair assim mesmo.
         </p>
       )}

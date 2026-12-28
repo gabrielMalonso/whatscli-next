@@ -16,6 +16,7 @@ use tokio::time::timeout;
 
 use crate::action::{ActionCommand, Failed};
 use crate::help::{self, Help};
+use crate::media::{Media, MediaRequest, fetch};
 use crate::private::socket_path;
 use crate::protocol::{Answer, Fault, Include, ReadCommand, act, exchange, prepare_action};
 use crate::settings::{AccountSettings, Place, RemoteDirectory};
@@ -367,6 +368,23 @@ impl Account {
         timeout(self.options.timeout, work)
             .await
             .unwrap_or(Err(Fault::Timeout))
+    }
+
+    /// One file for the interface, which decides how many come at once.
+    pub async fn media(&self, request: &MediaRequest) -> Result<Media, Fault> {
+        let link = self.link().ok_or(Fault::NotConnected)?;
+        let result = fetch(
+            &link.socket,
+            request,
+            &self.settings.number,
+            link.pid,
+            self.options.media_wait,
+        )
+        .await;
+        if let Err(fault) = &result {
+            self.doubt(&link, fault);
+        }
+        result
     }
 
     /// Another process or account answered: nothing more is asked until it is confirmed again.

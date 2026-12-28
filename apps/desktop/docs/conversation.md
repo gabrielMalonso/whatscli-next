@@ -8,7 +8,7 @@
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
-- **Media**: a line with the kind, the file name and the size, above its caption. The media step goes inside `Attachment` in `Row.tsx`.
+- **Media**: photos, stickers and audio show in place ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
 
 Message text is untrusted: it is parsed to a tree and drawn as text, never as HTML, and characters that are invisible or reorder text are removed.
@@ -52,8 +52,7 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 - A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
 - A group where only administrators write is not known before sending.
 - **Edited messages** show their current text without a mark. The runtime says that a message was edited only when it does not have the original.
-- **Duration of audio and video**: the runtime does not give it.
-- A photo, a file or a poll shows only what the runtime projects as text: the content of polls, places and events is not there.
+- The content of polls, places and events is not there: the runtime does not give it.
 - "Hoje" and "Ontem" change with the next message or change, not at midnight.
 - Messages that a history sync adds in the middle of what is already loaded, neither among the newest nor near what is on screen, show only when the chat is opened again.
 - WebKit keeps the memory of a closed chat for the next one instead of returning it to the system.

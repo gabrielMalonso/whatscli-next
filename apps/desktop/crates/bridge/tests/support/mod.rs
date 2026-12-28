@@ -129,6 +129,7 @@ pub fn options() -> Options {
         ssh: "/nonexistent/ssh".into(),
         timeout: Duration::from_millis(400),
         action_timeout: Duration::from_millis(600),
+        media_wait: Duration::from_millis(400),
         interval: Duration::from_millis(30),
         hidden_interval: Duration::from_secs(60),
         retry: Duration::from_millis(50),

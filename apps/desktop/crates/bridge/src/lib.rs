@@ -5,26 +5,29 @@
 mod account;
 mod action;
 mod help;
+mod media;
 mod private;
 mod protocol;
 pub mod settings;
 mod tunnel;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
+pub use media::{Media, MediaRequest};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
 
@@ -49,6 +52,8 @@ pub struct Options {
     /// For the answer to an action. The runtime can wait for WhatsApp that long, and the CLI's
     /// own clients wait the same.
     pub action_timeout: Duration,
+    /// For each part of a file. The runtime itself gives WhatsApp and the phone 60 s each.
+    pub media_wait: Duration,
     /// Between journal reads while the window is visible, and while it is hidden.
     pub interval: Duration,
     pub hidden_interval: Duration,
@@ -65,6 +70,7 @@ impl Default for Options {
             ssh: "ssh".into(),
             timeout: Duration::from_secs(8),
             action_timeout: Duration::from_secs(120),
+            media_wait: Duration::from_secs(65),
             interval: Duration::from_secs(1),
             hidden_interval: Duration::from_secs(10),
             retry: Duration::from_secs(3),
@@ -79,6 +85,8 @@ pub struct Bridge {
     visible: Arc<AtomicBool>,
     tasks: Mutex<JoinSet<()>>,
     acting: AtomicUsize,
+    /// The files on their way, by the ticket the interface gave each.
+    media: Lock<HashMap<String, oneshot::Sender<()>>>,
 }
 
 /// Counts one action until it ends, however it ends.
@@ -122,6 +130,7 @@ impl Bridge {
             visible,
             tasks: Mutex::new(tasks),
             acting: AtomicUsize::new(0),
+            media: Lock::default(),
         }
     }
 
@@ -165,6 +174,33 @@ impl Bridge {
     /// Whether an action still waits for its answer.
     pub fn is_acting(&self) -> bool {
         self.acting.load(Ordering::Relaxed) > 0
+    }
+
+    /// Brings one file of a message, until `cancel_media` names its ticket.
+    pub async fn media(
+        &self,
+        account: &str,
+        ticket: String,
+        request: MediaRequest,
+    ) -> Result<Media, Fault> {
+        let account = self.find(account)?;
+        let (stop, stopped) = oneshot::channel();
+        // Using a ticket again drops the earlier `stop`, which ends that transfer.
+        self.tickets().insert(ticket.clone(), stop);
+        let result = tokio::select! {
+            result = account.media(&request) => result,
+            _ = stopped => return Err(Fault::Closed),
+        };
+        self.tickets().remove(&ticket);
+        result
+    }
+
+    pub fn cancel_media(&self, ticket: &str) {
+        self.tickets().remove(ticket);
+    }
+
+    fn tickets(&self) -> MutexGuard<'_, HashMap<String, oneshot::Sender<()>>> {
+        self.media.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Reads the journals less often while nobody sees the window.
