@@ -467,8 +467,11 @@ mod tests {
             title("9000@lid", Value::Null, Value::Null),
             "Contato sem nome"
         );
-        let phone = json!({ "phone": "+5511987654321", "mapping": "known", "labels": [] });
-        assert_eq!(title("9000@lid", Value::Null, phone), "+55 11 98765-4321");
+        let phone = json!({ "phone": "+12025550101", "mapping": "known", "labels": [] });
+        assert_eq!(title("9000@lid", Value::Null, phone), "+1 202 555-0101");
+        // No area code of Brazil is 00, so these are nobody's.
+        assert_eq!(format_phone("+5500900000000"), "+55 00 90000-0000");
+        assert_eq!(format_phone("+550000000000"), "+55 00 0000-0000");
         let group = "12036300000000@g.us";
         assert_eq!(title(group, json!("Clube"), Value::Null), "Clube");
         assert_eq!(title(group, Value::Null, Value::Null), "Grupo sem nome");
