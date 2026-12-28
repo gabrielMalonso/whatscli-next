@@ -31,7 +31,13 @@ export type ReadCommand =
     }
   | { command: 'status' }
   | { command: 'chat' | 'contact'; jid: string }
-  | { command: 'messages'; jid: string; limit: number; offset: number }
+  | {
+      command: 'messages';
+      jid: string;
+      limit: number;
+      offset: number;
+      include?: 'media-preview'[];
+    }
   | { command: 'search'; query: string; limit: number; offset: number }
   | { command: 'events'; after: number; tail?: number; kind: string }
   | { command: 'request'; key: string };
@@ -66,6 +72,35 @@ export type Act = (account: string, command: ActionCommand) => Promise<unknown>;
 
 export const act: Act = (account, command) =>
   invoke('act', { account, command });
+
+/** Which file of which message, and how it will be shown. */
+export type MediaRequest = {
+  jid: string;
+  messageId: string;
+  fromMe: boolean;
+  participant?: string;
+  /** The phone may be asked for a file WhatsApp no longer has. */
+  reupload?: boolean;
+  show: 'image' | 'audio';
+};
+
+/** A whole file, in memory only. The Rust side tells its type from its bytes. */
+export async function bringMedia(
+  account: string,
+  ticket: string,
+  request: MediaRequest,
+): Promise<Blob> {
+  const answer = new Uint8Array(
+    await invoke<ArrayBuffer>('media', { account, ticket, request }),
+  );
+  const end = answer.indexOf(0);
+  const type = new TextDecoder().decode(answer.subarray(0, end));
+  return new Blob([answer.subarray(end + 1)], { type });
+}
+
+/** Ends the transfer with that ticket, if it still runs. */
+export const cancelMedia = (ticket: string): void =>
+  void invoke('cancel_media', { ticket });
 
 const changeListeners = new Map<string, Set<() => void>>();
 

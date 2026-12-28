@@ -1,6 +1,7 @@
 //! Invented accounts that answer like a whatscli-next runtime. No name, number or message
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
+mod media;
 mod sending;
 
 use std::io;
@@ -353,19 +354,34 @@ impl World {
             (
                 false,
                 captioned(
-                    media("imageMessage", "image/jpeg", None, Some(284_000)),
-                    "Uma foto com *legenda*",
+                    media::tall(),
+                    "Uma foto com *legenda*, comprida o bastante para passar da largura da foto e quebrar",
                 ),
+            ),
+            (true, media::wide()),
+            (
+                false,
+                captioned(media::tall(), "Só o celular ainda tem esta"),
+            ),
+            (false, captioned(media::wide(), "Esta não existe mais")),
+            (false, captioned(media::wide(), "Esta falha no meio")),
+            (true, captioned(media::tall(), "Esta demora")),
+            (
+                false,
+                json!({
+                    "contentType": "imageMessage",
+                    "media": { "mimetype": "image/jpeg", "fileName": null, "bytes": 90_000, "viewOnce": true },
+                }),
             ),
             (
                 true,
                 media("videoMessage", "video/mp4", None, Some(5_200_000)),
             ),
             (false, media("ptvMessage", "video/mp4", None, Some(900_000))),
-            (
-                false,
-                media("audioMessage", "audio/ogg; codecs=opus", None, Some(41_000)),
-            ),
+            (false, media::voice(false)),
+            (false, media::voice(true)),
+            (true, media::song()),
+            (false, media::broken_voice()),
             (
                 true,
                 media(
@@ -375,7 +391,12 @@ impl World {
                     Some(1_240_000),
                 ),
             ),
-            (false, media("stickerMessage", "image/webp", None, None)),
+            (false, media::sticker()),
+            (true, media::sticker()),
+            (
+                false,
+                media("lottieStickerMessage", "application/was", None, None),
+            ),
             (
                 false,
                 json!({
@@ -501,20 +522,18 @@ impl World {
             })
         };
         let content = match index % 17 {
-            4 => media(
-                "imageMessage",
-                "image/jpeg",
-                None,
-                284_000,
-                json!("A vitrine nova"),
-            ),
-            7 => media(
-                "audioMessage",
-                "audio/ogg; codecs=opus",
-                None,
-                41_000,
-                Value::Null,
-            ),
+            4 => {
+                let mut photo = if index.is_multiple_of(2) {
+                    media::tall()
+                } else {
+                    media::wide()
+                };
+                if index.is_multiple_of(3) {
+                    photo["text"] = json!("A vitrine nova");
+                }
+                photo
+            }
+            7 => media::voice(index.is_multiple_of(2)),
             10 => media(
                 "documentMessage",
                 "application/pdf",
@@ -523,7 +542,7 @@ impl World {
                 Value::Null,
             ),
             13 => media("videoMessage", "video/mp4", None, 5_200_000, Value::Null),
-            15 => media("stickerMessage", "image/webp", None, 22_000, Value::Null),
+            15 => media::sticker(),
             5 | 11 => {
                 let quoted = &before[1];
                 json!({
@@ -687,11 +706,18 @@ impl World {
                     .chain(named.and_then(|chat| self.other(chat)));
                 let mut messages: Vec<&Value> = halves.flat_map(|chat| &chat.messages).collect();
                 messages.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
+                let preview = !request["include"].is_null();
                 messages
                     .into_iter()
                     .skip(number("offset", 0))
                     .take(number("limit", 20))
                     .cloned()
+                    .map(|mut message| {
+                        if preview {
+                            media::preview(&mut message);
+                        }
+                        message
+                    })
                     .collect()
             }
             "search" => {
@@ -724,6 +750,14 @@ impl World {
                     .map_or(0, |tail| rows.len().saturating_sub(tail as usize));
                 rows.into_iter().skip(skip).take(100).cloned().collect()
             }
+            "download" => match self.download(&request) {
+                Ok(data) => data,
+                Err((code, reason)) => {
+                    let mut answer = refuse(code, reason);
+                    answer["details"] = json!({ "reason": reason });
+                    return answer;
+                }
+            },
             "request" => self.request(text("key")).unwrap_or_default(),
             _ => return refuse("INVALID_ARGUMENT", "Unknown command"),
         };
@@ -1050,5 +1084,10 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         Some(lock().answer(&line))
     };
     let Some(answer) = answer else { return Ok(()) };
-    stream.write_all(format!("{answer}\n").as_bytes()).await
+    stream.write_all(format!("{answer}\n").as_bytes()).await?;
+    let file = lock().file(&line);
+    match file {
+        Some(file) if answer["ok"] == true => media::stream(&mut stream, &answer["id"], file).await,
+        _ => Ok(()),
+    }
 }

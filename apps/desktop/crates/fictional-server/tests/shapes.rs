@@ -73,6 +73,9 @@ fn answers_have_the_shapes_of_the_cli() {
             }
             let rows = ask(json!({ "command": "messages", "jid": chat["jid"], "limit": 100 }));
             assert!(!rows.as_array().unwrap().is_empty());
+            ask(json!({
+                "command": "messages", "jid": chat["jid"], "limit": 100, "include": ["media-preview"],
+            }));
         }
         let found = ask(json!({ "command": "search", "query": "OBRIGADO", "limit": 100 }));
         assert!(!found.as_array().unwrap().is_empty());
