@@ -74,6 +74,8 @@ export type RequestRecord = {
   readonly quote?: QuoteSnapshot;
   /** The reacted message, as its key went to the SDK. */
   readonly target?: ReactionTarget;
+  /** The half of a proven person a mark patched, when not the JID it names. */
+  readonly patchJid?: string;
   attempt: 'uncertain' | 'sdk-returned';
   acceptance: 'unknown' | 'server-ack';
   delivery: 'unknown' | 'delivered';
@@ -186,9 +188,15 @@ export type ChatExistence = {
   establishedAt: number;
 };
 
+/** One person's two JIDs, read as one conversation; `jid` names it in `chats`. */
+export type Joined = { jid: string; jids: [lid: string, pn: string] };
+
+/** Position of a chat's last read and archive changes among all chats' changes. */
+export type StateOrder = Partial<Record<keyof PendingChatState, number>>;
+
 /**
- * A visibility hint for the other half of a known PN/LID pair. Only local
- * values observed under the peer's own exact JID; nothing is combined.
+ * The other half of a known PN/LID pair. `observedChat`, `hasMessages` and
+ * `activity` are that half's own; the rest answers for the joined conversation.
  */
 export type LinkedPeer =
   | { mapping: 'unknown' | 'conflict'; jid: null }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
-import { chatKind } from '../src/identity.js';
+import { chatKind, isLid, isPn } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
@@ -84,9 +84,9 @@ test('chats --kind filters by exact JID server before paging; the default still 
       status,
       lidNoName,
       group,
+      // João's PN chat is the same person: one row, named by the LID.
       lidJoao,
       lidConflict,
-      pnJoao,
       newsletter,
     ]);
     // Without --include, rows are unchanged.
@@ -98,7 +98,6 @@ test('chats --kind filters by exact JID server before paging; the default still 
       lidNoName,
       lidJoao,
       lidConflict,
-      pnJoao,
     ]);
     // Pagination counts only matching rows: status and the group no longer occupy page slots.
     assert.deepEqual(jids(store.chats(2, 1, { kinds: ['direct'] })), [
@@ -115,7 +114,7 @@ test('chats --kind filters by exact JID server before paging; the default still 
     // Kind combines with state filters.
     assert.deepEqual(
       jids(store.chats(100, 0, { unread: true, kinds: ['direct'] })),
-      [lidNoName, lidJoao, lidConflict, pnJoao],
+      [lidNoName, lidJoao, lidConflict],
     );
   } finally {
     store.close();
@@ -169,10 +168,10 @@ test('chats --include contact gives observed labels with provenance; phone never
     assert.ok(
       joao.labels.every((label) => typeof label.observedAt === 'number'),
     );
+    // The PN gets the same labels, but the person has one row.
+    assert.equal(rows.has(pnJoao), false);
     assert.deepEqual(
-      (rows.get(pnJoao) as { labels: { jid: string }[] }).labels.map(
-        (label) => label.jid,
-      ),
+      store.contactSummary(pnJoao)?.labels.map((label) => label.jid),
       [pnJoao, lidJoao],
     );
     // Conflict: only the exact LID's own label, and no phone.
@@ -204,6 +203,9 @@ test('chats --include last-message is the first messages row without text, inclu
   const store = new Store(temporary());
   try {
     seed(store);
+    const deleted = incoming(pnOther, 'del-2', 200);
+    store.observeMessage(deleted);
+    store.deleteMessages({ keys: [deleted.key] });
     const rows = store.chats(100, 0, { kinds: ['direct'] }, [
       'last-message',
     ]) as Row[];
@@ -219,12 +221,15 @@ test('chats --include last-message is the first messages row without text, inclu
       store.messageView(store.messages(lidJoao, 1)[0]!).id,
     );
     // A deleted row has no readable content type.
-    assert.deepEqual(last.get(pnJoao), {
-      id: 'del-1',
+    assert.deepEqual(last.get(pnOther), {
+      id: 'del-2',
       fromMe: false,
-      timestamp: 300,
+      timestamp: 200,
       contentType: null,
     });
+    // Either JID of a proven person answers with the conversation's last message.
+    assert.equal(last.has(pnJoao), false);
+    assert.deepEqual(store.lastMessage(pnJoao), last.get(lidJoao));
     assert.equal(last.get(lidNoName), null);
     assert.doesNotMatch(JSON.stringify(rows), /FICTIONAL_BODY/);
   } finally {
@@ -246,15 +251,16 @@ test('contacts lookup matches observed labels and known phone digits only, with 
         observedChat,
         matchedFields,
       })),
-      [
-        { jid: lidJoao, observedChat: true, matchedFields: ['name', 'notify'] },
-        { jid: pnJoao, observedChat: true, matchedFields: ['name', 'notify'] },
-      ],
+      [{ jid: lidJoao, observedChat: true, matchedFields: ['name', 'notify'] }],
     );
+    assert.deepEqual(joao[0]?.joined, {
+      jid: lidJoao,
+      jids: [lidJoao, pnJoao],
+    });
     assert.deepEqual(joao[0]?.contact, store.contactSummary(lidJoao));
     assert.deepEqual(
       search('joao', 1, 1).map((row) => row.jid),
-      [pnJoao],
+      [],
     );
     // The conflicting LID does not inherit "Beatriz Other"; the PN without a chat sorts last.
     assert.deepEqual(
@@ -278,10 +284,7 @@ test('contacts lookup matches observed labels and known phone digits only, with 
         jid,
         matchedFields,
       ]),
-      [
-        [lidJoao, ['phone']],
-        [pnJoao, ['phone']],
-      ],
+      [[lidJoao, ['phone']]],
     );
     assert.deepEqual(
       search('5550102').map((row) => row.jid),
@@ -429,13 +432,13 @@ test('offline CLI triage: kind, include and contacts lookup through the daemon',
   assert.equal((rows[1]?.contact as { phone: string }).phone, '+12025550101');
   assert.deepEqual(
     ((await cli(directory, 'chats', '--kind', 'all')).data as Row[]).length,
-    7,
+    6,
   );
   const lookup = await cli(directory, 'contacts', '--query', 'joão');
   assert.equal(lookup.ok, true);
   assert.deepEqual(
     (lookup.data as Row[]).map((row) => row.jid),
-    [lidJoao, pnJoao],
+    [lidJoao],
   );
   for (const args of [
     ['chats', '--kind', 'direct,person'],
@@ -606,12 +609,32 @@ test('SQL contact lookup equals a brute-force oracle over summaries, including c
         .all()
         .map((row) => [String(row.jid), Number(row.activity_timestamp) || 0]),
     );
+    // A proven pair is one candidate. No message is stored here, so the LID
+    // names it only when just that half has a chat.
+    const pairOf = (jid: string) => {
+      const { status, pn, lid } = store.contactView(jid).mapping;
+      return status === 'known' ? { pn: pn!, lid: lid! } : null;
+    };
+    const candidates = new Map<string, { observed: boolean; at: number }>();
+    for (const jid of jids) {
+      const pair = isPn(jid) || isLid(jid) ? pairOf(jid) : null;
+      const halves = pair ? [pair.pn, pair.lid] : [jid];
+      const name =
+        pair && activity.has(pair.lid) && !activity.has(pair.pn)
+          ? pair.lid
+          : halves[0]!;
+      candidates.set(name, {
+        observed: halves.some((half) => activity.has(half)),
+        at: Math.max(...halves.map((half) => activity.get(half) ?? 0)),
+      });
+    }
+    assert.ok(candidates.size < jids.size);
     const oracle = (query: string) => {
       const text = fold(query.trim());
       const digits = /^\+?[\d\s().-]+$/.test(query.trim())
         ? query.replace(/\D/g, '')
         : '';
-      return [...jids]
+      return [...candidates.keys()]
         .flatMap((jid) => {
           const contact = store.contactSummary(jid);
           if (!contact) return [];
@@ -621,11 +644,11 @@ test('SQL contact lookup equals a brute-force oracle over summaries, including c
           return matched ? [jid] : [];
         })
         .sort((a, b) => {
-          const x = activity.has(a) ? activity.get(a)! : -1;
-          const y = activity.has(b) ? activity.get(b)! : -1;
+          const x = candidates.get(a)!;
+          const y = candidates.get(b)!;
           return (
-            Number(activity.has(b)) - Number(activity.has(a)) ||
-            y - x ||
+            Number(y.observed) - Number(x.observed) ||
+            y.at - x.at ||
             (a < b ? -1 : a > b ? 1 : 0)
           );
         });

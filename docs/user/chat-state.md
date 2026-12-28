@@ -14,14 +14,14 @@ These commands send a WhatsApp app-state patch through Baileys using stored mess
 Pass `--if-latest-incoming ID|none` on `read`, `unread`, `archive`, or `unarchive` to prevent acting over a reply that arrived after you last looked:
 
 - Pass the ID of the last incoming user message **whose content you actually read** (or `none` if none existed; never pass a message with `available: false`).
-- The daemon checks `latestIncoming` (the most recently **stored** incoming user message in that exact JID) immediately before persisting the intent and building the patch.
+- The daemon checks `latestIncoming` (the most recently **stored** incoming user message in the chat, in both halves of a [joined person](#a-person-with-two-jids)) immediately before persisting the intent and building the patch.
 - Stored order is not timestamp order: history sync can store an older message after a live reply. Then `latestIncoming` carries `notNewestByTimestamp: true`, and `messages` shows newer messages than it. The index is not broken and `latestIncoming.id` is still the ID the guard expects; passing the newest-by-timestamp ID instead is refused with `newer-incoming`.
 - The guard is part of the durable intent: exact-key replay returns the original record without re-checking; changing, adding, or dropping the guard on an existing key returns `KEY_CONFLICT`.
-- Coverage is local and exact-JID only. If `chat --jid` shows a `linkedPeer` with `mapping: "known"`, inspect and guard the peer JID separately.
+- Coverage is local only. It includes the other JID of a person only while the mapping is `known`.
 
 ### What counts as incoming
 
-Counts: any `fromMe: false` message in that exact JID, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed), except a `CIPHERTEXT` row whose content did arrive and is only a reaction or a protocol/edit envelope.
+Counts: any `fromMe: false` message in the chat, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed), except a `CIPHERTEXT` row whose content did arrive and is only a reaction or a protocol/edit envelope.
 
 - While any counted incoming message in the chat has `available: false` (undecryptable/missing content), the guard refuses with `reason: "unavailable-incoming"` and lists them in `details.unavailableIncoming`.
 - When an unavailable message later gains content, it moves to the newest storage position so it will not be skipped.
@@ -43,16 +43,24 @@ node dist/src/cli.js incoming --jid '12025550101@s.whatsapp.net' --after 'FICTIO
 
 Returns `{jid, after, afterStored, messages, truncated, latestIncoming, coverage: "local"}`, oldest-stored first, with `available` on each message (omitted when `true`).
 
-## After a proven-route send
+## A person with two JIDs
 
-A `send` to a PN with `route.status: "proven"` stores your message under `route.jid` (a LID), and the PN and LID conversations stay separate. Mark each conversation by its own JID:
+While a PN and a LID are [proven to be the same person](identity.md#one-person-one-conversation), they are one conversation, with one guard and one mark:
+
+- Name either JID. The guard covers both halves, so a newer or unreadable incoming message in either one refuses the mark.
+- The CLI sends one patch, to the half with the newest stored message (the LID on a tie), citing only that half's message keys. When that is not the JID you named, `request.patchJid` records it.
+- `unread` and `archived` each come from the half whose state changed last, whether by an observation or by your mark. For state recorded before this order was kept, the half with the newest message answers; if its state is unknown, the other half still shows the person as unread or not archived, never as read or archived. After the conversation moved to the LID, an old PN record replayed by a resync does not take the answer from the LID. It can still change the answer while the PN half is the one that answers, because nothing was observed on the LID yet.
+- Deleting the LID chat on another device also hides the PN half, until a new message arrives there.
+
+Baileys puts the exact JID in the app-state index (`["archive", JID]`, `["markChatAsRead", JID]`) and translates nothing between PN and LID. WhatsApp Web lists a moved conversation only under the LID, so the CLI does not patch its old PN half.
+
+### After a proven-route send
+
+A `send` to a PN with `route.status: "proven"` stores your message under `route.jid` (a LID):
 
 1. Send with `--wait-ack-ms 5000` and require `acceptance: "server-ack"` (otherwise inspect `request --key KEY` later; do not resend).
-2. `chat --jid <route.jid>` now returns the conversation. While `existence.source === "send-route-server-ack"`, it exists locally only because the server acknowledged your message there; `unread` is unknown (`null`), and so is `archived` unless the account's `unarchiveChats` setting is enabled, in which case that acknowledged send makes it `false` (`archivedBasis.source: "own-send"`, see [archive answer](#archive-answer)). `data: null` means no ack was observed yet, or the PN/LID pair was already conflicting.
-3. Read `incoming --jid <route.jid> --after none` (and page) and mark it with `--if-latest-incoming ID|none` as usual.
-4. If you also handled incoming messages in the PN conversation, mark the PN separately with its own key and its own guard.
-
-Why both, and never one for the other: Baileys 7.2 puts the exact `--jid` in the app-state index (`["archive", JID]`, `["markChatAsRead", JID]`), and the message range lists only stored keys from that JID. It does not translate PN and LID in either direction, and incoming phone actions arrive under the JID the phone uses (`pnForLidChatAction` is itself indexed by the LID). A PN patch is therefore a separate app-state record that does not name the LID conversation or the message you sent there. Whether a phone merges it into its LID thread is decided by the phone app and is not observable here; only an independent `archived`/`unread` observation on each JID shows the effect.
+2. `chat` with either JID now returns the conversation with your message. While `existence.source === "send-route-server-ack"`, its LID half exists locally only because the server acknowledged your message there. If neither half had an observed state, `unread` is unknown (`null`), and so is `archived` unless the account's `unarchiveChats` setting is enabled, in which case that acknowledged send makes it `false` (`archivedBasis.source: "own-send"`, see [archive answer](#archive-answer)). If the PN/LID pair is conflicting, `chat --jid <route.jid>` returns `data: null` and nothing is joined.
+3. Read `incoming --after none` (and page) and mark once with `--if-latest-incoming ID|none` as usual.
 
 ## Feedback, pending state, and observations
 
@@ -69,7 +77,7 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 | `archivedBasis`             | Why `archived` is in effect without an SDK observation; see [archive answer](#archive-answer). Absent when `archived` is observed or `null`.                                    |
 | `unreadBasis`               | Why `unread: false` is in effect without an SDK observation; see [read answer](#read-answer). Absent when `unread` is observed or `null`.                                       |
 | `sdkReported`               | SDK's correlated local echo (`source: "sdk-local-echo"`, `requestKey`, `reportedAt`). Not independent proof.                                                                    |
-| `pending`                   | Active requested intent `{key, value}` (plus optional `superseded` marker on a linked PN).                                                                                      |
+| `pending`                   | Active requested intent `{key, value}`.                                                                                                                                         |
 
 - `request.appStateResponse` persists the server response metadata and is inspectable via `request --key KEY`; `events --kind chat-archive-effective` lists each accepted or derived archive state, and `events --kind chat-read-effective` each accepted read.
 - Boolean and `not-true` `chats` filters include pending intents (`matchedBy.FIELD: "pending-intent"`) and accepted or derived archive state (`matchedBy.archived: "server-accepted" | "own-send"`) and an accepted read (`matchedBy.unread: "server-accepted"`) by default. Use `--observed-only` to match only SDK observations.
@@ -88,7 +96,7 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 - **A later message unarchives** (only while `unarchiveChats` is enabled): incoming messages and messages you send from the phone or WhatsApp Web arrive as SDK observations of `archived: false`. A message sent by this CLI (`send`, `send-file`, `send-contact`) does the same at its first `acceptance: "server-ack"` (SDK return alone does not count), for the chat that stores it (`route.jid` on a proven route), unless an archive intent or archive observation in that chat came after the send (that ack can be a delivery receipt long after a reply you then archived). It also retires an earlier pending archive intent in that chat, so the chat stays visible. It never creates a chat row, and leaves an observed `false` as observed.
 - **What counts as a message**: the CLI rule covers only its own user messages, so `react` unarchives nothing. The SDK's rule (Baileys' `isRealMessage`) excludes reactions, protocol/edit envelopes and content-free stubs, which matches the `lastMessage` filter, with one WhatsApp exception kept as observed: someone reacting to your own message unarchives too.
 - **No backfill**: chats whose archive state was never observed stay `null` until a sync, a message or one of your actions touches them.
-- **Pending intents on a linked PN**: if a person's conversation moved from PN to LID and the runtime independently observes `unread` or `archived` on the known LID, the PN's older pending intent is marked `pending.FIELD.superseded` (with `source: "linked-peer-observation"`). It stops matching `chats` boolean filters as `pending-intent` while the mapping stays `known`, without copying the LID value onto the PN (`unread`/`archived` stay `null`).
+- **Older pending intents on the PN half**: an intent an older build left on the PN yields once the runtime observes the same field on the `known` LID, and `chat` shows the LID's state. The stored intent keeps a `superseded` marker (`source: "linked-peer-observation"`) and is pending again if the mapping later becomes `conflict`.
 
 ## Read answer
 
@@ -102,6 +110,6 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 
 - **Unread counters**: `0` establishes read, `-1` establishes manually unread, and any positive counter establishes `unread: true` with `unreadCount: null` (SDK reports deltas, not reliable totals). `markedAsUnread: true` establishes unread; `markedAsUnread: false` only clears the manual marker.
 - **Archive preference**: follows the account's synced `unarchiveChats` setting. When enabled, later messages establish `archived: false` ([archive answer](#archive-answer)); when disabled ("keep chats archived"), messages never unarchive, an accepted archive stays `true`, and new chats may stay `archived: null` (why triage should use `--archived not-true`).
-- **Own-device message reads** (as WhatsApp Web shows them): when the account's own device reads the newest incoming message the CLI has (on the phone, WhatsApp Web or another linked device), the chat becomes `unread: false` with `readObservation: {source: "own-device-receipts", scope: "newest-incoming", messages, readAt}`, in PN, LID, group and new conversations. Several messages in the newest second each need their own receipt. A later incoming message reopens it. Another participant's receipt never reads a chat, and reading through this CLI never sends one. A receipt that arrives before its message is applied when the message is stored.
+- **Own-device message reads** (as WhatsApp Web shows them): when the account's own device reads the newest incoming message the CLI has (on the phone, WhatsApp Web or another linked device), the chat becomes `unread: false` with `readObservation: {source: "own-device-receipts", scope: "newest-incoming", messages, readAt}`, in PN, LID, group and new conversations. Several messages in the newest second each need their own receipt. A later incoming message reopens it. For a [person with two JIDs](#a-person-with-two-jids), a receipt under either JID counts, and only the newest incoming message of both halves reads the chat. Another participant's receipt never reads a chat, and reading through this CLI never sends one. A receipt that arrives before its message is applied when the message is stored.
 - **Manual unread markers stay**: a chat marked unread on another device (`-1`, `markedAsUnread`) or with this CLI's `unread` stays unread through receipts for messages at or before the mark; the CLI records `readReconciliation: {status: "insufficient-evidence", reason: "manual-unread-marker-unconfirmed", ...}`. It leaves through a mark-read on any device, or an incoming message newer than the mark, which turns it into an ordinary count that receipts can read (events journal `chat-unread-marker-superseded`).
 - **Inspecting SDK evidence**: use `events --tail 20 --kind app-state.chat-action` (or `events --after SEQUENCE`, up to 100 per page, always ascending) to inspect decoded `local-echo` and `sync` actions without touching SQLite directly. A `sync` event is the last action of one kind for the chat in a page the SDK fetched, at the page's version: an earlier action the same page replaced is not listed.

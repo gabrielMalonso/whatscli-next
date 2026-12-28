@@ -94,11 +94,12 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
     const cli = cliRuntime();
     try {
       cli.replay(steps);
-      // A PN-addressed message stays under the PN conversation.
-      assert.deepEqual(text(await cli.messages(jids.anaPn)), {
-        'FICTIONAL-PN-TEXT': 'Oi pelo número',
-      });
-      assert.deepEqual(await cli.messages(jids.anaLid), []);
+      // A PN-addressed message stays stored under the PN; either JID lists it.
+      for (const jid of [jids.anaPn, jids.anaLid])
+        assert.deepEqual(
+          (await cli.messages(jid)).map((row) => [row.jid, row.id, row.text]),
+          [[jids.anaPn, 'FICTIONAL-PN-TEXT', 'Oi pelo número']],
+        );
       assert.equal((await cli.chat(jids.anaPn))?.unread, true);
       const known = await mapping(cli, jids.anaPn);
       assert.equal(known.status, 'known');
@@ -451,7 +452,7 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
         })) as RequestRecord;
       // SDK return is local evidence only; the 1:1 server ack emits nothing.
       assert.equal((await request()).acceptance, 'unknown');
-      assert.equal(await cli.chat(jids.anaLid), null);
+      assert.equal((await cli.chat(jids.anaLid))?.existence, undefined);
       const withId = steps.map((step) => ({
         ...step,
         data: (step.data as { key: unknown }[]).map((update) =>

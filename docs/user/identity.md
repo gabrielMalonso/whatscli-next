@@ -1,6 +1,6 @@
 # Recipients and contact identity
 
-Address recipients only by an **exact observed JID** or a **confirmed PN JID** returned by `resolve`. Never address or authorize by display name, LID digits, or shared contact cards. PN (`@s.whatsapp.net`), LID (`@lid`), and group (`@g.us`) JIDs are distinct and never merged.
+Address recipients only by an **exact observed JID** or a **confirmed PN JID** returned by `resolve`. Never address or authorize by display name, LID digits, or shared contact cards. PN (`@s.whatsapp.net`), LID (`@lid`), and group (`@g.us`) JIDs are distinct addresses. A PN and a LID proven to be the same person are read and marked as [one conversation](#one-person-one-conversation).
 
 ```sh
 node dist/src/cli.js resolve --phone '+12025550101'
@@ -41,7 +41,7 @@ A send on a `proven` route tells the account's other devices the PN you named (`
 Offline lookup finding candidate PN/LID JIDs by observed `name`, `verifiedName`, `notify` (case/accent-insensitive substring, `>= 2` chars), or phone digits (`>= 3` digits; never matches LID digits or group subjects).
 
 - **Not authorization**: results are candidates to inspect, never permission to send.
-- Returns `{jid, observedChat, matchedFields, contact}`, ordered by observed chats (most recently active first), then JID. Page with `--limit` (max 100) and `--offset`.
+- Returns `{jid, observedChat, matchedFields, contact}`, ordered by observed chats (most recently active first), then JID. A proven person is one result, with [`joined`](#one-person-one-conversation). Page with `--limit` (max 100) and `--offset`.
 
 ### Contact summary
 
@@ -51,9 +51,19 @@ Shared by `contacts` and `chats --include contact`:
 - `mapping`: `"known" | "unknown" | "conflict"`.
 - `labels`: observed `name`, `verifiedName`, `notify` entries (`{field, value, jid}`; `jid` is omitted when it is the row's own). Alias labels are included only when `mapping === "known"`.
 
+## One person, one conversation
+
+WhatsApp can hold one person under two JIDs: the phone number (PN) and the LID. While `mapping === "known"`, the CLI shows them as one conversation. `chat`, `messages`, `incoming`, `search --jid`, `read`, `unread`, `archive`, `unarchive` and `download` accept either JID and answer the same.
+
+- `chats` and `contacts` list the person once, under `jid`: the LID once that half has a chat and a stored message (or is the only half with a chat), otherwise the PN. A LID chat known only from your own acknowledged send does not take the name yet, because it is not a send target.
+- `joined: {jid, jids: [LID, PN]}` says that both halves are included. It is on `chats`, `chat` and `contacts` rows and beside `data` on `messages` and `incoming`, and is absent when the other half has no chat and no messages. `joined.jid` is the name used in `chats`.
+- A message keeps the JID it is stored under: a row's `jid` is shown when it differs from the one you named. `send --quote-id` and `react` need that exact JID; otherwise they are refused with `details.storedIn` when the other half has the message.
+- Only `known` joins. `unknown` and `conflict` stay two conversations, and a pair that becomes `conflict` later separates again with nothing lost.
+- Joining never authorizes sending: `send` still goes by the exact JID you name.
+
 ## Linked peer hint
 
-Because PN and LID histories stay separate, `chat`, `messages`, and `incoming` on a PN or LID add an envelope `linkedPeer` field beside `data`:
+`chat`, `messages`, and `incoming` on a PN or LID also add an envelope `linkedPeer` field beside `data`, describing the other half:
 
 ```json
 {
@@ -69,7 +79,8 @@ Because PN and LID histories stay separate, `chat`, `messages`, and `incoming` o
 }
 ```
 
-- When `mapping === "known"` and the peer has messages or activity, read it explicitly with `--jid <linkedPeer.jid>` and guard it with its own `latestIncoming`.
+- `observedChat`, `hasMessages`, `activityAt` and `existence` are that half's own. `unread`, `archived`, their basis and `latestIncoming` are the whole conversation's, the same as in `data`.
+- There is nothing more to read or mark under the peer JID: the answer already includes it. Doing so with its own key is harmless and repeats the same mark.
 - When `mapping` is `"unknown"`, `linkedPeer` is omitted. When `"conflict"`, `jid` is `null` and no peer state is shown. When `"known"`, null fields and `available: true` are omitted.
 - Mapping evidence never authorizes sending to the peer JID.
 - `observedChat: true` means a local conversation exists for the peer. When it rests only on your own server-acknowledged send on a proven route, the peer also carries the same `existence` object as `chat` ([sending](sending.md)).

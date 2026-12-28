@@ -794,16 +794,19 @@ export function createRuntime(
       );
     return socket;
   }
-  function validateTarget(jid: string, sending = false): void {
+  function validateTarget(named: string, sending = false): void {
     if (
       (options.requireAllowedJid || allowedJid !== undefined) &&
-      jid !== allowedJid
+      named !== allowedJid
     )
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Mutation requires the exact --test-jid / allowed recipient JID',
         { details: { reason: 'recipient-not-allowed' } },
       );
+    // A send goes by the exact JID named. A mark needs the person's conversation,
+    // which can be under the other JID.
+    const jid = sending ? named : store.activeHalf(named);
     // A conversation known only from our acknowledged send on a proven route
     // is markable, not a new send target, and rests on that PN/LID pair.
     const existence = store.chatExistence(jid);
@@ -1355,12 +1358,14 @@ export function createRuntime(
     );
   }
   /**
-   * Adds the envelope's `linkedPeer` hint, read in the same synchronous step as
-   * the command's data. Never merges histories or changes `data`.
+   * Adds the envelope's `linkedPeer` and, for the listings, `joined`, read in
+   * the same synchronous step as the command's data.
    */
-  function linkPeer(jid: string, state: ExecutionState): void {
+  function linkPeer(jid: string, state: ExecutionState, listing = true): void {
     const linkedPeer = store.linkedPeer(jid);
-    if (linkedPeer) state.envelope = { linkedPeer };
+    const joined = listing ? store.joined(jid) : undefined;
+    if (linkedPeer)
+      state.envelope = { linkedPeer, ...(joined ? { joined } : {}) };
   }
   async function execute(
     command: Command,
@@ -1418,7 +1423,7 @@ export function createRuntime(
           command.include,
         );
       case 'chat':
-        linkPeer(command.jid, state);
+        linkPeer(command.jid, state, false);
         return store.chatView(command.jid);
       case 'contact':
         return store.contactView(command.jid);
@@ -1795,10 +1800,9 @@ export function createRuntime(
         };
         // read/unread cite WhatsApp Web's range, or it discards the mark
         // (docs/decisions.md). Archive keeps the newest-second boundary.
-        const messageRange = () =>
-          (command.command === 'mark-read'
-            ? store.chatReadRange(command.jid)
-            : null) ?? store.chatArchiveRange(command.jid);
+        const messageRange = (jid: string) =>
+          (command.command === 'mark-read' ? store.chatReadRange(jid) : null) ??
+          store.chatArchiveRange(jid);
         const request = await perform(
           state,
           store,
@@ -1852,7 +1856,8 @@ export function createRuntime(
                 );
               }
             }
-            const last = store.chatMutationMessages(command.jid)[0];
+            const half = store.activeHalf(command.jid);
+            const last = store.chatMutationMessages(half)[0];
             if (!last || toNumber(last.messageTimestamp ?? 0) === 0)
               throw new CommandError(
                 'PRECONDITION_FAILED',
@@ -1860,13 +1865,13 @@ export function createRuntime(
                 { details: { reason: 'no-timestamped-message' } },
               );
             // Refuses a group range with an incoming message of unknown author.
-            messageRange();
+            messageRange(half);
           },
-          async () => {
-            const lastMessages = messageRange();
+          async (_messageId, half) => {
+            const lastMessages = messageRange(half);
             if (owner && command.command === 'mark-read' && command.value)
               persistAs(owner, () =>
-                store.trackReadRange(command.key, command.jid, {
+                store.trackReadRange(command.key, half, {
                   lastMessageTimestamp: lastMessages.lastMessageTimestamp,
                   ids: (lastMessages.messages ?? []).flatMap(
                     ({ key }) => key?.id ?? [],
@@ -1879,10 +1884,13 @@ export function createRuntime(
                 : { markRead: command.value, lastMessages };
             await sendChatPatch(
               command.key,
-              chatModificationToAppPatch(modification, command.jid),
+              chatModificationToAppPatch(modification, half),
             );
           },
-          sendPreparation,
+          {
+            ...sendPreparation,
+            patchJid: () => store.activeHalf(command.jid),
+          },
         );
         const localChat = store.chatView(command.jid);
         const field = command.command === 'archive' ? 'archived' : 'unread';

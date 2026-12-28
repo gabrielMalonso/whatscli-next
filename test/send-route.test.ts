@@ -293,7 +293,12 @@ test('new PN text/file/card sends persist server route before invocation, preser
           limit: 20,
           offset: 0,
         }),
-        [],
+        await f.runtime.execute({
+          command: 'messages',
+          jid: lid,
+          limit: 20,
+          offset: 0,
+        }),
       );
       const history = (await f.runtime.execute({
         command: 'messages',
@@ -886,10 +891,13 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
     const sent = (await f.runtime.execute(command)) as RequestRecord;
     assert.equal(sent.route?.status, 'proven');
     // SDK return alone is local evidence, not the conversation.
-    assert.equal((await chat(f, lid)).data, null);
+    // The person's only chat is still the PN's, with no message to cite.
+    const before = (await chat(f, lid)).data;
+    assert.equal(before?.existence, undefined);
+    assert.equal(before?.pending.archived, undefined);
     await assert.rejects(
       f.runtime.execute(mark('archive', 'early')),
-      /observed conversation/,
+      /stored last message/,
     );
     assert.equal(f.marks.length, 0);
     ack(f, sent.messageId);
@@ -930,15 +938,17 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
     assert.equal(peer.jid, lid);
     assert.equal(peer.observedChat, true);
     assert.deepEqual(peer.existence, established.data!.existence);
-    // Histories stay under their own JIDs.
+    // The PN answers with the message stored under the LID.
     assert.deepEqual(
-      await f.runtime.execute({
-        command: 'messages',
-        jid: pn,
-        limit: 20,
-        offset: 0,
-      }),
-      [],
+      (
+        (await f.runtime.execute({
+          command: 'messages',
+          jid: pn,
+          limit: 20,
+          offset: 0,
+        })) as { jid: string; id: string }[]
+      ).map((row) => [row.jid, row.id]),
+      [[lid, sent.messageId]],
     );
     const archived = (await f.runtime.execute(
       mark('archive', 'archive-lid'),
@@ -1094,11 +1104,10 @@ test('route-established conversations refuse conflicts, deleted chats, unproven 
   }
 });
 
-// Decision (docs/decisions.md, identity): after a proven-route send the PN and
-// LID conversations stay separate, and so do their marks (#81). A PN patch
-// names only PN keys and never stands in for the LID conversation, and the
-// reverse.
-test('decision: PN and LID marks stay separate after a proven-route send', async () => {
+// Decision (docs/decisions.md, identity): a proven person is one conversation.
+// A mark naming either JID is one patch to the half in use, citing only that
+// half's keys, and the request keeps the JID named and the one patched.
+test('decision: after a proven-route send, a mark naming the PN or the LID goes to the LID once', async () => {
   const f = fixture();
   try {
     const sent = (await f.runtime.execute(command)) as RequestRecord;
@@ -1113,47 +1122,47 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         },
       ],
     });
-    const lastKeys = (index: number) =>
-      f.marks[index]!.range?.messages?.map(({ key }) => [
-        key?.remoteJid,
-        key?.id,
-      ]);
-
     for (const [kind, field] of [
       ['archive', 'archived'],
       ['mark-read', 'unread'],
-    ] as const) {
-      const first = f.marks.length;
-      await f.runtime.execute({
-        command: kind,
-        jid: pn,
-        key: `${kind}-pn`,
-        value: true,
-        ifLatestIncoming: 'FICTIONAL-PN-IN-1',
-      });
-      assert.equal(f.marks[first]!.jid, pn, kind);
-      assert.deepEqual(lastKeys(first), [[pn, 'FICTIONAL-PN-IN-1']], kind);
-      // The PN intent does not touch the LID conversation.
-      const lidAfterPn = (await chat(f, lid)).data!;
-      assert.equal(lidAfterPn[field], null, kind);
-      assert.equal(lidAfterPn.pending[field], undefined, kind);
-
-      await f.runtime.execute(mark(kind, `${kind}-lid`));
-      assert.equal(f.marks[first + 1]!.jid, lid, kind);
-      assert.deepEqual(lastKeys(first + 1), [[lid, sent.messageId]], kind);
-      // Each conversation keeps only its own intent.
-      assert.equal(
-        (await chat(f, pn)).data?.pending[field]?.key,
-        `${kind}-pn`,
-        kind,
-      );
-      assert.equal(
-        (await chat(f, lid)).data?.pending[field]?.key,
-        `${kind}-lid`,
-        kind,
-      );
-    }
-    assert.equal(f.marks.length, 4);
+    ] as const)
+      for (const [name, jid, patchJid] of [
+        ['pn', pn, lid],
+        ['lid', lid, undefined],
+      ] as const) {
+        const count = f.marks.length;
+        const key = `${kind}-${name}`;
+        const marked = {
+          command: kind,
+          jid,
+          key,
+          value: true,
+          ifLatestIncoming: 'FICTIONAL-PN-IN-1',
+        } as const;
+        const { request } = (await f.runtime.execute(marked)) as {
+          request: RequestRecord;
+        };
+        assert.equal(request.operation.jid, jid, key);
+        assert.equal(request.patchJid, patchJid, key);
+        // The key replays its request and patches nothing more.
+        await f.runtime.execute(marked);
+        assert.equal(f.marks.length, count + 1, key);
+        assert.equal(f.marks[count]!.jid, lid, key);
+        assert.deepEqual(
+          f.marks[count]!.range?.messages?.map(({ key }) => [
+            key?.remoteJid,
+            key?.id,
+          ]),
+          [[lid, sent.messageId]],
+          key,
+        );
+        for (const either of [pn, lid])
+          assert.equal(
+            (await chat(f, either)).data?.pending[field]?.key,
+            key,
+            key,
+          );
+      }
   } finally {
     await f.runtime.close();
   }

@@ -601,7 +601,7 @@ test('a newer intent replaces an accepted read, and a late acceptance never revi
   }
 });
 
-test('an observation on the linked LID keeps an accepted read on the PN pending', async () => {
+test('an unread observed on the linked LID during a PN read wins over its acceptance', async () => {
   const f = fixture();
   try {
     f.ev.emit('lid-mapping.update', { pn: jid, lid: peerLid });
@@ -609,9 +609,11 @@ test('an observation on the linked LID keeps an accepted read on the PN pending'
       during: () =>
         f.ev.emit('chats.update', [{ id: peerLid, unreadCount: 1 }]),
     });
+    // The person has one answer, and the LID's is the newer one.
     const chat = await f.chat();
-    assert.equal(chat.unread, null);
-    assert.ok(object(object(chat.pending).unread).superseded);
+    assert.equal(chat.unread, true);
+    assert.deepEqual(chat.pending, {});
+    assert.equal(chat.unreadBasis, undefined);
   } finally {
     await f.close();
   }
@@ -742,7 +744,12 @@ const linkedMessage = (timestamp: number): WAMessage => ({
 const doubts: [
   string,
   string,
-  { live?: (f: Live) => unknown; edit?: (store: Store) => void },
+  {
+    live?: (f: Live) => unknown;
+    edit?: (store: Store) => void;
+    /** The LID's own observation, which answers for the person. */
+    unread?: boolean;
+  },
 ][] = [
   [
     'a newer placeholder',
@@ -929,6 +936,7 @@ const doubts: [
         store.observeChat({ id: peerLid, unreadCount: 1 });
         mapped(store);
       },
+      unread: true,
     },
   ],
   [
@@ -939,6 +947,7 @@ const doubts: [
         mapped(store);
         store.observeChat({ id: peerLid, unreadCount: 0 });
       },
+      unread: false,
     },
   ],
   [
@@ -958,14 +967,15 @@ const doubts: [
     },
   ],
 ];
-for (const [name, reason, { live, edit }] of doubts)
+for (const [name, reason, { live, edit, unread = null }] of doubts)
   test(`a read accepted by an older build stays pending after ${name}`, async () => {
     const directory = await before(async (f) => {
       await f.mark(true, 'fictional-old');
       await live?.(f);
     }, edit);
     const { chat, effective, repaired, failed } = await upgrade(directory);
-    assert.equal(chat.unread, null);
+    assert.equal(chat.unread, unread);
+    assert.equal(chat.unreadBasis, undefined);
     assert.deepEqual([effective, failed], [[], []]);
     assert.deepEqual(repaired, [{ accepted: 0, skipped: { [reason]: 1 } }]);
   });

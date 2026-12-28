@@ -11,19 +11,21 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 | `recovery`                                              | Steady `open` or `offline` (`attempt: 0`, no reason/code/retry)                                                         |
 | `issues`                                                | Replaced by `activeIssues` (and `inactiveIssues` on `status`/`start`)                                                   |
 | `activeIssues`                                          | `[]`                                                                                                                    |
+| `joined` (`messages`, `incoming`)                       | The other half of the person has no chat and no messages, or is not proven                                              |
 | `linkedPeer`                                            | `mapping === "unknown"` (when `"known"`: `activity` → `activityAt`, nulls and `latestIncoming.available: true` omitted) |
 | `running`, `connection`, `receivedPendingNotifications` | `true` / `"open"` / `true` (or offline) on non-health commands (always kept on `status`/`start`)                        |
 | `pid`, `receiveContinuity`, `inactiveIssues`            | Non-health commands (kept on `status`/`start`; `inactiveIssues` omitted when `0`)                                       |
 
 ## Per-command compaction
 
+- **`chats`, `chat`, `contacts`**: `joined: {jid, jids: [LID, PN]}` is present only when the row covers both halves of a [proven person](identity.md#one-person-one-conversation); `messages` and `incoming` carry it beside `data`.
 - **`chats`, `chat`**: `existence` (present only while the conversation is known solely from a server-acknowledged send on a proven route, see [sending](sending.md)) and `archivedBasis` (present only while `archived` is in effect from an accepted CLI patch or an acknowledged CLI send, see [archive answer](chat-state.md#archive-answer); also on a known `linkedPeer`) are kept unchanged, and so is `unreadBasis` (present only while `unread: false` comes from an accepted CLI `read`, see [read answer](chat-state.md#read-answer); also on a known `linkedPeer`); `matchedBy.archived` is `"pending-intent"`, `"server-accepted"` or `"own-send"`, and `matchedBy.unread` is `"pending-intent"` or `"server-accepted"`; omit `observedAt`, `name: null`, `unreadCount: null`, empty `pending: {}`, `latestIncoming.available: true`; `latestIncoming.notNewestByTimestamp: true` (also on `incoming`, `linkedPeer` and guard refusals) is present only when another stored incoming message has a newer timestamp ([guard](chat-state.md#guard-against-new-incoming-messages)); `activity` → `activityAt`; `lastMessage` omits plain-text `contentType`; `contact.labels` omit `observedAt`, `source`, and own `jid`.
-- **`messages`, `search`**: omit `jid` on rows when filtered by `--jid` (or `messages --after`); apply message defaults below.
-- **`incoming`**: listing object; omit `jid` (hoisted), `fromMe: false`, and `available: true` on rows; apply message defaults below.
+- **`messages`, `search`**: omit `jid` on rows when filtered by `--jid` (or `messages --after`), except on rows stored under the person's other JID; apply message defaults below.
+- **`incoming`**: listing object; omit `jid` (hoisted, except on rows stored under the person's other JID), `fromMe: false`, and `available: true` on rows; apply message defaults below.
 - **`contact`, `resolve.contact`**: omit top-level `source` if equal to envelope; metadata omits `source`/`observedAt` when equal to enclosing entry.
 - **`contacts`**: `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`status`, `start`**: omit `data.issueHistory`; `status` with no runtime returns `{running: false, data: {running: false, alreadyStopped: false, next: "start"}}`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
-- **`archive`, `unarchive`, `read`, `unread`**: compact `data.localChat`.
+- **`archive`, `unarchive`, `read`, `unread`**: compact `data.localChat`. `data.request.patchJid` is present only when the patch went to the person's other JID, not the one named.
 - **`react`** and its `request`: the send record, with `operation: {kind: "react", jid, target, emoji}` (or `remove: true` instead of `emoji`) and `target: {jid, id, fromMe, participant}`, the message key the reaction named (`participant` is the author of another person's group message, else `null`).
 - **All other commands** (`send*`, `request`, `download`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 
