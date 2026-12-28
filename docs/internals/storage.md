@@ -29,7 +29,7 @@ Each part of the store is a class that receives only the functions it needs, nev
 
 ## Joined PN/LID pairs
 
-A `known` pair is joined when reading; no row is rewritten. `Store.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
+A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
 
 - **Active half** (`Store.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
 - **State**: `state-order/<jid>` holds, per field, the position of the half's last read or archive change in one sequence over all chats (`state-order-last`). The later half answers; without positions (rows from older builds) the active half does, unless its state is unknown and the other half is unread or not archived. An SDK observation on a PN whose conversation moved to the LID gets a position only when a message caused it (`observationCounts`), and one captured before a newer PN intent gets none.

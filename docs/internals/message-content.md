@@ -40,7 +40,7 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 
 For a `known` PN/LID pair, a change can arrive under one JID for a message stored under the other.
 
-- **Target** (`Store.storedHalf`): the other JID is used only when both halves together store exactly one message with that ID, direction and author, and it is there. Otherwise the key stays as given. An embedded `remoteJid` or `participant` may name either JID of the pair; every other authorship check is unchanged.
+- **Target** (`StoredMessages.storedHalf`): the other JID is used only when both halves together store exactly one message with that ID, direction and author, and it is there. Otherwise the key stays as given. An embedded `remoteJid` or `participant` may name either JID of the pair; every other authorship check is unchanged.
 - **Edits and deletions** are written to the row of the stored message and remain after a later conflict ([decision](../decisions.md#identity-and-lid)). `message-joined-change` journals `{change, jid, id, arrivedJid, envelopeId}`: `jid` stores the message and `arrivedJid` is where the change arrived. A deletion is recorded under both JIDs, so edits and quotes kept where it arrived stay hidden too, also after a conflict.
 - **Reactions** are never written across: `reactionEnvelopes` reads both halves, except when the other half stores the same ID.
 - **Waiting**: an edit that arrives before its message is applied when the message is stored in either half. A deletion or an own read receipt does not wait for a message of the other half.
