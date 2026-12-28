@@ -965,8 +965,11 @@ test('decision: a deletion that arrives under the LID deletes its message stored
         );
         assert.deepEqual(store.search(`fictional ${id}`, 10, 0), []);
       };
-      deleted();
-      assert.doesNotMatch(quoted(), /Quoted/);
+      const hidden = () => {
+        deleted();
+        assert.doesNotMatch(quoted(), /Quoted/);
+      };
+      hidden();
       assert.deepEqual(store.latestIncoming(lid), latest);
       // Traceable: where it arrived, and the private copy of what it cleared.
       assert.deepEqual(changes(store), [
@@ -979,15 +982,50 @@ test('decision: a deletion that arrives under the LID deletes its message stored
         },
       ]);
       const audit = store.db
-        .prepare('SELECT jid,audit_json FROM message_deletions WHERE id=?')
+        .prepare(
+          'SELECT jid,audit_json FROM message_deletions WHERE id=? AND audit_json IS NOT NULL',
+        )
         .all(id);
       assert.equal(audit.length, 1);
       assert.equal(audit[0]!.jid, pn);
       assert.match(String(audit[0]!.audit_json), new RegExp(`Fictional ${id}`));
       conflict(store);
-      deleted();
+      hidden();
     });
 });
+
+test('an edit whose message was then deleted stays hidden when the message is stored later under the PN', () =>
+  withStore((store) => {
+    known(store);
+    store.observeMessage(
+      message(lid, 'edit-p1', base + 100, {
+        // Decoded by the SDK, so its enums are stored by name.
+        message: proto.Message.fromObject({
+          protocolMessage: {
+            type: protocol.MESSAGE_EDIT,
+            key: { id: 'p1', fromMe: true },
+            editedMessage: { conversation: 'Fictional withdrawn text' },
+            timestampMs: (base + 100) * 1000,
+          },
+        }),
+      }),
+    );
+    assert.equal(store.search('withdrawn', 10, 0).length, 1);
+    store.observeMessage(revoke(lid, 'p1'));
+    const hidden = () => {
+      assert.deepEqual(store.search('withdrawn', 10, 0), []);
+      for (const jid of [pn, lid])
+        assert.doesNotMatch(
+          JSON.stringify(store.messageViews(store.messages(jid))),
+          /withdrawn/,
+        );
+    };
+    hidden();
+    store.observeMessage(message(pn, 'p1', base));
+    hidden();
+    conflict(store);
+    hidden();
+  }));
 
 test('a "delete for me" under the LID deletes its message stored under the PN', () =>
   withStore((store) => {
@@ -1117,6 +1155,18 @@ test('a read receipt under the LID reads the person by the message stored under 
       receipt(store, 'late');
       unread(store, false);
     });
+  // A newer count on the other half, for messages that were never stored, stays.
+  withStore((store) => {
+    known(store);
+    arrive(store, pn, 'p1', base);
+    store.observeChat({
+      id: lid,
+      unreadCount: 2,
+      conversationTimestamp: base + 10,
+    });
+    receipt(store, 'p1');
+    unread(store, true);
+  });
   // A manual unread mark on the half that answers stays.
   withStore((store) => {
     known(store);

@@ -2327,6 +2327,17 @@ export class Store {
     // This half's own state, and the state shown when the other half answers.
     const answering = this.conversation(jid)?.unread ?? jid;
     const shown = [...new Set([jid, answering])];
+    // The other half counts something newer that is not stored.
+    if (
+      answering !== jid &&
+      chatOutput(this.chat(answering)!).unread &&
+      Number(
+        this.statement('SELECT activity_timestamp FROM chats WHERE jid=?').get(
+          answering,
+        )?.activity_timestamp ?? 0,
+      ) > Math.max(coverage.timestamp, this.newestTimestamp(answering))
+    )
+      return;
     const marked = shown.find(
       (half) =>
         this.get<UnreadMarker>('unread-marker', half) ||
@@ -3930,6 +3941,8 @@ export class Store {
     if (stored !== key && this.deletion(stored)?.status !== 'deleted')
       this.recordJoinedChange('deletion', stored, key.remoteJid!, envelopeId);
     this.markDeleted(stored, source, at);
+    // Also where it arrived, for the edits and quotes kept there.
+    if (stored !== key) this.markDeleted(key, source, at);
   }
 
   /**
@@ -4378,9 +4391,9 @@ export class Store {
         : raw?.fromMe === false
           ? this.receiverRelativeTarget(envelope, raw)
           : undefined;
-    return target?.id && target.id !== envelope.key.id
-      ? this.storedHalf(target)
-      : undefined;
+    if (!target?.id || target.id === envelope.key.id) return undefined;
+    // A deletion recorded where the edit arrived keeps withholding it.
+    return this.deletion(target) ? target : this.storedHalf(target);
   }
 
   /**
