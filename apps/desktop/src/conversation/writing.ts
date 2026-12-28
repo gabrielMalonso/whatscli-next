@@ -129,6 +129,8 @@ export class Writing {
   private readonly boxes = new Map<string, string>();
   /** The addresses of each chat, as last read. */
   private readonly pairs = new Map<string, readonly string[]>();
+  /** The chat on screen, as last settled. */
+  private shown: string | null = null;
   private readonly notices = new Map<string, string>();
   private outgoing: readonly Outgoing[] = [];
   /** What waits in each chat, the one being sent first, so that none overtakes another. */
@@ -236,6 +238,7 @@ export class Writing {
    * person comes back to the box; when the two separate it stays with its own address.
    */
   settle(jid: string, jids: readonly string[]): void {
+    this.shown = jid;
     this.pairs.set(jid, jids);
     const address = this.addressOf(jid);
     if (!jids.includes(address)) {
@@ -409,13 +412,17 @@ export class Writing {
     }
     const reason = string(failure.reason);
     const code = string(failure.code) ?? '';
-    this.notices.set(
-      from,
-      // The runtime names no reason when it refuses the quote itself.
+    // The runtime names no reason when it refuses the quote itself.
+    const problem =
       quote && code === 'PRECONDITION_FAILED' && !reason
         ? 'Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.'
-        : `${items.length > 1 ? 'Não enviadas' : 'Não enviada'}: ${refusals[reason ?? ''] ?? refusals[code] ?? 'o runtime recusou a mensagem.'}`,
-    );
+        : `${items.length > 1 ? 'Não enviadas' : 'Não enviada'}: ${refusals[reason ?? ''] ?? refusals[code] ?? 'o runtime recusou a mensagem.'}`;
+    this.notices.set(from, problem);
+    // The two addresses can have separated while it was on its way.
+    if (this.shown !== null)
+      this.settle(this.shown, this.pairs.get(this.shown)!);
+    const warning = this.notices.get(from);
+    if (warning !== problem) this.notices.set(from, `${warning} ${problem}`);
     this.changed();
   }
 

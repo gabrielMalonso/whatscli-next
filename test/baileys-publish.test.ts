@@ -12,14 +12,16 @@ import {
 import { delimiter, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
-  bot,
-  githubLandIo,
-  requiredChecks,
   sdkRelease,
   sdkRepository,
   type SdkRelease,
-  updateBranch,
 } from '../scripts/baileys.js';
+import {
+  bot,
+  githubLandIo,
+  requiredChecks,
+  updateBranch,
+} from '../scripts/baileys-land.js';
 import { tempDir } from './helpers.js';
 
 const botEmail = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -134,7 +136,8 @@ if (args[0] === 'api' && path.includes('/commits/')) {
   writeFileSync(join(root, '.gitignore'), '.tmp/\n');
   writeManifests(root, release('a'.repeat(40)));
   mkdirSync(join(root, 'scripts'));
-  copyFileSync('scripts/baileys.ts', join(root, 'scripts/baileys.ts'));
+  for (const script of ['baileys.ts', 'baileys-land.ts'])
+    copyFileSync(`scripts/${script}`, join(root, 'scripts', script));
   as('Ana', 'ana@example.invalid');
   git('add', '.');
   git('commit', '-q', '-m', 'main');
@@ -216,7 +219,8 @@ test('publish edits its own open PR and refuses one a person opened or a second 
 test('update pins the newest release, stops when it is current and refuses configured patches', (t) => {
   const root = tempDir(t);
   mkdirSync(join(root, 'scripts'));
-  copyFileSync('scripts/baileys.ts', join(root, 'scripts/baileys.ts'));
+  for (const script of ['baileys.ts', 'baileys-land.ts'])
+    copyFileSync(`scripts/${script}`, join(root, 'scripts', script));
   symlinkSync(resolve('node_modules'), join(root, 'node_modules'));
   const current = release('a'.repeat(40));
   writeManifests(root, current);
