@@ -1,4 +1,7 @@
 import type { WAMessage } from 'baileys';
+import type { DatabaseSync } from 'node:sqlite';
+import { createBackup } from './backup.js';
+import { dirname } from 'node:path';
 import { CommandError } from './errors.js';
 import { MediaKeeper } from './media-keeper.js';
 import type { KeeperIO } from './media-keeper.js';
@@ -13,6 +16,9 @@ import {
 import { byteCount, isViewOnce } from './output.js';
 import type { Command } from './protocol.js';
 import type { Store } from './store.js';
+
+/** Left free by a backup with media, for the database and everything else. */
+const SPARE_BYTES = 1024 ** 3;
 
 type Media = {
   message: WAMessage;
@@ -38,26 +44,28 @@ export class MediaService {
   /** Ends transfers, which would otherwise hold the shutdown. */
   private readonly ending = new AbortController();
   private readonly keeper: MediaKeeper;
+  private readonly library: MediaLibrary;
+  private readonly io: KeeperIO;
   private streams = 0;
+  /** A backup is copying the kept files. */
+  private copying = false;
 
   constructor(
     private readonly store: Store,
     private readonly source: Source,
   ) {
-    const library = new MediaLibrary(store.directory);
-    this.keeper = new MediaKeeper(
-      store,
-      library,
-      {
-        now: Date.now,
-        schedule(callback, delay) {
-          const timer = setTimeout(callback, delay);
-          return () => clearTimeout(timer);
-        },
-        freeBytes: () => library.freeBytes(),
-        ...source.io,
+    const library = (this.library = new MediaLibrary(store.directory));
+    this.io = {
+      now: Date.now,
+      schedule(callback, delay) {
+        const timer = setTimeout(callback, delay);
+        return () => clearTimeout(timer);
       },
-      () => source.ready(),
+      freeBytes: (directory) => library.freeBytes(directory),
+      ...source.io,
+    };
+    this.keeper = new MediaKeeper(store, library, this.io, () =>
+      source.ready(),
     );
   }
 
@@ -84,9 +92,58 @@ export class MediaService {
     return this.keeper.summary();
   }
 
-  command(action: 'status' | 'on' | 'off') {
-    if (action !== 'status') this.keeper.switch(action === 'on');
+  async command(command: Extract<Command, { command: 'media' }>) {
+    if (command.action === 'delete-all') {
+      if (this.copying)
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'A backup is copying the kept files; nothing was deleted. Try again when it ends',
+          { details: { reason: 'backup-in-progress' } },
+        );
+      const deleted = await this.keeper.deleteAll(command.confirmFiles);
+      return { ...deleted, ...this.keeper.status() };
+    }
+    if (command.action !== 'status')
+      await this.keeper.switch(command.action === 'on');
     return this.keeper.status();
+  }
+
+  /** The SQLite backup, with a checked copy of every kept file it names beside it. */
+  async backup(source: DatabaseSync, directory: string) {
+    const { bytes } = this.keeper.summary();
+    let free = Infinity;
+    try {
+      free = this.io.freeBytes(dirname(directory));
+    } catch {
+      // The backup itself says what is wrong with the path.
+    }
+    if (free < bytes + SPARE_BYTES)
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'Not enough free disk space for a backup with media; nothing was written. Free some space or choose another disk',
+        {
+          details: {
+            reason: 'low-disk',
+            neededBytes: bytes + SPARE_BYTES,
+            freeBytes: free,
+          },
+        },
+      );
+    this.copying = true;
+    try {
+      return await createBackup(
+        source,
+        directory,
+        undefined,
+        undefined,
+        async (sha256) => {
+          this.ending.signal.throwIfAborted();
+          return this.library.copy(sha256, directory, this.ending.signal);
+        },
+      );
+    } finally {
+      this.copying = false;
+    }
   }
 
   async download(

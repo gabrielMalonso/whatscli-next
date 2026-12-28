@@ -1,5 +1,6 @@
 import { isGroupStatusMessage } from 'baileys';
 import type { WAMessage } from 'baileys';
+import { CommandError } from './errors.js';
 import { chatKind } from './identity.js';
 import type { MediaLibrary } from './media-library.js';
 import { MAX_FILE_BYTES, mediaContent, MediaStream } from './media.js';
@@ -33,15 +34,23 @@ const EXAMINE_ROWS = 25;
 
 /**
  * `new`: noted by the database trigger, not looked at yet. `none`: nothing to keep (a quote,
- * a status, a channel, view-once or deleted). The others are what the names say.
+ * a status, a channel, view-once or a deleted message). `deleted`: `media delete-all` took it. The others are what the names say.
  */
 type MediaState =
-  'new' | 'none' | 'queued' | 'stored' | 'expired' | 'too-large' | 'failed';
+  | 'new'
+  | 'none'
+  | 'queued'
+  | 'stored'
+  | 'expired'
+  | 'too-large'
+  | 'failed'
+  | 'deleted';
 
 export type KeeperIO = {
   now(): number;
   schedule(callback: () => void, delay: number): () => void;
-  freeBytes(): number;
+  /** Of the data directory, or of another one. */
+  freeBytes(directory?: string): number;
 };
 
 type Filled = { done: number; last: number };
@@ -104,6 +113,9 @@ export class MediaKeeper {
   private diskPause = NO_PAUSE;
   /** The same for WhatsApp: failures in a row, and how many rests they already took. */
   private trouble = NO_TROUBLE;
+  /** Deletions of everything, so that a copy on its way knows of one. */
+  private erasures = 0;
+  private erasing: Promise<void> | undefined;
   private timer: { at: number; cancel: () => void } | undefined;
   /** The last file compared with the disk at this start; undefined when all were. */
   private checked: string | undefined = '';
@@ -127,6 +139,8 @@ export class MediaKeeper {
     } catch {
       // The runtime starts all the same; keeping the next file reports the trouble.
     }
+    // A deletion that a stop or a disk interrupted.
+    if (this.store.get('media', 'deleting')) void this.erase().catch(() => {});
     this.wake();
   }
 
@@ -147,7 +161,8 @@ export class MediaKeeper {
     };
   }
 
-  switch(on: boolean): void {
+  async switch(on: boolean): Promise<void> {
+    if (on) await this.erasing;
     this.store.set('media', 'off', on ? null : true);
     this.trouble = NO_TROUBLE;
     this.diskPause = NO_PAUSE;
@@ -156,6 +171,54 @@ export class MediaKeeper {
       this.stop = new AbortController();
     }
     this.wake(0);
+  }
+
+  /** Deletes every kept file, if there are as many as the person was told, and stops keeping. */
+  async deleteAll(confirmed: number) {
+    const { files, bytes } = this.summary();
+    if (files !== confirmed)
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'The number of kept files is not the confirmed one; nothing was deleted. Turn the keeping off so that it stops changing, and have the person confirm the number again',
+        { details: { reason: 'confirm-files', files } },
+      );
+    this.store.transaction(() => {
+      this.store.set('media', 'deleting', true);
+      // Without its hash a message is not looked for again.
+      this.store.db.exec(
+        "UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL; DELETE FROM media_files",
+      );
+      this.store.set('media', 'off', true);
+    });
+    await this.switch(false);
+    try {
+      await this.erase();
+    } catch (cause) {
+      throw new CommandError(
+        'LOCAL_STATE',
+        'Some kept files could not be deleted. The runtime tries again at its next start, or now with --confirm-files 0',
+        { cause, details: { reason: 'media-not-deleted' } },
+      );
+    }
+    return { deletedFiles: files, deletedBytes: bytes };
+  }
+
+  private erase(): Promise<void> {
+    this.erasures++;
+    const work = (async () => {
+      await this.erasing;
+      await this.library.erase();
+      if (!this.closed) this.store.set('media', 'deleting', null);
+    })();
+    const done = work
+      .catch(() => {})
+      .then(() => {
+        this.work.delete(done);
+        if (this.erasing === done) this.erasing = undefined;
+      });
+    this.erasing = done;
+    this.work.add(done);
+    return work;
   }
 
   async close(): Promise<void> {
@@ -197,6 +260,7 @@ export class MediaKeeper {
       ),
       tooLarge: states.get('too-large') ?? 0,
       failed: states.get('failed') ?? 0,
+      deleted: states.get('deleted') ?? 0,
       freeBytes: this.io.freeBytes(),
       /** Set while the whole queue rests, after WhatsApp or the network failed it. */
       retryAt:
@@ -243,6 +307,8 @@ export class MediaKeeper {
     const rowid = this.wanted(message)
       ? this.store.messageRowid(message.key)
       : undefined;
+    const { signal } = this.stop;
+    const { erasures } = this;
     let copy =
       rowid === undefined || !this.keeping || !this.roomy()
         ? undefined
@@ -262,8 +328,18 @@ export class MediaKeeper {
       }
       await this.local(async () => {
         // It may have been deleted, or have another file now.
-        if (!copy || this.closed || !this.unchanged(rowid!, media)) return;
+        if (
+          !copy ||
+          this.closed ||
+          signal.aborted ||
+          !this.unchanged(rowid!, media)
+        )
+          return;
         const file = await copy.publish(declaredHash(media));
+        if (file && erasures !== this.erasures) {
+          await this.library.remove(file.sha256);
+          return;
+        }
         if (file && !this.closed && this.unchanged(rowid!, media))
           this.record(rowid!, file.sha256, file.bytes);
       });

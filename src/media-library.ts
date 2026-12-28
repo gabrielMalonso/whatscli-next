@@ -6,7 +6,14 @@ import {
   statfsSync,
   unlinkSync,
 } from 'node:fs';
-import { open, rename, unlink } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  unlink,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import {
@@ -44,8 +51,8 @@ export class MediaLibrary {
     for (const name of this.leftovers()) unlinkSync(join(this.incoming, name));
   }
 
-  freeBytes(): number {
-    const { bavail, bsize } = statfsSync(join(this.root, '..'));
+  freeBytes(directory = join(this.root, '..')): number {
+    const { bavail, bsize } = statfsSync(directory);
     return bavail * bsize;
   }
 
@@ -139,6 +146,63 @@ export class MediaLibrary {
     } finally {
       if (!handed) await file.close();
     }
+  }
+
+  /**
+   * Copies a file to the same place under another directory, and checks the copy there.
+   * False, without a copy, when the file is missing here or is not what its name says.
+   */
+  async copy(
+    sha256: string,
+    directory: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const parent = join(directory, 'media', sha256.slice(0, 2));
+    const path = join(parent, sha256);
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    try {
+      await copyFile(this.path(sha256), path, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const hash = createHash('sha256');
+    try {
+      await file.chmod(0o600);
+      for await (const chunk of file.createReadStream({
+        autoClose: false,
+        signal,
+      }) as AsyncIterable<Buffer>)
+        hash.update(chunk);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    if (hash.digest('hex') === sha256) return true;
+    await unlink(path);
+    return false;
+  }
+
+  /** Deletes every kept file, and nothing that is not one. */
+  async erase(): Promise<void> {
+    const names = async (directory: string, pattern: RegExp) => {
+      try {
+        return (await readdir(directory)).filter((name) => pattern.test(name));
+      } catch (error) {
+        if (isMissing(error)) return [];
+        throw error;
+      }
+    };
+    for (const folder of await names(this.root, /^[0-9a-f]{2}$/))
+      for (const name of await names(join(this.root, folder), /^[0-9a-f]{64}$/))
+        await this.remove(name);
+  }
+
+  async remove(sha256: string): Promise<void> {
+    await unlink(this.path(sha256)).catch((error: unknown) => {
+      if (!isMissing(error)) throw error;
+    });
   }
 
   private path(sha256: string): string {

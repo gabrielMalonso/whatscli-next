@@ -11,7 +11,7 @@ export function help(): Record<string, unknown> {
         start: '[--foreground] [--offline] [--allow-jid JID]',
         status: '',
         stop: '',
-        backup: '--out NEW_PRIVATE_DIRECTORY',
+        backup: '--out NEW_PRIVATE_DIRECTORY [--with-media]',
         'pair qr': '',
         'pair code': '--phone INTERNATIONAL_DIGITS',
         chats:
@@ -37,6 +37,7 @@ export function help(): Record<string, unknown> {
         download:
           '--jid JID --id MESSAGE_ID --out PATH [--from-me true|false] [--participant JID]',
         'media status|on|off': '(keeping of received and sent files)',
+        'media delete-all': '--confirm-files COUNT',
         archive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         unarchive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         read: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',

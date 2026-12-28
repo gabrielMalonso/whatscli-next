@@ -72,6 +72,7 @@ WhatsApp deletes files from its servers after about a month. The runtime therefo
 node dist/src/cli.js media status
 node dist/src/cli.js media off
 node dist/src/cli.js media on
+node dist/src/cli.js media delete-all --confirm-files 97
 ```
 
 - **Never kept**: status (also one posted in a group), broadcast lists, channels, view-once messages, and files over 64 MiB.
@@ -79,6 +80,7 @@ node dist/src/cli.js media on
 - **Disk**: below 5 GiB free the keeping pauses (`paused: "low-disk"`) and goes on from 6 GiB. Nothing is ever deleted to make room.
 - **Deleted messages**: a kept file stays on disk, and `download` refuses it like the rest of the message. A file not yet here is not brought any more.
 - **`media off`** holds over restarts. What is already here stays and is still served. What arrives meanwhile is brought after `media on`, if WhatsApp still has it.
-- **`media status`**: `keeping` (the setting; with `--offline` nothing arrives), `paused` (`null`, `"low-disk"` or `"storage-error"`), `files` and `bytes` on disk, `queued`, `expired`, `refused` (of the expired, how many WhatsApp refused by HTTP status, although the link had no date or was not past it), `tooLarge`, `failed` (given up after repeated attempts, or without a link), `freeBytes` and `retryAt` (set, in milliseconds, while everything waits because WhatsApp or the network failed several files). These are totals only.
+- **`media delete-all`** deletes every kept file for good and turns the keeping off. `--confirm-files` must be the exact number of `files` in `media status`; otherwise nothing is deleted (`confirm-files`). The messages stay, and their files are not brought again by themselves, also after `media on`; a `download` still asks WhatsApp and the phone. Agents: run it only when the person asked for it and confirmed the number.
+- **`media status`**: `keeping` (the setting; with `--offline` nothing arrives), `paused` (`null`, `"low-disk"` or `"storage-error"`), `files` and `bytes` on disk, `queued`, `expired`, `refused` (of the expired, how many WhatsApp refused by HTTP status, although the link had no date or was not past it), `tooLarge`, `failed` (given up after repeated attempts, or without a link), `deleted` (by `media delete-all`), `freeBytes` and `retryAt` (set, in milliseconds, while everything waits because WhatsApp or the network failed several files). These are totals only.
 
-A [backup](../operations/backup.md) does not include these files.
+A [backup](../operations/backup.md) includes these files only with `--with-media`.
