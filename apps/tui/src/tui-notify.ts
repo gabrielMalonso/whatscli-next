@@ -2,10 +2,10 @@ import type { Message } from './tui-model.js';
 import { safeText } from './tui-screen.js';
 import { kindOf } from './tui-view.js';
 
-/** A chat with what arrived in it. `person` is one for a proven PN and LID pair. */
+/** A chat with what arrived in it. `jids` are both of a proven person. */
 export type Arrival = {
   jid: string;
-  person: string;
+  jids: readonly string[];
   name: string;
   messages: { message: Message; at: number }[];
 };
@@ -62,8 +62,8 @@ export class Notifier {
   private waiting = new Map<string, Arrival>();
   private since = 0;
   private sent = -Infinity;
-  /** Where and when each person last wrote, until that chat is read here. */
-  private readonly bursts = new Map<string, { jid: string; at: number }>();
+  /** When each chat last had a message, until it is read here. */
+  private readonly bursts = new Map<string, number>();
 
   constructor(
     private readonly now: () => number,
@@ -72,20 +72,25 @@ export class Notifier {
   ) {}
 
   add(arrival: Arrival): void {
-    const { jid, person, messages } = arrival;
+    const { jid, jids, messages } = arrival;
     if (!messages.some(({ message, at }) => isNew(message, at))) return;
     if (this.watched(jid)) return;
-    const last = this.bursts.get(person);
-    this.bursts.set(person, { jid, at: this.now() });
-    if (last && this.now() - last.at < quietMs) return;
+    // The chat can have had the person's other JID as name.
+    const last = Math.max(
+      ...jids.map((name) => this.bursts.get(name) ?? -Infinity),
+    );
+    for (const name of jids) this.bursts.delete(name);
+    this.bursts.set(jid, this.now());
+    if (this.now() - last < quietMs) return;
     if (!this.waiting.size) this.since = this.now();
-    this.waiting.set(person, arrival);
+    for (const name of jids) this.waiting.delete(name);
+    this.waiting.set(jid, arrival);
   }
 
   /** The sequence to write now, or an empty string. */
   take(): string {
-    for (const [person, { jid }] of this.bursts)
-      if (this.watched(jid)) this.bursts.delete(person);
+    for (const jid of this.bursts.keys())
+      if (this.watched(jid)) this.bursts.delete(jid);
     if (
       !this.waiting.size ||
       this.now() - this.since < gatherMs ||

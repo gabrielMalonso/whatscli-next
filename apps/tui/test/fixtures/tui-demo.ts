@@ -2,9 +2,11 @@
 import type { WAMessage } from 'baileys';
 import { messageOutput } from '../../../../src/output.js';
 import type {
+  Joined,
   PendingChatState,
   RequestRecord,
 } from '../../../../src/store-types.js';
+import { jidsOf } from '../../src/tui-model.js';
 import type { Attempt, Message, TuiCall } from '../../src/tui-model.js';
 import { liveResponse } from '../../../../test/fixtures/responses.js';
 
@@ -38,8 +40,6 @@ type DemoChat = {
   unread?: number | null;
   archived?: boolean;
   pending?: PendingChatState;
-  /** The phone number a proven mapping gives this chat. */
-  knownPhone?: string;
   lines: Line[];
 };
 /** Refuses reactions, as a community's announcement group does. */
@@ -55,11 +55,27 @@ const names: Record<string, string> = {
   [pn(8)]: 'Tereza Pinho',
   [pn(9)]: 'Helena Couto',
 };
-/** Helena's two chats: one under the phone number, one under the LID. */
+/** One person: old messages under the phone number, new ones under the LID. */
 export const helenaPn = pn(9);
 export const helenaLid = '123450009@lid';
 names[helenaLid] = 'Helena Couto';
-const helena = `+${helenaPn.split('@')[0]}`;
+const helenaPhone = `+${helenaPn.split('@')[0]}`;
+/**
+ * What the runtime knows of Helena: only the number's half (`before`), both as
+ * one person, or two people after contradictory evidence.
+ */
+export const helena: { pair: 'before' | 'joined' | 'conflict' } = {
+  pair: 'joined',
+};
+const joinedOf = (jid: string): Joined | undefined =>
+  helena.pair === 'joined' && [helenaLid, helenaPn].includes(jid)
+    ? { jid: helenaLid, jids: [helenaLid, helenaPn] }
+    : undefined;
+/** A half that was not observed yet, or that the other one names in `chats`. */
+const unknownHalf = (jid: string) =>
+  helena.pair === 'before' && jid === helenaLid;
+const isRow = (jid: string) =>
+  !unknownHalf(jid) && (joinedOf(jid)?.jid ?? jid) === jid;
 
 const chats: DemoChat[] = [
   {
@@ -186,7 +202,6 @@ const chats: DemoChat[] = [
   },
   {
     jid: helenaLid,
-    knownPhone: helena,
     unread: null,
     lines: [
       {
@@ -198,8 +213,8 @@ const chats: DemoChat[] = [
   },
   {
     jid: helenaPn,
-    knownPhone: helena,
     lines: [
+      { ago: 3200, from: helenaPn, text: 'Vocês fazem mesa sob medida?' },
       {
         ago: 3100,
         own: 'device',
@@ -468,23 +483,38 @@ recordAttempt(
   null,
 );
 
+/** The whole conversation, newest first, each message under its own JID. */
+const rowsOf = (jid: string): Message[] =>
+  unknownHalf(jid)
+    ? []
+    : jidsOf({ jid, joined: joinedOf(jid) })
+        .flatMap((half) => history.get(half) ?? [])
+        .toSorted((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+
 /** The newest message a person sent here, which guards archive and read marks. */
 const latestIncoming = (jid: string) =>
-  history
-    .get(jid)!
-    .find(
-      (row) =>
-        !row.fromMe &&
-        (row.contentType !== 'reactionMessage' || row.stubType === 2) &&
-        (!row.stubType || row.stubType === 2),
-    ) ?? null;
+  rowsOf(jid).find(
+    (row) =>
+      !row.fromMe &&
+      (row.contentType !== 'reactionMessage' || row.stubType === 2) &&
+      (!row.stubType || row.stubType === 2),
+  ) ?? null;
 
 const reactedId = 'FICTIONAL-REACTED-';
 
+/** The chat whose state answers for this JID. */
+const chatOf = (jid: string) =>
+  chats.find((chat) => chat.jid === (joinedOf(jid)?.jid ?? jid));
+
 /** The row fields `chat` and `chats` share. */
-function state({ jid, name, unread, archived, pending = {} }: DemoChat) {
+function state(
+  { name, unread, archived, pending = {} }: DemoChat,
+  jid: string,
+) {
+  const joined = joinedOf(jid);
   return {
     jid,
+    ...(joined ? { joined } : {}),
     name: name ?? null,
     unread: pending.unread ? null : unread === null || !!unread,
     unreadCount: pending.unread ? null : unread === undefined ? 0 : unread,
@@ -493,7 +523,7 @@ function state({ jid, name, unread, archived, pending = {} }: DemoChat) {
     latestIncoming: latestIncoming(jid),
     // As in the runtime, a reaction it sent is no activity.
     activity: {
-      timestamp: history.get(jid)!.find(({ id }) => !id?.startsWith(reactedId))!
+      timestamp: rowsOf(jid).find(({ id }) => !id?.startsWith(reactedId))!
         .timestamp,
     },
   };
@@ -525,6 +555,7 @@ export const demoCall: TuiCall = async (command) => {
       const rows = chats
         .filter(
           (chat) =>
+            isRow(chat.jid) &&
             (command.archived === undefined ||
               (command.archived === true) === !!chat.archived) &&
             (!command.unread ||
@@ -534,15 +565,16 @@ export const demoCall: TuiCall = async (command) => {
             (!command.kinds || chat.jid.endsWith('@g.us')),
         )
         .map((chat) => {
-          const { jid, knownPhone } = chat;
-          const rows = history.get(jid)!;
+          const { jid } = chat;
+          const rows = rowsOf(jid);
+          const pair = [helenaLid, helenaPn].includes(jid) && helena.pair;
           const last = rows.find(
             (row) =>
               row.stubType === 2 ||
               (!row.stubType && row.contentType !== 'reactionMessage'),
           );
           return {
-            ...state(chat),
+            ...state(chat, jid),
             lastMessage: last
               ? {
                   id: last.id,
@@ -554,9 +586,17 @@ export const demoCall: TuiCall = async (command) => {
               ? null
               : {
                   phone:
-                    knownPhone ??
-                    (jid.endsWith('@lid') ? null : `+${jid.split('@')[0]}`),
-                  mapping: knownPhone ? 'known' : 'unknown',
+                    pair === 'joined'
+                      ? helenaPhone
+                      : jid.endsWith('@lid')
+                        ? null
+                        : `+${jid.split('@')[0]}`,
+                  mapping:
+                    pair === 'joined'
+                      ? 'known'
+                      : pair === 'conflict'
+                        ? 'conflict'
+                        : 'unknown',
                   labels: names[jid]
                     ? [{ field: 'name', value: names[jid], jid }]
                     : [],
@@ -570,14 +610,15 @@ export const demoCall: TuiCall = async (command) => {
       return liveResponse(rows);
     }
     case 'chat': {
-      const chat = chats.find(({ jid }) => jid === command.jid);
-      return liveResponse(chat ? state(chat) : null);
+      const { jid } = command;
+      const chat = unknownHalf(jid) ? undefined : chatOf(jid);
+      return liveResponse(chat ? state(chat, jid) : null);
     }
     case 'archive':
     case 'mark-read': {
       const { jid, key, value } = command;
-      const chat = chats.find((item) => item.jid === jid)!;
-      const waiting = history.get(jid)!.some(({ stubType }) => stubType === 2);
+      const chat = chatOf(jid)!;
+      const waiting = rowsOf(jid).some(({ stubType }) => stubType === 2);
       const newer =
         (latestIncoming(jid)?.id ?? null) !== command.ifLatestIncoming;
       if (newer || waiting)
@@ -603,13 +644,18 @@ export const demoCall: TuiCall = async (command) => {
         feedback: { latestIncomingChanged: false },
       });
     }
-    case 'messages':
-      return liveResponse(
-        (history.get(command.jid) ?? []).slice(
-          command.offset,
-          command.offset + command.limit,
+    case 'messages': {
+      const joined = joinedOf(command.jid);
+      return {
+        ...liveResponse(
+          rowsOf(command.jid).slice(
+            command.offset,
+            command.offset + command.limit,
+          ),
         ),
-      );
+        ...(joined ? { joined } : {}),
+      };
+    }
     case 'search': {
       const plain = (text: string) => text.normalize('NFKC').toLowerCase();
       return liveResponse(
@@ -652,17 +698,27 @@ export const demoCall: TuiCall = async (command) => {
           ? { emoji: command.emoji }
           : { remove: command.remove };
       const rows = history.get(jid)!;
-      const refuse = (reason?: string) => ({
+      const refuse = (details: object = {}) => ({
         ok: false,
         code: 'PRECONDITION_FAILED',
         error: 'Nothing was sent',
-        ...(reason ? { details: { reason } } : {}),
+        details,
       });
-      if (jid === announcements) return refuse('community-announcement-group');
+      if (jid === announcements)
+        return refuse({ reason: 'community-announcement-group' });
       const row = rows.find(
         ({ id, fromMe }) => id === target.id && fromMe === target.fromMe,
       );
-      if (!row) return refuse();
+      if (!row) {
+        const other = joinedOf(jid)?.jids.find((half) => half !== jid);
+        return refuse(
+          other && history.get(other)!.some(({ id }) => id === target.id)
+            ? { storedIn: other }
+            : {},
+        );
+      }
+      if (joinedOf(jid) && jid === helenaPn)
+        return refuse({ reason: 'cross-domain-route' });
       const id = `${reactedId}${sequence + 1}`;
       add(
         jid,
@@ -716,14 +772,16 @@ export const demoCall: TuiCall = async (command) => {
       const quoted = history
         .get(jid)
         ?.find((row) => row.id === quote?.id && row.fromMe === quote?.fromMe);
-      if (quote && !quoted?.text)
+      // As in the runtime, a number known to continue in a LID is sent there.
+      const stored = jid === helenaPn ? (joinedOf(jid)?.jid ?? jid) : jid;
+      if (quote && (!quoted?.text || stored !== jid))
         return {
           ok: false,
           code: 'PRECONDITION_FAILED',
           error: 'Quote requires stored text',
         };
       add(
-        jid,
+        stored,
         {
           ago: 0,
           own: 'here',
