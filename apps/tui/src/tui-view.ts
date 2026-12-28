@@ -529,7 +529,7 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
     });
   }
   for (const item of model.outbox) {
-    if (item.jid !== model.current?.jid) continue;
+    if (!model.has(item.jid)) continue;
     separate(item.at);
     result.push({
       type: 'bubble',
@@ -1103,21 +1103,6 @@ function drawChatPane(
     clip(title, buttonX - x - 11),
     titleStyle(title, chat.jid),
   );
-  const other = model.otherChat;
-  if (other) {
-    const note = 'outra conversa deste número';
-    const end = canvas.text(x + 9, 2, note, { fg: color.read });
-    // The list shows only this half's state, so say when the other is unread.
-    if (other.unread) canvas.text(end + 1, 2, '■', { fg: color.green });
-    hits.push({
-      x: x + 9,
-      y: 2,
-      w: textWidth(note),
-      h: 1,
-      action: { do: 'open', jid: other.jid },
-      menu: { chat },
-    });
-  }
   const phone = chat.contact?.phone && formatPhone(chat.contact.phone);
   const detail =
     chat.contact?.mapping === 'conflict'

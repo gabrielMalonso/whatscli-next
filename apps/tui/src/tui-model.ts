@@ -6,6 +6,7 @@ import type { Command, MessageSelector } from '../../../src/protocol.js';
 import type { messageOutput } from '../../../src/output.js';
 import type {
   ContactSummary,
+  Joined,
   PendingChatState,
   RequestRecord,
 } from '../../../src/store-types.js';
@@ -35,7 +36,10 @@ export type TuiCommand =
 export type TuiCall = (command: TuiCommand) => Promise<Record<string, unknown>>;
 export type Message = ReturnType<typeof messageOutput>;
 export type ChatRow = {
+  /** The row's name; for the open chat, the exact JID it was opened under. */
   jid: string;
+  /** Both JIDs of a proven person, while the runtime answers for them as one. */
+  joined: Joined | undefined;
   name: string | null;
   contact: ContactSummary | null;
   /** Read and archive state as last asked for here or by an agent, else as observed. */
@@ -199,31 +203,31 @@ export function formatPhone(phone: string): string {
     .replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2-$3');
 }
 
-/** The PN and LID chats of one person, only while that mapping is proven. */
-function samePerson(a: ChatRow, b: ChatRow): boolean {
-  return (
-    a.contact?.mapping === 'known' &&
-    b.contact?.mapping === 'known' &&
-    a.contact.phone !== null &&
-    a.contact.phone === b.contact.phone
-  );
-}
+type Conversation = Pick<ChatRow, 'jid' | 'joined'>;
+
+/** The JIDs a chat answers for: only the runtime says that two are one person. */
+export const jidsOf = ({ jid, joined }: Conversation): readonly string[] =>
+  joined?.jids ?? [jid];
+
+/** Whether this chat has what is stored under that JID. */
+export const covers = (chat: Conversation, jid: string): boolean =>
+  jidsOf(chat).includes(jid);
+
+/** Whether sends to this JID go on to the person's LID. */
+const movedOn = (chat: ChatRow, jid: string): boolean =>
+  isPn(jid) && (!!chat.joined || chat.contact?.mapping === 'known');
 
 /** WhatsApp Web lists no chat that holds only system notices, and no status posts. */
 const isListed = (chat: ChatRow): boolean =>
   chat.lastMessage !== null && chat.jid !== 'status@broadcast';
 
-/** The rows to show, newest first: of one person's two chats, only the newest. */
+/** The rows to show, newest first. A row that moved between two pages shows once. */
 function listed(rows: readonly ChatRow[]): ChatRow[] {
   const result: ChatRow[] = [];
-  const phones = new Set<string>();
   const jids = new Set<string>();
   for (const row of rows) {
-    if (!isListed(row) || jids.has(row.jid)) continue;
-    const phone = row.contact?.mapping === 'known' ? row.contact.phone : null;
-    if (phone !== null && phones.has(phone)) continue;
-    if (phone !== null) phones.add(phone);
-    jids.add(row.jid);
+    if (!isListed(row) || jidsOf(row).some((jid) => jids.has(jid))) continue;
+    for (const jid of jidsOf(row)) jids.add(jid);
     result.push(row);
   }
   return result;
@@ -280,8 +284,9 @@ function latestReaction(
     : { row, emoji: null, target: null };
 }
 
+/** Both halves of a person can store a message with the same ID. */
 export const messageKey = (message: Message): string =>
-  `${message.fromMe} ${message.participant} ${message.id}`;
+  `${message.jid} ${message.fromMe} ${message.participant} ${message.id}`;
 
 /** The emoji this account reacted to a message with, as the runtime reports it. */
 export const ownReaction = (message: Message): string | null =>
@@ -292,7 +297,7 @@ const sameEmoji = (a: string | null, b: string | null): boolean =>
   a?.replaceAll('\ufe0f', '') === b?.replaceAll('\ufe0f', '');
 
 const sameFound = (a: FoundMessage, b: FoundMessage): boolean =>
-  a.jid === b.jid && messageKey(a.message) === messageKey(b.message);
+  messageKey(a.message) === messageKey(b.message);
 
 /** The chats WhatsApp lets this account write to, archive or mark. */
 const writable = (jid: string): boolean =>
@@ -302,6 +307,7 @@ type ChatState = Pick<
   ChatRow,
   'name' | 'unread' | 'unreadCount' | 'archived'
 > & {
+  joined?: Joined;
   pending: PendingChatState;
   latestIncoming: { id: string } | null;
   activity: { timestamp: number | null };
@@ -314,6 +320,7 @@ function chatState(row: ChatState) {
   const filed = archived && !archived.superseded ? archived.value : undefined;
   return {
     name: row.name,
+    joined: row.joined,
     unread: asked ?? row.unread,
     unreadCount: row.unreadCount,
     archived: filed ?? row.archived,
@@ -369,7 +376,7 @@ const reactionRefusals: Record<string, string> = {
   'incomplete-message-key':
     'falta o autor desta mensagem do grupo. Faça no celular.',
   'cross-domain-route':
-    'o WhatsApp continua este número em outra conversa, onde ninguém veria a reação. Faça no celular.',
+    'a conversa mudou de endereço no WhatsApp, e ninguém veria uma reação a esta mensagem antiga. Faça no celular.',
   'community-announcement-group':
     'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
   'group-not-verified':
@@ -378,6 +385,8 @@ const reactionRefusals: Record<string, string> = {
 /** Always in Portuguese: a reason this program does not know has its own text. */
 function reactionRefusal(error: CommandError): string {
   const reason = error.details?.reason;
+  if (error.details?.storedIn)
+    return 'esta mensagem está guardada no outro endereço desta pessoa. Abra a conversa de novo.';
   // What a runtime older than the command answers.
   if (error.code === 'INVALID_ARGUMENT' && error.message === 'Unknown command')
     return 'o runtime desta conta é antigo e ainda não sabe reagir. Atualize-o.';
@@ -474,10 +483,15 @@ export class Model {
   >();
   /** The latest row of every chat read so far, in any filter or search. */
   private readonly seen = new Map<string, ChatRow>();
+  /** Unsent text, under the JID it was written for. */
   private readonly drafts = new Map<
     string,
     { text: string; quote: Message | null }
   >();
+  /** The JID the text in the box was written for. */
+  private draftFor = '';
+  /** The JIDs whose messages are loaded. */
+  private loaded = '';
   private shown: string[] = [];
   private again = false;
   private pool: ChatRow[] | null = null;
@@ -519,6 +533,13 @@ export class Model {
   }
 
   private async ask<T>(command: TuiCommand): Promise<T> {
+    return (await this.answer<T>(command)).data;
+  }
+
+  /** An answer with the conversation it covers, both read in one step. */
+  private async answer<T>(
+    command: TuiCommand,
+  ): Promise<{ data: T; joined: Joined | undefined }> {
     const response = await this.call(command);
     if (response.ok !== true)
       throw new CommandError(
@@ -530,7 +551,10 @@ export class Model {
       );
     if (typeof response.connection === 'string')
       this.connection = response.connection;
-    return response.data as T;
+    return {
+      data: response.data as T,
+      joined: response.joined as Joined | undefined,
+    };
   }
 
   /** What is searched for: spaces around it do not count. */
@@ -570,6 +594,7 @@ export class Model {
     return (
       this.seen.get(jid) ?? {
         jid,
+        joined: undefined,
         name: null,
         contact: null,
         unread: null,
@@ -582,32 +607,27 @@ export class Model {
     );
   }
 
-  /** The row of the open chat, or the one shown for the same person; else -1. */
-  position(chats: readonly ChatRow[]): number {
+  /** Whether this row is the open chat, under either JID. */
+  isOpen(chat: ChatRow): boolean {
     const { current } = this;
-    if (!current) return -1;
-    const exact = chats.findIndex(({ jid }) => jid === current.jid);
-    return exact < 0
-      ? chats.findIndex((chat) => samePerson(chat, current))
-      : exact;
+    return (
+      !!current && (covers(chat, current.jid) || covers(current, chat.jid))
+    );
+  }
+
+  /** The row of the open chat, else -1. */
+  position(chats: readonly ChatRow[]): number {
+    return chats.findIndex((chat) => this.isOpen(chat));
   }
 
   /** A message result is chosen, but its chat is not the open one. */
   get pickedElsewhere(): boolean {
-    return !!this.picked && this.picked.jid !== this.current?.jid;
+    return !!this.picked && !this.has(this.picked.jid);
   }
 
-  /** The other chat of the open chat's person, once any list or search read it. */
-  get otherChat(): ChatRow | undefined {
-    const { current } = this;
-    return current
-      ? [...this.seen.values()].find(
-          (chat) =>
-            chat.jid !== current.jid &&
-            isListed(chat) &&
-            samePerson(chat, current),
-        )
-      : undefined;
+  /** Whether the open chat has what is stored under this JID. */
+  has(jid: string): boolean {
+    return !!this.current && covers(this.current, jid);
   }
 
   /** The chat's newest activity when that is a reaction. */
@@ -662,7 +682,7 @@ export class Model {
   /** Whether this chat's messages are open and drawn. */
   reading(jid: string): boolean {
     return (
-      this.current?.jid === jid &&
+      this.has(jid) &&
       (!this.narrow || (this.focus === 'composer' && !this.agents))
     );
   }
@@ -767,8 +787,59 @@ export class Model {
       lastMessage: row.lastMessage,
       ...chatState(row),
     }));
-    for (const chat of chats) this.seen.set(chat.jid, chat);
+    for (const chat of chats) this.remember(chat);
     return chats;
+  }
+
+  /** Keeps a row under each JID it covers, and forgets a half it no longer does. */
+  private remember(chat: ChatRow): void {
+    for (const jid of jidsOf(chat)) {
+      const before = this.seen.get(jid);
+      if (before)
+        for (const other of jidsOf(before))
+          if (!covers(chat, other)) this.seen.delete(other);
+      this.seen.set(jid, chat);
+    }
+  }
+
+  /**
+   * Updates the open chat. Its JID stays the one it was opened under, which is
+   * where text goes, also when the row takes the person's other JID as name.
+   */
+  private update(row: ChatRow): void {
+    const before = this.current;
+    const chat = { ...row, jid: before?.jid ?? row.jid };
+    if (before?.joined && !row.joined && row.contact === before.contact)
+      chat.contact = null;
+    this.current = chat;
+    if ((!this.draft && !this.quote) || covers(chat, this.draftFor)) return;
+    // The two JIDs separated: the text stays with the one it was written for.
+    this.putAway();
+    this.warn(
+      'Os dois endereços desta pessoa se separaram. O rascunho ficou na outra conversa.',
+    );
+  }
+
+  /** Empties the text box, keeping what it had under the JID it was written for. */
+  private putAway(): void {
+    if (this.draft || this.quote)
+      this.drafts.set(this.draftFor, { text: this.draft, quote: this.quote });
+    this.draft = '';
+    this.quote = null;
+    this.cursor = 0;
+  }
+
+  /** Puts in the empty text box what was left there, under any of these JIDs. */
+  private takeDraft(jids: readonly string[]): void {
+    if (this.draft || this.quote) return;
+    const jid = jids.find((item) => this.drafts.has(item));
+    if (jid === undefined) return;
+    const { text, quote } = this.drafts.get(jid)!;
+    this.drafts.delete(jid);
+    this.draftFor = jid;
+    this.draft = text;
+    this.quote = quote;
+    this.cursor = text.length;
   }
 
   private async loadChats(): Promise<void> {
@@ -791,9 +862,10 @@ export class Model {
     this.hasMoreChats = more;
     this.chats = chats;
     if (filter === 'unread') this.unread = more ? null : chats.length;
-    this.current = this.current
+    const row = this.current
       ? (this.seen.get(this.current.jid) ?? this.current)
-      : (chats[0] ?? null);
+      : chats[0];
+    if (row) this.update(row);
   }
 
   /** Reads one chat's own state, for a chat the loaded list does not have. */
@@ -802,14 +874,20 @@ export class Model {
     const before =
       this.seen.get(jid) ?? (this.current?.jid === jid ? this.current : null);
     if (!state || !before) return;
-    const chat = { ...before, ...chatState(state) };
-    this.seen.set(jid, chat);
-    if (this.current?.jid === jid) this.current = chat;
+    const chat = {
+      ...before,
+      ...chatState(state),
+      jid: state.joined?.jid ?? jid,
+      // The number and names were of a person this is no longer proven to be.
+      contact: before.joined && !state.joined ? null : before.contact,
+    };
+    this.remember(chat);
+    if (this.current && covers(chat, this.current.jid)) this.update(chat);
   }
 
   private async loadCurrent(): Promise<void> {
     const jid = this.current?.jid;
-    if (jid && !this.chats.some((chat) => chat.jid === jid))
+    if (jid && !this.chats.some((chat) => covers(chat, jid)))
       await this.readChat(jid);
   }
 
@@ -830,32 +908,38 @@ export class Model {
   private async loadMessages(): Promise<void> {
     const jid = this.current?.jid;
     if (!jid) return;
-    const page = (
-      await this.ask<Message[]>({
-        command: 'messages',
-        jid,
-        limit: messagePage,
-        offset: 0,
-      })
-    ).toReversed();
+    const { data, joined } = await this.answer<Message[]>({
+      command: 'messages',
+      jid,
+      limit: messagePage,
+      offset: 0,
+    });
     if (jid !== this.current?.jid) return;
+    const page = data.toReversed();
+    this.update({ ...this.current, joined });
+    const loaded = jidsOf({ jid, joined }).join();
     const listed = new Set(page.map(messageKey));
     const overlaps = this.messages.some((item) => listed.has(messageKey(item)));
     const first = page[0]?.timestamp ?? 0;
-    // Keep older pages only while they still connect to the newest one.
-    const kept = overlaps
-      ? this.messages.filter(
-          (item) =>
-            !listed.has(messageKey(item)) && (item.timestamp ?? 0) <= first,
-        )
-      : [];
+    // Keep older pages only while they still connect to the newest one, and
+    // are of the same history.
+    const kept =
+      overlaps && loaded === this.loaded
+        ? this.messages.filter(
+            (item) =>
+              !listed.has(messageKey(item)) && (item.timestamp ?? 0) <= first,
+          )
+        : [];
     if (!kept.length) this.hasOlder = page.length === messagePage;
     this.messages = [...kept, ...page];
+    this.loaded = loaded;
+    // Only now is it known which other JID's text belongs here.
+    if (this.loadingMessages) this.takeDraft(jidsOf({ jid, joined }));
     this.loadingMessages = false;
     const ids = new Set(page.map((message) => message.id));
     this.outbox = this.outbox.filter(
       (item) =>
-        item.jid !== jid ||
+        !this.has(item.jid) ||
         !item.request?.messageId ||
         !ids.has(item.request.messageId),
     );
@@ -866,13 +950,18 @@ export class Model {
     const jid = this.current?.jid;
     if (!jid || !this.hasOlder) return Promise.resolve(true);
     this.older ??= (async () => {
-      const page = await this.ask<Message[]>({
+      const { data: page, joined } = await this.answer<Message[]>({
         command: 'messages',
         jid,
         limit,
         offset: this.messages.length,
       });
       if (jid !== this.current?.jid) return;
+      if (jidsOf({ jid, joined }).join() !== this.loaded) {
+        // The history gained or lost a half: this page is not its next one.
+        void this.refresh(true);
+        return;
+      }
       const known = new Set(this.messages.map(messageKey));
       this.messages = [
         ...page.toReversed().filter((item) => !known.has(messageKey(item))),
@@ -967,8 +1056,10 @@ export class Model {
         : [];
       const arrivals: Arrival[] = [];
       for (const chat of rows.filter(isListed)) {
-        const ids = chats.get(chat.jid);
-        if (!ids) continue;
+        const ids = new Map(
+          jidsOf(chat).flatMap((jid) => [...(chats.get(jid) ?? [])]),
+        );
+        if (!ids.size) continue;
         const messages = await this.ask<Message[]>({
           command: 'messages',
           jid: chat.jid,
@@ -977,9 +1068,7 @@ export class Model {
         });
         arrivals.push({
           jid: chat.jid,
-          person:
-            (chat.contact?.mapping === 'known' && chat.contact.phone) ||
-            chat.jid,
+          jids: jidsOf(chat),
           name: this.title(chat),
           messages: messages.flatMap((message) => {
             const stored = ids.get(message.id ?? '');
@@ -1044,6 +1133,7 @@ export class Model {
         for (const row of [message, reaction?.row])
           if (row && !row.fromMe && row.participant)
             people.add(row.participant);
+      if (this.current && !this.current.contact) people.add(this.current.jid);
       const recent = this.agentAttempts.slice(0, 60);
       if (this.agents) for (const { jid } of recent) people.add(jid);
       for (const jid of people) {
@@ -1194,7 +1284,7 @@ export class Model {
     this.changed();
   }
 
-  /** Opens the exact chat of a found message, scrolled to it. */
+  /** Opens the chat of a found message, scrolled to it. */
   private async openFound(found: FoundMessage): Promise<void> {
     this.open(found.jid);
     this.picked = found;
@@ -1253,20 +1343,15 @@ export class Model {
     this.changed();
   }
 
+  /** Opens the listed row that has this JID, under the row's name; else this JID. */
   open(jid: string): void {
     this.picked = null;
     this.sought = null;
-    if (this.current?.jid === jid) return;
-    if (this.current)
-      this.drafts.set(this.current.jid, {
-        text: this.draft,
-        quote: this.quote,
-      });
-    this.current = this.row(jid);
-    const { text, quote } = this.drafts.get(jid) ?? { text: '', quote: null };
-    this.draft = text;
-    this.quote = quote;
-    this.cursor = this.draft.length;
+    if (this.has(jid)) return;
+    this.putAway();
+    const row = this.chats.find((chat) => covers(chat, jid));
+    this.current = row ?? { ...this.row(jid), jid };
+    this.takeDraft([this.current.jid]);
     this.messages = [];
     this.scroll = 0;
     this.hasOlder = false;
@@ -1421,7 +1506,7 @@ export class Model {
     const items: MenuItem[] = [];
     const target = this.reactionTarget(message);
     if (this.current && target) {
-      const { jid } = this.current;
+      const jid = message.jid ?? this.current.jid;
       const own = ownReaction(message);
       for (const emoji of quickEmoji) {
         const mine = sameEmoji(emoji, own);
@@ -1439,6 +1524,7 @@ export class Model {
         icon: 'reply',
         label: 'Responder',
         run: () => {
+          this.startDraft();
           this.quote = message;
           this.focus = 'composer';
         },
@@ -1456,15 +1542,18 @@ export class Model {
   /**
    * The exact selector of a message the runtime can quote, else null. It quotes
    * text and captions, and own messages only where they carry the account's
-   * phone number. A phone chat known to continue in a LID chat cannot quote.
+   * phone number. A message stored under a number known to continue in a LID
+   * cannot be quoted: the answer would go to the LID, which does not have it.
    */
   private quoteSelector(message: Message): MessageSelector | null {
     const chat = this.current;
     const { id, fromMe, text } = message;
+    const jid = message.jid ?? chat?.jid ?? '';
     if (
       !chat ||
+      !covers(chat, jid) ||
       !this.canWrite ||
-      (isPn(chat.jid) && chat.contact?.mapping === 'known') ||
+      movedOn(chat, jid) ||
       !id ||
       fromMe === null ||
       message.deletion.source ||
@@ -1476,16 +1565,16 @@ export class Model {
     )
       return null;
     const participant = message.participant || null;
-    const group = chat.jid.endsWith('@g.us');
+    const group = jid.endsWith('@g.us');
     const own = this.phone && `${this.phone.slice(1)}@s.whatsapp.net`;
-    const author = participant ?? (group ? null : fromMe ? own : chat.jid);
+    const author = participant ?? (group ? null : fromMe ? own : jid);
     if (
       !author ||
       (fromMe
-        ? author !== own || isLid(chat.jid)
+        ? author !== own || isLid(jid)
         : group
           ? !isPn(author) && !isLid(author)
-          : author !== chat.jid)
+          : author !== jid)
     )
       return null;
     return { id, fromMe, ...(participant ? { participant } : {}) };
@@ -1493,16 +1582,18 @@ export class Model {
 
   /**
    * The exact selector of a message the runtime could react to, else null, as
-   * far as it is known here. A phone chat known to continue in a LID chat
-   * cannot react.
+   * far as it is known here. A message stored under a number known to continue
+   * in a LID takes no reaction: devices would look for it under the LID.
    */
   private reactionTarget(message: Message): MessageSelector | null {
     const chat = this.current;
     const { id, fromMe, participant, status, contentType } = message;
     if (!chat || !this.canWrite || !id || fromMe === null) return null;
-    const group = chat.jid.endsWith('@g.us');
+    const jid = message.jid ?? chat.jid;
+    const group = jid.endsWith('@g.us');
     if (
-      (isPn(chat.jid) && chat.contact?.mapping === 'known') ||
+      !covers(chat, jid) ||
+      movedOn(chat, jid) ||
       message.deletion.source ||
       message.stubType ||
       message.editOf ||
@@ -1523,15 +1614,9 @@ export class Model {
     return { id, fromMe, ...(author ? { participant: author } : {}) };
   }
 
-  private reactionKey(jid: string | undefined, message: Message): string {
-    return `${jid} ${messageKey(message)}`;
-  }
-
   /** What a message of the open chat is being reacted with, while not shown. */
   pendingReaction(message: Message): 'adding' | 'removing' | null {
-    const emoji = this.reacting.get(
-      this.reactionKey(this.current?.jid, message),
-    );
+    const emoji = this.reacting.get(messageKey(message));
     if (emoji === undefined || sameEmoji(emoji, ownReaction(message)))
       return null;
     return emoji === null ? 'removing' : 'adding';
@@ -1549,7 +1634,7 @@ export class Model {
     emoji: string | null,
   ): Promise<void> {
     const verb = emoji === null ? 'remover a reação' : 'reagir';
-    const key = this.reactionKey(jid, message);
+    const key = messageKey(message);
     if (this.reacting.has(key)) {
       this.warn('A reação anterior a esta mensagem ainda está a caminho.');
       return;
@@ -1583,21 +1668,20 @@ export class Model {
     this.changed();
     // The accepted reaction and the end of the pending mark show together.
     await this.refresh(true);
-    await this.reread(jid, message).catch(() => {});
+    await this.reread(message).catch(() => {});
     this.reacting.delete(key);
     this.changed();
   }
 
   /** Reads again a message older than the page every refresh reads. */
-  private async reread(jid: string, message: Message): Promise<void> {
+  private async reread(message: Message): Promise<void> {
+    const jid = this.current?.jid;
     const place = () =>
-      jid === this.current?.jid
-        ? this.messages.findIndex(
-            (item) => messageKey(item) === messageKey(message),
-          )
-        : -1;
+      this.messages.findIndex(
+        (item) => messageKey(item) === messageKey(message),
+      );
     const offset = this.messages.length - 1 - place();
-    if (place() < 0 || offset < messagePage) return;
+    if (!jid || place() < 0 || offset < messagePage) return;
     const page = await this.ask<Message[]>({
       command: 'messages',
       jid,
@@ -1684,7 +1768,8 @@ export class Model {
 
   /** Puts a refused message back in its chat's text box, before anything newer. */
   private restore({ jid, text, quote }: Outgoing): void {
-    const current = this.current?.jid === jid;
+    const current = this.has(jid);
+    if (current && !this.draft && !this.quote) this.draftFor = jid;
     const newer = current
       ? { text: this.draft, quote: this.quote }
       : this.drafts.get(jid);
@@ -1701,9 +1786,8 @@ export class Model {
 
   /** Sends once. The key is never reused and an unconfirmed message is never sent again. */
   async send(): Promise<void> {
-    const jid = this.current?.jid;
     const text = this.draft.trim();
-    if (!jid || !text || !this.canWrite) return;
+    if (!this.current || !text || !this.canWrite) return;
     if (this.connection !== 'open') {
       this.warn('Sem conexão com o WhatsApp. A mensagem continua aqui.');
       this.changed();
@@ -1716,6 +1800,8 @@ export class Model {
       this.changed();
       return;
     }
+    // An answer goes to the JID that stores the message chosen for it.
+    const jid = quote?.jid ?? this.current.jid;
     const item: Outgoing = {
       jid,
       text,
@@ -1728,7 +1814,6 @@ export class Model {
     this.draft = '';
     this.quote = null;
     this.cursor = 0;
-    this.drafts.delete(jid);
     this.scroll = 0;
     this.sought = null;
     this.notice = null;
@@ -1761,7 +1846,13 @@ export class Model {
     void this.refresh(true);
   }
 
+  /** Text in an empty box is written for the open chat. */
+  private startDraft(): void {
+    if (!this.draft && !this.quote) this.draftFor = this.current?.jid ?? '';
+  }
+
   private insert(text: string): void {
+    this.startDraft();
     const clean = safeText(text);
     this.draft =
       this.draft.slice(0, this.cursor) + clean + this.draft.slice(this.cursor);
@@ -1917,7 +2008,9 @@ export class Model {
         } else if (name === '/') this.focus = 'search';
         // Another chat's message is chosen: the menu would act on the open one.
         else if (name === 'm' && !this.pickedElsewhere) {
-          const row = this.painted.get(this.current?.jid ?? '');
+          const row = [...this.painted.values()].find(({ chat }) =>
+            this.isOpen(chat),
+          );
           if (row) this.openMenu({ chat: row.chat }, row.at, 0);
         } else if (/^[1-3]$/.test(name))
           this.setFilter(filters[Number(name) - 1]!);

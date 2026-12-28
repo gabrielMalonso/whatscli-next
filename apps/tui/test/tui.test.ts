@@ -10,6 +10,7 @@ import {
   Model,
   excerpt,
   formatPhone,
+  jidsOf,
   ownKey,
   quickEmoji,
   searchDelayMs,
@@ -29,6 +30,7 @@ import {
   demoCall,
   demoNow,
   group,
+  helena,
   helenaLid,
   helenaPn,
   marina,
@@ -200,51 +202,11 @@ test('the unread chip has no number when a full page cannot prove it', async () 
   assert.match(screen().canvas.plain().join('\n'), /Não lidas {2}/);
 });
 
-test('one person with a proven mapping is one row, and the header opens the other chat', async () => {
-  const { model, screen } = await open(async (command) => {
-    const response = await demoCall(command);
-    if (command.command !== 'chats') return response;
-    return publicResponse(
-      (response.data as { jid: string }[]).map((chat) =>
-        chat.jid === helenaPn ? { ...chat, unread: true } : chat,
-      ),
-    );
-  });
-  const shown = model.chats.map(({ jid }) => jid);
-  assert.ok(shown.includes(helenaLid) && !shown.includes(helenaPn));
-  model.act({ do: 'open', jid: helenaLid });
-  model.draft = 'rascunho';
-  await settle();
-  const view = screen();
-  assert.match(view.canvas.plain()[2]!, /outra conversa deste número ■/);
-  const link = view.hits.find(
-    ({ action }) => action?.do === 'open' && action.jid === helenaPn,
-  );
-  model.act(link!.action!);
-  await settle();
-  assert.equal(model.current?.jid, helenaPn);
-  assert.equal(model.draft, '');
-  assert.ok(model.messages.every(({ jid }) => jid === helenaPn));
-  // The person's row stays selected.
-  assert.equal(model.chats[model.position(model.chats)]?.jid, helenaLid);
-
-  for (const mapping of ['unknown', 'conflict']) {
-    const apart = await open(async (command) => {
-      const response = await demoCall(command);
-      if (command.command !== 'chats') return response;
-      return publicResponse(
-        (response.data as { contact: object | null }[]).map((chat) => ({
-          ...chat,
-          contact: chat.contact && { ...chat.contact, mapping },
-        })),
-      );
-    });
-    const jids = apart.model.chats.map(({ jid }) => jid);
-    assert.ok(jids.includes(helenaLid) && jids.includes(helenaPn));
-    apart.model.act({ do: 'open', jid: helenaLid });
-    assert.equal(apart.model.otherChat, undefined);
-  }
-});
+/** Sets what the runtime knows of Helena's two JIDs, for one test. */
+const pairing = (t: TestContext, pair: typeof helena.pair) => {
+  helena.pair = pair;
+  t.after(() => (helena.pair = 'joined'));
+};
 
 test('a reaction names its emoji and message only when one message proves them', async () => {
   const own = await open();
@@ -583,11 +545,10 @@ test('the menu offers what fits the state, on the exact chat, and copies only pr
   assert.ok(!labels()?.includes('Copiar número'));
   model.closeMenu();
   assert.deepEqual(changes(), []);
-  // The list shows Helena's LID chat; the header is the phone one.
-  model.act({ do: 'open', jid: helenaPn });
-  await settle();
-  rightClick(helenaPn);
-  assert.equal(model.menu?.chat.jid, helenaPn);
+  // A joined person's number is proven, whichever JID names the row.
+  rightClick(helenaLid);
+  choose('Copiar número');
+  assert.deepEqual(copied.slice(1), ['+12025550109']);
 });
 
 test('refused and unconfirmed actions say so, change nothing and are never repeated', async () => {
@@ -764,10 +725,12 @@ test('a reply is offered only where the runtime can quote', async () => {
     [marina, { stubType: 2, contentType: null, text: null }, false],
     [marina, { contentType: 'audioMessage', text: null }, false],
     [marina, { editOf: { jid: marina, id: 'x', participant: null } }, false],
-    // Phone chat of a proven pair: its sends continue in the LID chat.
-    [helenaPn, {}, false],
+    // Stored under the number of a joined person: sends go to the LID.
+    [helenaLid, { jid: helenaPn }, false],
     [helenaLid, {}, true],
     [helenaLid, { fromMe: true }, false],
+    // Not a message of this chat, or not anymore.
+    [marina, { jid: helenaLid }, false],
     [group, { fromMe: false, participant: null }, false],
     [group, { fromMe: true, participant: '1@lid' }, false],
     [group, { fromMe: true, participant: '12025550199@s.whatsapp.net' }, true],
@@ -778,6 +741,7 @@ test('a reply is offered only where the runtime can quote', async () => {
     await settle();
     const message = {
       ...model.messages[0]!,
+      jid,
       fromMe: false,
       participant: jid === group ? '12025550107@s.whatsapp.net' : null,
       ...patch,
@@ -987,12 +951,16 @@ async function program(
       });
       // As in the runtime, a new message makes its chat the newest.
       const rows = (
-        all.data as { jid: string; activity: { timestamp: number } }[]
+        all.data as (Pick<ChatRow, 'jid' | 'joined'> & {
+          activity: { timestamp: number };
+        })[]
       ).map((chat) => ({
         ...chat,
         activity: {
-          timestamp:
-            stored.get(chat.jid)?.[0]?.timestamp ?? chat.activity.timestamp,
+          timestamp: Math.max(
+            chat.activity.timestamp,
+            ...jidsOf(chat).map((jid) => stored.get(jid)?.[0]?.timestamp ?? 0),
+          ),
         },
       }));
       rows.sort((a, b) => b.activity.timestamp - a.activity.timestamp);
@@ -1006,7 +974,10 @@ async function program(
       ? {
           ...response,
           data: [
-            ...(stored.get(command.jid) ?? []),
+            ...jidsOf({
+              jid: command.jid,
+              joined: response.joined as ChatRow['joined'],
+            }).flatMap((jid) => stored.get(jid) ?? []),
             ...(response.data as Message[]),
           ],
         }
@@ -1146,6 +1117,26 @@ test('chats that arrive together share one summary, and notifications keep apart
   assert.equal(app.notified().length, 1);
   await app.pass(6);
   assert.deepEqual(app.notified(), [summary, told('Lívia Prado')]);
+  await app.close();
+});
+
+test('a renamed row goes on with its burst, and a split one notifies apart', async (t) => {
+  pairing(t, 'before');
+  const app = await program(t);
+  app.arrive(helenaPn);
+  await app.pass(5);
+  assert.deepEqual(app.notified(), [told('Helena Couto')]);
+  helena.pair = 'joined';
+  await app.pass(12);
+  app.arrive(helenaLid);
+  await app.pass(5);
+  assert.equal(app.notified().length, 1);
+  // The burst was the LID's, so the number is someone else and is not quiet.
+  helena.pair = 'conflict';
+  await app.pass(12);
+  app.arrive(helenaPn);
+  await app.pass(5);
+  assert.equal(app.notified().length, 2);
   await app.close();
 });
 
@@ -1513,7 +1504,9 @@ test('a found message that cannot be reached says so, after a bounded read', asy
     [
       async (command) =>
         command.command === 'messages'
-          ? publicResponse([{ ...found!, contentType: 'protocolMessage' }])
+          ? publicResponse([
+              { ...found!, jid: group, contentType: 'protocolMessage' },
+            ])
           : demoCall(command),
       /não pode ser mostrada/,
       0,
@@ -1755,9 +1748,10 @@ test('a reaction is offered only where the runtime could accept it', async () =>
     [marina, { fromMe: true, status: 0 }, false],
     [marina, { fromMe: true, status: 1 }, false],
     [marina, { fromMe: true, status: 2 }, true],
-    [helenaPn, {}, false],
+    [helenaLid, { jid: helenaPn }, false],
     [helenaLid, {}, true],
     [helenaLid, { fromMe: true, status: 3 }, true],
+    [marina, { jid: helenaLid }, false],
     [group, { participant: null }, false],
     // A group never reports the status of an own message.
     [group, { fromMe: true, status: 1 }, true],
@@ -1769,6 +1763,7 @@ test('a reaction is offered only where the runtime could accept it', async () =>
     await settle();
     const message = {
       ...model.messages[0]!,
+      jid,
       fromMe: false,
       participant: jid === group ? '12025550107@s.whatsapp.net' : null,
       ...patch,
@@ -1906,7 +1901,7 @@ test('refused and unconfirmed reactions say so in Portuguese and are never repea
     ...Object.entries({
       'target-not-reactable': /não aceita reação/,
       'incomplete-message-key': /falta o autor/,
-      'cross-domain-route': /outra conversa/,
+      'cross-domain-route': /mudou de endereço/,
       'community-announcement-group': /avisos da comunidade/,
       'group-not-verified': /verificar este grupo/,
       'connection-not-open': /sem conexão/,
@@ -1917,6 +1912,15 @@ test('refused and unconfirmed reactions say so in Portuguese and are never repea
       expected,
     ]),
     [refusal('PRECONDITION_FAILED'), /não tem mais esta mensagem/],
+    [
+      async () => ({
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        error: 'English text',
+        details: { storedIn: helenaLid },
+      }),
+      /guardada no outro endereço/,
+    ],
     [
       refusal('INVALID_ARGUMENT', undefined, 'Unknown command'),
       /é antigo e ainda não sabe reagir/,
@@ -2056,4 +2060,210 @@ test('the agents panel names reactions and their removal', async () => {
   const text = screen().canvas.plain().join('\n');
   assert.match(text, /Reagiu com 👍/);
   assert.match(text, /Removeu a reação/);
+});
+
+test('a joined person is one row with the whole history, read once and marked once', async () => {
+  const { model, commands, changes, screen, rightClick, choose } = await open(
+    (command) =>
+      command.command === 'archive'
+        ? Promise.resolve({ ...accepted(command), connection: 'open' })
+        : demoCall(command),
+  );
+  const jids = model.chats.map(({ jid }) => jid);
+  assert.ok(jids.includes(helenaLid) && !jids.includes(helenaPn));
+  commands.length = 0;
+  model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  assert.deepEqual(
+    [...new Set(model.messages.map(({ jid }) => jid))],
+    [helenaPn, helenaLid],
+  );
+  const text = screen().canvas.plain().join('\n');
+  assert.match(text, /orçamento da mesa segue válido/);
+  assert.match(text, /carvalho claro, a mesma da porta/);
+  assert.doesNotMatch(text, /outra conversa/);
+  const read = commands.flatMap((command) =>
+    command.command === 'messages' ? [command] : [],
+  );
+  assert.ok(read.every(({ jid }) => jid !== helenaPn));
+  // The other reads are the list's previews.
+  assert.equal(read.filter(({ limit }) => limit === 60).length, 1);
+  rightClick(helenaLid);
+  choose('Arquivar');
+  await settle();
+  assert.deepEqual(
+    changes().map(({ key: _key, ...command }) => command),
+    [
+      {
+        command: 'archive',
+        jid: helenaLid,
+        value: true,
+        ifLatestIncoming: model.messages.at(-1)!.id,
+      },
+    ],
+  );
+
+  // A message found under the number opens the same conversation, at it.
+  const { model: other, press } = await open();
+  press('/sob medida');
+  await searched();
+  assert.equal(other.foundMessages[0]?.jid, helenaPn);
+  other.act({ do: 'open-found', found: other.foundMessages[0]! });
+  await settle();
+  assert.equal(other.current?.jid, helenaLid);
+  assert.ok(other.messages.some(({ jid }) => jid === helenaLid));
+  assert.equal(other.notice, null);
+  assert.ok(!other.pickedElsewhere && other.reading(helenaPn));
+});
+
+test('a row renamed from the number to the LID keeps the chat open, its draft and its recipient', async (t) => {
+  pairing(t, 'before');
+  const { model, commands, press, screen, rightClick, choose } = await open();
+  const selected = () => model.chats[model.position(model.chats)]?.jid;
+  model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  press('já respondo');
+  helena.pair = 'joined';
+  await model.refresh(true);
+  screen();
+  assert.equal(selected(), helenaLid);
+  assert.equal(model.draft, 'já respondo');
+  assert.equal(model.notice, null);
+  assert.ok(model.messages.some(({ jid }) => jid === helenaLid));
+  assert.ok(model.reading(helenaLid) && model.reading(helenaPn));
+  // The keyboard menu finds the row under its new name.
+  model.focus = 'list';
+  press('m');
+  assert.equal(model.menu?.chat.jid, helenaLid);
+  press('\x1b');
+  // The text goes to the JID the chat was opened under, never to its new name.
+  model.focus = 'composer';
+  press('\r');
+  await settle();
+  const sent = () =>
+    commands.flatMap((command) =>
+      command.command === 'send' ? [command] : [],
+    );
+  assert.deepEqual(
+    [sent()[0]?.jid, sent()[0]?.text],
+    [helenaPn, 'já respondo'],
+  );
+  assert.deepEqual(model.outbox, []);
+  // An answer and a reaction go to the JID that stores their message.
+  const question = 'Pode ser na cor *carvalho claro*, a mesma da porta?';
+  rightClick(helenaPn, question);
+  choose('Responder');
+  press('pode\r');
+  await settle();
+  assert.equal(sent()[1]?.jid, helenaLid);
+  rightClick(helenaPn, question);
+  choose('👍');
+  await settle();
+  assert.deepEqual(
+    commands.flatMap((command) =>
+      command.command === 'react' ? [command.jid] : [],
+    ),
+    [helenaLid],
+  );
+  assert.equal(model.notice, null);
+  // Under the number, neither is offered.
+  rightClick(helenaPn, 'Vocês fazem mesa sob medida?');
+  assert.deepEqual(
+    model.menu?.items.map(({ label }) => label),
+    ['Copiar texto'],
+  );
+  model.closeMenu();
+  // A draft left before the rename is found under the new name.
+  helena.pair = 'before';
+  const left = await open();
+  left.model.act({ do: 'open', jid: helenaPn });
+  left.press('rascunho');
+  left.model.act({ do: 'open', jid: marina });
+  helena.pair = 'joined';
+  await left.model.refresh(true);
+  left.model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  assert.equal(left.model.current?.jid, helenaLid);
+  assert.equal(left.model.draft, 'rascunho');
+});
+
+test('a conflict splits the person in two, and no draft moves to the other one', async (t) => {
+  pairing(t, 'before');
+  const { model, commands, press, screen } = await open();
+  model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  press('só para o número');
+  model.act({ do: 'open', jid: marina });
+  helena.pair = 'joined';
+  await model.refresh(true);
+  model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  assert.equal(model.draft, 'só para o número');
+
+  helena.pair = 'conflict';
+  await model.refresh(true);
+  assert.equal(model.current?.jid, helenaLid);
+  assert.equal(model.draft, '');
+  assert.match(model.notice ?? '', /se separaram/);
+  assert.ok(model.messages.every(({ jid }) => jid === helenaLid));
+  const jids = model.chats.map(({ jid }) => jid);
+  assert.ok(jids.includes(helenaLid) && jids.includes(helenaPn));
+  assert.equal(model.chats[model.position(model.chats)]?.jid, helenaLid);
+  assert.match(screen().canvas.plain()[1]!, /número em conflito/);
+  assert.ok(!model.reading(helenaPn));
+  press('para o LID');
+  model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  assert.equal(model.draft, 'só para o número');
+  model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  assert.equal(model.draft, 'para o LID');
+  assert.ok(!commands.some(({ command }) => command === 'send'));
+
+  // Also for an open chat that the loaded list does not have.
+  helena.pair = 'joined';
+  const hidden = await open(withoutHelena);
+  hidden.model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  assert.equal(hidden.model.current?.joined?.jid, helenaLid);
+  hidden.press('para quem abri');
+  helena.pair = 'conflict';
+  await hidden.model.refresh(true);
+  assert.equal(hidden.model.current?.jid, helenaPn);
+  assert.equal(hidden.model.draft, 'para quem abri');
+  assert.ok(hidden.model.messages.every(({ jid }) => jid === helenaPn));
+});
+
+/** The demo with a list that does not have Helena, as when archived. */
+const withoutHelena: TuiCall = async (command) => {
+  const response = await demoCall(command);
+  return command.command === 'chats'
+    ? {
+        ...response,
+        data: (response.data as ChatRow[]).filter(
+          ({ jid }) => jid !== helenaLid && jid !== helenaPn,
+        ),
+      }
+    : response;
+};
+
+test('a runtime that joins nobody lists both chats and does not break', async () => {
+  const { model, screen } = await open(async (command) => {
+    const { joined: _joined, ...response } = await demoCall(command);
+    if (command.command !== 'chats') return response;
+    const rows = response.data as ChatRow[];
+    return {
+      ...response,
+      data: rows.flatMap((row) => {
+        const { joined, ...rest } = row;
+        return joined ? [rest, { ...rest, jid: helenaPn }] : [rest];
+      }),
+    };
+  });
+  const jids = model.chats.map(({ jid }) => jid);
+  assert.ok(jids.includes(helenaLid) && jids.includes(helenaPn));
+  model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  assert.equal(model.chats[model.position(model.chats)]?.jid, helenaPn);
+  assert.match(screen().canvas.plain().join('\n'), /Helena Couto/);
 });

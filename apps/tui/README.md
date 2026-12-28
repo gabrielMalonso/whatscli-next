@@ -30,7 +30,7 @@ It is not part of the CLI, which neither installs nor builds it. It uses some of
 It follows WhatsApp Web's main list, over what the runtime stored:
 
 - Chats with no stored message from a person, such as those holding only the encryption notice from history sync, and status posts are hidden from every filter and from search.
-- When a person's PN and LID chats have a proven mapping and are both in the list on screen, only the one with the newest activity is shown. The runtime already joins such a pair into one chat with the whole history, so this applies only to a runtime that still lists both; the interface itself never merges histories, unread states or drafts. "outra conversa deste número" in the header opens the other one, once any filter or search has read it, with a green dot when that one is unread. A chat whose other half is archived, or does not match the filter, is listed on its own.
+- A person WhatsApp holds under both a phone number (PN) and a LID is one row with the whole history, because the runtime [joins them](../../docs/user/identity.md#one-person-one-conversation) once that is proven. The interface pairs nothing by itself. Without that proof, or when it becomes contradictory ("número em conflito"), they are two chats.
 - A green dot is a chat known to be unread without a known number of messages. "Não lidas 3" counts the chats that filter lists, and has no number when there are too many to read at once or none.
 - When the newest activity is a reaction, the preview names its emoji and message only if one of the chat's latest messages lists that person's reaction at that time. Otherwise it says "atualizou uma reação", which can also be a removed reaction. A reaction the runtime sent, from here or by an agent, is no activity and leaves the row as it was.
 - Phone numbers are grouped for display; search still finds them by digits. A LID without a name stays as its raw identifier, in gray.
@@ -44,7 +44,7 @@ Ctrl+K or `/` searches as WhatsApp Web does, in every chat whatever the filter:
 
 Messages are searched from 2 characters on, once typing rests for a quarter of a second; spaces around the text do not count. More results load on scrolling. They are a snapshot: type again to include what arrived since.
 
-Up and Down open chats as they go, but only choose a message: Enter or a click opens it. Its exact chat opens at that message, highlighted for a moment, and nothing is marked read. Older history is read as needed, up to about 2000 messages back; when the message is not reached, the chat opens anyway and the notice says why.
+Up and Down open chats as they go, but only choose a message: Enter or a click opens it. Its chat opens at that message, highlighted for a moment, and nothing is marked read. Older history is read as needed, up to about 2000 messages back; when the message is not reached, the chat opens anyway and the notice says why.
 
 ## Window title and notifications
 
@@ -78,21 +78,27 @@ Right-click a chat in the list, or the header of the open chat, or press `m` in 
 Right-click a message:
 
 - **👍 ❤️ 😂 😮 😢 🙏** reacts to it. Click one, or move with Left and Right and press Enter. [The other person sees it](#reactions).
-- **Responder** quotes it above the text box; `✕` or Esc cancels. The quote stays with the chat, like its draft, and a refused send keeps both. It is offered only where the runtime can quote: text or a caption, not your own messages in a LID chat, and not a phone-number chat known to continue in a LID chat.
+- **Responder** quotes it above the text box; `✕` or Esc cancels. The quote stays with the chat, like its draft, and a refused send keeps both. It is offered only where the runtime can quote: text or a caption, not your own messages stored under a LID, and not a message stored under a phone number whose conversation continues in a LID.
 - **Copiar texto**.
 
 ### Reactions
 
 - The account's current reaction is marked in green in the row, and choosing it again removes it. Another emoji replaces it. A current reaction outside these six is not marked, and is removed on the phone or with the CLI.
 - Only an emoji's own four cells send. Opening the menu, moving over the row, its border and a click that closes the menu send nothing. Typing or pasting while the menu is open clears the highlight, so the next Enter sends nothing either.
-- The row is offered only where the runtime could accept it: not for system notices, deleted, unreadable or still sending messages, and not in a phone-number chat known to continue in a LID chat. The runtime can still [refuse](../../docs/user/sending.md#reactions-react), and the notice says why. A runtime older than `react` is named as such.
+- The row is offered only where the runtime could accept it: not for system notices, deleted, unreadable or still sending messages, and not for messages stored under a phone number whose conversation continues in a LID, because nobody would see it there. The runtime can still [refuse](../../docs/user/sending.md#reactions-react), and the notice says why. A runtime older than `react` is named as such.
 - Until the runtime answers, the bubble says "reagindo…" or "removendo…" in gray, without the emoji. The reaction itself changes only when the runtime reports it accepted, for up to 5 seconds of waiting.
 - Without that acceptance the notice says "Sem confirmação ao reagir. Confira no celular.", and it is never sent again. If the acceptance comes later, the bubble still changes, for an old message once the chat is opened again.
 - A second reaction to the same message is refused while the first is on its way.
 
 ### Archive and read marks
 
-An archive or read mark acts on that exact chat, never on the person's other chat, and only if no message arrived after the one on screen when the menu opened. If one did, or a message is still waiting for its content, nothing changes and the notice says why ([guard](../../docs/user/chat-state.md#guard-against-new-incoming-messages)). An unconfirmed action is never repeated. The list shows what was last asked for, here or by an agent, while [WhatsApp's own answer](../../docs/user/chat-state.md#feedback-pending-state-and-observations) is pending.
+An archive or read mark is one command for the whole conversation, both halves of a joined person included, and only if no message arrived after the one on screen when the menu opened. If one did, or a message is still waiting for its content, nothing changes and the notice says why ([guard](../../docs/user/chat-state.md#guard-against-new-incoming-messages)). An unconfirmed action is never repeated. The list shows what was last asked for, here or by an agent, while [WhatsApp's own answer](../../docs/user/chat-state.md#feedback-pending-state-and-observations) is pending.
+
+### Where a message goes
+
+- Text goes to the exact JID the chat was opened under, which is the row's name at that moment. If the row takes the person's other JID as its name while the chat is open, the recipient stays; it changes only when you open the chat again. For a phone number, the runtime decides the [route](../../docs/user/sending.md).
+- An answer or a reaction goes to the JID that stores the message you chose.
+- If the two JIDs of a person separate again, unsent text stays with the one it was written for, and a notice says so.
 
 ### Copying
 
@@ -119,5 +125,4 @@ The mouse works on chats, filters, search, the text box and the panel. Hold Shif
 
 - Opening a chat never marks it read, here or for agents. Only the menu or an explicit `read` does.
 - Text only: media appears as a labeled line, and files, and reactions with other emoji, still need the CLI or a phone.
-- PN and LID chats stay separate, even when the list shows one row. A message sent to a phone number on a [proven route](../../docs/user/sending.md) is stored in the LID chat.
 - Each second it reads the latest journal entry, and reloads the chats, messages and agent actions only when that changed, or every 15 seconds. With [observability](../../docs/operations/observability.md) enabled, the runtime logs these requests with the agents', within the same size limit.
