@@ -84,7 +84,10 @@ export class Pages {
   private due(): number | null {
     let count = 0;
     for (const [index, page] of this.pages.entries()) {
-      const shown = () => page.rows.some(({ jid }) => this.visible.has(jid));
+      // The last page can have nothing to show, and then no row says that it is on screen.
+      const shown = () =>
+        (page.size < pageSize && !page.rows.length) ||
+        page.rows.some(({ jid }) => this.visible.has(jid));
       if (page.moved || (page.stale && (index === 0 || shown()))) return index;
       count += page.rows.length;
       if (count >= this.reach) return null;
