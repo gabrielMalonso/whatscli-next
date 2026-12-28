@@ -340,6 +340,7 @@
   }
 
   .groq {
+    margin: auto;
     max-width: var(--reading-width);
     padding: var(--space-large);
     border: var(--separator) solid var(--line);

@@ -38,6 +38,7 @@ export function Transcript({ message }: { message: Message }) {
       </div>
     );
   }
+  const waiting = transcript?.state === 'waiting';
   const failed = transcript?.state === 'failed' ? transcript : null;
   return (
     <div className="transcript">
@@ -46,20 +47,14 @@ export function Transcript({ message }: { message: Message }) {
           {failed.reason || 'Não foi possível transcrever.'}
         </span>
       )}
-      {transcript?.state === 'waiting' ? (
-        <span className="size" role="status">
-          Transcrevendo…
-        </span>
-      ) : (
-        // Always there, so the row does not grow when the audio comes.
-        <button
-          type="button"
-          disabled={!connected || audio?.state !== 'ready'}
-          onClick={() => void start()}
-        >
-          {failed ? 'Tentar de novo' : 'Transcrever'}
-        </button>
-      )}
+      {/* Always there, so the row does not change height when the audio comes or goes. */}
+      <button
+        type="button"
+        disabled={waiting || !connected || audio?.state !== 'ready'}
+        onClick={() => void start()}
+      >
+        {waiting ? 'Transcrevendo…' : failed ? 'Tentar de novo' : 'Transcrever'}
+      </button>
       {failed?.code.startsWith('GROQ_KEY') && (
         <button type="button" onClick={() => askKey('kept')}>
           Trocar a chave
@@ -112,8 +107,8 @@ export function GroqKey({
         </p>
         <p>
           Antes, ligue “Zero Data Retention” no painel do Groq. Sem isso, ele
-          pode guardar o áudio por até 30 dias. Fica em{' '}
-          <span className="link">console.groq.com/settings/data-controls</span>
+          pode guardar o áudio por até 30 dias. Fica em console.groq.com, em
+          Settings, Data Controls.
         </p>
         <label>
           {known === 'kept' ? 'Nova chave do Groq' : 'Chave do Groq'}
