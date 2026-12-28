@@ -13,9 +13,10 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 
 - **`messages` + `message_deletions`**: `messages.json` holds the current SDK envelope; deleted bodies are redacted while first-body audit data stays private in `message_deletions.audit_json`.
 - **`message_text`**: normalized top-level text/captions (`NFKC` + lowercase) for literal `instr()` substring search in descending `(timestamp, rowid)` order before decoding selected rows. Quotes, cards, filenames, and deleted bodies are excluded.
-- **`message_history(jid, timestamp)`**: reverse-index ordering with `rowid` tie-breaking.
+- **`message_history(jid, timestamp)`**: reverse-index ordering with `rowid` tie-breaking. A row written again (redelivery, receipt, edit) keeps its `rowid`.
 - **`message_reaction_target`**: partial expression index on `(jid, target message ID)` matching `REACTION_TARGET` in `store-schema.ts` for fast reaction lookup without scanning the chat.
 - **`request_message_id`**: indexes message IDs inside immutable request JSON for receipt matching.
+- **Activity of own sends** (`src/store-own-send.ts`): applied when the accepted message is stored, or when the evidence arrives after it. `group-send-receipt/<jid> <id>` keeps a group receipt that came before the SDK's return; the entry stays if the send then fails. Evidence older than the chat's deletion moves nothing. Nor does a send to a chat that has no row yet: the chat stays without activity until its next message. A deletion by a build that did not store `chat-deleted-through` is not known to the fill. `OwnSendActivity.fill` applies it once, at start and after the unread seed, to sends older builds left with recorded acceptance or a journaled `participant-receipts` entry. It only raises activity, journals `own-send-activity-filled` `{sends, chats}` or `own-send-activity-fill-failed`, and does not keep the earlier values.
 - **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.

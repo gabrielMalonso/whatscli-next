@@ -90,3 +90,12 @@ On 21 chats where WhatsApp Web showed a number, the raw count the CLI had stored
 | A chat with 3 unread, marked unread by hand | not observed | no number  | open     | provisional: no number while the mark stands                                       |
 | The phone reads only part of the messages   | not observed | no number  | open     | provisional: what is left after the newest receipted one, `atLeast` inside a total |
 | The largest number shown                    | not observed | no number  | open     | provisional: counting stops at 1,000, `atLeast`                                    |
+
+## Sixth example: order and list of chats
+
+| Scenario                                        | WhatsApp Web     | CLI before            | Class    | Rule now                                                          |
+| ----------------------------------------------- | ---------------- | --------------------- | -------- | ----------------------------------------------------------------- |
+| The account answers a chat                      | moves to the top | stays where it was    | rigidity | a CLI send moves it once accepted                                 |
+| The account reacts to a message                 | stays            | stays                 | agrees   | kept                                                              |
+| A chat without any message from a person        | not listed       | listed                | open     | `chats --with-messages` leaves it out; the default is unchanged   |
+| A chat whose messages were cleared, not deleted | not observed     | listed, text withheld | open     | provisional: `--with-messages` keeps it while messages are stored |

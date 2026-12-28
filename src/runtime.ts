@@ -166,6 +166,9 @@ export function createRuntime(
   }
   try {
     store.unreadNumber.seed();
+    // After the seed, which reads activity as a chat's newest known message: a
+    // send there only makes a lower bound weaker, as when it seeds again.
+    store.ownSendActivity.fill();
   } catch {
     // Rolled back whole, like the archive repair above.
     store.event('unread-bases-seed-failed', {});
@@ -1359,7 +1362,7 @@ export function createRuntime(
         store.event('participant-receipts', receipts);
         for (const { key, receipt } of receipts) {
           observeOwnRead(key, receipt);
-          store.observeReactionReceipt(key);
+          store.ownSendActivity.groupReceipt(key);
           observeMessageKey(key);
         }
       }),

@@ -8,6 +8,7 @@ import type { WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import type { UnreadBase } from '../src/store-types.js';
 
 // How many unread messages a chat has: docs/internals/read-unread.md.
 
@@ -821,6 +822,56 @@ test('a chat an older build only saw partly read after a rollback is seeded agai
       assert.deepEqual(count(store), atLeast(1));
     });
 });
+
+test('a seeded total with an earlier receipt is not seeded again, and a new receipt is noticed', () =>
+  withStore((store) => {
+    const live = (id: string, at: number) => {
+      arrive(store, message(pn, id, at));
+      store.event('chats.update', [{ id: pn, unreadCount: 1 }]);
+    };
+    live('m1', base + 1);
+    receipt(store, 'm1', base + 2);
+    for (const n of [6, 7, 8]) live(`m${n}`, base + n);
+    store.event('history-chunk', { chats: 5 });
+    // As an older build leaves it.
+    for (const category of ['unread-base', 'unread-late'])
+      store.set(category, pn, null);
+    const seeds = () =>
+      (store.events(0) as { kind: string }[]).filter(
+        ({ kind }) => kind === 'unread-bases-seeded',
+      ).length;
+    store.unreadNumber.seed();
+    const seeded = store.get('unread-base', pn);
+    assert.equal(store.get<{ total: number }>('unread-base', pn)?.total, 1);
+    store.unreadNumber.seed();
+    assert.equal(seeds(), 1);
+    receipt(store, 'm6', base + 20);
+    store.set('unread-base', pn, seeded);
+    store.unreadNumber.seed();
+    assert.equal(seeds(), 2);
+    // The first build with this number noted no receipt: seeded once more.
+    const { seen, ...earlier } = store.get<UnreadBase>('unread-base', pn)!;
+    assert.ok(seen);
+    store.set('unread-base', pn, earlier);
+    for (let start = 0; start < 3; start++) store.unreadNumber.seed();
+    assert.equal(seeds(), 3);
+  }));
+
+test('a chat with very many messages from history does not stop the seed', () =>
+  withStore((store) => {
+    total(store, pn, 3, base);
+    store.set('unread-base', pn, null);
+    store.db.exec(`
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<150000)
+      INSERT INTO messages SELECT '${pn}','h'||i,0,'',${base}+i,json_object(
+        'key',json_object('remoteJid','${pn}','id','h'||i,'fromMe',json('false')),
+        'messageTimestamp',${base}+i,
+        'message',json_object('conversation','Fictional')) FROM n;
+      INSERT INTO message_arrivals(jid,id,participant)
+        SELECT jid,id,participant FROM messages`);
+    store.unreadNumber.seed();
+    assert.deepEqual(count(store), atLeast(3));
+  }));
 
 test('reading the message before an unavailable one leaves a doubt', () =>
   withStore((store) => {

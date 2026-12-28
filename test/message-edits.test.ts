@@ -455,7 +455,7 @@ for (const foreignTarget of [false, true]) {
 test('runtime projects buffered encrypted upserts and keeps automatic resend content withheld', async () => {
   const message = original();
   const own = original({ remoteJid: peer, id: 'fictional-own', fromMe: true });
-  const { runtime, ev, lookup } = runtimeFixture([message, own]);
+  const { runtime, ev, lookup } = runtimeFixture([own, message]);
   try {
     ev.buffer();
     ev.emit('messages.upsert', { type: 'notify', messages: [edit(message)] });
@@ -939,4 +939,32 @@ test('an edit under the LID leaves the PN message alone without one exact messag
         store.close();
       }
     }
+});
+
+test('an edited message names the mentions of its current text', () => {
+  const { store } = fixture();
+  const mention = (user: string) => ({
+    extendedTextMessage: {
+      text: `Fictional @${user}`,
+      contextInfo: { mentionedJid: [`${user}@lid`] },
+    },
+  });
+  try {
+    const message = { ...original(), message: mention('900000000000101') };
+    store.observeMessage(message);
+    const mentions = () =>
+      store.messageView(store.message(message.key)!).mentions;
+    assert.deepEqual(mentions(), ['900000000000101@lid']);
+    const correct = (seconds: number, content: proto.IMessage) => {
+      const envelope = edit(message, seconds, '', true);
+      envelope.message!.protocolMessage!.editedMessage = content;
+      store.observeMessage(envelope);
+    };
+    correct(14, mention('900000000000102'));
+    assert.deepEqual(mentions(), ['900000000000102@lid']);
+    correct(15, { conversation: 'Fictional correction' });
+    assert.equal(mentions(), undefined);
+  } finally {
+    store.close();
+  }
 });

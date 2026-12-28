@@ -376,6 +376,11 @@ test('chats equals chatView for every person, filter and page, over random pairs
         `seed ${seed}`,
       );
       assert.ok(all.length > people && all.length < people * 2);
+      assert.deepEqual(
+        store.chats(1000, 0, { withMessages: true }).map((chat) => chat.jid),
+        all.map((chat) => chat.jid).filter((jid) => store.lastMessage(jid)),
+        `seed ${seed}`,
+      );
       const views = new Map(
         all.map((chat) => [chat.jid, store.chatView(chat.jid)!]),
       );

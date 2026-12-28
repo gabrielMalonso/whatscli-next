@@ -124,6 +124,7 @@ const optionSpec = {
   unread: { type: 'string' },
   archived: { type: 'string' },
   'observed-only': { type: 'boolean' },
+  'with-messages': { type: 'boolean' },
   name: { type: 'string' },
   'wait-ack-ms': { type: 'string' },
   'if-latest-incoming': { type: 'string' },
@@ -200,7 +201,7 @@ function help(): Record<string, unknown> {
         'pair qr': '',
         'pair code': '--phone INTERNATIONAL_DIGITS',
         chats:
-          '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--kind all|direct,group,broadcast,other] [--include contact,last-message] [--limit 100] [--offset 0] [--max-text N]',
+          '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--with-messages] [--kind all|direct,group,broadcast,other] [--include contact,last-message] [--limit 100] [--offset 0] [--max-text N]',
         chat: '--jid JID',
         resolve: '--phone +INTERNATIONAL_DIGITS',
         contact: '--jid PN_OR_LID_JID',
@@ -601,6 +602,7 @@ async function execute(
         'unread',
         'archived',
         'observed-only',
+        'with-messages',
         'kind',
         'include',
         'max-text',
@@ -632,6 +634,9 @@ async function execute(
         ...(values['observed-only'] === undefined
           ? {}
           : { observedOnly: values['observed-only'] }),
+        ...(values['with-messages'] === undefined
+          ? {}
+          : { withMessages: values['with-messages'] }),
         ...(kinds ? { kinds } : {}),
         ...(include ? { include } : {}),
       };
