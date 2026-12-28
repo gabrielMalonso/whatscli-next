@@ -2248,6 +2248,28 @@ test('a conflict splits the person in two, and no draft moves to the other one',
   assert.equal(answering.model.draft, 'resposta para o LID');
   assert.equal(answering.model.quote?.jid, helenaLid);
 
+  // Cancelled after the split, an answer leaves text written for the number.
+  helena.pair = 'before';
+  const cancelled = await open();
+  cancelled.model.act({ do: 'open', jid: helenaPn });
+  await settle();
+  cancelled.press('só para o número');
+  cancelled.model.act({ do: 'open', jid: marina });
+  helena.pair = 'joined';
+  await cancelled.model.refresh(true);
+  cancelled.model.act({ do: 'open', jid: helenaLid });
+  await settle();
+  cancelled.rightClick(helenaLid, question);
+  cancelled.choose('Responder');
+  helena.pair = 'conflict';
+  await cancelled.model.refresh(true);
+  cancelled.press('\x1b');
+  cancelled.press('\r');
+  await settle();
+  assert.equal(cancelled.model.draft, '');
+  assert.match(cancelled.model.notice ?? '', /se separaram/);
+  assert.ok(!cancelled.commands.some(({ command }) => command === 'send'));
+
   // Also for an open chat that the loaded list does not have. It opens under
   // the row's name, or under the JID named when text was already written.
   helena.pair = 'joined';

@@ -1451,6 +1451,8 @@ export class Model {
         break;
       case 'unquote':
         this.quote = null;
+        // Without it, the text is again for the JID it was written for.
+        if (this.current) this.update(this.current);
         break;
       case 'choose': {
         const item = this.menu?.items[action.index];
@@ -2030,7 +2032,7 @@ export class Model {
         } else if (/^[1-3]$/.test(name))
           this.setFilter(filters[Number(name) - 1]!);
       } else if (name === 'escape') {
-        if (this.quote) this.quote = null;
+        if (this.quote) this.act({ do: 'unquote' });
         else this.focus = 'list';
       } else if (name === 'enter') {
         if (shift || alt) this.insert('\n');
