@@ -1,6 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import {
   aesEncryptGCM,
+  cleanMessage,
   chatModificationToAppPatch,
   encodeWAMessage,
   encodeSyncdPatch,
@@ -10,6 +11,7 @@ import {
   hmacSign,
   newLTHashState,
   proto,
+  unpadRandomMax16,
 } from 'baileys';
 import type { BinaryNode, LTHashState, WAPatchCreate } from 'baileys';
 import {
@@ -23,6 +25,7 @@ import {
   stanza,
 } from './harness.js';
 import type { Captured, Sdk } from './harness.js';
+import { reactionKey } from '../../src/reaction.js';
 import { peerRecipientAttributes } from '../../src/send-route.js';
 import type { SendRoute } from '../../src/send-route.js';
 
@@ -622,6 +625,144 @@ const scenarios: Scenario[] = [
       ])
         await sdk.receive(node);
       return { sendMessage: sent, stanza: stanzaOutline(relayed) };
+    },
+  },
+  {
+    name: 'own-reaction',
+    input:
+      "The account reacts through the SDK to Ana's message and to its own in the LID 1:1, removes a reaction, reacts in a group to Ana's message and to its own, and, as the CLI never does, names a message of the PN chat in a send to the LID. Ana's phone decrypts each stanza. `received` is the key after the SDK's own cleanMessage on her side: the message her device looks for. `ownPhone` is the copy for the account's phone. The group's metadata answer is modeled.",
+    run: async (sdk) => {
+      const ana = new Device();
+      const phone = new Device();
+      keyServer(sdk, {
+        [ANA.lid]: { devices: [0], device: ana },
+        [ME.lid]: { devices: [0, ME.device], device: phone },
+      });
+      sdk.respond((node) =>
+        node.attrs.xmlns === 'w:g2'
+          ? {
+              tag: 'iq',
+              attrs: { id: node.attrs.id!, type: 'result', from: GROUP },
+              content: [
+                {
+                  tag: 'group',
+                  attrs: {
+                    id: GROUP.split('@')[0]!,
+                    addressing_mode: 'lid',
+                    subject: 'Grupo Fictício',
+                  },
+                  content: [jids.anaLid, jids.meLid].map((jid) => ({
+                    tag: 'participant',
+                    attrs: { jid },
+                  })),
+                },
+              ],
+            }
+          : undefined,
+      );
+      const open = async (
+        device: Device,
+        address: string,
+        relayed: BinaryNode,
+      ) => {
+        const participants = getBinaryNodeChild(relayed, 'participants');
+        const node =
+          participants &&
+          getAllBinaryNodeChildren(participants).find(
+            (to) => to.attrs.jid === address,
+          );
+        const enc = node && getBinaryNodeChild(node, 'enc');
+        if (!enc) return;
+        const padded = await device.signal.decryptMessage({
+          jid: jids.meDeviceLid,
+          type: enc.attrs.type as 'pkmsg' | 'msg',
+          ciphertext: enc.content as Uint8Array,
+        });
+        return proto.Message.decode(unpadRandomMax16(padded));
+      };
+      const sent: Record<string, unknown> = {};
+      for (const [name, jid, target, text] of [
+        ['theirs', jids.anaLid, { jid: jids.anaLid, fromMe: false }, '👍'],
+        ['mine', jids.anaLid, { jid: jids.anaLid, fromMe: true }, '👍'],
+        ['removal', jids.anaLid, { jid: jids.anaLid, fromMe: false }, ''],
+        [
+          'group-theirs',
+          GROUP,
+          { jid: GROUP, fromMe: false, participant: jids.anaLid },
+          '👍',
+        ],
+        ['group-mine', GROUP, { jid: GROUP, fromMe: true }, '👍'],
+        ['pn-chat', jids.anaLid, { jid: jids.anaPn, fromMe: false }, '👍'],
+      ] as const) {
+        const id = `FICTIONAL-REACT-${name}`;
+        const isGroup = jid === GROUP;
+        const returned = await sdk.run(() =>
+          sdk.sock.sendMessage(
+            jid,
+            {
+              react: {
+                text,
+                key: reactionKey({
+                  participant: null,
+                  ...target,
+                  id: `FICTIONAL-TARGET-${name}`,
+                }),
+                senderTimestampMs: (T0 + 30) * 1000,
+              },
+            },
+            { messageId: id },
+          ),
+        );
+        const relayed = sdk.sent.find(
+          (node) => node.tag === 'message' && node.attrs.id === id,
+        );
+        if (!relayed) throw new Error(`The SDK relayed no ${name} stanza`);
+        let message = await open(ana, jids.anaLid, relayed);
+        const copy = await open(phone, jids.meLid, relayed);
+        if (isGroup) {
+          const distribution = message?.senderKeyDistributionMessage;
+          if (distribution)
+            await ana.signal.processSenderKeyDistributionMessage({
+              item: distribution,
+              authorJid: jids.meDeviceLid,
+            });
+          const skmsg = getBinaryNodeChildren(relayed, 'enc')[0]!;
+          const padded = await ana.signal.decryptGroupMessage({
+            group: GROUP,
+            authorJid: jids.meDeviceLid,
+            msg: skmsg.content as Uint8Array,
+          });
+          message = proto.Message.decode(unpadRandomMax16(padded));
+        }
+        if (!message) throw new Error(`Ana got no ${name} message`);
+        // Ana's side of the envelope, as her SDK would decode the stanza.
+        const received = {
+          key: {
+            remoteJid: isGroup ? GROUP : jids.meLid,
+            fromMe: false,
+            id,
+            ...(isGroup ? { participant: jids.meLid } : {}),
+          },
+          message,
+        };
+        cleanMessage(received, jids.anaPn, jids.anaLid);
+        const reaction = received.message.reactionMessage!;
+        const own = copy?.deviceSentMessage;
+        sent[name] = {
+          ...(name.endsWith('theirs') ? { returned } : {}),
+          type: relayed.attrs.type,
+          received: { text: reaction.text, key: { ...reaction.key } },
+          ...(own
+            ? {
+                ownPhone: {
+                  destinationJid: own.destinationJid,
+                  key: { ...own.message!.reactionMessage!.key },
+                },
+              }
+            : {}),
+        };
+      }
+      return sent;
     },
   },
   {

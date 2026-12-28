@@ -481,6 +481,112 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
   },
   // The phone's read-self receipt reads the newest message, also in a group,
   // where the SDK puts the account (the reader) in the key's participant.
+  async 'own-reaction'({ returned }) {
+    type Sent = {
+      type: string;
+      received: { text: string; key: Record<string, unknown> };
+      ownPhone?: { destinationJid: string; key: Record<string, unknown> };
+      returned?: WAMessage;
+    };
+    const sent = returned as Record<string, Sent>;
+    // What each receiving device looks for: the target of the chat the
+    // reaction arrives in, from its own perspective.
+    for (const [name, remoteJid, fromMe, participant, emoji] of [
+      ['theirs', jids.meLid, true, '', '👍'],
+      ['mine', jids.meLid, false, '', '👍'],
+      ['removal', jids.meLid, true, '', ''],
+      ['group-theirs', GROUP, true, jids.anaLid, '👍'],
+      ['group-mine', GROUP, false, jids.meLid, '👍'],
+    ] as const) {
+      const { type, received, ownPhone } = sent[name]!;
+      assert.equal(type, 'reaction');
+      assert.deepEqual(received, {
+        text: emoji,
+        key: { remoteJid, fromMe, id: `FICTIONAL-TARGET-${name}`, participant },
+      });
+      if (ownPhone)
+        assert.equal(ownPhone.key.remoteJid, ownPhone.destinationJid);
+    }
+    // Why a PN chat on a proven route is refused: Ana's device looks under the
+    // account's LID, not in the PN chat that holds the message, and the
+    // account's phone gets a key of another chat than the reaction's.
+    const crossed = sent['pn-chat']!;
+    assert.equal(crossed.received.key.remoteJid, jids.meLid);
+    assert.equal(crossed.ownPhone?.destinationJid, jids.anaLid);
+    assert.equal(crossed.ownPhone?.key.remoteJid, jids.anaPn);
+
+    for (const [name, jid, participant] of [
+      ['theirs', jids.anaLid, undefined],
+      ['group-theirs', GROUP, jids.anaLid],
+    ] as const) {
+      const sdkReturn = sent[name]!.returned!;
+      const id = `FICTIONAL-TARGET-${name}`;
+      const keys: unknown[] = [];
+      const cli = cliRuntime({
+        seed: (store) =>
+          store.observeMessage({
+            key: {
+              remoteJid: jid,
+              id,
+              fromMe: false,
+              ...(participant ? { participant } : {}),
+            },
+            messageTimestamp: T0 - 60,
+            message: { conversation: 'Bom dia' },
+          }),
+        sendMessage: async (_jid, content, options) => {
+          keys.push((content as { react: { key: unknown } }).react.key);
+          return withKeyId(sdkReturn, options?.messageId ?? '');
+        },
+      });
+      try {
+        const request = (await cli.execute({
+          command: 'react',
+          key: 'fictional-reaction',
+          jid,
+          target: { id, fromMe: false },
+          emoji: '👍',
+        })) as RequestRecord;
+        // The CLI gives the SDK the key the devices above understood.
+        assert.deepEqual(keys, [
+          { ...sdkReturn.message!.reactionMessage!.key },
+        ]);
+        assert.equal(request.attempt, 'sdk-returned');
+        const reactions = async () =>
+          (await cli.messages(jid)).find((message) => message.id === id)
+            ?.reactions;
+        // The SDK's return is not an acceptance.
+        assert.deepEqual(await reactions(), []);
+        const key = { remoteJid: jid, id: request.messageId!, fromMe: true };
+        cli.replay([
+          participant
+            ? {
+                event: 'message-receipt.update',
+                data: [
+                  {
+                    key: { ...key, participant },
+                    receipt: { userJid: participant, receiptTimestamp: T0 + 5 },
+                  },
+                ],
+              }
+            : {
+                event: 'messages.update',
+                data: [{ key, update: { status: 3 } }],
+              },
+        ]);
+        assert.deepEqual(await reactions(), [
+          {
+            emoji: '👍',
+            fromMe: true,
+            sender: participant ? jids.phonePn : null,
+            timestamp: T0 + 30,
+          },
+        ]);
+      } finally {
+        await cli.close();
+      }
+    }
+  },
   async 'own-device-read'({ steps }) {
     const cli = cliRuntime();
     try {

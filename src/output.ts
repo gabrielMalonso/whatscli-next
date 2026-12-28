@@ -1,5 +1,11 @@
-import { getContentType, normalizeMessageContent, toNumber } from 'baileys';
-import type { ChatUpdate, WAMessage, proto } from 'baileys';
+import {
+  getContentType,
+  jidNormalizedUser,
+  normalizeMessageContent,
+  proto,
+  toNumber,
+} from 'baileys';
+import type { ChatUpdate, WAMessage } from 'baileys';
 import { isLid, isPn } from './identity.js';
 
 export type Deletion = {
@@ -71,7 +77,7 @@ type ReactionCandidate = {
  * envelopes that target it (`live`, in storage order). A later empty reaction
  * removes the sender's earlier one. Senders are compared by exact JID: one
  * person's PN and LID stay separate; an unattributed group reaction is never
- * merged with another.
+ * merged with another. One this CLI sent counts from its server acceptance.
  */
 export function latestReactions(
   message: Pick<WAMessage, 'key' | 'reactions'>,
@@ -86,11 +92,20 @@ export function latestReactions(
       millis: millis(reaction.senderTimestampMs),
     });
   for (const envelope of live) {
+    // This CLI's own reaction until WhatsApp accepts it, or after it refused it.
+    if (
+      envelope.key.fromMe &&
+      envelope.status != null &&
+      envelope.status < proto.WebMessageInfo.Status.SERVER_ACK
+    )
+      continue;
     const content = normalizeMessageContent(envelope.message);
     const sent = millis(envelope.messageTimestamp);
+    const sender = messageParticipant(envelope);
     const base = {
       fromMe: envelope.key.fromMe ?? null,
-      sender: messageParticipant(envelope) || null,
+      // The SDK returns our own group sends with this device's suffix.
+      sender: sender ? jidNormalizedUser(sender) : null,
     };
     if (content?.reactionMessage)
       candidates.push({

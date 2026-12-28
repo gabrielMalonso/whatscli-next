@@ -1,4 +1,4 @@
-import { generateMessageIDV2 } from 'baileys';
+import { generateMessageIDV2, proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { isPn, recipientJid } from './identity.js';
 import type { Operation, RequestRecord, Store } from './store.js';
@@ -6,8 +6,9 @@ import { isSendOperation } from './store.js';
 import { unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { CommandError } from './errors.js';
-import { sameQuote } from './quoted-text.js';
+import { sameSelector } from './quoted-text.js';
 import type { QuoteSnapshot } from './quoted-text.js';
+import type { ReactionTarget } from './reaction.js';
 
 function sameOperation(prior: Operation, operation: Operation): boolean {
   if (prior.jid !== operation.jid) return false;
@@ -16,7 +17,14 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
       return (
         operation.kind === 'send' &&
         prior.text === operation.text &&
-        sameQuote(prior.quote, operation.quote)
+        sameSelector(prior.quote, operation.quote)
+      );
+    case 'react':
+      return (
+        operation.kind === 'react' &&
+        sameSelector(prior.target, operation.target) &&
+        ('emoji' in prior ? prior.emoji : null) ===
+          ('emoji' in operation ? operation.emoji : null)
       );
     // The original byte snapshot remains authoritative even if the path changes later.
     case 'send-file':
@@ -60,6 +68,7 @@ export async function perform(
     pending: Map<string, Promise<void>>;
     route: (jid: string) => Promise<SendRoute>;
     quote?: () => QuoteSnapshot;
+    target?: () => ReactionTarget;
     prepare?: () => Promise<Operation>;
   },
   observe?: (phase: 'replay' | 'invoke') => void,
@@ -110,6 +119,7 @@ export async function perform(
       validate();
     }
     const quote = preparation?.quote?.();
+    const target = preparation?.target?.();
     if (preparation && isSendOperation(operation) && isPn(operation.jid)) {
       route = await preparation.route(operation.jid);
       validate();
@@ -122,6 +132,14 @@ export async function perform(
           'Quote changed during route preparation; no send was attempted',
         );
       }
+      if (
+        target &&
+        JSON.stringify(preparation.target?.()) !== JSON.stringify(target)
+      )
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'Reaction target changed during route preparation; no send was attempted',
+        );
       if (
         route.status === 'proven' &&
         store.hasMappingConflict(operation.jid, route.jid)
@@ -140,6 +158,14 @@ export async function perform(
         'Quote transport route differs from the exact stored conversation; cross-domain quotes are unsupported',
       );
     }
+    if (target && route && route.jid !== operation.jid)
+      // Receiving devices look for the target only in the chat the reaction
+      // arrives in (sdk-shapes `own-reaction`): under the LID, not the PN.
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'WhatsApp routes this phone-number chat to its LID, where devices would not find a message stored under the number; nothing was sent',
+        { details: { reason: 'cross-domain-route' } },
+      );
     // Commit before invoking the send. A crash afterward stays uncertain and is never retried.
     record = {
       key,
@@ -147,6 +173,7 @@ export async function perform(
       messageId: isSendOperation(operation) ? generateMessageIDV2() : null,
       ...(route ? { route } : {}),
       ...(quote ? { quote } : {}),
+      ...(target ? { target } : {}),
       attempt: 'uncertain',
       acceptance: 'unknown',
       delivery: 'unknown',
@@ -201,7 +228,18 @@ export async function perform(
     return store.transaction(() => {
       // An SDK return is local outgoing evidence, not an independently observed conversation.
       if (outcome.returned && outcome.message)
-        store.observeMessage(outcome.message, false);
+        store.observeMessage(
+          // A receipt can precede the SDK's return. Reactions show only once
+          // accepted, so the stored one must not wait for a second receipt.
+          operation.kind === 'react' &&
+            store.request(key)?.acceptance === 'server-ack'
+            ? {
+                ...outcome.message,
+                status: proto.WebMessageInfo.Status.SERVER_ACK,
+              }
+            : outcome.message,
+          false,
+        );
       const latest = store.request(key) ?? record;
       if (outcome.returned) latest.attempt = 'sdk-returned';
       else latest.errorObserved = true;

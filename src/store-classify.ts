@@ -113,6 +113,32 @@ export function isPersonMessage(message: WAMessage): boolean {
   );
 }
 
+/** Content that acts on another message and has no bubble of its own. */
+const addonKeys = new Set([
+  'pollUpdateMessage',
+  'encEventResponseMessage',
+  'encCommentMessage',
+  'pinInChatMessage',
+  'keepInChatMessage',
+  'secretEncryptedMessage',
+]);
+
+/**
+ * A message people see as a bubble and can react to: readable person content
+ * without a system stub, and not an own send WhatsApp refused.
+ */
+export function isReactable(message: WAMessage): boolean {
+  return (
+    isPersonMessage(message) &&
+    !hasStubType(message) &&
+    hasPersonContent(message) &&
+    !contentKeys(message).some((key) => addonKeys.has(key)) &&
+    !(
+      message.key.fromMe && message.status === proto.WebMessageInfo.Status.ERROR
+    )
+  );
+}
+
 /**
  * Content that replaces an undecrypted (CIPHERTEXT) placeholder: readable
  * content and no system stub of its own. Decoded protobufs (placeholder
