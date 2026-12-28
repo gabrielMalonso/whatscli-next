@@ -174,9 +174,14 @@ export const history = [
   }),
 ];
 
+const row = (chat: Parameters<typeof chatOutput>[0] & { id: string }) => ({
+  ...chatOutput(chat),
+  jid: chat.id,
+});
+
 const chats = [
   {
-    ...chatOutput({
+    ...row({
       id: pn,
       name: 'Example contact',
       archived: false,
@@ -188,14 +193,14 @@ const chats = [
     activity: { timestamp: 1700000000, source: 'message.messageTimestamp' },
   },
   {
-    ...chatOutput({ id: lid, archived: true, unreadCount: -1 }),
+    ...row({ id: lid, archived: true, unreadCount: -1 }),
     pending: {},
     latestIncoming: null,
     observedAt,
     activity: { timestamp: 1699999900, source: 'chat.conversationTimestamp' },
   },
   {
-    ...chatOutput({ id: otherPn, unreadCount: 2 }),
+    ...row({ id: otherPn, unreadCount: 2 }),
     archived: null,
     unread: null,
     unreadCount: null,
@@ -208,7 +213,7 @@ const chats = [
     activity: { timestamp: 1699999800, source: 'message.messageTimestamp' },
   },
   {
-    ...chatOutput({ id: group }),
+    ...row({ id: group }),
     pending: {},
     latestIncoming: null,
     observedAt,

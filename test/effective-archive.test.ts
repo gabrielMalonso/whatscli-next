@@ -483,8 +483,13 @@ test('a linked peer hint shows the same archive answer and basis', () => {
     if (peer?.mapping !== 'known') return;
     assert.equal(peer.archived, true);
     assert.equal(peer.archivedBasis?.source, 'server-accepted');
-    // The PN's own answer is untouched: histories and state stay per JID.
+    // Same conversation, same answer under the PN.
+    assert.equal(store.chatView(pn)?.archived, true);
+    assert.equal(store.chatView(pn)?.archivedBasis?.key, 'arch-lid');
+    // No longer proven the same person: each half has its own answer again.
+    store.observeMapping('12025550102@s.whatsapp.net', lid, 'message-key', 200);
     assert.equal(store.chatView(pn)?.archived, false);
+    assert.equal(store.chatView(lid)?.archived, true);
   } finally {
     store.close();
   }

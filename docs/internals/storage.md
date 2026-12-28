@@ -19,8 +19,19 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
-  - Chat list filtering (`chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), an accepted read (`cli-read`), pending intents, linked-PN superseding, and kind filters directly in SQL (no JS SQLite UDF).
+  - Chat list filtering (`chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), an accepted read (`cli-read`), pending intents, joined PN/LID pairs, and kind filters directly in SQL (no JS SQLite UDF).
   - `messages`, `incoming`, `search` and `chats` pages are at most 100 rows. Each message row reads its reactions, and each chat row its state, latest message and labels, with its own indexed queries.
+
+## Joined PN/LID pairs
+
+A `known` pair is joined when reading; no row is rewritten. `Store.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
+
+- **Active half** (`Store.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
+- **State**: `state-order/<jid>` holds, per field, the position of the half's last read or archive change in one sequence over all chats (`state-order-last`). The later half answers; without positions (rows from older builds) the active half does, unless its state is unknown and the other half is unread or not archived. An SDK observation on a PN whose conversation moved to the LID gets a position only when a message caused it (`observationCounts`), and one captured before a newer PN intent gets none.
+- **Listings**: `messages`, `messagesAfter`, `incoming` and `search --jid` read both halves with one `UNION ALL` (`eitherHalf`), so order and pages stay correct. Arrival positions are already one sequence over all chats.
+- **`chats`** repeats the rules of `conversation` and `joined` in SQL for every row at once. `joined-conversation` › "chats equals chatView …" compares the two over random pairs; change them together.
+- **Deletion**: deleting the LID chat records the newest message of both halves (`chat-deleted-through`), and the PN row stays hidden while it has nothing newer.
+- **Name** (`namedByLidSql`): the LID once it has a row and a message, unless only our own acknowledged send established it.
 
 ## Schema
 

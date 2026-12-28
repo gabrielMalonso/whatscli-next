@@ -69,6 +69,8 @@ export async function perform(
     route: (jid: string) => Promise<SendRoute>;
     quote?: () => QuoteSnapshot;
     target?: () => ReactionTarget;
+    /** The JID a mark patches; the operation keeps the one the caller named. */
+    patchJid?: () => string;
     prepare?: () => Promise<Operation>;
   },
   observe?: (phase: 'replay' | 'invoke') => void,
@@ -120,6 +122,7 @@ export async function perform(
     }
     const quote = preparation?.quote?.();
     const target = preparation?.target?.();
+    const patchJid = preparation?.patchJid?.() ?? operation.jid;
     if (preparation && isSendOperation(operation) && isPn(operation.jid)) {
       route = await preparation.route(operation.jid);
       validate();
@@ -174,6 +177,7 @@ export async function perform(
       ...(route ? { route } : {}),
       ...(quote ? { quote } : {}),
       ...(target ? { target } : {}),
+      ...(patchJid !== operation.jid ? { patchJid } : {}),
       attempt: 'uncertain',
       acceptance: 'unknown',
       delivery: 'unknown',
@@ -183,7 +187,7 @@ export async function perform(
     try {
       store.transaction(() => {
         store.saveRequest(record);
-        store.invalidateChatState(key, operation);
+        store.invalidateChatState(key, operation, patchJid);
         store.event('operation-attempt', {
           key,
           kind: operation.kind,
@@ -206,7 +210,7 @@ export async function perform(
     | { returned: true; message: WAMessage | undefined | void }
     | { returned: false };
   try {
-    const destination = record.route?.jid ?? operation.jid;
+    const destination = record.route?.jid ?? record.patchJid ?? operation.jid;
     observe?.('invoke');
     const message = await invoke(record.messageId, destination, record);
     if (

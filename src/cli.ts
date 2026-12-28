@@ -248,7 +248,7 @@ function help(): Record<string, unknown> {
       maxTextOption:
         '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); truncates text and quote text to N chars with textTruncated: true.',
       linkedPeerField:
-        'linkedPeer (envelope hint on chat/messages/incoming for PN/LID; never merged, read peer with its own --jid).',
+        'linkedPeer (envelope hint on chat/messages/incoming for PN/LID): the other half of a proven person, already included in the answer.',
       helpOption: '--help | -h',
     },
   };

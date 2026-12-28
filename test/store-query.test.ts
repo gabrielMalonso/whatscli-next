@@ -40,11 +40,14 @@ function legacySearch(
   return store.db
     .prepare(
       `SELECT json FROM messages WHERE json_extract(json,'$.message') IS NOT NULL
-    AND instr(legacy_text(json),?)>0 ${jid === undefined ? '' : 'AND jid=?'} ORDER BY timestamp DESC,rowid DESC LIMIT ? OFFSET ?`,
+    AND instr(legacy_text(json),?)>0 ${jid === undefined ? '' : 'AND jid IN (?,?)'} ORDER BY timestamp DESC,rowid DESC LIMIT ? OFFSET ?`,
     )
     .all(
       query.normalize('NFKC').toLowerCase(),
-      ...(jid === undefined ? [] : [jid]),
+      // The fixture's one proven pair is one conversation.
+      ...(jid === undefined
+        ? []
+        : [jid, jid === pn ? lid : jid === lid ? pn : jid]),
       limit,
       offset,
     )

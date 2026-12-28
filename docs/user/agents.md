@@ -38,7 +38,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 - Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone). `latestIncoming` is the latest **stored** incoming message, which the guard checks; with `notNewestByTimestamp: true`, history sync stored it after newer messages. Still guard with its ID, not the newest-by-timestamp one.
 - Re-read without `--max-text` if `textTruncated: true` and you need the full body.
 - Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).
-- If `linkedPeer.mapping === "known"` and `hasMessages: true`, read the peer explicitly with `--jid <linkedPeer.jid>` (PN and LID histories never merge).
+- `joined` means the answer already covers both JIDs of one person: read, guard and mark it once, with either JID. Do not repeat it under `linkedPeer.jid`. A row's own `jid` is where that message is stored; use it for `--quote-id` and `react` ([identity](identity.md#one-person-one-conversation)).
 - `archived` is the archive answer. With `archivedBasis`, it is in effect from your accepted `archive`/`unarchive` or your acknowledged send; no observation will follow, so do not re-check or repeat it. `archived: null` with `pending.archived` is an unresolved intent: inspect `request --key`, do not repeat ([archive answer](chat-state.md#archive-answer)).
 - `unread` is the read answer. With `unreadBasis`, `unread: false` is in effect from your accepted `read`; a later message ends it, so do not re-check or repeat it. `unread: null` with `pending.unread` is an unresolved intent: do not repeat it ([read answer](chat-state.md#read-answer)).
 - Add `--observed-only` to `chats` to exclude pending intents, accepted reads and accepted or derived archive state.
@@ -58,7 +58,7 @@ node dist/src/cli.js request --key 'example-msg-001'
 - **Never retry an uncertain send with a new key.** Inspect `request --key ORIGINAL_KEY` (replaying the exact key never resends).
 - `ok: true` does not prove delivery; acceptance, delivery, and read are separate fields ([sending](sending.md)).
 - **A reaction is visible to the other person** and may notify them. Use `react` only when you would also be allowed to send that person a message, never as a private marker or to test. It names one exact message (`--id`, `--from-me`), takes one `--emoji` or `--remove`, and shows in `reactions` once accepted ([reactions](sending.md#reactions-react)).
-- When a PN send returns `route.status: "proven"`, your message lives under `route.jid`. After `acceptance: "server-ack"`, read and mark that conversation with `--jid <route.jid>` and its own guard; mark the PN separately only for PN messages you handled. A PN mark does not cover the LID ([chat state](chat-state.md#after-a-proven-route-send)).
+- When a PN send returns `route.status: "proven"`, your message is stored under `route.jid`. After `acceptance: "server-ack"`, read and mark the conversation once, with either JID ([chat state](chat-state.md#after-a-proven-route-send)).
 
 ## 5. Mark read or archive safely
 
