@@ -815,6 +815,10 @@ test('a chat an older build only saw partly read after a rollback is seeded agai
       assert.equal(count(store)?.count, 3);
       store.unreadNumber.seed();
       assert.deepEqual(count(store), atLeast(1));
+      // Nor when the chat had no base yet.
+      store.set('unread-base', pn, null);
+      store.unreadNumber.seed();
+      assert.deepEqual(count(store), atLeast(1));
     });
 });
 

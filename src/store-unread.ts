@@ -604,10 +604,11 @@ export class UnreadNumber {
     return (
       this.store
         .statement(
-          `SELECT 1 FROM values_store r JOIN values_store b
+          `SELECT 1 FROM values_store r LEFT JOIN values_store b
               ON b.category='unread-base' AND b.id=r.id
-            WHERE r.category='own-read' AND (
-              json_extract(r.json,'$.timestamp')>json_extract(b.json,'$.timestamp')
+            WHERE r.category='own-read' AND r.id IN (SELECT jid FROM chats) AND (
+              b.id IS NULL
+              OR json_extract(r.json,'$.timestamp')>json_extract(b.json,'$.timestamp')
               OR (json_extract(b.json,'$.total')>0
                 AND json_extract(r.json,'$.readAt')*1000>=json_extract(b.json,'$.at')))
             LIMIT 1`,
