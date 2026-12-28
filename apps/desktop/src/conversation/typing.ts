@@ -10,21 +10,56 @@ const writes = (event: KeyboardEvent): boolean =>
   // On a Mac, Option writes other characters.
   (mac || !event.altKey);
 
+/** How far each key scrolls, as the web view does when the messages have the keyboard. */
+const scrolls: Record<string, (area: Element) => number> = {
+  ArrowUp: () => -40,
+  ArrowDown: () => 40,
+  PageUp: ({ clientHeight }) => -clientHeight * 0.875,
+  PageDown: ({ clientHeight }) => clientHeight * 0.875,
+  Home: ({ scrollTop }) => -scrollTop,
+  End: ({ scrollHeight }) => scrollHeight,
+};
+let reading: AbortController | undefined;
+
 /**
  * A click on the messages leaves the keyboard with the text box. The first key would be too late
- * for an accent: the system composes it only when a box has the keyboard before it. Selected text
- * stays selected, to be copied.
+ * for an accent: the system composes it only when a box has the keyboard before it. Until
+ * something is written, the keys that scroll still scroll the messages. Selected text stays
+ * selected, to be copied.
  */
 export function clickedAround(
   box: RefObject<HTMLTextAreaElement | null>,
   target: EventTarget,
 ): void {
+  const area = document.querySelector('.conversation .area');
   if (
-    target instanceof Element &&
-    !target.closest('button, input, textarea, dialog, [role=menu]') &&
-    getSelection()?.isCollapsed !== false
+    !box.current ||
+    !area ||
+    !(target instanceof Element) ||
+    target.closest('button, input, textarea, dialog') ||
+    // Letting go of the button that opened a menu can be a click too.
+    document.querySelector('[role=menu]') ||
+    getSelection()?.isCollapsed === false
   )
-    box.current?.focus({ preventScroll: true });
+    return;
+  box.current.focus({ preventScroll: true });
+  reading?.abort();
+  const now = (reading = new AbortController());
+  const { signal } = now;
+  const stop = () => now.abort();
+  box.current.addEventListener(
+    'keydown',
+    (event) => {
+      const { key, shiftKey, ctrlKey, metaKey, altKey } = event;
+      const scroll = scrolls[key];
+      if (!scroll || shiftKey || ctrlKey || metaKey || altKey) return;
+      event.preventDefault();
+      area.scrollBy({ top: scroll(area) });
+    },
+    { signal },
+  );
+  for (const event of ['input', 'compositionstart', 'pointerdown', 'blur'])
+    box.current.addEventListener(event, stop, { signal });
 }
 
 /**

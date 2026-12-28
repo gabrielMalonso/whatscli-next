@@ -3,12 +3,14 @@ import { test } from 'node:test';
 import {
   addressPhone,
   excerpt,
+  saidWithNames,
   initials,
   labelName,
   listTime,
   rich,
   withNames,
 } from './text.ts';
+import { mentionsOf } from './rows.ts';
 
 test('an address gives a number only when it is one', () => {
   assert.equal(addressPhone('12025550101@s.whatsapp.net'), '+1 202 555-0101');
@@ -81,4 +83,17 @@ test('who a message mentions has a name, and other numbers stay as written', () 
     'fale com 12 ou a[@Ana *B*].com',
   );
   assert.equal(said('@12', []), '@12');
+});
+
+test('a mention with a device, or written like another one, never shows its digits', () => {
+  const name = (jid: string) => (jid === '900@lid' ? 'Bia' : 'Caio');
+  const told = (text: string, mentions: string[]) =>
+    saidWithNames(text, mentionsOf({ text, mentions }), name);
+  assert.equal(told('@900 e @900:3 oi', ['900:3@lid']), '@Bia e @Bia oi');
+  assert.equal(told('@9\u200b00 oi', ['900@lid']), '@Bia oi');
+  assert.equal(
+    told('@900 oi', ['900@lid', '900@s.whatsapp.net']),
+    '@Contato sem nome oi',
+  );
+  assert.equal(told('@900 oi', ['900@lid', '900:2@lid']), '@Bia oi');
 });

@@ -23,6 +23,7 @@ const keys = {
   Enter: '\uE007',
   Escape: '\uE00C',
   ArrowRight: '\uE014',
+  PageUp: '\uE00E',
   Control: '\uE009',
 } as const;
 type Key = keyof typeof keys | (string & {});

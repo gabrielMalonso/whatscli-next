@@ -142,7 +142,8 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
  */
 export const mentionsOf = (row: Record<string, unknown>): string[] =>
   Array.isArray(row.mentions)
-    ? strings(row.mentions)
+    ? // Without the device that some have: a name is the person's.
+      strings(row.mentions).map((jid) => jid.replace(/:\d+@/, '@'))
     : [...(text(row.text) ?? '').matchAll(/@(\d{14,})/g)].map(
         ([, user]) => `${user}@lid`,
       );

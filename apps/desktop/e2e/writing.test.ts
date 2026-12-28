@@ -98,16 +98,33 @@ scenario(
           (await messageWith(page, text)) as unknown,
         ),
       );
+    // The keys are the menu's while it is open.
+    await page.rightClick(await messageWith(page, 'Invertida'));
+    await page.find('menuitem', 'Responder');
+    await page.type('x');
+    await page.press('Escape');
+    await page.gone('menuitem', 'Responder');
+    assert.equal(await draft(page), 'Guarde');
+
     await clickOnWords('Invertida');
     // Already, not with the first key: that is too late for an accent.
     assert.equal(
       await page.run(() => document.activeElement?.tagName),
       'TEXTAREA',
     );
-    await page.type(' é');
-    await holds('Guarde é');
+    // The keys that scroll are still for the messages.
+    const top = () =>
+      page.run(
+        () => document.querySelector('[aria-label="Mensagens"]')!.scrollTop,
+      );
+    const before = await top();
+    await page.press('PageUp');
+    await until('older messages', async () => (await top()) < before - 100);
+    // Without accents: the driver loses them once the box had lost the keyboard.
+    await page.type(' isto');
+    await holds('Guarde isto');
 
-    // These belong to the photo and to the menu.
+    // And the photo's.
     const photo = 'Uma foto com';
     await search(page, photo);
     await page.click('option', new RegExp(photo));
@@ -118,15 +135,9 @@ scenario(
     await page.type('x');
     await page.press('Escape');
     await page.gone('dialog', 'Foto');
-    assert.equal(await draft(page), 'Guarde é');
+    assert.equal(await draft(page), 'Guarde isto');
     // Its button has the keyboard again.
-    await page.type('!');
-    await holds('Guarde é!');
-    await page.rightClick(row);
-    await page.find('menuitem', 'Responder');
-    await page.type('x');
-    await page.press('Escape');
-    await page.gone('menuitem', 'Responder');
-    assert.equal(await draft(page), 'Guarde é!');
+    await page.type('k');
+    await holds('Guarde istok');
   },
 );
