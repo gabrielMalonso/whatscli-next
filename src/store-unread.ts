@@ -107,6 +107,8 @@ export class UnreadNumber {
       .sort((a, b) => b.base.timestamp - a.base.timestamp)[0];
     if (!start) return undefined;
     const { half, base } = start;
+    // The total was of a person whose two JIDs are no longer known as one.
+    if (base.total && base.joined && halves.length < 2) return undefined;
     const later = new Set<string>();
     let atLeast = halves.some((one) => {
       const doubt = this.base(one)?.doubt;
@@ -192,7 +194,13 @@ export class UnreadNumber {
       else if (readAt === made) this.move(half, { timestamp: made });
       // Of the total, what is stored after the message is left.
       else
-        this.save(half, read, Math.max(doubt, base.timestamp, base.doubt ?? 0));
+        this.save(
+          half,
+          read.timestamp > (base.after ?? 0)
+            ? read
+            : { timestamp: base.after! },
+          Math.max(doubt, base.timestamp, base.doubt ?? 0),
+        );
     }
   }
 
@@ -303,6 +311,8 @@ export class UnreadNumber {
         total: base.total,
         timestamp,
         at: base.at,
+        ...(base.after ? { after: base.after } : {}),
+        ...(base.joined ? { joined: true as const } : {}),
         doubt: Math.max(timestamp, base.doubt ?? 0),
       } satisfies UnreadBase);
     }
@@ -404,10 +414,13 @@ export class UnreadNumber {
       )
       .all(jid, own?.timestamp ?? 0, timestamp)
       .some((row) => !messages.some(({ key }) => key?.id === row.id));
+    const after = own?.total ? own.after : own?.timestamp;
     this.store.set('unread-base', jid, {
       total,
       timestamp,
       at,
+      ...(after ? { after } : {}),
+      ...(this.store.halves(jid).length > 1 ? { joined: true as const } : {}),
       ...(position && !before && own?.doubt === undefined
         ? {}
         : { doubt: timestamp }),
@@ -709,6 +722,8 @@ export class UnreadNumber {
       total: count,
       timestamp: newest,
       at: newest * 1000,
+      ...(read.timestamp > 0 ? { after: read.timestamp } : {}),
+      ...(this.store.halves(jid).length > 1 ? { joined: true as const } : {}),
       doubt: newest,
     };
   }

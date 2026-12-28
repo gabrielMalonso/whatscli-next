@@ -230,7 +230,8 @@ export type OwnReadCoverage = {
  * `ids` are surely included, or every message when absent. `at` (milliseconds)
  * is when it was learned; for a history total, the newest message it was made
  * with. `doubt` makes the number a lower bound until a read goes past that
- * second.
+ * second. A total also keeps `after`, up to where the chat was read before it,
+ * and `joined`, when it covers a person's two JIDs.
  */
 export type UnreadBase = {
   total: number;
@@ -238,6 +239,8 @@ export type UnreadBase = {
   ids?: string[];
   at: number;
   doubt?: number;
+  after?: number;
+  joined?: true;
 };
 
 /** Unread messages of a chat; `atLeast` when some may be missing from `count`. */

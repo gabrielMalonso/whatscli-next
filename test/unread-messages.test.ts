@@ -586,6 +586,43 @@ test('a receipt under one JID leaves a doubt about older messages under the othe
     assert.deepEqual(count(store), atLeast(1));
   }));
 
+test('a receipt inside a total never goes back past an earlier read or deletion', () =>
+  withStore((store) => {
+    arrive(store, message(pn, 'm0', base + 5));
+    zero(store);
+    arrive(store, message(pn, 'late', base + 1));
+    arrive(store, message(pn, 'm1', base + 7));
+    snapshot(store, 2, base + 8);
+    receipt(store, 'late', base + 20);
+    // Only m1 is left: m0 was read before the total.
+    assert.deepEqual(count(store), atLeast(1));
+    store.observeMessage(revoke('m1'), true, 'notify');
+    assert.equal(count(store), undefined);
+  }));
+
+test('a late message from before a chat deletion can be read out of a total', () =>
+  withStore((store) => {
+    arrive(store, message(pn, 'm0', base + 3));
+    store.observeChatDeletion(pn);
+    arrive(store, message(pn, 'late', base + 1));
+    arrive(store, message(pn, 'm1', base + 7));
+    snapshot(store, 2, base + 7);
+    receipt(store, 'late', base + 20);
+    assert.deepEqual(count(store), atLeast(1));
+    store.observeMessage(revoke('m1'), true, 'notify');
+    assert.equal(count(store), undefined);
+  }));
+
+test('a total of a joined person says nothing once the two JIDs separate', () =>
+  withStore((store) => {
+    known(store);
+    arrive(store, message(pn, 'm1', base));
+    total(store, lid, 1, base);
+    assert.equal(count(store, lid)?.count, 1);
+    conflict(store);
+    assert.equal(count(store, lid), undefined);
+  }));
+
 test('counting stops at 1,000', () =>
   withStore((store) => {
     unread(store, 1);

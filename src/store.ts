@@ -2242,7 +2242,6 @@ export class Store {
     if (
       timestamp <= 0 ||
       readAt < timestamp ||
-      timestamp <= (this.get<number>('chat-deleted-through', jid) ?? 0) ||
       // A deleted row no longer looks like a person's message; the increment
       // that counted it proves it was one.
       !(
@@ -2254,6 +2253,11 @@ export class Store {
       )
     )
       return;
+    if (timestamp <= (this.get<number>('chat-deleted-through', jid) ?? 0)) {
+      // It arrived late, after the deletion: a history total may count it.
+      this.unreadNumber.receipt(jid, { timestamp, ids: [key.id] }, readAt);
+      return;
+    }
     const current = this.get<OwnReadCoverage>('own-read', jid);
     const coverage: OwnReadCoverage =
       !current || timestamp > current.timestamp
