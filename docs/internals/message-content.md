@@ -16,7 +16,7 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - **Acceptance**: `emitOwnEvents: false` and WhatsApp's own behavior mean no event ever carries the CLI's reaction, so the envelope the SDK returns is stored, with status `PENDING`. `latestReactions` skips an own envelope below `SERVER_ACK`. In groups the SDK emits only `message-receipt.update`, so `Store.observeReactionReceipt` turns the first one for a `react` request into `SERVER_ACK`; other group sends keep `acceptance: "unknown"`.
 - **Chat state**: `invalidateChatState` captures no archive order for a reaction, so its acknowledgment never reaches `unarchiveForOwnSend`. This is narrower than the SDK, which unarchives on any observed reaction to an own message.
 
-## Edit projection (`message-edits.ts`, `store.ts`)
+## Edit projection (`message-edits.ts`, `store-messages.ts`, `store.ts`)
 
 - Supports both legacy protocol edits and authenticated `secretEncryptedMessage` edits (preserving the original `messageSecret` across replacements and restoring protobuf base64 fields before decryption).
 - Validates the edit target against account-relative conversation, direction, and author. A target may arrive in the sender's perspective (`fromMe: true`: plain live edits, our own linked-device edits, encrypted edits stored before Baileys 7.2) or in the account's perspective (`fromMe: false`, author in `participant` for groups: history-sync edits from other authors, and every inbound encrypted edit since 7.2, whose socket `cleanMessage` rewrites the target key before `messages.upsert`). Either way it resolves only to the envelope author's own message in the envelope's chat, and decryption binds that author.
@@ -30,7 +30,7 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - Builds before [#38](https://github.com/gabrielMalonso/whatscli-next/pull/38) let a failed replay leave its stub on an already decoded message. `Store.repairEnvelopeArrivals` (one-off at startup, marker `store-repair/envelope-arrivals`) clears the stored `unavailable` flag of envelopes left that way and journals `envelope-arrivals-repaired` `{excluded}`, or `envelope-arrivals-repair-failed` after a rollback (retried on the next start).
 - The pinned SDK delivers some of that content as a decoded protobuf, not a plain object: the placeholder resend response when its cached metadata is gone (`lib/Utils/process-message.js` decodes `webMessageInfoBytes` and emits the instance itself; `lib/Socket/messages-recv.js` drops the in-memory cache entry 8 seconds after the request when the phone does not answer, and a restart loses it) and history sync. A decoded `WebMessageInfo` reads an absent stub type as `null` from its prototype (`protococktail`), and object spread does not copy prototype fields, so a test for `undefined` kept the stored stub while the row showed its text. Test for an absent stub with `== null`, never `=== undefined`.
 
-## Revocation validation (`store.ts`)
+## Revocation validation (`store-messages.ts`, `store.ts`)
 
 - Validates sender-relative revoke targets against account-relative envelopes. Admin revocations in groups require the original participant; own group echoes preserve single-author identity; inbound direct targets accept self PN/LID only via authenticated self identities.
 - Derived `REVOKE` updates require a consistent raw notification; lossy SDK projections cannot authorize cross-direction deletion.
@@ -40,7 +40,7 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 
 For a `known` PN/LID pair, a change can arrive under one JID for a message stored under the other.
 
-- **Target** (`Store.storedHalf`): the other JID is used only when both halves together store exactly one message with that ID, direction and author, and it is there. Otherwise the key stays as given. An embedded `remoteJid` or `participant` may name either JID of the pair; every other authorship check is unchanged.
+- **Target** (`StoredMessages.storedHalf`): the other JID is used only when both halves together store exactly one message with that ID, direction and author, and it is there. Otherwise the key stays as given. An embedded `remoteJid` or `participant` may name either JID of the pair; every other authorship check is unchanged.
 - **Edits and deletions** are written to the row of the stored message and remain after a later conflict ([decision](../decisions.md#identity-and-lid)). `message-joined-change` journals `{change, jid, id, arrivedJid, envelopeId}`: `jid` stores the message and `arrivedJid` is where the change arrived. A deletion is recorded under both JIDs, so edits and quotes kept where it arrived stay hidden too, also after a conflict.
 - **Reactions** are never written across: `reactionEnvelopes` reads both halves, except when the other half stores the same ID.
 - **Waiting**: an edit that arrives before its message is applied when the message is stored in either half. A deletion or an own read receipt does not wait for a message of the other half.

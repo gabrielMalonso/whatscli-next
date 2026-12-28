@@ -80,7 +80,7 @@ for (const jid of [marina, group, helenaLid, noticeOnly]) {
 
 /** What the runtime also sends and those fixtures leave out, from its source. */
 const source = {
-  // src/store.ts: lastMessage and contactSummary.
+  // src/store.ts: lastMessage; src/store-contacts.ts: contactSummary.
   chats: [
     {
       joined: { jid: '', jids: [''] },
@@ -92,12 +92,12 @@ const source = {
       },
     },
   ],
-  // src/store.ts: resolveMapping and contactView; either side can be the unknown one.
+  // src/store-contacts.ts: resolveMapping and contactView; either side can be the unknown one.
   contact: {
     phone: '',
     mapping: { status: '', pn: '', lid: null, evidence: [] },
   },
-  // src/store.ts: joined, of a proven person's two chats.
+  // src/store-contacts.ts: joined, of a proven person's two chats.
   chat: { joined: { jid: '', jids: [''] } },
   // src/output.ts: messageOutput. An edit without its original, a file of unknown size, and
   // a quote of something deleted or not embedded.
@@ -114,6 +114,18 @@ const source = {
       },
     },
     { editOf: { jid: null, id: null, participant: '' } },
+    // Whom the message and the one it quotes mention, only when they do.
+    {
+      mentions: [''],
+      quote: {
+        reference: { jid: '', id: '', participant: '' },
+        source: '',
+        state: '',
+        text: '',
+        mentions: [''],
+        contentType: '',
+      },
+    },
     // Only what the sender declared; the last two only with `include`.
     {
       media: {
@@ -169,7 +181,8 @@ const linkedPeers = [
 
 /** Puts those fields over a whole example, so the others stay required. */
 function over(example, extra) {
-  if (Array.isArray(extra)) return extra.map((item) => over(example[0], item));
+  if (Array.isArray(extra))
+    return extra.map((item) => over(example?.[0], item));
   if (!extra || typeof extra !== 'object' || !example) return extra;
   const fields = Object.entries(extra);
   return {
