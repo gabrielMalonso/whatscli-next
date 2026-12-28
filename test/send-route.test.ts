@@ -939,9 +939,9 @@ test('a server-acknowledged send on a proven route establishes the LID conversat
     assert.equal(target, lid);
     assert.ok('archive' in mod && mod.archive === true);
     assert.deepEqual(
-      (mod as { lastMessages: { key: WAMessageKey }[] }).lastMessages.map(
-        ({ key }) => key.remoteJid,
-      ),
+      (
+        mod as { lastMessages: { messages: { key: WAMessageKey }[] } }
+      ).lastMessages.messages.map(({ key }) => key.remoteJid),
       [lid],
     );
     assert.equal(archived.localChat.archived, null);
@@ -1107,15 +1107,11 @@ test('decision: PN and LID marks stay separate after a proven-route send', async
         },
       ],
     });
-    // Archive sends a message list, read a ready range (docs/decisions.md).
     const lastKeys = (index: number) => {
       const { lastMessages } = f.modifies[index]![0] as {
-        lastMessages:
-          { key: WAMessageKey }[] | { messages: { key: WAMessageKey }[] };
+        lastMessages: { messages: { key: WAMessageKey }[] };
       };
-      return (
-        Array.isArray(lastMessages) ? lastMessages : lastMessages.messages
-      ).map(({ key }) => [key.remoteJid, key.id]);
+      return lastMessages.messages.map(({ key }) => [key.remoteJid, key.id]);
     };
 
     for (const [kind, field] of [

@@ -171,14 +171,15 @@ function incrementMessages(
 
 /** The author a chat mutation range names; a group cannot cite an unknown one. */
 function rangeAuthor(jid: string, message: WAMessage): string | null {
-  const participant = messageParticipant(message);
+  const author = messageParticipant(message);
+  const participant = author ? jidNormalizedUser(author) : null;
   if (!message.key.fromMe && !participant && jid.endsWith('@g.us'))
     throw new CommandError(
       'PRECONDITION_FAILED',
       'An incoming group message in the message range has no recorded author; nothing was changed',
       { details: { reason: 'incomplete-message-key' } },
     );
-  return participant ? jidNormalizedUser(participant) : null;
+  return participant;
 }
 
 /**
@@ -2453,19 +2454,26 @@ export class Store {
 
   /**
    * The message range of an `archive` patch: every message of the newest
-   * second. History sync can carry a group author only on the message, and
-   * the SDK refuses to build a patch without it.
+   * second. The SDK sends a ready range unchecked, so an incoming group
+   * message without an author is refused here; the caller refuses a chat
+   * without a timestamped message.
    */
-  chatArchiveRange(jid: string) {
-    return this.chatMutationMessages(jid).map((message) => {
+  chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
+    const messages = this.chatMutationMessages(jid).map((message) => {
       const { key } = message;
+      // History sync can carry a group author only on the message.
       const participant =
-        key.fromMe || !jid.endsWith('@g.us') ? null : rangeAuthor(jid, message);
+        key.fromMe || !jid.endsWith('@g.us')
+          ? key.participant
+          : rangeAuthor(jid, message);
       return {
-        key: participant ? { ...key, participant } : key,
-        messageTimestamp: toNumber(message.messageTimestamp ?? 0),
+        key: participant
+          ? { ...key, participant: jidNormalizedUser(participant) }
+          : key,
+        timestamp: toNumber(message.messageTimestamp ?? 0),
       };
     });
+    return { lastMessageTimestamp: messages[0]?.timestamp ?? null, messages };
   }
 
   /**

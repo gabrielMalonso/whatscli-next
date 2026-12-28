@@ -62,6 +62,11 @@ export const MARK_READ_RANGE = {
   ],
 };
 
+const ARCHIVE_RANGE = {
+  lastMessageTimestamp: T0 - 10,
+  messages: MARK_READ_RANGE.messages.slice(0, 1),
+};
+
 const MESSAGE_EDIT = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
 
 /** The route the CLI pins for Ana's PN when the server proves her LID. */
@@ -162,8 +167,8 @@ async function anaWritesToGroup(
 }
 
 /**
- * MESSAGE_EDIT envelope as a WhatsApp phone encrypts it (the SDK has no
- * encryptor): the inverse of the SDK's decryptMessageEdit.
+ * WhatsApp's MESSAGE_EDIT encryption, written independently of the SDK's
+ * `messageSecretCrypto` so that it also checks the key derivation.
  */
 function encryptEdit(
   original: proto.IMessageKey & { id: string },
@@ -517,23 +522,17 @@ const scenarios: Scenario[] = [
       'Another device of the account archives, marks read and unarchives the Ana LID chat, then records its PN (pnForLidChatAction); each arrives as a server_sync notification and an encrypted app-state patch the SDK fetches, decrypts and decodes.',
     run: async (sdk) => {
       const server = await appStateServer(sdk);
-      const lastMessages = [
-        {
-          key: { remoteJid: jids.anaLid, id: 'FICTIONAL-LAST', fromMe: false },
-          messageTimestamp: T0 - 10,
-        },
-      ];
       const patches: WAPatchCreate[] = [
         chatModificationToAppPatch(
-          { archive: true, lastMessages },
+          { archive: true, lastMessages: ARCHIVE_RANGE },
           jids.anaLid,
         ),
         chatModificationToAppPatch(
-          { markRead: true, lastMessages },
+          { markRead: true, lastMessages: ARCHIVE_RANGE },
           jids.anaLid,
         ),
         chatModificationToAppPatch(
-          { archive: false, lastMessages },
+          { archive: false, lastMessages: ARCHIVE_RANGE },
           jids.anaLid,
         ),
         {
@@ -568,19 +567,17 @@ const scenarios: Scenario[] = [
   {
     name: 'app-state-local-echo',
     input:
-      "The CLI's own archive (newest-second message list) and mark-read (a ready message range in WhatsApp Web's shape: the newest incoming message and a later own reply) through chatModify with a requestId; the fake server accepts each patch at the next version.",
+      "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, through chatModify with a requestId; the fake server accepts each patch at the next version.",
     run: async (sdk) => {
       await appStateServer(sdk);
-      const lastMessages = [
-        {
-          key: { remoteJid: jids.anaLid, id: 'FICTIONAL-LAST', fromMe: false },
-          messageTimestamp: T0 - 10,
-        },
-      ];
       await sdk.run(() =>
-        sdk.sock.chatModify({ archive: true, lastMessages }, jids.anaLid, {
-          requestId: 'FICTIONAL-REQUEST-ARCHIVE',
-        }),
+        sdk.sock.chatModify(
+          { archive: true, lastMessages: ARCHIVE_RANGE },
+          jids.anaLid,
+          {
+            requestId: 'FICTIONAL-REQUEST-ARCHIVE',
+          },
+        ),
       );
       await sdk.run(() =>
         sdk.sock.chatModify(
