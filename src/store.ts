@@ -78,6 +78,7 @@ import type {
   OwnReadCoverage,
   UnreadMarker,
 } from './store-types.js';
+import { ownRead } from './own-read.js';
 import { receiptUserJid } from './send-route.js';
 import { CommandError } from './errors.js';
 import {
@@ -147,6 +148,8 @@ const notResolvedEdit = `NOT EXISTS (
       )`;
 
 type UnreadCandidate = { id: string; timestamp: number; placeholder: boolean };
+
+type JournaledRead = { sequence: number; key: WAMessageKey; readAt: number };
 
 /** The incoming messages an SDK unread increment carried. */
 function incrementMessages(
@@ -1197,12 +1200,7 @@ export class Store {
     const undoing = intent.value
       ? ['deleted', 'unarchived', 'message']
       : ['deleted', 'archived'];
-    const linked = this.statement(
-      'SELECT lid AS jid FROM identity_mappings WHERE pn=?1 UNION SELECT pn FROM identity_mappings WHERE lid=?1',
-    )
-      .all(jid)
-      .map((row) => String(row.jid));
-    return [jid, ...linked].some(
+    return [jid, ...this.everLinked(jid)].some(
       (id) =>
         undoing.some(
           (what) =>
@@ -1856,6 +1854,280 @@ export class Store {
     };
     this.set('chat-read-observation', jid, observation);
     this.event('chat-read-receipts', { jid, ...observation });
+  }
+
+  /**
+   * One-off repair, run once per data directory when the runtime starts. Builds
+   * before #88 journaled this account's own read receipts without reading the
+   * chat. Replays them through `observeOwnReadReceipt` for chats that are unread
+   * now. Those builds did not store what that path needs to refuse a read (a
+   * marker, a deletion, a counted message never stored), so `unreadDoubts` looks
+   * for it in the journal: a chat wrongly shown as read hides a message, so any
+   * doubt leaves it unread. Waits for credentials that name the account.
+   */
+  repairOwnReadReceipts(me: Pick<Contact, 'id' | 'lid'> | undefined): void {
+    const marker = 'own-read-receipts';
+    if (
+      !me?.id ||
+      !me.lid ||
+      this.get<unknown>('store-repair', marker) !== undefined
+    )
+      return;
+    this.transaction(() => {
+      const receipts = this.journaledOwnReads(me);
+      const doubts = this.unreadDoubts(receipts);
+      const counts = { read: 0, skipped: 0 };
+      for (const [jid, reads] of receipts) {
+        const after = doubts.get(jid);
+        for (const { sequence, key, readAt } of reads)
+          if (after !== undefined && sequence > after)
+            this.observeOwnReadReceipt(key, readAt);
+        if (chatOutput(this.chat(jid)!).unread === false) counts.read++;
+        else counts.skipped++;
+      }
+      if (receipts.size) this.event('own-read-receipts-repaired', counts);
+      this.set('store-repair', marker, { at: Date.now(), ...counts });
+    });
+  }
+
+  /**
+   * Journaled own read receipts, in order, for stored messages of the chats that
+   * are unread now, without a pending `read`/`unread`. A history chunk can carry
+   * a newer unread count and journals no JIDs, so a receipt from before the last
+   * one counts only if the chat was not observed since the receipt.
+   */
+  private journaledOwnReads(
+    me: Pick<Contact, 'id' | 'lid'>,
+  ): Map<string, JournaledRead[]> {
+    const unread = new Map(
+      this.statement(
+        `SELECT jid,observed_at FROM chats WHERE ${chatUnreadSql('json')}=1`,
+      )
+        .all()
+        .map((row) => [String(row.jid), Number(row.observed_at)] as const)
+        .filter(
+          ([jid]) => !this.get<PendingChatState>('pending-chat', jid)?.unread,
+        ),
+    );
+    const reads = new Map<string, JournaledRead[]>();
+    if (!unread.size) return reads;
+    const chunk = Number(
+      this.statement(
+        `SELECT MAX(sequence) AS sequence FROM events
+          WHERE kind='history-chunk' AND json_extract(json,'$.chats')>0`,
+      ).get()?.sequence ?? 0,
+    );
+    for (const row of this.statement(
+      `SELECT e.sequence,e.at,r.value AS json FROM events e,json_each(e.json) r
+        WHERE e.kind='participant-receipts'
+        AND json_extract(r.value,'$.receipt.readTimestamp') IS NOT NULL
+        AND json_extract(r.value,'$.key.remoteJid') IN (SELECT value FROM json_each(?))
+        ORDER BY e.sequence`,
+    ).iterate(JSON.stringify([...unread.keys()]))) {
+      const read = ownRead(me, decode(String(row.json)));
+      const jid = read?.key.remoteJid;
+      if (!read || !jid || !read.key.id || !this.hasIncoming(jid, read.key.id))
+        continue;
+      const list = reads.get(jid) ?? [];
+      const sequence = Number(row.sequence);
+      if (sequence > chunk || unread.get(jid)! < Number(row.at))
+        list.push({ sequence, ...read });
+      reads.set(jid, list);
+    }
+    return reads;
+  }
+
+  private hasIncoming(jid: string, id: string): boolean {
+    return (
+      this.statement(
+        'SELECT 1 FROM messages WHERE jid=? AND id=? AND from_me=0 LIMIT 1',
+      ).get(jid, id) !== undefined
+    );
+  }
+
+  /**
+   * For each chat, the last journal sequence of anything that made it unread:
+   * only a later own receipt can have read it. No entry when the chat must stay
+   * unread whatever its receipts say. Markers and deletions also count on a JID
+   * ever mapped to the chat, which can be the same conversation.
+   */
+  private unreadDoubts(
+    receipts: ReadonlyMap<string, readonly JournaledRead[]>,
+  ): Map<string, number> {
+    if (!receipts.size) return new Map();
+    const chunkAt = Number(
+      this.statement(
+        `SELECT MAX(at) AS at FROM events
+          WHERE kind='history-chunk' AND json_extract(json,'$.chats')>0`,
+      ).get()?.at ?? 0,
+    );
+    const chats = [...receipts].map(([jid, reads]) => ({
+      jid,
+      reads,
+      newest: this.newestIncomingTimestamp(jid),
+      after: 0,
+      journaledAt: chunkAt,
+      blocked: false,
+    }));
+    type Doubted = (typeof chats)[number];
+    const own = new Map(chats.map((chat) => [chat.jid, chat]));
+    const linked = new Map<string, Doubted[]>();
+    for (const chat of chats)
+      for (const jid of [chat.jid, ...this.everLinked(chat.jid)])
+        linked.set(jid, [...(linked.get(jid) ?? []), chat]);
+    const watched = JSON.stringify([...linked.keys()]);
+
+    // As `supersedeMarker`: only a message from a strictly later second
+    // replaces a marker. A deletion hides everything up to its time.
+    const reset = (jid: string, sequence: number, at: number | null): void => {
+      for (const chat of linked.get(jid) ?? []) {
+        chat.after = Math.max(chat.after, sequence);
+        if (
+          at === null ||
+          chat.newest === null ||
+          chat.newest <= Math.floor(at / 1000)
+        )
+          chat.blocked = true;
+      }
+    };
+
+    // A marker the stored state still shows, also as builds before #88 kept it.
+    for (const [jid, affected] of linked) {
+      const state = this.chat(jid);
+      if (
+        state?.markedAsUnread === true ||
+        state?.unreadCount === -1 ||
+        this.get<unknown>('unread-marker', jid) ||
+        this.get<unknown>('manual-unread-marker', jid)
+      )
+        for (const chat of affected) chat.blocked = true;
+    }
+    // A counted message that was never stored cannot be seen as unread later.
+    const lost = (
+      chat: Doubted,
+      id: string,
+      timestamp: number | null,
+    ): void => {
+      if (
+        !this.hasIncoming(chat.jid, id) &&
+        (timestamp === null || chat.newest === null || timestamp >= chat.newest)
+      )
+        chat.blocked = true;
+    };
+    const lostFrom = (chat: Doubted, { messages }: ChatUpdate): void => {
+      for (const { message } of messages ?? [])
+        if (message?.key?.id && message.key.fromMe === false)
+          lost(
+            chat,
+            message.key.id,
+            activityTimestamp(message.messageTimestamp),
+          );
+    };
+    for (const chat of chats)
+      for (const { id, timestamp } of this.get<
+        { id: string; timestamp: number | null }[]
+      >('unpaired-upserts', chat.jid) ?? [])
+        lost(chat, id, timestamp);
+    // The chat row is written before the SDK's buffer, the journal and messages
+    // after it: a stop in between leaves the last increment only in the row.
+    for (const chat of chats) lostFrom(chat, this.chat(chat.jid)!);
+
+    // WhatsApp can deliver a message again after its receipt (undecryptable
+    // first, for one). Neutral only when receipted messages explain the whole
+    // count: the SDK can merge counts and keep only the last message.
+    const redelivered = (
+      { jid, reads }: Doubted,
+      { unreadCount, messages }: ChatUpdate,
+      sequence: number,
+    ): boolean => {
+      const keys = (messages ?? []).map(({ message }) => message?.key);
+      return (
+        new Set(keys.map((key) => key?.id)).size >= unreadCount! &&
+        keys.every(
+          (key) =>
+            key?.remoteJid === jid &&
+            key.fromMe === false &&
+            reads.some(
+              (read) => read.key.id === key.id && read.sequence < sequence,
+            ),
+        )
+      );
+    };
+
+    for (const row of this.statement(
+      `SELECT e.sequence,e.at,e.kind,c.value AS json FROM events e,json_each(e.json) c
+        WHERE e.kind IN ('chats.update','chats.upsert')
+        AND json_extract(c.value,'$.id') IN (SELECT value FROM json_each(?))`,
+    ).iterate(watched)) {
+      const update = decode<ChatUpdate>(String(row.json));
+      const jid = update.id!;
+      const sequence = Number(row.sequence);
+      if (update.markedAsUnread === true || update.unreadCount === -1)
+        reset(jid, sequence, Number(row.at));
+      const chat = own.get(jid);
+      if (!chat) continue;
+      // The journal keeps only the JID of an upsert, not the count it carried.
+      if (
+        row.kind === 'chats.upsert' ||
+        (isUnreadCount(update.unreadCount) &&
+          update.unreadCount > 0 &&
+          !redelivered(chat, update, sequence))
+      )
+        chat.after = Math.max(chat.after, sequence);
+      chat.journaledAt = Math.max(chat.journaledAt, Number(row.at));
+      lostFrom(chat, update);
+    }
+    // Likewise a snapshot's count, which names no message: an observation newer
+    // than its journal is one the repair cannot see.
+    for (const chat of chats)
+      if (this.observedAt(chat.jid) > chat.journaledAt) chat.blocked = true;
+    for (const row of this.statement(
+      `SELECT sequence,at,jid FROM (
+        SELECT sequence,at,d.value AS jid FROM events e,json_each(e.json) d
+          WHERE kind='chats.delete'
+        UNION ALL
+        SELECT sequence,at,json_extract(json,'$.jid') FROM events
+          WHERE kind='chat-read-insufficient'
+        UNION ALL
+        SELECT sequence,CASE WHEN json_extract(json,'$.timestamp')>0
+            THEN json_extract(json,'$.timestamp') ELSE at END,json_extract(json,'$.jid')
+          FROM events WHERE kind='app-state.chat-action'
+          AND json_extract(json,'$.source')='sync'
+          AND json_extract(json,'$.action.kind')='mark-read'
+          AND json_extract(json,'$.action.read')=0
+      ) WHERE jid IN (SELECT value FROM json_each(?))`,
+    ).all(watched))
+      reset(String(row.jid), Number(row.sequence), Number(row.at));
+    // This CLI's own `unread`: dated by the server's response, as its marker is.
+    for (const row of this.statement(
+      `SELECT json_extract(json,'$.operation.jid') AS jid,
+        json_extract(json,'$.appStateResponse.receivedAt') AS at FROM requests
+        WHERE json_extract(json,'$.operation.kind')='mark-read'
+        AND json_extract(json,'$.operation.value')=0
+        AND json_extract(json,'$.operation.jid') IN (SELECT value FROM json_each(?))`,
+    ).all(watched))
+      reset(String(row.jid), 0, row.at === null ? null : Number(row.at));
+    return new Map(
+      chats
+        .filter(({ blocked }) => !blocked)
+        .map(({ jid, after }) => [jid, after]),
+    );
+  }
+
+  private observedAt(jid: string): number {
+    return Number(
+      this.statement('SELECT observed_at FROM chats WHERE jid=?').get(jid)
+        ?.observed_at ?? 0,
+    );
+  }
+
+  /** Every JID ever mapped to this one, also after a conflict. */
+  private everLinked(jid: string): string[] {
+    return this.statement(
+      'SELECT lid AS jid FROM identity_mappings WHERE pn=?1 UNION SELECT pn FROM identity_mappings WHERE lid=?1',
+    )
+      .all(jid)
+      .map((row) => String(row.jid));
   }
 
   private observeActivity(

@@ -835,3 +835,415 @@ for (const kind of ['1:1', 'group'] as const)
           await f.close();
         }
       });
+
+// Startup repair of own read receipts that builds before #88 only journaled.
+
+type Live = ReturnType<typeof fixture>;
+
+/** Runs one live session as the builds before #88 did: receipts journaled only. */
+async function before88(
+  live: (f: Live) => unknown,
+  { seed = null as Seed | null, edit = (_: Store): void => undefined } = {},
+) {
+  const old = Store.prototype as unknown as Record<string, () => void>;
+  const { observeOwnReadReceipt } = old;
+  old.observeOwnReadReceipt = () => undefined;
+  const f = fixture(seed);
+  try {
+    await live(f);
+  } finally {
+    await f.close();
+    Object.assign(old, { observeOwnReadReceipt });
+  }
+  stored(f.directory, (store) => {
+    // What those builds did not keep.
+    store.db.exec(`DELETE FROM values_store WHERE category IN ('unread-marker',
+      'counter-frontier','chat-deleted-through','read-reconciliation','store-repair')`);
+    edit(store);
+  });
+  return f.directory;
+}
+
+function stored<T>(directory: string, use: (store: Store) => T): T {
+  const store = new Store(directory);
+  try {
+    return use(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** One offline start of the upgraded build, then what it left stored. */
+async function upgrade(directory: string, chatJid = jid) {
+  const runtime = createRuntime({ dataDir: directory, connect: false });
+  try {
+    const events = (
+      (await runtime.execute({ command: 'events', after: 0 })) as unknown[]
+    ).map(object);
+    const kind = (name: string) =>
+      events.filter((event) => event.kind === name).map((event) => event.data);
+    return {
+      chat: object(await runtime.execute({ command: 'chat', jid: chatJid })),
+      reads: kind('chat-read-receipts'),
+      repaired: kind('own-read-receipts-repaired'),
+      failed: kind('own-read-receipts-repair-failed'),
+    };
+  } finally {
+    await runtime.close();
+  }
+}
+
+for (const [name, chatJid, participant, reader] of [
+  ['a LID chat', peerLid, undefined, lid],
+  ['a PN chat', jid, undefined, me],
+  ['a group', group, author, lid],
+] as const)
+  test(`an own receipt journaled before #88 reads ${name} once, on the next start`, async () => {
+    const directory = await before88(async (f) => {
+      const msg = f.incoming(
+        f.message('stuck', base + 10, chatJid, participant),
+      );
+      f.receipt(
+        participant ? { ...msg.key, participant: `${lid}` } : msg.key,
+        base + 250,
+        reader,
+      );
+      f.ev.emit('chats.update', [{ id: chatJid, archived: true }]);
+      f.incoming(f.message('control', base + 10, control));
+      assert.equal((await f.chat(chatJid)).unread, true);
+    });
+    const first = await upgrade(directory, chatJid);
+    assert.equal(first.chat.unread, false);
+    assert.equal(first.chat.unreadCount, 0);
+    assert.equal(first.chat.archived, true);
+    assert.deepEqual(observation(first.chat), {
+      source: 'own-device-receipts',
+      scope: 'newest-incoming',
+      messages: [{ id: 'stuck', timestamp: base + 10 }],
+      readAt: base + 250,
+    });
+    assert.deepEqual(first.repaired, [{ read: 1, skipped: 0 }]);
+    // A chat without a receipt is not touched, and the next start does nothing.
+    const second = await upgrade(directory, chatJid);
+    assert.deepEqual(second, first);
+    assert.equal((await upgrade(directory, control)).chat.unread, true);
+  });
+
+test('a message newer than a marker or a deletion is read by its journaled receipt', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const reset of [
+    (f: Live) => f.manual(false, (now - 50) * 1000),
+    (f: Live) => f.ev.emit('chats.delete', [jid]),
+  ]) {
+    const directory = await before88((f) => {
+      f.incoming(f.message('before', now - 100));
+      reset(f);
+      const msg = f.incoming(f.message('after', now + 100));
+      f.receipt(msg.key, now + 200);
+    });
+    assert.equal((await upgrade(directory)).chat.unread, false);
+  }
+});
+
+test('a redelivery of the read message after its journaled receipt does not keep the chat unread', async () => {
+  const directory = await before88((f) => {
+    const msg = stuck(f);
+    f.receipt(msg.key);
+    f.incoming(msg);
+  });
+  assert.equal((await upgrade(directory)).chat.unread, false);
+});
+
+const count = (store: Store, unreadCount: number) =>
+  store.db.exec(
+    `UPDATE chats SET json=json_set(json,'$.unreadCount',${unreadCount},'$.markedAsUnread',json('false'))`,
+  );
+const stuck = (f: Live) => f.incoming(f.message('stuck', base + 10));
+const staysUnread: [string, (f: Live) => unknown, ((store: Store) => void)?][] =
+  [
+    [
+      'a newer message',
+      (f) => {
+        f.receipt(stuck(f).key, base + 100);
+        f.incoming(f.message('newer', base + 20));
+      },
+    ],
+    [
+      'a newer message stored before the receipt',
+      (f) => {
+        const msg = stuck(f);
+        f.incoming(f.message('newer', base + 20));
+        f.receipt(msg.key, base + 100);
+      },
+    ],
+    [
+      'an unavailable placeholder after the read time',
+      (f) => {
+        const msg = stuck(f);
+        f.ev.emit('messages.upsert', {
+          messages: [
+            {
+              key: { ...msg.key, id: 'placeholder' },
+              messageTimestamp: base + 200,
+              messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
+            },
+          ],
+          type: 'notify',
+        });
+        f.receipt(msg.key, base + 100);
+      },
+    ],
+    [
+      'an equal-second message without its own receipt',
+      (f) => {
+        const msg = stuck(f);
+        f.incoming(f.message('same-second', base + 10));
+        f.receipt(msg.key);
+      },
+    ],
+    [
+      'a counted message that was never stored',
+      (f) => {
+        const msg = stuck(f);
+        f.ev.emit('chats.update', [
+          {
+            id: jid,
+            unreadCount: 1,
+            messages: [{ message: f.message('lost', base + 20) }],
+          },
+        ]);
+        f.receipt(msg.key);
+      },
+    ],
+    [
+      'a newer message captured just before a stop',
+      (f) => {
+        f.receipt(stuck(f).key);
+        f.ev.buffer();
+        f.incoming(f.message('lost', base + 20));
+      },
+      // Only the message in the chat row tells.
+      (store) => store.db.exec('UPDATE chats SET observed_at=0'),
+    ],
+    [
+      'a snapshot captured just before a stop',
+      async (f) => {
+        f.receipt(stuck(f).key);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        f.ev.buffer();
+        f.ev.emit('chats.upsert', [{ id: jid, unreadCount: 3 }]);
+      },
+    ],
+    [
+      'a marker still in the stored counters',
+      (f) => f.receipt(stuck(f).key),
+      (store) => count(store, -1),
+    ],
+    [
+      'a journaled marker whose counter was replaced',
+      (f) => {
+        const msg = stuck(f);
+        f.ev.emit('chats.update', [{ id: jid, unreadCount: -1 }]);
+        f.receipt(msg.key);
+      },
+      (store) => count(store, 1),
+    ],
+    [
+      'a synced mark-read read:false',
+      (f) => f.receipt(stuck(f).key),
+      (store) => {
+        const sequence = Number(
+          store.db
+            .prepare(
+              "SELECT sequence FROM events WHERE kind='participant-receipts'",
+            )
+            .get()!.sequence,
+        );
+        // Before the receipt: only the time of the marker keeps the chat unread.
+        store.db
+          .exec(`UPDATE events SET sequence=-sequence WHERE sequence<${sequence};
+          UPDATE events SET sequence=sequence-1 WHERE sequence<0`);
+        store.db.prepare('INSERT INTO events VALUES (-1,?,?,?)').run(
+          base,
+          'app-state.chat-action',
+          JSON.stringify({
+            kind: 'chat-action',
+            source: 'sync',
+            jid,
+            timestamp: (base + 10) * 1000,
+            action: { kind: 'mark-read', read: false },
+          }),
+        );
+      },
+    ],
+    [
+      'a receipt already refused for a marker',
+      (f) => f.receipt(stuck(f).key),
+      (store) => store.event('chat-read-insufficient', { jid }),
+    ],
+    [
+      'an accepted CLI unread that a late counter resolved',
+      async (f) => {
+        const msg = stuck(f);
+        f.receipt(msg.key);
+        await f.runtime.execute({
+          command: 'mark-read',
+          jid,
+          value: false,
+          key: 'fictional-unread',
+        });
+        f.incoming(f.message('late', base + 5));
+        f.receipt(msg.key);
+      },
+    ],
+    [
+      'a CLI unread on the linked PN',
+      (f) => {
+        f.receipt(stuck(f).key);
+      },
+      (store) => {
+        store.observeMapping(jid, peerLid, 'lid-mapping.update');
+        store.db.prepare('INSERT INTO requests VALUES (?,?)').run(
+          'fictional-linked',
+          JSON.stringify({
+            key: 'fictional-linked',
+            operation: { kind: 'mark-read', jid: peerLid, value: false },
+          }),
+        );
+      },
+    ],
+    [
+      'an unread count after the receipt',
+      (f) => {
+        f.receipt(stuck(f).key);
+        f.ev.emit('chats.update', [{ id: jid, unreadCount: 2 }]);
+      },
+    ],
+    [
+      'a merged count that names only the read message',
+      (f) => {
+        const msg = stuck(f);
+        f.receipt(msg.key);
+        f.incoming(msg, 2);
+      },
+    ],
+    [
+      'a count for another message after the receipt',
+      (f) => {
+        const older = f.incoming(f.message('older', base + 5));
+        f.receipt(stuck(f).key);
+        f.incoming(older);
+      },
+    ],
+    [
+      'a chat snapshot after the receipt',
+      (f) => {
+        f.receipt(stuck(f).key);
+        f.ev.emit('chats.upsert', [{ id: jid, unreadCount: 2 }]);
+      },
+    ],
+    [
+      'a history chunk after the receipt',
+      (f) => {
+        f.receipt(stuck(f).key);
+        f.ev.emit('messaging-history.set', {
+          chats: [{ id: jid, unreadCount: 2 }],
+          contacts: [],
+          messages: [],
+        });
+      },
+    ],
+    [
+      'a deletion',
+      (f) => {
+        const msg = stuck(f);
+        f.ev.emit('chats.delete', [jid]);
+        f.ev.emit('chats.update', [{ id: jid, unreadCount: 1 }]);
+        f.receipt(msg.key);
+      },
+    ],
+    [
+      "another person's receipt",
+      (f) => f.receipt(stuck(f).key, base + 100, jid),
+    ],
+    [
+      'a receipt without a read time',
+      (f) =>
+        f.ev.emit('message-receipt.update', [
+          {
+            key: stuck(f).key,
+            receipt: { userJid: me, receiptTimestamp: base + 100 },
+          },
+        ]),
+    ],
+    [
+      'a READ status without a receipt',
+      (f) =>
+        f.ev.emit('messages.update', [
+          {
+            key: stuck(f).key,
+            update: { status: proto.WebMessageInfo.Status.READ },
+          },
+        ]),
+    ],
+  ];
+for (const [name, live, edit] of staysUnread)
+  test(`a chat with a receipt from before #88 stays unread after ${name}`, async () => {
+    const directory = await before88(live, { edit });
+    const before = stored(directory, (store) => store.chatView(jid));
+    assert.equal(before?.unread, true);
+    const { chat, reads, failed } = await upgrade(directory);
+    assert.deepEqual(chat, JSON.parse(JSON.stringify(before)));
+    assert.deepEqual([reads, failed], [[], []]);
+  });
+
+test("another member's receipt never reads a group on the next start", async () => {
+  const directory = await before88((f) => {
+    const msg = f.incoming(f.message('stuck', base + 10, group, author));
+    f.receipt({ ...msg.key, participant: otherMember }, base + 20, otherMember);
+  });
+  assert.equal((await upgrade(directory, group)).chat.unread, true);
+});
+
+test('the repair leaves an unknown read state alone', async () => {
+  const directory = await before88(async (f) => {
+    const msg = stuck(f);
+    await f.runtime.execute({
+      command: 'mark-read',
+      jid,
+      value: true,
+      key: 'fictional-read',
+    });
+    f.receipt(msg.key);
+  });
+  const { chat, repaired } = await upgrade(directory);
+  assert.equal(chat.unread, null);
+  assert.deepEqual(repaired, []);
+});
+
+test('the receipt repair waits for credentials that name the account', async () => {
+  const directory = await before88((f) => f.receipt(stuck(f).key));
+  const creds = stored(directory, (store) => {
+    const creds = store.get<object>('auth', 'creds')!;
+    store.set('auth', 'creds', { ...creds, me: { id: meDevice } });
+    return creds;
+  });
+  assert.equal((await upgrade(directory)).chat.unread, true);
+  stored(directory, (store) => store.set('auth', 'creds', creds));
+  assert.equal((await upgrade(directory)).chat.unread, false);
+});
+
+test('a failed receipt repair applies nothing, does not block the start, and runs whole on the next one', async () => {
+  const directory = await before88((f) => f.receipt(stuck(f).key), {
+    edit: (store) =>
+      store.db
+        .exec(`CREATE TRIGGER fictional_failure BEFORE INSERT ON values_store
+        WHEN NEW.id='own-read-receipts' BEGIN SELECT RAISE(ABORT,'fictional'); END`),
+  });
+  const interrupted = await upgrade(directory);
+  assert.equal(interrupted.chat.unread, true);
+  assert.deepEqual(interrupted.failed, [{}]);
+  assert.deepEqual(interrupted.reads, []);
+  stored(directory, (store) => store.db.exec('DROP TRIGGER fictional_failure'));
+  assert.equal((await upgrade(directory)).chat.unread, false);
+});
