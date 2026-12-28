@@ -10,7 +10,7 @@ use crate::account::{Account, AccountState, Status};
 use crate::journal::{Beat, Journal, is_chat, journal, read, read_one};
 use crate::protocol::{Fault, Include, OtherState, ReadCommand, StateFilter};
 use crate::settings::Detail;
-use crate::wording::{Message, Names, Person, Row, is_group};
+use crate::wording::{Message, Person, Row, is_group};
 
 /// A chat is quiet this long before it makes itself heard again.
 const QUIET_MS: i64 = 30_000;
@@ -358,14 +358,14 @@ async fn tell(
     } else if account.detail() != Detail::Text {
         Some("Nova mensagem".to_owned())
     } else {
-        let mut names = Names::new(chat);
-        for (index, (user, jid)) in message.mentions().enumerate() {
-            let person = if index < MENTIONS && is_chat(jid) {
-                person(account, jid).await?
+        let mut names = message.names(chat);
+        for (index, (written, jid)) in message.mentions().into_iter().enumerate() {
+            let person = if index < MENTIONS && is_chat(&jid) {
+                person(account, &jid).await?
             } else {
                 Person::default()
             };
-            names.add(user, person.name(jid));
+            names.add(written, person.name(&jid));
         }
         let body = message.body(&names);
         match message.participant.as_ref().filter(|_| is_group(chat)) {
