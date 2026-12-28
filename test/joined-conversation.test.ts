@@ -1227,7 +1227,11 @@ test('an accepted read of a joined person starts the unread number after both ha
     ev.emit('chats.update', [
       { id: lid, unreadCount: 1, messages: [{ message: next }] },
     ]);
-    assert.deepEqual((await chat()).unreadMessages, { count: 1 });
+    // The start gave a lower bound, which this read did not go past.
+    assert.deepEqual((await chat()).unreadMessages, {
+      count: 1,
+      atLeast: true,
+    });
   } finally {
     await close();
   }

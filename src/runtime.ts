@@ -165,7 +165,7 @@ export function createRuntime(
     store.event('accepted-reads-repair-failed', {});
   }
   try {
-    store.seedUnreadBases();
+    store.unreadNumber.seed();
   } catch {
     // Rolled back whole, like the archive repair above.
     store.event('unread-bases-seed-failed', {});

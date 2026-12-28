@@ -227,10 +227,10 @@ export type OwnReadCoverage = {
 /**
  * Where the number of unread messages starts: `total` were unread up to and
  * including `timestamp` (seconds), 0 for a read point. At that exact second only
- * `ids` are included, or every message when absent. `at` (milliseconds) is the
- * latest moment it is proven to speak for: when it was read, or the newest
- * message of a total, never when that total was learned. `doubt` makes
- * the number a lower bound until a read reaches that second.
+ * `ids` are surely included, or every message when absent. `at` (milliseconds)
+ * is when it was learned; for a history total, the newest message it was made
+ * with. `doubt` makes the number a lower bound until a read goes past that
+ * second.
  */
 export type UnreadBase = {
   total: number;
