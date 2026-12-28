@@ -2870,6 +2870,4 @@ export class Store {
   repairEnvelopeArrivals(): void {
     return this.history.repairEnvelopeArrivals();
   }
-
-  // Answered by store-evidence.ts.
 }

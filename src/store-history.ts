@@ -70,7 +70,7 @@ type Source = Pick<
     | 'storesId'
   >;
 
-/** Stored messages in order: pages, search, arrivals, and the ranges that a chat mutation cites. */
+/** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
 export class MessageHistory {
   constructor(private readonly store: Source) {}
 

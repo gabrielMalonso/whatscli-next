@@ -4,8 +4,8 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 
 - `store.ts`: the database, its transactions and journal, observations, chat state, intents, and prepared-statement caching. Callers outside use only this class.
 - `store-contacts.ts`: PN/LID mappings, contact names, and the two halves of a person.
-- `store-messages.ts`: one stored message: visibility, deletion, redaction, and edit targets.
-- `store-history.ts`: stored messages in order: pages, search, arrivals, and mutation ranges.
+- `store-messages.ts`: stored messages: the pages of a chat, visibility, deletion, redaction, and edit targets.
+- `store-history.ts`: what is built from them: message views, search, arrivals, and mutation ranges.
 - `store-evidence.ts`: what the journal and the stored messages prove, or leave in doubt, about what was read and archived. It writes nothing.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
