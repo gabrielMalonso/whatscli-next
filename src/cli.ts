@@ -105,7 +105,10 @@ async function execute(
   directory: string,
 ): Promise<Record<string, unknown>> {
   const action = positionals[0] ?? 'help';
-  if (positionals.length > (['pair', 'observability'].includes(action) ? 2 : 1))
+  if (
+    positionals.length >
+    (['pair', 'observability', 'media'].includes(action) ? 2 : 1)
+  )
     throw new CommandError(
       'INVALID_ARGUMENT',
       'Unexpected positional arguments; use named options',

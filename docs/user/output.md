@@ -26,10 +26,10 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`incoming`**: listing object; omit `jid` (hoisted, except on rows stored under the person's other JID), `fromMe: false`, and `available: true` on rows; apply message defaults below.
 - **`contact`, `resolve.contact`**: omit top-level `source` if equal to envelope; metadata omits `source`/`observedAt` when equal to enclosing entry.
 - **`contacts`**: `contact.labels` omit `observedAt`, `source`, and own `jid`.
-- **`status`, `start`**: omit `data.issueHistory`; `status` with no runtime returns `{running: false, data: {running: false, alreadyStopped: false, next: "start"}}`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
+- **`status`, `start`**: omit `data.issueHistory`; keep `data.media` (`{keeping, paused, files, bytes, queued}`) only when the keeping of [media](sending.md#kept-media) paused by itself; `status` with no runtime returns `{running: false, data: {running: false, alreadyStopped: false, next: "start"}}`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
 - **`archive`, `unarchive`, `read`, `unread`**: compact `data.localChat`. `data.request.patchJid` is present only when the patch went to the person's other JID, not the one named.
 - **`react`** and its `request`: the send record, with `operation: {kind: "react", jid, target, emoji}` (or `remove: true` instead of `emoji`) and `target: {jid, id, fromMe, participant}`, the message key the reaction named (`participant` is the author of another person's group message, else `null`).
-- **All other commands** (`send*`, `request`, `download`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
+- **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 
 ### `media`
 

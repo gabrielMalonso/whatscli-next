@@ -11,7 +11,8 @@ node dist/src/cli.js backup --out /absolute/private/backup-parent/snapshot-001
 - `--out` must not exist; its parent must be owned `0700` with [trusted ancestry](privacy.md).
 - Creates `0700` dir and `0600` files: `probe.sqlite`, `backup.pending.json`, and `backup.json` (published last via hard link; backup is incomplete without `backup.json`).
 - **Included**: auth/Signal/app-state keys, messages, tombstones/audits, intents, pending state, identity mappings, events.
-- **Excluded**: locks, socket, `daemon.log`, QR images, downloaded/sent external files, `observability.json` and `observability/`.
+- **Excluded**: locks, socket, `daemon.log`, QR images, downloaded/sent external files, [kept media](../user/sending.md#kept-media), `observability.json` and `observability/`.
+- `mediaNotIncluded: {files, bytes}` says how many kept files stayed out. A runtime started on the recovered copy finds them missing and downloads again those WhatsApp still has; to keep them all, copy the original's `media/` directory (`cp -a`) into the new data directory before starting it.
 - On failure/timeout, partial output is preserved (never reused); choose a new `--out`. Shutdown waits for an active backup before closing SQLite.
 - For a full-directory copy, `stop` the daemon, wait for PID exit, then copy the whole directory. Never copy a live `probe.sqlite` alone.
 

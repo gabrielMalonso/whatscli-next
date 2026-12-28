@@ -32,6 +32,8 @@ type BackupResult = {
   startedAt: number;
   verifiedAt: number;
   excluded: string[];
+  /** The kept media files the database names; they stay in the data directory. */
+  mediaNotIncluded: { files: number; bytes: number };
 };
 
 function privatePath(path: string, kind: 'directory' | 'file') {
@@ -121,6 +123,7 @@ export async function createBackup(
     // rollback-journal DB; no source checkpoint, VACUUM, logical rewrite or rowid change.
     const artifact = new DatabaseSync(path);
     let schemaVersion: number;
+    let media: Record<string, unknown> | undefined;
     try {
       if (
         artifact.prepare('PRAGMA journal_mode=DELETE').get()?.journal_mode !==
@@ -134,6 +137,11 @@ export async function createBackup(
         artifact.prepare('PRAGMA user_version').get()?.user_version,
       );
       if (schemaVersion !== 1) throw new Error('Unsupported backup schema');
+      media = artifact
+        .prepare(
+          'SELECT count(*) AS files, COALESCE(sum(bytes),0) AS bytes FROM media_files',
+        )
+        .get();
     } finally {
       artifact.close();
     }
@@ -174,7 +182,12 @@ export async function createBackup(
         'logs',
         'pairing-images',
         'external-files',
+        'kept-media',
       ],
+      mediaNotIncluded: {
+        files: Number(media?.files),
+        bytes: Number(media?.bytes),
+      },
     };
     const pending = join(directory, 'backup.pending.json');
     const manifest = createPrivateFile(pending);

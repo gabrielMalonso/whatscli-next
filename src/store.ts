@@ -2359,6 +2359,15 @@ export class Store {
     return this.history.mediaMessage(ref);
   }
 
+  withOwnMedia(message: WAMessage): WAMessage {
+    return this.history.withOwnMedia(message);
+  }
+
+  messageRowid(key: WAMessageKey): number | undefined {
+    const row = this.stored.messageRow(key);
+    return row && Number(row.rowid);
+  }
+
   messageViews(
     messages: readonly WAMessage[],
     options?: { mediaPreview?: boolean },

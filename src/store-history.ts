@@ -561,6 +561,11 @@ export class MessageHistory {
       ...ref,
       jid: this.store.otherHalfOf(ref) ?? ref.jid,
     });
+    return this.withOwnMedia(message);
+  }
+
+  /** The same for a stored message already at hand, which must not be deleted. */
+  withOwnMedia(message: WAMessage): WAMessage {
     if (!isMessageEdit(message)) return message;
     const orphan = this.store.orphanEdit(message);
     if (!orphan)
