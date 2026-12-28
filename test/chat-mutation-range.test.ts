@@ -100,10 +100,10 @@ for (const [command, value] of [
       assert.equal(toNumber(patch!.range!.lastMessageTimestamp!), timestamp);
       assert.ok(messages.every((entry) => entry.timestamp === timestamp));
       assert.equal(object(result.feedback).serverResponse, 'version-matched');
-      // WhatsApp never echoes our own patch; an accepted archive is in effect.
+      // WhatsApp never echoes our own patch; an accepted archive or read is in effect.
       assert.equal(
         object(result.feedback).stateObservation,
-        command === 'archive' ? 'accepted' : 'pending',
+        command === 'archive' || value ? 'accepted' : 'pending',
       );
       const events = (await f.runtime.execute({
         command: 'events',

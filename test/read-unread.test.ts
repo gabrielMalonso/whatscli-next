@@ -124,11 +124,13 @@ test('SDK online and offline incoming messages supersede read/unread pending and
       try {
         const result = object(await f.runtime.execute(command));
         const before = await f.view();
-        assert.equal(before.unread, null);
-        assert.deepEqual(before.pending.unread, {
-          key: command.key,
-          value: !value,
-        });
+        // The server accepted both; only the read is in effect without an observation.
+        assert.equal(before.unread, value ? false : null);
+        assert.equal(before.unreadBasis?.key, value ? command.key : undefined);
+        assert.deepEqual(
+          before.pending.unread,
+          value ? undefined : { key: command.key, value: true },
+        );
         assert.equal(before.sdkReported?.unread?.value, !value);
         await f.incoming(type);
         f.ev.emit('chats.update', [{ id: pn, markedAsUnread: false }]);

@@ -679,11 +679,14 @@ for (const value of [true, false])
       at: response.receivedAt,
     };
     assert.deepEqual(first.chat.archivedBasis, basis);
-    // Read intents are not this repair's: they wait for their own evidence.
-    assert.deepEqual(first.chat.pending, {
-      unread: { key: 'fictional-read', value: false },
-    });
-    assert.deepEqual(Object.keys(object(first.chat.sdkReported)), ['unread']);
+    // The accepted read is not this repair's: it keeps its own basis, or lost
+    // it to the later question.
+    assert.deepEqual(first.chat.pending, {});
+    assert.equal(first.chat.unread, value ? false : null);
+    assert.deepEqual(
+      Object.keys(object(first.chat.sdkReported ?? {})),
+      value ? ['unread'] : [],
+    );
     assert.deepEqual(first.effective, [{ jid: group, ...basis, value }]);
     assert.deepEqual(first.repaired, [{ accepted: 1, skipped: 0 }]);
     const second = await upgrade(directory);

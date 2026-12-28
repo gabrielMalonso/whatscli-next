@@ -345,11 +345,11 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
           request: RequestRecord;
           feedback: Record<string, unknown>;
         };
-        // An accepted archive is in effect; a read keeps waiting for an
-        // observation (docs/decisions.md). The SDK echo is no observation.
+        // An accepted archive or read is in effect (docs/decisions.md). The SDK
+        // echo is no observation.
         assert.deepEqual(result.feedback, {
           serverResponse: 'version-matched',
-          stateObservation: command === 'archive' ? 'accepted' : 'pending',
+          stateObservation: 'accepted',
         });
         assert.equal(
           result.request.appStateResponse?.status,
@@ -400,10 +400,8 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
       ]);
       const chat = await cli.chat(jids.anaLid);
       assert.equal(chat?.archived, true);
-      assert.equal(chat?.unread, null);
-      assert.deepEqual(chat?.pending, {
-        unread: { key: 'fictional-mark-read', value: false },
-      });
+      assert.equal(chat?.unread, false);
+      assert.deepEqual(chat?.pending, {});
     } finally {
       await cli.close();
     }
