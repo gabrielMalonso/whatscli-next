@@ -1,6 +1,11 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { AccountView, Accounts } from './accounts.ts';
-import type { Unread } from './unread.ts';
+import { Icon } from './list/icons.tsx';
+import { List } from './list/List.tsx';
+import type { ListModel, Lists } from './list/model.ts';
+import { initials } from './list/text.ts';
+import { unreadText } from './unread.ts';
 
 /** The state in words, and its tone in app.css. */
 function describe({ status, online }: AccountView): [string, string] {
@@ -17,15 +22,6 @@ function describe({ status, online }: AccountView): [string, string] {
   }
 }
 
-function explain(account: AccountView): string | null {
-  if (account.status === 'connected' && !account.online)
-    return 'O runtime responde, mas está sem conexão com o WhatsApp. As conversas podem estar atrasadas.';
-  return account.reason;
-}
-
-const number = ({ count, more }: Unread): string =>
-  `${count}${more ? '+' : ''}`;
-
 function State({ account }: { account: AccountView }) {
   const [label, tone] = describe(account);
   return <span className={`state ${tone}`}>{label}</span>;
@@ -34,7 +30,7 @@ function State({ account }: { account: AccountView }) {
 /** Nothing at zero, and a mark when a connected account's count is not known. */
 function Count({ account: { status, unread } }: { account: AccountView }) {
   if (status !== 'connected' || unread?.count === 0) return null;
-  const count = unread ? number(unread) : '?';
+  const count = unread ? unreadText(unread) : '?';
   const label = unread
     ? `${count} conversas não lidas`
     : 'Conversas não lidas: não se sabe';
@@ -46,7 +42,7 @@ function Count({ account: { status, unread } }: { account: AccountView }) {
 }
 
 function Details({ account }: { account: AccountView }) {
-  const reason = explain(account);
+  const { reason } = account;
   return (
     <main className="details">
       <h1>{account.name}</h1>
@@ -70,13 +66,71 @@ function Details({ account }: { account: AccountView }) {
         <dt>Runtime</dt>
         <dd>{account.host ?? 'Neste computador'}</dd>
         <dt>Conversas não lidas</dt>
-        <dd>{account.unread ? number(account.unread) : 'Não se sabe'}</dd>
+        <dd>{account.unread ? unreadText(account.unread) : 'Não se sabe'}</dd>
       </dl>
     </main>
   );
 }
 
-export function App({ accounts }: { accounts: Accounts }) {
+/** Stands where the conversation will be. */
+function Conversation({
+  jid,
+}: {
+  account: AccountView;
+  jid: string;
+  messageId: string | null;
+}) {
+  return (
+    <div className="empty">
+      <p>A conversa ainda não aparece nesta versão.</p>
+      <p>{jid}</p>
+    </div>
+  );
+}
+
+/** The list and the conversation. In a narrow window, only one of them is on screen. */
+function Chats({ account, model }: { account: AccountView; model: ListModel }) {
+  const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
+  const [reading, setReading] = useState(false);
+  const rows = useRef<HTMLDivElement>(null);
+  // Drawn at once, because a pane that is not on screen cannot take the keyboard.
+  const showList = useCallback(() => flushSync(() => setReading(false)), []);
+  return (
+    <div className={reading ? 'chats reading' : 'chats'}>
+      <List
+        account={account}
+        model={model}
+        box={rows}
+        onOpen={() => setReading(true)}
+        onSearch={showList}
+      />
+      <main className="conversation">
+        <button
+          type="button"
+          className="back"
+          onClick={() => {
+            showList();
+            rows.current?.focus();
+          }}
+        >
+          <Icon name="back" /> Voltar
+        </button>
+        {opened ? (
+          <Conversation
+            key={`${opened.jid} ${opened.turn}`}
+            account={account}
+            jid={opened.jid}
+            messageId={opened.messageId}
+          />
+        ) : (
+          <p className="empty">Escolha uma conversa</p>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export function App({ accounts, lists }: { accounts: Accounts; lists: Lists }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const [chosen, setChosen] = useState<string | null>(null);
   const current = views.find((view) => view.account === chosen) ?? views[0];
@@ -89,16 +143,28 @@ export function App({ accounts }: { accounts: Accounts }) {
             key={view.account}
             type="button"
             className="account"
+            title={view.name}
             aria-current={view === current}
             onClick={() => setChosen(view.account)}
           >
-            <span className="name">{view.name}</span>
+            <span className="tile" aria-hidden="true">
+              {initials(view.name) || view.account.slice(-2)}
+            </span>
             <Count account={view} />
+            <span className="name">{view.name}</span>
             <State account={view} />
           </button>
         ))}
       </nav>
-      <Details account={current} />
+      {current.status === 'connected' ? (
+        <Chats
+          key={current.account}
+          account={current}
+          model={lists.of(current.account)}
+        />
+      ) : (
+        <Details account={current} />
+      )}
     </div>
   );
 }

@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import type { ReadCommand } from '../bridge.ts';
+import { ListModel } from './model.ts';
+
+type Row = {
+  jid: string;
+  at: number;
+  listed?: boolean;
+  own?: boolean;
+  unread?: boolean;
+  name?: string;
+};
+const agent = 'agent-message';
+
+/** A runtime with these chats, which writes down what it was asked. */
+function setup(rows: Row[]) {
+  const asked: string[] = [];
+  const state = { rows, broken: false };
+  const call = async (command: ReadCommand): Promise<unknown> => {
+    asked.push(
+      command.command === 'chats'
+        ? `chats ${command.offset}`
+        : command.command === 'messages' || command.command === 'contact'
+          ? `${command.command} ${command.jid}`
+          : command.command,
+    );
+    if (state.broken)
+      throw Object.assign(new Error('Esta conta não está conectada.'), {});
+    if (command.command === 'chats')
+      return state.rows
+        .filter((row) => command.unread !== true || row.unread)
+        .toSorted((a, b) => b.at - a.at)
+        .slice(command.offset, command.offset + command.limit)
+        .map(({ jid, at, listed = true, own = false, unread, name }) => ({
+          jid,
+          name: name ?? null,
+          contact: null,
+          unread: unread ?? false,
+          pending: {},
+          activity: { timestamp: at },
+          lastMessage: listed
+            ? { id: own ? agent : 'last', fromMe: own, contentType: 'x' }
+            : null,
+        }));
+    if (command.command === 'messages') {
+      const own = state.rows.find(({ jid }) => jid === command.jid)?.own;
+      return [
+        {
+          id: own ? agent : 'last',
+          jid: command.jid,
+          fromMe: !!own,
+          participant: command.jid.endsWith('@g.us') ? '7@lid' : null,
+          timestamp: 1000,
+          status: own ? 4 : null,
+          text: 'olá',
+          contentType: 'conversation',
+        },
+      ];
+    }
+    if (command.command === 'contact')
+      return {
+        mapping: { status: 'unknown' },
+        contacts: [
+          { jid: command.jid, metadata: { name: { value: 'Fada Panqueca' } } },
+        ],
+      };
+    if (command.command === 'events')
+      return command.after
+        ? []
+        : [{ sequence: 4, data: { key: 'agente', messageId: agent } }];
+    return [
+      { id: 'm', jid: '3@lid', fromMe: false, timestamp: 9, text: 'O farol' },
+    ];
+  };
+  const model = new ListModel(call);
+  const take = () => asked.splice(0);
+  /** What the screen would do with room for this many rows. */
+  const look = async (first: number, end: number) => {
+    model.look(first, end);
+    await rest();
+  };
+  return { model, state, take, look };
+}
+const rest = async () => {
+  for (let turn = 0; turn < 60; turn++) await settle();
+};
+const many = (count: number, listed: (index: number) => boolean = () => true) =>
+  Array.from({ length: count }, (_, index) => ({
+    jid: `${index}@lid`,
+    at: count - index,
+    listed: listed(index),
+  }));
+const jids = (model: ListModel) =>
+  model.items.flatMap((item) => (item.type === 'chat' ? [item.chat.jid] : []));
+const chatReads = (asked: string[]) =>
+  asked.filter((command) => command.startsWith('chats'));
+const texts = (model: ListModel) =>
+  model.items.flatMap((item) => ('text' in item ? [item.text] : []));
+
+test('reads only what the screen needs, and nothing while hidden', async () => {
+  const { model, take, look } = setup(many(1000));
+  model.change();
+  await rest();
+  assert.deepEqual(take(), []);
+  const hide = model.show();
+  await rest();
+  await look(0, 10);
+  assert.deepEqual(chatReads(take()), ['chats 0']);
+  await look(75, 85);
+  assert.deepEqual(chatReads(take()), ['chats 100']);
+  assert.equal(jids(model).length, 200);
+  hide();
+  model.change();
+  await rest();
+  assert.deepEqual(take(), []);
+});
+
+test('hidden rows are skipped until the screen is full', async () => {
+  const { model, take, look } = setup(many(1000, (index) => index % 10 === 0));
+  model.show();
+  await rest();
+  await look(0, 8);
+  assert.deepEqual(chatReads(take()), ['chats 0', 'chats 100', 'chats 200']);
+  assert.equal(jids(model).length, 30);
+});
+
+test('a change reads the first page and those on screen, and follows what moved', async () => {
+  const { model, state, take, look } = setup(many(1000));
+  model.show();
+  await rest();
+  for (const end of [90, 190, 290]) await look(end - 10, end);
+  take();
+  model.change();
+  await rest();
+  // The screen is on the third page: the second is not needed.
+  assert.deepEqual(chatReads(take()), ['chats 0', 'chats 200']);
+  // A chat from the third page goes to the top: every page down to it moves.
+  state.rows[250]!.at = 5000;
+  model.change();
+  await rest();
+  assert.deepEqual(chatReads(take()), ['chats 0', 'chats 100', 'chats 200']);
+  const shown = jids(model);
+  assert.equal(shown[0], '250@lid');
+  assert.deepEqual(shown.slice(99, 102), ['98@lid', '99@lid', '100@lid']);
+  assert.equal(new Set(shown).size, shown.length);
+});
+
+test('a failure is said once and tried again only when asked or changed', async () => {
+  const { model, state, take, look } = setup(many(5));
+  state.broken = true;
+  model.show();
+  await rest();
+  await look(0, 0);
+  assert.deepEqual(chatReads(take()), ['chats 0']);
+  assert.match(model.problem!, /não está conectada/);
+  state.broken = false;
+  model.retry();
+  await rest();
+  assert.equal(model.problem, null);
+  assert.equal(jids(model).length, 5);
+});
+
+test('previews are read for the rows on screen, and again only while they can change', async () => {
+  const rows: Row[] = many(100);
+  rows[0]!.own = true;
+  rows[1]!.jid = '1@g.us';
+  const { model, take, look } = setup(rows);
+  model.show();
+  await rest();
+  await look(0, 3);
+  assert.deepEqual(take().toSorted(), [
+    'chats 0',
+    'contact 7@lid',
+    'events',
+    'messages 0@lid',
+    'messages 1@g.us',
+    'messages 2@lid',
+  ]);
+  const line = (index: number) => {
+    const item = model.items[index]!;
+    assert.ok(item.type === 'chat');
+    return model.previewOf(item.chat);
+  };
+  assert.deepEqual([line(0).agent, line(0).status], [true, 4]);
+  assert.deepEqual(
+    line(1).text.map(({ text }) => text),
+    ['Fada: ', 'olá'],
+  );
+  // Read messages from long ago no longer change.
+  model.change();
+  await rest();
+  assert.deepEqual(take(), ['chats 0', 'events']);
+});
+
+test('filters and search have their own place, and leaving the search returns to it', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rows: Row[] = many(150);
+  rows[3]!.name = 'Capitão Farol';
+  rows[4]!.unread = true;
+  const { model, take, look } = setup(rows);
+  model.show();
+  await rest();
+  await look(0, 10);
+  model.scrolled(300);
+  take();
+  model.search('F');
+  await rest();
+  assert.deepEqual(chatReads(take()), ['chats 0', 'chats 100']);
+  assert.ok(texts(model).includes('Digite ao menos 2 letras.'));
+  model.search('Farol ');
+  assert.deepEqual(jids(model), ['3@lid']);
+  t.mock.timers.tick(249);
+  assert.equal(take().includes('search'), false);
+  t.mock.timers.tick(1);
+  await rest();
+  assert.deepEqual(
+    take().filter((command) => command === 'search'),
+    ['search'],
+  );
+  const found = model.items.find(({ type }) => type === 'found')!;
+  model.pick(found.key);
+  assert.deepEqual(model.opened, { jid: '3@lid', messageId: 'm', turn: 1 });
+  model.pick(found.key);
+  assert.equal(model.opened!.turn, 2);
+  model.search('');
+  assert.equal(model.scroll, 300);
+  assert.equal(jids(model).length, 100);
+  model.choose('unread');
+  await rest();
+  assert.deepEqual(jids(model), ['4@lid']);
+  assert.equal(model.scroll, 0);
+});
+
+test('the arrows start at the open chat and skip headings', async () => {
+  const { model } = setup(many(5));
+  model.show();
+  await rest();
+  assert.equal(model.move(1), 0);
+  model.pick('chat:2@lid');
+  assert.equal(model.move(1), 3);
+  assert.equal(model.move(Infinity), 4);
+  assert.equal(model.move(-Infinity), 0);
+  model.search('4@');
+  await rest();
+  assert.equal(model.move(1), 1);
+  assert.equal(model.move(1), 1);
+});

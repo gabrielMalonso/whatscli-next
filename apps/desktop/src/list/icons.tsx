@@ -1,0 +1,48 @@
+import type { MediaIcon } from './previews.ts';
+
+const paths = {
+  image: 'M2 3h12v10H2zM2 11l4-4 3 3 2-2 3 3M10.5 6h.01',
+  video: 'M2 4h8v8H2zM10 7l4-2v6l-4-2',
+  audio: 'M6 2h4v7H6zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2',
+  file: 'M4 2h5l3 3v9H4zM9 2v3h3',
+  person: 'M8 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M3 14c0-6 10-6 10 0',
+  group:
+    'M6 3.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4M2 13c0-5 8-5 8 0M10.5 4a2 2 0 0 1 0 3.5M11.5 9.5c1.7.4 2.5 1.6 2.5 3.5',
+  place: 'M8 14S3.5 9.5 3.5 6.5a4.5 4.5 0 0 1 9 0C12.5 9.5 8 14 8 14M8 6.5h.01',
+  poll: 'M3 14V8M8 14V3M13 14V6',
+  blocked: 'M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11M4 4l8 8',
+  agent: 'M3 6h10v7H3zM8 6V3M6 9h.01M10 9h.01M1 8v3M15 8v3',
+  sent: 'M4 8.5 6.5 11 12 5',
+  delivered: 'M1.5 8.5 4 11l5.5-6M7.5 10l1 1L14 5',
+  clock: 'M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11M8 5v3.5l2 1',
+  alert: 'M8 2 15 14H1zM8 6.5v3.5M8 12h.01',
+  archive: 'M2 3h12v3H2zM3 6v8h10V6M6.5 9h3',
+  search: 'M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14',
+  close: 'M4 4l8 8M12 4l-8 8',
+  back: 'M10 3 5 8l5 5',
+} satisfies Record<MediaIcon | (string & {}), string>;
+
+export type IconName = keyof typeof paths;
+
+/** A line drawing in the color of the text around it. With a label, it says something. */
+export function Icon({
+  name,
+  label,
+  tone = '',
+}: {
+  name: IconName;
+  label?: string;
+  tone?: string;
+}) {
+  return (
+    <svg
+      className={`icon ${tone}`}
+      viewBox="0 0 16 16"
+      {...(label
+        ? { role: 'img', 'aria-label': label }
+        : { 'aria-hidden': true })}
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

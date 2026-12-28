@@ -1,0 +1,172 @@
+/**
+ * Text rules of the list. `plainSearch`, `excerpt`, `formatPhone`, `labelName`, `initials`,
+ * `rich` and the day labels come from the CLI's terminal interface (`src/tui-model.ts`,
+ * `src/tui-view.ts` and `src/tui-screen.ts` of #119), so both say the same thing.
+ */
+
+const segments = new Intl.Segmenter('pt-BR');
+export const graphemes = (text: string): string[] =>
+  Array.from(segments.segment(text), ({ segment }) => segment);
+
+/** Without control and invisible characters, except line breaks and emoji joiners. */
+export const safeText = (value: string): string =>
+  value
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '  ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, (character) =>
+      character === '\n' || character === '\u200d' ? character : '',
+    );
+
+/** On one line, without the spaces nobody sees. */
+export const oneLine = (value: string): string =>
+  safeText(value).replace(/\s+/g, ' ').trim();
+
+/** Names are found without their accents and case. */
+export const plainSearch = (value: string): string =>
+  value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+export type Excerpt = { before: string; match: string; after: string };
+/** Text kept on each side of a match: more than the list shows. */
+const around = 160;
+/** What is shown before a match, so the match stays in view. */
+const lead = 18;
+
+/**
+ * Where the runtime's search, which compares NFKC lowercase text, matched.
+ * Null when that place cannot be mapped back to the text as shown.
+ */
+export function excerpt(text: string, query: string): Excerpt | null {
+  const plain = (value: string) => value.normalize('NFKC').toLowerCase();
+  const safe = safeText(text);
+  const wanted = plain(query);
+  const from = plain(safe).indexOf(wanted);
+  if (from < 0) return null;
+  const to = from + wanted.length;
+  let before = '';
+  let match = '';
+  let after = '';
+  let at = 0;
+  for (const grapheme of graphemes(safe)) {
+    const end = at + plain(grapheme).length;
+    if (end <= from) before += grapheme;
+    else if (at < to) match += grapheme;
+    else after += grapheme;
+    at = end;
+    if (after.length > around) break;
+  }
+  if (!plain(match).includes(wanted)) return null;
+  const line = (value: string) => value.replace(/\s+/g, ' ');
+  const start = graphemes(line(before).trimStart());
+  return {
+    before:
+      start.length > lead
+        ? `…${start.slice(-lead).join('').trimStart()}`
+        : start.join(''),
+    match: line(match),
+    after: line(after).trimEnd(),
+  };
+}
+
+/** Grouped as WhatsApp writes it, for display only: identifiers keep their digits. */
+export const formatPhone = (phone: string): string =>
+  phone
+    .replace(/^\+55(\d\d)(\d{4,5})(\d{4})$/, '+55 $1 $2-$3')
+    .replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 $1 $2-$3');
+
+/** A number only from a phone-number address, never from a LID. */
+export function addressTitle(jid: string): string {
+  const [user, server] = jid.split('@');
+  return server === 's.whatsapp.net' && /^\d+$/.test(user!)
+    ? formatPhone(`+${user}`)
+    : oneLine(jid);
+}
+
+export type Label = { field: string; value: string; jid: string };
+
+/** The account's saved name wins; a name people gave themselves is marked "~" as in WhatsApp. */
+export function labelName(
+  labels: readonly Label[],
+  jid: string,
+  conflict: boolean,
+  title: string | null = null,
+): string | null {
+  const value = (field: string) => {
+    const found = labels.find(
+      (label) =>
+        label.field === field &&
+        oneLine(label.value) &&
+        (!conflict || label.jid === jid),
+    );
+    return found && oneLine(found.value);
+  };
+  const notify = value('notify');
+  return (
+    value('name') ??
+    (oneLine(title ?? '') || undefined) ??
+    value('verifiedName') ??
+    (notify ? `~${notify}` : null)
+  );
+}
+
+export const firstName = (name: string): string =>
+  name.startsWith('+') ? name : name.split(' ')[0]!;
+
+/** Empty when the title has no word to take them from, such as a number. */
+export function initials(title: string): string {
+  const words = title
+    .normalize('NFC')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => /^\p{L}/u.test(word));
+  const first = (word: string | undefined) => (word ? [...word][0]! : '');
+  return (
+    first(words[0]) + (words.length > 1 ? first(words.at(-1)) : '')
+  ).toUpperCase();
+}
+
+/** Which of the theme's colors a chat without a photo gets. */
+export const people = 7;
+export function hue(jid: string): number {
+  let hash = 0;
+  for (const character of jid) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+  return Math.abs(hash) % people;
+}
+
+const day = (date: Date) =>
+  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+
+/** The time today, then the day, as WhatsApp Web's list does. */
+export function listTime(timestamp: number | null, now: Date): string {
+  if (!timestamp) return '';
+  const date = new Date(timestamp * 1000);
+  const days = day(now) - day(date);
+  if (days === 0)
+    return date.toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  if (days === 1) return 'Ontem';
+  if (days > 1 && days < 7)
+    return date.toLocaleDateString('pt-BR', { weekday: 'long' });
+  return date.toLocaleDateString('pt-BR');
+}
+
+export type Span = { text: string; style?: 'bold' | 'italic' | 'strike' };
+
+/** *bold*, _italic_ and ~strike~, as WhatsApp shows them. */
+export function rich(text: string): Span[] {
+  const spans: Span[] = [];
+  const pattern =
+    /https?:\/\/\S+|(?<![\p{L}\p{N}])([*_~])(?=\S)([^\n]*?\S)\1(?![\p{L}\p{N}])/gu;
+  const styles = { '*': 'bold', _: 'italic', '~': 'strike' } as const;
+  let at = 0;
+  for (const match of text.matchAll(pattern)) {
+    const [whole, mark, inner] = match;
+    // A link keeps its text, whatever marks it has.
+    if (!mark) continue;
+    if (match.index > at) spans.push({ text: text.slice(at, match.index) });
+    spans.push({ text: inner!, style: styles[mark as keyof typeof styles] });
+    at = match.index + whole.length;
+  }
+  if (at < text.length) spans.push({ text: text.slice(at) });
+  return spans;
+}

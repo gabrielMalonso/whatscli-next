@@ -1,4 +1,6 @@
 //! Serves the two invented accounts until interrupted, and writes a settings file for the app.
+//!
+//! `fictional-server [--large] [DIRECTORY]`: `--large` gives the first account thousands of chats.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -14,7 +16,11 @@ type Failure = Box<dyn std::error::Error>;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Failure> {
     // Short on purpose: a socket path must fit in 100 bytes.
-    let root = match std::env::args_os().nth(1) {
+    let mut arguments = std::env::args_os().skip(1).peekable();
+    let large = arguments
+        .next_if(|argument| argument == "--large")
+        .is_some();
+    let root = match arguments.next() {
         Some(path) => std::path::absolute(path)?,
         None => std::env::temp_dir()
             .canonicalize()?
@@ -22,7 +28,10 @@ async fn main() -> Result<(), Failure> {
     };
     let mut accounts = Vec::new();
     let mut worlds = Vec::new();
-    for (index, world) in World::pair().into_iter().enumerate() {
+    for (index, mut world) in World::pair().into_iter().enumerate() {
+        if large && index == 0 {
+            world.grow();
+        }
         let directory: PathBuf = root.join((index + 1).to_string());
         fs::DirBuilder::new()
             .recursive(true)

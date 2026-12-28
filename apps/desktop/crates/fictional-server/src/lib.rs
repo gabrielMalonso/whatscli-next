@@ -86,6 +86,22 @@ impl World {
         ]
     }
 
+    /// Gives the account as many chat rows as a long-used one: mostly contacts whose chat holds
+    /// only a system notice, which the list hides.
+    pub fn grow(&mut self) {
+        for index in 0..5_500_u64 {
+            let jid = format!("8000{}{index:05}@lid", self.base);
+            let person = NAMES[index as usize % NAMES.len()];
+            let name = label("name", &format!("{person} {}", index + 1), &jid);
+            let count = if index % 9 == 0 { 3 } else { 0 };
+            let contact = contact(None, "unknown", vec![name]);
+            self.add(&jid, None, contact, count, 1500 + index * 97);
+            let chat = self.chats.last_mut().expect("just added");
+            chat.unread = Some(index % 90 == 0);
+            chat.archived = Some(index % 36 == 0);
+        }
+    }
+
     fn new(name: &'static str, base: u32) -> Self {
         let mut world = Self {
             number: format!("1202555{base:04}"),
@@ -179,19 +195,41 @@ impl World {
         if base != 100 {
             world.chats[0].unread = Some(false);
             world.chats[20].unread = Some(false);
+            // Nothing archived, for the empty list.
+            for chat in &mut world.chats {
+                chat.archived = chat.archived.map(|_| false);
+            }
         }
         world.log("connection", json!({ "connection": "open" }));
-        let key = world.request_key();
-        let jid = pn(base + 2);
-        world.log(
-            "operation-attempt",
-            json!({ "key": key, "kind": "send", "jid": jid, "messageId": message_id(&jid, 1) }),
-        );
+        // Sent by an agent: an old message, and one that is the last of its chat.
+        for (person, index) in [(2, 1), (3, 4)] {
+            let jid = pn(base + person);
+            let id = message_id(&jid, index);
+            let key = format!("agente-ficticio-{base}-{person}");
+            world.log(
+                "operation-attempt",
+                json!({ "key": key, "kind": "send", "jid": jid, "messageId": id }),
+            );
+        }
         world
     }
 
-    fn request_key(&self) -> String {
-        format!("agente-ficticio-{}", self.base)
+    /// What was recorded for a key, with its message.
+    fn request(&self, key: &str) -> Option<Value> {
+        let attempt = &self.journal.iter().find(|row| row["data"]["key"] == key)?["data"];
+        let chat = self.chats.iter().find(|chat| attempt["jid"] == chat.jid)?;
+        let sent = |message: &&Value| message["id"] == attempt["messageId"];
+        let message = chat.messages.iter().find(sent)?;
+        Some(json!({
+            "key": key,
+            "operation": { "kind": "send", "jid": chat.jid, "text": message["text"] },
+            "messageId": message["id"],
+            "attempt": "sdk-returned",
+            "acceptance": "server-ack",
+            "delivery": "delivered",
+            "read": "unknown",
+            "errorObserved": false,
+        }))
     }
 
     fn log(&mut self, kind: &str, data: Value) {
@@ -362,21 +400,22 @@ impl World {
                         .as_array()
                         .is_some_and(|list| list.iter().any(|item| item == name))
                 };
-                page(
-                    chats
-                        .into_iter()
-                        .map(|chat| {
-                            let mut row = chat.view();
-                            if includes("contact") {
-                                row["contact"] = chat.contact.clone();
-                            }
-                            if includes("last-message") {
-                                row["lastMessage"] = chat.last_message();
-                            }
-                            row
-                        })
-                        .collect(),
-                )
+                // Only the rows of the page are built: an account may have thousands.
+                chats
+                    .into_iter()
+                    .skip(number("offset", 0))
+                    .take(number("limit", 20))
+                    .map(|chat| {
+                        let mut row = chat.view();
+                        if includes("contact") {
+                            row["contact"] = chat.contact.clone();
+                        }
+                        if includes("last-message") {
+                            row["lastMessage"] = chat.last_message();
+                        }
+                        row
+                    })
+                    .collect()
             }
             "chat" => {
                 peer = self.linked_peer(text("jid"));
@@ -417,20 +456,7 @@ impl World {
                     .map_or(0, |tail| rows.len().saturating_sub(tail as usize));
                 rows.into_iter().skip(skip).take(100).cloned().collect()
             }
-            "request" if text("key") == self.request_key() => {
-                let jid = pn(self.base + 2);
-                json!({
-                    "key": text("key"),
-                    "operation": { "kind": "send", "jid": jid, "text": TEXTS[1] },
-                    "messageId": message_id(&jid, 1),
-                    "attempt": "sdk-returned",
-                    "acceptance": "server-ack",
-                    "delivery": "delivered",
-                    "read": "unknown",
-                    "errorObserved": false,
-                })
-            }
-            "request" => Value::Null,
+            "request" => self.request(text("key")).unwrap_or_default(),
             _ => return refuse("INVALID_ARGUMENT", "Unknown command"),
         };
         let mut response = json!({

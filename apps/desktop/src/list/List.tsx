@@ -1,0 +1,401 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
+import type { AccountView } from '../accounts.ts';
+import { unreadText } from '../unread.ts';
+import { Icon } from './icons.tsx';
+import type { IconName } from './icons.tsx';
+import type { Filter, Found, Item, ListModel } from './model.ts';
+import type { ChatRow } from './rows.ts';
+import { formatPhone, hue, initials, listTime, rich } from './text.ts';
+import type { Span } from './text.ts';
+import { between, layOut, shift } from './window.ts';
+import type { Layout } from './window.ts';
+
+const filters: [Filter, string][] = [
+  ['all', 'Tudo'],
+  ['unread', 'Não lidas'],
+  ['archived', 'Arquivadas'],
+];
+
+/** Scrolling draws again once per this many pixels, with as much more on each side. */
+const step = 120;
+const floor = (value: number) => Math.floor(value / step) * step;
+
+/** Heights come from the theme, which is the only place with sizes. */
+function rowHeights(): Record<Item['type'], number> {
+  const style = getComputedStyle(document.documentElement);
+  const height = (name: string) =>
+    parseFloat(style.getPropertyValue(`--row-${name}`)) || 60;
+  return {
+    chat: height('chat'),
+    found: height('found'),
+    heading: height('heading'),
+    note: height('note'),
+  };
+}
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
+
+export function List({
+  account,
+  model,
+  box,
+  onOpen,
+  onSearch,
+}: {
+  account: AccountView;
+  model: ListModel;
+  /** The rows, for whoever gives them the keyboard back. */
+  box: RefObject<HTMLDivElement | null>;
+  onOpen: () => void;
+  /** Called before the search box gets the keyboard, so that it is on screen. */
+  onSearch: () => void;
+}) {
+  useSyncExternalStore(model.subscribe, model.snapshot);
+  const search = useRef<HTMLInputElement>(null);
+  const [heights] = useState(rowHeights);
+  const [height, setHeight] = useState(0);
+  const [top, setTop] = useState(0);
+  const { items, place } = model;
+  const layout = useMemo(
+    () =>
+      layOut(items.map(({ key, type }) => ({ key, height: heights[type] }))),
+    [items, heights],
+  );
+
+  useEffect(() => model.show(), [model]);
+  useEffect(() => {
+    window.addEventListener('focus', model.refreshDay);
+    return () => window.removeEventListener('focus', model.refreshDay);
+  }, [model]);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const command = event.ctrlKey || event.metaKey;
+      if (
+        command
+          ? event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey
+          : event.key !== '/' || isTyping(event.target)
+      )
+        return;
+      event.preventDefault();
+      onSearch();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onSearch]);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      setHeight(entry!.contentRect.height),
+    );
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, [box]);
+
+  const drawn = useRef<{ layout: Layout; place: number } | null>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const before = drawn.current;
+    drawn.current = { layout, place };
+    const by =
+      before?.place === place
+        ? shift(before.layout, layout, model.scroll, element.clientHeight)
+        : 0;
+    const wanted = model.scroll + by;
+    if (element.scrollTop !== wanted) element.scrollTo(0, wanted);
+    model.scrolled(element.scrollTop);
+    setTop(floor(element.scrollTop));
+  }, [model, box, layout, place]);
+  useEffect(() => {
+    if (height) model.look(...between(layout, top, top + step + height));
+  }, [model, layout, top, height]);
+
+  const reveal = useCallback(
+    (index: number) => {
+      const element = box.current!;
+      // The first one of a group shows its heading too.
+      const from = items[index - 1]?.type === 'heading' ? index - 1 : index;
+      const [start, end] = [layout.tops[from], layout.tops[index + 1]];
+      if (start === undefined || end === undefined) return;
+      if (start < element.scrollTop) element.scrollTo(0, start);
+      else if (end > element.scrollTop + element.clientHeight)
+        element.scrollTo(0, end - element.clientHeight);
+    },
+    [box, items, layout],
+  );
+  const pick = (item: Item | undefined) => {
+    if (item?.type !== 'chat' && item?.type !== 'found') return;
+    model.pick(item.key);
+    onOpen();
+  };
+  const clear = () => {
+    model.search('');
+    box.current?.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const inBox = event.target === box.current;
+    const page = Math.max(1, Math.floor(height / heights.chat) - 1);
+    const moves: Record<string, number> = {
+      ArrowDown: 1,
+      ArrowUp: -1,
+      ...(inBox && {
+        PageDown: page,
+        PageUp: -page,
+        Home: -Infinity,
+        End: Infinity,
+      }),
+    };
+    const steps = moves[event.key];
+    const filter = inBox && filters[Number(event.key) - 1];
+    if (steps !== undefined) reveal(model.move(steps));
+    else if (
+      event.key === 'Enter' &&
+      (inBox || event.target === search.current)
+    )
+      pick(
+        items[model.active] ??
+          items.find(({ type }) => type === 'chat' || type === 'found'),
+      );
+    else if (event.key === 'Escape') clear();
+    else if (filter) model.choose(filter[0]);
+    else return;
+    event.preventDefault();
+  };
+
+  const [first, end] = between(layout, top - step, top + height + 2 * step);
+  const { active, opened, problem } = model;
+  const activeId =
+    active >= first && active < end ? `item-${active}` : undefined;
+  const isOpened = (item: Item) =>
+    item.type === 'chat'
+      ? item.chat.jid === opened?.jid && !(model.searchText && opened.messageId)
+      : item.type === 'found' &&
+        item.found.jid === opened?.jid &&
+        item.found.brief.id === opened.messageId;
+  return (
+    <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
+      <header>
+        <h1>{account.name}</h1>
+        <p>
+          {formatPhone(`+${account.account}`)}
+          {account.host && ` · ${account.host}`}
+        </p>
+      </header>
+      <div className="search">
+        <Icon name="search" />
+        <input
+          ref={search}
+          type="text"
+          role="combobox"
+          aria-label="Pesquisar conversas e mensagens"
+          aria-controls="chats"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
+          placeholder="Pesquisar"
+          autoComplete="off"
+          spellCheck={false}
+          value={model.query}
+          onChange={(event) => model.search(event.target.value)}
+        />
+        {model.query && (
+          <button type="button" aria-label="Limpar pesquisa" onClick={clear}>
+            <Icon name="close" />
+          </button>
+        )}
+      </div>
+      <div className="filters" role="group" aria-label="Filtros">
+        {filters.map(([filter, name]) => (
+          <button
+            key={filter}
+            type="button"
+            aria-pressed={!model.searchText && model.filter === filter}
+            onClick={() => model.choose(filter)}
+          >
+            {name}
+            {filter === 'unread' && !!account.unread?.count && (
+              <span className="number">{unreadText(account.unread)}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      {!account.online && (
+        <p className="notice" role="status">
+          Este runtime está sem conexão com o WhatsApp. As conversas podem estar
+          atrasadas.
+        </p>
+      )}
+      {problem && (
+        <p className="notice" role="alert">
+          {problem}{' '}
+          <button type="button" onClick={() => model.retry()}>
+            Tentar de novo
+          </button>
+        </p>
+      )}
+      <div
+        ref={box}
+        id="chats"
+        className="rows"
+        role="listbox"
+        aria-label={model.searchText ? 'Resultados' : 'Conversas'}
+        aria-activedescendant={activeId}
+        tabIndex={0}
+        onScroll={(event) => {
+          model.scrolled(event.currentTarget.scrollTop);
+          setTop(floor(event.currentTarget.scrollTop));
+        }}
+      >
+        <div className="all" style={{ height: layout.tops.at(-1) }}>
+          {items.slice(first, end).map((item, offset) => {
+            const index = first + offset;
+            const place = {
+              top: layout.tops[index],
+              height: heights[item.type],
+            };
+            if (item.type === 'heading' || item.type === 'note')
+              return (
+                <div
+                  key={item.key}
+                  className={item.type}
+                  role="presentation"
+                  style={place}
+                >
+                  {item.text}
+                </div>
+              );
+            return (
+              <div
+                key={item.key}
+                id={`item-${index}`}
+                className={`row ${index === active ? 'active' : ''}`}
+                role="option"
+                aria-selected={isOpened(item)}
+                aria-setsize={items.length}
+                aria-posinset={index + 1}
+                style={place}
+                onClick={() => pick(item)}
+              >
+                {item.type === 'chat' ? (
+                  <Chat chat={item.chat} model={model} />
+                ) : (
+                  <FoundMessage found={item.found} model={model} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Title({ title, named }: { title: string; named: boolean }) {
+  return <bdi className={named ? 'title' : 'title unnamed'}>{title}</bdi>;
+}
+
+const Text = ({ spans }: { spans: readonly Span[] }) =>
+  spans.map(({ text, style }, index) => (
+    <span key={index} className={style}>
+      {text}
+    </span>
+  ));
+
+/** One is sent, two are delivered, two in color are read. */
+function Tick({ status }: { status: number | null }) {
+  const known: Record<number, [IconName, string, string?]> = {
+    0: ['alert', 'Não enviada', 'bad'],
+    1: ['clock', 'Enviando'],
+    2: ['sent', 'Enviada'],
+    3: ['delivered', 'Entregue'],
+  };
+  if (status === null || status < 0) return null;
+  const [name, label, tone = ''] = known[status] ?? [
+    'delivered',
+    'Lida',
+    'read',
+  ];
+  return <Icon name={name} label={label} tone={tone} />;
+}
+
+function Chat({ chat, model }: { chat: ChatRow; model: ListModel }) {
+  const { jid, title, named } = chat;
+  const line = model.previewOf(chat);
+  const unread = chat.unread === true;
+  const letters = named ? initials(title) : '';
+  return (
+    <>
+      <span className={`avatar person-${hue(jid)}`} aria-hidden="true">
+        {letters || <Icon name={jid.endsWith('@g.us') ? 'group' : 'person'} />}
+      </span>
+      <Title title={title} named={named} />
+      <time className={unread ? 'fresh' : ''}>
+        {listTime(chat.timestamp, model.now)}
+      </time>
+      <span className={line.note ? 'preview note-text' : 'preview'}>
+        {line.agent && (
+          <Icon name="agent" label="Enviada por um agente" tone="agent" />
+        )}
+        <Tick status={line.status} />
+        {line.icon && <Icon name={line.icon} />}
+        <bdi>
+          <Text spans={line.text} />
+        </bdi>
+      </span>
+      {unread &&
+        (chat.unreadCount ? (
+          <span className="badge" aria-label={`${chat.unreadCount} não lidas`}>
+            {chat.unreadCount}
+          </span>
+        ) : (
+          <span className="mark" role="img" aria-label="Não lida" />
+        ))}
+    </>
+  );
+}
+
+function FoundMessage({ found, model }: { found: Found; model: ListModel }) {
+  const { jid, brief, excerpt } = found;
+  const chat = model.chat(jid);
+  return (
+    <>
+      <Title
+        title={chat?.title ?? model.personName(jid)}
+        named={chat?.named ?? false}
+      />
+      <time>{listTime(brief.timestamp, model.now)}</time>
+      <span className="preview">
+        {brief.icon && <Icon name={brief.icon} />}
+        <bdi>
+          {excerpt ? (
+            <>
+              {excerpt.before}
+              <mark>{excerpt.match}</mark>
+              {excerpt.after}
+            </>
+          ) : (
+            <Text spans={rich(brief.text)} />
+          )}
+        </bdi>
+      </span>
+      {chat?.archived && (
+        <span className="filed">
+          <Icon name="archive" /> arquivada
+        </span>
+      )}
+    </>
+  );
+}
