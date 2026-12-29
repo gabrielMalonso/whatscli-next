@@ -11,7 +11,7 @@ function compactContactSummary(value: unknown, jid: unknown): unknown {
   if (!contact || !Array.isArray(contact.labels)) return value;
   return {
     ...contact,
-    labels: contact.labels.map((value) => {
+    labels: contact.labels.map((value: unknown) => {
       const label = record(value);
       if (!label) return value;
       const result = { ...label };
@@ -157,7 +157,7 @@ function compactMessage(
   if (Array.isArray(message.reactions)) {
     if (message.reactions.length === 0) delete result.reactions;
     else
-      result.reactions = message.reactions.map((entry) => {
+      result.reactions = message.reactions.map((entry: unknown) => {
         const reaction = record(entry);
         if (!reaction) return entry;
         const slim = { ...reaction };
@@ -188,7 +188,7 @@ function compactContact(value: unknown, source: unknown): unknown {
   const result = { ...contact };
   if (contact.source === source) delete result.source;
   if (Array.isArray(contact.contacts))
-    result.contacts = contact.contacts.map((value) => {
+    result.contacts = contact.contacts.map((value: unknown) => {
       const entry = record(value);
       const metadata = record(entry?.metadata);
       if (!entry || !metadata) return value;

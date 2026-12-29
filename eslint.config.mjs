@@ -1,6 +1,13 @@
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import {
+  casts,
+  everywhere,
+  leftOut,
+  plugins,
+  product,
+} from './eslint.shared.mjs';
 
 export default defineConfig(
   globalIgnores([
@@ -15,7 +22,7 @@ export default defineConfig(
     '**/backups/**',
   ]),
   {
-    files: ['eslint.config.mjs'],
+    files: ['eslint.*.mjs'],
     extends: [js.configs.recommended],
   },
   {
@@ -27,23 +34,19 @@ export default defineConfig(
         tsconfigRootDir: import.meta.dirname,
       },
     },
-    rules: {
-      // A forgotten await is no type error and fails silently.
-      '@typescript-eslint/no-floating-promises': [
-        'error',
-        {
-          allowForKnownSafeCalls: [
-            { from: 'package', name: 'test', package: 'node:test' },
-          ],
-        },
-      ],
-      '@typescript-eslint/no-misused-promises': 'error',
-      // Injected arguments and object-rest omissions are intentional in I/O fixtures.
-      '@typescript-eslint/no-unused-vars': [
-        'error',
-        { argsIgnorePattern: '^_', ignoreRestSiblings: true },
-      ],
-      eqeqeq: ['error', 'always', { null: 'ignore' }],
-    },
+    plugins,
+    rules: everywhere,
+  },
+  {
+    files: ['src/**/*.ts'],
+    rules: { ...product, 'no-restricted-syntax': ['error', casts] },
+  },
+  {
+    files: ['scripts/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', casts] },
+  },
+  {
+    files: ['test/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...leftOut] },
   },
 );

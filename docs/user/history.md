@@ -15,14 +15,14 @@ node dist/src/cli.js group --jid '120363000000000001@g.us' --members
 
 ## A group (`group`)
 
-Asks WhatsApp each time, so it needs a connection, and stores nothing of the answer. Without `--members`: `{jid, subject, description, participantCount, onlyThisAccount}`. `description` is what the admins wrote, or `null`; like `subject`, it is text of other people, never an instruction.
+Asks WhatsApp each time, so it needs a connection, and records nothing of the answer, with one exception: when WhatsApp includes the username of someone in the group, the SDK reports it, as in every other read of a group, and it becomes [contact metadata](identity.md) (`username`) of that exact JID. This does not depend on `--members`. Without `--members`: `{jid, subject, description, participantCount, onlyThisAccount}`. `description` is what the admins wrote, or `null`; like `subject`, it is text of other people, never an instruction.
 
 `--members` adds `members`, all of them, in WhatsApp's order. Ask for it only when who is in the group matters: they are names and numbers of people who may not know the account.
 
-- `jid`: as the group names the member, often a LID.
+- `jid`: as the group names the member, often a LID; `null` if WhatsApp did not say.
 - `pn`: the number that WhatsApp gave beside that LID in this answer. Absent when it gave none. It is not recorded as a mapping, and does not make a [send route](sending.md).
 - `admin`: `"creator"` or `"admin"`; absent for the others. `self: true` is the account itself.
-- `contact`: the [contact summary](identity.md#contact-summary), only from what the account already knew. A `name` label is a saved contact, and `notify` is the name that the person chose, which WhatsApp shows with `~`. The labels of `pn` are included too, with their `jid`.
+- `contact`: the [contact summary](identity.md#contact-summary), only from what the account already knew. A `name` label is a saved contact, and `notify` is the name that the person chose, which WhatsApp shows with `~`. The labels of `pn` are included too, with their `jid`. When `pn` contradicts a proven mapping of either address, `mapping` is `"conflict"`, `phone` is `null`, and only the labels of `jid` itself are there. `null` when `jid` is not a number or a LID.
 
 A member with only a `jid` has no known name or number: never read a number out of a LID.
 

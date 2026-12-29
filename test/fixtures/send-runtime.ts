@@ -3,7 +3,12 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateWAMessage, initAuthCreds, makeEventBuffer } from 'baileys';
+import {
+  generateWAMessage,
+  getGroupMetadataUsernames,
+  initAuthCreds,
+  makeEventBuffer,
+} from 'baileys';
 import type {
   BinaryNode,
   ChatMutation,
@@ -65,6 +70,7 @@ export function fixture(
         admin: string | null;
         lid?: string;
         phoneNumber?: string;
+        username?: string;
       }[];
     } | null;
     send?: (messageId: string) => Promise<void> | void;
@@ -137,7 +143,13 @@ export function fixture(
         groupMetadata: async (id: string) => {
           groupQueries++;
           if (options.group === null) throw new Error('PRIVATE_SDK_ERROR');
-          return { id, participants: [], ...options.group };
+          const view = { id, participants: [], ...options.group };
+          // As the SDK does by itself with each read of a group.
+          const learned = getGroupMetadataUsernames(view as never).flatMap(
+            ({ id, username }) => (id && username ? [{ id, username }] : []),
+          );
+          if (learned.length) ev.emit('contacts.update', learned);
+          return view;
         },
         sendMessage: async (...args: Parameters<WASocket['sendMessage']>) => {
           sends.push(args);

@@ -363,7 +363,6 @@ test('names and messages cannot control the terminal', async () => {
     return response;
   });
   const { canvas } = screen();
-  // eslint-disable-next-line no-control-regex
   assert.doesNotMatch(canvas.plain().join(''), /[\x00-\x1f\u202e]/);
   assert.match(canvas.plain().join('\n'), /Mal icioso/);
 });
@@ -942,7 +941,6 @@ test('copied text cannot end the clipboard sequence, and pointer motion is asked
     assert.ok(written.includes('\x1b[?1003h'));
     input.emit('data', '\x1b[A\r');
     await settle();
-    // eslint-disable-next-line no-control-regex
     const [, payload] = /\x1b\]52;c;([A-Za-z0-9+/=]+)\x07/.exec(written)!;
     assert.equal(
       Buffer.from(payload!, 'base64').toString(),
@@ -1126,11 +1124,8 @@ async function program(
     written: () => written,
     /** Every notification so far, byte by byte. */
     notified: () =>
-      // eslint-disable-next-line no-control-regex
       written.match(/\x1b\](?:9|99|777);[^\x07\x1b]*(?:\x07|\x1b\\)/g) ?? [],
-    titles: () =>
-      // eslint-disable-next-line no-control-regex
-      written.match(/\x1b\][02];[^\x07]*\x07/g) ?? [],
+    titles: () => written.match(/\x1b\][02];[^\x07]*\x07/g) ?? [],
     async close(how: () => void = () => input.emit('data', '\x03')) {
       how();
       await running;
@@ -1318,13 +1313,10 @@ test('a hostile name stays inside its field of the notification and the title', 
     app.arrive(cecilia);
     await app.pass(5);
     const bytes = app.notified().join('');
-    // eslint-disable-next-line no-control-regex
     assert.match(bytes, /^\x1b\]777;notify;[^;]*;Nova mensagem\x07$/u);
-    // eslint-disable-next-line no-control-regex
     assert.doesNotMatch(bytes.slice(1, -1), /[\x00-\x1f\x7f-\x9f]/);
     if (!name.includes('\x9d') && !name.includes('\x1b'))
       assert.equal(bytes, told(shown));
-    // eslint-disable-next-line no-control-regex
     assert.doesNotMatch(app.titles()[0]!.slice(1, -1), /[\x00-\x1f\x7f-\x9f]/);
     assert.ok(Buffer.byteLength(app.titles()[0]!) < 256);
     await app.close();
@@ -1676,7 +1668,6 @@ test('the matched text is found as the runtime compares it, and stays in a safe 
     [150, 44],
   ] as const) {
     const plain = screen(width, height).canvas.plain();
-    // eslint-disable-next-line no-control-regex
     assert.doesNotMatch(plain.join(''), /[\x00-\x1f\u202e]/);
     for (const line of plain) assert.equal(textWidth(line), width);
     model.wheel('list', 1);

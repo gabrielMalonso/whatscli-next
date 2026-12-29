@@ -18,7 +18,14 @@ function contactOf(
   pn: string | undefined,
 ): ContactSummary | null {
   const contact = store.contactSummary(jid);
-  // A proven mapping has the labels of both already, and a conflict stays one.
+  // What WhatsApp says now contradicts what was proven: neither is told as the person's.
+  if (contact && pn && store.hasMappingConflict(pn, jid))
+    return {
+      phone: null,
+      mapping: 'conflict',
+      labels: contact.labels.filter((label) => label.jid === jid),
+    };
+  // A proven mapping has the labels of both already.
   if (!contact || !pn || contact.mapping !== 'unknown') return contact;
   const labels = store.contactSummary(pn)?.labels ?? [];
   return {
@@ -29,7 +36,8 @@ function contactOf(
 
 /**
  * The group as WhatsApp tells it now. Who is in it is told only when asked, and
- * nothing of it is kept, journaled or taken as proof of who is who.
+ * is not journaled or taken as proof of who is who. The SDK reports by itself, on
+ * every read of a group, the usernames in it, which are kept as contact metadata.
  */
 export async function groupView(
   socket: WASocket,
@@ -55,7 +63,7 @@ export async function groupView(
             ? jidNormalizedUser(participant.phoneNumber)
             : undefined;
         return {
-          jid: member,
+          jid: member || null,
           ...(pn && { pn }),
           ...(participant.admin && {
             admin: participant.admin === 'superadmin' ? 'creator' : 'admin',
