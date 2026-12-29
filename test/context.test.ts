@@ -1295,6 +1295,14 @@ test('a forwarded message says so, and a quote or a deletion does not', () => {
     );
   assert.equal(output({ isForwarded: true }).forwarded, true);
   assert.equal(output({ forwardingScore: 5 }).forwarded, true);
+  const sticker = { stickerMessage: { contextInfo: { isForwarded: true } } };
+  assert.equal(
+    messageOutput({
+      ...message(),
+      message: { lottieStickerMessage: { message: sticker } },
+    }).forwarded,
+    true,
+  );
   const forwarded = {
     extendedTextMessage: { text: 'x', contextInfo: { isForwarded: true } },
   };

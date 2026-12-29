@@ -335,7 +335,9 @@ function contactsOutput(content: proto.IMessage | undefined) {
 function contextOf(
   content: proto.IMessage | undefined,
 ): proto.IContextInfo | undefined {
-  return Object.values(content ?? {}).find(
+  // The SDK does not unwrap an animated sticker.
+  const parts = { ...content, ...content?.lottieStickerMessage?.message };
+  return Object.values(parts).find(
     (value): value is { contextInfo: proto.IContextInfo } =>
       typeof value === 'object' &&
       value !== null &&
@@ -439,8 +441,7 @@ export function messageOutput(
     ...(forwarded?.isForwarded || forwarded?.forwardingScore
       ? { forwarded: true as const }
       : {}),
-    ...(content &&
-    (options.edited || options.edit || message.message?.editedMessage)
+    ...(content && (options.edited || options.edit)
       ? { edited: true as const }
       : {}),
     contentType: getContentType(content) ?? null,
