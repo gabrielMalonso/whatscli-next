@@ -242,6 +242,8 @@ strong {
 
 .reading-pane {
   position: relative;
+  /* The arrow back is over the conversation, and under what is over both. */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -278,6 +280,7 @@ strong {
   /* At the start of the conversation's own header, which leaves room for it. */
   .back {
     position: absolute;
+    z-index: 1;
     top: calc((var(--bar) - var(--avatar-small)) / 2);
     left: var(--space);
     display: grid;
