@@ -72,14 +72,16 @@ scenario(
     await writes(page, 'Da livraria');
 
     await chooseAccount(page, all);
+    // Seen on screen, it was read by then.
+    await until('the mark', () => first.seen.length === 1);
     await page.rightClick(
       await page.find('option', new RegExp(`^${vera} .*${first.name}\\b`)),
     );
-    await page.click('menuitem', 'Marcar como lida');
-    await page.see(`${first.name}: Conversa marcada como lida`);
+    await page.click('menuitem', 'Marcar como não lida');
+    await page.see(`${first.name}: Conversa marcada como não lida`);
     assert.deepEqual(
       first.actions.map(({ command, jid, value }) => [command, jid, value]),
-      [['mark-read', jid, true]],
+      [['mark-read', jid, false]],
     );
     assert.equal(second.actions.length, 1);
   },

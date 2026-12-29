@@ -41,6 +41,8 @@ export type ChatRow = {
   shownAt: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
   latestIncoming: string | null | undefined;
+  /** It is the last one stored, and others are newer by their time. */
+  incomingIsOld?: boolean;
   last: {
     id: string;
     fromMe: boolean;
@@ -173,6 +175,7 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
       row.latestIncoming === null
         ? null
         : (text(record(row.latestIncoming)?.id) ?? undefined),
+    incomingIsOld: record(row.latestIncoming)?.notNewestByTimestamp === true,
     last: {
       id,
       fromMe: last.fromMe === true,

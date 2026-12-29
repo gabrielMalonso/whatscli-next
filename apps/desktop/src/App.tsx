@@ -337,10 +337,13 @@ function Chats({
               turn={opened.turn}
               way={seen.way}
               shown={shown}
+              left={onePane && !reading}
+              list={part.model}
               people={part.model.people}
               writing={part.writing}
               shipping={part.shipping}
               doing={part.doing}
+              marking={part.marking}
               forwarding={part.forwarding}
               box={box}
               panel={panel}

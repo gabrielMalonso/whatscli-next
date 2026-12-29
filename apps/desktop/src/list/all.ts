@@ -342,6 +342,8 @@ export class AllChats {
     )
       return;
     this.opened = { ...opened, account };
+    for (const [other, model] of this.models)
+      if (other !== account) model.close();
   }
 
   get active(): number {

@@ -26,6 +26,8 @@ const longestTimer = 2 ** 31 - 1;
 type Chat = {
   name: string | null;
   archived: boolean;
+  /** False also when nobody knows. */
+  unread: boolean;
   /** Both identifiers of a proven person, whose two chats the runtime reads as one. */
   joined: readonly string[];
 };
@@ -292,6 +294,7 @@ export class History {
       chat: chat && {
         name: string(chat.name),
         archived: chat.archived === true,
+        unread: chat.unread === true,
         joined: joinedOf(chat.joined),
       },
     });
