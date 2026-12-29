@@ -37,6 +37,17 @@ test('a member has a name, or a number that WhatsApp gave, never the digits of a
     'Pipa',
     null,
   ]);
+  // A LID with a proven number, when WhatsApp sends none.
+  const proven = { mapping: 'known', phone: '+12025550101', labels: [] };
+  assert.deepEqual(only({ jid: lid, contact: proven }), [
+    '+1 202 555-0101',
+    null,
+  ]);
+  // WhatsApp did not say who it is, and it still counts.
+  assert.deepEqual(only({ jid: null, contact: null }), [
+    'Contato sem nome',
+    null,
+  ]);
   // A name that they chose can be anyone's, so the number is beside it.
   assert.deepEqual(only({ jid: lid, pn, contact: contact('notify') }), [
     '~Pipa',
@@ -91,6 +102,11 @@ test('an older runtime says only how many, and a strange answer is not a group',
   assert.equal(
     readGroup({ participantCount: 3, description: ' \n ' }).description,
     null,
+  );
+  assert.doesNotMatch(
+    readGroup({ participantCount: 3, description: 'Regras\u202Eotxet' })
+      .description!,
+    /\u202E/,
   );
   assert.throws(() => readGroup({ participantCount: 0 }));
   assert.throws(() => readGroup(null));

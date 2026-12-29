@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { parseInline } from '../conversation/format.ts';
@@ -36,7 +36,8 @@ export function useGroup(account: AccountView, jid: string): Asked {
         .catch(() => null);
       if (!wanted) return;
       setFailed(!answer);
-      if (answer) setGroup(answer);
+      // What was known before may no longer be so.
+      setGroup(answer);
     })();
     return () => {
       wanted = false;
@@ -76,14 +77,7 @@ export function Description({ text }: { text: string }) {
   return (
     <div className="about said">
       <h4>Descrição</h4>
-      <p dir="auto">
-        {text.split('\n').map((line, index) => (
-          <Fragment key={index}>
-            {index > 0 && '\n'}
-            {inline(parseInline(line), plain)}
-          </Fragment>
-        ))}
-      </p>
+      <p dir="auto">{inline(parseInline(text), plain)}</p>
     </div>
   );
 }
@@ -94,11 +88,14 @@ export function Members({ members }: { members: readonly Member[] }) {
     <div className="about members">
       <h4>{name}</h4>
       <ul aria-label={name}>
-        {members.map(({ jid, name, title, phone, admin }) => (
-          <li key={jid}>
+        {members.map(({ jid, name, title, phone, admin }, index) => (
+          <li key={jid || index}>
             <Avatar jid={jid} name={name} />
             <span className="who">
-              <bdi className={title === unnamed(jid) ? 'unnamed' : undefined}>
+              <bdi
+                title={title}
+                className={title === unnamed(jid) ? 'unnamed' : undefined}
+              >
                 {title}
               </bdi>
               {phone && <small>{phone}</small>}

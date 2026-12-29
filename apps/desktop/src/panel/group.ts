@@ -10,12 +10,13 @@ import {
 } from '../list/text.ts';
 
 export type Member = {
+  /** Empty when WhatsApp did not say it. */
   jid: string;
   /** Null when `title` is only a number, or says that there is no name. */
   name: string | null;
   /** What to show. */
   title: string;
-  /** Beside a name that the account did not save, as in WhatsApp. */
+  /** Beside a name that the person chose, as in WhatsApp. */
   phone: string | null;
   admin: boolean;
   self: boolean;
@@ -30,8 +31,9 @@ export type Group = {
 
 function readMember(value: unknown): (Member & { order: number }) | [] {
   const row = record(value);
-  const jid = text(row?.jid);
-  if (!row || jid === null) return [];
+  if (!row) return [];
+  // Empty when WhatsApp did not say who it is.
+  const jid = text(row.jid) ?? '';
   const contact = record(row.contact);
   const labels = readLabels(contact?.labels);
   const conflict = contact?.mapping === 'conflict';

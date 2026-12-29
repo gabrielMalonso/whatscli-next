@@ -124,10 +124,10 @@ impl World {
         found
     }
 
-    /// Asked of WhatsApp each time, so there is nothing without a connection.
+    /// Asked of WhatsApp each time, so there is nothing without a connection, or when it refuses.
     pub(crate) fn group(&self, jid: &str, members: bool) -> Option<Value> {
         let chat = self.chats.iter().find(|chat| chat.jid == jid)?;
-        self.online.then(|| {
+        (self.online && self.mood != Mood::Refuse).then(|| {
             // Only the first one has a description.
             let description =
                 (chat.name.as_deref() == Some("Clube do Balão")).then_some(DESCRIPTION);
