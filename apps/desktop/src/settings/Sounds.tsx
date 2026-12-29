@@ -2,16 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { microphones, openMicrophone } from '../recording/microphone.ts';
 import type { Close } from '../recording/microphone.ts';
 import { whyNot } from '../recording/recordings.ts';
-import { Either, Option, Switch } from './controls.tsx';
+import { Icon } from '../list/icons.tsx';
+import { ribbon } from '../media/shape.ts';
+import { Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
+import { Flow } from './level.ts';
+import { Rate } from './Rate.tsx';
+import { Transcribing } from './Transcribing.tsx';
+import './sounds.css';
 
-const steps = Array.from({ length: 18 }, (_, step) => step);
+/** The section that has the microphone, and the key of Groq. */
+export const sounding = 'Áudio';
+
+/** Of the level, for a screen reader. */
+const steps = 18;
 
 /** Listens only while it is on screen: in a narrow window the sections can be in its place. */
-function useListening(microphone: string) {
-  const meter = useRef<HTMLSpanElement>(null);
+function useListening(microphone: string, waits: boolean) {
+  const meter = useRef<HTMLDivElement>(null);
+  const wave = useRef<SVGPathElement>(null);
   const [seen, setSeen] = useState(false);
-  const [level, setLevel] = useState(0);
+  const [lit, setLit] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [names, setNames] = useState<readonly string[]>([]);
   useEffect(() => {
@@ -30,7 +41,8 @@ function useListening(microphone: string) {
     };
   }, []);
   useEffect(() => {
-    if (!seen) return;
+    const flow = new Flow(wave.current!);
+    if (!seen || waits) return;
     let gone = false;
     let lost = false;
     let close: Close | null = null;
@@ -43,7 +55,8 @@ function useListening(microphone: string) {
     };
     const failed = (error: unknown) => {
       if (gone) return;
-      setLevel(0);
+      setLit(0);
+      flow.clear();
       setProblem(whyNot(error));
     };
     const start = async () => {
@@ -53,7 +66,9 @@ function useListening(microphone: string) {
         {
           packet: () => {},
           level: (level) => {
-            if (!gone) setLevel(level);
+            if (gone || lost) return;
+            setLit(Math.round(level * steps));
+            flow.hear(level);
           },
           lost: () => {
             lost = true;
@@ -75,30 +90,61 @@ function useListening(microphone: string) {
     devices?.addEventListener('devicechange', onChange);
     return () => {
       gone = true;
+      flow.clear();
       givenUp.abort();
       devices?.removeEventListener('devicechange', onChange);
       void close?.();
     };
-  }, [seen, microphone]);
-  return { meter, level, problem, names };
+  }, [seen, waits, microphone]);
+  return { meter, wave, lit, problem, names };
 }
 
-/** The microphone that records, and how voice messages play. */
-export function Sounds(use: Use) {
+/** Which of these is on: the microphone that records, how voice messages play, and their words. */
+export function Sounds({
+  asked,
+  onAsked,
+  onClose,
+  ...use
+}: Use & {
+  /** The person came from a conversation for the key alone, and nothing listens. */
+  asked: boolean;
+  /** They want the rest of the page too. */
+  onAsked: () => void;
+  onClose: () => void;
+}) {
   const { values, set } = use;
   const { microphone } = values;
-  const { meter, level, problem, names } = useListening(microphone);
-  const lit = Math.round(level * steps.length);
+  const { meter, wave, lit, problem, names } = useListening(microphone, asked);
   return (
     <>
-      <div className="box">
-        <Option icon="audio" label="Microfone" full="Microfone que grava">
+      <h3>Microfone</h3>
+      <div
+        ref={meter}
+        className="stage"
+        role="meter"
+        aria-label="Nível do microfone"
+        aria-valuemin={0}
+        aria-valuemax={steps}
+        aria-valuenow={lit}
+      >
+        <svg
+          className="ribbon"
+          viewBox={`0 0 ${ribbon.width} ${ribbon.height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path ref={wave} />
+        </svg>
+      </div>
+      <div className="under">
+        <span className="select">
           <select
             aria-label="Microfone que grava"
+            title="Microfone que grava"
             value={microphone}
             onChange={(event) => void set({ microphone: event.target.value })}
           >
-            <option value="">Padrão</option>
+            <option value="">Do sistema</option>
             {names.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -112,57 +158,45 @@ export function Sounds(use: Use) {
               </option>
             )}
           </select>
-        </Option>
-        <Option icon="wave" label="Nível" full="Nível do microfone">
-          <span
-            ref={meter}
-            className="level"
-            role="meter"
-            aria-label="Nível do microfone"
-            aria-valuemin={0}
-            aria-valuemax={steps.length}
-            aria-valuenow={lit}
+          <Icon name="menu" />
+        </span>
+        {asked ? (
+          <button
+            type="button"
+            onClick={({ currentTarget }) => {
+              // The button goes, and the keyboard would go with it.
+              currentTarget.closest<HTMLElement>('.body')!.focus();
+              onAsked();
+            }}
           >
-            {steps.map((step) => (
-              <span key={step} className={step < lit ? 'lit' : undefined} />
-            ))}
+            Testar
+          </button>
+        ) : (
+          // It comes when the microphone answers, and moves nothing under the mouse.
+          <span className={problem ? 'problem' : undefined} role="alert">
+            {problem}
           </span>
-        </Option>
-        <Switch
-          {...use}
-          name="reduceNoise"
-          icon="wind"
-          label="Reduzir ruído"
-          full="Reduzir o ruído ao gravar"
-        />
-        <Switch
-          {...use}
-          name="speakers"
-          icon="sound"
-          label="Uso caixas de som"
-          full="Tirar o som das caixas ao gravar"
-        />
+        )}
+        {!asked && !problem && <span>Fale algo para testar</span>}
       </div>
-      <div className="box">
-        <Either
-          {...use}
-          name="voiceRate"
-          icon="speed"
-          label="Velocidade"
-          full="Velocidade das mensagens de voz"
-          options={[
-            ['1', '1×'],
-            ['1.5', '1,5×'],
-            ['2', '2×'],
-          ]}
-        />
-      </div>
-      {/* It comes when the microphone answers: at the end, it moves nothing under the mouse. */}
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <Switch
+        {...use}
+        name="reduceNoise"
+        icon="wave"
+        label="Reduzir ruído"
+        full="Reduzir o ruído ao gravar"
+      />
+      <Switch
+        {...use}
+        name="speakers"
+        icon="sound"
+        label="Uso caixas de som"
+        full="Tirar o som das caixas ao gravar"
+      />
+      <h3>Velocidade ao ouvir</h3>
+      <Rate {...use} />
+      <h3>Transcrição</h3>
+      <Transcribing asked={asked} onClose={onClose} />
     </>
   );
 }

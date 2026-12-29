@@ -1,19 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Whose } from '../account.tsx';
 import { nameIn } from '../accounts.ts';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
-import type { Mute, PreferenceValues } from '../bridge.ts';
+import type { Mute } from '../bridge.ts';
 import { record } from '../json.ts';
 import { Avatar } from '../list/Avatar.tsx';
+import { Icon } from '../list/icons.tsx';
 import type { Lists } from '../list/lists.ts';
 import { text } from '../list/rows.ts';
 import type { Mutes } from '../muting/mutes.ts';
-import { colorOf } from './preferences.ts';
 
 const until = (time: number | null): string =>
   time === null
-    ? 'Sempre'
+    ? ''
     : `Até ${new Date(time).toLocaleString('pt-BR', {
         day: 'numeric',
         month: 'short',
@@ -23,12 +22,10 @@ const until = (time: number | null): string =>
 
 /** The chats muted here, of every account. */
 export function MutedChats({
-  values,
   mutes,
   views,
   lists,
 }: {
-  values: PreferenceValues;
   mutes: Mutes;
   views: readonly AccountView[];
   lists: Lists;
@@ -49,13 +46,12 @@ export function MutedChats({
           {problem}
         </p>
       )}
-      <div className="box">
+      <div className="muted-chats">
         {rows.map(({ mute, account }) => (
           <MutedChat
             key={`${mute.account} ${mute.jids[0]}`}
             mute={mute}
             account={account}
-            values={values}
             views={views}
             lists={lists}
             onUnmute={(button) => {
@@ -77,14 +73,12 @@ export function MutedChats({
 function MutedChat({
   mute: { jids, until: time },
   account,
-  values,
   views,
   lists,
   onUnmute,
 }: {
   mute: Mute;
   account: AccountView;
-  values: PreferenceValues;
   views: readonly AccountView[];
   lists: Lists;
   onUnmute: (button: HTMLElement) => void;
@@ -115,28 +109,25 @@ function MutedChat({
         ? 'Carregando o nome…'
         : people.name(jid)
       : 'Conta desconectada');
+  const more = [until(time), views.length > 1 && nameIn(views, account)]
+    .filter(Boolean)
+    .join(' · ');
+  const act = `Reativar ${name}`;
   return (
-    <div className="option">
+    <div className="muted-chat">
       <Avatar account={account.account} jid={jid} name={known} />
-      <span className="named">
+      <span>
         <bdi>{name}</bdi>
-        <small>{until(time)}</small>
-        {views.length > 1 && (
-          <Whose
-            part={{
-              account,
-              color: colorOf(values, views, account),
-              called: nameIn(views, account),
-            }}
-          />
-        )}
+        {more && <small>{more}</small>}
       </span>
       <button
         type="button"
-        aria-label={`Reativar ${name}`}
+        className="only-icon"
+        aria-label={act}
+        title={act}
         onClick={(event) => onUnmute(event.currentTarget)}
       >
-        Reativar
+        <Icon name="close" />
       </button>
     </div>
   );

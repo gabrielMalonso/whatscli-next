@@ -40,7 +40,7 @@ import type { Way } from './list/way.ts';
 import type { PanelKind } from './panel/Panel.tsx';
 import { Settings } from './settings/Settings.tsx';
 import { colorOf } from './settings/preferences.ts';
-import { transcribing } from './settings/Transcribing.tsx';
+import { sounding } from './settings/Sounds.tsx';
 import type { Preferences } from './settings/preferences.ts';
 import { Tint, tinted } from './tint.tsx';
 import { everyAccount, watch } from './notifications.ts';
@@ -430,7 +430,7 @@ function useSettings(choices: Choices, settings: boolean) {
     [choices],
   );
   const onClose = useCallback(() => onSettings(false), [onSettings]);
-  const onKey = useCallback(() => onSettings(true, transcribing), [onSettings]);
+  const onKey = useCallback(() => onSettings(true, sounding), [onSettings]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== ',' || !(event.metaKey || event.ctrlKey)) return;
@@ -661,7 +661,7 @@ export function App({
           mutes={mutes}
           views={views}
           lists={lists}
-          asked={choice.section}
+          section={choice.section}
           onAdd={onAdd}
           onClose={onClose}
         />

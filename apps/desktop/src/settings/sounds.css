@@ -1,0 +1,129 @@
+/* The microphone, the speed and the key. */
+.settings {
+  .under button:hover {
+    background: var(--hover);
+  }
+
+  .key .option {
+    justify-content: flex-end;
+  }
+
+  .key .named {
+    flex: none;
+
+    ~ * {
+      margin-left: 0;
+    }
+  }
+
+  .key input {
+    flex: 1;
+    min-width: calc(20 * var(--space));
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-small);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+  }
+
+  /* The key itself, or what is there of it: nothing moves as one takes the place of the other. */
+  .keyed {
+    min-height: calc(var(--control) + var(--space));
+  }
+
+  .secret {
+    color: var(--text-soft);
+    letter-spacing: calc(var(--space) / 8);
+  }
+
+  .stage .ribbon {
+    width: 100%;
+    height: calc(2 * var(--control));
+    fill: var(--main-text);
+  }
+
+  .under {
+    display: flex;
+    gap: var(--space-large);
+    align-items: center;
+    justify-content: space-between;
+    min-height: calc(var(--control) + var(--space));
+    color: var(--text-soft);
+  }
+
+  .under .problem {
+    margin: 0;
+    font-size: var(--font-size-small);
+  }
+
+  /* A long name of a microphone does not make the page wider. */
+  .select {
+    position: relative;
+    min-width: 0;
+
+    select {
+      width: 100%;
+      padding-right: calc(var(--space) * 4);
+      text-overflow: ellipsis;
+      appearance: none;
+    }
+
+    .icon {
+      position: absolute;
+      top: 50%;
+      right: var(--space);
+      color: var(--text-soft);
+      pointer-events: none;
+      transform: translateY(-50%);
+    }
+  }
+
+  .rate {
+    display: flex;
+    gap: calc(var(--space) * 1.75);
+    align-items: center;
+  }
+
+  .play {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--tool);
+    height: var(--tool);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--main);
+    color: var(--on-main);
+
+    .icon {
+      fill: currentcolor;
+    }
+  }
+
+  .play:hover {
+    background: var(--main-over);
+  }
+
+  .heard {
+    flex: 1;
+    min-width: 0;
+    height: var(--tool);
+
+    .ribbon {
+      display: block;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    stop {
+      stop-color: var(--wave);
+    }
+
+    .played {
+      stop-color: var(--main-text);
+    }
+  }
+}

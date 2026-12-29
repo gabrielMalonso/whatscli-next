@@ -1,0 +1,141 @@
+/* What each choice of writing does, and the reactions of the person. */
+.settings {
+  .does {
+    display: flex;
+    gap: calc(var(--space) * 1.25);
+    align-items: center;
+    justify-content: center;
+    color: var(--text-soft);
+  }
+
+  .goes {
+    display: grid;
+    place-items: center;
+    width: var(--chip);
+    height: var(--chip);
+    border-radius: var(--radius-small);
+    background: var(--main);
+    color: var(--on-main);
+  }
+
+  .lines {
+    display: grid;
+    gap: calc(var(--space) * 0.75);
+    width: calc(var(--space) * 7);
+
+    u {
+      height: calc(var(--space) * 0.75);
+      border-radius: var(--radius-mark);
+      background: var(--line-strong);
+    }
+
+    u + u {
+      width: 55%;
+    }
+  }
+
+  .example {
+    display: flex;
+    gap: calc(var(--space) * 0.75);
+    align-items: center;
+    color: var(--text-soft);
+
+    u {
+      text-decoration: underline wavy var(--bad) var(--ring);
+      text-underline-offset: calc(var(--space) / 2);
+    }
+
+    /* Its letters would make it as faint as they are. */
+    .drawing {
+      color: var(--text);
+      font-size: var(--font-size-title);
+    }
+  }
+
+  /* Each with the button that takes it out on its corner, and the place for one more. */
+  .own-reactions > div {
+    display: flex;
+    gap: calc(var(--space) / 2);
+    width: fit-content;
+    padding: var(--space);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-row);
+
+    .swap > button:first-child,
+    .slot {
+      display: grid;
+      place-items: center;
+      width: var(--emoji-cell);
+      height: var(--emoji-cell);
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-inside);
+      background: none;
+      font-size: var(--font-size-emoji-large);
+      line-height: 1;
+    }
+
+    .swap > button:first-child:hover {
+      background: var(--hover);
+    }
+
+    .slot {
+      outline: var(--outline) dashed var(--line-strong);
+    }
+
+    .remove {
+      position: absolute;
+      top: 0;
+      right: 0;
+      display: grid;
+      place-items: center;
+      width: var(--icon);
+      height: var(--icon);
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-paper);
+      background: var(--text);
+      color: var(--background);
+    }
+  }
+
+  .photo {
+    width: 100%;
+    height: 100%;
+
+    .above {
+      stop-color: var(--choice-violet);
+    }
+
+    .below {
+      stop-color: var(--choice-orange);
+    }
+
+    .strings {
+      fill: none;
+      stroke: var(--on-kind);
+      stroke-width: 0.6;
+    }
+
+    .red {
+      fill: var(--choice-red);
+    }
+
+    .blue {
+      fill: var(--choice-blue);
+    }
+
+    .yellow {
+      fill: var(--choice-yellow);
+    }
+
+    .hills {
+      fill: var(--kind-sheet);
+    }
+  }
+
+  .photo.soft {
+    filter: blur(1.2px);
+    transform: scale(1.04);
+  }
+}

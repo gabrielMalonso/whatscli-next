@@ -1,20 +1,23 @@
 # Settings
 
-The gear below the accounts opens them, and so does Cmd+, (Ctrl+, on Linux). They take the place of the list and the conversation, which wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc, the arrow and the gear go back, and an account of the bar goes to it. In a narrow window, the sections and the content take turns on screen.
+The gear below the accounts, as large as they are, opens them at **Contas**, and so does Cmd+, (Ctrl+, on Linux). They take the place of the list and the conversation, which wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc, the arrow and the gear go back, and an account of the bar goes to it. In a narrow window, the sections and the content take turns on screen.
 
 But for **Contas**, they are for all the accounts together, only in this app, on this computer. Nothing of them goes to WhatsApp or to a runtime.
 
-| Section          | What it has                                                                                                                                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | [The color](#a-color-for-each-account), among fourteen, the [background](#background), the drawing behind the messages, with a sample, the [pace](motion.md) of what moves, and the [zoom](#zoom). |
-| **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                                                           |
-| **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                                             |
-| **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play                             |
-| **Contas**       | Each account: [on or off](accounts.md#on-and-off), its name, [its color](#a-color-for-each-account), whether it goes on with the app closed, removing it, and [adding one](accounts.md#adding-one) |
-| **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below                                                                                        |
-| **Atalhos**      | The keys that the app has                                                                                                                                                                          |
+| Section          | What it has                                                                                                                                                                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Contas**       | All the accounts side by side, with their picture and state, and [adding one](accounts.md#adding-one). Below, the chosen one: its name, its number, [its color](#a-color-for-each-account), [on or off](accounts.md#on-and-off), whether it goes on with the app closed, and removing it              |
+| **Aparência**    | [The color](#a-color-for-each-account), among fourteen, the [background](#background), comfortable or compact rows in the list, the drawing behind the messages, the [pace](motion.md) of what moves, and the [size](#zoom) of everything                                                             |
+| **Conversas**    | [What Enter does, the spelling, the smileys that become emoji](#writing-and-sending), [the person's own reactions](conversation.md#emoji), and how good a photo goes                                                                                                                                  |
+| **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while it is on screen in a visible window, how fast voice messages begin to play, and the [key of Groq](media.md#voice-messages-in-words) for the transcription: keep, change or delete it. The key is not in the file below |
+| **Notificações** | [What notifies](notifications.md#in-the-settings), with a sample, when it is silent, and the muted chats                                                                                                                                                                                              |
+| **Atalhos**      | The keys that the app has, with those that [Enter](#writing-and-sending) has for this person                                                                                                                                                                                                          |
 
-The microphone is chosen by its name, because WebKit numbers them again each time the app opens. When it is not there, the one of the system records. The system tells the names only after the person allows the microphone, which it asks for when the section opens. Nothing of what is heard for the level is kept.
+The owner chose these pages in a sample on 2026-12-29, in place of a list of rows that they found ugly, and has not reviewed this text yet. Nothing in them folds. Where an option can be shown, it is: the rows of a list, a square that goes and comes back at the pace, a notification that changes with its switches. Those samples have only invented people and words, always the same ones, and never a chat of an account.
+
+The level is drawn as an audio of a conversation: the last five seconds go by, with the newest at the right. With less motion it is all as high as the voice is now. "Transcrever", in a chat, opens the same section for the key: then nothing listens until the person clicks "Testar", or a section. The key is shown as dots, because the app cannot read it back. The sample of the speed has no sound, which the microphone would hear.
+
+The microphone is chosen by its name, because WebKit numbers them again each time the app opens. When it is not there, the one of the system records. The system tells the names only after the person allows the microphone, which it asks for when the level first shows. Nothing of what is heard for the level is kept.
 
 "Reduzir ruído" takes the [noise out](media.md#voice-messages-without-the-noise) of what is recorded, from the next recording on. It starts off, and the level shows the microphone without it.
 
@@ -42,7 +45,7 @@ Each one is four values at the start of `src/theme.css`, and every other color w
 
 ## Writing and sending
 
-Asked for by the owner on 2026-12-29, who approved the five in a sample and has not reviewed this text yet. The owner asked for the good options of WhatsApp Web. No WhatsApp was opened to compare, so what is marked as our choice may differ there.
+Asked for by the owner on 2026-12-29, who approved the five in a sample and has not reviewed this text yet. The owner asked for the good options of WhatsApp Web. No WhatsApp was opened to compare, so what is marked as our choice may differ there. The sound is in **Notificações**, and the others are in **Conversas**.
 
 | Option                               | At first | What it does                                                                              |
 | ------------------------------------ | -------- | ----------------------------------------------------------------------------------------- |
@@ -63,7 +66,7 @@ It is the checker of the system, with its dictionaries. The app downloads nothin
 
 ## Zoom
 
-Asked for by the owner on 2026-12-29, who has not reviewed this text yet. Cmd and +, − or 0 (Ctrl on Linux) make everything in the window larger, smaller, or as it was, from anywhere; "Zoom", in **Aparência**, does the same. The steps are 80, 90, 100, 110, 125 and 150%. It is kept with the other choices, and the window opens with it.
+Asked for by the owner on 2026-12-29, who has not reviewed this text yet. Cmd and +, − or 0 (Ctrl on Linux) make everything in the window larger, smaller, or as it was, from anywhere; "Tamanho", in **Aparência**, does the same. The steps are 80, 90, 100, 110, 125 and 150%. It is kept with the other choices, and the window opens with it.
 
 It is the zoom of the web view itself, the same on both systems. So letters and photos stay sharp, a large zoom in a small window shows one pane at a time, and what the page measures stays in its own pixels. The Rust side sets it: before the page is drawn, and as it keeps the choice. The page needs no permission for it. The list and the conversation stay where they were.
 
@@ -81,6 +84,6 @@ The window has no access to files: it has one command that reads the choices and
 
 1. A field in `Preferences`, and its value in `Default`, in `crates/bridge/src/preferences.rs`.
 2. The same field in `PreferenceValues`, in `src/bridge.ts`.
-3. A line in its section, in `src/settings/Settings.tsx`, with the controls of `controls.tsx`: `Switch` for on and off, `Either` for one value of a few, and `Option` around anything else. By the owner's rule, it is an icon, a word or two and the control, without a sentence that explains it: the full name is for screen readers and for the mouse. A new section is a line in `sections`, there too. When it is only of the look, `dress` in `src/settings/preferences.ts` puts it on the root element, for the style sheets.
+3. A line in its section, in the file of that section in `src/settings`, with the controls of `controls.tsx`: `Switch` for on and off, `Either` for one value of a few, `Cards` for one of a few with a picture of each, and `Option` around anything else. By the owner's rule, it is an icon, a word or two and the control, without a sentence that explains it: when the words say less than the whole, `full` is for screen readers and for the mouse. A new section is a line in `sections`, in `Settings.tsx`. When it is only of the look, `dress` in `src/settings/preferences.ts` puts it on the root element, for the style sheets.
 
-A key that is added, changed or removed changes the list of "Atalhos" too, in `Settings.tsx`.
+A key that is added, changed or removed changes the list of "Atalhos" too, in `Shortcuts.tsx`.
