@@ -319,7 +319,7 @@ export function chatWrites({
       }
       checkGuard(store, key, operation);
       const half = store.activeHalf(jid);
-      const last = store.chatMutationMessages(half)[0];
+      const last = store.ranges.chatMutationMessages(half)[0];
       if (!last || toNumber(last.messageTimestamp ?? 0) === 0)
         throw new CommandError(
           'PRECONDITION_FAILED',

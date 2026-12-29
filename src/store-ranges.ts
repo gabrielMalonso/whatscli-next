@@ -1,6 +1,7 @@
 import { jidNormalizedUser, normalizeMessageContent, toNumber } from 'baileys';
 import type { proto, WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
+import { isLid } from './identity.js';
 import { isMessageEdit } from './message-edits.js';
 import { messageParticipant } from './output.js';
 import {
@@ -12,6 +13,7 @@ import {
 } from './store-classify.js';
 import { decodeMessage } from './store-codec.js';
 import type { StoredMessages } from './store-messages.js';
+import { deletionJoin } from './store-sql.js';
 import type { StoreRecords } from './store-types.js';
 
 /**
@@ -50,9 +52,10 @@ const canCite = (jid: string, message: WAMessage): boolean =>
 
 type RangeMessage = proto.SyncActionValue.ISyncActionMessage;
 
-/** A stored message: its JSON as it is, whatever deleted it. */
+/** A stored message, as it is and as it was before a deletion cleared it. */
 type Row = {
   stored: WAMessage;
+  before: WAMessage;
   id: string;
   fromMe: boolean;
   timestamp: number;
@@ -63,7 +66,9 @@ const seconds = (message: WAMessage): number =>
 
 /** What it needs from the store. */
 type Source = Pick<StoreRecords, 'statement' | 'get'> &
-  Pick<StoredMessages, 'visibleMessage' | 'deletion'>;
+  Pick<StoredMessages, 'visibleMessage' | 'deletion'> & {
+    halves(jid: string): string[];
+  };
 
 /** The messages that archiving a chat, or marking it as read or unread, cites. */
 export class MessageRanges {
@@ -85,33 +90,46 @@ export class MessageRanges {
   private *rows(jid: string, from: number): Generator<Row> {
     for (const row of this.store
       .statement(
-        `SELECT id,timestamp,from_me,json FROM messages
-          WHERE jid=? AND timestamp>=?
-          ORDER BY timestamp DESC,rowid DESC`,
+        `SELECT m.id,m.timestamp,m.from_me,m.json,d.audit_json FROM messages m
+          ${deletionJoin}
+          WHERE m.jid=? AND m.timestamp>=?
+          ORDER BY m.timestamp DESC,m.rowid DESC`,
       )
-      .iterate(jid, from))
+      .iterate(jid, from)) {
+      const stored = decodeMessage(String(row.json));
       yield {
-        stored: decodeMessage(String(row.json)),
+        stored,
+        before: row.audit_json ? decodeMessage(String(row.audit_json)) : stored,
         id: String(row.id),
         fromMe: Number(row.from_me) === 1,
         timestamp: Number(row.timestamp),
       };
+    }
+  }
+
+  /** The rows that did not go with the whole chat, when it was last deleted. */
+  private kept(jid: string, from: number): Generator<Row> {
+    const through = this.store
+      .halves(jid)
+      // WhatsApp has one chat per person, under the LID.
+      .filter((half) => half === jid || isLid(half))
+      .map((half) =>
+        Math.max(
+          this.store.get<number>('chat-deleted-through', half) ?? 0,
+          (this.store.get<number>('chat-delete-boundary', half) ?? 0) / 1000,
+        ),
+      );
+    return this.rows(jid, Math.max(from, Math.floor(Math.max(...through)) + 1));
   }
 
   /**
-   * How a message left the chat: `everyone`, `account` (only for the account),
-   * `chat` (with the whole chat), or not at all. One that only may have gone
-   * with the chat counts as still there.
+   * How a message of a chat that is still there left it: for `everyone`, only
+   * for the `account`, or not at all.
    */
-  private removal(
-    jid: string,
-    stored: WAMessage,
-  ): 'everyone' | 'account' | 'chat' | undefined {
-    const deletion = this.store.deletion(stored.key);
-    if (deletion?.source === 'revoke') return 'everyone';
-    if (deletion?.source !== 'messages.delete') return undefined;
-    const cleared = this.store.get<number>('chat-delete-boundary', jid) ?? 0;
-    return deletion.observedAt! > cleared ? 'account' : 'chat';
+  private removal(stored: WAMessage): 'everyone' | 'account' | undefined {
+    const source = this.store.deletion(stored.key)?.source;
+    if (source === 'revoke') return 'everyone';
+    return source === 'messages.delete' ? 'account' : undefined;
   }
 
   /**
@@ -130,7 +148,7 @@ export class MessageRanges {
         'SELECT timestamp,from_me,json FROM messages WHERE jid=? AND id=?',
       )
       .all(jid, id)) {
-      const removal = this.removal(jid, decodeMessage(String(row.json)));
+      const removal = this.removal(decodeMessage(String(row.json)));
       const byAdministrator =
         !removal && jid.endsWith('@g.us') && !envelope.key.fromMe;
       if (removal === 'everyone' || byAdministrator)
@@ -163,38 +181,44 @@ export class MessageRanges {
    * under the ID of its deletion, at its own time; under its own ID only when
    * no deletion of it is stored. Without the time of the original, a deletion
    * is left out. Then come those deleted only for the account, whatever their
-   * kind, at the time of the message.
+   * kind, at the time of the message: also a deletion, once deleted that way.
    */
   private listed(jid: string, last: number) {
     const incoming: RangeMessage[] = [];
     const own: RangeMessage[] = [];
     const forAccount: RangeMessage[] = [];
-    const rows = [...this.rows(jid, last - OWN_CLOCK_MARGIN_SECONDS)];
+    const rows = [...this.kept(jid, last - OWN_CLOCK_MARGIN_SECONDS)];
     const replaced = new Set<string>();
     const add = (row: Row, fromMe: boolean): void => {
       if (fromMe) own.push(this.cite(jid, row));
       else if (row.timestamp === last && canCite(jid, row.stored))
         incoming.push(this.cite(jid, row));
     };
+    const addForAccount = (row: Row): void => {
+      const { stored, fromMe, timestamp } = row;
+      if (timestamp < last || !(fromMe || canCite(jid, stored))) return;
+      const { key } = this.cite(jid, row);
+      // The record of an own message names no author.
+      if (fromMe) delete key.participant;
+      forAccount.push({ key, timestamp });
+    };
     for (const row of rows) {
-      if (!isRevocation(row.stored)) continue;
-      const original = this.original(jid, row.stored);
+      if (!isRevocation(row.before)) continue;
+      const original = this.original(jid, row.before);
       if (!original) continue;
       replaced.add(`${original.fromMe} ${original.id}`);
-      if (original.timestamp >= last - OWN_CLOCK_MARGIN_SECONDS)
-        add({ ...row, timestamp: original.timestamp }, original.fromMe);
+      const { timestamp } = original;
+      if (this.removal(row.stored) === 'account')
+        addForAccount({ ...row, timestamp });
+      else if (timestamp >= last - OWN_CLOCK_MARGIN_SECONDS)
+        add({ ...row, timestamp }, original.fromMe);
     }
     for (const row of rows) {
-      const { stored, fromMe, id, timestamp } = row;
+      const { stored, fromMe, id } = row;
       if (replaced.has(`${fromMe} ${id}`)) continue;
-      const removal = this.removal(jid, stored);
+      const removal = this.removal(stored);
       if (removal === 'account') {
-        if (timestamp >= last && (fromMe || canCite(jid, stored))) {
-          const { key } = this.cite(jid, row);
-          // The record of an own message names no author.
-          if (fromMe) delete key.participant;
-          forAccount.push({ key, timestamp });
-        }
+        if (!isRevocation(row.before)) addForAccount(row);
       } else if (
         removal === 'everyone'
           ? fromMe || canCite(jid, stored)
@@ -225,11 +249,11 @@ export class MessageRanges {
     const newest = this.chatMutationMessages(jid);
     const last = newest[0] ? seconds(newest[0]) : null;
     const originals = new Map<string, { id: string; timestamp: number }>();
-    for (const { stored, id } of this.rows(
+    for (const { before, id } of this.rows(
       jid,
       Math.max(1, (last ?? 0) - OWN_CLOCK_MARGIN_SECONDS),
     )) {
-      const original = isRevocation(stored) && this.original(jid, stored);
+      const original = isRevocation(before) && this.original(jid, before);
       if (original) originals.set(id, original);
     }
     const replaced = new Set([...originals.values()].map(({ id }) => id));
@@ -247,7 +271,7 @@ export class MessageRanges {
         timestamp: originals.get(key.id!)?.timestamp ?? seconds(message),
       };
     });
-    const before = last
+    const margin = last
       ? this.listed(jid, last).filter(
           ({ key }) => !messages.some((cited) => cited.key.id === key!.id),
         )
@@ -256,7 +280,7 @@ export class MessageRanges {
       lastMessageTimestamp: last,
       messages: [
         ...messages.filter(({ key }) => !replaced.has(key.id!)),
-        ...before.filter(({ key }) => key!.fromMe),
+        ...margin.filter(({ key }) => key!.fromMe),
       ],
     };
   }
@@ -275,8 +299,16 @@ export class MessageRanges {
   ): proto.SyncActionValue.ISyncActionMessageRange | null {
     let last: number | undefined;
     let system: number | undefined;
-    for (const { stored, fromMe, timestamp } of this.rows(jid, 1)) {
-      const removal = this.removal(jid, stored);
+    // Deletions that were deleted only for the account took their originals along.
+    const gone = new Set<string>();
+    for (const row of this.kept(jid, 1)) {
+      const { stored, before, id, fromMe, timestamp } = row;
+      const removal = this.removal(stored);
+      if (removal === 'account' && isRevocation(before)) {
+        const original = this.original(jid, before);
+        if (original) gone.add(`${original.fromMe} ${original.id}`);
+      }
+      if (gone.has(`${fromMe} ${id}`)) continue;
       if (!removal && isSystemNotice(stored)) system ??= timestamp;
       const isThere =
         removal === 'everyone'

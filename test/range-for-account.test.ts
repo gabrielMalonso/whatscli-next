@@ -119,22 +119,67 @@ test('pins, notices, failed sends and deleted originals are not cited, and the n
   }
 });
 
-test('a chat deleted whole does not cite what it had as deleted only for the account', async () => {
+test('nothing from before the whole chat was deleted is cited', async () => {
   const f = fixture(
     jid,
-    [from('old', T - 60), text('own-old', true, T - 50)],
+    [
+      from('in', T),
+      from('gone', T + 5),
+      pin('pin', false, T + 6),
+      text('mine', true, T + 7),
+    ],
     (store) => {
-      store.deleteMessages({ jid, all: true });
-      const now = Math.floor(Date.now() / 1000);
+      removeForAccount(jid, { id: 'gone', fromMe: false })(store);
+      store.observeChatDeletion(jid);
       store.observeMessage({
-        key: { remoteJid: jid, id: 'new', fromMe: false },
-        messageTimestamp: now + 60,
+        key: { remoteJid: jid, id: 'own-new', fromMe: true },
+        messageTimestamp: T + 9,
         message: { conversation: 'Fictional' },
       });
     },
   );
   try {
-    assert.deepEqual(ids(await f.mark('mark-read', false)), ['new']);
+    assert.deepEqual(await f.mark('mark-read', false), {
+      last: T + 9,
+      messages: [{ id: 'own-new', fromMe: true, timestamp: T + 9 }],
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+test('a deletion for everyone that was then deleted only for the account does not bring the original back', async () => {
+  const f = fixture(
+    jid,
+    [
+      from('in', T),
+      text('own', true, T + 5),
+      from('original', T + 10),
+      {
+        ...from('deletion', T + 12),
+        message: {
+          protocolMessage: {
+            type: proto.Message.ProtocolMessage.Type.REVOKE,
+            key: { id: 'original', fromMe: true },
+          },
+        },
+      },
+      {
+        ...from('vote', T + 20),
+        message: { pollUpdateMessage: { pollCreationMessageKey: { id: 'x' } } },
+      },
+    ],
+    removeForAccount(jid, { id: 'deletion', fromMe: false }),
+  );
+  try {
+    assert.deepEqual(await f.mark('mark-read', false), {
+      last: T,
+      messages: [
+        { id: 'in', fromMe: false, timestamp: T },
+        { id: 'deletion', fromMe: false, timestamp: T + 10 },
+        { id: 'own', fromMe: true, timestamp: T + 5 },
+      ],
+    });
   } finally {
     await f.close();
   }
