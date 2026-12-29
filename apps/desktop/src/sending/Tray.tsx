@@ -3,6 +3,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { size } from '../conversation/message.ts';
+import { composing } from '../conversation/typing.ts';
 import { Icon } from '../list/icons.tsx';
 import { duration } from '../media/look.ts';
 import { Add } from './Add.tsx';
@@ -97,7 +98,7 @@ export function TrayView({
   const onKeyDown = (event: KeyboardEvent) => {
     // No key reaches the chat behind.
     event.stopPropagation();
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (composing(event.nativeEvent)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       if (leaving) setLeaving(false);
@@ -204,7 +205,7 @@ export function TrayView({
             const { key, shiftKey, ctrlKey, altKey, metaKey } = event;
             if (key !== 'Enter' || shiftKey || ctrlKey || altKey || metaKey)
               return;
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (composing(event.nativeEvent)) return;
             event.preventDefault();
             // Holding the key is one press. Under the question, the key is not to send.
             if (!event.repeat && !leaving) onSend();

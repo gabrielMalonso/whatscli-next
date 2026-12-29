@@ -1,6 +1,12 @@
 import type { RefObject } from 'react';
 
+// eslint-disable-next-line @typescript-eslint/no-deprecated -- WebKit has no `userAgentData`, which took its place.
 const mac = navigator.platform.startsWith('Mac');
+
+/** Whether a key belongs to an accent or another input method still being typed. */
+export const composing = (event: KeyboardEvent): boolean =>
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- In WebKit, 229 is the only sign of it in the key that ends the composition.
+  event.isComposing || event.keyCode === 229;
 
 /** Whether a key writes something, alone or with the next one, as an accent does. */
 const writes = (event: KeyboardEvent): boolean =>

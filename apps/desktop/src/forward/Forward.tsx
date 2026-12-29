@@ -4,6 +4,7 @@ import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
+import { composing } from '../conversation/typing.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { ChatRow } from '../list/rows.ts';
@@ -174,9 +175,7 @@ export function Forward({
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
-              // 229 is a key that belongs to an accent still being typed.
-              if (event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
+              if (composing(event.nativeEvent)) return;
               if (event.key !== 'Enter' || event.shiftKey) return;
               event.preventDefault();
               if (!event.repeat) send();

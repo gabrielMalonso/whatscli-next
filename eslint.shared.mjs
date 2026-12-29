@@ -30,7 +30,7 @@ export const leftOut = [
 const exception = ({ type, value }) =>
   /^\s*eslint-disable/.test(value) ||
   (type === 'Block' && /^\s*eslint\s/.test(value));
-const complete = /^\s*eslint(-disable\S*)?\s+[@\w][^]*?\s--\s+\S/;
+const complete = /^\s*eslint(-disable\S*)?\s+[@\w"'][^]*?\s--\s+\S/;
 
 /** An exception names its rule and says why, or the next reader cannot tell if it still holds. */
 const reasons = {
@@ -91,6 +91,8 @@ export const product = {
   '@typescript-eslint/no-unsafe-member-access': 'error',
   '@typescript-eslint/no-unsafe-return': 'error',
   '@typescript-eslint/use-unknown-in-catch-callback-variable': 'error',
+  // What a library leaves behind still works, until the update that removes it.
+  '@typescript-eslint/no-deprecated': 'error',
   // An object in a text is "[object Object]", in a message or in a key.
   '@typescript-eslint/no-base-to-string': 'error',
   '@typescript-eslint/restrict-template-expressions': 'error',

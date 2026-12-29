@@ -15,6 +15,7 @@ import { goneText, mediaKind, whenLabel } from '../conversation/message.ts';
 import type { Message, Times } from '../conversation/message.ts';
 import { isPerson } from '../conversation/people.ts';
 import type { People } from '../conversation/people.ts';
+import { composing } from '../conversation/typing.ts';
 import { record } from '../json.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Found } from '../list/Found.tsx';
@@ -60,8 +61,7 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
     // After whoever has a use for the key: the text box, the list, a menu.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      // It belongs to an accent or another input method still being typed.
-      if (event.isComposing || event.keyCode === 229) return;
+      if (composing(event)) return;
       if (document.querySelector('dialog[open], [role=menu]')) return;
       event.preventDefault();
       onClose();
