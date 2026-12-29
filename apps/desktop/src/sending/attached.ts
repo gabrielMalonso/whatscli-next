@@ -45,7 +45,7 @@ const place = 'e pode levar o lugar onde a foto foi tirada.';
 /** Those that WhatsApp plays. The Rust side looks at the bytes too. */
 const videos = 'video/mp4';
 const audios = /^audio\/(mpeg|mp3|mp4|x-m4a|m4a|aac|x-aac|ogg|amr)$/;
-const filmed = 'e pode levar o lugar onde o vídeo foi gravado.';
+const filmed = 'e pode levar o lugar onde foi gravado.';
 
 const lengthOf = (text: string): number =>
   new TextEncoder().encode(text).length;

@@ -65,7 +65,7 @@ scenario(
     );
 
     // Another chat can be opened meanwhile. Back, the files have the keyboard.
-    await choose(page, 'Escolher documentos', ['carta.txt']);
+    await choose(page, 'Escolher: Documento', ['carta.txt']);
     await page.find('button', 'Enviar 1');
     await openChat(page, 'Clube do Balão');
     await page.type('Oi');
@@ -81,7 +81,7 @@ scenario(
     // Enter would send it.
     await page.click('button', 'Buscar na conversa');
     await page.type('ma');
-    await choose(page, 'Escolher fotos', ['praia.png']);
+    await choose(page, 'Escolher: Fotos e vídeos', ['praia.png']);
     await page.see('1 foto e 1 documento');
     await page.type('pa');
     assert.equal(

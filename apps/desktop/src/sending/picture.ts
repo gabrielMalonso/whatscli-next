@@ -109,9 +109,10 @@ export const film = (file: Blob): Promise<Film> =>
     try {
       await ready;
       const seconds = lengthOf(video);
-      // The very first image is often black, and WebKit draws none before it was asked for one.
+      // WebKit draws none before it was asked for one. The first, because some decoders break
+      // those in the middle, which are only what changed since another.
       const seen = happens(video, 'seeked');
-      video.currentTime = Math.min(0.5, video.duration / 2 || 0);
+      video.currentTime = 0.001;
       await seen;
       const whole = { width: video.videoWidth, height: video.videoHeight };
       // A file with sound only.
