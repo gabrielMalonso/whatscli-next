@@ -76,6 +76,8 @@ export type ActionCommand = { key: string; jid: string } & (
     }
   /** Only the text or caption of an own message. */
   | { command: 'edit'; target: Selector; text: string; waitAckMs: number }
+  /** Only for the account. */
+  | { command: 'star'; target: Selector; value: boolean }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;

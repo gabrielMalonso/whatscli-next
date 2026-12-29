@@ -138,6 +138,15 @@ export function recordChatEvents(
         store.announceMessages(history.messages);
       });
     }
+    // The SDK's buffer keeps only the last time of each kind.
+    if (event === 'message-receipt.update')
+      persistAll(() => {
+        for (const {
+          key,
+          receipt,
+        } of value as BaileysEventMap['message-receipt.update'])
+          store.messageReceipts.observe(key, receipt, me());
+      });
     if (event === 'messages.upsert') {
       const { messages } = value as BaileysEventMap['messages.upsert'];
       persistAll(() => store.announceMessages(messages, true));
@@ -273,7 +282,7 @@ export function recordChatEvents(
   ): void {
     const read = ownRead(me(), { key, receipt });
     if (read) store.observeOwnReadReceipt(read.key, read.readAt);
-    store.groupReceipts.observe(key, receipt, me());
+    store.messageReceipts.observe(key, receipt, me());
   }
   current.ev.on('messages.delete', (event) =>
     persist(() => store.deleteMessages(withDeletionAuthors(event))),
