@@ -4,6 +4,7 @@ import {
   deletedGroupMessage,
   patchResponse,
   pinAction,
+  starAction,
 } from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import type { Store } from './store.js';
@@ -15,6 +16,7 @@ type Source = {
     | 'recordAppStateResponse'
     | 'recordAppStateChatAction'
     | 'pins'
+    | 'stars'
   >;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
@@ -32,7 +34,7 @@ type OwnPatch = {
 };
 
 /**
- * Sends the CLI's read, archive, pin and deletion patches, and keeps the server's answers to
+ * Sends the CLI's read, archive, pin, star and deletion patches, and keeps the server's answers to
  * them and every read or archive action that syncs, from any device.
  */
 export function appStateEvidence({
@@ -108,16 +110,19 @@ export function appStateEvidence({
       collection === 'regular_low'
         ? mutations.flatMap((mutation) => pinAction(mutation) ?? [])
         : [];
+    const stars = mutations.flatMap((mutation) => starAction(mutation) ?? []);
     persistAs(token, () =>
       store.transaction(() => {
         for (const action of actions) store.recordAppStateChatAction(action);
         for (const { jid, pinned, timestamp } of pins)
           store.pins.changed(jid, pinned, version, timestamp);
+        for (const star of stars)
+          store.stars.changed(star, collection, version);
       }),
     );
   }
   /**
-   * Sends one read, archive, pin or deletion patch. The SDK resolving is not enough: without a
+   * Sends one read, archive, pin, star or deletion patch. The SDK resolving is not enough: without a
    * usable server reply the outcome is uncertain, so this rejects. Then the
    * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
    */

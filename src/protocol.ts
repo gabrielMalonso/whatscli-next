@@ -34,6 +34,20 @@ export type ChatFilters = {
 /** Opt-in, read-only enrichment of chats rows. */
 export const chatIncludes = ['contact', 'last-message'] as const;
 export type ChatInclude = (typeof chatIncludes)[number];
+/** What `messages --has` lists, one at a time. */
+const messageHas = ['media', 'documents', 'links'] as const;
+export type MessageHas = (typeof messageHas)[number];
+
+export function hasOf(value: unknown): MessageHas {
+  const has = messageHas.find((name) => name === value);
+  if (!has)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `has must be one of: ${messageHas.join(', ')}`,
+    );
+  return has;
+}
+
 /** Opt-in enrichment of messages rows, for a client that draws them. */
 const messageIncludes = ['media-preview'] as const;
 /** Upper bound for the optional, response-only acceptance wait on sends. */
@@ -72,6 +86,10 @@ export type Command =
       offset: number;
       /** Present: messages after that ID (null: from the oldest), oldest first. */
       afterId?: string | null;
+      /** Messages before that ID, or before the `next` of a page, newest first. */
+      beforeId?: string;
+      /** Only the messages that have it, newest first. */
+      has?: MessageHas;
       include?: (typeof messageIncludes)[number][];
     }
   | { command: 'incoming'; jid: string; afterId: string | null; limit: number }
@@ -82,6 +100,8 @@ export type Command =
       limit: number;
       offset: number;
     }
+  /** Over the socket only: the starred messages, of every chat or of one. */
+  | { command: 'starred'; jid?: string; limit: number; offset: number }
   | { command: 'group'; jid: string }
   | { command: 'events'; after: number; tail?: number; kind?: string }
   | { command: 'request'; key: string }
@@ -150,6 +170,14 @@ export type Command =
       target: MessageSelector;
       text: string;
     } & AckWaitOption)
+  | {
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'star';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+      value: boolean;
+    }
   | ({
       command: 'download';
       jid: string;
@@ -348,6 +376,12 @@ export function parseCommand(value: Record<string, unknown>): Command {
           'INVALID_ARGUMENT',
           'messages with afterId pages by afterId, not offset',
         );
+      const before = value.beforeId !== undefined || value.has !== undefined;
+      if (before && (after || (value.offset !== undefined && value.offset)))
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'messages with has or beforeId pages by beforeId, not offset or afterId',
+        );
       return {
         command: 'messages',
         jid: recipientJid(string(value.jid, 'jid')),
@@ -356,6 +390,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
         ...(after
           ? { afterId: messageSelector(value.afterId, 'afterId') }
           : {}),
+        ...(value.beforeId === undefined
+          ? {}
+          : {
+              beforeId: messageSelector(
+                string(value.beforeId, 'beforeId'),
+                'beforeId',
+              )!,
+            }),
+        ...(value.has === undefined ? {} : { has: hasOf(value.has) }),
         ...(value.include === undefined
           ? {}
           : { include: list(value.include, 'include', messageIncludes) }),
@@ -365,6 +408,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
       return {
         command: value.command,
         query: string(value.query, 'query'),
+        ...(value.jid === undefined
+          ? {}
+          : { jid: recipientJid(string(value.jid, 'jid')) }),
+        limit: integer(value.limit ?? 20, 1, 100),
+        offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
+      };
+    case 'starred':
+      return {
+        command: value.command,
         ...(value.jid === undefined
           ? {}
           : { jid: recipientJid(string(value.jid, 'jid')) }),
@@ -457,6 +509,16 @@ export function parseCommand(value: Record<string, unknown>): Command {
         target: exactMessage(value.target, 'target'),
         text: messageText(value.text),
         ...ackWait(value),
+      };
+    case 'star':
+      if (typeof value.value !== 'boolean')
+        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        value: value.value,
       };
     case 'delete':
       if (value.for !== 'everyone' && value.for !== 'me')

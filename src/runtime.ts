@@ -886,6 +886,21 @@ export function createRuntime(
       case 'messages': {
         linkPeer(command.jid, state);
         const preview = { mediaPreview: command.include !== undefined };
+        if (command.has !== undefined || command.beforeId !== undefined) {
+          const { messages, next } = store.messagesBefore(
+            command.jid,
+            command.beforeId ?? null,
+            command.limit,
+            command.has,
+          );
+          return {
+            jid: command.jid,
+            messages: store.messageViews(messages, preview),
+            truncated: next !== null,
+            next,
+            coverage: 'local',
+          };
+        }
         if (command.afterId === undefined)
           return store.messageViews(
             store.messages(command.jid, command.limit, command.offset),
@@ -913,6 +928,10 @@ export function createRuntime(
             command.offset,
             command.jid,
           ),
+        );
+      case 'starred':
+        return store.messageViews(
+          store.stars.list(command.limit, command.offset, command.jid),
         );
       case 'group': {
         const metadata = await connected().groupMetadata(command.jid);
@@ -1002,6 +1021,7 @@ export function createRuntime(
       case 'delete':
       case 'edit':
       case 'pin':
+      case 'star':
       case 'send-contact':
       case 'send-file':
       case 'send-media':
