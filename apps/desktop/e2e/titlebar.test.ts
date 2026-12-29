@@ -33,9 +33,10 @@ const underButtons = (page: Page): Promise<string[]> =>
       .filter((element) => {
         const { left, top, right, bottom } = element.getBoundingClientRect();
         if (right <= 0 || bottom <= 0 || left >= 80 || top >= 40) return false;
+        // In the middle of what is there, because a corner is not of the element.
         const over = document.elementsFromPoint(
-          Math.max(left, 0) + 1,
-          Math.max(top, 0) + 1,
+          (Math.max(left, 0) + Math.min(right, 80)) / 2,
+          (Math.max(top, 0) + Math.min(bottom, 40)) / 2,
         );
         return over.some((one) => element.contains(one));
       })
@@ -102,13 +103,7 @@ scenario(
     await page.press('Escape');
     await page.gone('dialog', 'Configurações');
 
-    const photo = await goTo(page, 'Mostruário de Mensagens', 'Uma foto com');
-    await page.click('button', 'Abrir a foto', photo);
-    await page.find('dialog', 'Foto');
-    await clear('a photo');
-    await page.press('Escape');
-    await page.gone('dialog', 'Foto');
-    await page.rightClick(await wordsOf(page, 'Uma foto com'));
+    await page.rightClick(await wordsOf(page, 'Que horas a loja fecha hoje?'));
     await page.click('menuitem', 'Encaminhar');
     await page.click('button', 'Encaminhar');
     await page.find('dialog', 'Encaminhar mensagem para');
@@ -117,7 +112,6 @@ scenario(
     await page.gone('dialog', 'Encaminhar mensagem para');
     await page.press('Escape');
 
-    await openChat(page, 'Capitão Cenoura');
     const answer = account.holdAnswersTo('send');
     await page.type('oi');
     await page.press('Enter');
@@ -126,6 +120,13 @@ scenario(
     await page.see('Feche de novo para sair assim mesmo.');
     await clear('the notice of closing');
     answer();
+
+    const photo = await goTo(page, 'Mostruário de Mensagens', 'Uma foto com');
+    await page.click('button', 'Abrir a foto', photo);
+    await page.find('dialog', 'Foto');
+    await clear('a photo');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
 
     // Full screen.
     const width = () =>
