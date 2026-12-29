@@ -52,7 +52,8 @@ export function TrayView({
   // Without a caption to write yet, Esc must still be heard.
   useEffect(() => {
     if (!leaving) (field.current ?? whole.current)?.focus();
-  }, [id, leaving]);
+    // Also when one of the files was taken out, because its button had the keyboard.
+  }, [id, leaving, items.length]);
   useEffect(() => {
     const box = back.current;
     return () => box?.focus();

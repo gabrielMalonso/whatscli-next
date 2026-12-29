@@ -1,3 +1,5 @@
+import { bare } from './jpeg.ts';
+
 /** The longer side of a photo that is sent, as WhatsApp does. */
 const longest = 1600;
 const thumbnailSide = 100;
@@ -24,7 +26,7 @@ export type Picture = {
   thumbnail: string;
 };
 
-function draw(
+async function draw(
   image: HTMLImageElement,
   limit: number,
   quality: number,
@@ -38,14 +40,13 @@ function draw(
   context.fillStyle = 'white';
   context.fillRect(0, 0, side.width, side.height);
   context.drawImage(image, 0, 0, side.width, side.height);
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) =>
-        blob ? resolve({ blob, ...side }) : reject(new Error('not drawn')),
-      'image/jpeg',
-      quality,
-    ),
+  const type = 'image/jpeg';
+  const drawn = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, type, quality),
   );
+  if (!drawn) throw new Error('not drawn');
+  const bytes = bare(new Uint8Array(await drawn.arrayBuffer()));
+  return { blob: new Blob([bytes], { type }), ...side };
 }
 
 /** Draws the photo again as a JPEG. Rejects when this system cannot open it. */

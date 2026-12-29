@@ -17,7 +17,7 @@ mod tunnel;
 mod upload;
 mod wording;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError};
@@ -96,6 +96,9 @@ impl Default for Options {
     }
 }
 
+/// How many tickets given up early are remembered.
+const GIVEN_UP: usize = 256;
+
 pub struct Bridge {
     accounts: Vec<Arc<Account>>,
     visible: Arc<AtomicBool>,
@@ -104,6 +107,9 @@ pub struct Bridge {
     newsroom: Option<Arc<Newsroom>>,
     /// The files on their way, by the ticket the interface gave each.
     media: Lock<HashMap<String, oneshot::Sender<()>>>,
+    /// The last tickets given up without a file on its way: one to send can still be coming
+    /// from the interface.
+    given_up: Lock<VecDeque<String>>,
 }
 
 /// Counts one action until it ends, however it ends.
@@ -166,6 +172,7 @@ impl Bridge {
             acting: AtomicUsize::new(0),
             newsroom,
             media: Lock::default(),
+            given_up: Lock::default(),
         }
     }
 
@@ -207,7 +214,8 @@ impl Bridge {
     }
 
     /// Sends one file of the owner, at most once. `request` describes it and is checked before any
-    /// socket is touched. `cancel_media` with its ticket gives it up, until its last byte leaves.
+    /// socket is touched. `cancel_media` with its ticket gives it up until its last byte leaves,
+    /// also when it comes before the file does.
     pub async fn send_media(
         &self,
         account: &str,
@@ -220,7 +228,15 @@ impl Bridge {
         let _acting = Acting(&self.acting);
         let account = self.find(account).map_err(Failed::unsent)?;
         let (stop, stopped) = oneshot::channel();
-        self.tickets().insert(ticket.clone(), stop);
+        {
+            let mut tickets = self.tickets();
+            let mut given_up = self.given_up();
+            if let Some(early) = given_up.iter().position(|one| *one == ticket) {
+                given_up.remove(early);
+                return Err(Failed::unsent(Fault::Cancelled));
+            }
+            tickets.insert(ticket.clone(), stop);
+        }
         let upload = tokio::task::spawn_blocking(move || Upload::new(request, bytes)).await;
         let result = match upload.unwrap_or(Err(Fault::NotAllowed)) {
             Ok(upload) => account.send_media(&upload, stopped, tell).await,
@@ -257,7 +273,18 @@ impl Bridge {
     }
 
     pub fn cancel_media(&self, ticket: &str) {
-        self.tickets().remove(ticket);
+        let mut tickets = self.tickets();
+        if tickets.remove(ticket).is_none() {
+            let mut given_up = self.given_up();
+            given_up.push_back(ticket.to_owned());
+            if given_up.len() > GIVEN_UP {
+                given_up.pop_front();
+            }
+        }
+    }
+
+    fn given_up(&self) -> MutexGuard<'_, VecDeque<String>> {
+        self.given_up.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn tickets(&self) -> MutexGuard<'_, HashMap<String, oneshot::Sender<()>>> {

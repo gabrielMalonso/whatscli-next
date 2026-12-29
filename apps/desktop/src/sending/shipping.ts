@@ -16,6 +16,8 @@ const most = 100;
 
 /** Files chosen for a chat and not sent yet. They never move to another chat. */
 export type Tray = {
+  /** Another one each time a chat starts to get files. */
+  readonly id: string;
   readonly items: readonly { file: Attached; caption: string }[];
   /** How many are still being prepared. */
   readonly preparing: number;
@@ -60,8 +62,6 @@ export class Shipping {
   private readonly listeners = new Set<() => void>();
   private readonly trays = new Map<string, Tray>();
   private shipments: readonly Shipment[] = [];
-  /** Given up while the file was still being read, when nothing could be stopped yet. */
-  private readonly stopped = new Set<string>();
   private running = false;
   private checking = false;
 
@@ -120,7 +120,9 @@ export class Shipping {
     const taken = (before?.items.length ?? 0) + (before?.preparing ?? 0);
     const going = files.slice(0, Math.max(0, most - taken));
     if (!files.length) return;
+    const id = before?.id ?? newKey();
     this.trays.set(jid, {
+      id,
       items: before?.items ?? [],
       preparing: (before?.preparing ?? 0) + going.length,
       problem:
@@ -134,15 +136,18 @@ export class Shipping {
       const ready = await attach(file, as, this.camera);
       const tray = this.trays.get(jid);
       // It was given up meanwhile.
-      if (!tray?.preparing) {
+      if (tray?.id !== id) {
         if (typeof ready !== 'string') this.drop(ready);
-        continue;
+        return;
       }
       const preparing = tray.preparing - 1;
       this.set(
         jid,
         typeof ready === 'string'
-          ? { preparing, problem: ready }
+          ? {
+              preparing,
+              problem: [tray.problem, ready].filter(Boolean).join(' '),
+            }
           : {
               preparing,
               items: [...tray.items, { file: ready, caption: '' }],
@@ -188,13 +193,15 @@ export class Shipping {
   ): boolean {
     const tray = this.trays.get(jid);
     if (!tray?.items.length || tray.preparing) return false;
-    const problem = !online
-      ? 'Sem conexão com o WhatsApp. Os arquivos continuam aqui.'
-      : tray.joined !== joined
+    // First, because it is said only once.
+    const problem =
+      tray.joined !== joined
         ? 'Os endereços desta pessoa mudaram. Confira para quem é e envie de novo.'
-        : quote && !quote.selector
-          ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
-          : null;
+        : !online
+          ? 'Sem conexão com o WhatsApp. Os arquivos continuam aqui.'
+          : quote && !quote.selector
+            ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
+            : null;
     if (problem) {
       this.set(jid, { problem, joined });
       return false;
@@ -255,7 +262,8 @@ export class Shipping {
         request,
         file.blob,
         (progress) => {
-          if (this.stopped.has(key)) this.stop(key);
+          // It comes apart from the answer, so also after it.
+          if (this.find(key)?.step === 'done') return;
           this.update(
             key,
             typeof progress === 'number'
@@ -269,13 +277,23 @@ export class Shipping {
     } catch (error) {
       const refusal = refusalOf(error);
       if (refusal?.code === 'CANCELLED') return this.discard(key);
+      if (
+        selector &&
+        refusal?.code === 'PRECONDITION_FAILED' &&
+        !refusal.reason
+      ) {
+        // The runtime names no reason when it refuses the quote itself.
+        this.update(key, { quote: null, selector: null });
+        return this.refuse(
+          key,
+          'esta mensagem não pode ser citada. “Tentar de novo” envia sem a resposta.',
+        );
+      }
       const reason = reasonOf(error);
       if (reason) return this.refuse(key, reason);
       this.update(key, { step: 'done', state: 'uncertain' });
       // The runtime may have finished it, and its change was heard before this failure.
       await this.check();
-    } finally {
-      this.stopped.delete(key);
     }
   }
 
@@ -305,10 +323,7 @@ export class Shipping {
   cancel(key: string): void {
     const item = this.find(key);
     if (item?.step === 'queued') this.discard(key);
-    else if (item?.step === 'sending') {
-      this.stopped.add(key);
-      this.stop(key);
-    }
+    else if (item?.step === 'sending') this.stop(key);
   }
 
   /** Sends again, as a new one, what is proven not to have left. */

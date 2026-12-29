@@ -282,6 +282,19 @@ async fn an_old_runtime_and_a_change_of_mind_send_nothing() {
 }
 
 #[tokio::test]
+async fn a_file_given_up_before_it_comes_never_leaves() {
+    let (app, world) = start(&Directory::new()).await;
+    let before = newest(&app).await;
+    app.bridge.cancel_media("ticket");
+    let failed = send(&app, photo(1), PHOTO).await.0.unwrap_err();
+    assert_eq!((failed.fault.code(), failed.sent), ("CANCELLED", Sent::No));
+    assert_eq!(newest(&app).await, before);
+    // Only that one was given up.
+    send(&app, photo(2), PHOTO).await.0.unwrap();
+    drop(world);
+}
+
+#[tokio::test]
 async fn it_waits_for_the_file_of_another_client_and_hears_why_one_is_refused_midway() {
     let root = Directory::new();
     let path = root.account("a");

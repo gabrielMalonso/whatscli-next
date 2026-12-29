@@ -32,7 +32,10 @@ export type Camera = {
 
 const isImage = (file: File): boolean =>
   file.type.startsWith('image/') || /\.(heic|heif)$/i.test(file.name);
-const photos = ['image/jpeg', 'image/png', 'image/webp'];
+/** Drawn again where the system can open them, as macOS does with the photos of an iPhone. */
+const photos = /^image\/(jpeg|png|webp|heic|heif)$|^$/;
+/** On every image that goes whole, whichever way it was chosen. */
+const place = 'e pode levar o lugar onde a foto foi tirada.';
 
 const lengthOf = (text: string): number =>
   new TextEncoder().encode(text).length;
@@ -67,16 +70,12 @@ export async function attach(
     };
   };
   if (as === 'document')
-    return document(
-      isImage(file)
-        ? 'O original vai inteiro, e pode levar o lugar onde a foto foi tirada.'
-        : null,
-    );
-  if (!photos.includes(file.type))
+    return document(isImage(file) ? `O original vai inteiro, ${place}` : null);
+  if (!photos.test(file.type) || !isImage(file))
     return document(
       file.type === 'image/gif'
-        ? 'Um GIF vai como documento, para não perder o movimento.'
-        : 'Este formato vai como documento, sem mudar nada nele.',
+        ? `Um GIF vai inteiro, como documento, para não perder o movimento, ${place}`
+        : `Este formato vai inteiro, como documento, ${place}`,
     );
   try {
     const { blob, width, height, thumbnail } = await camera.remake(file);
@@ -90,7 +89,9 @@ export async function attach(
       note: null,
     };
   } catch {
-    return document('Esta foto não abre aqui, então vai como documento.');
+    return document(
+      `Esta foto não abre aqui, então vai inteira, como documento, ${place}`,
+    );
   }
 }
 

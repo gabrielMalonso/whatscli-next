@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { FileRequest, SendProgress } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { nameOf } from './attached.ts';
+import { bare } from './jpeg.ts';
 import { fit } from './picture.ts';
 import { Shipping } from './shipping.ts';
 
@@ -108,14 +109,20 @@ test('what cannot be a photo goes as a document, and says so', async () => {
   const { shipping } = start();
   const files = [
     new File(['GIF'], 'a.gif', { type: 'image/gif' }),
-    new File(['heic'], 'b.heic', { type: 'image/heic' }),
+    new File(['bad'], 'b.heic', { type: 'image/heic' }),
     new File(['bad'], 'c.jpg', { type: 'image/jpeg' }),
+    new File(['tiff'], 'd.tiff', { type: 'image/tiff' }),
   ];
   await shipping.add(chat, false, files, 'photo');
   for (const { file } of shipping.tray(chat)!.items) {
     assert.equal(file.kind, 'document');
-    assert.ok(file.note);
+    assert.match(file.note!, /pode levar o lugar/);
   }
+  assert.equal(shipping.tray(chat)!.items.length, 4);
+  // Where the system opens it, it goes as a photo.
+  const heic = new File(['iPhone'], 'e.HEIC');
+  await shipping.add(other, false, [heic], 'photo');
+  assert.equal(shipping.tray(other)!.items[0]!.file.kind, 'image');
 });
 
 test('an empty or too large file stays out, and the others stay', async () => {
@@ -204,10 +211,8 @@ test('what waits or is leaving can be given up, and what is whole cannot', async
   const [first, second] = shipping.outbox();
   shipping.cancel(second!.key);
   assert.equal(shipping.find(second!.key), null);
-  // It was still being read: the first word of the other side stops it.
   shipping.cancel(first!.key);
-  asked[0]!.progress(0);
-  assert.deepEqual(stopped, [first!.key, first!.key]);
+  assert.deepEqual(stopped, [first!.key]);
   asked[0]!.fail({ code: 'CANCELLED', sent: 'no' });
   await settled();
   assert.deepEqual(shipping.outbox(), []);
@@ -217,7 +222,7 @@ test('what waits or is leaving can be given up, and what is whole cannot', async
   shipping.send(chat, false, true, null);
   asked[1]!.progress('whole');
   shipping.cancel(shipping.outbox()[0]!.key);
-  assert.equal(stopped.length, 2);
+  assert.equal(stopped.length, 1);
 });
 
 test('it goes once the runtime lists it', async () => {
@@ -234,12 +239,55 @@ test('it goes once the runtime lists it', async () => {
   assert.equal(urls.size, 0);
 });
 
+test('what was being prepared never comes back in another choice', async () => {
+  const { shipping, urls } = start();
+  const old = shipping.add(
+    chat,
+    false,
+    [photo('1.jpg'), photo('2.jpg')],
+    'photo',
+  );
+  shipping.empty(chat);
+  await Promise.all([
+    old,
+    shipping.add(chat, false, [photo('3.jpg')], 'photo'),
+  ]);
+  assert.deepEqual(names(shipping), ['3.jpg']);
+  assert.equal(shipping.tray(chat)!.preparing, 0);
+  assert.equal(urls.size, 1);
+});
+
+test('a word that comes after the answer changes nothing', async () => {
+  const { shipping, asked } = start();
+  await shipping.add(chat, false, [pdf()], 'document');
+  shipping.send(chat, false, true, null);
+  asked[0]!.answer({ acceptance: 'server-ack' });
+  await settled();
+  asked[0]!.progress('whole');
+  assert.equal(shipping.outbox()[0]!.step, 'done');
+});
+
+test('a refused quote is left out of the next try', async () => {
+  const { shipping, asked } = start();
+  await shipping.add(chat, false, [pdf()], 'document');
+  const message = { jid: chat, text: 'Oi' } as Message;
+  const selector = { id: 'Q', fromMe: false };
+  shipping.send(chat, false, true, { message, selector });
+  asked[0]!.fail({ code: 'PRECONDITION_FAILED', reason: null, sent: 'no' });
+  await settled();
+  const [item] = shipping.outbox();
+  assert.match(item!.refusal!, /citada/);
+  shipping.retry(item!.key);
+  assert.equal(asked[1]!.request.quote, undefined);
+});
+
 test('nothing leaves without a connection, or when the addresses changed', async () => {
   const { shipping, asked } = start();
   await shipping.add(chat, true, [pdf()], 'document');
   assert.ok(!shipping.send(chat, true, false, null));
   assert.match(shipping.tray(chat)!.problem!, /Sem conexão/);
-  assert.ok(!shipping.send(chat, false, true, null));
+  // Also without a connection: it is said before the click that sends.
+  assert.ok(!shipping.send(chat, false, false, null));
   assert.match(shipping.tray(chat)!.problem!, /endereços/);
   assert.equal(asked.length, 0);
   assert.ok(shipping.send(chat, false, true, null), 'the person saw it');
@@ -260,6 +308,35 @@ test('a name keeps its ending and never holds a folder', () => {
   const long = nameOf({ name: `${'ã'.repeat(300)}.pdf` });
   assert.ok(new TextEncoder().encode(long).length <= 255);
   assert.ok(long.endsWith('.pdf'));
+});
+
+test('nothing about a photo stays in it but its colors', () => {
+  const part = (kind: number, text: string) => [
+    0xff,
+    kind,
+    0,
+    text.length + 2,
+    ...new TextEncoder().encode(text),
+  ];
+  const start = [0xff, 0xd8, ...part(0xe0, 'JFIF')];
+  const colors = part(0xe2, 'ICC_PROFILE\0sRGB');
+  // The mark of another part, inside the image, is not one.
+  const image = [...part(0xda, 'x'), 1, 0xff, 0xe1, 2, 0xff, 0xd9];
+  const photo = [
+    ...start,
+    ...part(0xe1, 'Exif\0\0GPS'),
+    ...part(0xe2, 'MPF\0other'),
+    ...colors,
+    ...part(0xed, 'Photoshop'),
+    ...part(0xfe, 'comment'),
+    ...image,
+  ];
+  assert.deepEqual(
+    [...bare(Uint8Array.from(photo))],
+    [...start, ...colors, ...image],
+  );
+  for (const broken of [[], start, [1, 2, 3, 4, 5, 6]])
+    assert.throws(() => bare(Uint8Array.from(broken)));
 });
 
 test('a photo is made smaller, never larger', () => {
