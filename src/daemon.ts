@@ -203,6 +203,9 @@ export async function runDaemon(
               throw new CommandError(
                 'PRECONDITION_FAILED',
                 'Daemon is stopping',
+                {
+                  details: { reason: 'runtime-stopping' },
+                },
               );
           },
           streamUntil: left.signal,

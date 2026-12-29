@@ -231,6 +231,7 @@ test('a stop while the file comes in ends it, and nothing is recorded', async ()
   assert.partialDeepStrictEqual(await sending.line(), {
     ok: false,
     code: 'PRECONDITION_FAILED',
+    details: { reason: 'runtime-stopping' },
   });
   await stopping;
   const store = new Store(runtime.directory);

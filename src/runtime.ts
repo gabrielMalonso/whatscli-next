@@ -973,7 +973,9 @@ export function createRuntime(
             'Network access is disabled; restart without --offline (probe: use --connect)',
           );
         if (stopped)
-          throw new CommandError('PRECONDITION_FAILED', 'Runtime is stopping');
+          throw new CommandError('PRECONDITION_FAILED', 'Runtime is stopping', {
+            details: { reason: 'runtime-stopping' },
+          });
         if (
           recovery.state === 'intervention-required' &&
           (recovery.reason === 'socket-creation-failed' ||

@@ -87,7 +87,9 @@ export class MediaService {
 
   stop(): void {
     this.ending.abort(
-      new CommandError('PRECONDITION_FAILED', 'Daemon is stopping'),
+      new CommandError('PRECONDITION_FAILED', 'Daemon is stopping', {
+        details: { reason: 'runtime-stopping' },
+      }),
     );
   }
 
