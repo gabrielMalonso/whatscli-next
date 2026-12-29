@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  draft,
   inConversation,
   messageWith,
   openChat,
@@ -120,5 +121,143 @@ scenario(
     await page.find('button', 'Tocar');
     // At once: later it would have ended by itself.
     assert.deepEqual(await page.all('button', 'Pausar'), []);
+  },
+);
+
+scenario(
+  'after a click a video obeys the space bar and the arrows, an audio the space bar, and the text box gets nothing',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    // The last one is broken, and this one plays also without a decoder of H.264.
+    const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
+    // What a click does on a Mac: the messages have the keyboard, and it stays with them.
+    const toMessages = () =>
+      page.run(() =>
+        document.querySelector<HTMLElement>('.conversation .area')!.focus(),
+      );
+    await page.run(() =>
+      addEventListener('mousedown', (event) => event.preventDefault()),
+    );
+    await toMessages();
+    await page.clickOn(start);
+    // Looked for each time: the app takes it away when the player refuses it.
+    const video = () =>
+      until('the video', () =>
+        page.run(
+          () => document.querySelector('video') as unknown as Element | null,
+        ),
+      );
+    const now = async () =>
+      page.run(
+        (video) => {
+          const { paused, currentTime } = video as HTMLVideoElement;
+          return { paused, currentTime };
+        },
+        (await video()) as unknown,
+      );
+    const paused = (wanted: boolean) =>
+      until(wanted ? 'the pause' : 'it playing', async () => {
+        const { paused, currentTime } = await now();
+        return paused === wanted && currentTime > 0;
+      });
+    const press = (key: string) => page.type(key).then(() => page.drawn());
+    await paused(false);
+    await press(' ');
+    await paused(true);
+
+    await toMessages();
+    await page.clickOn(await video());
+    await paused(false);
+    await press(' ');
+    await paused(true);
+    const { currentTime } = await now();
+    await page.press('ArrowRight');
+    await until(
+      '5 seconds more',
+      async () => Math.abs((await now()).currentTime - currentTime - 5) < 0.01,
+    );
+    await page.press('ArrowLeft');
+    await until(
+      '5 seconds less',
+      async () => Math.abs((await now()).currentTime - currentTime) < 0.01,
+    );
+
+    await toMessages();
+    await page.click('button', 'Tocar');
+    await page.find('button', 'Pausar');
+    await press(' ');
+    await page.gone('button', 'Pausar');
+    assert.equal((await now()).paused, true);
+
+    // Reached with Tab, a control has its own keys: nothing stops them on their way.
+    await page.clickOn(await video());
+    await paused(false);
+    await press(' ');
+    await paused(true);
+    await page.run(() =>
+      addEventListener('keydown', ({ key }) => {
+        if (key === ' ') document.body.dataset.passed = 'yes';
+      }),
+    );
+    await page.press('Tab');
+    await press(' ');
+    assert.equal(await page.run(() => document.body.dataset.passed), 'yes');
+    assert.equal(await draft(page), '');
+  },
+);
+
+/** The message that something is in. */
+const rowOf = (page: Page, inside: Element): Promise<Element> =>
+  page.run(
+    (inside) =>
+      (inside as HTMLElement).closest('[data-key]') as unknown as Element,
+    inside as unknown,
+  );
+
+scenario(
+  'a video that the player refuses is tried again without another download, and then offers a way out',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    const videos = await page.all('button', 'Tocar o vídeo');
+    /** The player takes a file that does not exist this many times, instead of the real one. */
+    const refuse = (times: number) =>
+      page.run((times) => {
+        const { set } = Object.getOwnPropertyDescriptor(
+          HTMLMediaElement.prototype,
+          'src',
+        )!;
+        Object.defineProperty(HTMLVideoElement.prototype, 'src', {
+          configurable: true,
+          set(this: HTMLVideoElement, url: string) {
+            set!.call(this, times-- > 0 ? 'blob:nothing' : url);
+          },
+        });
+      }, times);
+    // The last one is broken, and this one plays also without a decoder of H.264.
+    const start = videos.at(-2)!;
+    const row = await rowOf(page, start);
+    await refuse(3);
+    await page.clickOn(start);
+    await page.see('O vídeo não abriu', row);
+    await page.find('button', 'Salvar', row);
+    await refuse(2);
+    await page.click('button', 'Tentar de novo', row);
+    await until('it playing', () =>
+      page.run(
+        (row) =>
+          ((row as HTMLElement).querySelector('video')?.currentTime ?? 0) > 0.1,
+        row as unknown,
+      ),
+    );
+
+    const brought = account.commands
+      .filter(({ command }) => command === 'download')
+      .map(({ messageId }) => messageId);
+    assert.deepEqual(brought, [...new Set(brought)]);
   },
 );
