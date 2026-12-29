@@ -2365,6 +2365,11 @@ export class Store {
     return this.history.withOwnMedia(message);
   }
 
+  /** The chat whose message a send cites: naming a number also finds one under the person's LID. */
+  citedChat(jid: string, id: string): string {
+    return (isPn(jid) && this.stored.otherHalfOf({ jid, id })) || jid;
+  }
+
   messageRowid(key: WAMessageKey): number | undefined {
     const row = this.stored.messageRow(key);
     return row && Number(row.rowid);
