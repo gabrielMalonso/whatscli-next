@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { AccountView } from '../accounts.ts';
+import { onChanged } from '../bridge.ts';
+import type { Shipping } from '../sending/shipping.ts';
+import type { History } from './history.ts';
+import { itemsOf } from './message.ts';
+import type { Message, Sender } from './message.ts';
+import type { People } from './people.ts';
+import { withOutgoing } from './writing.ts';
+import type { Writing } from './writing.ts';
+
+/**
+ * What an open chat shows: its messages with those on their way, kept up to date while it is
+ * open. The effects run in this order.
+ */
+export function useReading({
+  account,
+  history,
+  people,
+  writing,
+  shipping,
+  messageId,
+  turn,
+}: {
+  account: AccountView;
+  history: History;
+  people: People;
+  writing: Writing;
+  shipping: Shipping;
+  /** The message to open at, or null for the newest. */
+  messageId: string | null;
+  /** Changes when the same message is chosen again. */
+  turn: number;
+}) {
+  const id = account.account;
+  const { jid } = history;
+  const view = useSyncExternalStore(history.subscribe, history.snapshot);
+  const version = useSyncExternalStore(people.subscribe, people.snapshot);
+  const connected = account.status === 'connected';
+
+  useEffect(() => {
+    history.setOpen(true);
+    return () => history.setOpen(false);
+  }, [history]);
+  useEffect(() => {
+    if (!connected) return;
+    void history.refresh();
+    return onChanged(id, () => void history.refresh());
+  }, [history, id, connected]);
+  useEffect(() => {
+    if (messageId !== null) history.seek(messageId, turn);
+  }, [history, messageId, turn]);
+
+  const senderOf = useCallback(
+    (message: Message): Sender =>
+      !message.fromMe
+        ? 'other'
+        : message.id !== null && people.isAgent(message.id)
+          ? 'agent'
+          : 'own',
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
+    [people, version],
+  );
+  // Both addresses of a proven person, and only those the runtime named.
+  const joined = view.chat?.joined ?? [];
+  const named = (joined.includes(jid) ? joined : [jid]).join(' ');
+  const jids = useMemo(() => named.split(' '), [named]);
+  const outbox = useSyncExternalStore(writing.subscribe, writing.outbox);
+  const shipments = useSyncExternalStore(shipping.subscribe, shipping.outbox);
+  const outgoing = useMemo(
+    () =>
+      [...outbox, ...shipments]
+        .filter((item) => jids.includes(item.jid))
+        .sort((one, other) => one.at - other.at),
+    [outbox, shipments, jids],
+  );
+  // The files chosen under the other address of a person are also for this chat.
+  const holder = useSyncExternalStore(
+    shipping.subscribe,
+    () => jids.find((one) => shipping.tray(one)) ?? jid,
+  );
+  const tray = useSyncExternalStore(shipping.subscribe, () =>
+    shipping.tray(holder),
+  );
+  const { messages, hasOlder, loaded } = view;
+  const keyOf = useCallback(
+    (messageId: string) => people.keyOf(messageId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
+    [people, version],
+  );
+  const items = useMemo(
+    () =>
+      itemsOf(
+        withOutgoing(messages, outgoing, id, hasOlder, keyOf),
+        senderOf,
+        new Date(),
+      ),
+    [messages, outgoing, id, hasOlder, keyOf, senderOf],
+  );
+  useEffect(() => {
+    if (!loaded) return;
+    writing.settle(jid, jids);
+    // Two addresses that joined or separated can change the name on the header.
+    people.reread(jid);
+  }, [writing, people, loaded, jid, jids]);
+  useEffect(() => {
+    if (!loaded) return;
+    writing.listed(jids, messages, keyOf);
+    shipping.listed(jids, messages, keyOf);
+  }, [writing, shipping, loaded, jids, messages, outgoing, keyOf]);
+  // The runtime has it, and the next look at the journal can be a second away.
+  const arrived = outgoing.some(({ messageId }) => messageId !== null);
+  useEffect(() => {
+    if (arrived && connected) void history.refresh();
+  }, [history, arrived, connected]);
+  return { view, senderOf, jids, outgoing, holder, tray, items };
+}

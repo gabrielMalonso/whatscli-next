@@ -11,7 +11,7 @@ import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
-import { call, onChanged } from '../bridge.ts';
+import { call } from '../bridge.ts';
 import { hue, noticeText, saidWithNames } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import { deletable, sameEmoji } from '../actions/doing.ts';
@@ -35,17 +35,18 @@ import { Header, Strips } from './Header.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
 import { menuOf, pinnedMenu, starring } from './menu.ts';
-import { itemsOf, kindOf, pinKey } from './message.ts';
-import type { Item, Message, Sender } from './message.ts';
+import { kindOf, pinKey } from './message.ts';
+import type { Item, Message } from './message.ts';
 import type { People } from './people.ts';
 import { originals } from './quoted.ts';
+import { useReading } from './reading.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import { LinkContext, PeopleContext } from './Text.tsx';
 import { writable } from './address.ts';
 import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
-import { quotable, withOutgoing } from './writing.ts';
+import { quotable } from './writing.ts';
 import type { Writing } from './writing.ts';
 import type { OnFiles } from '../sending/Add.tsx';
 import { ShippingContext } from '../sending/Shipment.tsx';
@@ -127,85 +128,17 @@ function Open({
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
-  const view = useSyncExternalStore(history.subscribe, history.snapshot);
-  const version = useSyncExternalStore(people.subscribe, people.snapshot);
+  const { view, senderOf, jids, outgoing, holder, tray, items } = useReading({
+    account,
+    history,
+    people,
+    writing,
+    shipping,
+    messageId,
+    turn,
+  });
+  const { messages, loaded } = view;
   const connected = account.status === 'connected';
-
-  useEffect(() => {
-    history.setOpen(true);
-    return () => history.setOpen(false);
-  }, [history]);
-  useEffect(() => {
-    if (!connected) return;
-    void history.refresh();
-    return onChanged(id, () => void history.refresh());
-  }, [history, id, connected]);
-  useEffect(() => {
-    if (messageId !== null) history.seek(messageId, turn);
-  }, [history, messageId, turn]);
-
-  const senderOf = useCallback(
-    (message: Message): Sender =>
-      !message.fromMe
-        ? 'other'
-        : message.id !== null && people.isAgent(message.id)
-          ? 'agent'
-          : 'own',
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
-    [people, version],
-  );
-  // Both addresses of a proven person, and only those the runtime named.
-  const joined = view.chat?.joined ?? [];
-  const named = (joined.includes(jid) ? joined : [jid]).join(' ');
-  const jids = useMemo(() => named.split(' '), [named]);
-  const outbox = useSyncExternalStore(writing.subscribe, writing.outbox);
-  const shipments = useSyncExternalStore(shipping.subscribe, shipping.outbox);
-  const outgoing = useMemo(
-    () =>
-      [...outbox, ...shipments]
-        .filter((item) => jids.includes(item.jid))
-        .sort((one, other) => one.at - other.at),
-    [outbox, shipments, jids],
-  );
-  // The files chosen under the other address of a person are also for this chat.
-  const holder = useSyncExternalStore(
-    shipping.subscribe,
-    () => jids.find((one) => shipping.tray(one)) ?? jid,
-  );
-  const tray = useSyncExternalStore(shipping.subscribe, () =>
-    shipping.tray(holder),
-  );
-  const { messages, hasOlder, loaded } = view;
-  const keyOf = useCallback(
-    (messageId: string) => people.keyOf(messageId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
-    [people, version],
-  );
-  const items = useMemo(
-    () =>
-      itemsOf(
-        withOutgoing(messages, outgoing, id, hasOlder, keyOf),
-        senderOf,
-        new Date(),
-      ),
-    [messages, outgoing, id, hasOlder, keyOf, senderOf],
-  );
-  useEffect(() => {
-    if (!loaded) return;
-    writing.settle(jid, jids);
-    // Two addresses that joined or separated can change the name on the header.
-    people.reread(jid);
-  }, [writing, people, loaded, jid, jids]);
-  useEffect(() => {
-    if (!loaded) return;
-    writing.listed(jids, messages, keyOf);
-    shipping.listed(jids, messages, keyOf);
-  }, [writing, shipping, loaded, jids, messages, outgoing, keyOf]);
-  // The runtime has it, and the next look at the journal can be a second away.
-  const arrived = outgoing.some(({ messageId }) => messageId !== null);
-  useEffect(() => {
-    if (arrived && connected) void history.refresh();
-  }, [history, arrived, connected]);
   const online = connected && !!account.online;
   const chat: ChatAddress = { account: id, jids, movedOn: people.movedOn };
   const onReply = useCallback(
