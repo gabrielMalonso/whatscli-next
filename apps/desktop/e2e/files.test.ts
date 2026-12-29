@@ -196,24 +196,34 @@ scenario(
       await page.drawn();
       return page.run(() => document.querySelector('video') === null);
     });
-    // It can play from its start for an instant, until WebKit knows how long it is. One that stays
-    // there never gets ahead of the clock.
-    await page.run(() =>
+    // It never plays from its start, not even until the app hears that WebKit has it.
+    await page.run(() => {
+      const heard: number[] = [];
+      Object.assign(window, { heard });
       addEventListener(
-        'play',
-        () => Object.assign(window, { since: performance.now() }),
+        'loadedmetadata',
+        (event) => event.stopImmediatePropagation(),
         true,
-      ),
-    );
+      );
+      for (const name of ['playing', 'timeupdate'])
+        addEventListener(
+          name,
+          ({ target }) => {
+            const { paused, readyState, currentTime } =
+              target as HTMLVideoElement;
+            if (!paused && readyState > 1) heard.push(currentTime);
+          },
+          true,
+        );
+    });
     await page.click('button', /^Tocar o vídeo/, video);
-    await until('the video to go on from where it was', () =>
-      page.run((row) => {
-        const { since } = window as unknown as { since?: number };
-        const video = (row as HTMLElement).querySelector('video');
-        if (!video || video.paused || !since) return false;
-        return video.currentTime > 1 + (performance.now() - since) / 1000;
-      }, video as unknown),
-    );
+    const heard = await until('the video again', async () => {
+      const times = await page.run(
+        () => (window as unknown as { heard: number[] }).heard,
+      );
+      return times.length > 2 && times;
+    });
+    assert.ok(Math.min(...heard) > 1.5, `played at ${heard.join(', ')}`);
   },
 );
 
