@@ -142,6 +142,10 @@ test('conversations, bubbles and agent-sent messages are shown, and reading send
   // Formatting marks are applied in the list and in quotes, not shown.
   assert.match(text, /na cor carvalho claro,/);
   assert.match(text, /▌ Tem 2,40 m de ponta/);
+  // The marks that WhatsApp shows, each on its own message only.
+  assert.match(text, /Encaminhada.*\n.*Consegui medir a parede/);
+  assert.match(text, /saio às 13h.*Editada {2}\d\d:\d\d/);
+  assert.equal(text.match(/Encaminhada|Editada/g)?.length, 2);
   // The same account wrote this one on a phone.
   assert.match(text, /portaria avisada\./);
   assert.doesNotMatch(text, /agente {2}16:30/);

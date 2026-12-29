@@ -399,6 +399,8 @@ export function messageOutput(
     ) => 'deleted' | 'unknown' | undefined;
     /** An edit envelope whose original is not stored: project its content. */
     edit?: { content: proto.IMessage; target: QuoteReference };
+    /** An edit was applied to the stored message. */
+    edited?: boolean;
     /** Also the thumbnail and the waveform, which only a screen needs. */
     mediaPreview?: boolean;
   } = {},
@@ -411,6 +413,7 @@ export function messageOutput(
   const content = deletion.source
     ? undefined
     : normalizeMessageContent(options.edit?.content ?? message.message);
+  const forwarded = contextOf(content);
   const media =
     content?.documentMessage ??
     content?.imageMessage ??
@@ -432,6 +435,14 @@ export function messageOutput(
     deletion,
     text: messageText(content),
     ...mentionsOf(content),
+    // What WhatsApp writes as "Forwarded" and "Edited"; absent when not seen.
+    ...(forwarded?.isForwarded || forwarded?.forwardingScore
+      ? { forwarded: true as const }
+      : {}),
+    ...(content &&
+    (options.edited || options.edit || message.message?.editedMessage)
+      ? { edited: true as const }
+      : {}),
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,
