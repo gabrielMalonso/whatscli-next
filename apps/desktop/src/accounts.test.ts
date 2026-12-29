@@ -41,6 +41,7 @@ test('each account is read when connected and when it changes, and only it', asy
   const { asked, accounts, counts } = setup();
   accounts.receive({
     type: 'accounts',
+    muted: [],
     accounts: [state('1'), state('2', 'connecting')],
   });
   assert.deepEqual(
@@ -62,7 +63,7 @@ test('each account is read when connected and when it changes, and only it', asy
 
 test('changes during a read cause one more read', async () => {
   const { asked, accounts, counts } = setup();
-  accounts.receive({ type: 'accounts', accounts: [state('1')] });
+  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
   for (let index = 0; index < 5; index++)
     accounts.receive({ type: 'changed', account: '1' });
   assert.equal(asked.length, 1);
@@ -77,7 +78,7 @@ test('changes during a read cause one more read', async () => {
 
 test('a lost account shows no count, even from a late answer', async () => {
   const { asked, accounts, counts } = setup();
-  accounts.receive({ type: 'accounts', accounts: [state('1')] });
+  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
   accounts.receive({ type: 'state', ...state('1', 'wrong-account') });
   asked[0]!.answer(chats(9));
   await settle();

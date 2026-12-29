@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { describe, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { copyText } from '../actions/copy.ts';
@@ -15,18 +16,14 @@ import type { Mark } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
+import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
-import type {
-  Filter,
-  Found as FoundRow,
-  Item,
-  ListModel,
-  Opened,
-} from './model.ts';
+import type { Filter, Item, ListModel, Opened } from './model.ts';
+import type { Found as FoundRow } from './results.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone, listTime, oneLine } from './text.ts';
 import { unreadIn, unreadText } from '../unread.ts';
@@ -107,13 +104,15 @@ export function List({
       )
         return;
       event.preventDefault();
+      // The box is not there among the starred messages.
+      if (model.starred) flushSync(() => model.search(''));
       onSearch();
       search.current?.focus();
       search.current?.select();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onSearch]);
+  }, [model, onSearch]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setHeight(entry!.contentRect.height),
@@ -159,16 +158,26 @@ export function List({
     onOpen();
   };
   const [menu, setMenu] = useState<{
+    label: string;
     items: readonly MenuItem[];
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
+    null,
+  );
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
-    const items = chatItems(item.chat, part);
-    if (items.length) setMenu({ items, at });
+    const { chat } = item;
+    const items = chatItems(chat, part, () => setMuting({ chat, part }));
+    if (items.length) setMenu({ label: 'Conversa', items, at });
+  };
+  /** Out of a search or the starred messages. */
+  const leave = () => {
+    model.search('');
+    box.current?.focus();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
@@ -209,8 +218,7 @@ export function List({
           items.find(({ type }) => type === 'chat' || type === 'found'),
       );
     else if (event.key === 'Escape') {
-      model.search('');
-      box.current?.focus();
+      leave();
     } else if (filter) model.choose(filter[0]);
     else return;
     event.preventDefault();
@@ -243,52 +251,76 @@ export function List({
         item.found.brief.id === opened.messageId;
   return (
     <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
-      <Heading parts={parts} />
-      <div className="search">
-        <Icon name="search" />
-        <input
-          ref={search}
-          type="text"
-          role="combobox"
-          aria-label="Pesquisar conversas e mensagens"
-          aria-controls="chats"
-          aria-expanded="true"
-          aria-autocomplete="list"
-          aria-activedescendant={activeId}
-          placeholder="Pesquisar"
-          autoComplete="off"
-          spellCheck={false}
-          value={model.query}
-          onChange={(event) => model.search(event.target.value)}
-        />
-        {model.query && (
-          <button
-            type="button"
-            aria-label="Limpar pesquisa"
-            onClick={() => {
-              model.search('');
-              search.current?.focus();
-            }}
-          >
-            <Icon name="close" />
-          </button>
-        )}
-      </div>
-      <div className="filters" role="group" aria-label="Filtros">
-        {filters.map(([filter, name]) => (
-          <button
-            key={filter}
-            type="button"
-            aria-pressed={!model.searchText && model.filter === filter}
-            onClick={() => model.choose(filter)}
-          >
-            {name}
-            {filter === 'unread' && unread.count > 0 && (
-              <span className="number">{unreadText(unread)}</span>
+      <Heading
+        parts={parts}
+        starred={model.starred}
+        onBack={leave}
+        onOptions={(at) =>
+          setMenu({
+            label: 'Mais opções',
+            items: [
+              {
+                icon: 'star',
+                label: 'Mensagens favoritas',
+                run: () => {
+                  model.showStarred();
+                  box.current?.focus();
+                },
+              },
+            ],
+            at,
+          })
+        }
+      />
+      {!model.starred && (
+        <>
+          <div className="search">
+            <Icon name="search" />
+            <input
+              ref={search}
+              type="text"
+              role="combobox"
+              aria-label="Pesquisar conversas e mensagens"
+              aria-controls="chats"
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-activedescendant={activeId}
+              placeholder="Pesquisar"
+              autoComplete="off"
+              spellCheck={false}
+              value={model.query}
+              onChange={(event) => model.search(event.target.value)}
+            />
+            {model.query && (
+              <button
+                type="button"
+                aria-label="Limpar pesquisa"
+                onClick={() => {
+                  model.search('');
+                  search.current?.focus();
+                }}
+              >
+                <Icon name="close" />
+              </button>
             )}
-          </button>
-        ))}
-      </div>
+          </div>
+          <div className="filters" role="group" aria-label="Filtros">
+            {filters.map(([filter, name]) => (
+              <button
+                key={filter}
+                type="button"
+                aria-pressed={!model.searchText && model.filter === filter}
+                onClick={() => model.choose(filter)}
+              >
+                {name}
+                {filter === 'unread' && unread.count > 0 && (
+                  <span className="number">{unreadText(unread)}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <Missing parts={parts} />
       {problems.length > 0 && (
         <p className="notice" role="alert">
@@ -303,7 +335,13 @@ export function List({
         id="chats"
         className="rows"
         role="listbox"
-        aria-label={model.searchText ? 'Resultados' : 'Conversas'}
+        aria-label={
+          model.starred
+            ? 'Mensagens favoritas'
+            : model.searchText
+              ? 'Resultados'
+              : 'Conversas'
+        }
         aria-activedescendant={activeId}
         tabIndex={0}
         onScroll={(event) => {
@@ -385,30 +423,73 @@ export function List({
       </div>
       {menu && (
         <Menu
-          label="Conversa"
+          label={menu.label}
           items={menu.items}
           at={menu.at}
           onClose={closeMenu}
+        />
+      )}
+      {muting && (
+        <Muting
+          onMute={(lasts) => {
+            const { account, mutes, doing } = muting.part;
+            void mutes.set(account.account, muting.chat.jids, lasts, doing);
+          }}
+          onClose={() => setMuting(null)}
         />
       )}
     </section>
   );
 }
 
-/** Whose list this is. */
-function Heading({ parts }: { parts: readonly Part[] }) {
+/** Whose list this is, and what else it can show. */
+function Heading({
+  parts,
+  starred,
+  onBack,
+  onOptions,
+}: {
+  parts: readonly Part[];
+  starred: boolean;
+  onBack: () => void;
+  onOptions: (at: MenuPlace) => void;
+}) {
   const [{ account }] = parts as [Part];
-  return parts.length > 1 ? (
+  const several = parts.length > 1;
+  const name = several ? 'Todas' : account.name;
+  return (
     <header>
-      <h1>Todas</h1>
-      <p>{parts.length} contas</p>
-    </header>
-  ) : (
-    <header>
-      <h1>{account.name}</h1>
-      <p title={account.host ?? undefined}>
-        {formatPhone(`+${account.account}`)}
-      </p>
+      {starred && (
+        <button type="button" aria-label="Voltar às conversas" onClick={onBack}>
+          <Icon name="back" />
+        </button>
+      )}
+      <div>
+        <h1>{starred ? 'Mensagens favoritas' : name}</h1>
+        {starred ? (
+          <p>{name}</p>
+        ) : several ? (
+          <p>{parts.length} contas</p>
+        ) : (
+          <p title={account.host ?? undefined}>
+            {formatPhone(`+${account.account}`)}
+          </p>
+        )}
+      </div>
+      {!starred && (
+        <button
+          type="button"
+          aria-label="Mais opções"
+          aria-haspopup="menu"
+          onClick={(event) => {
+            const { left, bottom } =
+              event.currentTarget.getBoundingClientRect();
+            onOptions({ x: left, y: bottom });
+          }}
+        >
+          <Icon name="options" />
+        </button>
+      )}
     </header>
   );
 }
@@ -435,7 +516,12 @@ function Missing({ parts }: { parts: readonly Part[] }) {
   );
 }
 
-function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
+function chatItems(
+  chat: ChatRow,
+  { account, model, doing, mutes }: Part,
+  /** Asks for how long. */
+  onMute: () => void,
+): MenuItem[] {
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
@@ -455,6 +541,21 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
           },
         ]
       : [];
+  const muted = mutes.has(account.account, chat.jids);
+  // Of this app alone, so it needs no connection.
+  const sounds: MenuItem[] = writable(chat.jid)
+    ? [
+        {
+          icon: muted ? 'bell' : 'muted',
+          label: muted
+            ? 'Reativar som das notificações'
+            : 'Silenciar notificações',
+          run: muted
+            ? () => void mutes.set(account.account, chat.jids, null, doing)
+            : onMute,
+        },
+      ]
+    : [];
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -466,13 +567,14 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
         run: mark('archive', archive),
       },
       ...pins,
+      ...sounds,
       {
         icon: read ? 'opened' : 'unopened',
         label: read ? 'Marcar como lida' : 'Marcar como não lida',
         run: mark('mark-read', read),
       },
     );
-  } else items.push(...pins);
+  } else items.push(...pins, ...sounds);
   if (phone && !chat.conflict)
     items.push({
       icon: 'copy',
@@ -537,7 +639,7 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 
 function Chat({
   chat,
-  part: { model, writing },
+  part: { account, model, writing, mutes },
   opened,
 }: {
   chat: ChatRow;
@@ -550,6 +652,9 @@ function Chat({
   const left = useSyncExternalStore(writing.subscribe, () =>
     writing.left(chat.jids),
   );
+  const muted = useSyncExternalStore(mutes.subscribe, () =>
+    mutes.has(account.account, chat.jids),
+  );
   // The open chat shows its own text box.
   const draft = opened && chat.jids.includes(opened.jid) ? null : left;
   const unread = chat.unread === true;
@@ -558,7 +663,7 @@ function Chat({
       <Avatar jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time className={unread ? 'fresh' : ''}>
-        {listTime(chat.timestamp, model.now)}
+        {listTime(chat.shownAt, model.now)}
       </time>
       {draft ? (
         <span className="preview">
@@ -579,8 +684,9 @@ function Chat({
           </bdi>
         </span>
       )}
-      {(unread || chat.pinnedAt !== null) && (
+      {(unread || muted || chat.pinnedAt !== null) && (
         <span className="marks">
+          {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
           {unread && <UnreadMark messages={chat.unreadMessages} />}
         </span>
@@ -601,6 +707,7 @@ function FoundMessage({ found, model }: { found: FoundRow; model: ListModel }) {
         text={text}
         query={query}
         name={model.people.mentioned}
+        author={model.authorOf(found)}
       />
       {archived && (
         <span className="filed">

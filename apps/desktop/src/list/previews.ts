@@ -8,7 +8,14 @@ import { mediaKinds } from './kinds.ts';
 import type { MediaIcon } from './kinds.ts';
 import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
-import { firstName, oneLine, rich, withNames } from './text.ts';
+import {
+  firstName,
+  noticeText,
+  oneLine,
+  pinType,
+  rich,
+  withNames,
+} from './text.ts';
 import type { Span } from './text.ts';
 
 /** Only what one line of the list shows: never the whole message. */
@@ -23,6 +30,8 @@ export type Brief = {
   mentions: readonly string[];
   /** Said by the app, not by the message. */
   note: boolean;
+  /** It pins another message. False for an unpin, and when the runtime does not tell. */
+  pins: boolean;
 };
 /** `target` is null when no loaded message proves what the reaction was for. */
 export type Reaction = {
@@ -74,6 +83,7 @@ function readBrief(value: unknown): Brief {
       : said || file || (waiting ? 'Aguardando esta mensagem' : 'Mensagem'),
     mentions: mentionsOf(row),
     note: deleted || (!said && !file),
+    pins: record(row.pin)?.value === true,
   };
 }
 
@@ -237,6 +247,13 @@ export function preview(
     return line;
   }
   const message = latest?.last === chat.last.id ? latest.message : null;
+  if (chat.last.contentType === pinType) {
+    // Until it is read, it can also be an unpin, which an older runtime lists too.
+    if (!message) return line;
+    const title = group ? null : chat.title;
+    line.text = [{ text: noticeText(message, title, personName) }];
+    return line;
+  }
   const last = message ?? chat.last;
   if (last.fromMe) {
     line.agent = isAgent(last.id);
