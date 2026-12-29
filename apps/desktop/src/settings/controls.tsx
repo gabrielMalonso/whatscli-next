@@ -10,16 +10,19 @@ export type Use = {
   set: Preferences['set'];
 };
 
-/** What an option is: a drawing, a word or two, and in full for a screen reader and the mouse. */
-type Named = { icon: IconName; label: string; full: string };
+/**
+ * What an option is: a drawing, a word or two, and in full for a screen reader and the mouse, when
+ * the words alone say less.
+ */
+type Named = { icon: IconName; label: string; full?: string };
 
 /** An option and its control. It has no sentence that explains it. */
 export function Option({
   icon,
   label,
-  full,
+  full = label,
   children,
-}: Named & { children: ReactNode }) {
+}: Named & { children?: ReactNode }) {
   return (
     <div className="option" title={full}>
       <Icon name={icon} />
@@ -55,7 +58,7 @@ export function Switch({
       <input
         type="checkbox"
         role="switch"
-        aria-label={named.full}
+        aria-label={named.full ?? named.label}
         checked={values[name]}
         disabled={disabled}
         onChange={(event) => void set({ [name]: event.target.checked })}
@@ -64,33 +67,65 @@ export function Switch({
   );
 }
 
+type Choices<Name extends keyof PreferenceValues> = Use & {
+  name: Name;
+  /** What is chosen, for a screen reader. */
+  full: string;
+};
+
 /** One value or another, side by side. */
 export function Either<Name extends keyof PreferenceValues>({
   values,
   set,
   name,
+  full,
   options,
-  ...named
-}: Use &
-  Named & {
-    name: Name;
-    options: readonly [PreferenceValues[Name], string][];
-  }) {
+}: Choices<Name> & {
+  options: readonly [PreferenceValues[Name], string][];
+}) {
   return (
-    <Option {...named}>
-      <span className="either" role="radiogroup" aria-label={named.full}>
-        {options.map(([value, called]) => (
-          <label key={called}>
-            <input
-              type="radio"
-              name={name}
-              checked={values[name] === value}
-              onChange={() => void set({ [name]: value })}
-            />
-            {called}
-          </label>
-        ))}
-      </span>
-    </Option>
+    <span className="either" role="radiogroup" aria-label={full}>
+      {options.map(([value, called]) => (
+        <label key={called}>
+          <input
+            type="radio"
+            name={name}
+            checked={values[name] === value}
+            onChange={() => void set({ [name]: value })}
+          />
+          {called}
+        </label>
+      ))}
+    </span>
+  );
+}
+
+/** One value or another, each with a picture of what it does. */
+export function Cards<Name extends keyof PreferenceValues>({
+  values,
+  set,
+  name,
+  full,
+  options,
+}: Choices<Name> & {
+  options: readonly [PreferenceValues[Name], string, ReactNode][];
+}) {
+  return (
+    <div className="cards" role="radiogroup" aria-label={full}>
+      {options.map(([value, called, picture]) => (
+        <label key={called}>
+          <input
+            type="radio"
+            name={name}
+            checked={values[name] === value}
+            onChange={() => void set({ [name]: value })}
+          />
+          <span className="card" aria-hidden="true">
+            {picture}
+          </span>
+          {called}
+        </label>
+      ))}
+    </div>
   );
 }

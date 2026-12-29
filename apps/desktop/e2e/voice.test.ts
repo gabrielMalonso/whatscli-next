@@ -103,7 +103,9 @@ scenario(
     // So the level there never listens beside it, and what was recorded stays.
     await page.click('button', 'Áudio');
     await until('the level', () =>
-      page.run(() => document.querySelector('.level .lit') !== null),
+      page.run(
+        () => document.querySelector('[role=meter]')!.ariaValueNow !== '0',
+      ),
     );
     assert.deepEqual(await microphones(page), [false, true]);
     await page.press('Escape');

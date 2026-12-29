@@ -41,11 +41,11 @@ System Settings › Notifications decides the rest: whether the app may notify, 
 They are of this app, on this computer. Without a choice, it notifies as described above. The number on the icon never changes with them.
 
 - **Notificações**: off, nothing notifies in any account, and what was on show goes.
-- **Texto**: off, only who wrote. The notifications on show, which can have a text, go too.
-- **Som**: off, the banner still shows. Before macOS 12, it does not show while the window has the keyboard.
+- **Mostrar o texto**: off, only who wrote. The notifications on show, which can have a text, go too.
+- **Som ao receber**: off, the banner still shows. Before macOS 12, it does not show while the window has the keyboard.
 - **Grupos**: off, no group notifies, not even a mention of you.
-- **Silêncio**: from one whole hour to another, by the clock of the computer, also past midnight. What arrives then is not notified later.
-- **Conversas silenciadas**: the muted chats of every account and until when, with "Reativar". Their names come from the runtime, because `muted.json` has none: while an account is down, its row says so. With none, they are not there.
+- **Silêncio**: every day from one whole hour to another, by the clock of the computer, also past midnight, from 1 to 23 hours. It is a band over a day that goes from midday to midday: the mouse drags one end or all of it, and what goes out at one side comes in at the other. By the keyboard, each end moves with the arrows, and three hours with Page Up and Page Down. What arrives then is not notified later.
+- **Conversas silenciadas**: the muted chats of every account and until when, with a cross that brings them back. Their names come from the runtime, because `muted.json` has none: while an account is down, it says so. With none, they are not there.
 
 As with a muted chat, a notification that was there before a silence, or before groups were turned off, stays until it is read, and follows an edit without a sound.
 

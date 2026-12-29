@@ -53,6 +53,13 @@ scenario(
     const page = await world.open();
     await page.resize(960, 740);
     const groq = await Groq.pretend(page);
+    await page.run(() => {
+      Object.assign(window, { asked: 0 });
+      MediaDevices.prototype.getUserMedia = () => {
+        (window as unknown as { asked: number }).asked++;
+        return Promise.reject(new DOMException('', 'NotFoundError'));
+      };
+    });
     await openChat(page, chat);
     await page.find('button', 'Tocar');
     const button = (await page.all('button', 'Transcrever'))[0]!;
@@ -60,7 +67,13 @@ scenario(
     const place = await topOf(page, button);
     await page.clickOn(button);
     await groq.answer(1, { code: 'GROQ_KEY_MISSING', message: 'Falta.' });
-    await page.find('region', 'Transcrição');
+    await page.find('region', 'Áudio');
+    // Nobody asked for the microphone, whose level is in the same section.
+    await page.find('button', 'Testar');
+    assert.equal(
+      await page.run(() => (window as unknown as { asked: number }).asked),
+      0,
+    );
     // It has the keyboard already.
     await page.type('gsk_fictional');
     await page.press('Enter');
@@ -77,8 +90,7 @@ scenario(
     assert.equal(await groq.asked(), 1);
 
     await page.click('button', 'Configurações');
-    await page.click('button', 'Transcrição');
-    await page.see('Chave guardada');
+    await page.click('button', 'Áudio');
     await page.click('button', 'Trocar a chave');
     await page.click('button', 'Criar uma chave na Groq');
     await until('the browser', () => world.opened.length > 0);
