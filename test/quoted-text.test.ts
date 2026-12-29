@@ -225,6 +225,11 @@ test('SDK quoted generation preserves exact direct/group direction and PN/LID au
     [group, false, pn, pn],
     [group, false, lid, lid],
     [group, true, me, me],
+    [lid, true, undefined, myLid],
+    [lid, true, null, myLid],
+    [lid, true, '', myLid],
+    [lid, true, myLid, myLid],
+    [group, true, myLid, myLid],
   ] as const) {
     await t.test(
       `${jid} fromMe=${fromMe} participant=${String(participant)}`,
@@ -293,7 +298,7 @@ test('SDK quoted generation preserves exact direct/group direction and PN/LID au
           assert.equal(f.sends.length, 1);
           assert.equal(
             f.sends[0]?.[2]?.quoted?.key.participant,
-            participant ?? undefined,
+            fromMe && author === myLid ? myLid : (participant ?? undefined),
           );
           const history = (await f.runtime.execute({
             command: 'messages',
@@ -637,11 +642,11 @@ test('colliding IDs never select the first author/direction/chat and group parti
   }
 });
 
-test('insufficient/contradictory authors and own LID quotes refuse explicitly', async () => {
+test('insufficient/contradictory authors refuse explicitly', async () => {
   for (const [jid, participant, self, fromMe] of [
-    [lid, undefined, me, true],
-    [lid, '', me, true],
-    [group, myLid, me, true],
+    [lid, me, me, true],
+    [lid, other, me, true],
+    [pn, myLid, me, true],
     [group, other, me, true],
     [pn, undefined, null, true],
     [pn, null, null, true],

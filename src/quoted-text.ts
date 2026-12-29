@@ -1,5 +1,5 @@
 import { getContentType, normalizeMessageContent } from 'baileys';
-import type { WAMessage } from 'baileys';
+import type { Contact, WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import { isLid, isPn } from './identity.js';
 import { messageParticipant } from './output.js';
@@ -43,7 +43,7 @@ export function prepareQuote(
   store: Store,
   jid: string,
   ref: MessageSelector,
-  selfId: string | undefined,
+  me: Pick<Contact, 'id' | 'lid'> | undefined,
 ): QuoteSnapshot {
   if (jid.endsWith('@g.us') && !ref.participant)
     throw new CommandError(
@@ -56,19 +56,24 @@ export function prepareQuote(
   // Only direct chats can lack a separate author. Preserve the stored participant as evidence.
   const authorParticipant =
     (isPn(jid) || isLid(jid)) && participant === '' ? null : participant;
-  const self = selfId ? receiptUserJid(selfId) : undefined;
+  const pn = me?.id ? receiptUserJid(me.id) : undefined;
+  const lid = me?.lid ? receiptUserJid(me.lid) : undefined;
   let author: string;
   if (ref.fromMe) {
-    // The SDK generates own quoted authors from creds.me.id (PN), with an explicit LID TODO.
+    // The account's identity in this chat: its LID in a LID chat, else its number. In a group,
+    // the one the message is stored with.
+    const byLid =
+      isLid(jid) ||
+      (jid.endsWith('@g.us') && lid !== undefined && authorParticipant === lid);
+    const self = byLid ? lid : pn;
     if (
       !self ||
-      !isPn(self) ||
-      isLid(jid) ||
+      !(byLid ? isLid(self) : isPn(self)) ||
       (authorParticipant !== null && authorParticipant !== self)
     ) {
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'Own-message quote requires a known PN author matching the stored identity; own LID quotes are unsupported',
+        "Own-message quote requires the account's own identity in this conversation, matching the stored author",
       );
     }
     author = self;
@@ -130,7 +135,10 @@ export function prepareQuote(
 
 /** Reconstruct only the minimum SDK quote; cryptographic/media fields and quoted chains never enter it. */
 export function quotedMessage(snapshot: QuoteSnapshot): WAMessage {
-  const { reference, text, contentType } = snapshot;
+  const { reference, author, text, contentType } = snapshot;
+  // The SDK names the account's number as the author of every own message. As a participant,
+  // it takes the author it is given.
+  const ownLid = reference.fromMe && isLid(author);
   const message =
     contentType === 'conversation'
       ? { conversation: text }
@@ -145,10 +153,12 @@ export function quotedMessage(snapshot: QuoteSnapshot): WAMessage {
     key: {
       remoteJid: reference.jid,
       id: reference.id,
-      fromMe: reference.fromMe,
-      ...(reference.participant === null
-        ? {}
-        : { participant: reference.participant }),
+      fromMe: reference.fromMe && !ownLid,
+      ...(ownLid
+        ? { participant: author }
+        : reference.participant === null
+          ? {}
+          : { participant: reference.participant }),
     },
     message,
   };

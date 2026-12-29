@@ -29,7 +29,8 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 ## Quoted replies (`send --quote-id`)
 
 - Pass `--quote-id ID --quote-from-me true|false` (add `--quote-participant JID` for groups, even for own messages). Text-only replies; same exact stored conversation only.
-- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, own-LID, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- Your own messages can be quoted too. The quote names the account as WhatsApp does in that conversation: its LID in a LID chat, its number in a chat stored under the number, and in a group the identity the message is stored with.
 
 ## Reactions (`react`)
 

@@ -223,7 +223,7 @@ export function chatWrites({
           quote
             ? {
                 ...sendPreparation,
-                quote: () => prepareQuote(store, command.jid, quote, me()?.id),
+                quote: () => prepareQuote(store, command.jid, quote, me()),
               }
             : sendPreparation,
         );
