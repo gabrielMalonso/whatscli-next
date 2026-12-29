@@ -507,6 +507,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
       : (item.quote.participant ?? item.quote.jid),
     deleted: false,
     text: item.quote.text,
+    mentions: item.quote.mentions,
     contentType: item.quote.contentType,
   },
   cards: [],
@@ -526,6 +527,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
         waveform: null,
       }
     : null,
+  mentions: [],
   reactions: [],
   reaction: null,
 });

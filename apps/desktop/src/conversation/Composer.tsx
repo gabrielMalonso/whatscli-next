@@ -89,6 +89,7 @@ export function Composer({
               participant: null,
               deleted: false,
               text: quote.text,
+              mentions: quote.mentions,
               contentType: quote.contentType,
             }}
             author={authorOf(quote)}

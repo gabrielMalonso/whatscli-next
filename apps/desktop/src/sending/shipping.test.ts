@@ -172,7 +172,7 @@ test('a proven failure is sent again only on request, as a new one', async () =>
   await settled();
   const [item] = shipping.outbox();
   assert.equal(item!.state, 'refused');
-  assert.equal(item!.refusal, 'Não subiu.');
+  assert.equal(item!.refusal, 'não subiu.');
   assert.equal(asked.length, 1);
   shipping.retry(item!.key);
   await settled();

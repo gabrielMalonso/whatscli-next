@@ -88,6 +88,10 @@
     object-fit: contain;
   }
 
+  .tray .note {
+    grid-row: 4;
+  }
+
   .tray .sheet {
     display: grid;
     gap: var(--space);

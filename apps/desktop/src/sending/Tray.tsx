@@ -121,7 +121,7 @@ export function TrayView({
           )
         )}
       </div>
-      {item?.file.note && <p className="size">{item.file.note}</p>}
+      {item?.file.note && <p className="note size">{item.file.note}</p>}
       {item && (
         <textarea
           ref={field}

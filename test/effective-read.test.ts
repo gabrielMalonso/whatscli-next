@@ -557,6 +557,35 @@ test('a newer observed zero replaces an accepted read; a buffered older one does
   }
 });
 
+test('a held-back state never replaces one observed after it, and replaces one observed before it', async () => {
+  const states = [
+    { field: 'unread', on: { unreadCount: 3 }, off: { unreadCount: 0 } },
+    { field: 'archived', on: { archived: true }, off: { archived: false } },
+  ];
+  for (const { field, on, off } of states)
+    for (const latest of [true, false])
+      for (const heldFirst of [true, false]) {
+        const f = fixture(null);
+        try {
+          const [older, newer] = latest ? [off, on] : [on, off];
+          const held = { conditional: onceUpserted };
+          f.ev.buffer();
+          f.ev.emit('chats.update', [
+            { id: jid, ...older, ...(heldFirst ? held : {}) },
+          ]);
+          f.ev.emit('chats.update', [
+            { id: jid, ...newer, ...(heldFirst ? {} : held) },
+          ]);
+          // The SDK applies the held-back update only now.
+          f.ev.emit('chats.upsert', [{ id: jid }]);
+          f.ev.flush();
+          assert.equal((await f.chat())[field], latest);
+        } finally {
+          await f.close();
+        }
+      }
+});
+
 test('a marker captured before the read and applied after it ends the read', async () => {
   const f = fixture();
   try {

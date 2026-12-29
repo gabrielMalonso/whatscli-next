@@ -1717,6 +1717,28 @@ test('issues keep timed history across restarts while activity tracks current st
   }
 });
 
+test('an SDK diagnostic after the runtime stopped is not recorded as an issue', async () => {
+  const f = fixture();
+  try {
+    f.runtime.start();
+    const { logger } = f.latest().config;
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    logger!.warn('failed to sync state from version');
+    await settle();
+    assert.deepEqual(f.runtime.snapshot().issues, [
+      'app-state-sync-incomplete',
+    ]);
+    await f.runtime.stop();
+    logger!.warn('failed to decrypt message');
+    await settle();
+    assert.deepEqual(f.runtime.snapshot().issues, [
+      'app-state-sync-incomplete',
+    ]);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
 test('issue counts read as recent or historical: journal backfill and a scoped 24-hour window', async () => {
   const directory = temporary();
   const day = 24 * 60 * 60 * 1000;

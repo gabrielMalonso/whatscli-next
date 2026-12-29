@@ -29,6 +29,8 @@ export type ReadCommand =
       include?: ('contact' | 'last-message')[];
       unread?: boolean | 'unknown' | 'not-true';
       archived?: boolean | 'unknown' | 'not-true';
+      /** Only chats where a person wrote. An older runtime ignores it. */
+      withMessages?: true;
     }
   | { command: 'status' }
   | { command: 'chat' | 'contact'; jid: string }

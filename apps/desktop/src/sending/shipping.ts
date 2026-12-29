@@ -43,7 +43,10 @@ const reasonOf = (error: unknown): string | null => {
   const own = refusal.code.startsWith('SEND_')
     ? string(fields(error)?.message)
     : null;
-  return own ?? explain(refusal, 'o runtime recusou o arquivo.');
+  // It goes on from "Não enviada:".
+  return own
+    ? own[0]!.toLowerCase() + own.slice(1)
+    : explain(refusal, 'o runtime recusou o arquivo.');
 };
 
 /** The files of one account: one goes at a time, and texts do not wait for them. */
@@ -289,7 +292,7 @@ export class Shipping {
 
   private learn(key: string, record: Record<string, unknown> | null): void {
     if (record?.notSent === 'upload-failed')
-      return this.refuse(key, 'O arquivo não subiu para o WhatsApp.');
+      return this.refuse(key, 'o arquivo não subiu para o WhatsApp.');
     const before = this.find(key);
     if (!before) return;
     const state = outcomeOf(record);
