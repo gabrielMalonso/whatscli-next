@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { RefObject } from 'react';
+import { opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import { EmojiPanel } from './EmojiPanel.tsx';
@@ -14,7 +15,6 @@ export function EmojiButton({
   onOpen: () => void;
 }) {
   const [at, setAt] = useState<MenuPlace | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const onClose = useCallback(() => {
     setAt(null);
     const text = box;
@@ -23,17 +23,14 @@ export function EmojiButton({
   return (
     <>
       <button
-        ref={button}
         type="button"
         className="add face"
         aria-label="Emojis"
         title="Emojis"
-        aria-haspopup="dialog"
-        aria-expanded={!!at}
+        {...opens('dialog')}
         // The text keeps the keyboard, and its caret.
         onMouseDown={(event) => event.preventDefault()}
         onClick={({ currentTarget }) => {
-          if (at) return onClose();
           onOpen();
           const { left, top, width, height } =
             currentTarget.getBoundingClientRect();
@@ -42,6 +39,7 @@ export function EmojiButton({
             x: left + width / 2,
             y: top + height / 2,
             beside: { left: all.left, top: all.top, bottom: all.bottom },
+            opener: currentTarget,
           });
         }}
       >
@@ -51,7 +49,6 @@ export function EmojiButton({
         <EmojiPanel
           kind="emojiUsed"
           at={at}
-          opener={button}
           onPick={(emoji) => write(box.current!, emoji)}
           onClose={onClose}
         />

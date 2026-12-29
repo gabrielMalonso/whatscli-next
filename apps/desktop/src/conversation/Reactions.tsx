@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Floating } from '../actions/Floating.tsx';
+import { below, Floating, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
@@ -45,12 +45,8 @@ export function Reactions({
           type="button"
           tabIndex={-1}
           title="Ver quem reagiu"
-          aria-haspopup="dialog"
-          onClick={(event) => {
-            const { left, bottom } =
-              event.currentTarget.getBoundingClientRect();
-            setAt({ x: left, y: bottom });
-          }}
+          {...opens('dialog')}
+          onClick={(event) => setAt(below(event.currentTarget))}
         >
           {countsOf(reactions).map(([emoji, count]) => (
             <span key={emoji}>

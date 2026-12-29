@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { leave } from '../motion.ts';
 import { Tint, useTint } from '../tint.tsx';
@@ -13,10 +13,28 @@ export type MenuPlace = {
    * is no higher than that room. Without `left`, `x` is its middle.
    */
   beside?: { left?: number; top: number; bottom: number };
+  /** The button that opened it, which also closes it. The right button of the mouse has none. */
+  opener?: HTMLElement | undefined;
+};
+
+/**
+ * For a button that opens one. React writes this once, and `Floating` says there when it is open:
+ * so no button has to know.
+ */
+export const opens = (role: 'menu' | 'dialog') =>
+  ({ 'aria-haspopup': role, 'aria-expanded': false }) as const;
+
+/** Where a menu opens: below its button. */
+export const below = (opener: HTMLElement): MenuPlace => {
+  const { left, bottom } = opener.getBoundingClientRect();
+  return { x: left, y: bottom, opener };
 };
 
 /** Gives the box the place and, beside something, the greatest height that `at` asks for. */
-function settle(element: HTMLElement, { x, y, beside }: MenuPlace): void {
+function settle(
+  element: HTMLElement,
+  { x, y, beside, opener }: MenuPlace,
+): void {
   const { style } = element;
   const { innerWidth, innerHeight } = window;
   // Its own size: it is drawn smaller while it grows.
@@ -35,6 +53,14 @@ function settle(element: HTMLElement, { x, y, beside }: MenuPlace): void {
       Math.min(beside.left ?? x - width / 2, innerWidth - width - gap),
     );
     top = up ? above - element.offsetHeight : beside.bottom;
+  } else if (opener && top < y) {
+    // Without room below its button it goes above, or else beside: never over what closes it.
+    const button = opener.getBoundingClientRect();
+    if (button.top >= element.offsetHeight) {
+      y = button.top;
+      top = y - element.offsetHeight;
+    } else if (button.right + width <= innerWidth) left = button.right;
+    else left = Math.max(0, button.left - width);
   }
   style.left = `${left}px`;
   style.top = `${top}px`;
@@ -43,7 +69,7 @@ function settle(element: HTMLElement, { x, y, beside }: MenuPlace): void {
 
 /**
  * A small box over the window, near what was clicked. It has the keyboard while it is open.
- * Esc, a click elsewhere or a scroll closes it with nothing done.
+ * Esc, a click elsewhere or on what opened it, or a scroll closes it with nothing done.
  */
 export function Floating({
   role,
@@ -52,7 +78,7 @@ export function Floating({
   onClose,
   onKey,
   className = '',
-  opener,
+  stays = false,
   children,
 }: {
   role: 'menu' | 'dialog';
@@ -61,8 +87,8 @@ export function Floating({
   onClose: () => void;
   onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
   className?: string;
-  /** What opens and closes it. It then goes on over what scrolls. */
-  opener?: RefObject<HTMLElement | null>;
+  /** Also when what is under it scrolls. */
+  stays?: boolean;
   children: ReactNode;
 }) {
   const color = useTint();
@@ -70,7 +96,9 @@ export function Floating({
   useLayoutEffect(() => {
     const element = box.current!;
     settle(element, at);
-    const before = document.activeElement;
+    const { activeElement } = document;
+    // On a Mac, a click gives no button the keyboard.
+    const before = activeElement === document.body ? at.opener : activeElement;
     (element.querySelector('input') ?? element).focus();
     return () => {
       // Unless what was chosen gave the keyboard to something else.
@@ -81,6 +109,14 @@ export function Floating({
         before.focus({ preventScroll: true });
     };
   }, [at]);
+  const { opener } = at;
+  useLayoutEffect(() => {
+    opener?.setAttribute('aria-expanded', 'true');
+    // Unless it became another button, which opens nothing.
+    return () => {
+      if (opener?.ariaExpanded) opener.ariaExpanded = 'false';
+    };
+  }, [opener]);
   useLayoutEffect(() => {
     const element = box.current!;
     return () => leave(element, `menu-box ${className}`);
@@ -88,26 +124,39 @@ export function Floating({
   useEffect(() => {
     const outside = (event: Event) => {
       const target = event.target as Node;
-      if (![box, opener].some((part) => part?.current?.contains(target)))
-        onClose();
+      if (box.current!.contains(target)) return;
+      // That waits for its click, or the click would open it again.
+      if (event.type === 'pointerdown' && opener?.contains(target)) return;
+      onClose();
+    };
+    const again = (event: Event) => {
+      if (!opener?.contains(event.target as Node)) return;
+      // The button does not hear of it, nor does it take the keyboard.
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === 'click') onClose();
     };
     const events = [
       'pointerdown',
       'contextmenu',
       // A scroll moves what the box is about away from it.
-      ...(opener ? [] : ['wheel' as const]),
+      ...(stays ? [] : ['wheel' as const]),
     ] as const;
     for (const name of events)
       window.addEventListener(name, outside, { capture: true });
+    window.addEventListener('mousedown', again, { capture: true });
+    window.addEventListener('click', again, { capture: true });
     window.addEventListener('blur', onClose);
     window.addEventListener('resize', onClose);
     return () => {
       for (const name of events)
         window.removeEventListener(name, outside, { capture: true });
+      window.removeEventListener('mousedown', again, { capture: true });
+      window.removeEventListener('click', again, { capture: true });
       window.removeEventListener('blur', onClose);
       window.removeEventListener('resize', onClose);
     };
-  }, [onClose, opener]);
+  }, [onClose, opener, stays]);
   return createPortal(
     <Tint color={color}>
       <div
@@ -121,7 +170,13 @@ export function Floating({
           // Every key is the box's while it is open, so none reaches the list or a text box.
           event.stopPropagation();
           if (event.ctrlKey || event.metaKey || event.altKey) return;
-          if (event.key === 'Escape' || event.key === 'Tab') {
+          // With nothing chosen yet, the key that opened it closes it, but not while it is held.
+          const again =
+            /^(Enter| )$/.test(event.key) &&
+            !!opener &&
+            !event.repeat &&
+            event.target === event.currentTarget;
+          if (event.key === 'Escape' || event.key === 'Tab' || again) {
             event.preventDefault();
             onClose();
           } else onKey(event);

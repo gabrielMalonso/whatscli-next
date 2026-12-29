@@ -537,7 +537,7 @@
   }
 
   .entry:hover .more,
-  .more:focus-visible {
+  .more:is(:focus-visible, [aria-expanded='true']) {
     opacity: 1;
   }
 

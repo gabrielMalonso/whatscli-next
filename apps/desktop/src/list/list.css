@@ -455,8 +455,8 @@
   transition: opacity var(--time-over);
 }
 
-.row:not(:hover) .when:not(.reached) > .acts,
-.list:not(:focus-within) .row:not(:hover) .when > .acts {
+.row:not(:hover) .when:not(.reached, .held) > .acts,
+.list:not(:focus-within) .row:not(:hover) .when:not(.held) > .acts {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -467,6 +467,7 @@
 }
 
 .row:hover .acts + time,
+.held > .acts + time,
 .list:focus-within .reached > .acts + time {
   opacity: 0;
 }
