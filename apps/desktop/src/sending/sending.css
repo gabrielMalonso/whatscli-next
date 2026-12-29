@@ -31,7 +31,6 @@
     place-items: center;
     width: var(--control);
     height: var(--control);
-    margin-bottom: calc((var(--writing) - var(--control)) / 2);
     padding: 0;
     border-color: transparent;
     background: none;
@@ -53,170 +52,146 @@
     pointer-events: none;
   }
 
-  /* Over the messages and the text box, which wait behind. */
-  .tray {
-    z-index: 1;
-    display: grid;
-    grid-row: messages / end;
-    grid-column: 1;
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
-    grid-template-columns: minmax(0, 1fr);
+  .files {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space);
-    padding: 0 var(--space-large) calc(var(--space) * 1.5);
-    background: var(--pane);
+    /* Two rows and the beginning of a third, which says that there are more. Less in a low window. */
+    max-height: min(2.4 * var(--tile), 30vh);
+    margin: 0;
+    padding: calc(var(--space) / 2);
+    overflow: hidden auto;
+    list-style: none;
   }
 
-  .tray > * {
-    justify-self: center;
-    max-width: 100%;
+  .files .one {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--tile);
+    height: var(--tile);
+    overflow: hidden;
+    border-radius: var(--radius-medium);
+    background: var(--incoming);
+    animation: sending-arrives var(--passing);
   }
 
-  .tray header {
+  .files .sheet {
     display: flex;
     gap: var(--space);
-    align-items: center;
-    justify-self: start;
-    grid-row: 1;
+    width: calc(2.8 * var(--tile));
+    max-width: 100%;
+    padding: 0 calc(var(--space) * 4.5) 0 calc(var(--space) * 1.5);
   }
 
-  .tray header button {
-    display: grid;
-    place-items: center;
+  .files .sheet > .icon {
+    flex: none;
   }
 
-  .tray header div {
+  .files .about {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    flex: 1;
     min-width: 0;
   }
 
-  .tray .from {
-    display: flex;
-    gap: calc(var(--space) * 0.75);
-    align-items: center;
-  }
-
-  .tray > .choices,
-  .tray .problem {
-    grid-row: 2;
-    color: var(--waiting);
-  }
-
-  .tray .shown {
-    display: grid;
-    grid-row: 3;
-    place-items: center;
-    width: 100%;
-    min-height: 0;
-  }
-
-  .tray .shown > img {
-    max-width: 100%;
-    max-height: 100%;
-    min-height: 0;
-    border-radius: var(--radius-medium);
-    object-fit: contain;
-  }
-
-  .tray .warning {
-    grid-row: 4;
-  }
-
-  .tray .sheet {
-    display: grid;
-    gap: var(--space);
-    justify-items: center;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    text-align: center;
-  }
-
-  .tray .sheet .icon {
-    width: calc(var(--icon) * 4);
-    height: calc(var(--icon) * 4);
-  }
-
-  .tray textarea {
-    grid-row: 5;
-    width: 100%;
-    max-width: var(--reading-width);
-    padding: var(--space) var(--space-large);
-    border: 0;
-    border-radius: var(--radius-large);
-    background: var(--incoming);
-    color: var(--text);
-    font: inherit;
-    resize: none;
-  }
-
-  .tray textarea:focus-visible {
-    outline: var(--separator) solid var(--focus);
-  }
-
-  .tray footer {
-    display: grid;
-    grid-row: 6;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-large);
-    align-items: center;
-    width: 100%;
-  }
-
-  .strip-of-files {
-    display: flex;
-    gap: var(--space);
-    align-items: center;
-    overflow-x: auto;
-    padding: var(--space) 0;
-  }
-
-  .one {
-    position: relative;
-    flex: none;
-  }
-
-  .strip-of-files button:not(.take-out) {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: var(--writing);
-    height: var(--writing);
+  .files .file {
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .files .look {
+    width: 100%;
+    height: 100%;
     padding: 0;
+    border: 0;
     border-radius: var(--radius-medium);
+    cursor: pointer;
   }
 
-  .strip-of-files [aria-current='true'] {
-    border: var(--ring) solid var(--main);
+  .files .look:focus-visible {
+    outline-offset: calc(-1 * var(--ring));
   }
 
-  .strip-of-files img {
+  .files img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
 
-  .take-out {
+  .files .take-out,
+  .files .risk,
+  .files .length {
     position: absolute;
-    top: calc(-1 * var(--space) / 2);
-    right: calc(-1 * var(--space) / 2);
-    display: grid;
-    padding: 0;
-  }
-
-  .tray .send {
     display: grid;
     place-items: center;
-    width: var(--control);
-    height: var(--control);
-    padding: 0;
     border: 0;
-    background: var(--main);
-    color: var(--on-main);
+    border-radius: var(--radius-small);
+    background: var(--over-photo);
   }
 
-  .tray .send:disabled {
-    background: var(--chosen);
-    color: var(--main-text);
+  .files .take-out,
+  .files .risk {
+    right: calc(var(--space) / 2);
+    width: calc(var(--space) * 3);
+    height: calc(var(--space) * 3);
+    padding: 0;
+  }
+
+  .files .take-out {
+    top: calc(var(--space) / 2);
+  }
+
+  .files .take-out:hover {
+    background: var(--background);
+  }
+
+  .files .risk {
+    bottom: calc(var(--space) / 2);
+    color: var(--waiting);
+  }
+
+  .files .length {
+    bottom: calc(var(--space) / 2);
+    left: calc(var(--space) / 2);
+    display: flex;
+    gap: calc(var(--space) / 4);
+    padding: 0 calc(var(--space) / 2);
+    font-size: var(--font-size-small);
+  }
+
+  .files .waits {
+    color: var(--text-soft);
+    animation: sending-waits 1.2s infinite alternate;
+  }
+
+  .composer .place {
+    display: flex;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    padding: calc(var(--space) / 2) var(--space) 0;
+    color: var(--waiting);
+    font-size: var(--font-size-small);
+  }
+}
+
+@keyframes sending-arrives {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes sending-waits {
+  to {
+    background: var(--surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation .files .waits {
+    animation: none;
   }
 }

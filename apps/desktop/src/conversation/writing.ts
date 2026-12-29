@@ -246,6 +246,17 @@ export class Writing {
     });
   }
 
+  /** What the box held went out with a file. */
+  empty(jid: string): void {
+    this.notices.delete(jid);
+    this.put(jid, this.addressOf(jid), {
+      text: '',
+      quote: null,
+      joined: false,
+      refused: false,
+    });
+  }
+
   /**
    * Sends what the box holds, once, and empties it at once, so a second Enter finds nothing.
    * Returns whether something went out.
@@ -284,13 +295,7 @@ export class Writing {
       messageId: null,
     };
     this.outgoing = [...this.outgoing, item];
-    this.notices.delete(jid);
-    this.put(jid, item.writtenFor, {
-      text: '',
-      quote: null,
-      joined: false,
-      refused: false,
-    });
+    this.empty(jid);
     const line = this.lines.get(jid);
     if (line) line.push({ item, quote: selector });
     else {
@@ -361,11 +366,17 @@ export class Writing {
       this.update(key, change);
   }
 
+  /** The text of files that were given up, back where it was written. */
+  takeBack(items: readonly Outgoing[]): void {
+    this.putBack(items);
+    // The two addresses can have separated while it was on its way.
+    if (this.shown !== null)
+      this.settle(this.shown, this.pairs.get(this.shown)!);
+    this.changed();
+  }
+
   /** Puts messages of one chat back where they were written, in order, before anything newer. */
-  private refuse(items: readonly Outgoing[], refusal: Refusal): void {
-    const [{ from, quote }] = items as [Outgoing];
-    const keys = new Set(items.map(({ key }) => key));
-    this.outgoing = this.outgoing.filter(({ key }) => !keys.has(key));
+  private putBack(items: readonly Outgoing[]): void {
     for (const item of items.toReversed()) {
       const newer = this.drafts.get(item.writtenFor);
       this.drafts.set(item.writtenFor, {
@@ -374,10 +385,18 @@ export class Writing {
         joined: item.joined || !!newer?.joined,
         refused: true,
       });
+      const { from } = item;
       const jids = this.pairs.get(from) ?? [from];
       if (!this.draft(from) && jids.includes(item.writtenFor))
         this.boxes.set(from, item.writtenFor);
     }
+  }
+
+  private refuse(items: readonly Outgoing[], refusal: Refusal): void {
+    const [{ from, quote }] = items as [Outgoing];
+    const keys = new Set(items.map(({ key }) => key));
+    this.outgoing = this.outgoing.filter(({ key }) => !keys.has(key));
+    this.putBack(items);
     const others = items.length > 1 ? 'Não enviadas' : 'Não enviada';
     // The runtime names no reason when it refuses the quote itself.
     const problem =

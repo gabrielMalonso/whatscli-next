@@ -5,7 +5,7 @@
   /* The header and what can stand under it, then the messages and the text box. */
   grid-template-rows:
     auto auto auto auto [messages] minmax(0, 1fr)
-    [writing] auto [end];
+    [writing] auto;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -125,7 +125,6 @@
 
   .history {
     position: relative;
-    /* The files about to be sent cover it, in the same place. */
     grid-area: messages / 1;
     min-height: 0;
   }

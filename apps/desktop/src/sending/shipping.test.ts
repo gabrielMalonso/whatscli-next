@@ -22,6 +22,7 @@ type Asked = {
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 function start() {
+  const givenBack: string[] = [];
   const asked: Asked[] = [];
   const stopped: string[] = [];
   const consulted: string[] = [];
@@ -34,6 +35,7 @@ function start() {
           asked.push({ request, blob, progress, answer, fail }),
         ),
       stop: (ticket) => stopped.push(ticket),
+      giveBack: (_account, { text }) => givenBack.push(text),
       call: (_account, command) => {
         const { key } = command as { key: string };
         consulted.push(key);
@@ -74,7 +76,7 @@ function start() {
     '12025550100',
     () => 1_000_000,
   );
-  return { shipping, asked, stopped, consulted, urls, records };
+  return { shipping, asked, givenBack, stopped, consulted, urls, records };
 }
 
 const photo = (name = 'praia.jpg') =>
@@ -82,7 +84,7 @@ const photo = (name = 'praia.jpg') =>
 const pdf = (name = 'exame.pdf') =>
   new File(['%PDF'], name, { type: 'application/pdf' });
 const names = (shipping: Shipping, jid = chat) =>
-  shipping.tray(jid)?.items.map(({ file }) => file.name);
+  shipping.tray(jid)?.items.map(({ name }) => name);
 
 test('choosing files sends nothing, and they stay in their own chat', async () => {
   const { shipping, asked } = start();
@@ -99,10 +101,10 @@ test('a photo goes remade, and as a document it goes as it is, with a warning', 
   await shipping.add(chat, false, [file], 'media');
   await shipping.add(chat, false, [file], 'document');
   const [remade, whole] = shipping.tray(chat)!.items;
-  assert.equal(remade!.file.note, null);
-  assert.match(whole!.file.note!, /lugar/);
-  shipping.caption(chat, remade!.file.id, ' Olha ');
-  assert.ok(shipping.send(chat, false, true, null));
+  assert.deepEqual([remade!.note, remade!.place], [null, false]);
+  assert.match(whole!.note!, /lugar/);
+  assert.ok(whole!.place);
+  assert.ok(shipping.send(chat, false, true, null, ' Olha '));
   const { key, ...request } = asked[0]!.request;
   assert.ok(key);
   assert.deepEqual(request, {
@@ -129,7 +131,7 @@ test('what cannot be a photo goes as a document, and says so', async () => {
     new File(['tiff'], 'd.tiff', { type: 'image/tiff' }),
   ];
   await shipping.add(chat, false, files, 'media');
-  for (const { file } of shipping.tray(chat)!.items) {
+  for (const file of shipping.tray(chat)!.items) {
     assert.equal(file.kind, 'document');
     assert.match(file.note!, /pode levar o lugar/);
   }
@@ -137,7 +139,7 @@ test('what cannot be a photo goes as a document, and says so', async () => {
   // Where the system opens it, it goes as a photo.
   const heic = new File(['iPhone'], 'e.HEIC');
   await shipping.add(other, false, [heic], 'media');
-  assert.equal(shipping.tray(other)!.items[0]!.file.kind, 'image');
+  assert.equal(shipping.tray(other)!.items[0]!.kind, 'image');
 });
 
 test('a video goes as it is with its beginning, and an audio without a caption', async () => {
@@ -146,10 +148,9 @@ test('a video goes as it is with its beginning, and an audio without a caption',
   const audio = new File(['song'], 'b.mp3', { type: 'audio/mpeg' });
   await shipping.add(chat, false, [video, audio], 'media');
   const [film, song] = shipping.tray(chat)!.items;
-  assert.match(film!.file.note!, /pode levar o lugar/);
-  shipping.caption(chat, film!.file.id, 'A festa');
-  shipping.caption(chat, song!.file.id, 'Não vai');
-  shipping.send(chat, false, true, null);
+  assert.match(film!.note!, /pode levar o lugar/);
+  assert.equal(song!.note, null);
+  shipping.send(chat, false, true, null, 'A festa');
   asked[0]!.answer({ acceptance: 'server-ack' });
   await settled();
   const requests = asked.map(({ request: { key: _key, ...rest } }) => rest);
@@ -184,12 +185,12 @@ test('what this system or WhatsApp does not play goes as a document', async () =
   await shipping.add(chat, false, files, 'media');
   const { items } = shipping.tray(chat)!;
   assert.deepEqual(
-    items.map(({ file }) => file.kind),
+    items.map(({ kind }) => kind),
     files.map(() => 'document'),
   );
-  for (const { file } of items.slice(0, 2))
+  for (const file of items.slice(0, 2))
     assert.match(file.note!, /pode levar o lugar/);
-  assert.equal(items.at(-1)!.file.note, null);
+  assert.equal(items.at(-1)!.note, null);
 });
 
 const entry = (isDirectory: boolean) => ({
@@ -286,6 +287,57 @@ test('a proven failure is sent again only on request, as a new one', async () =>
   await settled();
   assert.equal(asked.length, 2);
   assert.notEqual(asked[1]!.request.key, item!.key);
+});
+
+const quoted = {
+  message: { jid: chat, text: 'Oi' } as Message,
+  selector: { id: 'Q', fromMe: false },
+};
+
+test('one text goes once, with the answer or not, in the first file that takes it', async () => {
+  const { shipping, asked, givenBack } = start();
+  const song = new File(['song'], 'b.mp3', { type: 'audio/mpeg' });
+  await shipping.add(chat, false, [song, photo(), pdf()], 'media');
+  shipping.send(chat, false, true, quoted, 'Olha');
+  for (const at of [0, 1, 2]) {
+    if (at === 1)
+      asked[at]!.fail({ code: 'SEND_NOT_UPLOADED', message: 'X', sent: 'no' });
+    else asked[at]!.answer({ acceptance: 'server-ack' });
+    await settled();
+  }
+  assert.deepEqual(
+    asked.map(({ request }) => [request.caption, !!request.quote]),
+    [
+      [undefined, true],
+      ['Olha', false],
+      [undefined, false],
+    ],
+  );
+  // What failed is still there with its text, and only that.
+  const failed = shipping.outbox().filter(({ state }) => state === 'refused');
+  assert.deepEqual(
+    failed.map(({ file, text }) => [file.name, text]),
+    [['praia.jpg', 'Olha']],
+  );
+  // Tried again, it is one more request with it; given up, the text goes back to the box, once.
+  shipping.retry(failed[0]!.key);
+  assert.equal(asked[3]!.request.caption, 'Olha');
+  assert.deepEqual(givenBack, []);
+  asked[3]!.fail({ code: 'CANCELLED', sent: 'no' });
+  await settled();
+  assert.deepEqual(givenBack, ['Olha']);
+  assert.equal(asked.length, 4);
+});
+
+test('a text too long for one message stays, with the files', async () => {
+  const { shipping, asked } = start();
+  await shipping.add(chat, false, [pdf()], 'document');
+  assert.ok(!shipping.send(chat, false, true, null, 'á'.repeat(40_000)));
+  assert.match(shipping.tray(chat)!.problem!, /longo demais/);
+  shipping.dismiss(chat);
+  assert.equal(shipping.tray(chat)!.problem, null);
+  assert.deepEqual(names(shipping), ['exame.pdf']);
+  assert.equal(asked.length, 0);
 });
 
 test('without proof it is asked about under its key, and never sent again', async () => {
@@ -501,6 +553,7 @@ test('a voice message holds the closing until it left or was thrown away', async
       ship: () => new Promise((_, reject) => (fail = reject)),
       stop: () => {},
       call: () => Promise.resolve(null),
+      giveBack: () => {},
       camera: {
         remake: () => Promise.reject(new Error()),
         film: () => Promise.reject(new Error()),

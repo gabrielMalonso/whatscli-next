@@ -91,25 +91,19 @@ scenario(
     await chooseAccount(page, all);
     await openHers(page, second.name);
     await choose(page, 'Escolher: Documento', ['conserto.txt']);
-    await page.find('button', 'Enviar 1');
-    // It says who receives it and from which account; the text box behind it says the account too.
-    const said = await page.run(
-      () => document.querySelector('.tray header')!.textContent,
-    );
-    for (const part of [`Enviar para ${vera}`, second.name, '+1 202 555-0150'])
-      assert.ok(said.includes(part), `${part} is not in: ${said}`);
+    await page.find('button', 'Tirar conserto.txt');
     await fits(page);
 
     // The same person in the other account has no file waiting.
     await openHers(page, first.name);
     assert.equal(await page.sees('conserto.txt', await hers()), false);
-    assert.deepEqual(await page.all('button', 'Enviar 1'), []);
+    assert.deepEqual(await page.all('button', 'Enviar'), []);
 
     await openHers(page, second.name);
     await page.see('conserto.txt', await hers());
-    await page.click('button', 'Enviar 1');
+    await page.click('button', 'Enviar');
     await until('the file to leave', () => second.actions.length === 1);
-    await page.gone('button', 'Enviar 1');
+    await page.gone('button', 'Enviar');
     assert.deepEqual(
       second.actions.map(({ command, jid, fileName, expectAccount }) => [
         command,
@@ -191,7 +185,8 @@ scenario(
     await second.order('uncertain');
     second.holdAnswersTo('send-media', 1);
     await choose(page, 'Escolher: Documento', ['conserto.txt', 'recibo.txt']);
-    await page.click('button', 'Enviar 2');
+    await page.find('button', 'Tirar recibo.txt');
+    await page.click('button', 'Enviar');
     const repair = await messageWith(page, 'conserto.txt');
     const receipt = await messageWith(page, 'recibo.txt');
     await page.see('Enviando ao WhatsApp…', repair);
@@ -199,7 +194,7 @@ scenario(
 
     await openHers(page, first.name);
     await choose(page, 'Escolher: Documento', ['livro.txt']);
-    await page.click('button', 'Enviar 1');
+    await page.click('button', 'Enviar');
     await until('the file of the other account to be delivered', async () => {
       const row = await lastRow(page);
       return row?.text.includes('livro.txt') && row.tick === 'Entregue';

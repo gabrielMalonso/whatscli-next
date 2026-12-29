@@ -166,6 +166,8 @@
   /* The longer side of a photo. */
   --photo-size: 330px;
   --still: 96px;
+  /* A file in the text box. */
+  --tile: 72px;
   --sticker-size: 190px;
   --audio-width: 318px;
   --progress-width: 220px;

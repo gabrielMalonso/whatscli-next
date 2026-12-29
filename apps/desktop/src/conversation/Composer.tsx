@@ -9,6 +9,9 @@ import { RecordingBar, Tool } from '../recording/RecordingBar.tsx';
 import type { Recording } from '../recording/recordings.ts';
 import { Add } from '../sending/Add.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
+import { takesText } from '../sending/attached.ts';
+import { Files } from '../sending/Files.tsx';
+import type { Shipping, Tray } from '../sending/shipping.ts';
 import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
@@ -31,7 +34,9 @@ export function Composer({
   recording,
   onRecord,
   onSendVoice,
-  behind,
+  tray,
+  shipping,
+  holder,
 }: {
   /** The account that answers, when it has to be said. It is that of the chat, always. */
   whose: Named | null;
@@ -50,8 +55,10 @@ export function Composer({
   /** Null until the chat is read. */
   onRecord: (() => void) | null;
   onSendVoice: () => void;
-  /** Something covers it. */
-  behind: boolean;
+  /** The files that wait here, and the address they were chosen under. */
+  tray: Tray | null;
+  shipping: Shipping;
+  holder: string;
 }) {
   const draft = useSyncExternalStore(
     writing.subscribe,
@@ -77,6 +84,7 @@ export function Composer({
   useEffect(() => () => void recording.pause(), [recording]);
   const text = draft?.text ?? '';
   const [tall, row] = useTall(text);
+  const waits = !!tray && (tray.items.length > 0 || tray.preparing > 0);
   const quote = draft?.quote ? latest(draft.quote) : null;
   const cancel = () => {
     writing.quote(jid, null);
@@ -120,7 +128,7 @@ export function Composer({
     </span>
   );
   return (
-    <footer className="composer" inert={behind}>
+    <footer className="composer">
       {notice && (
         <div className="refusal" role="alert">
           <span>{notice}</span>
@@ -133,6 +141,14 @@ export function Composer({
         <div className="refusal" role="alert">
           <span>{voice.problem}</span>
           <button type="button" onClick={() => recording.warn(null)}>
+            Fechar
+          </button>
+        </div>
+      )}
+      {tray?.problem && (
+        <div className="refusal" role="alert">
+          <span>{tray.problem}</span>
+          <button type="button" onClick={() => shipping.dismiss(holder)}>
             Fechar
           </button>
         </div>
@@ -166,6 +182,14 @@ export function Composer({
             </button>
           </div>
         )}
+        {waits && (
+          <Files
+            tray={tray}
+            shipping={shipping}
+            jid={holder}
+            onRemoved={() => box.current?.focus()}
+          />
+        )}
         {speaking && account}
         {speaking ? (
           <RecordingBar
@@ -176,7 +200,7 @@ export function Composer({
             onSend={onSendVoice}
           />
         ) : (
-          <div ref={row} className={tall ? 'typing tall' : 'typing'}>
+          <div ref={row} className={waits || tall ? 'typing tall' : 'typing'}>
             <span className="measure" aria-hidden="true">
               {text.slice(0, lineAtMost)}
             </span>
@@ -192,21 +216,24 @@ export function Composer({
                 rows={1}
                 dir="auto"
                 aria-label="Mensagem"
-                aria-describedby={whose ? 'answers' : undefined}
-                placeholder="Mensagem"
+                aria-describedby={whose ? 'files answers' : 'files'}
+                placeholder={
+                  tray?.items.some(takesText) ? 'Legenda' : 'Mensagem'
+                }
                 value={text}
                 onChange={(event) => writing.write(jid, event.target.value)}
                 onKeyDown={onKeyDown}
               />
             </div>
             {account}
-            {text.trim() ? (
+            {waits || text.trim() ? (
               // Two buttons: with one, the key that sends could go on and record.
               <Tool
                 key="send"
                 icon="send"
                 label="Enviar"
                 className="send"
+                disabled={waits && tray.preparing > 0}
                 onClick={onSend}
               />
             ) : (

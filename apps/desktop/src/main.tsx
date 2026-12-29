@@ -45,6 +45,7 @@ const shippings = new Shippings(
     ship: sendMedia,
     stop: cancelMedia,
     call,
+    giveBack: (account, item) => writings.of(account).takeBack([item]),
     camera: {
       remake,
       film,

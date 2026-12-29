@@ -26,8 +26,6 @@ type Props = {
   place: Place | null;
   /** Where the person is, or null at the end of the conversation. */
   onPlace: (place: Place | null) => void;
-  /** Something covers it. */
-  behind: boolean;
   /** The rows in the document changed. */
   onRows: (items: readonly Item[]) => void;
 };
@@ -230,7 +228,7 @@ export class Scroller extends Component<Props, State> {
     const { leftAt } = this.state;
     const [start, end] = rangeOf(items, this.state);
     return (
-      <div className="history pattern" inert={this.props.behind}>
+      <div className="history pattern">
         <div
           ref={this.area}
           className="area"
