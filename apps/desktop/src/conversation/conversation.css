@@ -37,7 +37,10 @@
   }
 
   h2 {
+    /* As wide as the name: the rest of the bar can drag the window. */
+    width: fit-content;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     font-size: var(--font-size-name);
     font-weight: var(--font-weight-strong);

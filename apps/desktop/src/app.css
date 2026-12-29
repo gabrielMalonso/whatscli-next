@@ -67,7 +67,7 @@ strong {
 /* At the top, clear of the text box, and never in the way of a click. */
 .closing {
   position: fixed;
-  inset: var(--space) var(--space) auto;
+  inset: var(--space) max(var(--space), var(--buttons-width)) auto;
   width: fit-content;
   margin: 0 auto;
   padding: var(--space) var(--space-large);
@@ -84,6 +84,8 @@ strong {
   flex-direction: column;
   gap: calc(var(--space) / 2);
   align-items: center;
+  /* Outside what scrolls, so that no account goes under the buttons of the window. */
+  margin-top: var(--buttons-height);
   padding: calc(var(--space) * 0.75) 0;
   overflow: hidden auto;
   scrollbar-width: none;
@@ -438,6 +440,21 @@ strong {
 .details {
   overflow-y: auto;
   padding: var(--space-page);
+}
+
+/* The only thing in the window, without accounts. */
+#root > .details {
+  padding-top: calc(var(--space-page) + var(--buttons-height));
+}
+
+/* What opens over the window stands below its buttons. A photo or a file takes all of it, around
+   them, and the search window is already as low as a bar. */
+dialog:modal:not(.viewer, .finder) {
+  top: var(--buttons-height);
+}
+
+:root.window-buttons dialog:modal:not(.viewer, .finder) {
+  max-height: calc(100% - var(--buttons-height) - 2 * var(--space-large));
 }
 
 .details h1 {
