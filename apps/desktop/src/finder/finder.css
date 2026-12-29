@@ -162,17 +162,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  > footer {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space) var(--space) var(--space) var(--space-large);
-    border-top: var(--separator) solid var(--line);
-    color: var(--text-soft);
-    font-size: var(--font-size-small);
-  }
-
   button {
     flex: none;
     height: var(--chip);

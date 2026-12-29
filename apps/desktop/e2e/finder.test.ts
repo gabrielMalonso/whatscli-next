@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   chooseAccount,
   draft,
+  finder as name,
   fits,
   inConversation,
   openChat,
@@ -11,7 +12,6 @@ import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
-const name = 'Buscar conversas, mensagens e ações';
 const vera = 'Vera dos Dois Balcões';
 
 async function openFinder(page: Page) {
@@ -88,13 +88,42 @@ scenario(
     await page.find('option', 'Desarquivar', window);
     await page.press('Escape');
 
-    // More than fits is said, and all of it is in the list.
-    window = await openFinder(page);
+    // The button of the list does the same. More than fits is one row away, and then comes as it
+    // is scrolled, without what is after it going too far to reach.
+    await page.resize(960, 640);
+    await page.click('button', 'Buscar');
+    window = await page.find('dialog', name);
     await page.type('assunto');
-    await page.see('Há mais', window);
-    await page.click('button', 'Ver todos os resultados na lista');
+    const found = () =>
+      page.run(
+        () =>
+          document.querySelectorAll(
+            'dialog.finder [aria-label=Mensagens] .avatar',
+          ).length,
+      );
+    await page.click('option', 'Mais mensagens', window);
+    await until('more messages', async () => (await found()) > 20);
+    await until('all of them', async () => {
+      await page.press('ArrowDown');
+      return (await found()) === 60;
+    });
+    assert.deepEqual(await page.all('option', 'Mais mensagens', window), []);
+    // The next one of the same search is where the last one was, also for a fast key.
+    const place = () =>
+      page.run(
+        () =>
+          document.querySelector('.finder [aria-selected=true]')?.id ?? null,
+      );
+    const before = await place();
+    await page.press('Enter');
+    await inConversation(page, 'Dona Marmota');
+    await page.press('Control', 'k');
+    await page.press('ArrowDown');
+    await until('the search again', async () => (await found()) === 60);
+    await until('its place', async () => (await place()) === before);
+    await page.press('Escape');
     await page.gone('dialog', name);
-    await page.find('option', /^Dona Marmota .*Outro assunto/);
+    await openChat(page, 'Capitão Cenoura');
 
     window = await openFinder(page);
     await page.type('nada tem isto');

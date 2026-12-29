@@ -98,6 +98,11 @@
   background: var(--chosen);
 }
 
+/* An emoji has colors of its own. */
+.menu [aria-checked='true']:has(> .icon) {
+  color: var(--main-text);
+}
+
 /* Who reacted to a message. */
 .menu-box h4 {
   padding: calc(var(--space) / 2) calc(var(--space) * 1.5);

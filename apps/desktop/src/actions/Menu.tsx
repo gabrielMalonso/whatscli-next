@@ -12,7 +12,9 @@ export type MenuItem = { label: string; run: () => void } &
         icon: IconName;
         apart?: true;
         /** At its end, such as an hour. */
-        detail?: string;
+        detail?: string | undefined;
+        /** For one choice among several: whether it is the one now. */
+        checked?: boolean;
       }
     /** In a row above the others. `mine` is the account's reaction now. */
     | { emoji: string; mine: boolean }
@@ -59,40 +61,45 @@ export function Menu({
     event.preventDefault();
     buttons[next]?.focus();
   };
-  const button = (item: MenuItem) => (
-    <button
-      key={item.label}
-      type="button"
-      className={'apart' in item ? 'apart' : undefined}
-      role={'emoji' in item ? 'menuitemradio' : 'menuitem'}
-      aria-checked={'emoji' in item ? item.mine : undefined}
-      aria-label={
-        'detail' in item ? `${item.label}, ${item.detail}` : item.label
-      }
-      title={'emoji' in item ? item.label : undefined}
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        // Holding the key that opened the menu, or that chose, is one press.
-        if (event.repeat && (event.key === 'Enter' || event.key === ' '))
-          event.preventDefault();
-      }}
-      onClick={() => {
-        if (done.current) return;
-        done.current = true;
-        onClose();
-        item.run();
-      }}
-    >
-      {'emoji' in item ? (
-        item.emoji
-      ) : (
-        <>
-          <Icon name={item.icon} /> {item.label}
-          {item.detail && <small>{item.detail}</small>}
-        </>
-      )}
-    </button>
-  );
+  const button = (item: MenuItem) => {
+    const checked = 'emoji' in item ? item.mine : item.checked;
+    return (
+      <button
+        key={item.label}
+        type="button"
+        className={'apart' in item ? 'apart' : undefined}
+        role={checked === undefined ? 'menuitem' : 'menuitemradio'}
+        aria-checked={checked}
+        aria-label={
+          'icon' in item && item.detail
+            ? `${item.label}, ${item.detail}`
+            : item.label
+        }
+        title={'emoji' in item ? item.label : undefined}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          // Holding the key that opened the menu, or that chose, is one press.
+          if (event.repeat && (event.key === 'Enter' || event.key === ' '))
+            event.preventDefault();
+        }}
+        onClick={() => {
+          if (done.current) return;
+          done.current = true;
+          onClose();
+          item.run();
+        }}
+      >
+        {'emoji' in item ? (
+          item.emoji
+        ) : (
+          <>
+            <Icon name={item.icon} /> {item.label}
+            {item.detail && <small>{item.detail}</small>}
+          </>
+        )}
+      </button>
+    );
+  };
   return (
     <Floating role="menu" label={label} at={at} onClose={onClose} onKey={onKey}>
       {emoji.length > 0 && (

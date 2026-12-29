@@ -145,7 +145,11 @@ export class Page {
           (element) =>
             element.checkVisibility({ visibilityProperty: true }) &&
             // Such as the picture of a menu that closes, which nobody reaches.
-            !element.closest('[inert]'),
+            !element.closest('[inert]') &&
+            // What is behind an open window can only be seen.
+            (inside ||
+              !document.querySelector('dialog:modal') ||
+              element.closest('dialog:modal')),
         ),
       candidates[role] as string,
       (inside ?? null) as unknown,

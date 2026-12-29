@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { history, openChat, position } from './support/conversation.ts';
+import { filter, history, openChat, position } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -47,7 +47,7 @@ scenario(
   async (world) => {
     const page = await world.open();
     await page.resize(960, 480);
-    await page.click('button', 'Tudo');
+    await filter(page, 'Tudo');
     const list = '#chats';
     await page.point({ x: 200, y: 300 });
     const before = await seen(page, list);

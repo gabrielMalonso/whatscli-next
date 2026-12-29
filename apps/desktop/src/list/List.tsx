@@ -7,8 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
-import { flushSync } from 'react-dom';
+import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { describe, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { Menu } from '../actions/Menu.tsx';
@@ -17,11 +16,13 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import type { Color } from '../bridge.ts';
 import { command, composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
+import { recordings } from '../recording/all.ts';
 import '../snoozing/snoozing.css';
 import './numbers.css';
 import { awayName, blocksOf } from './blocks.ts';
 import { chatItems, snoozeItems } from './chatItems.ts';
 import { Icon } from './icons.tsx';
+import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
 import type { Filter, Item, ListModel } from './model.ts';
 import { firstChats, useNumbers } from './numbers.ts';
@@ -32,15 +33,21 @@ import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
 import { Tint, tinted } from '../tint.tsx';
 import { unreadIn, unreadText } from '../unread.ts';
+import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
 
-const filters: [Filter, string][] = [
-  ['all', 'Tudo'],
-  ['unread', 'Não lidas'],
-  ['agent', 'Do agente'],
-  ['archived', 'Arquivadas'],
+/** In the order of the menu and of the keys. */
+const filters: [Filter, string, IconName][] = [
+  ['all', 'Tudo', 'chat'],
+  ['unread', 'Não lidas', 'unread'],
+  ['agent', 'Do agente', 'agent'],
+  ['archived', 'Arquivadas', 'archive'],
 ];
+const filterName = 'Filtro';
+/** What a filter says beside its name. */
+const countIn = (filter: Filter, unread: Unread): string | undefined =>
+  filter === 'unread' && unread.count ? unreadText(unread) : undefined;
 
 /** Scrolling draws again once per this many pixels, with as much more on each side. */
 const step = 120;
@@ -91,10 +98,6 @@ const classOf = (item: Item, active: boolean, tall: boolean): string =>
     .filter(Boolean)
     .join(' ');
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
-
 /** Read again when the person chooses other rows, which is a class of the root element. */
 function useTheme(whose: boolean): Theme {
   const [theme, setTheme] = useState(() => readTheme(whose));
@@ -119,11 +122,10 @@ export function List({
   /** The rows, for whoever gives them the keyboard back. */
   box: RefObject<HTMLDivElement | null>;
   onOpen: () => void;
-  /** Called before the search box gets the keyboard, so that it is on screen. */
+  /** Opens the search window. */
   onSearch: () => void;
 }) {
   useSyncExternalStore(model.subscribe, model.snapshot);
-  const search = useRef<HTMLInputElement>(null);
   const several = parts.length > 1;
   const { heights, widths } = useTheme(several);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
@@ -159,26 +161,6 @@ export function List({
     window.addEventListener('focus', model.refreshDay);
     return () => window.removeEventListener('focus', model.refreshDay);
   }, [model]);
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (
-        document.querySelector('dialog[open]') ||
-        event.key !== '/' ||
-        event.ctrlKey ||
-        event.metaKey ||
-        isTyping(event.target)
-      )
-        return;
-      event.preventDefault();
-      // The box is not there among the starred messages.
-      if (model.starred) flushSync(() => model.search(''));
-      onSearch();
-      search.current?.focus();
-      search.current?.select();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [model, onSearch]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setSize(entry!.contentRect),
@@ -278,7 +260,7 @@ export function List({
     ]);
     if (items.length) setMenu({ label: 'Conversa', items, at, color });
   };
-  /** Out of a search or the starred messages. */
+  /** Out of the starred messages. */
   const leave = () => {
     model.search('');
     box.current?.focus();
@@ -319,7 +301,7 @@ export function List({
       event.key === 'Enter' &&
       // Held since a menu, it is still for the menu.
       !event.repeat &&
-      (inBox || event.target === search.current)
+      inBox
     )
       pick(
         items[model.active] ??
@@ -357,8 +339,7 @@ export function List({
     item.type === 'chat'
       ? !!opened &&
         item.account === opened.account &&
-        item.chat.jids.includes(opened.jid) &&
-        !(model.searchText && opened.messageId)
+        item.chat.jids.includes(opened.jid)
       : item.type === 'found' &&
         item.account === opened?.account &&
         item.found.jid === opened?.jid &&
@@ -439,8 +420,28 @@ export function List({
     >
       <Heading
         parts={parts}
+        filter={model.filter}
+        count={countIn(model.filter, unread)}
+        filtering={menu?.label === filterName}
         starred={model.starred}
         onBack={leave}
+        onFilter={(at) =>
+          setMenu({
+            label: filterName,
+            items: filters.map(([filter, label, icon]) => ({
+              icon,
+              label,
+              detail: countIn(filter, unread),
+              checked: filter === model.filter,
+              run: () => {
+                model.choose(filter);
+                box.current?.focus();
+              },
+            })),
+            at,
+          })
+        }
+        onSearch={onSearch}
         onOptions={(at) =>
           setMenu({
             label: 'Mais opções',
@@ -458,55 +459,6 @@ export function List({
           })
         }
       />
-      {!model.starred && (
-        <>
-          <div className="search">
-            <Icon name="search" />
-            <input
-              ref={search}
-              type="text"
-              role="combobox"
-              aria-label="Pesquisar conversas e mensagens"
-              aria-controls="chats"
-              aria-expanded="true"
-              aria-autocomplete="list"
-              aria-activedescendant={activeId}
-              placeholder="Pesquisar"
-              autoComplete="off"
-              spellCheck={false}
-              value={model.query}
-              onChange={(event) => model.search(event.target.value)}
-            />
-            {model.query && (
-              <button
-                type="button"
-                aria-label="Limpar pesquisa"
-                onClick={() => {
-                  model.search('');
-                  search.current?.focus();
-                }}
-              >
-                <Icon name="close" />
-              </button>
-            )}
-          </div>
-          <div className="filters" role="group" aria-label="Filtros">
-            {filters.map(([filter, name]) => (
-              <button
-                key={filter}
-                type="button"
-                aria-pressed={!model.searchText && model.filter === filter}
-                onClick={() => model.choose(filter)}
-              >
-                {name}
-                {filter === 'unread' && unread.count > 0 && (
-                  <span className="number">{unreadText(unread)}</span>
-                )}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
       <Missing parts={parts} />
       {problems.length > 0 && (
         <p className="notice" role="alert">
@@ -521,13 +473,7 @@ export function List({
         id="chats"
         className="rows"
         role="listbox"
-        aria-label={
-          model.starred
-            ? 'Mensagens favoritas'
-            : model.searchText
-              ? 'Resultados'
-              : 'Conversas'
-        }
+        aria-label={model.starred ? 'Mensagens favoritas' : 'Conversas'}
         aria-activedescendant={activeId}
         tabIndex={0}
         onScroll={(event) => {
@@ -635,21 +581,46 @@ export function List({
   );
 }
 
-/** Whose list this is, and what else it can show. */
+/** Where a menu opens: below its button. */
+const below = ({ currentTarget }: MouseEvent): MenuPlace => {
+  const { left, bottom } = currentTarget.getBoundingClientRect();
+  return { x: left, y: bottom };
+};
+
+/** Whose list this is, what it shows of it, and what else it can show. */
 function Heading({
   parts,
+  filter,
+  count,
+  filtering,
   starred,
   onBack,
+  onFilter,
+  onSearch,
   onOptions,
 }: {
   parts: readonly Part[];
+  filter: Filter;
+  count: string | undefined;
+  /** The menu of the filters is open. */
+  filtering: boolean;
   starred: boolean;
   onBack: () => void;
+  onFilter: (at: MenuPlace) => void;
+  onSearch: () => void;
   onOptions: (at: MenuPlace) => void;
 }) {
+  // The search window would stop it.
+  const recording = useSyncExternalStore(recordings.subscribe, () =>
+    recordings.live(),
+  );
   const [{ account }] = parts as [Part];
   const several = parts.length > 1;
   const name = several ? 'Todas' : account.name;
+  const which = several
+    ? `${parts.length} contas`
+    : formatPhone(`+${account.account}`);
+  const [, called] = filters.find(([one]) => one === filter)!;
   return (
     <header>
       {starred && (
@@ -658,27 +629,56 @@ function Heading({
         </button>
       )}
       <div>
-        <h1>{starred ? 'Mensagens favoritas' : name}</h1>
         {starred ? (
-          <p>{name}</p>
-        ) : several ? (
-          <p>{parts.length} contas</p>
+          <>
+            <h1>Mensagens favoritas</h1>
+            <p>{name}</p>
+          </>
         ) : (
-          <p title={account.host ?? undefined}>
-            {formatPhone(`+${account.account}`)}
-          </p>
+          <>
+            <h1
+              aria-label={`${name}, ${which}`}
+              title={
+                !several && account.host ? `${which} · ${account.host}` : which
+              }
+            >
+              {name}
+            </h1>
+            <button
+              type="button"
+              className={filter === 'all' ? 'filter' : 'filter on'}
+              aria-label={[`${filterName}: ${called}`, count]
+                .filter(Boolean)
+                .join(', ')}
+              aria-haspopup="menu"
+              aria-expanded={filtering}
+              onClick={(event) => onFilter(below(event))}
+            >
+              {called}
+              {count && <span className="number">{count}</span>}
+              <Icon name="menu" />
+            </button>
+          </>
         )}
       </div>
+      <button
+        type="button"
+        aria-label="Buscar"
+        title={`Buscar (${command}K)`}
+        disabled={recording}
+        // The keyboard stays where it was, to go back there, as with the keys.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onSearch}
+      >
+        <Icon name="search" />
+      </button>
       {!starred && (
         <button
           type="button"
           aria-label="Mais opções"
+          title="Mais opções"
           aria-haspopup="menu"
-          onClick={(event) => {
-            const { left, bottom } =
-              event.currentTarget.getBoundingClientRect();
-            onOptions({ x: left, y: bottom });
-          }}
+          onClick={(event) => onOptions(below(event))}
         >
           <Icon name="options" />
         </button>

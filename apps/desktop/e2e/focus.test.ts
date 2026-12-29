@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { openChat } from './support/conversation.ts';
+import { openChat, filter } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -50,7 +50,7 @@ scenario(
     await openChat(page, 'Astronauta Pipoca');
     await none('a chat opened with a click');
     // The keyboard is in the list again, which has a chosen row.
-    await page.click('button', 'Tudo');
+    await filter(page, 'Tudo');
     await none('a click in the list');
     await page.click('textbox', 'Mensagem');
     await page.type('oi');
@@ -67,8 +67,11 @@ scenario(
 
     await page.press('Tab');
     await until('an outline', async () => (await outlined(page)).length > 0);
-    await page.click('combobox', 'Pesquisar conversas e mensagens');
+    await page.click('button', /^Filtro: /);
+    await page.find('menuitemradio', 'Tudo');
     await none('a click after the keyboard');
+    await page.press('Escape');
+    await page.gone('menuitemradio', 'Tudo');
     await page.press('ArrowDown');
     await shows('row active');
     await clickBeside(page);

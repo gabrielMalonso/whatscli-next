@@ -4,6 +4,11 @@ import { composing } from './conversation/typing.ts';
 export const covered = (): boolean =>
   document.querySelector('dialog[open], .menu') !== null;
 
+/** Whether the keys write where they are. */
+export const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
+
 /**
  * Whether a key goes from one thing to another. In a text it moves only the caret, and in a video
  * the time, but Up and Down leave a box of one line for the list below it.

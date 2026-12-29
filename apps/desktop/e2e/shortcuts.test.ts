@@ -4,6 +4,7 @@ import {
   draft,
   inConversation,
   openChat,
+  filter,
 } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
@@ -60,7 +61,7 @@ scenario(
     assert.equal(await draft(page), 'Vou ver isso');
 
     // The list counts as it is, also with a filter.
-    await page.click('button', /^Não lidas/);
+    await filter(page, 'Não lidas');
     await until('only unread chats', () =>
       page.run(() =>
         [...document.querySelectorAll('#chats [role=option]')].every((row) =>

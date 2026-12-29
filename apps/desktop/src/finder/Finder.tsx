@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { KeyboardEvent, Ref, RefObject } from 'react';
 import { describe, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { composing } from '../conversation/typing.ts';
+import { isTyping } from '../keyboard.ts';
 import type { AllChats } from '../list/all.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { chatItems, snoozeItems } from '../list/chatItems.ts';
@@ -16,8 +24,8 @@ import { Muting } from '../muting/Muting.tsx';
 import { leaveOpen } from '../motion.ts';
 import { recordings } from '../recording/all.ts';
 import { tinted } from '../tint.tsx';
-import { besides, chosenIn, findingOf } from './finding.ts';
-import type { Action, Group, Hit, Row } from './finding.ts';
+import { besides, chosenIn, fewest, findingOf, withMore } from './finding.ts';
+import type { Action, Group, Hit, Most, Row } from './finding.ts';
 import './finder.css';
 
 type Props = {
@@ -34,6 +42,8 @@ type Props = {
   onList: (() => void) | null;
 };
 type Muted = { chat: ChatRow; part: Part };
+/** A search, as far as it was read, and the message that was opened from it. */
+type Search = { query: string; most: Most; key: string; turn: number };
 
 /** It closes at once, and only a picture of it fades. */
 const close = (dialog: HTMLDialogElement): void => {
@@ -41,35 +51,56 @@ const close = (dialog: HTMLDialogElement): void => {
   dialog.close();
 };
 
-/** The search over everything, with Ctrl+K or Cmd+K, which also close it. */
-export function Finder(props: Props) {
+/** The search over everything, with Ctrl+K or Cmd+K, which also close it, or with `/`. */
+export function Finder({
+  opener,
+  ...props
+}: Props & {
+  /** Opens it, for a button. */
+  opener?: Ref<() => void>;
+}) {
+  const { model, finder } = props;
   const [open, setOpen] = useState(false);
+  /** While its message is the one on screen, the others found with it are a key away. */
+  const [last, setLast] = useState<Search | null>(null);
   const [muting, setMuting] = useState<Muted | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const show = useCallback(() => {
+    // Over the conversation, the window would stop what is being recorded there.
+    if (recordings.live() || document.querySelector('dialog[open]')) return;
+    if (last && last.turn === model.opened?.turn) finder.search(last.query);
+    else setLast(null);
+    setOpen(true);
+  }, [last, model, finder]);
+  useImperativeHandle(opener, () => show, [show]);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (
-        !(event.ctrlKey || event.metaKey) ||
-        event.key.toLowerCase() !== 'k' ||
-        event.shiftKey ||
-        event.altKey
-      )
-        return;
+      const { key, ctrlKey, metaKey, shiftKey, altKey } = event;
+      // Shift and Option write the slash on some keyboards.
+      const slash =
+        key === '/' && !ctrlKey && !metaKey && !isTyping(event.target);
+      const together =
+        (ctrlKey || metaKey) &&
+        key.toLowerCase() === 'k' &&
+        !shiftKey &&
+        !altKey;
+      if (!slash && !together) return;
       event.preventDefault();
-      // Over the conversation, the window would stop what is being recorded there.
-      if (event.repeat || recordings.live()) return;
-      if (dialog.current) close(dialog.current);
-      else if (!document.querySelector('dialog[open]')) setOpen(true);
+      if (event.repeat) return;
+      if (together && dialog.current) close(dialog.current);
+      else show();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [show]);
   return (
     <>
       {open && (
         <Window
           {...props}
           dialog={dialog}
+          last={last}
+          onLast={setLast}
           onMute={setMuting}
           onClose={() => setOpen(false)}
         />
@@ -87,10 +118,14 @@ function Window({
   onChat,
   onList,
   dialog,
+  last,
+  onLast,
   onMute,
   onClose,
 }: Props & {
   dialog: RefObject<HTMLDialogElement | null>;
+  last: Search | null;
+  onLast: (last: Search | null) => void;
   onMute: (muted: Muted) => void;
   onClose: () => void;
 }) {
@@ -111,12 +146,16 @@ function Window({
     parts[0]!.mutes.subscribe,
     () => !!part && !!chat && part.mutes.has(part.account.account, chat.jids),
   );
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState(last?.key ?? null);
+  const [most, setMost] = useState(last?.most ?? fewest);
   const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const several = parts.length > 1;
   useEffect(() => {
     dialog.current!.showModal();
     input.current!.focus();
+    // What is typed takes the place of the last search.
+    input.current!.select();
   }, [dialog]);
 
   const { query } = finder;
@@ -159,13 +198,20 @@ function Window({
       ],
     },
   ];
-  const finding = findingOf(finder.items, query, groups);
+  const finding = findingOf(finder.items, query, groups, most);
   const reading = parts.map((part) => ({
     ...part,
     model: finder.of(part.account.account)!,
   }));
-  const active = chosenIn(finding, cursor);
   const rows = finding.sections.flatMap(({ rows }) => rows);
+  /** The message that was opened is still to come again. A key now would go on from another one. */
+  const returning =
+    finding.waiting &&
+    cursor !== null &&
+    cursor === last?.key &&
+    !rows.some(({ key }) => key === cursor) &&
+    rows.filter(({ hit }) => hit?.type === 'found').length < most.found;
+  const active = returning ? undefined : chosenIn(finding, cursor);
   const idOf = (row: Row) => `finder-${rows.indexOf(row)}`;
   const [first, end] = finding.messages;
   useEffect(() => {
@@ -184,7 +230,12 @@ function Window({
     close(dialog.current!);
     then();
   };
-  const choose = (row: Row) =>
+  const choose = (row: Row) => {
+    if ('more' in row) {
+      setMost(withMore(most, row.more));
+      setCursor(row.next);
+      return;
+    }
     leave(() => {
       if (!row.hit) return row.action.run();
       const { hit } = row;
@@ -193,13 +244,31 @@ function Window({
         return onChat(account, hit.chat.jid, null, hit.chat.title);
       const { jid, brief } = hit.found;
       onChat(account, jid, brief.id, finder.of(account)!.chatOf(jid).title);
+      const { turn } = model.opened!;
+      onLast({ query, most, key: hit.key, turn });
     });
+  };
+  /** Once more of a kind was asked for, the rest of it comes as it is scrolled. */
+  const onScroll = () => {
+    const { bottom, height } = results.current!.getBoundingClientRect();
+    for (const row of rows) {
+      if (!('more' in row) || most[row.more] === fewest[row.more]) continue;
+      const { top } = document
+        .getElementById(idOf(row))!
+        .getBoundingClientRect();
+      if (top > bottom + height) continue;
+      setMost(withMore(most, row.more));
+      if (cursor === row.key) setCursor(row.next);
+    }
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (composing(event.nativeEvent)) return;
     const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
     if (ctrlKey || metaKey || altKey || shiftKey) return;
-    if (key === 'ArrowDown' || key === 'ArrowUp')
-      setCursor(besides(finding, active, key === 'ArrowDown' ? 1 : -1));
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      if (!returning)
+        setCursor(besides(finding, active, key === 'ArrowDown' ? 1 : -1));
+    }
     // Held since something else, it is not for this window.
     else if (key === 'Enter') {
       if (active && !event.repeat) choose(active);
@@ -239,6 +308,8 @@ function Window({
           value={query}
           onChange={(event) => {
             setCursor(null);
+            setMost(fewest);
+            onLast(null);
             finder.search(event.target.value);
           }}
           onKeyDown={onKeyDown}
@@ -247,10 +318,12 @@ function Window({
       </div>
       <Incomplete parts={reading} onRetry={() => finder.retry()} />
       <div
+        ref={results}
         id="finder-rows"
         className="results"
         role="listbox"
         aria-label="Resultados"
+        onScroll={onScroll}
         // The box keeps the keyboard.
         onMouseDown={(event) => event.preventDefault()}
       >
@@ -276,6 +349,15 @@ function Window({
               >
                 {row.hit ? (
                   <Result hit={row.hit} parts={reading} />
+                ) : 'more' in row ? (
+                  <>
+                    <Icon name="menu" />
+                    <bdi>
+                      {row.more === 'chats'
+                        ? 'Mais conversas'
+                        : 'Mais mensagens'}
+                    </bdi>
+                  </>
                 ) : (
                   <>
                     <Icon name={row.action.icon} />
@@ -289,24 +371,6 @@ function Window({
         ))}
         {!finding.sections.length && <p className="none">Nada encontrado</p>}
       </div>
-      {finding.more && onList && (
-        <footer>
-          <span role="status">Há mais</span>
-          <button
-            type="button"
-            aria-label="Ver todos os resultados na lista"
-            title="Ver todos os resultados na lista"
-            onClick={() =>
-              leave(() => {
-                model.search(query);
-                onList();
-              })
-            }
-          >
-            Ver todos
-          </button>
-        </footer>
-      )}
     </dialog>
   );
 }
@@ -354,6 +418,9 @@ function Result({ hit, parts }: { hit: Hit; parts: readonly Part[] }) {
   const jid = hit.type === 'chat' ? hit.chat.jid : hit.found.jid;
   const { title, named, archived } =
     hit.type === 'chat' ? hit.chat : model.chatOf(jid);
+  const away =
+    hit.type === 'chat' &&
+    part.snoozes.until(part.account.account, hit.chat) !== null;
   const time =
     hit.type === 'chat' ? hit.chat.shownAt : hit.found.brief.timestamp;
   return (
@@ -374,6 +441,7 @@ function Result({ hit, parts }: { hit: Hit; parts: readonly Part[] }) {
       <span className="where">
         <time>{listTime(time, model.now)}</time>
         {archived && <span className="under">Arquivada</span>}
+        {away && <span className="under">Adiada</span>}
         {parts.length > 1 && <Whose part={part} />}
       </span>
     </>

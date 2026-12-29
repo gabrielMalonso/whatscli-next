@@ -342,7 +342,6 @@ scenario(
     await world.answerSave('Enter');
     await page.find('progressbar', 'Salvando', await long());
     // It goes on in another chat, and stops when asked to.
-    await page.click('button', 'Limpar pesquisa');
     await openChat(page, 'Clube do Balão');
     await openChat(page, chat);
     await page.find('progressbar', 'Salvando', await long());
