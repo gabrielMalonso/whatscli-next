@@ -4,23 +4,23 @@
  */
 import { readdirSync, statSync } from 'node:fs';
 
-const limits = { '.js': 540_000, '.css': 100_000 };
+const limits = { '.js': 560_000, '.css': 105_000 };
 /**
  * The letters load before anything is drawn, and the emoji just after. See `src/fonts/README.md`.
  */
 const kinds = { ...limits, '.woff2': 45_000, '.ttf': 15_250_000 };
-/**
- * The noise filter counts apart: the content policy lets the page fetch no `.wasm`, so it is text
- * in a file of its own, which loads only to record with the setting on. Vite ends the name with a
- * hash of eight characters.
- */
-const filter = { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 };
+/** What counts apart, because most openings of the app never load it. Vite adds a hash of eight. */
+const apart = {
+  // The content policy lets the page fetch no `.wasm`, so it is text. Only to record with it on.
+  'noise filter': { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 },
+  // Names and words, from the first time that the person looks for an emoji.
+  emoji: { name: /^assets[\\/]emoji-[\w-]{8}\.js$/, limit: 105_000 },
+};
 
 const sizes = Object.fromEntries(Object.keys(kinds).map((kind) => [kind, 0]));
 const files = readdirSync('dist', { recursive: true });
-const filters = files.filter((name) => filter.name.test(name));
 for (const name of files) {
-  if (filters.includes(name)) continue;
+  if (Object.values(apart).some((one) => one.name.test(name))) continue;
   const kind = Object.keys(kinds).find((end) => name.endsWith(end));
   if (kind) sizes[kind] += statSync(`dist/${name}`).size;
 }
@@ -34,12 +34,15 @@ for (const [kind, limit] of Object.entries(kinds)) {
   if (!ok) process.exitCode = 1;
 }
 
-const size = filters.reduce(
-  (sum, name) => sum + statSync(`dist/${name}`).size,
-  0,
-);
-const ok = filters.length === 1 && size <= filter.limit;
-process.stdout.write(
-  `noise filter ${size} of ${filter.limit} bytes, in ${filters.length} file(s)${ok ? '' : ': over the limit, or not exactly one'}\n`,
-);
-if (!ok) process.exitCode = 1;
+for (const [what, { name, limit }] of Object.entries(apart)) {
+  const found = files.filter((file) => name.test(file));
+  const size = found.reduce(
+    (sum, file) => sum + statSync(`dist/${file}`).size,
+    0,
+  );
+  const ok = found.length === 1 && size <= limit;
+  process.stdout.write(
+    `${what} ${size} of ${limit} bytes, in ${found.length} file(s)${ok ? '' : ': over the limit, or not exactly one'}\n`,
+  );
+  if (!ok) process.exitCode = 1;
+}

@@ -45,6 +45,7 @@ test('the star of the menu does the reverse of what the message has', () => {
     menuOf(message, acting, {
       copied: 'Oi',
       onInfo: nothing,
+      onReact: nothing,
       onReply: nothing,
       onForward: nothing,
       onPin: nothing,
@@ -52,7 +53,7 @@ test('the star of the menu does the reverse of what the message has', () => {
       onDelete: nothing,
     })
       .map(({ label }) => label)
-      .slice(6);
+      .slice(7);
   const [answer, copy, forward] = ['Responder', 'Copiar', 'Encaminhar'];
   assert.deepEqual(labels(plain), [
     answer,
@@ -111,6 +112,7 @@ test('a pinned message is unpinned from its menu and from the bar, in a group wi
   const menu = menuOf(one!, inGroup, {
     copied: null,
     onInfo: nothing,
+    onReact: nothing,
     onReply: nothing,
     onForward: nothing,
     onPin: () => assert.fail('it is pinned already'),
@@ -123,7 +125,9 @@ test('a pinned message is unpinned from its menu and from the bar, in a group wi
     ['Desafixar', 'Ir para a mensagem'],
   );
   for (const items of [menu, bar]) {
-    items.find(({ label }) => label === 'Desafixar')!.run();
+    const unpin = items.find(({ label }) => label === 'Desafixar')!;
+    assert.ok('run' in unpin);
+    unpin.run();
     await new Promise(setImmediate);
     const { key: _, ...command } = asked.pop()!;
     assert.deepEqual(command, {
@@ -159,6 +163,7 @@ test('a message stored twice is pinned in both, and one of the account is anothe
     menuOf(message!, inBoth, {
       copied: null,
       onInfo: nothing,
+      onReact: nothing,
       onReply: nothing,
       onForward: nothing,
       onPin: nothing,

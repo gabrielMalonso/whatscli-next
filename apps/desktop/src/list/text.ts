@@ -13,8 +13,11 @@ export const safeText = (value: string): string =>
   value
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, '  ')
-    .replace(/[\p{Cc}\p{Cf}]/gu, (character) =>
-      character === '\n' || character === '\u200d' ? character : '',
+    .replace(
+      // The flags of England, Scotland and Wales are a black one with invisible letters after it.
+      /\u{1f3f4}[\u{e0061}-\u{e007a}]{5}\u{e007f}|[\p{Cc}\p{Cf}]/gu,
+      (found) =>
+        found === '\n' || found === '\u200d' || found.length > 2 ? found : '',
     );
 
 /** On one line, without the spaces nobody sees. */

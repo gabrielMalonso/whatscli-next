@@ -1,8 +1,9 @@
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
-import { deletable } from '../actions/doing.ts';
+import { deletable, sameEmoji } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import { Deleting } from '../deleting/Deleting.tsx';
+import { EmojiPanel } from '../emoji/EmojiPanel.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import type { Forwarding } from '../forward/forwarding.ts';
@@ -87,7 +88,7 @@ export function Windows({
   name: People['mentioned'];
 }) {
   const { chat, online, doing, changing, reread } = acts.acting;
-  const { forwarded, unwanted, pinning, menu } = acts;
+  const { forwarded, unwanted, pinning, menu, reacting } = acts;
   return (
     <>
       {forwarded && (
@@ -138,6 +139,26 @@ export function Windows({
           items={menu.items}
           at={menu.at}
           onClose={acts.closeMenu}
+        />
+      )}
+      {reacting && (
+        <EmojiPanel
+          kind="emojiReacted"
+          at={reacting.at}
+          onClose={acts.endReacting}
+          onPick={(emoji) => {
+            const { message, target } = reacting;
+            acts.endReacting();
+            // As in the menu, the same one again takes it off.
+            const mine = sameEmoji(emoji, latest(message).reaction);
+            void doing.react(
+              message,
+              target,
+              mine ? null : emoji,
+              online,
+              reread,
+            );
+          }}
         />
       )}
     </>
