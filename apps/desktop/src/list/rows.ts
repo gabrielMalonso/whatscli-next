@@ -40,6 +40,13 @@ export type ChatRow = {
   last: { id: string; fromMe: boolean; contentType: string | null };
 };
 
+/** What tells two chats of the same name apart. */
+export const underName = ({ jid, phone, title }: ChatRow): string => {
+  if (jid.endsWith('@g.us')) return 'Grupo';
+  const number = phone && formatPhone(phone);
+  return number && number !== title ? number : '';
+};
+
 /** One page as the runtime sent it: also what the list hides takes room in it. */
 export type RawPage = {
   rows: ChatRow[];

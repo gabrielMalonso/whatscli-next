@@ -7,8 +7,8 @@ import { call } from '../bridge.ts';
 import { composing } from '../conversation/typing.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
+import { underName } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
-import { formatPhone } from '../list/text.ts';
 import { mostChats } from './forwarding.ts';
 import type { Forwarding, Source } from './forwarding.ts';
 import { Recipients } from './recipients.ts';
@@ -16,13 +16,6 @@ import './forward.css';
 
 const same = (one: ChatRow, other: ChatRow) =>
   one.jids.some((jid) => other.jids.includes(jid));
-
-/** What tells two chats of the same name apart. */
-const underName = ({ jid, phone, title }: ChatRow): string => {
-  if (jid.endsWith('@g.us')) return 'Grupo';
-  const number = phone && formatPhone(phone);
-  return number && number !== title ? number : '';
-};
 
 /** Chooses who gets the messages. Only chats of its own account, and nothing leaves until "Enviar". */
 export function Forward({

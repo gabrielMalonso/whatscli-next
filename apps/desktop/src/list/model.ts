@@ -496,14 +496,21 @@ export class ListModel {
     this.emit(false);
   }
 
-  /** Opens a chat at its newest messages, also one the list did not read yet. */
-  openChat(jid: string): void {
-    const chat = [...this.pages.rows, ...this.pinned.rows].find(({ jids }) =>
-      jids.includes(jid),
-    );
+  /** What is known of a chat, if it was read. */
+  rowOf(jid: string): ChatRow | undefined {
+    return [
+      ...(this.pool?.rows ?? []),
+      ...this.pages.rows,
+      ...this.pinned.rows,
+    ].find(({ jids }) => jids.includes(jid));
+  }
+
+  /** Opens a chat at its newest messages, or at one of them, also one the list did not read yet. */
+  openChat(jid: string, messageId: string | null = null, title?: string): void {
+    const chat = this.rowOf(jid);
     this.start(
-      { jid, title: (chat ?? this.chatOf(jid)).title },
-      null,
+      { jid, title: title ?? (chat ?? this.chatOf(jid)).title },
+      messageId,
       chat?.jids,
     );
     this.cursor = null;

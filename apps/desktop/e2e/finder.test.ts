@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import {
+  chooseAccount,
+  draft,
+  fits,
+  inConversation,
+  openChat,
+  seesMessage,
+} from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+const name = 'Buscar conversas, mensagens e ações';
+const vera = 'Vera dos Dois Balcões';
+
+async function openFinder(page: Page) {
+  await page.press('Control', 'k');
+  return page.find('dialog', name);
+}
+
+scenario(
+  'the search window finds chats and messages, and gives the keyboard back with the draft',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.receive('Dona', 'O bilhete azul ficou na gaveta');
+    for (let count = 60; count--;)
+      await account.receive('Dona', 'Outro assunto');
+    const page = await world.open();
+    await openChat(page, 'Dona Marmota');
+    await page.type('Vou ver');
+
+    // The newest chats, and Esc does nothing.
+    let window = await openFinder(page);
+    await page.find('option', /^Dona Marmota/, window);
+    await page.press('ArrowDown');
+    await page.press('Escape');
+    await page.gone('dialog', name);
+    await page.type(' isso');
+    assert.equal(await draft(page), 'Vou ver isso');
+    // The same keys close it too.
+    await openFinder(page);
+    await page.press('Control', 'k');
+    await page.gone('dialog', name);
+    await page.type('!');
+    assert.equal(await draft(page), 'Vou ver isso!');
+
+    window = await openFinder(page);
+    await page.type('capitao');
+    await page.find('option', /^Capitão Cenoura/, window);
+    // What ends an accent chooses nothing.
+    assert.equal(await page.endAccent('Enter'), false);
+    await page.press('Enter');
+    await inConversation(page, 'Capitão Cenoura');
+    assert.equal(await draft(page), '');
+
+    await page.resize(480, 640);
+    window = await openFinder(page);
+    await page.type('bilhete azul');
+    await page.find('option', /^Dona Marmota O bilhete azul/, window);
+    await fits(page);
+    await page.press('Enter');
+    await inConversation(page, 'Dona Marmota');
+    await seesMessage(page, 'O bilhete azul ficou na gaveta');
+    assert.equal(await draft(page), 'Vou ver isso!');
+
+    // More than fits is said, and all of it is in the list.
+    window = await openFinder(page);
+    await page.type('assunto');
+    await page.see('Há mais', window);
+    await page.click('button', 'Ver todos os resultados na lista');
+    await page.gone('dialog', name);
+    await page.find('option', /^Dona Marmota .*Outro assunto/);
+
+    window = await openFinder(page);
+    await page.type('nada tem isto');
+    await page.see('Nada encontrado', window);
+    // It starts empty the next time.
+    await page.press('Escape');
+    window = await openFinder(page);
+    await page.see('Recentes', window);
+  },
+);
+
+scenario(
+  'the search window acts only on the open chat, in its account',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Oi, livraria!');
+    await second.receive('Vera', 'Oi, oficina!');
+    const page = await world.open();
+    await chooseAccount(page, 'Todas as contas');
+    let window = await openFinder(page);
+    // An account that does not answer is named, and the others go on.
+    await page.see(`${world.stopped}: Desconectada`, window);
+    await page.type('oi, oficina');
+    await page.click(
+      'option',
+      new RegExp(`^${vera} Oi, oficina! .*${second.name}$`),
+      window,
+    );
+    await inConversation(page, vera);
+
+    window = await openFinder(page);
+    await page.type('marcar como lida');
+    // Not chosen until the messages are searched too.
+    await until('the action to be chosen', () =>
+      page.run(() =>
+        document
+          .querySelector('.finder [aria-selected=true]')
+          ?.textContent.includes('Marcar como lida'),
+      ),
+    );
+    await page.press('Enter');
+    await page.see(`${second.name}: Conversa marcada como lida`);
+    assert.deepEqual(
+      second.actions.map(({ command, value }) => [command, value]),
+      [['mark-read', true]],
+    );
+    assert.deepEqual(first.actions, []);
+
+    // Asks for how long, as from the menu.
+    window = await openFinder(page);
+    await page.click('option', 'Silenciar notificações', window);
+    await page.find('dialog', 'Silenciar notificações');
+    await page.press('Escape');
+    await page.gone('dialog', 'Silenciar notificações');
+
+    // An account without a runtime has no list, and the way out of it is still there.
+    window = await openFinder(page);
+    await page.click('option', world.stopped, window);
+    await page.gone('dialog', name);
+    window = await openFinder(page);
+    await page.type(first.name);
+    await page.find('option', first.name, window);
+    await page.press('Enter');
+    await page.find('option', new RegExp(`^${vera}`));
+    // Another account searches only its own.
+    window = await openFinder(page);
+    await page.type('oi, ');
+    await page.find('option', /Oi, livraria!/, window);
+    assert.equal(await page.sees('Oi, oficina!', window), false);
+    await until('the keyboard in the search', () =>
+      page.run(
+        () => document.activeElement?.getAttribute('role') === 'combobox',
+      ),
+    );
+  },
+  { actions: ['mark-read'] },
+);

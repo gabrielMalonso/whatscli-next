@@ -26,8 +26,10 @@ export async function chooseAccount(page: Page, name: string): Promise<void> {
   await page.click('button', new RegExp(`^${name}`));
 }
 
+/** In the list, in place of what was searched for before. */
 export async function search(page: Page, text: string): Promise<void> {
-  await page.press('Control', 'k');
+  await page.click('combobox', 'Pesquisar conversas e mensagens');
+  await page.press('Control', 'a');
   await page.type(text);
 }
 

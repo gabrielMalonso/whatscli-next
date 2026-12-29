@@ -289,3 +289,34 @@ test('the same chat opened by two lists is asked for twice', async () => {
   list.openChat(one, vera);
   assert.notEqual(list.opened?.turn, lists.of(one).opened?.turn);
 });
+
+test('the search window searches the same accounts, and leaves the list behind it alone', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { lists } = setup({
+    [one]: [{ jid: vera, at: 50, name: 'Vera' }],
+    [two]: [{ jid: vera, at: 40, name: 'Vera' }],
+  });
+  const list = lists.of(one);
+  const finder = lists.finder([one]);
+  assert.equal(lists.finder([one]), finder);
+  const hides = [list.show(), finder.show()];
+  await settle();
+  finder.search('vera');
+  t.mock.timers.tick(searchDelayMs);
+  await settle();
+  assert.deepEqual(shown(finder), [
+    'Conversas',
+    '1 50',
+    'Mensagens',
+    '1 found 50',
+  ]);
+  assert.deepEqual([list.query, list.opened], ['', null]);
+  // What it finds opens in the list, at the message.
+  list.openChat(vera, 'one', 'Vera');
+  assert.deepEqual(
+    [list.opened?.jid, list.opened?.messageId, list.opened?.title],
+    [vera, 'one', 'Vera'],
+  );
+  for (const hide of hides) hide();
+  assert.equal(finder.query, '');
+});

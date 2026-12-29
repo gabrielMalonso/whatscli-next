@@ -11,16 +11,14 @@ import type { KeyboardEvent, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { describe, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
-import { copyText } from '../actions/copy.ts';
-import type { Mark } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
-import { writable } from '../conversation/address.ts';
 import { tickOf } from '../conversation/people.ts';
 import { composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
+import { chatItems } from './chatItems.ts';
 import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
@@ -98,12 +96,12 @@ export function List({
   }, [model]);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      const command = event.ctrlKey || event.metaKey;
       if (
         document.querySelector('dialog[open]') ||
-        (command
-          ? event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey
-          : event.key !== '/' || isTyping(event.target))
+        event.key !== '/' ||
+        event.ctrlKey ||
+        event.metaKey ||
+        isTyping(event.target)
       )
         return;
       event.preventDefault();
@@ -432,15 +430,7 @@ export function List({
           onClose={closeMenu}
         />
       )}
-      {muting && (
-        <Muting
-          onMute={(lasts) => {
-            const { account, mutes, doing } = muting.part;
-            void mutes.set(account.account, muting.chat.jids, lasts, doing);
-          }}
-          onClose={() => setMuting(null)}
-        />
-      )}
+      {muting && <Muting {...muting} onClose={() => setMuting(null)} />}
     </section>
   );
 }
@@ -517,74 +507,6 @@ function Missing({ parts }: { parts: readonly Part[] }) {
           } As conversas podem estar atrasadas.`}
     </p>
   );
-}
-
-function chatItems(
-  chat: ChatRow,
-  { account, model, doing, mutes }: Part,
-  /** Asks for how long. */
-  onMute: () => void,
-): MenuItem[] {
-  const online = account.status === 'connected' && !!account.online;
-  const items: MenuItem[] = [];
-  const { phone } = chat;
-  const mark = (command: Mark, value: boolean) => () =>
-    // The row also shows what became of it when nothing changed.
-    void doing.mark(chat, command, value, online).then(() => model.change());
-  const pinned = chat.pinnedAt !== null;
-  // An archived chat takes none.
-  const pins: MenuItem[] =
-    writable(chat.jid) && chat.archived !== true
-      ? [
-          {
-            icon: pinned ? 'unpin' : 'pin',
-            label: pinned ? 'Desafixar conversa' : 'Fixar conversa',
-            run: () =>
-              void doing.pin(chat, !pinned, online, () => model.change()),
-          },
-        ]
-      : [];
-  const muted = mutes.has(account.account, chat.jids);
-  // Of this app alone, so it needs no connection.
-  const sounds: MenuItem[] = writable(chat.jid)
-    ? [
-        {
-          icon: muted ? 'bell' : 'muted',
-          label: muted
-            ? 'Reativar som das notificações'
-            : 'Silenciar notificações',
-          run: muted
-            ? () => void mutes.set(account.account, chat.jids, null, doing)
-            : onMute,
-        },
-      ]
-    : [];
-  // Without the newest incoming message there is nothing to guard with.
-  if (writable(chat.jid) && chat.latestIncoming !== undefined) {
-    const read = chat.unread !== false;
-    const archive = chat.archived !== true;
-    items.push(
-      {
-        icon: archive ? 'archive' : 'unarchive',
-        label: archive ? 'Arquivar' : 'Desarquivar',
-        run: mark('archive', archive),
-      },
-      ...pins,
-      ...sounds,
-      {
-        icon: read ? 'opened' : 'unopened',
-        label: read ? 'Marcar como lida' : 'Marcar como não lida',
-        run: mark('mark-read', read),
-      },
-    );
-  } else items.push(...pins, ...sounds);
-  if (phone && !chat.conflict)
-    items.push({
-      icon: 'copy',
-      label: 'Copiar número',
-      run: () => void copyText(phone, doing),
-    });
-  return items;
 }
 
 /** Without a name, the identifier is only in the hint: it tells two of them apart. */

@@ -250,11 +250,11 @@ export class AllChats {
     this.emit();
   }
 
-  /** Opens a chat of one account at its newest messages. */
-  openChat(account: string, jid: string): void {
+  /** Opens a chat of one account, as its own list does. */
+  openChat(account: string, ...chat: Parameters<ListModel['openChat']>): void {
     const model = this.models.get(account);
     if (!model) return;
-    model.openChat(jid);
+    model.openChat(...chat);
     this.open(account, model);
     this.cursor = null;
     this.emit();
