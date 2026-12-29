@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
-import { chooseAccount, openChat } from './support/conversation.ts';
+import {
+  chooseAccount,
+  fits,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -81,6 +86,92 @@ scenario(
       const { count, whole } = await drawn(page, '.finder');
       return count > 0 && whole;
     });
+  },
+);
+
+/** Where the rows of the messages are, how high, and where their pictures and bubbles begin. */
+const rowsOf = (page: Page) =>
+  page.run(() =>
+    [...document.querySelectorAll<HTMLElement>('.entry')].map((row) => {
+      const [face, bubble] = ['.avatar', '.bubble'].map((part) =>
+        row.querySelector(`:scope > ${part}`)?.getBoundingClientRect(),
+      );
+      const { top, height } = row.getBoundingClientRect();
+      return {
+        place: [top, height, bubble?.left, bubble?.top, bubble?.width].join(),
+        own: row.matches('.own, .agent'),
+        named: row.querySelector(':scope > .bubble > .author') !== null,
+        left: bubble?.left,
+        // No face comes from the page as null.
+        face: face && {
+          alike:
+            row.querySelector(':scope > .avatar')!.classList[1] ===
+            row.querySelector('.author')!.classList[1],
+          x: face.left + face.width / 2,
+          y: face.top + face.height / 2,
+          inside: face.left >= 0 && face.bottom <= top + height,
+          beside:
+            Math.abs(face.top - bubble!.top) < 1 && face.right < bubble!.left,
+        },
+      };
+    }),
+  );
+
+scenario(
+  'in a group, who wrote has a picture beside the first message, which moves nothing as it comes',
+  async (world) => {
+    const [account] = world.accounts;
+    // From the start: the list has some of the same people.
+    const release = account.holdAnswersTo('profile-pictures');
+    const page = await world.open();
+    await page.resize(480, 900);
+    await account.receive('Clube', 'Cheguei no galpão');
+    await account.receive('Clube', 'Oi');
+    await openChat(page, 'Clube do Balão');
+    await seesLast(page, 'Oi');
+    await until(
+      'the names',
+      async () => !(await page.sees('Carregando o nome')),
+    );
+    const before = await rowsOf(page);
+    assert.equal((await drawn(page, '.entries')).count, 0);
+    release();
+    await until('the pictures', async () => {
+      const { count, whole } = await drawn(page, '.entries');
+      return count > 1 && whole;
+    });
+    const rows = await rowsOf(page);
+    assert.deepEqual(
+      rows.map(({ place }) => place),
+      before.map(({ place }) => place),
+    );
+    // Where the name is, and nowhere else. The others keep its room.
+    const received = rows.filter(({ own }) => !own);
+    assert.deepEqual(
+      rows.map(({ face }) => Boolean(face)),
+      rows.map(({ named }) => named),
+    );
+    assert.ok(received.some(({ named }) => !named));
+    assert.equal(new Set(received.map(({ left }) => left)).size, 1);
+    for (const { face } of received)
+      if (face)
+        assert.deepEqual(
+          [face.beside, face.inside, face.alike],
+          [true, true, true],
+        );
+    await fits(page);
+
+    // Two clicks on it are beside the message.
+    const { x, y } = rows.findLast(({ face }) => face)!.face!;
+    await page.clickAt(Math.round(x), Math.round(y), 2);
+    await page.see(
+      'Que horas a loja fecha hoje?',
+      await page.find('group', 'Respondendo a Astronauta Pipoca'),
+    );
+
+    await page.click('button', 'Voltar');
+    await openChat(page, 'Capitão Cenoura');
+    assert.ok((await rowsOf(page)).every(({ face }) => !face));
   },
 );
 

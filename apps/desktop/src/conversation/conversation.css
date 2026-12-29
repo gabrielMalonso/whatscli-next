@@ -9,6 +9,12 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  --faces: 0px;
+
+  /* The room for the pictures of who wrote, also beside the messages that have none. */
+  &.in-group :is(.other, .waiting-messages) {
+    --faces: calc(var(--avatar-message) + 1.25 * var(--space));
+  }
 
   > header {
     display: flex;
@@ -161,7 +167,7 @@
     animation: conversation-rise var(--time-message) var(--ease);
   }
 
-  [data-arrives] > :is(.bubble, .event) {
+  [data-arrives] > :is(.bubble, .event, .avatar) {
     transform-origin: 0 100%;
     animation:
       conversation-arrives var(--time-message) var(--ease),
@@ -225,7 +231,7 @@
     height: calc(
       var(--line-height) * 1em + var(--bubble-top) + var(--bubble-bottom)
     );
-    margin-top: var(--between-people);
+    margin: var(--between-people) 0 0 var(--faces);
     border-radius: var(--radius-medium);
     background: var(--incoming);
   }
@@ -268,6 +274,7 @@
   }
 
   .entry {
+    position: relative;
     /* Padding, not margin: the scroller measures rows. */
     padding-top: var(--between-people);
     user-select: text;
@@ -275,6 +282,16 @@
 
   .joined {
     padding-top: var(--between-same);
+  }
+
+  /* From where the bubble begins, and out of the flow: the row is as high without it. Two clicks
+     go through it to the line, which they answer. */
+  .entry > .avatar {
+    position: absolute;
+    width: var(--avatar-message);
+    height: var(--avatar-message);
+    pointer-events: none;
+    user-select: none;
   }
 
   .day {
@@ -296,7 +313,8 @@
     position: relative;
     display: flow-root;
     width: fit-content;
-    max-width: min(86%, var(--bubble-width));
+    max-width: min(86% - var(--faces), var(--bubble-width));
+    margin-left: var(--faces);
     padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
     border-radius: var(--radius-medium);
     background: var(--incoming);

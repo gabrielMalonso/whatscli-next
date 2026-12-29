@@ -308,6 +308,8 @@
   --avatar: 44px;
   --avatar-small: 40px;
   --avatar-large: 112px;
+  /* Beside a message of a group. */
+  --avatar-message: 34px;
   --icon: 16px;
   --icon-menu: 18px;
   --mark: 10px;

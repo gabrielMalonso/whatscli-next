@@ -63,6 +63,7 @@ Asked for by the owner on 2026-12-29, who chose the measures in a mockup; this t
 | Edge of the conversation to its header and messages                         | `--pane-edge`                                      | 20       |
 | Two messages of the same person                                             | `--between-same`                                   | 4        |
 | When the person, or the day, changes                                        | `--between-people`                                 | 16       |
+| A picture beside a message of a group to its bubble                         | 1.25 of `--space`, as in the sample                | 10       |
 | Inside a bubble: above, beside, below its words                             | `--bubble-top`, `--bubble-side`, `--bubble-bottom` | 8, 12, 8 |
 | Edge of a bubble to a photo                                                 | `--bubble-edge`                                    | 4        |
 | Between parts of a message, when one is a box: quote, photo, card, reaction | `--bubble-parts`                                   | 8        |

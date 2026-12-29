@@ -30,7 +30,6 @@
 }
 
 .choosing {
-  position: relative;
   padding-left: calc(var(--count) + 2 * var(--space));
 }
 
