@@ -12,6 +12,7 @@ const jids = ['12025550101@s.whatsapp.net'];
 function start(cleans = () => false) {
   const asked: {
     clean: boolean;
+    signal: AbortSignal;
     allow: () => void;
     fail: (name: string) => void;
     /** Tenths of a second. */
@@ -21,13 +22,14 @@ function start(cleans = () => false) {
     end: () => void;
     free: boolean;
   }[] = [];
-  const open: Open = (clean, hearing) =>
+  const open: Open = (clean, hearing, signal) =>
     new Promise((resolve, reject) => {
       let end = () => {};
       const ended = new Promise<void>((done) => (end = done));
       const packet = () => hearing.packet(Uint8Array.of(248, asked.length));
       const one = {
         clean,
+        signal,
         free: false,
         allow: () =>
           resolve(() => {
@@ -108,6 +110,37 @@ test('it is recorded, paused, continued and handed over once, with its end', asy
   assert.deepEqual(held, [true, false]);
 });
 
+test('a pause waits for the sound that is still in the filter, in the time and the waveform too', async () => {
+  const { one, asked } = start();
+  const record = async () => {
+    void one.start(false);
+    await settled();
+    asked.at(-1)!.allow();
+    await settled();
+    void one.pause();
+    assert.equal(one.snapshot().state, 'held');
+  };
+  await record();
+  asked[0]!.speak(10);
+  asked[0]!.end();
+  await settled();
+  assert.deepEqual([one.snapshot().state, one.snapshot().seconds], ['held', 1]);
+  one.discard();
+  // Nothing came at all.
+  await record();
+  asked[1]!.end();
+  await settled();
+  assert.equal(one.snapshot().state, 'empty');
+  // What comes late is not of the next one.
+  await record();
+  one.discard();
+  asked[2]!.speak(10);
+  assert.deepEqual(
+    [one.snapshot().state, one.snapshot().seconds],
+    ['empty', 0],
+  );
+});
+
 test('taking the noise out counts from the next recording, not from a pause', async () => {
   let clean = false;
   const { one, asked } = start(() => clean);
@@ -139,6 +172,7 @@ test('a microphone allowed too late is freed, and records nothing', async () => 
   await settled();
   void one.pause();
   assert.equal(one.snapshot().state, 'empty');
+  assert.ok(asked[0]!.signal.aborted, 'without waiting for its sound');
   asked[0]!.allow();
   await settled();
   assert.ok(asked[0]!.free);
@@ -193,6 +227,26 @@ test('it ends at the limit, and stays to be sent', async () => {
   void one.start(false);
   await settled();
   assert.equal(asked.length, 1);
+});
+
+test('a pause just before the limit does not go past it', async () => {
+  const { one, asked } = start();
+  const allow = async () => {
+    void one.start(false);
+    await settled();
+    asked.at(-1)!.allow();
+    await settled();
+  };
+  await allow();
+  asked[0]!.speak(longest * 10 - 5);
+  void one.pause();
+  asked[0]!.speak(5);
+  asked[0]!.end();
+  await allow();
+  asked[1]!.speak(1);
+  const { state, seconds, full } = one.snapshot();
+  assert.deepEqual([state, seconds, full], ['held', longest, true]);
+  assert.ok(asked[1]!.free);
 });
 
 test('each chat of each account has its own, also under another address', async () => {

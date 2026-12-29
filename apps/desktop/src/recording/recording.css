@@ -41,8 +41,21 @@
     animation: recording 1.3s infinite;
   }
 
-  .waits {
-    background: var(--text-soft);
+  /* Not yet: a ring that turns in place of the red mark, and nothing else has its light. */
+  .opening .live {
+    width: var(--icon);
+    height: var(--icon);
+    margin: 0 calc((var(--chip) - var(--icon)) / 2);
+    border: calc(2 * var(--separator)) solid var(--text-soft);
+    border-top-color: transparent;
+    border-radius: var(--radius-turning);
+    corner-shape: var(--corner-turning);
+    background: none;
+    animation: media-loading 1s linear infinite;
+  }
+
+  .opening > :not(.live) {
+    opacity: 0.35;
   }
 
   time {
@@ -71,7 +84,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer .recording .live {
+  .composer .recording .field .live {
     animation: none;
   }
 }

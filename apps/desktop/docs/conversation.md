@@ -142,11 +142,14 @@ With nothing written, the button that sends is a microphone (owner, 2026-12-29; 
 - **Only the send button sends it.** The bin throws it away at once, without a question.
 - **It belongs to its chat and its account.** Opening another, choosing messages, the settings, a photo, the list over the conversation, or playing an audio there pauses it. It waits in its chat, and the list says "Rascunho: Áudio".
 - **The microphone is open only while it records**, and while [the settings](settings.md) show its level. Pause, send, the bin, another chat and any failure free it, and going on asks for it again. If it goes away, what was recorded stays.
+- **Nothing said is lost at the start** (owner, 2026-12-29; the owner has not reviewed this text yet). The sound is kept from the first sample that the microphone gives, also when it goes on after a pause. Until then a ring turns and the time and the bars are faint; the red mark means that the voice is being kept.
 - **It is in memory only**, and ends with the app: the first request to close is held, and says so, also for one that was refused. It has at most 15 minutes. At the limit it pauses, and still needs the click to go.
 - **On its way** it is as [a file](#photos-videos-audio-and-documents), with the same ends. A runtime from before voice messages would send it as a sound file: the app sees that before the first byte, sends nothing, and says to update it. "Tentar de novo" sends the same recording.
 - **Permission.** The web view gives the page the microphone and nothing else, and macOS asks the person the first time. Refused, or without a microphone, the app says so in one line.
 
-The sound goes from the microphone to an `AudioWorklet` (`tap.js`), 20 ms at a time, to the web view's own Opus encoder, at 48 kHz and one channel, and `ogg.ts` writes the file: no web view here records Ogg, the only format that WhatsApp plays everywhere as a voice message. The length comes from each packet, because WebKitGTK says 100 ms for all of them. The bridge checks the format again before it opens the socket.
+All that the sound goes through gets ready while the microphone opens. The first part, `hold` in `tap.js`, keeps the sound until there is somewhere to send it, and lets it go in the same order. WebKit gives the page a microphone before the system listens, with exact zeros until then: those are not sound, so the file and "Gravando" begin after them. A microphone that gives only zeros for three seconds is a muted one, and is recorded.
+
+From there it goes to `tap`, another `AudioWorklet`, which hands it over 20 ms at a time, to the web view's own Opus encoder, at 48 kHz and one channel, and `ogg.ts` writes the file: no web view here records Ogg, the only format that WhatsApp plays everywhere as a voice message. The length comes from each packet, because WebKitGTK says 100 ms for all of them. The bridge checks the format again before it opens the socket.
 
 ## Menus
 

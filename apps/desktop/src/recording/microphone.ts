@@ -1,4 +1,4 @@
-import { connectVoice } from './connect.ts';
+import { connectVoice, loadFilter } from './connect.ts';
 import { rate } from './ogg.ts';
 import tap from './tap.js?url';
 
@@ -13,11 +13,16 @@ type Hearing = {
 };
 /** Frees the microphone at once, and ends after the last packet. */
 export type Close = () => Promise<void>;
-/** Ends once there is sound. It fails with the name of a `DOMException`. */
+/**
+ * Ends once there is sound, of which `hearing` gets all. It fails with the name of a
+ * `DOMException`.
+ */
 export type Open = (
   /** Whether to take the noise out. */
   clean: boolean,
   hearing: Hearing,
+  /** Gives it up before there is sound, and frees the microphone at once. */
+  signal: AbortSignal,
 ) => Promise<Close>;
 
 const bitrate = 32_000;
@@ -50,7 +55,7 @@ const stop = (stream: MediaStream | null): void =>
   stream?.getTracks().forEach((track) => track.stop());
 
 /** The chosen one, by its name, because its number is another each time the app opens. */
-async function listen(): Promise<MediaStream> {
+async function listen(signal: AbortSignal): Promise<MediaStream> {
   const find = async () =>
     (await microphones()).find(({ label }) => label === chosen)?.deviceId;
   const ask = (deviceId?: string) =>
@@ -65,10 +70,11 @@ async function listen(): Promise<MediaStream> {
   const found = await find().catch(() => undefined);
   if (!found) return stream;
   stop(stream);
+  signal.throwIfAborted();
   return ask(found);
 }
 
-export const openMicrophone: Open = async (clean, hearing) => {
+export const openMicrophone: Open = async (clean, hearing, signal) => {
   // On macOS there are no devices at all when the app does not say what it wants them for.
   if (!navigator.mediaDevices || typeof AudioEncoder === 'undefined')
     throw failure('NotSupportedError');
@@ -83,6 +89,12 @@ export const openMicrophone: Open = async (clean, hearing) => {
   const lost = () => {
     if (open) hearing.lost();
   };
+  const gone = new Promise<void>((resolve) =>
+    signal.addEventListener('abort', () => {
+      free();
+      resolve();
+    }),
+  );
   const encoder = new AudioEncoder({
     output: (chunk) => {
       const packet = new Uint8Array(chunk.byteLength);
@@ -110,53 +122,64 @@ export const openMicrophone: Open = async (clean, hearing) => {
       numberOfChannels: 1,
       bitrate,
     });
-    stream = await listen();
-    await context.audioWorklet.addModule(tap);
-    const capture = new AudioWorkletNode(context, 'tap', {
-      channelCount: 1,
-      channelCountMode: 'explicit',
+    void context.resume();
+    // All that the voice goes through gets ready while the microphone opens.
+    const ready = context.audioWorklet.addModule(tap);
+    const filter = clean ? loadFilter(context) : null;
+    // Without a microphone nobody waits for it.
+    ready.catch(() => {});
+    stream = await listen(signal);
+    await ready;
+    signal.throwIfAborted();
+    const mono = { channelCount: 1, channelCountMode: 'explicit' } as const;
+    const capture = new AudioWorkletNode(context, 'tap', mono);
+    const hold = new AudioWorkletNode(context, 'hold', {
+      ...mono,
+      numberOfOutputs: 2,
+      outputChannelCount: [1, 1],
     });
-    const heard = new Promise<void>((resolve) => {
-      let timestamp = 0;
-      let power = 0;
-      let blocks = 0;
-      capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-        resolve();
-        if (encoder.state !== 'configured') return;
-        const sound = new AudioData({
-          format: 'f32-planar',
-          sampleRate: rate,
-          numberOfFrames: data.length,
-          numberOfChannels: 1,
-          timestamp,
-          data: new Float32Array(data),
-        });
-        encoder.encode(sound);
-        sound.close();
-        timestamp += (data.length / rate) * 1e6;
-        for (const value of data) power += value * value;
-        if (++blocks < blocksInLevel) return;
-        hearing.level(levelOf(power / (blocks * data.length)));
-        power = 0;
-        blocks = 0;
-      };
-    });
-    const source = context.createMediaStreamSource(stream);
-    source.connect(capture);
     // Silent, but WebKit runs only what leads somewhere.
     capture.connect(context.destination);
-    void context.resume();
-    if (await Promise.race([heard, after(patience).then(() => true)]))
+    hold.connect(context.destination, 1);
+    let timestamp = 0;
+    let power = 0;
+    let blocks = 0;
+    capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+      if (encoder.state !== 'configured') return;
+      const sound = new AudioData({
+        format: 'f32-planar',
+        sampleRate: rate,
+        numberOfFrames: data.length,
+        numberOfChannels: 1,
+        timestamp,
+        data: new Float32Array(data),
+      });
+      encoder.encode(sound);
+      sound.close();
+      timestamp += (data.length / rate) * 1e6;
+      for (const value of data) power += value * value;
+      if (++blocks < blocksInLevel) return;
+      hearing.level(levelOf(power / (blocks * data.length)));
+      power = 0;
+      blocks = 0;
+    };
+    const heard = new Promise<void>((resolve) => {
+      hold.port.onmessage = () => resolve();
+    });
+    const source = context.createMediaStreamSource(stream);
+    source.connect(hold);
+    if (await Promise.race([heard, gone, after(patience).then(() => true)]))
       throw failure('NotReadableError');
+    signal.throwIfAborted();
     stream.getAudioTracks()[0]!.onended = lost;
     context.onstatechange = () => {
       if (context.state !== 'running') lost();
     };
-    // Only now: a filter gives silence for a microphone that gives nothing.
-    const leaveVoice = await connectVoice(source, capture, clean);
+    const voice = connectVoice(hold, capture, filter);
     return async () => {
-      const last = leaveVoice();
+      source.disconnect();
       free();
+      const last = voice.then((leave) => leave());
       await Promise.race([last, after(patience)]);
       await finish();
     };

@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectVoice } from './connect.ts';
+import { connectVoice, loadFilter } from './connect.ts';
 
 /** Only what is connected to what. */
 class Node extends EventTarget {
-  readonly context = {};
+  readonly context = { state: 'running', currentTime: 0 };
   readonly to = new Set<Node>();
-  readonly port = { said: [] as string[], postMessage: this.say.bind(this) };
-  say(text: string): void {
-    this.port.said.push(text);
-  }
+  readonly said: unknown[] = [];
+  readonly port = {
+    onmessage: null as ((event: { data: unknown }) => void) | null,
+    postMessage: (text: unknown) => {
+      this.said.push(text);
+      // How late the sound is.
+      if (text === 'go')
+        queueMicrotask(() => this.port.onmessage!({ data: 0.5 }));
+    },
+  };
   connect(next: Node): Node {
     this.to.add(next);
     return next;
@@ -19,105 +25,68 @@ class Node extends EventTarget {
     else this.to.clear();
   }
 }
-type Load = NonNullable<Parameters<typeof connectVoice>[3]>;
 
-function setup(load?: (filter: Node) => unknown) {
-  const [microphone, recorder, filter, meter] = [
-    new Node(),
-    new Node(),
-    new Node(),
-    new Node(),
-  ];
-  microphone.connect(meter);
-  microphone.connect(recorder);
-  let loads = 0;
-  let empty = () => {};
-  const module = {
-    noiseFilter: async () => filter,
-    drained: () => new Promise<void>((done) => (empty = done)),
-  };
-  const connect = (reduce: boolean) =>
+type Loading = Parameters<typeof connectVoice>[2];
+const later = () => new Promise((done) => setTimeout(done, 20));
+
+function setup() {
+  const [hold, recorder, filter] = [new Node(), new Node(), new Node()];
+  const connect = (loading: unknown) =>
     connectVoice(
-      microphone as unknown as AudioNode,
+      hold as unknown as AudioWorkletNode,
       recorder as unknown as AudioNode,
-      reduce,
-      (async () => {
-        loads++;
-        return load ? load(filter) : module;
-      }) as unknown as Load,
+      loading as Loading,
     );
-  return {
-    microphone,
-    recorder,
-    filter,
-    meter,
-    connect,
-    loads: () => loads,
-    empty: () => empty(),
-  };
+  return { hold, recorder, filter, connect };
 }
 
-test('with the filter off, nothing of it is loaded', async () => {
-  const { microphone, recorder, meter, connect, loads } = setup();
-  const finish = await connect(false);
-  assert.deepEqual([...microphone.to], [meter, recorder]);
-  assert.equal(loads(), 0);
-  await finish();
-});
-
-test('with the filter on, the end waits for what it still holds', async () => {
-  const { microphone, recorder, filter, meter, connect, empty } = setup();
-  const finish = await connect(true);
-  assert.deepEqual([...microphone.to], [meter, filter]);
-  assert.deepEqual([...filter.to], [recorder]);
+test('the voice is let go only once there is a filter, and the end waits for all of it', async () => {
+  const { hold, recorder, filter, connect } = setup();
+  let ready = (_: unknown) => {};
+  const connected = connect(new Promise((done) => (ready = done)));
+  await later();
+  assert.deepEqual([hold.to.size, hold.said], [0, []]);
+  ready({ filter, held: 0.25 });
+  const finish = await connected;
+  assert.deepEqual([[...hold.to], [...filter.to]], [[filter], [recorder]]);
+  assert.deepEqual(hold.said, ['go']);
   let done = false;
   const finished = finish().then(() => (done = true));
-  await new Promise(setImmediate);
-  assert.deepEqual([...microphone.to], [meter]);
-  assert.deepEqual([...filter.to], [recorder]);
+  hold.context.currentTime = 0.7;
+  await later();
   assert.equal(done, false);
-  empty();
+  hold.context.currentTime = 0.75;
   await finished;
-  assert.equal(filter.to.size, 0);
-  assert.deepEqual(filter.port.said, ['destroy']);
+  assert.deepEqual([filter.to.size, filter.said], [0, ['destroy']]);
 });
 
-test('a filter that does not load leaves the voice as it is', async () => {
-  const missing = setup(() => {
-    throw new Error('refused');
-  });
-  await (
-    await missing.connect(true)
-  )();
-  const refused = setup(() => ({
-    noiseFilter: () => Promise.reject(new Error('refused')),
-  }));
-  await refused.connect(true);
-  assert.deepEqual(
-    [...refused.microphone.to],
-    [refused.meter, refused.recorder],
-  );
+test('without a filter, all of the voice is recorded as it is', async () => {
+  for (const loading of [null, Promise.resolve(null)]) {
+    const { hold, recorder, connect } = setup();
+    const finish = await connect(loading);
+    assert.deepEqual([[...hold.to], hold.said], [[recorder], ['go']]);
+    hold.context.state = 'closed';
+    await finish();
+  }
 });
 
-test('a filter that never answers does not hold the person', async (t) => {
+test('a filter that stops in the middle leaves the rest of the voice as it is', async () => {
+  const { hold, recorder, filter, connect } = setup();
+  await connect(Promise.resolve({ filter, held: 0.25 }));
+  filter.dispatchEvent(new Event('processorerror'));
+  assert.deepEqual([[...hold.to], filter.to.size], [[recorder], 0]);
+});
+
+test('a filter that fails, or never answers, does not hold the person', async (t) => {
+  const context = {} as BaseAudioContext;
+  type Load = NonNullable<Parameters<typeof loadFilter>[1]>;
+  const refused = () => Promise.reject(new Error('refused'));
+  assert.equal(await loadFilter(context, refused), null);
   t.mock.method(AbortSignal, 'timeout', () => {
     const patience = new AbortController();
     setImmediate(() => patience.abort());
     return patience.signal;
   });
-  const { microphone, recorder, meter, connect } = setup(
-    () => new Promise(() => {}),
-  );
-  await connect(true);
-  assert.deepEqual([...microphone.to], [meter, recorder]);
-});
-
-test('a filter that stops in the middle leaves the rest of the voice as it is', async () => {
-  const { microphone, recorder, filter, meter, connect } = setup();
-  const finish = await connect(true);
-  filter.dispatchEvent(new Event('processorerror'));
-  assert.deepEqual([...microphone.to], [meter, recorder]);
-  assert.equal(filter.to.size, 0);
-  await finish();
-  assert.deepEqual([...microphone.to], [meter]);
+  const never = (() => new Promise(() => {})) as Load;
+  assert.equal(await loadFilter(context, never), null);
 });

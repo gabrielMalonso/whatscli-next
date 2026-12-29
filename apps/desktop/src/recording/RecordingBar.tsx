@@ -136,11 +136,11 @@ export function RecordingBar({
         disabled={state === 'leaving'}
         onClick={() => recording.discard()}
       />
-      <div className="field">
+      <div className={state === 'opening' ? 'field opening' : 'field'}>
         {live ? (
           <>
             <span
-              className={state === 'recording' ? 'live' : 'live waits'}
+              className="live"
               role="status"
               aria-label={
                 state === 'recording' ? 'Gravando' : 'Abrindo o microfone'

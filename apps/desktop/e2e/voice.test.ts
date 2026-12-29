@@ -45,6 +45,15 @@ const time = (page: Page): Promise<number> =>
       .map(Number);
     return minutes! * 60 + seconds!;
   });
+/** What the bar says that it does. */
+const says = (page: Page, what: string) =>
+  until(what, () =>
+    page.run(
+      (name) =>
+        document.querySelector(`.recording [aria-label="${name}"]`) !== null,
+      what,
+    ),
+  );
 const reaches = (page: Page, seconds: number) =>
   until(`${seconds} s of sound`, async () => (await time(page)) >= seconds);
 
@@ -175,11 +184,14 @@ scenario(
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
-    // A microphone in an empty and noisy room.
+    // A microphone in an empty and noisy room, which the system gives a second before it listens.
     await page.run(() => {
+      const given: MediaStreamTrack[] = [];
+      Object.assign(window, { given });
       MediaDevices.prototype.getUserMedia = () => {
         const context = new AudioContext();
         const end = context.createMediaStreamDestination();
+        given.push(...end.stream.getTracks());
         const second = context.createBuffer(1, context.sampleRate, 48_000);
         const sound = second.getChannelData(0);
         for (let at = 0; at < sound.length; at++)
@@ -189,15 +201,23 @@ scenario(
           loop: true,
         });
         noise.connect(end);
-        noise.start();
+        // The first one gives nothing at all.
+        if (given.length > 1) noise.start(context.currentTime + 1);
         return Promise.resolve(end.stream);
       };
     });
     await openChat(page, 'Capitão Cenoura');
-    /** How loud the second half of a voice message is, from 0 to 100. */
-    const loudness = async (): Promise<number> => {
+    // Given up before there is sound, it is free at once.
+    await page.click('button', 'Gravar áudio');
+    await says(page, 'Abrindo o microfone');
+    await page.click('button', 'Descartar');
+    assert.deepEqual(await microphones(page), [false]);
+    /** How loud a voice message is where it begins and in its second half, from 0 to 100. */
+    const loudness = async (): Promise<[number, number]> => {
       const before = account.actions.length;
       await page.click('button', 'Gravar áudio');
+      await says(page, 'Abrindo o microfone');
+      await says(page, 'Gravando');
       await reaches(page, 3);
       await page.click('button', 'Enviar');
       await until(
@@ -206,15 +226,16 @@ scenario(
       );
       await page.find('textbox', 'Mensagem');
       const { waveform } = account.actions.at(-1)!;
-      return Math.max(...Buffer.from(String(waveform), 'base64').subarray(32));
+      const bars = Buffer.from(String(waveform), 'base64');
+      return [bars[0]!, Math.max(...bars.subarray(32))];
     };
-    const asItIs = await loudness();
-    assert.ok(asItIs > 40, `${asItIs}`);
+    const [start, asItIs] = await loudness();
+    assert.ok(start > 40 && asItIs > 40, `${start} and ${asItIs}`);
     await page.press('Control', ',');
     await page.click('button', 'Áudio');
     await page.click('switch', 'Reduzir o ruído ao gravar');
     await page.press('Escape');
-    const without = await loudness();
+    const [, without] = await loudness();
     assert.ok(without < asItIs / 4, `${without} of ${asItIs}`);
   },
   { actions: ['send-media', 'send-media'] },

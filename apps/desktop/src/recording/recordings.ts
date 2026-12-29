@@ -71,7 +71,7 @@ const waveformOf = (levels: readonly number[]): string =>
   );
 
 /** One time that the microphone was asked for. */
-type Turn = { close: Close | null };
+type Turn = { close: Close | null; givenUp: AbortController };
 
 /** The voice message being recorded in one chat of one account. It never moves to another. */
 export class Recording {
@@ -104,7 +104,7 @@ export class Recording {
   async start(joined: boolean): Promise<void> {
     const { state, full } = this.view;
     if (full || (state !== 'empty' && state !== 'held')) return;
-    const turn: Turn = { close: null };
+    const turn: Turn = { close: null, givenUp: new AbortController() };
     this.turn = turn;
     if (state === 'empty') this.clean = this.cleans();
     // What comes late belongs to what was being recorded, also after another one began.
@@ -118,23 +118,34 @@ export class Recording {
     try {
       await this.ending;
       if (this.turn !== turn) return;
-      const close = await this.open(this.clean, {
-        packet: (packet) => {
-          if (turn.close) packets.push(packet);
+      const close = await this.open(
+        this.clean,
+        {
+          packet: (packet) => {
+            if (turn.close) packets.push(packet);
+          },
+          // Also after a pause, until the last of the sound is here.
+          level: (level) => {
+            if (!turn.close) return;
+            if (levels.length < longest * perSecond) {
+              levels.push(level);
+              if (this.levels === levels)
+                this.show({ seconds: levels.length / perSecond });
+            }
+            if (this.turn !== turn || levels.length < longest * perSecond)
+              return;
+            void this.pause(`O limite é de ${longest / 60} minutos.`);
+            this.show({ full: true });
+          },
+          lost: () => {
+            if (this.turn === turn)
+              void this.pause(
+                'O microfone parou. O que foi gravado está aqui.',
+              );
+          },
         },
-        level: (level) => {
-          if (this.turn !== turn || !turn.close) return;
-          levels.push(level);
-          this.show({ seconds: levels.length / perSecond });
-          if (levels.length < longest * perSecond) return;
-          void this.pause(`O limite é de ${longest / 60} minutos.`);
-          this.show({ full: true });
-        },
-        lost: () => {
-          if (this.turn === turn)
-            void this.pause('O microfone parou. O que foi gravado está aqui.');
-        },
-      });
+        turn.givenUp.signal,
+      );
       // It was given up while the system asked.
       if (this.turn !== turn) return void close();
       turn.close = close;
@@ -149,9 +160,17 @@ export class Recording {
     const { turn } = this;
     if (!turn) return this.ending;
     this.turn = null;
+    const { levels } = this;
+    turn.givenUp.abort();
     this.ending = turn.close?.().catch(() => {}) ?? this.ending;
-    if (this.levels.length) this.show({ state: 'held', problem });
+    if (levels.length || turn.close) this.show({ state: 'held', problem });
     else this.empty(problem);
+    // The first of the sound may still be on its way.
+    if (!levels.length)
+      void this.ending.then(() => {
+        if (this.levels === levels && !levels.length && !this.turn)
+          this.empty(this.view.problem);
+      });
     return this.ending;
   }
 
