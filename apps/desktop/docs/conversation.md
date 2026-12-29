@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, and `react`, from a message's menu. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, from a message's menu. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What it shows
 
@@ -39,7 +39,7 @@ What the runtime does not give is not there: photos of people, groups in common,
 `Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
 
 - **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed. So does coming back to an account whose chat stayed open. A kept draft is continued from its end.
-- **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys.
+- **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys. After Tab to something else, such as the button of a message, or a click on the play button of an audio, a letter still goes to the box, but an accent typed as two keys arrives without its first one: click on the messages or on the box before it.
 - **Answers**: "Responder" in the menu of a message. It is offered only for text and captions, stored where the answer will go; the runtime can also quote media and contacts without text, which this app does not offer yet. Esc or the X cancels it.
 - **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
@@ -54,6 +54,25 @@ What the runtime does not give is not there: photos of people, groups in common,
 A message on its way is not part of the history. It goes away when the runtime lists it, found by its ID or by its key in the journal. After a change in the account, an unconfirmed one is looked up by its key (`request`), which only reads.
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
+
+## Photos and documents
+
+"+" beside the text box asks for photos or for a document, and `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
+
+- **Nothing leaves when a file is chosen.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. A caption does not ask for automatic corrections: on macOS, one that waits takes the click that chooses another file. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
+- **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
+- **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
+- **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.
+- At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.
+
+| On screen                              | What is known                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| "Na fila", or how much left, with an X | Nothing was sent, and the X gives it up                                                                                            |
+| "Enviando ao WhatsApp…"                | The runtime has the whole file. It can no longer be given up                                                                       |
+| "Não enviada", with the reason         | It is proven that nothing left. "Tentar de novo" sends it as a new one, only on that click                                         |
+| "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
+
+The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
 
 ## Menus
 
