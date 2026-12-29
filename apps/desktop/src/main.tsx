@@ -6,6 +6,7 @@ import {
   act,
   call,
   cancelMedia,
+  holdClosing,
   sendMedia,
   setVisible,
   subscribe,
@@ -45,7 +46,7 @@ const shippings = new Shippings({
   },
 });
 const doings = new Doings(act);
-const forwardings = new Forwardings(act, call, doings);
+const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const closing = new Closing();
 
 // The menu of the web view offers to reload, which would lose what was written.

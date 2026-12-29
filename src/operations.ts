@@ -33,6 +33,15 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.for === operation.for &&
         sameSelector(prior.target, operation.target)
       );
+    // Its mentions and time are read once, when the key is new.
+    case 'edit':
+      return (
+        operation.kind === 'edit' &&
+        prior.text === operation.text &&
+        sameSelector(prior.target, operation.target)
+      );
+    case 'pin':
+      return operation.kind === 'pin' && prior.value === operation.value;
     case 'delete-for-me':
       return (
         operation.kind === 'delete-for-me' &&
@@ -117,6 +126,8 @@ export async function perform(
     /** The JID a mark patches; the operation keeps the one the caller named. */
     patchJid?: () => string;
     prepare?: () => Promise<Operation>;
+    /** What only holds once nothing else is waited for: the intent is saved right after it. */
+    finish?: () => Operation;
   },
   observe?: (phase: 'replay' | 'invoke') => void,
 ): Promise<RequestRecord> {
@@ -225,6 +236,7 @@ export async function perform(
         'WhatsApp routes this phone-number chat to its LID, where devices would not find a message stored under the number; nothing was sent',
         { details: { reason: 'cross-domain-route' } },
       );
+    if (preparation?.finish) operation = preparation.finish();
     // Commit before invoking the send. A crash afterward stays uncertain and is never retried.
     record = {
       key,

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
 import {
   chooseAccount,
+  draft,
   fits,
+  history,
   inConversation,
   openChat,
   seesLast,
@@ -20,6 +22,8 @@ const marmota = '12025550104@s.whatsapp.net';
 async function forward(page: Page, text: string) {
   await page.rightClick(await wordsOf(page, text));
   await page.click('menuitem', 'Encaminhar');
+  await page.see('1 selecionada');
+  await page.click('button', 'Encaminhar');
   return page.find('dialog', title);
 }
 
@@ -40,6 +44,10 @@ scenario(
     await page.click('checkbox', /^Dona Marmota/, dialog);
     await page.press('Escape');
     await page.gone('dialog', title);
+    // The choice is still there, until Escape ends it too.
+    await page.see('1 selecionada');
+    await page.press('Escape');
+    await page.find('textbox', 'Mensagem');
     assert.deepEqual(account.actions, []);
 
     dialog = await forward(page, 'O mapa está na gaveta');
@@ -157,6 +165,22 @@ scenario('what cannot be forwarded does not offer it', async (world) => {
     return found.length > 0;
   };
   assert.equal(await offered('Várias reações'), true);
+  // Beside another it can be chosen, but then nothing is forwarded.
+  await page.rightClick(await wordsOf(page, 'Várias reações'));
+  await page.click('menuitem', 'Encaminhar');
+  await page.click('checkbox', 'Selecionar: Contato');
+  await page.see('2 selecionadas Nem todas podem ser encaminhadas.');
+  assert.equal(
+    await page.run(
+      () =>
+        document.querySelector<HTMLButtonElement>(
+          'button[aria-label="Encaminhar"]',
+        )!.disabled,
+    ),
+    true,
+  );
+  await page.press('Escape');
+  await page.find('textbox', 'Mensagem');
   assert.equal(await offered('Robô Limonada'), false);
 });
 
@@ -188,6 +212,76 @@ scenario(
       ['forward', '12025550190@s.whatsapp.net', undefined],
     ]);
     assert.deepEqual(first.actions, []);
+  },
+  { actions: ['forward'] },
+);
+
+scenario(
+  'several messages go in the order of the conversation, not in that of the clicks',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    for (const text of ['Primeira', 'Segunda', 'Terceira']) {
+      await account.receive('Capitão', text);
+      await seesLast(page, text);
+    }
+    await page.type('rascunho');
+    await page.rightClick(await wordsOf(page, 'Terceira'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('checkbox', 'Selecionar: Segunda');
+    await page.click('checkbox', /^Selecionar: Primeira/);
+    await page.see('3 selecionadas');
+    await page.click('checkbox', 'Selecionar: Segunda');
+    await page.see('2 selecionadas');
+    await fits(page);
+    // The button to the end is over the messages, and choosing leaves it so.
+    await page.wheel(await history(page), -900);
+    await page.click('button', /^Mais recentes/);
+    await seesLast(page, 'Terceira');
+    assert.ok(await page.sees('2 selecionadas'));
+    await page.click('button', 'Encaminhar');
+    const dialog = await page.find('dialog', 'Encaminhar mensagens para');
+    await page.click('checkbox', /^Dona Marmota/, dialog);
+    await page.click('button', 'Enviar', dialog);
+    await page.see('2 encaminhadas para Dona Marmota');
+    assert.deepEqual(actions(account), [
+      ['forward', marmota, undefined],
+      ['forward', marmota, undefined],
+    ]);
+    await openChat(page, 'Dona Marmota');
+    await seesLast(page, 'Terceira');
+    // What was being written came back with the text box.
+    await openChat(page, 'Capitão Cenoura');
+    await until('the draft', async () => (await draft(page)) === 'rascunho');
+  },
+  { actions: ['forward'] },
+);
+
+scenario(
+  'closing is held while a chat still waits for its message, also between two actions',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Para duas');
+    await seesLast(page, 'Para duas');
+    const dialog = await forward(page, 'Para duas');
+    await page.click('checkbox', /^Dona Marmota/, dialog);
+    await page.click('checkbox', /^Clube do Balão/, dialog);
+    // The first has no answer, and until the app hears what came of it no action is on its way.
+    account.loseAnswerTo('forward');
+    const answer = account.holdAnswersTo('request');
+    await page.click('button', 'Enviar', dialog);
+    await until('the question about the first', () =>
+      account.commands.some(({ command }) => command === 'request'),
+    );
+    assert.equal(account.actions.length, 1);
+    await world.pressClose();
+    await page.see('Feche de novo para sair assim mesmo.');
+    answer();
+    await until('the second', () => account.actions.length === 2);
+    await page.see('Encaminhada para Clube do Balão');
   },
   { actions: ['forward'] },
 );

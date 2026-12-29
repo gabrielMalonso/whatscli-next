@@ -87,7 +87,20 @@ export type Operation =
       jid: string;
       target: MessageSelector;
     } & ReactionChoice)
+  | {
+      kind: 'edit';
+      jid: string;
+      target: MessageSelector;
+      text: string;
+      /** The text is the caption of this kind of file. */
+      media?: 'image' | 'video';
+      /** Those of the message that are still in the text. */
+      mentions?: string[];
+      /** When it was asked for: a newer edit wins over it. */
+      at: number;
+    }
   | { kind: 'delete'; jid: string; target: MessageSelector; for: 'everyone' }
+  | { kind: 'pin'; jid: string; value: boolean }
   | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
@@ -102,7 +115,8 @@ export function isSendOperation(operation: Operation): operation is Extract<
       | 'forward'
       | 'send-contact'
       | 'react'
-      | 'delete';
+      | 'delete'
+      | 'edit';
   }
 > {
   return (
@@ -111,10 +125,13 @@ export function isSendOperation(operation: Operation): operation is Extract<
     operation.kind === 'send-media' ||
     operation.kind === 'forward' ||
     operation.kind === 'send-contact' ||
-    operation.kind === 'react' ||
-    operation.kind === 'delete'
+    actsOnMessage(operation)
   );
 }
+
+/** A send that is no message of its own: it changes one already in the chat. */
+export const actsOnMessage = ({ kind }: Operation): boolean =>
+  kind === 'react' || kind === 'delete' || kind === 'edit';
 
 export type RequestRecord = {
   key: string;
@@ -122,7 +139,7 @@ export type RequestRecord = {
   messageId: string | null;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;
-  /** The message reacted to or deleted, as its key went to the SDK. */
+  /** The message reacted to, edited or deleted, as its key went to the SDK. */
   readonly target?: ReactionTarget;
   /** The half of a proven person a mark patched, when not the JID it names. */
   readonly patchJid?: string;

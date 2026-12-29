@@ -26,6 +26,7 @@ import type {
 } from 'baileys';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
 import { deletedKey } from './delete-message.js';
+import { newText } from './edit-message.js';
 import { CommandError } from './errors.js';
 import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
@@ -66,8 +67,9 @@ import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
+import { ChatPins } from './store-pins.js';
 import { createSchema } from './store-schema.js';
-import { isSendOperation } from './store-types.js';
+import { actsOnMessage, isSendOperation } from './store-types.js';
 import type {
   ActivitySource,
   ArchiveBasis,
@@ -161,17 +163,18 @@ export class Store {
   });
 
   readonly unreadNumber = new UnreadNumber({
-    transaction: (work) => this.transaction(work),
-    statement: (sql) => this.statement(sql),
-    get: (category, id) => this.get(category, id),
-    set: (category, id, value) => this.set(category, id, value),
-    event: (kind, data) => this.event(kind, data),
+    ...this.records,
     chat: (jid) => this.contacts.chat(jid),
     halves: (jid) => this.contacts.halves(jid),
     hasIncoming: (jid, id) => this.history.hasIncoming(jid, id),
     unstored: (jid, chat) => this.evidence.unstoredInState(jid, chat),
   });
 
+  readonly pins = new ChatPins({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    knownPeer: (jid) => this.contacts.knownPeer(jid),
+  });
   private readonly chatViews = new ChatViews({
     ...this.records,
     knownPeer: (jid) => this.contacts.knownPeer(jid),
@@ -183,14 +186,11 @@ export class Store {
     unreadNumber: this.unreadNumber,
     latestIncoming: (jid) => this.history.latestIncoming(jid),
     lastMessage: (jid) => this.history.lastMessage(jid),
+    pins: this.pins,
   });
 
   readonly ownSendActivity = new OwnSendActivity({
-    transaction: (work) => this.transaction(work),
-    statement: (sql) => this.statement(sql),
-    get: (category, id) => this.get(category, id),
-    set: (category, id, value) => this.set(category, id, value),
-    event: (kind, data) => this.event(kind, data),
+    ...this.records,
     updateMessage: (change) => this.updateMessage(change),
     observeActivity: (jid, timestamp) =>
       this.observeActivity(jid, timestamp, 'own-send'),
@@ -423,6 +423,7 @@ export class Store {
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
     this.unreadNumber.chatDeleted(jid, through);
+    this.pins.deleted(jid);
     this.statement(
       `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
     ).run(jid);
@@ -506,11 +507,11 @@ export class Store {
   ): void {
     if (isSendOperation(operation)) {
       // Neither is a message: the acknowledgment unarchives nothing.
-      if (operation.kind === 'react' || operation.kind === 'delete') return;
+      if (actsOnMessage(operation)) return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
-    if (operation.kind === 'delete-for-me') return;
+    if (operation.kind === 'delete-for-me' || operation.kind === 'pin') return;
     const pending = this.get<PendingChatState>('pending-chat', half) ?? {};
     if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
@@ -586,7 +587,7 @@ export class Store {
   }
 
   recordAppStateResponse(event: AppStatePatchResponse): void {
-    const { collection } = event;
+    const { collection, version } = event;
     if (!event.requestId) return;
     const request = this.request(event.requestId);
     if (
@@ -611,11 +612,7 @@ export class Store {
         event.serverVersion !== event.version)
     )
       return;
-    const common = {
-      collection,
-      version: event.version,
-      receivedAt: Date.now(),
-    };
+    const common = { collection, version, receivedAt: Date.now() };
     request.appStateResponse =
       event.status === 'version-matched'
         ? {
@@ -656,7 +653,14 @@ export class Store {
           deletedKey({ ...target!, jid: half }),
           'messages.delete',
         );
-    } else if (request.operation.kind === 'archive')
+    } else if (request.operation.kind === 'pin')
+      this.pins.changed(
+        jid,
+        request.operation.value,
+        request.appStateResponse.version,
+        request.appStateResponse.receivedAt,
+      );
+    else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
     else this.acceptRead(request.key, jid, request.appStateResponse);
   }
@@ -1169,6 +1173,7 @@ export class Store {
       ],
       peerPendingKeys,
     );
+    if (source === 'history') this.pins.history(jid, chat.pinned);
     // SDK event-buffer conditions are functions, not persisted state.
     delete merged.conditional;
     this.statement(
@@ -1963,6 +1968,11 @@ export class Store {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }
+    // One of this CLI takes effect in `receipt`, from its intent, once accepted.
+    if (this.ownSendActivity.change(envelope.key, 'edit')) {
+      this.stored.hideEdit(envelope.key);
+      return;
+    }
     if (this.stored.deletion(target) || this.stored.deletion(envelope.key))
       return;
     const original = this.stored.message(target);
@@ -2024,12 +2034,7 @@ export class Store {
           envelope.key.remoteJid!,
           envelope.key.id,
         );
-      this.set('resolved-message-edit', identity, true);
-      const row = this.stored.messageRow(envelope.key);
-      if (row)
-        this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
-          Number(row.rowid),
-        );
+      this.stored.hideEdit(envelope.key);
     }
   }
 
@@ -2076,7 +2081,11 @@ export class Store {
       return;
     }
     // One of this CLI takes effect in `receipt`, once the server accepts it.
-    if (this.ownSendActivity.awaitsDeletion(message.key)) return;
+    if (
+      this.ownSendActivity.change(message.key, 'delete')?.acceptance ===
+      'unknown'
+    )
+      return;
     const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
@@ -2097,7 +2106,12 @@ export class Store {
     const key = receiptChat(named);
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
-      if (update.key && this.ownSendActivity.awaitsDeletion(update.key)) return;
+      if (
+        update.key &&
+        this.ownSendActivity.change(update.key, 'delete')?.acceptance ===
+          'unknown'
+      )
+        return;
       const notification = update.key
         ? this.stored.message(update.key)
         : undefined;
@@ -2193,6 +2207,17 @@ export class Store {
           Date.now(),
           key.id,
         );
+      if (request.operation.kind === 'edit' && request.target) {
+        const target = deletedKey(request.target);
+        const original = this.stored.message(target);
+        if (original?.message)
+          this.applyMessageEdit(
+            target,
+            original,
+            newText(request.operation),
+            request.operation.at,
+          );
+      }
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,

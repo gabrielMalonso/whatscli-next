@@ -51,6 +51,15 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **Time**: there are no progress lines. A client that hears nothing for 150 s is disconnected and the forward goes on: the same key waits for it and returns its record.
 - **`notSent: "upload-failed"`** means the same as in [sending a file](#sending-a-file).
 
+### Editing a message
+
+`edit` changes the text of one message of the account, or the caption of its photo or video, for everyone in the chat. The CLI has no command for it.
+
+- **Request**: `{"id", "command": "edit", "jid", "key", "target": {"id", "fromMe": true}, "text"}`. Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID.
+- **What goes**: the new text or caption, and the mentions of the message whose `@` is still in it; a mention of everyone is lost. The quote and the file do not go, as in WhatsApp Web: every device keeps them. A caption cannot be emptied.
+- **When it shows here**: once the server accepts it or, in a group, at the first receipt of a participant. The message keeps its ID, place and time, and gets `edited: true`. Until then, or after an error, it stays as it was. A newer edit from the phone wins over one accepted late.
+- **Refusals before anything is recorded**: `not-own-message`, `not-editable` (anything else, also the caption of a document, a photo or video without a caption, and a view-once one), `forwarded-message`, `same-text` (unless an earlier edit may be out there), `edited-later` (the last edit has a later time than the clock of the runtime, so no device would show this one: try again after it), `too-old-to-edit` (more than 15 minutes, when WhatsApp stops offering it), `cross-domain-route`. A deleted or not stored message has no reason.
+
 ### Deleting a message
 
 `delete` with `"for": "everyone"` asks WhatsApp to delete one message of the account for everyone in the chat. With `"for": "me"` it deletes a message only [on the account's own devices](#only-for-the-account). The CLI has no command for it, and there is no undo.
@@ -66,6 +75,14 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **How it goes**: as a `deleteMessageForMe` record in the app state, like `archive` and `read`, not as a message. Files that a phone saved in its gallery are left alone (`deleteMedia: false`).
 - **When it shows here**: once the server's response matches (`appStateResponse.status: "version-matched"`), with `deletion.source: "messages.delete"`. With another response, or none, the message stays. A new key can then ask again: doing it twice changes nothing.
 - **Refusals before anything is recorded**: `not-deletable`, `no-timestamped-message`, and `incomplete-message-key`: in a group the record names another author by LID, and that LID is not recorded.
+
+### Pinned chats
+
+- **Reading**: a pinned chat has `pinnedAt` in `chats` and `chat`: when the account pinned it, in milliseconds. Without the field the chat is not pinned, is archived, or WhatsApp did not say. For a person with a number and a LID, the last change on either answers. The order of `chats` does not change. A client of the socket can ask for them alone with `{"command": "chats", "limit", "offset", "pinned": true}`, the last one pinned first, as WhatsApp shows them.
+- **Pinning**: `{"id", "command": "pin", "jid", "key", "value": true}`, or `false` to unpin. The CLI has no command for it. It is a record of the app state, like `archive`: nothing is sent to the chat, and the same key never acts twice. The record names the LID of a person when it is known. The runtime makes one pin at a time; an unpin does not wait.
+- **When it shows here**: once the server's response matches (`appStateResponse.status: "version-matched"`). With another response, or none, nothing changes, and a new key can ask again.
+- **Archiving** a pinned chat, also with the CLI, unpins it, as in WhatsApp Web: a second record follows that of the archive, so the chat does not come back pinned. It goes only after the archive is confirmed, and the answer to the archive does not wait for it. The request does not name it; the `archived-chat-unpin` event in the journal has its key and result. When it fails, or the runtime stops before it, nothing repeats it: the chat stays archived and comes back pinned.
+- **Refusals before anything is recorded**: `too-many-pinned` (WhatsApp keeps three, and none is unpinned to make room; a pin whose response did not match is not counted until WhatsApp says so) and `archived-chat`.
 
 ## Persistence and evidence
 

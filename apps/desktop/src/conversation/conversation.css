@@ -127,6 +127,8 @@
   }
 
   .area {
+    /* Nothing in a message goes over the button to the end. */
+    isolation: isolate;
     /* The space beside the messages follows this width, not the window's. */
     container-type: inline-size;
     height: 100%;

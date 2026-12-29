@@ -117,6 +117,19 @@ export function chatAppStateAction(
   };
 }
 
+/** A chat pinned or unpinned on another device. */
+export function pinAction({
+  index,
+  syncAction: { value },
+}: ChatMutation):
+  { jid: string; pinned: boolean; timestamp: number } | undefined {
+  if (index[0] !== 'pin_v1' || !index[1] || !value?.pinAction) return undefined;
+  // As in the SDK, without a value the chat is not pinned.
+  const pinned = value.pinAction.pinned === true;
+  const timestamp = optionalNumber(value.timestamp) ?? Date.now();
+  return { jid: index[1], pinned, timestamp };
+}
+
 /**
  * The key of another person's group message deleted only for the account. The
  * author is in the last position of the index, which the SDK's event leaves out.

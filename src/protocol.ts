@@ -28,6 +28,8 @@ export type ChatFilters = {
   withMessages?: boolean;
   /** Absent means every kind. */
   kinds?: ChatKind[];
+  /** Over the socket only: the pinned chats, the last one pinned first. */
+  pinned?: true;
 };
 /** Opt-in, read-only enrichment of chats rows. */
 export const chatIncludes = ['contact', 'last-message'] as const;
@@ -133,6 +135,21 @@ export type Command =
       /** `me`: on the account's own devices only. */
       for: 'everyone' | 'me';
     } & AckWaitOption)
+  | {
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'pin';
+      key: string;
+      jid: string;
+      value: boolean;
+    }
+  | ({
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'edit';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+      text: string;
+    } & AckWaitOption)
   | ({
       command: 'download';
       jid: string;
@@ -196,6 +213,11 @@ function chatFilters(value: Record<string, unknown>): ChatFilters {
         `${field} must be true, false, unknown or not-true`,
       );
     filters[field] = state;
+  }
+  if (value.pinned !== undefined) {
+    if (value.pinned !== true)
+      throw new CommandError('INVALID_ARGUMENT', 'pinned must be true');
+    filters.pinned = true;
   }
   if (value.kinds !== undefined)
     filters.kinds = list(value.kinds, 'kinds', chatKinds);
@@ -268,6 +290,13 @@ function contactQuery(value: unknown): string {
       'query must have at least two characters',
     );
   return query;
+}
+
+function messageText(value: unknown): string {
+  const text = string(value, 'text');
+  if (Buffer.byteLength(text) > 65536)
+    throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
+  return text;
 }
 
 export function parseCommand(value: Record<string, unknown>): Command {
@@ -400,14 +429,11 @@ export function parseCommand(value: Record<string, unknown>): Command {
       return { command: value.command, phone };
     }
     case 'send': {
-      const text = string(value.text, 'text');
-      if (Buffer.byteLength(text) > 65536)
-        throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
-        text,
+        text: messageText(value.text),
         ...(value.quote === undefined
           ? {}
           : { quote: exactMessage(value.quote, 'quote') }),
@@ -421,6 +447,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
         ...reactionChoice(value),
+        ...ackWait(value),
+      };
+    case 'edit':
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        text: messageText(value.text),
         ...ackWait(value),
       };
     case 'delete':
@@ -539,6 +574,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
             }),
       };
     }
+    case 'pin':
+      if (typeof value.value !== 'boolean')
+        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        value: value.value,
+      };
     case 'archive':
     case 'mark-read': {
       if (typeof value.value !== 'boolean')
