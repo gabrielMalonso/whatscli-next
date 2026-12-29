@@ -22,6 +22,7 @@ import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import type { Mutes } from './muting/mutes.ts';
 import { recordings } from './recording/all.ts';
+import type { Snoozes } from './snoozing/snoozes.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
@@ -396,6 +397,7 @@ export function App({
   forwardings,
   mutes,
   preferences,
+  snoozes,
   closing,
 }: {
   accounts: Accounts;
@@ -407,6 +409,7 @@ export function App({
   forwardings: Forwardings;
   mutes: Mutes;
   preferences: Preferences;
+  snoozes: Snoozes;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
@@ -432,6 +435,7 @@ export function App({
     doing: doings.of(account.account),
     forwarding: forwardings.of(account.account),
     mutes,
+    snoozes,
   });
   const parts = all ? views.map(partFor) : [partFor(current)];
   const model = everything ?? parts[0]!.model;

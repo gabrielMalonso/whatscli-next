@@ -41,6 +41,14 @@
   height: var(--icon-menu);
 }
 
+.menu button small {
+  margin-left: auto;
+  padding-left: var(--space-large);
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
 .menu .emoji {
   display: flex;
 }
@@ -124,7 +132,8 @@
 /* What the last actions did, or why they did not. */
 .words {
   position: fixed;
-  bottom: var(--space-page);
+  /* Above the heading of the chats that are away. */
+  bottom: calc(var(--space-page) + var(--row-heading));
   left: calc(var(--accounts-width) + var(--space-large));
   z-index: 1;
   display: flex;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadCommand } from '../bridge.ts';
-import { matching } from '../list/model.ts';
+import { matching } from '../list/matching.ts';
 import { chatWith, readGroup } from './group.ts';
 
 type Asked = Extract<ReadCommand, { command: 'messages' }>;

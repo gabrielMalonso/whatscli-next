@@ -3,6 +3,7 @@ import type { BridgeEvent, Call } from '../bridge.ts';
 import type { Everyone } from '../conversation/people.ts';
 import { AllChats } from './all.ts';
 import { ListModel } from './model.ts';
+import type { Snoozes } from '../snoozing/snoozes.ts';
 
 /** One list per account, so each keeps its filter, chosen chat and place. */
 export class Lists {
@@ -14,7 +15,10 @@ export class Lists {
   private readonly call: Call;
   private readonly everyone: Everyone;
 
-  constructor(call: Call, everyone: Everyone) {
+  private readonly snoozes: Pick<Snoozes, 'of'> | undefined;
+
+  constructor(call: Call, everyone: Everyone, snoozes?: Pick<Snoozes, 'of'>) {
+    this.snoozes = snoozes;
     this.call = call;
     this.everyone = everyone;
   }
@@ -32,6 +36,8 @@ export class Lists {
     return new ListModel(
       (command) => this.call(account, command),
       this.everyone.of(account),
+      undefined,
+      this.snoozes?.of(account),
     );
   }
 

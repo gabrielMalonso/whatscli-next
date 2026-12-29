@@ -81,7 +81,9 @@ const shown = (list: ReturnType<typeof setup>['list']) =>
         ? `${item.account === one ? 1 : 2} ${item.chat.timestamp}`
         : item.type === 'found'
           ? `${item.account === one ? 1 : 2} found ${item.found.brief.timestamp}`
-          : item.text,
+          : 'text' in item
+            ? item.text
+            : item.key,
     );
 
 /** Every time here is of long ago. */

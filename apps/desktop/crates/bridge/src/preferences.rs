@@ -121,7 +121,7 @@ impl Preferences {
 
 /// The hour on the clock of this computer.
 pub(crate) fn hour_now() -> u8 {
-    let seconds = crate::muted::now() / 1000;
+    let seconds = crate::kept::now() / 1000;
     // SAFETY: `tm` is plain numbers and a pointer that may be null, so zeros are a valid one.
     let mut told: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: both outlive the call, which writes only to `told`.

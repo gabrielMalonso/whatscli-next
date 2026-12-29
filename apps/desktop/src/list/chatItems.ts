@@ -3,14 +3,33 @@ import { copyText } from '../actions/copy.ts';
 import type { Mark } from '../actions/doing.ts';
 import type { MenuItem } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
+import { backAt, timesFrom } from '../snoozing/times.ts';
 import type { ChatRow } from './rows.ts';
+
+/** Until when a chat can be put off. */
+export function snoozeItems(
+  chat: ChatRow,
+  { account, doing, snoozes }: Part,
+  /** Out of the menu of the times, each one says it all. */
+  alone = false,
+): MenuItem[] {
+  const now = new Date();
+  return timesFrom(now).map(({ label, at, detail }) => ({
+    icon: 'clock',
+    label: alone ? `Adiar: ${backAt(at, now)}` : label,
+    ...(!alone && { detail }),
+    run: () => void snoozes.set(account.account, chat, at.getTime(), doing),
+  }));
+}
 
 /** What can be done to a chat, wherever it is offered. */
 export function chatItems(
   chat: ChatRow,
-  { account, model, doing, mutes }: Part,
+  { account, model, doing, mutes, snoozes }: Part,
   /** Asks for how long. */
   onMute: () => void,
+  /** What puts it off: the times, or what asks for one. */
+  later: readonly MenuItem[],
 ): MenuItem[] {
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
@@ -46,6 +65,7 @@ export function chatItems(
         },
       ]
     : [];
+  const away = snoozes.until(account.account, chat) !== null;
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -56,6 +76,18 @@ export function chatItems(
         label: archive ? 'Arquivar' : 'Desarquivar',
         run: mark('archive', archive),
       },
+      // An archived chat is not in the list.
+      ...(!archive
+        ? []
+        : away
+          ? [
+              {
+                icon: 'undo' as const,
+                label: 'Trazer de volta',
+                run: () => void snoozes.set(account.account, chat, null, doing),
+              },
+            ]
+          : later),
       ...pins,
       ...sounds,
       {

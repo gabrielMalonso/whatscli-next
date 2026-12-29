@@ -1,0 +1,44 @@
+/* At the end of the list, and over it until then. */
+.away {
+  position: sticky;
+  bottom: 0;
+  max-height: 60%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Below its heading. */
+  scroll-padding-top: var(--row-heading);
+  padding: 0 var(--space) var(--space);
+  background: var(--background);
+
+  > button {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    width: 100%;
+    height: var(--row-heading);
+    padding: 0 calc(var(--space) * 1.5);
+    border: 0;
+    background: inherit;
+    color: var(--text-soft);
+    font: inherit;
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+  }
+
+  > button:hover {
+    color: var(--text);
+  }
+
+  > button .icon:last-child {
+    margin-left: auto;
+  }
+
+  > .block {
+    position: relative;
+    right: 0;
+    left: 0;
+  }
+}

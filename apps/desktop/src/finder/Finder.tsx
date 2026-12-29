@@ -5,7 +5,7 @@ import type { Part } from '../account.tsx';
 import { composing } from '../conversation/typing.ts';
 import type { AllChats } from '../list/all.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import { chatItems } from '../list/chatItems.ts';
+import { chatItems, snoozeItems } from '../list/chatItems.ts';
 import { Found } from '../list/Found.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { ListModel } from '../list/model.ts';
@@ -121,9 +121,12 @@ function Window({
             chat: chat ? chat.title : opened.title,
             waiting: !chat && !!own?.seeking,
             actions: chat
-              ? chatItems(chat, part, () => onMute({ chat, part })).filter(
-                  (item) => 'icon' in item,
-                )
+              ? chatItems(
+                  chat,
+                  part,
+                  () => onMute({ chat, part }),
+                  snoozeItems(chat, part, true),
+                ).filter((item) => 'icon' in item)
               : [],
           },
         ]

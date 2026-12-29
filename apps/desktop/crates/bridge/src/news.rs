@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::account::{Account, AccountState, Status};
 use crate::journal::{Beat, Journal, journal, read_one};
-use crate::muted::{self, Muted};
+use crate::kept;
+use crate::muted::Muted;
 use crate::preferences::{self, Preferences};
 use crate::protocol::{Fault, ReadCommand, StateFilter};
 use crate::settings::Detail;
+use crate::snoozed::Snoozed;
 use crate::telling::{HIDDEN, PAGE, Told, chats, messages, tell};
 use crate::wording::{Message, Row, is_group};
 
@@ -111,6 +113,7 @@ struct Desks {
 pub struct Newsroom {
     sink: NewsSink,
     muted: Arc<Muted>,
+    snoozed: Arc<Snoozed>,
     desks: Mutex<Desks>,
 }
 
@@ -147,7 +150,7 @@ impl Desks {
 impl Newsroom {
     pub fn new(
         accounts: impl Iterator<Item = String>,
-        muted: Arc<Muted>,
+        (muted, snoozed): (Arc<Muted>, Arc<Snoozed>),
         preferences: Preferences,
         sink: NewsSink,
     ) -> Self {
@@ -160,6 +163,7 @@ impl Newsroom {
         Self {
             sink,
             muted,
+            snoozed,
             desks: Mutex::new(Desks {
                 all: all.collect(),
                 open: None,
@@ -266,7 +270,14 @@ impl Newsroom {
     fn notifies(&self, account: &str, row: &Row, jids: &[String]) -> bool {
         row.is_listed()
             && self.lock().allows(&row.jid)
-            && !self.muted.has(account, jids, muted::now())
+            && !self.muted.has(account, jids, kept::now())
+    }
+
+    /// Whether the owner put it off here. A message that comes brings it back.
+    fn is_snoozed(&self, account: &str, row: &Row) -> bool {
+        let jids = row.jids();
+        self.snoozed
+            .has(account, &jids, row.incoming(), kept::now())
     }
 
     fn is_counted(&self, account: &str) -> bool {
@@ -446,7 +457,7 @@ async fn look(
     }
     let shown: HashSet<&String> = unread
         .iter()
-        .filter(|row| row.is_listed())
+        .filter(|row| row.is_listed() && !room.is_snoozed(number, row))
         .map(|row| &row.jid)
         .collect();
     let count = Count::Known {
@@ -465,6 +476,7 @@ async fn look(
 pub async fn follow(account: Arc<Account>, room: Arc<Newsroom>) -> Infallible {
     let mut beats = account.beats.subscribe();
     let mut heard = None;
+    let mut away = Vec::new();
     loop {
         if beats.changed().await.is_err() {
             // The account holds the other end, so this cannot happen.
@@ -474,7 +486,9 @@ pub async fn follow(account: Arc<Account>, room: Arc<Newsroom>) -> Infallible {
         let from = beat.after(heard);
         heard = Some(beat);
         let still = from.is_some_and(|from| from.sequence == beat.sequence);
-        if still && room.is_counted(account.number()) {
+        // The journal says nothing of a chat that is snoozed here, nor when it comes back.
+        let before = std::mem::replace(&mut away, room.snoozed.times(account.number(), beat.at));
+        if still && before == away && room.is_counted(account.number()) {
             continue;
         }
         if look(&account, &room, from, beat).await.is_err() {
@@ -507,13 +521,12 @@ mod tests {
             let log = told.clone();
             let sink = Arc::new(move |news| log.lock().unwrap().push(news));
             let accounts = [ONE, TWO].map(str::to_owned).into_iter();
+            let chosen = (
+                Arc::new(Muted::open(None, &[])),
+                Arc::new(Snoozed::open(None, &[])),
+            );
             Self {
-                room: Newsroom::new(
-                    accounts,
-                    Arc::new(Muted::open(None, &[])),
-                    Preferences::default(),
-                    sink,
-                ),
+                room: Newsroom::new(accounts, chosen, Preferences::default(), sink),
                 told,
             }
         }

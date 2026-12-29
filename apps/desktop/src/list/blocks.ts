@@ -4,10 +4,12 @@ import { daysSince } from './text.ts';
 type Chat = Extract<Item, { type: 'chat' }>;
 type Heading = Extract<Item, { type: 'heading' }>;
 
+export const awayName = 'Adiadas';
 /** As far as a row says only the day of the week. */
 const recentDays = 7;
 const names = [
   'Fixadas',
+  'De volta',
   'Esperando você',
   'Hoje',
   'Ontem',
@@ -27,13 +29,14 @@ export const recentSince = (now: Date): number =>
 export const isRecent = (timestamp: number | null, now: Date): boolean =>
   !!timestamp && timestamp >= recentSince(now);
 
-function placeOf({ chat, pinned, waiting }: Chat, now: Date): number {
+function placeOf({ chat, pinned, back, waiting }: Chat, now: Date): number {
   if (pinned) return 0;
-  if (waiting) return 1;
+  if (back) return 1;
+  if (waiting) return 2;
   // What orders the chats, and not the hour on the row, which can be of a later pin.
-  if (!chat.timestamp) return 6;
+  if (!chat.timestamp) return 7;
   const days = daysSince(chat.timestamp, now);
-  return days < 1 ? 2 : days < 2 ? 3 : isRecent(chat.timestamp, now) ? 4 : 5;
+  return days < 1 ? 3 : days < 2 ? 4 : isRecent(chat.timestamp, now) ? 5 : 6;
 }
 
 /**
@@ -58,7 +61,7 @@ export function inBlocks<Row>(
       type: 'heading',
       key: `heading:${text}`,
       text,
-      ...(place === 1 && { waiting: { count: waiting, more } }),
+      ...(place === 2 && { waiting: { count: waiting, more } }),
     };
     return [heading, row];
   });
@@ -80,7 +83,7 @@ export function blocksOf(items: readonly Item[]): Block[] {
   let open: Block | null = null;
   let before = 0;
   for (const [index, { type }] of items.entries()) {
-    if (type === 'heading' || type === 'note') {
+    if (type === 'heading' || type === 'away' || type === 'note') {
       open = null;
       continue;
     }
@@ -88,7 +91,12 @@ export function blocksOf(items: readonly Item[]): Block[] {
       const above = items[index - 1];
       open = {
         key: above ? `block:${above.key}` : 'block',
-        name: above?.type === 'heading' ? above.text : null,
+        name:
+          above?.type === 'heading'
+            ? above.text
+            : above?.type === 'away'
+              ? awayName
+              : null,
         from: index,
         end: index,
         before,

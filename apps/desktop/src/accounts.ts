@@ -3,6 +3,7 @@ import { record } from './json.ts';
 import { formatPhone } from './list/text.ts';
 import { countUnread, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
 import type { Unread } from './unread.ts';
+import type { Snoozes } from './snoozing/snoozes.ts';
 
 /** What the interface shows of an account. `unread` is null while it is not known. */
 export type AccountView = AccountState & {
@@ -55,9 +56,15 @@ export class Accounts {
   /** Accounts being read, and whether they changed again meanwhile. */
   private readonly reading = new Map<string, boolean>();
   private readonly call: Call;
+  private readonly snoozes: Pick<Snoozes, 'until'> | undefined;
 
-  constructor(call: Call) {
+  constructor(call: Call, snoozes?: Pick<Snoozes, 'until' | 'subscribe'>) {
     this.call = call;
+    this.snoozes = snoozes;
+    // One that is away does not count, and no account changed.
+    snoozes?.subscribe(() => {
+      for (const { account } of this.views) this.read(account);
+    });
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -121,7 +128,14 @@ export class Accounts {
     };
     void Promise.all([
       this.call(account, unreadQuery)
-        .then(countUnread, () => null)
+        .then(
+          (data) =>
+            countUnread(
+              data,
+              (chat) => (this.snoozes?.until(account, chat) ?? null) !== null,
+            ),
+          () => null,
+        )
         .then((unread) => tell({ unread })),
       this.call(account, { command: 'status' }).then(
         (status) => tell({ readReceipts: readReceiptsIn(status) }),

@@ -1,6 +1,6 @@
 import type { ReadCommand } from '../bridge.ts';
 import { writable } from '../conversation/address.ts';
-import { matching } from '../list/model.ts';
+import { matching } from '../list/matching.ts';
 import { Pages, pageSize } from '../list/pages.ts';
 import type { ChatRow } from '../list/rows.ts';
 

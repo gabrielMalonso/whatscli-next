@@ -5,7 +5,7 @@ import { parseInline } from '../conversation/format.ts';
 import { inline } from '../conversation/Text.tsx';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
-import { matching } from '../list/model.ts';
+import { matching } from '../list/matching.ts';
 import { unnamed } from '../list/text.ts';
 import { readGroup } from './group.ts';
 import type { Group, Member } from './group.ts';
