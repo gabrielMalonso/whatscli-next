@@ -108,12 +108,18 @@ export const sameEmoji = (a: string | null, b: string | null): boolean =>
 export const sameFound = (a: FoundMessage, b: FoundMessage): boolean =>
   messageKey(a.message) === messageKey(b.message);
 
+const words = new Set(['conversation', 'extendedTextMessage']);
 const quotable = new Set([
-  'conversation',
-  'extendedTextMessage',
+  ...words,
   'imageMessage',
   'videoMessage',
+  'ptvMessage',
+  'audioMessage',
   'documentMessage',
+  'stickerMessage',
+  'lottieStickerMessage',
+  'contactMessage',
+  'contactsArrayMessage',
 ]);
 
 /** Content that acts on another message, or that nobody reads as one. */
@@ -131,7 +137,7 @@ const unreactable = new Set([
 
 /**
  * The exact selector of a message the runtime can quote, else null. It quotes
- * text and captions; an own message needs no author. A message stored under a number known to continue in a LID
+ * text, media and contacts; an own message needs no author. A message stored under a number known to continue in a LID
  * cannot be quoted: the answer would go to the LID, which does not have it.
  */
 export function quoteSelector(
@@ -151,8 +157,8 @@ export function quoteSelector(
     message.stubType ||
     message.editOf ||
     !quotable.has(message.contentType ?? '') ||
-    !text ||
-    Buffer.byteLength(text) > 65536
+    (!text && words.has(message.contentType ?? '')) ||
+    Buffer.byteLength(text ?? '') > 65536
   )
     return null;
   if (fromMe) return { id, fromMe };

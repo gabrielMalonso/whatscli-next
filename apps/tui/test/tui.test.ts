@@ -773,7 +773,10 @@ test('a reply is offered only where the runtime can quote', async () => {
     [marina, {}, true],
     [marina, { deletion: deleted } as Partial<Message>, false],
     [marina, { stubType: 2, contentType: null, text: null }, false],
-    [marina, { contentType: 'audioMessage', text: null }, false],
+    [marina, { contentType: 'audioMessage', text: null }, true],
+    [marina, { contentType: 'imageMessage', text: null }, true],
+    [marina, { contentType: 'conversation', text: null }, false],
+    [marina, { contentType: 'locationMessage', text: null }, false],
     [marina, { editOf: { jid: marina, id: 'x', participant: null } }, false],
     // Stored under the number of a joined person: sends go to the LID.
     [helenaLid, { jid: helenaPn }, false],
@@ -1878,7 +1881,7 @@ test('Up and Down pass the emoji as one row, Left and Right move in it', async (
     [0, 1, 2, 6, 6, 7, 0, 5, 7, 6, 0, 1],
   );
   model.closeMenu();
-  // Only emoji: a photo without a caption has nothing to copy or quote.
+  // Only emoji: a message without text has nothing to copy or quote.
   const message = {
     ...model.messages.find(({ text }) => text === thanks)!,
     text: null,

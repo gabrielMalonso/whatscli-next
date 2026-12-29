@@ -78,7 +78,7 @@ Right-click a chat in the list, or the header of the open chat, or press `m` in 
 Right-click a message:
 
 - **👍 ❤️ 😂 😮 😢 🙏** reacts to it. Click one, or move with Left and Right and press Enter. [The other person sees it](#reactions).
-- **Responder** quotes it above the text box; `✕` or Esc cancels. The quote stays with the chat, like its draft, and a refused send keeps both. It is offered only where the runtime can quote: text or a caption, and not a message stored under a phone number whose conversation continues in a LID.
+- **Responder** quotes it above the text box; `✕` or Esc cancels. The quote stays with the chat, like its draft, and a refused send keeps both. It is offered only where the runtime can quote: text, a photo, video, audio, document, sticker or contact, and not a message stored under a phone number whose conversation continues in a LID.
 - **Copiar texto**.
 
 ### Reactions
