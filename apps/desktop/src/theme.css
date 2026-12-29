@@ -147,8 +147,6 @@
   /* The corner of the window that its own buttons are over: see .window-buttons, below. */
   --buttons-width: 0px;
   --buttons-height: 0px;
-  /* How far they go out of the bar of accounts. */
-  --buttons-beside: 0px;
   --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
   --welcome-width: 320px;
@@ -218,12 +216,13 @@
 
 /*
  * macOS draws the buttons of the window over the page, but not in full screen. The Rust side says
- * so with this class. Their place is in tauri.conf.json.
+ * so with this class. Their place is in tauri.conf.json, in the middle of the bar of accounts, which
+ * is wider here (owner, 2026-12-29).
  */
 :root.window-buttons {
-  --buttons-width: 78px;
-  --buttons-height: 36px;
-  --buttons-beside: calc(var(--buttons-width) - var(--accounts-width));
+  --accounts-width: 80px;
+  --buttons-width: var(--accounts-width);
+  --buttons-height: 40px;
 }
 
 /* A low window keeps its room for the messages. */

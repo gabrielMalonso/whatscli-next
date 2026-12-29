@@ -354,10 +354,6 @@
       grid-area: 1 / 1;
     }
 
-    .options {
-      margin-left: var(--buttons-beside);
-    }
-
     .to-sections {
       display: flex;
     }

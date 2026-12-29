@@ -284,11 +284,6 @@ strong {
   background: var(--pane);
 }
 
-/* Beside the bar, clear of the buttons of the window. */
-.place > .details {
-  margin-left: var(--buttons-beside);
-}
-
 .reading-pane {
   position: relative;
   overflow: clip;
@@ -394,10 +389,6 @@ strong {
 
   .chats > * {
     grid-area: 1 / 1;
-  }
-
-  .reading-pane {
-    margin-left: var(--buttons-beside);
   }
 
   .chats:not(.reading) > .reading-pane,

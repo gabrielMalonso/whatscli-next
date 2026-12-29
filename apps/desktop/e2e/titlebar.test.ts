@@ -16,7 +16,7 @@ const showButtons = (page: Page, over: boolean) =>
     document.documentElement.classList.toggle('window-buttons', over);
   }, over);
 
-/** What is written or can be clicked where the buttons of the window are: 78 by 36 px. */
+/** What is written or can be clicked where the buttons of the window are: 80 by 40 px. */
 const underButtons = (page: Page): Promise<string[]> =>
   page.run(() =>
     [
@@ -30,7 +30,7 @@ const underButtons = (page: Page): Promise<string[]> =>
       // Behind a window that takes all of it, or scrolled out of the bar.
       .filter((element) => {
         const { left, top, right, bottom } = element.getBoundingClientRect();
-        if (right <= 0 || bottom <= 0 || left >= 78 || top >= 36) return false;
+        if (right <= 0 || bottom <= 0 || left >= 80 || top >= 40) return false;
         const over = document.elementsFromPoint(
           Math.max(left, 0) + 1,
           Math.max(top, 0) + 1,
@@ -68,7 +68,7 @@ scenario(
     assert.notDeepEqual(await underButtons(page), [], 'the check finds them');
     await showButtons(page, true);
     await clear('the list');
-    assert.equal(await firstTop(), system + 36);
+    assert.equal(await firstTop(), system + 40);
 
     // More accounts than fit scroll below the buttons, not under them.
     await page.resize(480, 320);
@@ -76,12 +76,12 @@ scenario(
       const bar = document.querySelector('.accounts')!;
       bar.scrollTop = bar.scrollHeight;
     });
-    assert.ok((await firstTop()) < system + 36, 'the bar scrolls');
+    assert.ok((await firstTop()) < system + 40, 'the bar scrolls');
     assert.equal(
       await page.run(
         () => document.querySelector('.accounts')!.getBoundingClientRect().top,
       ),
-      36,
+      40,
     );
     await page.resize(960, 640);
 
