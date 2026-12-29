@@ -42,6 +42,10 @@ export type ReadCommand =
       limit: number;
       offset: number;
       include?: 'media-preview'[];
+      /** Only messages with one. The answer is then an object; an older runtime ignores this. */
+      has?: 'media' | 'documents' | 'links';
+      /** The `next` of the answer before. */
+      beforeId?: string;
     }
   | {
       command: 'search';

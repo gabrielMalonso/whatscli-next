@@ -5,13 +5,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { ReactNode } from 'react';
-import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { copyText } from '../actions/copy.ts';
 import type { Doing } from '../actions/doing.ts';
 import { call } from '../bridge.ts';
+import type { History } from '../conversation/history.ts';
 import { goneText, mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { isPerson } from '../conversation/people.ts';
@@ -21,12 +20,14 @@ import { Avatar } from '../list/Avatar.tsx';
 import { Found } from '../list/Found.tsx';
 import { Icon } from '../list/icons.tsx';
 import { number } from '../list/rows.ts';
-import { listTime, safeText, saidWithNames, unnamed } from '../list/text.ts';
+import { safeText, saidWithNames, unnamed } from '../list/text.ts';
+import { Author, Frame } from './Frame.tsx';
+import { Shared, sharedName } from './Shared.tsx';
 import { ChatSearch } from './search.ts';
 import './panel.css';
 
 /** Or the message that the panel is about. */
-export type PanelKind = 'details' | 'search' | Message;
+export type PanelKind = 'details' | 'search' | 'shared' | Message;
 
 type Props = {
   account: AccountView;
@@ -36,6 +37,9 @@ type Props = {
   doing: Doing;
   jid: string;
   title: string;
+  history: History;
+  /** Whether the conversation is on screen. */
+  shown: boolean;
   onKind: (kind: PanelKind) => void;
   onClose: () => void;
   /** Goes to a message of this conversation. */
@@ -67,32 +71,9 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
   }, [onClose]);
   if (kind === 'details') return <Details {...props} />;
   if (kind === 'search') return <Search {...props} />;
+  if (kind === 'shared')
+    return <Shared {...props} onBack={() => props.onKind('details')} />;
   return <About {...props} message={kind} />;
-}
-
-function Frame({
-  name,
-  whose,
-  onClose,
-  children,
-}: {
-  name: string;
-  whose: Named | null;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel" aria-label={name}>
-      <header>
-        <button type="button" aria-label="Fechar painel" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-        <h2>{name}</h2>
-        {whose && <Whose part={whose} />}
-      </header>
-      {children}
-    </section>
-  );
 }
 
 function Details({
@@ -134,6 +115,9 @@ function Details({
               <Icon name="copy" /> Copiar número
             </button>
           )}
+          <button type="button" onClick={() => onKind('shared')}>
+            <Icon name="image" /> {sharedName}
+          </button>
         </div>
         {about && (
           <div className="about">
@@ -319,16 +303,12 @@ function Search({
                 className="hit"
                 onClick={() => onOpen(brief.id)}
               >
-                <span className="author">
-                  <bdi>
-                    {brief.fromMe
-                      ? 'Você'
-                      : brief.participant
-                        ? people.name(brief.participant)
-                        : title}
-                  </bdi>
-                  <time>{listTime(brief.timestamp, now)}</time>
-                </span>
+                <Author
+                  message={brief}
+                  people={people}
+                  title={title}
+                  now={now}
+                />
                 <Found
                   brief={brief}
                   text={text}

@@ -58,6 +58,11 @@ pub enum ReadCommand {
         offset: u64,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         include: Vec<MessageInclude>,
+        /// Only messages with one. An older runtime ignores this and the next.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        has: Option<Carried>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_id: Option<String>,
     },
     Events {
         after: u64,
@@ -99,6 +104,14 @@ pub enum Include {
 #[serde(rename_all = "kebab-case")]
 pub enum MessageInclude {
     MediaPreview,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Carried {
+    Media,
+    Documents,
+    Links,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

@@ -337,6 +337,8 @@ async fn messages(account: &Account, jid: &str) -> Result<Vec<Message>, Fault> {
         limit: MESSAGES,
         offset: 0,
         include: Vec::new(),
+        has: None,
+        before_id: None,
     };
     Ok(read_one(account, command).await?.unwrap_or_default())
 }
