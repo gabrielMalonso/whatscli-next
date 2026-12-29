@@ -56,7 +56,7 @@ for (const boundary of ['message_text', 'operation-sdk-returned'] as const) {
         async (id) => {
           calls++;
           // A separately committed receipt must survive failure of the later SDK return.
-          store.receipt(
+          store.recordReceipt(
             { remoteJid: lid, id, fromMe: true },
             proto.WebMessageInfo.Status.DELIVERY_ACK,
           );

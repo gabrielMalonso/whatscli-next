@@ -71,7 +71,7 @@ import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
-import { ChatPins } from './store-pins.js';
+import { ChatPins } from './store-chat-pins.js';
 import { createSchema } from './store-schema.js';
 import { actsOnMessage, isSendOperation } from './store-types.js';
 import type {
@@ -190,7 +190,7 @@ export class Store {
     unstored: (jid, chat) => this.evidence.unstoredInState(jid, chat),
   });
 
-  readonly pins = new ChatPins({
+  readonly chatPins = new ChatPins({
     ...this.records,
     halves: (jid) => this.contacts.halves(jid),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
@@ -206,7 +206,7 @@ export class Store {
     unreadNumber: this.unreadNumber,
     latestIncoming: (jid) => this.history.latestIncoming(jid),
     lastMessage: (jid) => this.history.lastMessage(jid),
-    pins: this.pins,
+    chatPins: this.chatPins,
   });
   readonly cliReads = new CliReads({
     ...this.records,
@@ -453,7 +453,7 @@ export class Store {
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
     this.unreadNumber.chatDeleted(jid, through);
-    this.pins.deleted(jid);
+    this.chatPins.deleted(jid);
     this.statement(
       `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
     ).run(jid);
@@ -657,7 +657,7 @@ export class Store {
           'messages.delete',
         );
     } else if (request.operation.kind === 'pin')
-      this.pins.changed(
+      this.chatPins.changed(
         jid,
         request.operation.value,
         request.appStateResponse.version,
@@ -1063,7 +1063,7 @@ export class Store {
       ],
       peerPendingKeys,
     );
-    if (source === 'history') this.pins.history(jid, chat.pinned);
+    if (source === 'history') this.chatPins.history(jid, chat.pinned);
     // SDK event-buffer conditions are functions, not persisted state.
     delete merged.conditional;
     this.statement(
@@ -1636,7 +1636,7 @@ export class Store {
     if (previous?.message && !message.message)
       merged.message = previous.message;
     // A late receipt, an older copy or the SDK's own return cannot take back an
-    // observed acknowledgment, as in receipt().
+    // observed acknowledgment, as in `recordReceipt`.
     if (
       previous?.status != null &&
       previous.status >= proto.WebMessageInfo.Status.SERVER_ACK &&
@@ -1736,7 +1736,7 @@ export class Store {
       });
     }
     if (message.status !== null && message.status !== undefined)
-      this.receipt(message.key, message.status);
+      this.recordReceipt(message.key, message.status);
     // Its acceptance may have arrived first. After the receipt above, which may
     // establish the chat.
     if (fromMe && !chatObserved && !previousRow)
@@ -1824,7 +1824,7 @@ export class Store {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }
-    // One of this CLI takes effect in `receipt`, from its intent, once accepted.
+    // One of this CLI takes effect in `applyAccepted`, from its intent, once accepted.
     if (this.ownSendActivity.change(envelope.key, 'edit')) {
       this.stored.hideEdit(envelope.key);
       return;
@@ -1936,7 +1936,7 @@ export class Store {
         this.stored.markDeleted(message.key, 'revoke');
       return;
     }
-    // One of this CLI takes effect in `receipt`, once the server accepts it.
+    // One of this CLI takes effect in `applyAccepted`, once the server accepts it.
     if (
       this.ownSendActivity.change(message.key, 'delete')?.acceptance ===
       'unknown'
@@ -1986,7 +1986,7 @@ export class Store {
           id: key.id ?? null,
           reason: 'unverified-revoke-notification',
         });
-        if (update.status != null) this.receipt(key, update.status);
+        if (update.status != null) this.recordReceipt(key, update.status);
         return;
       }
       this.stored.deleteStored(key, 'revoke', Date.now(), update.key?.id);
@@ -2005,7 +2005,7 @@ export class Store {
       }
       // Also records the status as a receipt.
       this.observeMessage(merged, false);
-    } else if (update.status != null) this.receipt(key, update.status);
+    } else if (update.status != null) this.recordReceipt(key, update.status);
   }
 
   request(key: string): RequestRecord | undefined {
@@ -2022,7 +2022,12 @@ export class Store {
     );
   }
 
-  receipt(named: WAMessageKey, status: number): void {
+  /**
+   * What a receipt proves about the request that sent the message: accepted,
+   * refused, delivered or read. The first acceptance also puts in effect what
+   * was asked (`applyAccepted`).
+   */
+  recordReceipt(named: WAMessageKey, status: number): void {
     const key = receiptChat(named);
     if (key.fromMe !== true || !key.id || !key.remoteJid) return;
     if (
@@ -2056,36 +2061,50 @@ export class Store {
       // Only the first acknowledgment: a later receipt cannot recreate a chat
       // whose deletion was observed after the send.
       if (accepted || request.acceptance !== 'server-ack') continue;
-      if (request.operation.kind === 'delete' && request.target)
-        this.stored.deleteStored(
-          deletedKey(request.target),
-          'revoke',
-          Date.now(),
-          key.id,
-        );
-      if (request.operation.kind === 'edit' && request.target) {
-        const target = deletedKey(request.target);
-        const original = this.stored.message(target);
-        if (original?.message)
-          this.applyMessageEdit(
-            target,
-            original,
-            newText(request.operation),
-            request.operation.at,
-          );
-      }
-      const pin = acceptedPin(request, destination);
-      if (pin && !this.stored.message(pin.key)) this.observeMessage(pin, false);
-      if (request.route?.status === 'proven')
-        this.establishRouteChat(
-          request.key,
-          key.id,
-          request.operation.jid,
-          request.route,
-        );
-      this.unarchiveForOwnSend(request.key, destination, key.id);
-      this.ownSendActivity.accepted(destination, key.id);
+      this.applyAccepted(request, destination, key.id);
     }
+  }
+
+  /**
+   * Puts in effect what the server just accepted, once for each request: the
+   * deletion, the edit or the pin, the chat of a proven route, and what a send
+   * does to its chat. In this order: the
+   * unarchive and the activity need the chat to exist.
+   */
+  private applyAccepted(
+    request: RequestRecord,
+    destination: string,
+    messageId: string,
+  ): void {
+    if (request.operation.kind === 'delete' && request.target)
+      this.stored.deleteStored(
+        deletedKey(request.target),
+        'revoke',
+        Date.now(),
+        messageId,
+      );
+    if (request.operation.kind === 'edit' && request.target) {
+      const target = deletedKey(request.target);
+      const original = this.stored.message(target);
+      if (original?.message)
+        this.applyMessageEdit(
+          target,
+          original,
+          newText(request.operation),
+          request.operation.at,
+        );
+    }
+    const pin = acceptedPin(request, destination);
+    if (pin && !this.stored.message(pin.key)) this.observeMessage(pin, false);
+    if (request.route?.status === 'proven')
+      this.establishRouteChat(
+        request.key,
+        messageId,
+        request.operation.jid,
+        request.route,
+      );
+    this.unarchiveForOwnSend(request.key, destination, messageId);
+    this.ownSendActivity.accepted(destination, messageId);
   }
 
   /** An SDK-observed message establishes the conversation independently. */

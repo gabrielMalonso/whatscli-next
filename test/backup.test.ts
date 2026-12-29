@@ -156,7 +156,7 @@ function seed(store: Store): RequestRecord {
       text: 'Fictional quoted snapshot',
     },
   });
-  store.receipt(
+  store.recordReceipt(
     { remoteJid: lid, id: record.messageId, fromMe: true },
     proto.WebMessageInfo.Status.DELIVERY_ACK,
   );
