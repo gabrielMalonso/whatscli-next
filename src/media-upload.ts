@@ -7,7 +7,7 @@ const MAX_BLOCK_BYTES = 1024 * 1024;
 /** Without a byte from the client for this long, the transfer is over. */
 const IDLE_MS = 60_000;
 
-type Phase = 'recorded' | 'uploading' | 'uploaded';
+type Phase = 'recorded' | 'uploading' | 'uploaded' | 'sending';
 
 /** The file of a request on its way in, and what the client hears meanwhile. */
 export type MediaTransfer = {

@@ -91,7 +91,7 @@ export type MediaSending = {
   }) => Promise<RequestRecord>;
 };
 
-/** A long upload says that it goes on, so a client can tell it from a runtime that hangs. */
+/** A long send says that it goes on, so a client can tell it from a runtime that hangs. */
 const SIGN_MS = 30_000;
 
 /** Sends the files a client brings over the socket, one at a time: each stays in memory. */
@@ -142,10 +142,14 @@ export class MediaSender {
           if (!file) throw new Error('Missing received file');
           transfer.phase('recorded', { messageId });
           const socket = connected();
-          const upload = this.upload(socket, () => transfer.phase('uploaded'));
+          let step: 'uploading' | 'sending' = 'uploading';
+          const upload = this.upload(socket, () => {
+            step = 'sending';
+            transfer.phase('uploaded');
+          });
           // The SDK lets these options replace its own upload, which its types do not say.
           const watched: object = { ...options, upload: upload.run };
-          const signs = setInterval(() => transfer.phase('uploading'), SIGN_MS);
+          const signs = setInterval(() => transfer.phase(step), SIGN_MS);
           try {
             return await socket.sendMessage(
               destination,
