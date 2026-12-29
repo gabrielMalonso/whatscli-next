@@ -22,7 +22,7 @@ import type { Mutes } from './muting/mutes.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
-import type { AllChats } from './list/all.ts';
+import { AllChats } from './list/all.ts';
 import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
 import type { PanelKind } from './panel/Panel.tsx';
@@ -200,23 +200,24 @@ function Chats({
   }, [shown]);
   // Drawn at once, because a pane that is not on screen cannot take the keyboard.
   const showList = useCallback(() => flushSync(() => setReading(false)), []);
+  const showChat = () => {
+    // The chosen chat is drawn before it gets the keyboard, so what is typed from now
+    // on is for it, and nothing typed before is.
+    // Its panel could be over it.
+    flushSync(() => {
+      setReading(true);
+      setPanel(null);
+    });
+    if (box.current) write(box.current);
+    else back.current?.focus();
+  };
   return (
     <div className={reading ? 'chats reading' : 'chats'}>
       <List
         parts={parts}
         model={model}
         box={rows}
-        onOpen={() => {
-          // The chosen chat is drawn before it gets the keyboard, so what is typed from now
-          // on is for it, and nothing typed before is.
-          // Its panel could be over it.
-          flushSync(() => {
-            setReading(true);
-            setPanel(null);
-          });
-          if (box.current) write(box.current);
-          else back.current?.focus();
-        }}
+        onOpen={showChat}
         onSearch={showList}
       />
       <main className="reading-pane">
@@ -249,6 +250,12 @@ function Chats({
             box={box}
             panel={panel}
             onPanel={setPanel}
+            onChat={(jid) => {
+              if (model instanceof AllChats)
+                model.openChat(part.account.account, jid);
+              else model.openChat(jid);
+              showChat();
+            }}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>

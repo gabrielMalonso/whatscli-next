@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { parseInline } from '../conversation/format.ts';
 import { inline } from '../conversation/Text.tsx';
 import { Avatar } from '../list/Avatar.tsx';
+import { Icon } from '../list/icons.tsx';
+import { matching } from '../list/model.ts';
 import { unnamed } from '../list/text.ts';
 import { readGroup } from './group.ts';
 import type { Group, Member } from './group.ts';
@@ -82,28 +84,74 @@ export function Description({ text }: { text: string }) {
   );
 }
 
-export function Members({ members }: { members: readonly Member[] }) {
-  const name = membersName(members.length);
+/** More than fit at a glance, so there is a search. */
+const many = 10;
+
+export function Members({
+  members,
+  query,
+  last,
+  onQuery,
+  onChoose,
+}: {
+  members: readonly Member[];
+  query: string;
+  /** The one that was open, which gets the keyboard back. */
+  last: Member | null;
+  onQuery: (query: string) => void;
+  onChoose: (member: Member) => void;
+}) {
+  const heading = membersName(members.length);
+  const found = query.trim() ? matching(members, query.trim()) : members;
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => button.current?.focus(), []);
   return (
     <div className="about members">
-      <h4>{name}</h4>
-      <ul aria-label={name}>
-        {members.map(({ jid, name, title, phone, admin }, index) => (
-          <li key={jid || index}>
-            <Avatar jid={jid} name={name} />
-            <span className="who">
-              <bdi
-                title={title}
-                className={title === unnamed(jid) ? 'unnamed' : undefined}
+      <h4>{heading}</h4>
+      {members.length > many && (
+        <div className="search">
+          <Icon name="search" />
+          <input
+            type="text"
+            role="searchbox"
+            aria-label="Pesquisar membros"
+            placeholder="Pesquisar"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+          />
+        </div>
+      )}
+      <ul aria-label={heading}>
+        {found.map((member) => {
+          const { jid, name, title, phone, admin } = member;
+          return (
+            <li key={jid || members.indexOf(member)}>
+              <button
+                ref={member === last ? button : undefined}
+                type="button"
+                className="hit"
+                onClick={() => onChoose(member)}
               >
-                {title}
-              </bdi>
-              {phone && <small>{phone}</small>}
-            </span>
-            {admin && <small>Admin do grupo</small>}
-          </li>
-        ))}
+                <Avatar jid={jid} name={name} />
+                <span className="who">
+                  <bdi
+                    title={title}
+                    className={title === unnamed(jid) ? 'unnamed' : undefined}
+                  >
+                    {title}
+                  </bdi>
+                  {/* A name that the person chose can be anyone's. */}
+                  {title.startsWith('~') && phone && <small>{phone}</small>}
+                </span>
+                {admin && <small>Admin do grupo</small>}
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      {!found.length && <p role="status">Nenhum membro encontrado.</p>}
     </div>
   );
 }

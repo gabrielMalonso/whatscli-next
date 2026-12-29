@@ -80,6 +80,8 @@ type Props = {
   /** What is open beside it. */
   panel: PanelKind | null;
   onPanel: (panel: PanelKind | null) => void;
+  /** Goes to another chat of the account. */
+  onChat: (jid: string) => void;
 };
 
 const histories = new Histories(call);
@@ -135,6 +137,7 @@ function Open({
   shown,
   panel,
   onPanel,
+  onChat,
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
@@ -752,6 +755,7 @@ function Open({
           history={history}
           shown={shown}
           onKind={onPanel}
+          onChat={onChat}
           onClose={closePanel}
           onOpen={(messageId) => {
             // Over the conversation, it would hide the message.

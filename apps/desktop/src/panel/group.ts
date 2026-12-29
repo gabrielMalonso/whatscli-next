@@ -1,3 +1,5 @@
+import type { Call } from '../bridge.ts';
+import { kindOf, readMessages } from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { list, number, readLabels, strange, text } from '../list/rows.ts';
 import {
@@ -16,8 +18,11 @@ export type Member = {
   name: string | null;
   /** What to show. */
   title: string;
-  /** Beside a name that the person chose, as in WhatsApp. */
   phone: string | null;
+  /** The evidence for the number contradicts itself. */
+  conflict: boolean;
+  /** Where a chat with them can be: also the number that WhatsApp gives beside a LID. */
+  addresses: readonly string[];
   admin: boolean;
   self: boolean;
 };
@@ -53,7 +58,11 @@ function readMember(value: unknown): (Member & { order: number }) | [] {
     jid,
     name,
     title: self ? 'Você' : (name ?? (phone || unnamed(jid))),
-    phone: !self && name?.startsWith('~') ? phone || null : null,
+    phone: phone || null,
+    conflict,
+    addresses: [jid, conflict ? null : given].filter(
+      (jid) => !!jid,
+    ) as string[],
     admin,
     self,
     order: (self ? 0 : 8) + (admin ? 0 : 4) + (name ? 0 : phone ? 1 : 2),
@@ -63,6 +72,22 @@ function readMember(value: unknown): (Member & { order: number }) | [] {
 const { compare } = new Intl.Collator('pt-BR', { numeric: true });
 /** The "~" does not count in the order. */
 const word = ({ title }: Member): string => title.replace(/^~/, '');
+
+/** The address of a chat of this account with a message of a person, never only a notice. */
+export async function chatWith(
+  call: Call,
+  account: string,
+  addresses: readonly string[],
+): Promise<string | null> {
+  for (const jid of addresses) {
+    const page = { command: 'messages', jid, limit: 20, offset: 0 } as const;
+    const messages = readMessages(await call(account, page), jid);
+    const kinds = messages.map(kindOf);
+    if (kinds.some((kind) => kind === 'normal' || kind === 'waiting'))
+      return jid;
+  }
+  return null;
+}
 
 export function readGroup(answer: unknown): Group {
   const group = record(answer);

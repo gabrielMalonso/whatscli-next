@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   draft,
+  inConversation,
   newestOwn,
   openChat,
   search,
@@ -54,7 +55,39 @@ scenario(
       '+1 202 555-0124',
       'Contato sem nome',
     ]);
-    await page.click('button', 'Fechar painel');
+
+    // A member has a chat here, or it says that there is none.
+    const backToGroup = async () =>
+      page.click(
+        'button',
+        'Voltar',
+        await page.find('region', 'Dados do contato'),
+      );
+    await page.click('button', /^Baronesa Abacate/, group);
+    await page.see('Só respondo depois do chá');
+    await page.find('button', 'Copiar número');
+    await page.find('button', 'Conversar');
+    await backToGroup();
+    const search = await page.find('searchbox', 'Pesquisar membros');
+    await page.run((box) => (box as unknown as HTMLElement).focus(), search);
+    await page.type('0124');
+    await page.click('button', '+1 202 555-0124');
+    await page.see('Ainda não há conversa com este contato nesta conta.');
+    await page.gone('button', 'Conversar');
+    await backToGroup();
+    // By LID, with a chat under the number that WhatsApp gives beside it.
+    await page.run(
+      (box) => (box as unknown as HTMLInputElement).select(),
+      await page.find('searchbox', 'Pesquisar membros'),
+    );
+    await page.type('pipa');
+    await page.click('button', /^~Pipa Vermelha/);
+    await page.click('button', 'Conversar');
+    await inConversation(page, '~Pipa Vermelha');
+    await page.gone('region', 'Dados do contato');
+    await page.type('Oi');
+    assert.equal(await draft(page), 'Oi');
+    await openChat(page, 'Clube do Balão');
     await account.order('offline');
     await page.see('sem conexão com o WhatsApp');
     await page.click('button', 'Clube do Balão');
