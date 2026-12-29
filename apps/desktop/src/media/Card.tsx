@@ -7,6 +7,7 @@ import type { IconName } from '../list/icons.tsx';
 import { fileNameOf, paperOf } from './look.ts';
 import type { PaperKind } from './look.ts';
 import { Thumbnail } from './scene.tsx';
+import './paper.css';
 
 /** What is drawn on a page, over the band with its type. */
 const drawings: Record<PaperKind, string> = {
