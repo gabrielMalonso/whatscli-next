@@ -156,8 +156,18 @@
     font-size: inherit;
   }
 
-  .members li {
-    flex-wrap: nowrap;
+  .members .search {
+    margin: 0 0 var(--space);
+  }
+
+  .members ul {
+    gap: 0;
+    margin: 0 calc(-1 * var(--space));
+  }
+
+  .members .hit {
+    display: flex;
+    padding: calc(var(--space) / 2) var(--space);
   }
 
   .members small {

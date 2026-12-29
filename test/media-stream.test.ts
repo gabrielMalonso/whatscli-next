@@ -63,6 +63,8 @@ test('a streamed download arrives whole, says so at the end, and is refused wher
         ['UNKNOWN', 'media-unavailable'],
       );
     }
+    // Each is told by another way than the answer, and can come after it. They keep their order.
+    await runtime.until(({ reupload }) => reupload === 'old-lost');
     assert.deepEqual(
       runtime.told.flatMap(({ reupload }) => reupload ?? []),
       ['expired', 'old', 'expired-lost', 'old-lost'],

@@ -3,6 +3,7 @@ import type { Page } from './support/page.ts';
 import {
   chooseAccount,
   draft,
+  inConversation,
   fits,
   lastRow,
   messageWith,
@@ -275,6 +276,26 @@ scenario(
     const searches = (account: typeof first) =>
       account.commands.filter(({ command }) => command === 'search').length;
     assert.deepEqual([searches(first), searches(second) > 0], [0, true]);
+  },
+);
+
+scenario(
+  'a member of a group leads to the chat with the account of the group',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await second.receive('Clube', 'Sábado tem balão');
+    const page = await world.open();
+    await chooseAccount(page, all);
+    await page.click('option', /Sábado tem balão/);
+    await inConversation(page, 'Clube do Balão');
+    await page.click('button', 'Clube do Balão');
+    await page.click('button', vera);
+    await page.click('button', 'Conversar');
+    await inConversation(page, vera);
+    await page.see(second.name, await page.find('region', vera));
+    const opened = (account: typeof first) =>
+      account.commands.some(({ command }) => command === 'group');
+    assert.deepEqual([opened(first), opened(second)], [false, true]);
   },
 );
 

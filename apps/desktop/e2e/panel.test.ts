@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   draft,
+  inConversation,
   newestOwn,
   openChat,
   search,
@@ -47,14 +48,67 @@ scenario(
       'Astronauta Pipoca',
       'Capitão Cenoura',
       'Engenheiro Girassol',
-      'Homem Biscoito',
       'Irmãs Tangerina',
       '~Pipa Vermelha | +1 202 555-0122',
+      'Vera dos Dois Balcões',
       '+1 202 555-0121',
       '+1 202 555-0124',
       'Contato sem nome',
     ]);
-    await page.click('button', 'Fechar painel');
+
+    // A member has a chat here, or it says that there is none.
+    const backToGroup = async () =>
+      page.click(
+        'button',
+        'Voltar',
+        await page.find('region', 'Dados do contato'),
+      );
+    await page.click('button', /^Baronesa Abacate/, group);
+    await page.see('Só respondo depois do chá');
+    await page.find('button', 'Copiar número');
+    await page.find('button', 'Conversar');
+    await backToGroup();
+    const search = await page.find('searchbox', 'Pesquisar membros');
+    await page.run((box) => (box as unknown as HTMLElement).focus(), search);
+    await page.find('button', /^Baronesa Abacate Admin/);
+    await page.type('0124');
+    await page.gone('button', /^Baronesa Abacate Admin/);
+    await page.click('button', '+1 202 555-0124');
+    await page.see('Ainda não há conversa com este contato nesta conta.');
+    await page.gone('button', 'Conversar');
+    await backToGroup();
+    // The search is still there, and the keyboard on who was open.
+    assert.equal(
+      await page.run(() => document.activeElement!.textContent),
+      '+1 202 555-0124',
+    );
+    assert.deepEqual(await page.all('button', /^Baronesa Abacate Admin/), []);
+    // By LID, with a chat under the number that WhatsApp gives beside it.
+    await page.run(
+      (box) => (box as unknown as HTMLInputElement).select(),
+      await page.find('searchbox', 'Pesquisar membros'),
+    );
+    // Without the search, the last ones are far down, and so is the place to go back to.
+    await page.run(() => document.execCommand('delete'));
+    const place = () =>
+      page.run(() => document.querySelector('.panel .body')!.scrollTop);
+    const pipa = await page.find('button', /^~Pipa Vermelha/);
+    // The driver would scroll to it by itself, after the place was read.
+    await page.run((button) => {
+      (button as unknown as HTMLElement).scrollIntoView({ block: 'center' });
+    }, pipa);
+    const before = await place();
+    assert.ok(before > 0);
+    await page.clickOn(pipa);
+    await backToGroup();
+    assert.equal(await place(), before);
+    await page.click('button', /^~Pipa Vermelha/);
+    await page.click('button', 'Conversar');
+    await inConversation(page, '~Pipa Vermelha');
+    await page.gone('region', 'Dados do contato');
+    await page.type('Oi');
+    assert.equal(await draft(page), 'Oi');
+    await openChat(page, 'Clube do Balão');
     await account.order('offline');
     await page.see('sem conexão com o WhatsApp');
     await page.click('button', 'Clube do Balão');

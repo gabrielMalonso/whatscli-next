@@ -521,6 +521,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
     contentType: item.quote.contentType,
   },
   cards: [],
+  card: null,
   media: item.file
     ? {
         mimetype: item.file.mimetype,

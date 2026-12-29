@@ -1,3 +1,6 @@
+import type { Call } from '../bridge.ts';
+import { kindOf, readMessages } from '../conversation/message.ts';
+import type { Message } from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { list, number, readLabels, strange, text } from '../list/rows.ts';
 import {
@@ -16,8 +19,11 @@ export type Member = {
   name: string | null;
   /** What to show. */
   title: string;
-  /** Beside a name that the person chose, as in WhatsApp. */
   phone: string | null;
+  /** The evidence for the number contradicts itself. */
+  conflict: boolean;
+  /** Where a chat with them can be: also the number that WhatsApp gives beside a LID. */
+  addresses: readonly string[];
   admin: boolean;
   self: boolean;
 };
@@ -53,7 +59,11 @@ function readMember(value: unknown): (Member & { order: number }) | [] {
     jid,
     name,
     title: self ? 'Você' : (name ?? (phone || unnamed(jid))),
-    phone: !self && name?.startsWith('~') ? phone || null : null,
+    phone: phone || null,
+    conflict,
+    addresses: [jid, conflict ? null : given].filter(
+      (jid) => !!jid,
+    ) as string[],
     admin,
     self,
     order: (self ? 0 : 8) + (admin ? 0 : 4) + (name ? 0 : phone ? 1 : 2),
@@ -63,6 +73,31 @@ function readMember(value: unknown): (Member & { order: number }) | [] {
 const { compare } = new Intl.Collator('pt-BR', { numeric: true });
 /** The "~" does not count in the order. */
 const word = ({ title }: Member): string => title.replace(/^~/, '');
+
+/** WhatsApp's notices of a missed call, which also put a chat in the list. */
+const missedCalls = new Set<number | null>([40, 41, 45, 46]);
+const talks = (message: Message): boolean =>
+  ['normal', 'waiting'].includes(kindOf(message)) ||
+  missedCalls.has(message.stubType);
+
+/** The address of a chat of this account with a message of a person or a missed call. */
+export async function chatWith(
+  call: Call,
+  account: string,
+  addresses: readonly string[],
+): Promise<string | null> {
+  const limit = 100;
+  for (const jid of addresses) {
+    // Reactions and notices take rows too.
+    for (let offset = 0, full = true; full; offset += limit) {
+      const page = { command: 'messages', jid, limit, offset } as const;
+      const messages = readMessages(await call(account, page), jid);
+      if (messages.some(talks)) return jid;
+      full = messages.length === limit;
+    }
+  }
+  return null;
+}
 
 export function readGroup(answer: unknown): Group {
   const group = record(answer);

@@ -16,5 +16,8 @@ export const mediaKinds: Record<string, [MediaIcon, string]> = {
   locationMessage: ['place', 'Localização'],
   liveLocationMessage: ['place', 'Localização em tempo real'],
   pollCreationMessage: ['poll', 'Enquete'],
+  pollCreationMessageV2: ['poll', 'Enquete'],
   pollCreationMessageV3: ['poll', 'Enquete'],
+  pollCreationMessageV5: ['poll', 'Enquete'],
+  pollCreationMessageV6: ['poll', 'Enquete'],
 };

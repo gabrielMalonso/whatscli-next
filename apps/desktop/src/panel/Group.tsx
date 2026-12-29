@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { parseInline } from '../conversation/format.ts';
 import { inline } from '../conversation/Text.tsx';
 import { Avatar } from '../list/Avatar.tsx';
+import { Icon } from '../list/icons.tsx';
+import { matching } from '../list/model.ts';
 import { unnamed } from '../list/text.ts';
 import { readGroup } from './group.ts';
 import type { Group, Member } from './group.ts';
@@ -82,28 +84,86 @@ export function Description({ text }: { text: string }) {
   );
 }
 
-export function Members({ members }: { members: readonly Member[] }) {
-  const name = membersName(members.length);
+/** More than fit at a glance, so there is a search. */
+const many = 10;
+
+export function Members({
+  members,
+  query,
+  last,
+  onQuery,
+  onChoose,
+}: {
+  members: readonly Member[];
+  query: string;
+  /** The one that was open. */
+  last: Member | null;
+  onQuery: (query: string) => void;
+  onChoose: (member: Member) => void;
+}) {
+  const heading = membersName(members.length);
+  const found = query.trim() ? matching(members, query.trim()) : members;
+  // It stays while someone can be typing in it, whoever left the group.
+  const [searchable, setSearchable] = useState(!!query);
+  if (!searchable && members.length > many) setSearchable(true);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    return () => {
+      // The keyboard stays in the panel: what is typed next is not for the chat.
+      if (element.contains(document.activeElement))
+        element.closest('.panel')!.querySelector('button')!.focus();
+    };
+  }, []);
   return (
-    <div className="about members">
-      <h4>{name}</h4>
-      <ul aria-label={name}>
-        {members.map(({ jid, name, title, phone, admin }, index) => (
-          <li key={jid || index}>
-            <Avatar jid={jid} name={name} />
-            <span className="who">
-              <bdi
-                title={title}
-                className={title === unnamed(jid) ? 'unnamed' : undefined}
+    <div ref={box} className="about members">
+      <h4>{heading}</h4>
+      {searchable && (
+        <div className="search">
+          <Icon name="search" />
+          <input
+            type="text"
+            role="searchbox"
+            aria-label="Pesquisar membros"
+            placeholder="Pesquisar"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+          />
+        </div>
+      )}
+      <ul aria-label={heading}>
+        {found.map((member) => {
+          const { jid, name, title, phone, admin } = member;
+          return (
+            <li key={jid || members.indexOf(member)}>
+              <button
+                type="button"
+                className="hit"
+                data-last={
+                  (jid ? jid === last?.jid : member === last) || undefined
+                }
+                onClick={() => onChoose(member)}
               >
-                {title}
-              </bdi>
-              {phone && <small>{phone}</small>}
-            </span>
-            {admin && <small>Admin do grupo</small>}
-          </li>
-        ))}
+                <Avatar jid={jid} name={name} />
+                <span className="who">
+                  <bdi
+                    title={title}
+                    className={title === unnamed(jid) ? 'unnamed' : undefined}
+                  >
+                    {title}
+                  </bdi>
+                  {/* A name that the person chose can be anyone's. */}
+                  {title.startsWith('~') && phone && <small>{phone}</small>}
+                </span>
+                {admin && <small>Admin do grupo</small>}
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      {!found.length && <p role="status">Nenhum membro encontrado.</p>}
     </div>
   );
 }
