@@ -3,6 +3,19 @@
  * it does, not for the piece that uses it, so changing the look is changing a few of them.
  * `test/guards.test.ts` refuses literal colors, letters and corners elsewhere, and text too faint on its background.
  */
+
+/*
+ * The letters of the app, from its own file: every Latin alphabet, in the weights below. Italics
+ * are these, slanted. `main.tsx` draws nothing before they are there. To go back to those of the
+ * system, take this rule and the first name of --font away.
+ */
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('./fonts/hanken-grotesk.woff2') format('woff2');
+  font-weight: 400 600;
+  font-display: block;
+}
+
 :root {
   color-scheme: dark;
 
@@ -85,8 +98,8 @@
   --scroll: rgb(255 255 255 / 22%);
   --scroll-over: rgb(255 255 255 / 42%);
 
-  /* Letters. */
-  --font: system-ui, sans-serif;
+  /* Letters. Other alphabets and emoji come from the system. */
+  --font: 'Hanken Grotesk', system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
   /* Initials in the small sign of an account, which its name follows; the type on a small page. */
   --font-size-sign: 9px;

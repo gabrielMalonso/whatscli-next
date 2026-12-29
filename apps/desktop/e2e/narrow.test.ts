@@ -47,6 +47,16 @@ scenario(
     const page = await world.open();
     const [account] = world.accounts;
     await page.resize(480, 900);
+    // What fits is told with the letters of the app, and not with those of the system.
+    assert.deepEqual(
+      await page.run(() =>
+        Array.from(document.fonts, ({ family, status }) => [
+          family.replaceAll('"', ''),
+          status,
+        ]),
+      ),
+      [['Hanken Grotesk', 'loaded']],
+    );
     await fits(page);
     await openChat(page, 'Capitão Cenoura');
     await page.resize(480, 320);
