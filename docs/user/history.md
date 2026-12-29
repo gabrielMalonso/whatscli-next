@@ -22,7 +22,7 @@ node dist/src/cli.js group --jid '120363000000000001@g.us'
 - **Enrichment (`--include`)**:
   - `contact`: adds the [contact summary](identity.md#contact-summary) for PN/LID chats (`null` for groups/broadcasts).
   - `last-message`: adds `lastMessage: {id, fromMe, timestamp, contentType}` (no text) for the newest stored person message in `messages` order, skipping reactions, protocol/edit envelopes, and system stubs. Use `latestIncoming` (always present on every row) — not `lastMessage` alone — to decide if a chat needs attention.
-- **Ordering and pagination**: sorted by `activityAt` descending, then exact JID ascending. A message you send with the CLI counts as activity once the server accepts it (in a group, once a participant's receipt arrives); a reaction does not. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
+- **Ordering and pagination**: sorted by `activityAt` descending, then exact JID ascending. A message you send with the CLI counts as activity once the server accepts it (in a group, a participant's receipt also proves it); a reaction does not. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
 
 A person proven to have both a PN and a LID is [one row and one history](identity.md#one-person-one-conversation), under either JID, with `joined` naming both. Filters, pages, `--after`, `search --jid` and `lastMessage` cover both halves. `unknown` and `conflict` mappings stay two chats. Edits, deletions and reactions that arrive under one JID show on the message stored under the other; an edit or deletion stays there even if the mapping later becomes `conflict`. Clearing a chat on the phone clears only the JID WhatsApp names.
 

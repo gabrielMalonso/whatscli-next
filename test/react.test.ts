@@ -155,6 +155,7 @@ function fixture(
     })) as {
       id: string;
       status: number | null;
+      receipts?: { delivered: number; read: number };
       reactions: { emoji: string | null; fromMe: boolean | null }[];
     }[];
   return {
@@ -671,6 +672,58 @@ test("the server's answer accepts a send in any chat, before anyone receives it"
     assert.deepEqual(await f.emoji(group, 'mine'), []);
     f.ack(group, messageId!);
     assert.deepEqual(await f.emoji(group, 'mine'), ['👍']);
+  } finally {
+    await f.close();
+  }
+});
+
+test('an own message in a group counts who was seen to receive and to read it, once each', async () => {
+  const number = '12025550102@s.whatsapp.net';
+  const f = fixture({
+    seed: (store) => store.observeMapping(number, bob, 'lid-mapping.update'),
+  });
+  const at = base + 60;
+  const receipt = (id: string, userJid: string, times: object) => ({
+    key: { remoteJid: group, id, fromMe: true, participant: userJid },
+    receipt: { userJid, ...times },
+  });
+  const seen = (...receipts: ReturnType<typeof receipt>[]) =>
+    f.ev.emit('message-receipt.update', receipts);
+  const receipts = async (id: string) =>
+    (await f.rows(group)).find((row) => row.id === id)?.receipts;
+  try {
+    // The account's other devices are not members.
+    seen(
+      receipt('mine', '900000000000299@lid', { readTimestamp: at }),
+      receipt('mine', '12025550199@s.whatsapp.net', { receiptTimestamp: at }),
+    );
+    assert.equal(await receipts('mine'), undefined);
+    seen(receipt('mine', bob, { readTimestamp: at }));
+    // A late delivery takes no reading back, and a number is the same person as its LID.
+    seen(
+      receipt('mine', bob, { receiptTimestamp: at }),
+      receipt('mine', number, { receiptTimestamp: at }),
+      receipt('mine', '900000000000203@lid', { receiptTimestamp: at }),
+      receipt('theirs', '900000000000203@lid', { receiptTimestamp: at }),
+    );
+    assert.deepEqual(await receipts('mine'), { delivered: 2, read: 1 });
+    assert.equal(await receipts('theirs'), undefined);
+    seen(receipt('mine', '900000000000203@lid', { readTimestamp: at }));
+    assert.deepEqual(await receipts('mine'), { delivered: 2, read: 2 });
+
+    // Sent from the phone: the SDK's buffer puts the receipt inside the message.
+    f.ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [
+        text(
+          group,
+          'phone',
+          { fromMe: true },
+          { userReceipt: [{ userJid: bob, receiptTimestamp: at }] },
+        ),
+      ],
+    });
+    assert.deepEqual(await receipts('phone'), { delivered: 1, read: 0 });
   } finally {
     await f.close();
   }

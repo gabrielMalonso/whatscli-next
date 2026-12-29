@@ -6,6 +6,7 @@ import {
 } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
+import type { GroupReceipts } from './group-receipts.js';
 import { isMessageEdit } from './message-edits.js';
 import {
   latestReactions,
@@ -68,7 +69,7 @@ type Source = Pick<
     | 'deletion'
     | 'orphanEdit'
     | 'storesId'
-  >;
+  > & { groupReceipts: GroupReceipts['of'] };
 
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
 export class MessageHistory {
@@ -622,6 +623,7 @@ export class MessageHistory {
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
+      receipts: this.store.groupReceipts(message.key),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
   }

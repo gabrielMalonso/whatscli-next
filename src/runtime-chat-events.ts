@@ -187,7 +187,7 @@ export function recordChatEvents(
       // A receipt absorbed into A cannot cover an untracked B later in this batch.
       for (const message of event.messages) {
         for (const receipt of message.userReceipt ?? [])
-          observeOwnRead(message.key, receipt);
+          observePerson(message.key, receipt);
       }
       store.event('messages.upsert', {
         type: event.type,
@@ -234,7 +234,7 @@ export function recordChatEvents(
     persistAll(() => {
       store.event('participant-receipts', receipts);
       for (const { key, receipt } of receipts) {
-        observeOwnRead(key, receipt);
+        observePerson(key, receipt);
         store.ownSendActivity.groupReceipt(key);
         observeMessageKey(key);
       }
@@ -254,12 +254,13 @@ export function recordChatEvents(
       });
       observeMessageKey(key, status);
     });
-  function observeOwnRead(
+  function observePerson(
     key: WAMessageKey,
     receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
   ): void {
     const read = ownRead(me(), { key, receipt });
     if (read) store.observeOwnReadReceipt(read.key, read.readAt);
+    store.groupReceipts.observe(key, receipt, me());
   }
   current.ev.on('messages.delete', (event) =>
     persist(() => store.deleteMessages(event)),
