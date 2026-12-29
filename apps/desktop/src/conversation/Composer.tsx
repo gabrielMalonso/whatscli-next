@@ -9,6 +9,7 @@ import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
 import { writable } from './address.ts';
+import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
 
@@ -54,8 +55,7 @@ export function Composer({
     box.current?.focus();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    // 229 is a key that belongs to an accent or another input method still being typed.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (composing(event.nativeEvent)) return;
     if (event.key === 'Escape' && quote) cancel();
     else if (
       event.key === 'Enter' &&

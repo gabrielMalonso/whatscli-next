@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { FormEvent } from 'react';
+import type { SubmitEvent } from 'react';
 import { setGroqKey, transcribe } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { safeText } from '../list/text.ts';
@@ -81,7 +81,7 @@ export function GroqKey({
       setProblem(failureOf(error).reason);
     }
   };
-  const keep = (event: FormEvent) => {
+  const keep = (event: SubmitEvent) => {
     event.preventDefault();
     const { value } = field.current!;
     // It does not stay on the page, whatever comes of it.

@@ -70,6 +70,8 @@ scenario(
     // Without the accent, and with the keyboard only.
     await search(page, 'capitao');
     await page.find('option', /^Capitão Cenoura/);
+    // What ends an accent opens nothing. The next one is for the app.
+    assert.equal(await page.endAccent('Enter'), false);
     await page.press('Enter');
     await inConversation(page, 'Capitão Cenoura');
 
