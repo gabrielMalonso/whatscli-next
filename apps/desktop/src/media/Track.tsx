@@ -1,8 +1,6 @@
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import { duration } from './look.ts';
 
-/** In the card of an audio. */
-export const cardBars = 42;
 /** The bars from one position to another, as one drawing. */
 const draw = (levels: readonly number[], from: number, to: number): string =>
   levels
@@ -13,13 +11,13 @@ const draw = (levels: readonly number[], from: number, to: number): string =>
     })
     .join('');
 
-/** How loud an audio is along its length. `done` bars were heard. */
-export const Bars = ({
+/** How loud a recording is along its length. `done` bars were heard. */
+const Bars = ({
   levels,
-  done = 0,
+  done,
 }: {
   levels: readonly number[];
-  done?: number;
+  done: number;
 }) => (
   <svg viewBox={`0 0 ${levels.length * 4} 24`} preserveAspectRatio="none">
     <path className="played" d={draw(levels, 0, done)} />
@@ -45,16 +43,20 @@ export function Passing({ levels }: { levels: readonly number[] }) {
   );
 }
 
-/** The bars of an audio, to go to another place in it. In seconds. */
+/** The drawing of an audio, to go to another place in it. In seconds. */
 export function Track({
-  levels,
+  levels = [],
+  children,
   time,
   length,
   disabled,
   onSeek,
   onStart = disabled ? undefined : onSeek,
 }: {
-  levels: readonly number[];
+  /** To draw it as bars. */
+  levels?: readonly number[];
+  /** Another drawing. */
+  children?: ReactNode;
   time: number;
   length: number;
   /** For the slider, which the keyboard moves. */
@@ -83,10 +85,12 @@ export function Track({
           onSeek(placeOf(event));
       }}
     >
-      <Bars
-        levels={levels}
-        done={length ? Math.round((time / length) * levels.length) : 0}
-      />
+      {children ?? (
+        <Bars
+          levels={levels}
+          done={length ? Math.round((time / length) * levels.length) : 0}
+        />
+      )}
       <input
         type="range"
         aria-label="Posição no áudio"

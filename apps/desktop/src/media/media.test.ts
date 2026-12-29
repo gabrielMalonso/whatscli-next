@@ -21,7 +21,14 @@ import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
 import { Saves } from './saves.ts';
-import { paragraphsOf, pieceAt, sentencesOf } from './paragraphs.ts';
+import {
+  inTurn,
+  paragraphsOf,
+  pieceAt,
+  placesOf,
+  sentencesOf,
+} from './paragraphs.ts';
+import { ribbon, shapeOf } from './shape.ts';
 import { Transcripts, told } from './transcripts.ts';
 
 test('a large photo stands exactly over the small one of the same message, cut as it is', () => {
@@ -401,9 +408,9 @@ test('what the sender declared is only a hint', () => {
   assert.equal(ratioOf({ width: 900, height: 1200 }), 0.75);
   assert.equal(ratioOf({ width: 1, height: 9000 }), 0.5);
   assert.equal(ratioOf({ width: null, height: 100 }), 1);
-  assert.deepEqual(levelsOf(btoa('\0\x32\x64'), 3), [0, 0.5, 1]);
-  assert.deepEqual(levelsOf('not base64!', 2), [0, 0]);
-  assert.deepEqual(levelsOf(null, 2), [0, 0]);
+  assert.deepEqual(levelsOf(btoa('\0\x32\x64')), [0, 0.5, 1]);
+  assert.deepEqual(levelsOf('not base64!'), []);
+  assert.deepEqual(levelsOf(null), []);
   assert.equal(duration(68.9), '1:08');
 });
 
@@ -647,4 +654,72 @@ test('voice messages begin at the speed of the settings, until another is chosen
   assert.equal(play('b'), 2);
   player.settle(1);
   assert.equal(play('c'), 1);
+});
+
+/** How thick a shape is at each of its points, from left to right. */
+function thickness(shape: string): number[] {
+  const [upper, lower] = shape
+    .slice(1, -1)
+    .split(/L(?=[^L]*L[^L]*$)/)
+    .map((side) =>
+      [...side.matchAll(/(?:^|Q|L)([\d.]+) ([\d.]+)/g)].map(([, x, y]) => [
+        Number(x),
+        Number(y),
+      ]),
+    );
+  assert.equal(upper!.length, lower!.length);
+  return upper!.map(([x, y], index) => {
+    const [under, yUnder] = lower!.at(-1 - index)!;
+    assert.equal(x, under);
+    // The same above and below the middle.
+    assert.ok(Math.abs(y! + yUnder! - ribbon.height) < 0.011);
+    assert.ok(y! >= 0 && x! <= ribbon.width);
+    return yUnder! - y!;
+  });
+}
+
+test('an audio is as thick as it is loud, and without levels it is the same all along', () => {
+  const loud = thickness(shapeOf([0, 0, 0, 1, 1, 1, 0, 0, 0]));
+  const middle = (loud.length - 1) / 2;
+  assert.equal(Math.max(...loud), loud[middle]);
+  // Silence is a line, not a gap.
+  assert.ok(loud[4]! > 1 && loud[4]! < 2.5, `${loud[4]}`);
+  assert.ok(loud[middle]! > 26);
+  // What is half as loud is much less than half as thick.
+  const half = thickness(shapeOf([1, 1, 1, 0.5, 0.5, 0.5]));
+  assert.ok(half.at(-8)! < half[8]! * 0.45);
+
+  const inside = thickness(shapeOf([])).slice(2, -2);
+  assert.equal(new Set(inside.map((one) => one.toFixed(1))).size, 1);
+  // What came says silence, and nobody made it louder.
+  assert.ok(thickness(shapeOf([0, 0]))[middle]! < inside[0]!);
+  // One level is enough, and a lens never goes out of the drawing.
+  thickness(shapeOf([1]));
+  thickness(shapeOf([1, 1], () => 99));
+});
+
+test('the words of an audio show in turn, the first at once, and none is lost', () => {
+  const show = (text: string) => {
+    const pieces = sentencesOf(text);
+    const { first, total } = placesOf(pieces);
+    return pieces.map((piece) => inTurn(piece.text, first.get(piece)!, total));
+  };
+  const long = 'Uma frase com seis palavras aqui. '.repeat(40).trim();
+  for (const text of ['Oi!', 'Chego às seis. Guarda o livro?', long]) {
+    const all = show(text);
+    assert.equal(
+      all.map((words) => words.map((one) => one.text).join('')).join(' '),
+      text,
+    );
+    const times = all.flat().map(({ at }) => at);
+    assert.equal(times[0], 0);
+    assert.deepEqual(
+      times,
+      times.toSorted((one, other) => one - other),
+    );
+    assert.ok(times.at(-1)! <= 1);
+  }
+  // Each word has its own span only among the first ones.
+  assert.ok(show(long).flat().length < 100);
+  assert.equal(show(long).flat().at(-1)!.at, 1);
 });

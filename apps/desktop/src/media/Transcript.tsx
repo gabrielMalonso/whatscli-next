@@ -1,22 +1,30 @@
 import {
   Fragment,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { RefObject } from 'react';
+import type { CSSProperties } from 'react';
 import { transcribe } from '../bridge.ts';
 import type { Said } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { HoldContext } from '../conversation/Scroller.tsx';
+import { fade } from '../conversation/unfold.ts';
 import { Icon } from '../list/icons.tsx';
 import { safeText } from '../list/text.ts';
 import type { File } from './files.ts';
 import { voiceAfter } from './look.ts';
-import { paragraphsOf, pieceAt, sentencesOf } from './paragraphs.ts';
+import {
+  inTurn,
+  paragraphsOf,
+  pieceAt,
+  placesOf,
+  sentencesOf,
+} from './paragraphs.ts';
 import { player, useScene } from './scene.tsx';
 import { Transcripts, told } from './transcripts.ts';
 
@@ -37,28 +45,30 @@ function useTranscript(message: Message) {
   };
 }
 
-/**
- * In the line of the audio: asks for its words, and then opens and closes them. While it plays
- * the speed has that place, and beside the time this only closes the open ones.
- */
+/** The same three lines as the icon, each from its start, as if they were being written. */
+const Writing = () => (
+  <svg className="icon writing" viewBox="0 0 24 24" aria-hidden>
+    <path d="M3 5h18" />
+    <path d="M3 12h12" />
+    <path d="M3 19h14" />
+  </svg>
+);
+
+/** In the line of the audio: asks for its words, and then opens and closes them. */
 export function ToWords({
   message,
   audio,
-  closes = false,
-  ended,
 }: {
   message: Message;
   audio: File | null;
-  closes?: boolean;
-  /** When the audio left the player, and the speed this place. */
-  ended?: RefObject<number>;
 }) {
   const { connected } = useScene();
   const hold = useContext(HoldContext);
   const { transcript, start, turn } = useTranscript(message);
   const ready = transcript?.state === 'ready' ? transcript : null;
-  if (closes && !ready?.open) return null;
   const waiting = transcript?.state === 'waiting';
+  // Why it did not come takes the line.
+  if (audio?.state === 'failed' && !ready && !waiting) return null;
   const lost = transcript?.state === 'failed' && told(transcript).way === null;
   const name =
     ready || waiting ? 'Transcrição automática, pode ter erros' : 'Transcrever';
@@ -76,14 +86,7 @@ export function ToWords({
       }
       onClick={(event) => {
         if (waiting) return;
-        // Meant for the speed, which was here a moment ago: it must not send the audio.
-        if (!ready && ended && performance.now() - ended.current < 500) return;
-        // The one that closes goes away with the words.
-        const button = closes
-          ? event.currentTarget.parentElement!.querySelector<HTMLElement>(
-              '.rate',
-            )!
-          : event.currentTarget;
+        const button = event.currentTarget;
         // On a Mac a click does not, and coming back from the settings ends where it was.
         button.focus({ preventScroll: true });
         hold(button, true);
@@ -91,12 +94,12 @@ export function ToWords({
         else start();
       }}
     >
-      <Icon name="text" />
+      {waiting ? <Writing /> : <Icon name="text" />}
     </button>
   );
 }
 
-/** Under the audio: its words once they were asked for, their shape until then, or why not. */
+/** Under the audio: its words once they were asked for, or why there are none. */
 export function Transcript({ message }: { message: Message }) {
   const { connected, askKey } = useScene();
   const hold = useContext(HoldContext);
@@ -106,15 +109,8 @@ export function Transcript({ message }: { message: Message }) {
       return null;
     case 'waiting':
       return (
-        <div
-          className="transcript coming"
-          role="status"
-          aria-label="Transcrevendo…"
-        >
-          <span />
-          <span />
-          <span />
-        </div>
+        // The button shows it. This only says it.
+        <span className="coming" role="status" aria-label="Transcrevendo…" />
       );
     case 'failed': {
       const { reason, way } = told(transcript);
@@ -133,7 +129,7 @@ export function Transcript({ message }: { message: Message }) {
               onClick={(event) => {
                 const icon = event.currentTarget
                   .closest('.bubble')!
-                  .querySelector<HTMLElement>('.to-words, .rate');
+                  .querySelector<HTMLElement>('.to-words');
                 // This one goes away now.
                 if (icon) {
                   icon.focus({ preventScroll: true });
@@ -160,13 +156,46 @@ export function Transcript({ message }: { message: Message }) {
   }
 }
 
+type Places = ReturnType<typeof placesOf>;
+
+/** Longer than any pace takes to show the words. */
+const shown = 700;
+
+/**
+ * Its words, which show one after the other when a click opened them: see `unfold.ts`. Then they
+ * are one text again, or a screen reader could stop at each of them.
+ */
+function InTurn({
+  piece,
+  places,
+}: {
+  piece: { text: string };
+  places: Places | null;
+}) {
+  if (!places) return piece.text;
+  const { first, total } = places;
+  return inTurn(piece.text, first.get(piece)!, total).map(
+    ({ text, at }, index) => (
+      <span
+        key={index}
+        className="in-turn"
+        style={{ '--at': at.toFixed(3) } as CSSProperties}
+      >
+        {text}
+      </span>
+    ),
+  );
+}
+
 /** The one being said lights up, and a click on one plays from there. */
 function Timed({
   message,
   pieces,
+  places,
 }: {
   message: Message;
   pieces: readonly Said['parts'][number][];
+  places: Places | null;
 }) {
   const { files, messages } = useScene();
   const { key } = message;
@@ -189,7 +218,7 @@ function Timed({
                   player.playFrom(files, message, next, piece.start);
               }}
             >
-              {piece.text}
+              <InTurn piece={piece} places={places} />
             </span>{' '}
           </Fragment>
         ))}
@@ -217,12 +246,27 @@ function Words({
       said.parts.map(({ text, start }) => ({ text: safeText(text), start })),
     [said],
   );
+  const sentences = useMemo(() => sentencesOf(safeText(words)), [words]);
   const broken = useSyncExternalStore(player.subscribe, () =>
     player.isBroken(message.key),
+  );
+  const timed = parts.length > 1 && !broken;
+  const [coming, setComing] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setComing(false), shown);
+    return () => clearTimeout(timer);
+  }, []);
+  const places = useMemo(
+    () => (coming ? placesOf(timed ? parts : sentences) : null),
+    [coming, timed, parts, sentences],
   );
   const cut = useRef<HTMLDivElement>(null);
   const all = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(whole);
+  useLayoutEffect(() => {
+    const box = all.current!.parentElement!;
+    return () => fade(box);
+  }, []);
   // Before it is painted, so the button does not come a moment later.
   useLayoutEffect(() => {
     if (whole) return;
@@ -245,13 +289,17 @@ function Words({
         <div ref={all} dir="auto">
           {!words ? (
             <p className="none">Nenhuma fala reconhecida.</p>
-          ) : parts.length > 1 && !broken ? (
-            <Timed message={message} pieces={parts} />
+          ) : timed ? (
+            <Timed message={message} pieces={parts} places={places} />
           ) : (
-            paragraphsOf(sentencesOf(safeText(words))).map((one, index) => (
+            paragraphsOf(sentences).map((one, index) => (
               <p key={index}>
                 <span className="selectable">
-                  {one.map(({ text }) => text).join(' ')}
+                  {one.map((piece, at) => (
+                    <Fragment key={at}>
+                      <InTurn piece={piece} places={places} />{' '}
+                    </Fragment>
+                  ))}
                 </span>
               </p>
             ))
