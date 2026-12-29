@@ -4,7 +4,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cleanMessage, initAuthCreds, makeEventBuffer, proto } from 'baileys';
+import {
+  cleanMessage,
+  initAuthCreds,
+  makeEventBuffer,
+  normalizeMessageContent,
+  proto,
+} from 'baileys';
 import type {
   WAMessage,
   WAMessageKey,
@@ -1093,9 +1099,9 @@ test('an edit that brings neither the quote nor the file loses none of them', ()
       for (const id of ['photo', 'document'])
         assert.deepEqual(
           Buffer.from(
-            Object.values(open.message(key(id, fromMe))!.message!).find(
-              (part) => part?.mediaKey,
-            )!.mediaKey,
+            Object.values(
+              normalizeMessageContent(open.message(key(id, fromMe))!.message)!,
+            ).find((part) => part?.mediaKey)!.mediaKey,
             'base64',
           ),
           mediaKey,

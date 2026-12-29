@@ -104,17 +104,71 @@ type Part = {
   contextInfo?: proto.IContextInfo | null;
   mediaKey?: Uint8Array | string | null;
   caption?: string | null;
+  text?: string | null;
 };
 
-/** The one content field of a message, and its value. */
-function contentPart(message: proto.IMessage | null | undefined) {
+/** The one content field of a message. */
+function contentPart(message: proto.IMessage) {
   const content = normalizeMessageContent(message);
   const type = getContentType(content);
   const value = type && content?.[type];
-  return type && value
-    ? { type, part: (typeof value === 'string' ? {} : value) as Part, value }
-    : undefined;
+  if (!type || value == null) return undefined;
+  const part = (typeof value === 'string' ? { text: value } : value) as Part;
+  return { type, part };
 }
+
+/** `message` with `next` in the place of its innermost content: a wrapper such as view-once stays. */
+function inWrappers(
+  message: proto.IMessage,
+  next: proto.IMessage,
+  inner = normalizeMessageContent(message),
+): proto.IMessage | undefined {
+  if (message === inner) return next;
+  for (const [key, value] of Object.entries(message) as [
+    string,
+    proto.Message.IFutureProofMessage | null | undefined,
+  ][]) {
+    const found = value?.message && inWrappers(value.message, next, inner);
+    if (found) return { [key]: { ...value, message: found } };
+  }
+  return undefined;
+}
+
+/** What an edit does not take from the message: its quote and its forwarded mark. */
+function keptContext(
+  before: proto.IContextInfo | null | undefined,
+  now: proto.IContextInfo | null | undefined,
+): proto.IContextInfo | undefined {
+  const { stanzaId, participant, remoteJid, quotedMessage } = before ?? {};
+  const { forwardingScore, isForwarded } = before ?? {};
+  // An edit can also name the quoted message without its content.
+  const quoteMissing =
+    stanzaId &&
+    (!now?.stanzaId || (now.stanzaId === stanzaId && !now.quotedMessage));
+  const markMissing =
+    (forwardingScore || isForwarded) &&
+    !(now?.forwardingScore || now?.isForwarded);
+  if (!quoteMissing && !markMissing) return undefined;
+  return {
+    ...(quoteMissing
+      ? {
+          stanzaId,
+          participant: participant ?? null,
+          remoteJid: remoteJid ?? null,
+          quotedMessage: quotedMessage ?? null,
+        }
+      : {}),
+    ...(markMissing
+      ? {
+          forwardingScore: forwardingScore ?? null,
+          isForwarded: isForwarded ?? null,
+        }
+      : {}),
+  };
+}
+
+/** Kinds of file that show a caption. A text also has a `mediaKey`: that of its link preview. */
+const captioned = new Set(['imageMessage', 'videoMessage', 'documentMessage']);
 
 /**
  * The content after an edit. The text and the mentions are those of the edit. It
@@ -128,36 +182,34 @@ export function editedContent(
   const now = contentPart(edited);
   const before = contentPart(previous);
   if (!now || !before) return edited;
-  const { stanzaId, participant, remoteJid, quotedMessage } =
-    before.part.contextInfo ?? {};
-  const context = now.part.contextInfo;
-  const quote =
-    stanzaId && !context?.stanzaId
-      ? {
-          stanzaId,
-          participant: participant ?? null,
-          remoteJid: remoteJid ?? null,
-          quotedMessage: quotedMessage ?? null,
-        }
+  const words =
+    now.type === 'conversation' || now.type === 'extendedTextMessage'
+      ? (now.part.text ?? '')
       : undefined;
-  const text = normalizeMessageContent(edited)!;
-  const words = text.conversation || text.extendedTextMessage?.text;
-  const captionOnly =
-    !!before.part.mediaKey &&
-    (words != null || (now.type === before.type && !now.part.mediaKey));
-  if (!quote && !captionOnly) return edited;
-  const contextInfo = { ...context, ...quote };
-  if (captionOnly)
-    return {
-      [before.type]: {
-        ...before.part,
-        caption: words ?? now.part.caption ?? '',
-        contextInfo,
-      },
-    };
-  return now.type === 'conversation'
-    ? { extendedTextMessage: { text: words ?? '', contextInfo } }
-    : { [now.type]: { ...now.part, contextInfo } };
+  const file =
+    captioned.has(before.type) &&
+    (words !== undefined || now.type === before.type);
+  const kept = keptContext(before.part.contextInfo, now.part.contextInfo);
+  if (!kept && !file) return edited;
+  const contextInfo = { ...now.part.contextInfo, ...kept };
+  const info =
+    edited.messageContextInfo ??
+    normalizeMessageContent(edited)?.messageContextInfo;
+  const next = (type: string, part: Part): proto.IMessage => ({
+    [type]: { ...part, contextInfo },
+    ...(info ? { messageContextInfo: info } : {}),
+  });
+  if (file) {
+    const content = next(before.type, {
+      ...(now.part.mediaKey ? now.part : before.part),
+      caption: words ?? now.part.caption ?? '',
+    });
+    return inWrappers(previous, content) ?? content;
+  }
+  return next(
+    now.type === 'conversation' ? 'extendedTextMessage' : now.type,
+    now.part,
+  );
 }
 
 export function retainMessageSecret(
