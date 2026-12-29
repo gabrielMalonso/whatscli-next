@@ -186,6 +186,7 @@ export class Store {
   private readonly ranges = new MessageRanges({
     ...this.records,
     visibleMessage: (message) => this.stored.visibleMessage(message),
+    deletion: (key) => this.stored.deletion(key),
   });
   private readonly evidence = new ReadEvidence({
     ...this.records,

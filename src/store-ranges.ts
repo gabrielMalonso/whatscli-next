@@ -2,7 +2,12 @@ import { jidNormalizedUser, toNumber } from 'baileys';
 import type { proto, WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import { messageParticipant } from './output.js';
-import { inReadRange, isOwnRangeMessage } from './store-classify.js';
+import {
+  inReadRange,
+  isOwnListed,
+  isOwnRangeMessage,
+  isRevocation,
+} from './store-classify.js';
 import { decodeMessage } from './store-codec.js';
 import type { StoredMessages } from './store-messages.js';
 import type { StoreRecords } from './store-types.js';
@@ -17,10 +22,14 @@ export const OWN_CLOCK_MARGIN_SECONDS = 2;
 /** WhatsApp Web lists at most this many messages in a message range. */
 const MESSAGE_RANGE_LIMIT = 1000;
 
+const authorOf = (message: WAMessage): string | null => {
+  const author = messageParticipant(message);
+  return author ? jidNormalizedUser(author) : null;
+};
+
 /** The author a chat mutation range names; a group cannot cite an unknown one. */
 function rangeAuthor(jid: string, message: WAMessage): string | null {
-  const author = messageParticipant(message);
-  const participant = author ? jidNormalizedUser(author) : null;
+  const participant = authorOf(message);
   if (!message.key.fromMe && !participant && jid.endsWith('@g.us'))
     throw new CommandError(
       'PRECONDITION_FAILED',
@@ -30,9 +39,12 @@ function rangeAuthor(jid: string, message: WAMessage): string | null {
   return participant;
 }
 
+const canCite = (jid: string, message: WAMessage): boolean =>
+  !jid.endsWith('@g.us') || Boolean(authorOf(message));
+
 /** What it needs from the store. */
 type Source = Pick<StoreRecords, 'statement'> &
-  Pick<StoredMessages, 'visibleMessage'>;
+  Pick<StoredMessages, 'visibleMessage' | 'deletion'>;
 
 /** The messages that archiving a chat, or marking it as read or unread, cites. */
 export class MessageRanges {
@@ -70,7 +82,7 @@ export class MessageRanges {
       )
       .all(jid, last - OWN_CLOCK_MARGIN_SECONDS, last)
       .map((row) => decodeMessage(String(row.json)))
-      .filter(isOwnRangeMessage);
+      .filter(isOwnListed);
     const messages = [...newest, ...ownBefore].map((message) => {
       const { key } = message;
       // History sync can carry a group author only on the message.
@@ -89,16 +101,31 @@ export class MessageRanges {
   }
 
   /**
+   * An incoming message that sets the boundary of a read range, also one deleted
+   * for everyone. A group's deleted one without an author cannot be cited.
+   */
+  private setsBoundary(jid: string, stored: WAMessage): boolean {
+    return (
+      inReadRange(this.store.visibleMessage(stored)) ||
+      (this.store.deletion(stored.key)?.source === 'revoke' &&
+        canCite(jid, stored))
+    );
+  }
+
+  /**
    * The message range of a `read`/`unread` patch, in WhatsApp Web's shape
    * (`constructMessageRange`): `lastMessageTimestamp` is the newest counted
    * incoming message, and `messages` lists the counted incoming messages of
-   * that second and every own message from it on. WhatsApp Web discards a
-   * mark whose range its own range encloses, and it stamps our sends with the
-   * server's clock while we store the send clock, up to a second earlier; so
-   * own messages stored up to `OWN_CLOCK_MARGIN_SECONDS` earlier enter too
-   * (an extra one is harmless, a missing one is not). Without counted
-   * incoming messages, the newest own message sets the boundary. Null when
-   * the chat has no message either way.
+   * that second and every own row from it on (`isOwnListed`). WhatsApp Web
+   * discards a mark whose range its own range encloses, and it stamps our
+   * sends with the server's clock while we store the send clock, up to a
+   * second earlier; so own messages stored up to `OWN_CLOCK_MARGIN_SECONDS`
+   * earlier enter too (an extra one is harmless, a missing one is not). It has
+   * a deleted message under the ID of the deletion, at the time of the
+   * original: so a deleted incoming message sets the boundary as any other,
+   * and the incoming deletions from the boundary on are listed. Without
+   * counted incoming messages, the newest own message sets the boundary. Null
+   * when the chat has no message either way.
    */
   chatReadRange(
     jid: string,
@@ -108,13 +135,13 @@ export class MessageRanges {
       .statement(
         'SELECT timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>0 ORDER BY timestamp DESC',
       )
-      .iterate(jid))
-      if (
-        inReadRange(this.store.visibleMessage(decodeMessage(String(row.json))))
-      ) {
+      .iterate(jid)) {
+      const stored = decodeMessage(String(row.json));
+      if (this.setsBoundary(jid, stored)) {
         last = Number(row.timestamp);
         break;
       }
+    }
     if (last === null)
       for (const row of this.store
         .statement(
@@ -137,13 +164,11 @@ export class MessageRanges {
       // Deletion redacts content; an own message keeps its kind for the range.
       const stored = decodeMessage(String(row.json));
       const fromMe = Number(row.from_me) === 1;
-      if (
-        fromMe
-          ? !isOwnRangeMessage(stored)
-          : timestamp !== last ||
-            !inReadRange(this.store.visibleMessage(stored))
-      )
-        continue;
+      const isListed = fromMe
+        ? isOwnListed(stored)
+        : (timestamp === last && this.setsBoundary(jid, stored)) ||
+          (timestamp >= last && isRevocation(stored) && canCite(jid, stored));
+      if (!isListed) continue;
       const participant = rangeAuthor(jid, stored);
       (fromMe ? own : incoming).push({
         key: {
