@@ -25,6 +25,20 @@ pub enum Mood {
     Older,
 }
 
+/// Whether the request does something, which `World::act` takes.
+pub(crate) fn is_action(request: &Value) -> bool {
+    let names = [
+        "send",
+        "react",
+        "forward",
+        "delete",
+        "edit",
+        "archive",
+        "mark-read",
+    ];
+    names.iter().any(|name| request["command"] == *name)
+}
+
 impl World {
     pub fn set_mood(&mut self, mood: Mood) {
         self.mood = mood;
