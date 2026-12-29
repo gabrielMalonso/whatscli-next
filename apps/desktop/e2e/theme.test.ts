@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { goTo } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
@@ -32,5 +32,37 @@ scenario(
 
     world.desktop('prefer-dark');
     await until('the dark app', async () => (await behind(page)) < 50);
+  },
+);
+
+scenario(
+  'the theme chosen in the settings shows at once and is kept, and each sample keeps its own',
+  async (world) => {
+    writeFileSync(world.preferences, '{}', { mode: 0o600 });
+    world.desktop('prefer-dark');
+    const page = await world.open();
+    const samples = () =>
+      page.run(() =>
+        [...document.querySelectorAll('.mini')].map((sample) => {
+          const { backgroundColor } = getComputedStyle(sample);
+          return parseInt(backgroundColor.match(/\d+/)![0]) > 200;
+        }),
+      );
+    await page.click('button', 'Configurações');
+    await page.click('button', 'Aparência');
+    for (const [name, theme, light] of [
+      ['Claro', 'light', true],
+      ['Automático', 'auto', false],
+      ['Claro', 'light', true],
+      ['Escuro', 'dark', false],
+    ] as const) {
+      await page.click('radio', name);
+      await until(name, async () => (await behind(page)) > 200 === light);
+      assert.deepEqual(await samples(), [true, false, true, false]);
+      await until(`${theme} to be kept`, () => {
+        const kept = readFileSync(world.preferences, 'utf8');
+        return JSON.parse(kept).theme === theme;
+      });
+    }
   },
 );
