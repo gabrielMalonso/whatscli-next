@@ -167,7 +167,7 @@ export const firstName = (name: string): string =>
 export const pinType = 'pinInChatMessage';
 /** What that notice says, with null for the account itself. */
 export const pinText = (name: string | null): string =>
-  `${name === null ? 'Você' : firstName(name)} fixou uma mensagem.`;
+  `${name === null ? 'Você' : name} fixou uma mensagem.`;
 
 /** Empty when the title has no word to take them from, such as a number. */
 export function initials(title: string): string {

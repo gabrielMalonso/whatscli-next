@@ -112,7 +112,8 @@ scenario(
     const before = await top(page, 6);
     await account.order('pinned Clube');
     await account.order('pin Capitão');
-    const club = /^Clube do Balão \d\d:\d\d .*Baronesa fixou uma mensagem\./;
+    const club =
+      /^Clube do Balão \d\d:\d\d .*Baronesa Abacate fixou uma mensagem\./;
     const captain = /^Capitão Cenoura \d\d:\d\d .*Você fixou uma mensagem\./;
     await page.find('option', club);
     await page.find('option', captain);
@@ -133,7 +134,7 @@ scenario(
     await chooseAccount(page, 'Todas as contas');
     await page.find('option', club);
     await openChat(page, 'Clube do Balão');
-    await seesLast(page, 'Baronesa fixou uma mensagem.');
+    await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');
     assert.deepEqual([account.actions, other.actions], [[], []]);
   },
 );

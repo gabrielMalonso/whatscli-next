@@ -88,7 +88,7 @@ test('a pin of a message says who and when, and the chat keeps its place', () =>
   const group = line([pinned(), message()], row());
   assert.deepEqual(
     [group.text, group.icon, group.note, group.status],
-    ['Dona fixou uma mensagem.', null, false, null],
+    ['Dona Marmota fixou uma mensagem.', null, false, null],
   );
   // Until it is read, nobody knows who; the account and the only other person are known.
   assert.equal(line([], row()).text, '');
@@ -99,7 +99,7 @@ test('a pin of a message says who and when, and the chat keeps its place', () =>
   const own = line([], row({}, { fromMe: true }));
   assert.equal(own.text, 'Você fixou uma mensagem.');
   const person = row({ jid: '7@lid', name: 'Capitão Cenoura' });
-  assert.equal(line([], person).text, 'Capitão fixou uma mensagem.');
+  assert.equal(line([], person).text, 'Capitão Cenoura fixou uma mensagem.');
 
   assert.deepEqual([person.timestamp, person.shownAt], [100, 500]);
   // Something came after it that is not the last message, such as a reaction.
