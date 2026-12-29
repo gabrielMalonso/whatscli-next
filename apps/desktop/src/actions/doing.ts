@@ -256,6 +256,7 @@ export class Doing {
     ]);
     this.changed();
     const unconfirmed = 'Sem confirmação ao apagar. Confira no celular.';
+    let done = 0;
     this.waiting++;
     this.onWaiting();
     for (const { message, target } of mine) {
@@ -276,7 +277,8 @@ export class Doing {
         whom === 'everyone'
           ? answer?.acceptance === 'server-ack'
           : fields(answer?.appStateResponse)?.status === 'version-matched';
-      if (answer && !accepted) this.warn(unconfirmed);
+      if (accepted) done++;
+      else if (answer) this.warn(unconfirmed);
       await reread();
       this.deletions = new Set(
         [...this.deletions].filter((one) => one !== key),
@@ -285,6 +287,13 @@ export class Doing {
     }
     this.waiting--;
     this.onWaiting();
+    // These leave nothing in their place.
+    if (whom === 'me' && done)
+      this.confirm(
+        done === 1
+          ? 'Mensagem apagada para mim'
+          : `${done} mensagens apagadas para mim`,
+      );
   }
 
   /**

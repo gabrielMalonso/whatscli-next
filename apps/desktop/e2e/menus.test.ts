@@ -146,6 +146,7 @@ scenario(
     await page.click('button', 'Apagar');
     await page.click('button', 'Apagar para mim');
     await until('both to go', async () => !(await page.sees('das duas', hers)));
+    await page.see('2 mensagens apagadas para mim');
     await page.gone('button', 'Cancelar a seleção');
     assert.deepEqual(deletions().slice(2), [
       [chat, 'me'],

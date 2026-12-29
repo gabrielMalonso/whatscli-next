@@ -324,6 +324,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
     await done;
     assert.ok(!('waitAckMs' in asked.at(-1)!));
     assert.equal(doing.problems().length, status === 'version-matched' ? 0 : 1);
+    assert.equal(doing.word(), 'Mensagem apagada para mim');
   }
 });
 
