@@ -554,6 +554,14 @@ export class StoredMessages {
     return target && { target, content };
   }
 
+  /** Whether an edit replaced the content of this stored message. */
+  isEdited(key: WAMessageKey): boolean {
+    return (
+      this.store.get('message-edit-version', encode(this.deletionKey(key))) !==
+      undefined
+    );
+  }
+
   /** Stored plain edits in this chat standing in for the missing original `id`. */
   orphanEditRows(jid: string, id: string) {
     return this.store
