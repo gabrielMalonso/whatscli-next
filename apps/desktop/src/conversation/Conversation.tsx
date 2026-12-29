@@ -304,6 +304,11 @@ function Open({
   const loadedById = useMemo(() => originals(messages), [messages]);
   const row = (item: Item) => {
     const { message } = item;
+    /** Who wrote it, on the first of the messages of each person in a group. */
+    const author =
+      group && message && !message.fromMe && !item.joined
+        ? message.participant
+        : null;
     const quoted = message?.quote?.participant ?? null;
     const own = quoted !== null && people.isSelf(quoted);
     return (
@@ -315,11 +320,9 @@ function Open({
         day={item.day}
         joined={item.joined}
         sender={message ? senderOf(message) : 'other'}
-        author={
-          group && message?.participant && !message.fromMe && !item.joined
-            ? people.name(message.participant)
-            : null
-        }
+        author={author && people.name(author)}
+        account={id}
+        named={author && people.known(author)}
         quoted={
           !message?.quote
             ? null
@@ -408,7 +411,9 @@ function Open({
     <div className="split">
       <section
         ref={section}
-        className={panel ? 'conversation with-panel' : 'conversation'}
+        className={['conversation', panel && 'with-panel', group && 'in-group']
+          .filter(Boolean)
+          .join(' ')}
         {...drop}
         data-way={came}
         aria-label={title}

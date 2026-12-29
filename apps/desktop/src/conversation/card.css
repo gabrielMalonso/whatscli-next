@@ -1,6 +1,6 @@
 .bubble:has(> .card) {
   /* No more than a bubble can have, which leaves room for its menu. */
-  min-width: min(var(--photo-size), 86%);
+  min-width: min(var(--photo-size), 86% - var(--faces));
 }
 
 .bubble {
