@@ -348,13 +348,17 @@ scenario(
     await page.see('Mensagens desfavoritadas: 2');
     assert.ok(!(await starred('Guarde isto')));
     assert.deepEqual(stars(), [true, true, false, false]);
+    await page.click('button', 'Desfazer');
+    await page.see('Mensagens favoritadas: 2');
+    assert.ok(await starred('Guarde isto'));
+    assert.deepEqual(stars(), [true, true, false, false, true, true]);
 
-    // Nobody knows whether the server has it, so there is no star.
+    // Nobody knows whether the server took the star out, so it stays.
     await account.order('uncertain');
     await page.rightClick(await wordsOf(page, 'Guarde isto'));
-    await page.click('menuitem', 'Favoritar');
-    await page.see('Sem confirmação ao favoritar.');
-    assert.ok(!(await starred('Guarde isto')));
+    await page.click('menuitem', 'Desfavoritar');
+    await page.see('Sem confirmação ao desfavoritar.');
+    assert.ok(await starred('Guarde isto'));
     assert.deepEqual(other.actions, []);
   },
   { actions: ['star'] },

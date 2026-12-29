@@ -42,6 +42,7 @@ pub(crate) fn is_action(request: &Value) -> bool {
         "delete",
         "edit",
         "star",
+        "pin",
         "archive",
         "mark-read",
     ];
@@ -83,6 +84,7 @@ impl World {
             Some("send") => self.send(request),
             Some("react") => self.react(request),
             Some("forward") => self.forward(request),
+            Some("pin") => self.pin(request),
             Some("delete") => self.delete_asked(request),
             Some("edit") => self.edit_asked(request),
             Some("star") => self.star(request),
@@ -347,6 +349,10 @@ impl World {
                         &mut chat.unread
                     };
                     *state = Some(value == archive);
+                    // As in WhatsApp, an archived chat does not come back pinned.
+                    if archive && value {
+                        chat.pinned = None;
+                    }
                     if !archive {
                         chat.by_hand = !value;
                     }

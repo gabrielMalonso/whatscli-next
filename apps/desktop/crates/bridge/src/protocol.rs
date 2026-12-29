@@ -38,6 +38,9 @@ pub enum ReadCommand {
         archived: Option<StateFilter>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with_messages: Option<bool>,
+        /// Only the pinned ones, the last one pinned first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pinned: Option<bool>,
     },
     Chat {
         jid: String,

@@ -46,6 +46,7 @@ const refusals: Record<string, string> = {
   'media-too-large': 'o arquivo é grande demais.',
   FORWARD_OUTDATED: 'atualize o runtime desta conta para encaminhar.',
   SEND_NOT_UPLOADED: 'o arquivo não subiu para o WhatsApp.',
+  'archived-chat': 'a conversa está arquivada. Desarquive antes.',
   'runtime-stopping': 'o runtime está parando. Tente quando ele voltar.',
   'too-many-uploads': 'outros arquivos já estão sendo enviados.',
   'upload-incomplete': 'o envio parou no meio.',

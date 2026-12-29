@@ -12,6 +12,7 @@ import type { Part } from './account.tsx';
 import { allInWords, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
+import { Full } from './actions/Full.tsx';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
@@ -269,10 +270,13 @@ function Chats({
 /** What the last actions did. A problem stays until it is closed. */
 function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
   const word = useSyncExternalStore(doing.subscribe, doing.word);
+  const full = useSyncExternalStore(doing.subscribe, doing.full);
+  const undo = useSyncExternalStore(doing.subscribe, doing.undo);
   const problems = useSyncExternalStore(doing.subscribe, doing.problems);
   const said = (text: string) => (name === null ? text : `${name}: ${text}`);
   return (
     <>
+      {full && <Full said={said} onClose={doing.closeFull} />}
       {problems.length > 0 && (
         <div className="word problem" role="alert">
           <div>
@@ -286,9 +290,14 @@ function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
         </div>
       )}
       {word && (
-        <p className="word" role="status">
-          {said(word)}
-        </p>
+        <div className="word">
+          <p role="status">{said(word)}</p>
+          {undo && (
+            <button type="button" onClick={undo}>
+              Desfazer
+            </button>
+          )}
+        </div>
       )}
     </>
   );

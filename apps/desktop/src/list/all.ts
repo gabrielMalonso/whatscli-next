@@ -8,11 +8,21 @@ type Origin = { model: ListModel; index: number; key: string };
 const isRow = (item: Item): item is Row =>
   item.type === 'chat' || item.type === 'found';
 const timeOf = (row: Row): number =>
-  (row.type === 'chat' ? row.chat.timestamp : row.found.brief.timestamp) ??
-  -Infinity;
+  (row.type === 'found'
+    ? row.found.brief.timestamp
+    : row.pinned
+      ? row.chat.pinnedAt
+      : row.chat.timestamp) ?? -Infinity;
+/** The pinned chats of every account come first, the last one pinned at the top. */
+const isBefore = (one: Row, other: Row): boolean => {
+  const [first, second] = [one, other].map(
+    (row) => row.type === 'chat' && row.pinned === true,
+  );
+  return first === second ? timeOf(one) > timeOf(other) : !!first;
+};
 
 /**
- * The lists of several accounts as one, newest first. Each account keeps a list of its own,
+ * The lists of several accounts as one, newest first, after the pinned chats. Each account keeps a list of its own,
  * with its own reads, names and failures: here they are only shown in one order, and a chat or
  * person is never joined with one of another account.
  */
@@ -157,7 +167,7 @@ export class AllChats {
     this.origins = origins;
   }
 
-  /** The rows of every account, newest first. Those of one account keep its own order. */
+  /** The rows of every account, the pinned ones and then newest first. Those of one account keep its own order. */
   private merged(type: Row['type']): { row: Row; origin: Origin }[] {
     const queues = [...this.models].map(([account, model]) => ({
       next: 0,
@@ -184,10 +194,7 @@ export class AllChats {
       let first: (typeof queues)[number] | null = null;
       for (const queue of queues) {
         const head = queue.rows[queue.next];
-        if (
-          head &&
-          (!first || timeOf(head.row) > timeOf(first.rows[first.next]!.row))
-        )
+        if (head && (!first || isBefore(head.row, first.rows[first.next]!.row)))
           first = queue;
       }
       if (!first) return merged;

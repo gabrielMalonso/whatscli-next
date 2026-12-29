@@ -338,6 +338,15 @@
   gap: calc(var(--space) / 2);
 }
 
+/* At the end of the preview: that it is pinned, and what is unread. */
+.marks {
+  display: flex;
+  gap: calc(var(--space) / 2);
+  align-items: center;
+  justify-self: end;
+  color: var(--text-soft);
+}
+
 /* Unread: a number as in WhatsApp, or only a mark when the runtime does not know how many. */
 .mark {
   align-self: center;
