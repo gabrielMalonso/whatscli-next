@@ -8,6 +8,7 @@ import type { Refusal } from '../actions/refusals.ts';
 import { isLid, isPn, selectorIn, writable } from './address.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import type { Message } from './message.ts';
+import type { Attached } from '../sending/attached.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
 
@@ -41,9 +42,14 @@ export type Outgoing = {
   readonly text: string;
   readonly quote: Message | null;
   readonly at: number;
-  /** Accepted is WhatsApp's own answer. Uncertain is never sent again. */
-  readonly state: 'sending' | 'sent' | 'accepted' | 'uncertain';
+  /**
+   * Accepted is WhatsApp's own answer. Uncertain is never sent again. Only a file stays here
+   * refused: a text goes back to its box.
+   */
+  readonly state: 'sending' | 'sent' | 'accepted' | 'uncertain' | 'refused';
   readonly messageId: string | null;
+  /** Then the text is its caption. */
+  readonly file?: Attached;
 };
 
 const quotableTypes = new Set([
@@ -344,12 +350,7 @@ export class Writing {
     const before = this.outgoing.find((item) => item.key === key);
     if (!before) return;
     const change = {
-      state:
-        record?.acceptance === 'server-ack'
-          ? 'accepted'
-          : record?.attempt === 'sdk-returned'
-            ? 'sent'
-            : 'uncertain',
+      state: outcomeOf(record),
       messageId: string(record?.messageId) ?? before.messageId,
     } as const;
     if (change.state !== before.state || change.messageId !== before.messageId)
@@ -453,13 +454,23 @@ export class Writings {
   };
 }
 
-type KeyOf = (messageId: string) => string | undefined;
+/** What the record of a request proves. */
+export const outcomeOf = (
+  record: Record<string, unknown> | null,
+): 'accepted' | 'sent' | 'uncertain' =>
+  record?.acceptance === 'server-ack'
+    ? 'accepted'
+    : record?.attempt === 'sdk-returned'
+      ? 'sent'
+      : 'uncertain';
+
+export type KeyOf = (messageId: string) => string | undefined;
 
 /**
  * The IDs of the own messages the runtime lists, and the keys they were sent under. It can
  * list a message before it answers the send, and only the key tells that it is the same.
  */
-const sentNames = (
+export const sentNames = (
   messages: readonly Message[],
   keyOf: KeyOf,
 ): ReadonlySet<string> =>
@@ -468,7 +479,7 @@ const sentNames = (
       fromMe && id !== null ? [id, keyOf(id) ?? id] : [],
     ),
   );
-const isListed = (
+export const isListed = (
   { key, messageId }: Outgoing,
   known: ReadonlySet<string>,
 ): boolean => known.has(key) || (messageId !== null && known.has(messageId));
@@ -482,11 +493,13 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   participant: null,
   timestamp: item.at,
   deletion: null,
-  text: item.text,
-  contentType: 'conversation',
+  text: item.text || null,
+  contentType: item.file ? `${item.file.kind}Message` : 'conversation',
   stubType: null,
   // A clock until there is evidence, and nothing at all when nobody knows.
-  status: { sending: 1, sent: 1, accepted: 2, uncertain: null }[item.state],
+  status: { sending: 1, sent: 1, accepted: 2, uncertain: null, refused: 0 }[
+    item.state
+  ],
   edit: false,
   quote: item.quote && {
     participant: item.quote.fromMe
@@ -498,7 +511,22 @@ const asMessage = (item: Outgoing, account: string): Message => ({
     contentType: item.quote.contentType,
   },
   cards: [],
-  media: null,
+  media: item.file
+    ? {
+        mimetype: item.file.mimetype,
+        fileName: item.file.name,
+        bytes: item.file.blob.size,
+        width: item.file.picture?.width ?? null,
+        height: item.file.picture?.height ?? null,
+        seconds: null,
+        pages: null,
+        voice: false,
+        animated: false,
+        viewOnce: false,
+        thumbnail: null,
+        waveform: null,
+      }
+    : null,
   mentions: [],
   reactions: [],
   reaction: null,
@@ -506,8 +534,8 @@ const asMessage = (item: Outgoing, account: string): Message => ({
 const drawn = new WeakMap<Outgoing, Message>();
 
 /**
- * The messages of a chat with those on their way, newest first. One without a known end
- * stays at its time; the others are the newest.
+ * The messages of a chat with those on their way, newest first. One without a known end, or
+ * refused, stays at its time; the others are the newest.
  */
 export function withOutgoing(
   messages: readonly Message[],
@@ -524,7 +552,7 @@ export function withOutgoing(
     let message = drawn.get(item);
     if (!message) drawn.set(item, (message = asMessage(item, account)));
     const at =
-      item.state === 'uncertain'
+      item.state === 'uncertain' || item.state === 'refused'
         ? result.findIndex(({ timestamp }) => (timestamp ?? 0) <= item.at)
         : 0;
     if (at >= 0) result.splice(at, 0, message);
