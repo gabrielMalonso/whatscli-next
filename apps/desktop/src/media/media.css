@@ -105,6 +105,16 @@
     background: var(--over-photo);
     color: var(--text);
   }
+}
+
+/* Also in the list of what was sent. */
+.conversation,
+.panel {
+  .size {
+    flex: none;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+  }
 
   .arriving {
     position: relative;
@@ -194,6 +204,23 @@
     align-items: center;
   }
 
+  .trouble {
+    position: relative;
+    display: grid;
+    gap: calc(var(--space) / 2);
+    justify-items: center;
+    padding: var(--space);
+    border-radius: var(--radius-inside);
+    background: var(--over-photo);
+    color: var(--text);
+    font-size: var(--font-size-small);
+    text-align: center;
+    overflow-wrap: break-word;
+    user-select: none;
+  }
+}
+
+.conversation {
   .sticker {
     display: grid;
     place-items: center;
@@ -245,21 +272,6 @@
     border-radius: var(--radius-turning);
     corner-shape: var(--corner-turning);
     animation: media-loading 1s linear infinite;
-  }
-
-  .trouble {
-    position: relative;
-    display: grid;
-    gap: calc(var(--space) / 2);
-    justify-items: center;
-    padding: var(--space);
-    border-radius: var(--radius-inside);
-    background: var(--over-photo);
-    color: var(--text);
-    font-size: var(--font-size-small);
-    text-align: center;
-    overflow-wrap: break-word;
-    user-select: none;
   }
 
   .audio {
@@ -474,6 +486,17 @@
     max-width: 100%;
     max-height: 100%;
     min-height: 0;
+    object-fit: contain;
+  }
+
+  .viewer figure .photo {
+    width: auto;
+    max-width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+
+  .viewer figure video {
     object-fit: contain;
   }
 

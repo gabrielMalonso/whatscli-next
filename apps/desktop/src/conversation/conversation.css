@@ -296,12 +296,6 @@
     min-width: 0;
   }
 
-  .size {
-    flex: none;
-    color: var(--message-soft);
-    font-size: var(--font-size-small);
-  }
-
   .text {
     unicode-bidi: plaintext;
     white-space: pre-wrap;

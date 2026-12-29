@@ -4,7 +4,7 @@ A light desktop window for several WhatsApp accounts, on top of the CLI in this 
 
 The CLI's runtime keeps the WhatsApp connection and the messages. This app shows them and sends what you write: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
 
-Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers, audio, videos and documents](docs/media.md). A panel beside the chat says who it is with and searches inside it. You can write, answer, react and [forward a message](docs/conversation.md#forwarding) in a chat, and archive it, pin it, or mark it read or unread. On macOS, from an `.app`, new messages show [notifications](docs/notifications.md). Opening a chat marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers, audio, videos and documents](docs/media.md). A panel beside the chat says who it is with, searches inside it, and lists its media, documents and links. You can write, answer, react and [forward a message](docs/conversation.md#forwarding) in a chat, and archive it, pin it, or mark it read or unread. On macOS, from an `.app`, new messages show [notifications](docs/notifications.md). Opening a chat marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
 
 ## Requirements
 

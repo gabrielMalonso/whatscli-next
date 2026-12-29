@@ -21,7 +21,7 @@ export const PeopleContext = createContext<People | null>(null);
 /** Where a link that cannot be opened is told. */
 export const LinkContext = createContext<Doing | null>(null);
 
-function Link({ text, before }: { text: string; before: string }) {
+export function Link({ text, before = '' }: { text: string; before?: string }) {
   const doing = useContext(LinkContext)!;
   const address = addressOf(before + text);
   if (address === null) return text;
