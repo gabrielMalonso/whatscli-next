@@ -66,6 +66,8 @@ export type Message = {
   stubType: number | null;
   /** Null for a deleted one, which has no ticks in WhatsApp. */
   status: number | null;
+  /** Whether this account listened to a received voice message. Null is unknown. */
+  heard: boolean | null;
   /**
    * How many people of the group were seen to receive and to read an own message. Not how many
    * did, nor how many there are.
@@ -189,6 +191,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       contentType: string(row.contentType),
       stubType: number(row.stubType),
       status: deletion === null ? number(row.status) : null,
+      heard: typeof row.heard === 'boolean' ? row.heard : null,
       receipts: receiptsOf(row.receipts),
       times: timesOf(row.receipts),
       forwarded: row.forwarded === true,

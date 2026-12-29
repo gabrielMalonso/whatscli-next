@@ -74,7 +74,7 @@ const songIn = (page: Page) =>
   page.run(
     () =>
       [...document.querySelectorAll('[data-key]')].find((row) =>
-        row.querySelector('.audio [aria-label="Áudio"]'),
+        row.querySelector('.audio[aria-label="Áudio"]'),
       ) as unknown as Element,
   );
 
@@ -94,7 +94,14 @@ async function ask(
 ): Promise<() => void> {
   const answer = account.holdAnswersTo(await isFor(page, row));
   await page.click('button', name, row);
-  await page.see('Carregando…', row);
+  await until('what says that it is coming', () =>
+    page.run(
+      (row) =>
+        (row as HTMLElement).querySelector('[aria-label="Carregando"]') !==
+        null,
+      row as unknown,
+    ),
+  );
   await until('the request', async () => {
     return (await downloads(page, row, account.pending)) === 1;
   });

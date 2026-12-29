@@ -506,6 +506,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   status: { sending: 1, sent: 1, accepted: 2, uncertain: null, refused: 0 }[
     item.state
   ],
+  heard: null,
   forwarded: false,
   starred: false,
   edited: false,

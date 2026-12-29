@@ -431,8 +431,8 @@ impl World {
             (false, media::gif()),
             (false, media::video_note()),
             (false, media::broken_clip()),
-            (false, media::voice(false)),
-            (false, media::voice(true)),
+            (false, media::received(media::voice(false), false)),
+            (false, media::received(media::voice(true), true)),
             (true, media::song()),
             (false, media::broken_voice()),
             (

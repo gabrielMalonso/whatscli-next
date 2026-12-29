@@ -136,6 +136,8 @@ const source = {
     // Of an own message in a direct chat, each only when it was seen.
     { receipts: { deliveredAt: 0 } },
     { receipts: { readAt: 0, playedAt: 0 } },
+    // src/voice-plays.ts: of a received voice message, only when it is known.
+    { heard: true },
     // Only what the sender declared; thumbnail and waveform only with `include`.
     {
       media: {

@@ -178,3 +178,81 @@ scenario(
     assert.equal(await groq.asked(), 1);
   },
 );
+
+scenario(
+  'while an audio plays the speed takes the place of its words, which still close, and nothing moves',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(480, 640);
+    const groq = await Groq.pretend(page);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar');
+    const words = (await page.all('button', 'Transcrever'))[0]!;
+    await scrollTo(page, words, 200);
+    /** From the top left corner of the bubble, in whole pixels: what stays while it plays. */
+    const places = () =>
+      page.run(() => {
+        const audio = document.querySelector('.audio')!;
+        const bubble = audio.closest('.bubble')!;
+        const from = bubble.getBoundingClientRect();
+        return ['.track', '.play', '.play + button', '.length', 'time']
+          .map((name) => bubble.querySelector(name)!.getBoundingClientRect())
+          .concat(from)
+          .map(({ left, top, height }) =>
+            [left - from.left, top - from.top, height].map(Math.round).join(),
+          );
+      });
+    const before = await places();
+    await page.clickOn(words);
+    await groq.answer(1, { text: 'Oi, Baronesa!', parts: [] });
+    await page.find('button', 'Copiar o texto');
+    // Under the line of the button, so only the bubble got higher.
+    assert.deepEqual((await places()).slice(0, -1), before.slice(0, -1));
+
+    // A click on the wave plays from there.
+    const open = await places();
+    await page.clickOn(
+      await page.run(
+        () => document.querySelector('.track') as unknown as Element,
+      ),
+    );
+    await page.find('button', 'Velocidade 1×');
+    await until('the middle', async () =>
+      page.run(
+        () =>
+          document.querySelector<HTMLInputElement>('.track input')!
+            .valueAsNumber > 3,
+      ),
+    );
+    assert.deepEqual(await places(), open);
+    await page.click('button', 'Transcrição automática, pode ter erros');
+    assert.deepEqual(await page.all('button', 'Copiar o texto'), []);
+    assert.deepEqual(await places(), before);
+
+    await page.click('button', 'Pausar');
+    await page.find('button', 'Transcrição automática, pode ter erros');
+    assert.deepEqual(await page.all('button', /^Velocidade/), []);
+    assert.deepEqual(await places(), before);
+    await fits(page);
+
+    // Pressed as the audio ends, the speed becomes "Transcrever": that sends nothing.
+    await page.run(() => {
+      const [, short] = document.querySelectorAll('.audio');
+      const look = () => {
+        const button = short!.querySelector<HTMLElement>('.to-words');
+        if (!button) return void requestAnimationFrame(look);
+        button.click();
+        document.body.dataset.clicked = '';
+      };
+      const wait = () =>
+        short!.querySelector('.rate') ? look() : requestAnimationFrame(wait);
+      wait();
+    });
+    await page.clickOn((await page.all('button', 'Tocar'))[1]!);
+    await until('the click', () =>
+      page.run(() => document.body.dataset.clicked !== undefined),
+    );
+    await page.drawn();
+    assert.equal(await groq.asked(), 1);
+  },
+);
