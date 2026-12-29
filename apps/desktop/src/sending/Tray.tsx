@@ -4,21 +4,35 @@ import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
+import { duration } from '../media/look.ts';
 import { Add } from './Add.tsx';
 import type { OnFiles } from './Add.tsx';
+import type { Attached } from './attached.ts';
 import type { Shipping, Tray } from './shipping.ts';
 import './sending.css';
 
-const summary = ({ items }: Tray): string => {
-  const photos = items.filter(({ file }) => file.kind === 'image').length;
-  const documents = items.length - photos;
-  return [
-    photos && `${photos} ${photos === 1 ? 'foto' : 'fotos'}`,
-    documents && `${documents} ${documents === 1 ? 'documento' : 'documentos'}`,
-  ]
+const names = {
+  image: ['foto', 'fotos'],
+  video: ['vídeo', 'vídeos'],
+  audio: ['áudio', 'áudios'],
+  document: ['documento', 'documentos'],
+} as const;
+const together = new Intl.ListFormat('pt-BR');
+
+const summary = ({ items }: Tray): string =>
+  together.format(
+    Object.entries(names).flatMap(([kind, [one, many]]) => {
+      const count = items.filter(({ file }) => file.kind === kind).length;
+      return count ? [`${count} ${count === 1 ? one : many}`] : [];
+    }),
+  );
+
+const iconOf = ({ kind }: Attached) => (kind === 'audio' ? 'audio' : 'file');
+/** What the still image of a video does not say. */
+const measures = ({ seconds, blob }: Attached): string =>
+  [seconds !== null && duration(seconds), size(blob.size)]
     .filter(Boolean)
-    .join(' e ');
-};
+    .join(' · ');
 
 /** What was chosen for a chat, before anything leaves: each file, its caption, and for whom. */
 export function TrayView({
@@ -73,6 +87,12 @@ export function TrayView({
     const box = back.current;
     return () => box?.focus();
   }, [back]);
+  const show = (file: string) => {
+    choose(file);
+    // Another one gives the keyboard to its caption; the one already here has to take it back.
+    // Never under the question, where Enter means its answer.
+    if (file === id && !leaving) (field.current ?? whole.current)?.focus();
+  };
   const leave = () => (items.length ? setLeaving(true) : shipping.empty(jid));
   const onKeyDown = (event: KeyboardEvent) => {
     // No key reaches the chat behind.
@@ -82,6 +102,17 @@ export function TrayView({
       event.preventDefault();
       if (leaving) setLeaving(false);
       else leave();
+    }
+    // An audio has no caption to press it in.
+    if (
+      event.key === 'Enter' &&
+      !leaving &&
+      event.target === whole.current &&
+      item?.file.kind === 'audio'
+    ) {
+      // Or the text box, which has the keyboard next, would take it too.
+      event.preventDefault();
+      if (!event.repeat) onSend();
     }
   };
   return (
@@ -133,19 +164,28 @@ export function TrayView({
       )}
       <div className="shown">
         {item?.file.picture ? (
-          <img src={item.file.picture.url} alt={item.file.name} />
+          <img
+            draggable={false}
+            src={item.file.picture.url}
+            alt={item.file.name}
+          />
         ) : (
           item && (
             <div className="sheet">
-              <Icon name="file" />
+              <Icon name={iconOf(item.file)} />
               <span dir="auto">{item.file.name}</span>
-              <span className="size">{size(item.file.blob.size)}</span>
+              <span className="size">{measures(item.file)}</span>
             </div>
           )
         )}
       </div>
-      {item?.file.note && <p className="warning size">{item.file.note}</p>}
-      {item && (
+      {item?.file.note && (
+        <p className="warning size">
+          {item.file.kind === 'video' && `${measures(item.file)}. `}
+          {item.file.note}
+        </p>
+      )}
+      {item && item.file.kind !== 'audio' && (
         <textarea
           ref={field}
           key={id}
@@ -166,8 +206,8 @@ export function TrayView({
               return;
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
-            // Holding the key is one press.
-            if (!event.repeat) onSend();
+            // Holding the key is one press. Under the question, the key is not to send.
+            if (!event.repeat && !leaving) onSend();
           }}
         />
       )}
@@ -179,12 +219,12 @@ export function TrayView({
                 type="button"
                 aria-label={file.name}
                 aria-current={file.id === id}
-                onClick={() => choose(file.id)}
+                onClick={() => show(file.id)}
               >
                 {file.picture ? (
-                  <img src={file.picture.url} alt="" />
+                  <img draggable={false} src={file.picture.url} alt="" />
                 ) : (
-                  <Icon name="file" />
+                  <Icon name={iconOf(file)} />
                 )}
               </button>
               <button

@@ -83,7 +83,7 @@ scenario(
     const hers = () => page.find('region', vera);
     await chooseAccount(page, all);
     await openHers(page, second.name);
-    await choose(page, 'Escolher documentos', ['conserto.txt']);
+    await choose(page, 'Escolher: Documento', ['conserto.txt']);
     await page.find('button', 'Enviar 1');
     // It says who receives it and from which account; the text box behind it says the account too.
     const said = await page.run(

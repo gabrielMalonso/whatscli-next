@@ -7,8 +7,22 @@ import './sending.css';
 
 export type OnFiles = (
   files: readonly File[],
-  as: 'photo' | 'document',
+  /** As the photo, video or audio it is, or whole, as it is. */
+  as: 'media' | 'document',
+  /** How many folders came with them, which cannot go. */
+  folders?: number,
 ) => void;
+
+const choices = [
+  {
+    label: 'Fotos e vídeos',
+    icon: 'image',
+    as: 'media',
+    accept: 'image/*,video/*',
+  },
+  { label: 'Documento', icon: 'file', as: 'document', accept: undefined },
+  { label: 'Áudio', icon: 'audio', as: 'media', accept: 'audio/*' },
+] as const;
 
 /** The "+": asks what to attach, then for the files. The system never tells the page where they are. */
 export function Add({
@@ -20,11 +34,10 @@ export function Add({
   disabled?: boolean;
   onFiles: OnFiles;
 }) {
-  const photos = useRef<HTMLInputElement>(null);
-  const documents = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
   const [at, setAt] = useState<MenuPlace | null>(null);
   const chosen =
-    (as: 'photo' | 'document') =>
+    (as: 'media' | 'document') =>
     ({ currentTarget: input }: ChangeEvent<HTMLInputElement>) => {
       const files = [...(input.files ?? [])];
       // So the same file can be chosen again.
@@ -46,40 +59,28 @@ export function Add({
       >
         <Icon name="add" />
       </button>
-      <input
-        ref={photos}
-        type="file"
-        multiple
-        hidden
-        accept="image/*"
-        aria-label="Escolher fotos"
-        onChange={chosen('photo')}
-      />
-      <input
-        ref={documents}
-        type="file"
-        multiple
-        hidden
-        aria-label="Escolher documentos"
-        onChange={chosen('document')}
-      />
+      <span ref={box} hidden>
+        {choices.map(({ label, as, accept }) => (
+          <input
+            key={label}
+            type="file"
+            multiple
+            accept={accept}
+            aria-label={`Escolher: ${label}`}
+            onChange={chosen(as)}
+          />
+        ))}
+      </span>
       {at && (
         <Menu
           label={label}
           at={at}
           onClose={() => setAt(null)}
-          items={[
-            {
-              label: 'Fotos',
-              icon: 'image',
-              run: () => photos.current?.click(),
-            },
-            {
-              label: 'Documento',
-              icon: 'file',
-              run: () => documents.current?.click(),
-            },
-          ]}
+          items={choices.map(({ label, icon }, index) => ({
+            label,
+            icon,
+            run: () => box.current?.querySelectorAll('input')[index]?.click(),
+          }))}
         />
       )}
     </>
