@@ -68,9 +68,17 @@ export class Answers {
 
   /** The last message of the account, null without any, and undefined while nobody can tell. */
   lastOwn(chat: ChatRow): string | null | undefined {
-    return chat.last.fromMe && !isPin(chat)
-      ? chat.last.id
-      : this.known.get(chat.jid)?.ends?.own;
+    if (!chat.last.fromMe || isPin(chat))
+      return this.known.get(chat.jid)?.ends?.own;
+    // Kept for when the person writes, so that the chat does not go and come back.
+    const { id } = chat.last;
+    this.known.set(chat.jid, {
+      key: keyOf(chat),
+      turn: this.turn,
+      state: 'read',
+      ends: { last: true, own: id },
+    });
+    return id;
   }
 
   /** Whether a read can still tell more than the row and what was read. */

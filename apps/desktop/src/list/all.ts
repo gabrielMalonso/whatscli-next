@@ -16,7 +16,9 @@ const timeOf = (row: Row): number =>
         -row.snoozed
       : row.pinned
         ? row.chat.pinnedAt
-        : row.chat.timestamp) ?? -Infinity;
+        : row.waiting
+          ? row.chat.saidAt
+          : row.chat.timestamp) ?? -Infinity;
 const isSnoozed = (row: Row): boolean =>
   row.type === 'chat' && row.snoozed !== undefined;
 const placeOf = (row: Row): number =>
@@ -205,9 +207,7 @@ export class AllChats {
             chats,
             ({ row }) => row,
             this.now,
-            all.some(
-              ({ item }) => item.type === 'heading' && item.waiting?.more,
-            ),
+            [...this.models.values()].some(({ moreWait }) => moreWait),
           )
         : rows) {
         built.push('row' in item ? item.row : item);

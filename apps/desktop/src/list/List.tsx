@@ -860,7 +860,7 @@ function Chat({
         until !== null ||
         chat.pinnedAt !== null) && (
         <span className="marks">
-          {waiting && <Wait since={chat.timestamp!} />}
+          {waiting && <Wait since={chat.saidAt!} />}
           {until !== null && <Icon name="clock" label="Adiada" />}
           {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}

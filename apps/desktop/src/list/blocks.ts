@@ -1,5 +1,4 @@
 import type { Item } from './model.ts';
-import type { ChatRow } from './rows.ts';
 import { daysSince } from './text.ts';
 
 type Chat = Extract<Item, { type: 'chat' }>;
@@ -26,7 +25,7 @@ export const recentSince = (now: Date): number =>
     now.getDate() - recentDays + 1,
   ).getTime() / 1000;
 /** Whether it is of the last days, and not of long ago or without a date. */
-export const isRecent = ({ timestamp }: ChatRow, now: Date): boolean =>
+export const isRecent = (timestamp: number | null, now: Date): boolean =>
   !!timestamp && timestamp >= recentSince(now);
 
 function placeOf({ chat, pinned, waiting }: Chat, now: Date): number {
@@ -35,7 +34,7 @@ function placeOf({ chat, pinned, waiting }: Chat, now: Date): number {
   // What orders the chats, and not the hour on the row, which can be of a later pin.
   if (!chat.timestamp) return 6;
   const days = daysSince(chat.timestamp, now);
-  return days < 1 ? 2 : days < 2 ? 3 : isRecent(chat, now) ? 4 : 5;
+  return days < 1 ? 2 : days < 2 ? 3 : isRecent(chat.timestamp, now) ? 4 : 5;
 }
 
 /**

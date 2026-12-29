@@ -418,13 +418,26 @@ export class ListModel {
   /** Whether a person of the last days can be waiting. A group never is. */
   private readonly canWait = (chat: ChatRow): boolean =>
     this.filter === 'all' &&
+    !this.isAway(chat) &&
     isPerson(chat.jid) &&
     chat.jid !== whatsApp &&
-    isRecent(chat, this.now);
+    isRecent(chat.saidAt, this.now);
+
+  /** Whether others can still be found to wait for an answer. */
+  get moreWait(): boolean {
+    return (
+      this.filter === 'all' &&
+      (!this.pages.covers(recentSince(this.now)) ||
+        this.pages.rows.some(
+          (chat) =>
+            this.canWait(chat) && this.answers.lastIsOwn(chat) === undefined,
+        ))
+    );
+  }
 
   /**
-   * The chats where the last message of the account was sent by an agent, newest first, down to
-   * the first one that is still to find out.
+   * The chats where the last message of the account was sent by an agent, newest first, without
+   * the ones that are still to find out.
    */
   private byAgents() {
     const { answers, people, pages } = this;
@@ -433,7 +446,15 @@ export class ListModel {
     let settled = people.agentsKnown;
     let unknown = false;
     for (const chat of settled ? pages.rows : []) {
-      if (!people.agentsWereIn(chat.jids) || this.isAway(chat)) continue;
+      const { jids, phone, conflict, last } = chat;
+      // One sent to the number can be stored under the LID, in a row that names only that.
+      const number = conflict ? null : phone?.replace(/\D/g, '');
+      if (
+        this.isAway(chat) ||
+        (!people.agentsWroteTo([...jids, `${number}@s.whatsapp.net`]) &&
+          !people.isAgent(last.id))
+      )
+        continue;
       const needs = answers.needs(chat, 'own');
       if (needs && rows.length < this.reach && reads.length < ahead)
         reads.push(chat);
@@ -441,8 +462,7 @@ export class ListModel {
       if (own === undefined) {
         if (needs) settled = false;
         else unknown = true;
-      } else if (settled && own !== null && people.isAgent(own))
-        rows.push(chat);
+      } else if (own !== null && people.isAgent(own)) rows.push(chat);
     }
     return { rows, reads, settled, unknown };
   }
@@ -530,10 +550,12 @@ export class ListModel {
       // Until both are read, a pinned chat would jump, or look like the only one.
       if (!waits && first.length + rest.length) {
         const waiting = new Set(
-          rest.filter(
-            (chat) =>
-              this.canWait(chat) && this.answers.lastIsOwn(chat) === false,
-          ),
+          rest
+            .filter(
+              (chat) =>
+                this.canWait(chat) && this.answers.lastIsOwn(chat) === false,
+            )
+            .sort((one, other) => other.saidAt! - one.saidAt!),
         );
         return [
           ...inBlocks(
@@ -544,12 +566,7 @@ export class ListModel {
             ],
             (chat) => chat,
             this.now,
-            !pages.covers(recentSince(this.now)) ||
-              rest.some(
-                (chat) =>
-                  this.canWait(chat) &&
-                  this.answers.lastIsOwn(chat) === undefined,
-              ),
+            this.moreWait,
           ),
           ...away,
         ];
