@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import type { MenuPlace } from '../actions/Menu.tsx';
+import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import { oneLine, saidWithNames } from '../list/text.ts';
 import './pinning.css';

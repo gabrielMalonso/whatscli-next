@@ -19,7 +19,8 @@ import { copyText } from '../actions/copy.ts';
 import { deletable, sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
-import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import type { MenuItem } from '../actions/Menu.tsx';
+import type { MenuPlace } from '../actions/Floating.tsx';
 import { Deleting } from '../deleting/Deleting.tsx';
 import { Editing } from '../editing/Editing.tsx';
 import { Icon } from '../list/icons.tsx';
@@ -36,7 +37,7 @@ import { MediaScene } from '../media/Media.tsx';
 import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
-import { menuOf, pinnedMenu, starring } from './menu.ts';
+import { menuOf, pinnedMenu, starring, unreact } from './menu.ts';
 import { itemsOf, kindOf, pinKey } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
@@ -299,9 +300,15 @@ function Open({
   const starAll = picks && starring(picks, acting);
   // The rows are drawn again only for what they show, so they get one function for ever.
   const latestItems = useRef(itemsFor);
+  const latestActing = useRef(acting);
   useLayoutEffect(() => {
     latestItems.current = itemsFor;
+    latestActing.current = acting;
   });
+  const unreactOf = useCallback(
+    (message: Message) => unreact(message, latestActing.current),
+    [],
+  );
   const openMenu = useCallback(
     (message: Message, at: MenuPlace) => {
       const items = latestItems.current(message);
@@ -403,6 +410,7 @@ function Open({
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}
         onMenu={openMenu}
+        unreactOf={unreactOf}
         chosen={chosen && chosen.has(item.key)}
         onChoose={onChoose}
       />

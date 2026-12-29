@@ -49,6 +49,59 @@ scenario(
 );
 
 scenario(
+  'a click on a reaction says who reacted, and takes only the own one off',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Clube do Balão');
+    // The newest message with reactions.
+    const reactions = await page.run(
+      () =>
+        [...document.querySelectorAll('.reactions')].at(
+          -1,
+        ) as unknown as Element,
+    );
+    await page.click('button', /./, reactions);
+    const who = await page.find('dialog', 'Quem reagiu');
+    await page.see('3 reações', who);
+    const lines = () =>
+      page.run(
+        (box) =>
+          [...(box as unknown as HTMLElement).querySelectorAll('li')].map(
+            (line) => line.querySelector('bdi')!.textContent,
+          ),
+        who,
+      );
+    await until(
+      'the names',
+      async () =>
+        (await lines()).join() === 'Você,Baronesa Abacate,~Pipa Vermelha',
+    );
+    await page.press('Escape');
+    await page.gone('dialog', 'Quem reagiu');
+    assert.deepEqual(account.actions, []);
+
+    await page.click('button', /./, reactions);
+    await page.click('button', /Clique para remover/);
+    await page.gone('dialog', 'Quem reagiu');
+    await until('two reactions', () =>
+      page.run(
+        (box) => (box as unknown as HTMLElement).textContent === '👍❤️',
+        reactions,
+      ),
+    );
+    await page.click('button', /./, reactions);
+    await page.see('2 reações');
+    await page.gone('button', /Clique para remover/);
+    assert.deepEqual(
+      account.actions.map(({ command, remove }) => [command, remove]),
+      [['react', true]],
+    );
+  },
+  { actions: ['react'] },
+);
+
+scenario(
   'a chat is not marked read when something arrives with its menu open',
   async (world) => {
     const page = await world.open();

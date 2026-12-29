@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { Menu } from '../actions/Menu.tsx';
-import type { MenuPlace } from '../actions/Menu.tsx';
+import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import './sending.css';
 

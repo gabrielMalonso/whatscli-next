@@ -74,6 +74,52 @@
   background: var(--chosen);
 }
 
+/* Who reacted to a message. */
+.menu h4 {
+  padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight);
+}
+
+.reactors {
+  width: var(--reactors-width);
+  max-height: 40vh;
+  overflow-y: auto;
+  list-style: none;
+
+  > li:not(:has(button)),
+  button {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    height: auto;
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+  }
+
+  .avatar {
+    flex: none;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+  }
+
+  span:not(.avatar) {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+}
+
 /* What the last actions did, or why they did not. */
 .words {
   position: fixed;

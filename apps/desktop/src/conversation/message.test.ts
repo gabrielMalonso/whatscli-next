@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  countsOf,
   dayLabel,
   itemsOf,
   kindOf,
@@ -233,4 +234,25 @@ test('the times of a direct chat and the counts of a group are told apart', () =
   assert.equal(whenLabel(at(29), now), 'Hoje às 01:39');
   assert.equal(whenLabel(at(28), now), 'Ontem às 01:39');
   assert.equal(whenLabel(at(9), now), '09/12/2026 às 01:39');
+});
+
+test('each reaction says whose it is, and the bubble only how many of each', () => {
+  const [message] = read({
+    reactions: [
+      { emoji: '👍', fromMe: false, sender: '1@lid' },
+      { emoji: '❤️', fromMe: true, sender: null },
+      { emoji: '👍', fromMe: null, sender: '' },
+      // Of a community's announcements, which the runtime cannot read.
+      { emoji: null, fromMe: false, sender: '2@lid' },
+    ],
+  });
+  assert.deepEqual(message!.reactions, [
+    { emoji: '👍', own: false, sender: '1@lid' },
+    { emoji: '❤️', own: true, sender: null },
+    { emoji: '👍', own: false, sender: null },
+  ]);
+  assert.deepEqual(countsOf(message!.reactions), [
+    ['👍', 2],
+    ['❤️', 1],
+  ]);
 });

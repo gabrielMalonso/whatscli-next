@@ -52,6 +52,17 @@ export function starring(
   };
 }
 
+/** Takes the account's reaction off a message, or null where the runtime would refuse. */
+export function unreact(
+  message: Message,
+  { chat, online, doing, reread }: Acting,
+): (() => void) | null {
+  const target = reactable(message, chat);
+  return (
+    target && (() => void doing.react(message, target, null, online, reread))
+  );
+}
+
 /** What the bar of the pinned messages offers for one. */
 export function pinnedMenu(
   message: Message,

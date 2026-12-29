@@ -18,7 +18,7 @@ const candidates = {
   slider: 'input[type=range]',
   checkbox: 'input[type=checkbox]',
   radio: 'input[type=radio]',
-  dialog: 'dialog',
+  dialog: 'dialog, [role=dialog]',
   alert: '[role=alert]',
   region: 'section[aria-label], [role=region]',
 } as const;

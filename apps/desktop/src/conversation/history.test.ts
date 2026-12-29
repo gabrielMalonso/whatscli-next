@@ -132,6 +132,8 @@ test('older pages find their place when others arrived first', async () => {
   assert.equal(view.messages.length, 190);
 });
 
+const balloon = { emoji: '🎈', own: false, sender: null };
+
 test('what is on screen is read again after a change', async () => {
   const { state, history, settled } = runtime(400);
   void history.refresh();
@@ -150,7 +152,7 @@ test('what is on screen is read again after a change', async () => {
   state.rows[205]!.reactions = [{ emoji: '🎈' }];
   void history.refresh();
   const view = await settled();
-  assert.deepEqual(view.messages[205]!.reactions, [{ emoji: '🎈', count: 1 }]);
+  assert.deepEqual(view.messages[205]!.reactions, [balloon]);
   assert.equal(view.messages[206], messages[206]);
 });
 
@@ -165,7 +167,7 @@ test('a message that something was done to is read again wherever it is', async 
   state.rows[205]!.reactions = [{ emoji: '🎈' }];
   await history.refresh(messages[205]!.key);
   const { messages: after } = history.snapshot();
-  assert.deepEqual(after[205]!.reactions, [{ emoji: '🎈', count: 1 }]);
+  assert.deepEqual(after[205]!.reactions, [balloon]);
   assert.equal(after.length, messages.length);
 
   // Again while it is being read, for something that came after.
