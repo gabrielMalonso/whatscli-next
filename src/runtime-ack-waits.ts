@@ -12,7 +12,10 @@ export type AckWait = {
 type Source = {
   store: Pick<Store, 'db' | 'request'>;
   clock: RecoveryClock;
-  /** Whether no acceptance can arrive: the runtime is stopping or the connection is not open. */
+  /**
+   * Whether to stop waiting: the runtime is stopping or the connection is not
+   * open. The send may still be accepted later.
+   */
   interrupted: () => boolean;
 };
 

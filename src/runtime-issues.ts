@@ -19,7 +19,7 @@ type Source = {
   clock: Pick<RecoveryClock, 'now'>;
   /** Ends the process: the issue could not be saved. */
   fatal: () => never;
-  /** The connection now: two codes are active, and get their origin, from it. */
+  /** Read at each call: it decides whether two of the codes are active, and their origin. */
   connection: () => {
     recovery: Pick<Recovery, 'state'>;
     interventionOrigin: IssueOrigin;
