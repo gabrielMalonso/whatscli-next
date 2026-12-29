@@ -35,7 +35,9 @@ export type ReadCommand =
       pinned?: true;
     }
   | { command: 'status' }
-  | { command: 'chat' | 'contact' | 'group'; jid: string }
+  | { command: 'chat' | 'contact'; jid: string }
+  /** `members` also tells who is in it. An older runtime ignores it. */
+  | { command: 'group'; jid: string; members?: true }
   | {
       command: 'messages';
       jid: string;

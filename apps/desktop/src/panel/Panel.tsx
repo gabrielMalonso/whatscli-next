@@ -15,13 +15,12 @@ import { goneText, mediaKind, whenLabel } from '../conversation/message.ts';
 import type { Message, Times } from '../conversation/message.ts';
 import { isPerson } from '../conversation/people.ts';
 import type { People } from '../conversation/people.ts';
-import { record } from '../json.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Found } from '../list/Found.tsx';
 import { Icon } from '../list/icons.tsx';
-import { number } from '../list/rows.ts';
 import { safeText, saidWithNames, unnamed } from '../list/text.ts';
 import { Author, Frame } from './Frame.tsx';
+import { Description, GroupLine, Members, useGroup } from './Group.tsx';
 import { Shared, sharedName } from './Shared.tsx';
 import { ChatSearch } from './search.ts';
 import './panel.css';
@@ -90,6 +89,8 @@ function Details({
   const named = title !== unnamed(jid);
   const phone = isPerson(jid) ? people.phone(jid) : null;
   const conflict = people.conflict(jid);
+  const asked = useGroup(account, jid);
+  const { description, members } = asked.group ?? {};
   const about = isPerson(jid) ? people.about(jid) : null;
   return (
     <Frame name={detailsName(jid)} whose={whose} onClose={onClose}>
@@ -104,7 +105,7 @@ function Details({
           ) : (
             phone && phone !== title && <p>{phone}</p>
           )}
-          {jid.endsWith('@g.us') && <Members account={account} jid={jid} />}
+          {jid.endsWith('@g.us') && <GroupLine {...asked} />}
         </div>
         <div className="acts">
           <button type="button" onClick={() => onKind('search')}>
@@ -125,53 +126,10 @@ function Details({
             <p dir="auto">{about}</p>
           </div>
         )}
+        {description && <Description text={description} />}
+        {members && <Members members={members} />}
       </div>
     </Frame>
-  );
-}
-
-/** The runtime asks WhatsApp each time, so without a connection nobody knows. */
-function Members({ account, jid }: { account: AccountView; jid: string }) {
-  const id = account.account;
-  const online = account.status === 'connected' && !!account.online;
-  const [turn, setTurn] = useState(0);
-  const [count, setCount] = useState<number | 'failed' | null>(null);
-  useEffect(() => {
-    if (!online) return;
-    let wanted = true;
-    void (async () => {
-      const answer = await call(id, { command: 'group', jid }).catch(
-        () => null,
-      );
-      if (wanted)
-        setCount(number(record(answer)?.participantCount) || 'failed');
-    })();
-    return () => {
-      wanted = false;
-    };
-  }, [id, jid, online, turn]);
-  if (typeof count === 'number')
-    return (
-      <p>
-        Grupo · {count} {count === 1 ? 'membro' : 'membros'}
-      </p>
-    );
-  if (!online)
-    return <p>Grupo. Sem conexão, não se sabe quantos membros tem.</p>;
-  if (count === null) return <p>Grupo</p>;
-  return (
-    <p>
-      Grupo. Não foi possível saber quantos membros tem.{' '}
-      <button
-        type="button"
-        onClick={() => {
-          setCount(null);
-          setTurn(turn + 1);
-        }}
-      >
-        Tentar de novo
-      </button>
-    </p>
   );
 }
 
