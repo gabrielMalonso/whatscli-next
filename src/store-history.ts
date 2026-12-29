@@ -68,6 +68,7 @@ type Source = Pick<
     | 'otherHalfOf'
     | 'deletion'
     | 'orphanEdit'
+    | 'isEdited'
     | 'storesId'
   > & { groupReceipts: GroupReceipts['of'] };
 
@@ -614,6 +615,7 @@ export class MessageHistory {
             },
           }
         : {}),
+      edited: this.store.isEdited(message.key),
       // Reactions and receipts follow the body: deletion evidence withholds them too.
       ...(options.reactions === false || deletion
         ? {}

@@ -147,6 +147,7 @@ export class Store {
     otherHalfOf: (ref) => this.stored.otherHalfOf(ref),
     deletion: (key) => this.stored.deletion(key),
     orphanEdit: (message) => this.stored.orphanEdit(message),
+    isEdited: (key) => this.stored.isEdited(key),
     storesId: (jid, id) => this.stored.storesId(jid, id),
   });
   private readonly evidence = new ReadEvidence({
@@ -1768,10 +1769,7 @@ export class Store {
     if (
       !applyingEdit &&
       previous?.message &&
-      this.get(
-        'message-edit-version',
-        encode(this.stored.deletionKey(message.key)),
-      )
+      this.stored.isEdited(message.key)
     ) {
       // An old history snapshot cannot undo an observed edit. It may supply a
       // previously missing secret without restoring its old visible body.

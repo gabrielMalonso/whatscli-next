@@ -30,6 +30,7 @@ type Line = {
   /** A system notice of this type, with no content. */
   stub?: number;
   reactions?: [string, number][];
+  edited?: boolean;
   /** This line is a reaction to that line of the same chat. */
   reactsTo?: { line: number; emoji: string };
 };
@@ -99,7 +100,16 @@ const chats: DemoChat[] = [
         text: 'Perfeito, então pode reservar 🙌',
         reactions: [['❤️', 1]],
       },
-      { ago: 64, from: marina, text: 'Boa tarde! Consegui medir a parede' },
+      {
+        ago: 64,
+        from: marina,
+        message: {
+          extendedTextMessage: {
+            text: 'Boa tarde! Consegui medir a parede',
+            contextInfo: { isForwarded: true, forwardingScore: 1 },
+          },
+        },
+      },
       {
         ago: 63,
         from: marina,
@@ -133,6 +143,7 @@ const chats: DemoChat[] = [
       {
         ago: 41,
         from: marina,
+        edited: true,
         text: 'Quero sim. De manhã seria melhor, saio às 13h',
       },
       {
@@ -415,6 +426,7 @@ function add(jid: string, line: Line, id: string): void {
       ...(line.status === undefined ? {} : { status: line.status }),
     } as WAMessage,
     {
+      edited: line.edited ?? false,
       reactions: (line.reactions ?? []).map(([emoji]) => ({
         emoji,
         fromMe: true,
