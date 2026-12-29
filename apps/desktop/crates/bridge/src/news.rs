@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::account::{Account, AccountState, Status};
 use crate::journal::{Beat, Journal, is_chat, journal, read, read_one};
+use crate::muted::{self, Muted};
 use crate::protocol::{Fault, Include, OtherState, ReadCommand, StateFilter};
 use crate::settings::Detail;
 use crate::wording::{Message, Person, Row, is_group};
@@ -110,6 +111,7 @@ struct Desks {
 /// Every account's notifications, and what the owner is looking at.
 pub struct Newsroom {
     sink: NewsSink,
+    muted: Arc<Muted>,
     desks: Mutex<Desks>,
 }
 
@@ -145,7 +147,7 @@ impl Desks {
 }
 
 impl Newsroom {
-    pub fn new(accounts: impl Iterator<Item = String>, sink: NewsSink) -> Self {
+    pub fn new(accounts: impl Iterator<Item = String>, muted: Arc<Muted>, sink: NewsSink) -> Self {
         let all = accounts.map(|account| Desk {
             account,
             count: Count::Waiting,
@@ -154,6 +156,7 @@ impl Newsroom {
         });
         Self {
             sink,
+            muted,
             desks: Mutex::new(Desks {
                 all: all.collect(),
                 open: None,
@@ -227,6 +230,11 @@ impl Newsroom {
                 chat: shown.chat,
             });
         }
+    }
+
+    /// Whether a chat of the main list notifies. One that the owner muted here does not.
+    fn notifies(&self, account: &str, row: &Row, jids: &[String]) -> bool {
+        row.is_listed() && !self.muted.has(account, jids, muted::now())
     }
 
     fn is_counted(&self, account: &str) -> bool {
@@ -307,12 +315,6 @@ impl Newsroom {
             alert,
         }));
     }
-}
-
-/// Whether a chat of the main list notifies. A muted one does too, for now: the runtime does
-/// not know which chats are muted. When its rows say so, they are left out here.
-fn notifies(row: &Row) -> bool {
-    row.is_listed()
 }
 
 async fn chats(account: &Account, unread: Option<StateFilter>) -> Result<Vec<Row>, Fault> {
@@ -413,7 +415,7 @@ async fn look(
                 .filter_map(|jid| journal.arrived.get(jid))
                 .flat_map(|ids| ids.iter().map(|(id, at)| (id, *at)))
                 .collect();
-            if ids.is_empty() || !notifies(&row) {
+            if ids.is_empty() || !room.notifies(number, &row, &jids) {
                 continue;
             }
             let messages = messages(account, &row.jid).await?;
@@ -534,7 +536,7 @@ mod tests {
             let sink = Arc::new(move |news| log.lock().unwrap().push(news));
             let accounts = [ONE, TWO].map(str::to_owned).into_iter();
             Self {
-                room: Newsroom::new(accounts, sink),
+                room: Newsroom::new(accounts, Arc::new(Muted::open(None, &[])), sink),
                 told,
             }
         }

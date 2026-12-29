@@ -8,6 +8,7 @@ import {
   cancelMedia,
   holdClosing,
   sendMedia,
+  setMuted,
   setVisible,
   subscribe,
 } from './bridge.ts';
@@ -16,6 +17,7 @@ import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
+import { Mutes } from './muting/mutes.ts';
 import { openFiles } from './media/scene.tsx';
 import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
@@ -47,6 +49,7 @@ const shippings = new Shippings({
 });
 const doings = new Doings(act, holdClosing('delete'));
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
+const mutes = new Mutes(setMuted);
 const closing = new Closing();
 
 // The menu of the web view offers to reload, which would lose what was written.
@@ -65,6 +68,7 @@ subscribe(
     writings.receive(event);
     forwardings.receive(event);
     shippings.receive(event);
+    mutes.receive(event);
     openFiles.receive(event);
   },
   closing.show,
@@ -81,6 +85,7 @@ subscribe(
           shippings={shippings}
           doings={doings}
           forwardings={forwardings}
+          mutes={mutes}
           closing={closing}
         />
       </StrictMode>,

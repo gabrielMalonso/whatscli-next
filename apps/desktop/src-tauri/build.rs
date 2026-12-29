@@ -12,6 +12,7 @@ fn main() {
         "open_link",
         "transcribe",
         "set_groq_key",
+        "set_muted",
         "set_visible",
         "set_waiting",
         "set_open_chat",
