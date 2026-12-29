@@ -164,7 +164,7 @@ export function fixture(
     })) as {
       id: string;
       status: number | null;
-      receipts?: { delivered: number; read: number };
+      receipts?: object;
       reactions: { emoji: string | null; fromMe: boolean | null }[];
     }[];
   return {
