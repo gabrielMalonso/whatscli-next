@@ -509,12 +509,13 @@ export function createRuntime(
     settleAckWaits();
     media.wake();
   }
-  const { observeAppState, sendChatPatch } = appStateEvidence({
-    store,
-    persistAs,
-    connected,
-    owner: () => owner,
-  });
+  const { observeAppState, sendChatPatch, withDeletionAuthors } =
+    appStateEvidence({
+      store,
+      persistAs,
+      connected,
+      owner: () => owner,
+    });
   const write = chatWrites({
     store,
     clock,
@@ -663,6 +664,7 @@ export function createRuntime(
       isOwner: () => owner === token,
       me: () => auth.state.creds.me,
       observability,
+      withDeletionAuthors: (event) => withDeletionAuthors(token, event),
     });
     current.ev.on('creds.update', (update) =>
       persist(() => {

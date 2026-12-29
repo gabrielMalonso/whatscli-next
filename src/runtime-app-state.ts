@@ -1,5 +1,9 @@
-import type { WAPatchCreate, WASocket } from 'baileys';
-import { chatAppStateAction, patchResponse } from './app-state.js';
+import type { BaileysEventMap, WAPatchCreate, WASocket } from 'baileys';
+import {
+  chatAppStateAction,
+  deletedGroupMessage,
+  patchResponse,
+} from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import type { Store } from './store.js';
 
@@ -31,6 +35,25 @@ export function appStateEvidence({
     WAPatchCreate,
     { key: string; response?: AppStatePatchResponse }
   >();
+  /** Authors of the group deletions a socket announced, until its event for each. */
+  const deletionAuthors = new WeakMap<object, Map<string, Set<string>>>();
+  /** The SDK's deletion event, with the authors it left out. */
+  function withDeletionAuthors(
+    token: object,
+    event: BaileysEventMap['messages.delete'],
+  ): BaileysEventMap['messages.delete'] {
+    const announced = deletionAuthors.get(token);
+    if (!('keys' in event) || !announced) return event;
+    return {
+      keys: event.keys.flatMap((key) => {
+        const message = `${key.remoteJid} ${key.id}`;
+        const authors = announced.get(message);
+        if (key.fromMe !== false || key.participant || !authors) return [key];
+        announced.delete(message);
+        return [...authors].map((participant) => ({ ...key, participant }));
+      }),
+    };
+  }
   /**
    * The SDK's app-state notices, before the chat events of the same actions.
    * Only projections reach the store: a notice carries raw SDK data.
@@ -49,6 +72,15 @@ export function appStateEvidence({
       return;
     }
     const { collection, version, initialSync, mutations } = notice;
+    for (const mutation of mutations) {
+      const deleted = deletedGroupMessage(mutation);
+      if (!deleted) continue;
+      const announced = deletionAuthors.get(token) ?? new Map();
+      deletionAuthors.set(token, announced);
+      const message = `${deleted.remoteJid} ${deleted.id}`;
+      const authors = announced.get(message) ?? new Set();
+      announced.set(message, authors.add(deleted.participant!));
+    }
     const context = {
       source: 'sync',
       collection,
@@ -95,5 +127,5 @@ export function appStateEvidence({
         store.transaction(() => store.recordAppStateChatAction(echo)),
       );
   }
-  return { observeAppState, sendChatPatch };
+  return { observeAppState, sendChatPatch, withDeletionAuthors };
 }

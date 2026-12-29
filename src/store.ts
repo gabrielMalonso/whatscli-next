@@ -1916,8 +1916,9 @@ export class Store {
     at: number,
   ): void {
     if ('keys' in event) {
-      for (const key of event.keys)
-        this.stored.deleteStored(key, 'messages.delete', at);
+      for (const named of event.keys)
+        for (const key of this.stored.asStored(named))
+          this.stored.deleteStored(key, 'messages.delete', at);
       return;
     }
     this.set(

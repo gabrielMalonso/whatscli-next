@@ -190,7 +190,11 @@ function Sound({ message }: { message: Message }) {
         className="play"
         aria-label={playing?.playing ? 'Pausar' : 'Tocar'}
         disabled={failed || broken}
-        onClick={toggle}
+        onClick={(event) => {
+          // On a Mac a click does not, and the space bar would scroll the messages.
+          event.currentTarget.focus({ preventScroll: true });
+          toggle();
+        }}
       >
         <Icon name={playing?.playing ? 'pause' : 'play'} />
       </button>

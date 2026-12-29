@@ -14,8 +14,9 @@ import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
-import { typeInto } from './conversation/typing.ts';
+import { giveBack, typeInto } from './conversation/typing.ts';
 import type { Writings } from './conversation/writing.ts';
+import type { Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { AllChats } from './list/all.ts';
@@ -133,9 +134,12 @@ function Details({ account }: { account: AccountView }) {
 
 /**
  * Gives the text box the keyboard, to continue a kept draft from its end. The order matters:
- * in some WebKits, moving the caret of a box that has no keyboard takes it.
+ * in some WebKits, moving the caret of a box that has no keyboard takes it. Files that wait in
+ * the chat cover the box, and get the keyboard instead.
  */
 function write(box: HTMLTextAreaElement): void {
+  if (box.closest('[inert]'))
+    return giveBack(box.closest<HTMLElement>('.conversation')!);
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
 }
@@ -237,6 +241,7 @@ function Chats({
             shown={shown}
             people={part.model.people}
             writing={part.writing}
+            shipping={part.shipping}
             doing={part.doing}
             box={box}
             panel={panel}
@@ -292,6 +297,7 @@ export function App({
   lists,
   choices,
   writings,
+  shippings,
   doings,
   closing,
 }: {
@@ -299,6 +305,7 @@ export function App({
   lists: Lists;
   choices: Choices;
   writings: Writings;
+  shippings: Shippings;
   doings: Doings;
   closing: Closing;
 }) {
@@ -319,6 +326,7 @@ export function App({
     called: nameIn(views, account),
     model: everything?.of(account.account) ?? lists.of(account.account),
     writing: writings.of(account.account),
+    shipping: shippings.of(account.account),
     doing: doings.of(account.account),
   });
   const parts = all ? views.map(partFor) : [partFor(current)];
