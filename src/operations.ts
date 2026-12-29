@@ -42,6 +42,13 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
       );
     case 'pin':
       return operation.kind === 'pin' && prior.value === operation.value;
+    case 'pin-message':
+      return (
+        operation.kind === 'pin-message' &&
+        prior.value === operation.value &&
+        prior.duration === operation.duration &&
+        sameSelector(prior.target, operation.target)
+      );
     case 'star':
       return (
         operation.kind === 'star' &&

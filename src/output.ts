@@ -7,6 +7,7 @@ import {
 } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
 import { isLid, isPn } from './identity.js';
+import type { MessagePin, PinNotice } from './store-message-pins.js';
 
 export type Deletion = {
   status: 'deleted' | 'unknown';
@@ -403,6 +404,10 @@ export function messageOutput(
     edit?: { content: proto.IMessage; target: QuoteReference };
     /** An edit was applied to the stored message. */
     edited?: boolean;
+    /** This message pins or unpins another one. */
+    pin?: PinNotice | undefined;
+    /** Pinned in the chat, for everyone in it. */
+    pinned?: MessagePin | undefined;
     /** The account starred it. */
     starred?: boolean;
     /** Also the thumbnail and the waveform, which only a screen needs. */
@@ -446,6 +451,8 @@ export function messageOutput(
     ...(content && (options.edited || options.edit)
       ? { edited: true as const }
       : {}),
+    ...(options.pin ? { pin: options.pin } : {}),
+    ...(options.pinned ? { pinned: options.pinned } : {}),
     ...(options.starred ? { starred: true as const } : {}),
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,

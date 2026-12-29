@@ -1,6 +1,6 @@
 import { decodeMessage } from './store-codec.js';
 import { normalizeMessageContent, proto, toNumber } from 'baileys';
-import type { Chat, WAMessage } from 'baileys';
+import type { Chat, ChatUpdate, WAMessage } from 'baileys';
 import { isMessageEdit } from './message-edits.js';
 
 /**
@@ -66,7 +66,7 @@ function contentKeys(message: Pick<WAMessage, 'message'>): string[] {
 }
 
 /** Deletes another message for everyone. */
-export function isRevocation(
+function isRevocation(
   message: Pick<proto.IWebMessageInfo, 'message'>,
 ): boolean {
   return (
@@ -75,7 +75,7 @@ export function isRevocation(
   );
 }
 
-/** Edits, reactions and protocol content (revokes, ephemeral settings, key shares). */
+/** Edits, reactions, pins and protocol content (revokes, ephemeral settings, key shares). */
 function isEnvelope(message: WAMessage): boolean {
   const content = normalizeMessageContent(message.message);
   return (
@@ -83,12 +83,13 @@ function isEnvelope(message: WAMessage): boolean {
     (isMessageEdit(message) ||
       !!content.protocolMessage ||
       !!content.reactionMessage ||
-      !!content.encReactionMessage)
+      !!content.encReactionMessage ||
+      !!content.pinInChatMessage)
   );
 }
 
 /**
- * Only an edit, reaction or protocol envelope, which never counts as an
+ * Only an edit, reaction, pin or protocol envelope, which never counts as an
  * incoming user message, so a CIPHERTEXT stub left on it hides nothing a
  * person wrote. Any other content beside the stub keeps waiting.
  */
@@ -119,10 +120,31 @@ export function isIncomingUserMessage(message: WAMessage): boolean {
   return !message.key.remoteJid?.endsWith('@g.us') || hasPersonContent(message);
 }
 
+/** Pins or unpins another message of the chat. */
+export const isPin = (
+  message: Pick<proto.IWebMessageInfo, 'message'>,
+): boolean => !!normalizeMessageContent(message.message)?.pinInChatMessage;
+
+/** WhatsApp keeps the chat where it was: a deletion for everyone, a pin or an unpin. */
+export const movesNoChat = (message: proto.IWebMessageInfo): boolean =>
+  isRevocation(message) || isPin(message);
+
+/**
+ * The SDK counts a pin as a new message of the chat. WhatsApp shows it in the
+ * list, but the chat stays in its place and gets nothing unread.
+ */
+export function withoutPinArrival(chat: ChatUpdate): ChatUpdate {
+  const { messages } = chat;
+  if (messages?.length !== 1 || !messages[0]?.message) return chat;
+  if (!isPin(messages[0].message)) return chat;
+  const { conversationTimestamp: _time, unreadCount: _count, ...rest } = chat;
+  return rest;
+}
+
 /**
  * A message a person wrote: an incoming user message as the guard counts it,
  * or an own message with content that is not a reaction, protocol or edit
- * envelope, system stub or group call offer.
+ * envelope, pin, system stub or group call offer.
  */
 export function isPersonMessage(message: WAMessage): boolean {
   if (message.key.fromMe === false) return isIncomingUserMessage(message);
@@ -131,6 +153,27 @@ export function isPersonMessage(message: WAMessage): boolean {
     !hasStubType(message) &&
     !isEnvelope(message) &&
     hasPersonContent(message)
+  );
+}
+
+/**
+ * What the chat shows in the list as its last message: one a person wrote, or
+ * the notice that someone pinned one, of the account only once accepted. An
+ * unpin leaves no notice.
+ */
+export function isLastMessage(message: WAMessage): boolean {
+  const pin = normalizeMessageContent(message.message)?.pinInChatMessage;
+  if (!pin) return isPersonMessage(message);
+  const { PinInChatMessage } = proto.Message;
+  const { Status } = proto.WebMessageInfo;
+  return (
+    // A stored one can have the name of the kind.
+    PinInChatMessage.fromObject(pin).type ===
+      PinInChatMessage.Type.PIN_FOR_ALL &&
+    !(
+      message.key.fromMe &&
+      (message.status === Status.PENDING || message.status === Status.ERROR)
+    )
   );
 }
 
@@ -200,7 +243,7 @@ export function isOwnRangeMessage(message: WAMessage): boolean {
   if (message.key.fromMe !== true) return false;
   if (hasStubType(message))
     return message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
-  return !isEnvelope(message);
+  return isPin(message) || !isEnvelope(message);
 }
 
 /**
@@ -215,6 +258,14 @@ export function unreadWeight(
   if (contentMissing(message)) return 'placeholder';
   return hasStubType(message) ? null : 'message';
 }
+
+/**
+ * An incoming message of a read range. A pin is in it, though never unread:
+ * what WhatsApp Web does with one there was not observed, and a missing
+ * message can make it discard the mark.
+ */
+export const inReadRange = (message: WAMessage): boolean =>
+  unreadWeight(message) !== null || isPin(message);
 
 const unusualContent = new RegExp(
   `"(?:messageStubType|${[...addonKeys].join('|')})"`,
