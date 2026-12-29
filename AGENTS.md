@@ -2,7 +2,7 @@
 
 ## Scope and invariants
 
-- Before changing behavior, check [docs/decisions.md](docs/decisions.md); changing a decision needs the owner's approval and an update there in the same PR.
+- Before changing behavior, check [docs/decisions.md](docs/decisions.md). It is long: list its sections with `grep '^## '`, read "Scope", "Output contract" and the one of your subject, and search the rest for the command or field you change. Changing a decision needs the owner's approval and an update there in the same PR.
 - When the CLI and WhatsApp Web disagree about a chat state, follow [docs/internals/web-parity.md](docs/internals/web-parity.md): observe, classify the difference, decide with the owner, then test offline.
 - Keep this a small, generic WhatsApp CLI for agents. Organization rules, approved-contact lists, scheduling, customer records and downstream integrations belong in their own repositories.
 - Use the pinned Baileys API. Do not introduce another SDK abstraction, plugin framework, elaborate drafts system or multiple-account orchestration. `apps/desktop` only shows several runtimes, as a client of each; this rule still holds for the CLI.
@@ -18,7 +18,7 @@
 
 - Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing. While you work, run only the tests of what you change. Before a PR, run `pnpm verify` once: it runs every check that the branch can break, in the CLI and both apps, and prints only failures. Repeat one step with `pnpm verify STEP`. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
 - A bug fix needs a test that fails without it. Run `pnpm prove` and put its result in the PR.
-- Known debt is listed in `eslint-suppressions.json`, the `ignoreIssues` of each `knip.json`, and `scripts/limits.json`. Those lists only shrink: fix new findings instead of adding them. See [checks](CONTRIBUTING.md#what-the-checks-look-for).
+- Known debt is listed in `eslint-suppressions.json` and `scripts/limits.json`. Those lists only shrink: fix new findings instead of adding them. When a rule is wrong for one line, turn it off there, with its name and the reason. See [checks](CONTRIBUTING.md#what-the-checks-look-for).
 - Update `docs/user/output.md`, `docs/user/agents.md`, and affected `docs/operations/*` or `docs/internals/*` guides in the same PR whenever CLI flags, env vars, compact output shapes, or architecture change.
 - Automated tests must use fictional fixtures and injected I/O. They must not depend on real WhatsApp.
 - Keep credentials, private databases, messages, logs, and pairing images out of source directories and commits. `.private/`, `.tmp/`, `node_modules/`, and `dist/` remain local and ignored.

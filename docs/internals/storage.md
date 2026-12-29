@@ -12,6 +12,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-unread.ts`, `store-unread-journal.ts`: the number of unread messages, and what an older build's journal says about it.
 - `store-own-send.ts`: the activity of this CLI's own sends.
 - `store-stars.ts`: the messages the account starred.
+- `store-chat-pins.ts`: which chats the account pinned.
 - `store-message-pins.ts`: the messages pinned in each chat.
 - `message-receipts.ts`: how many people received and read an own message in a group, and when the person did in a direct chat.
 - `store-sql.ts`: SQL that the listings share.
