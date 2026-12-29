@@ -193,7 +193,9 @@ function Playing({
         event.currentTarget.currentTime = timeRef.current;
       }}
       onTimeUpdate={(event) => {
-        timeRef.current = event.currentTarget.currentTime;
+        // Loading it again tells of 0 before anything is there.
+        const { readyState, currentTime } = event.currentTarget;
+        if (readyState) timeRef.current = currentTime;
       }}
       onEnded={() => {
         timeRef.current = 0;

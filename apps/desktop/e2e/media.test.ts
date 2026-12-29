@@ -203,13 +203,12 @@ scenario(
   },
 );
 
-/** The message whose video did not open. */
-const rowOf = (page: Page): Promise<Element> =>
+/** The message that something is in. */
+const rowOf = (page: Page, inside: Element): Promise<Element> =>
   page.run(
-    () =>
-      [...document.querySelectorAll('.video .trouble')].at(
-        -1,
-      ) as unknown as Element,
+    (inside) =>
+      (inside as HTMLElement).closest('[data-key]') as unknown as Element,
+    inside as unknown,
   );
 
 scenario(
@@ -234,25 +233,30 @@ scenario(
           },
         });
       }, times);
-    const plays = () =>
+    const plays = (row: Element) =>
       until('it playing', () =>
         page.run(
-          () => (document.querySelector('video')?.currentTime ?? 0) > 0.1,
+          (row) =>
+            ((row as HTMLElement).querySelector('video')?.currentTime ?? 0) >
+            0.1,
+          row as unknown,
         ),
       );
 
     await refuse(2);
     // The last one is broken.
+    const second = await rowOf(page, videos.at(-2)!);
     await page.clickOn(videos.at(-2)!);
-    await plays();
-    assert.equal(await page.sees('O vídeo não abriu'), false);
+    await plays(second);
+    assert.equal(await page.sees('O vídeo não abriu', second), false);
 
     await refuse(3);
+    const first = await rowOf(page, videos[0]!);
     await page.clickOn(videos[0]!);
-    await page.see('O vídeo não abriu');
-    await page.find('button', 'Salvar', await rowOf(page));
-    await page.click('button', 'Tentar de novo', await rowOf(page));
-    await plays();
+    await page.see('O vídeo não abriu', first);
+    await page.find('button', 'Salvar', first);
+    await page.click('button', 'Tentar de novo', first);
+    await plays(first);
 
     const brought = account.commands
       .filter(({ command }) => command === 'download')

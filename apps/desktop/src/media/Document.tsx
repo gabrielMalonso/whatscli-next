@@ -23,7 +23,7 @@ export function SaveFile({ message }: { message: Message }) {
     const media = message.media!;
     const plain = isPdf(media)
       ? 'documento.pdf'
-      : media.mimetype === 'video/mp4'
+      : /^video\/mp4\b/i.test(media.mimetype ?? '')
         ? 'video.mp4'
         : '';
     const name = media.fileName ?? plain;
