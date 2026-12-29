@@ -14,6 +14,11 @@ function pictureOf(element: HTMLElement, className: string): HTMLElement {
   picture.ariaHidden = 'true';
   picture.inert = true;
   picture.append(...element.cloneNode(true).childNodes);
+  // A copy of a list of choices has the first one.
+  const chosen = element.querySelectorAll('select');
+  picture.querySelectorAll('select').forEach((select, index) => {
+    select.selectedIndex = chosen[index]!.selectedIndex;
+  });
   // It goes on from where a movement was.
   const { opacity, transform } = getComputedStyle(element);
   Object.assign(picture.style, { opacity, transform });

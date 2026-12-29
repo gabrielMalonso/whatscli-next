@@ -34,6 +34,8 @@ import { Welcome } from './list/Welcome.tsx';
 import { AllChats } from './list/all.ts';
 import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
+import { wayTo } from './list/way.ts';
+import type { Way } from './list/way.ts';
 import type { PanelKind } from './panel/Panel.tsx';
 import { Settings } from './settings/Settings.tsx';
 import { colorOf } from './settings/preferences.ts';
@@ -231,6 +233,16 @@ function Chats({
   onKey: () => void;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
+  const [seen, setSeen] = useState<{ opened: typeof opened; way: Way | null }>({
+    opened,
+    way: null,
+  });
+  // As the list is now: a chat that came back from being put off has already left its top.
+  if (seen.opened !== opened)
+    setSeen({
+      opened,
+      way: seen.opened && opened && wayTo(model.items, seen.opened, opened),
+    });
   const [reading, setReading] = useState(clicked);
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
@@ -320,6 +332,7 @@ function Chats({
               title={opened.title}
               messageId={opened.messageId}
               turn={opened.turn}
+              way={seen.way}
               shown={shown}
               people={part.model.people}
               writing={part.writing}

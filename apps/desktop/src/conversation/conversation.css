@@ -144,6 +144,24 @@
     overscroll-behavior: contain;
   }
 
+  /* Another chat: it is there at once, and only its last steps are drawn. The whole area moves,
+     because Scroller.tsx measures the rows from it. */
+  &[data-way] {
+    > header > :not(.find) {
+      animation: motion-turn var(--time-chat) ease-out;
+    }
+
+    .history {
+      overflow: clip;
+    }
+
+    .area {
+      animation:
+        motion-come var(--time-chat) var(--ease),
+        motion-turn var(--time-chat) ease-out;
+    }
+  }
+
   .to-end {
     user-select: none;
     position: absolute;

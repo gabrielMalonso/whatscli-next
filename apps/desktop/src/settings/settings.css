@@ -14,8 +14,45 @@
   min-height: 0;
   padding: 0;
   border: 0;
+  /* What comes from the side starts a little outside. */
+  overflow: clip;
   background: var(--background);
   color: var(--text);
+  animation: motion-show calc(var(--time-page) * 0.4) ease-out;
+
+  /* The two parts come from the sides they are at. */
+  > * {
+    animation:
+      settings-come var(--time-page) var(--ease),
+      motion-show var(--time-page) ease-out;
+  }
+
+  > .sections {
+    --side: calc(-1 * var(--far-page));
+  }
+
+  > .options {
+    --side: var(--far-page);
+  }
+
+  /* A picture of them as they close: see motion.ts. */
+  &.leaving {
+    position: fixed;
+    pointer-events: none;
+    animation: motion-gone var(--time-page-back) ease-in forwards;
+
+    > * {
+      /* Sooner than what is under them, so that two texts are not read as one. */
+      animation:
+        settings-go var(--time-page-back) var(--ease-back) forwards,
+        motion-gone calc(var(--time-page-back) * 0.6) ease-out forwards;
+    }
+
+    .body,
+    h2 {
+      animation: none;
+    }
+  }
 
   .sections,
   .options {
@@ -441,6 +478,32 @@
 
   .sample .agent {
     background: var(--by-agent);
+  }
+}
+
+/* Another section, from the side it is at in the list. On its own, it comes with the whole page. */
+@media (min-width: 761px) {
+  .settings:not(.leaving) > .options[data-way] {
+    h2,
+    > .body {
+      animation:
+        motion-come var(--time-chat) var(--ease),
+        motion-turn var(--time-chat) ease-out;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes settings-come {
+    from {
+      transform: translateX(var(--side));
+    }
+  }
+
+  @keyframes settings-go {
+    to {
+      transform: translateX(var(--side));
+    }
   }
 }
 

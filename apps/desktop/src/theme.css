@@ -228,8 +228,14 @@
   --time-search: 220ms;
   --time-finder: 130ms;
   --time-row: 150ms;
+  /* The chat, or section of the settings, that takes the place of another, and the settings. */
+  --time-chat: 140ms;
+  --time-page: 150ms;
+  --time-page-back: 100ms;
   --far-panel: 28px;
   --far-row: 6px;
+  --far-chat: 10px;
+  --far-page: 12px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 68px;
@@ -323,8 +329,13 @@
   --time-search: 140ms;
   --time-finder: 80ms;
   --time-row: 100ms;
+  --time-chat: 80ms;
+  --time-page: 90ms;
+  --time-page-back: 60ms;
   --far-panel: 14px;
   --far-row: 3px;
+  --far-chat: 5px;
+  --far-page: 6px;
 }
 
 /* It goes a little too far, and comes back. */
@@ -342,8 +353,13 @@
   --time-search: 300ms;
   --time-finder: 200ms;
   --time-row: 230ms;
+  --time-chat: 150ms;
+  --time-page: 210ms;
+  --time-page-back: 150ms;
   --far-panel: 42px;
   --far-row: 9px;
+  --far-chat: 15px;
+  --far-page: 18px;
   --ease: linear(
     0,
     0.3 12%,
@@ -372,6 +388,9 @@
     --time-search: 80ms;
     --time-finder: 80ms;
     --time-row: 80ms;
+    --time-chat: 80ms;
+    --time-page: 80ms;
+    --time-page-back: 80ms;
   }
 }
 

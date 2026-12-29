@@ -11,5 +11,8 @@ Times, distances and curves are in `src/theme.css`, for three paces. The person 
 - A photo that opens grows from the small one of its message, and goes back to it, in the conversation or in the panel (`src/media/grow.ts`). It is the same photo, so the small one hides meanwhile. When the small one is not on screen, or the file is still to come, it only shows and fades.
 - The panel beside the chat takes its room at once, because each message would be laid out again in every frame of a room that grows; only what is in it comes from the side. Its search grows from the button of the chat, and goes back to it (`src/panel/moves.ts`). Another page of the same panel only shows.
 - Ctrl+K comes down a little, and what it was fades as a menu does. Its results do not move: they change with each letter.
+- Another chat is there at once, whole, and only its last steps are drawn: it comes from below when it is below in the list, and from above when it is above (`src/list/way.ts`). It only shows when the list does not have both. The whole area moves, never a message, because the place in the conversation is measured from it. A section of the settings does the same.
+- The two parts of the settings come from their own sides, and go back there.
+- The scroll bar does not move by itself. It is measured again when its area stops (`src/scrollbar.ts`).
 - What is being drawn smaller or moved is measured by its own size (`offsetWidth`), not by `getBoundingClientRect`.
 - No library: CSS animations, and the Web Animations API where a place has to be measured.

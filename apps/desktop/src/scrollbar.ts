@@ -251,6 +251,12 @@ export function drawScrollbars(): void {
     scrolled.add(target);
     ask();
   });
+  // It was measured on its way, and stands still now.
+  listen(['animationend'], ({ target }) => {
+    if (!(target instanceof HTMLElement) || !bars.has(target)) return;
+    scrolled.add(target);
+    ask();
+  });
   listen(['pointermove'], (event) => {
     pointer = event;
     ask();
