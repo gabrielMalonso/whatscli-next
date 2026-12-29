@@ -1,11 +1,13 @@
 .bubble:has(> .card) {
-  min-width: min(var(--photo-size), 100%);
+  /* No more than a bubble can have, which leaves room for its menu. */
+  min-width: min(var(--photo-size), 86%);
 }
 
 .bubble {
   .card {
     position: relative;
     display: block;
+    isolation: isolate;
     /* Closer to the edge than the text. Its words do not make the bubble wider. */
     width: 0;
     min-width: calc(100% + 2 * (var(--bubble-side) - var(--bubble-top)));
@@ -30,6 +32,8 @@
   /* As high as the words beside it: its own shape is the sender's. */
   .card > .thumbnail {
     position: absolute;
+    /* Under the ring of the keyboard, which is drawn inside the edge. */
+    z-index: -1;
     inset: 0 auto 0 0;
     width: calc(var(--icon) * 5);
     height: 100%;
