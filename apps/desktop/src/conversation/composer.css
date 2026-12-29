@@ -20,17 +20,14 @@
     user-select: text;
   }
 
-  /*
-   * Everything that is written is in here. With one line of text its row is all there is; when
-   * the text needs more, it has the whole width, over the buttons (`tall.ts`).
-   */
+  /* Everything that is written is in here: the text, and under it the buttons. */
   .box {
     /* Its buttons are smaller than the others. */
     --control: var(--tool);
+    /* From the side of a button to its drawing: the letters begin where that of the clip does. */
+    --inset: calc((var(--control) - var(--icon)) / 2);
     padding: var(--edge);
     border: var(--separator) solid var(--line);
-    /* The text on one line, as measured, can be wider. */
-    overflow: clip;
     border-radius: var(--radius-pane);
     background: var(--background);
     transition: border-color var(--passing);
@@ -44,10 +41,6 @@
   .box:has(textarea:focus) {
     outline: var(--separator) solid var(--focus);
     outline-offset: calc(-1 * var(--separator));
-  }
-
-  .typing .field:focus-within {
-    outline: none;
   }
 
   .answering {
@@ -71,80 +64,48 @@
   }
 
   .answers {
-    flex: 0 1 auto;
-    align-self: center;
     max-width: 40%;
-    padding: 0 calc(var(--space) * 1.25);
+    padding: 0 var(--inset);
   }
 
-  /* A line of its own over the voice message, which has no room to give. */
-  .box > .answers {
-    display: block;
-    max-width: 100%;
-    padding: calc(var(--space) / 2) var(--space) var(--space);
+  .typing,
+  .recording {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2);
+    align-items: center;
   }
 
   .typing {
-    position: relative;
-    display: flex;
-    align-items: end;
+    cursor: text;
   }
 
-  /* The text over the buttons. It is the same text box, which so keeps its caret. */
-  .typing.tall {
-    flex-wrap: wrap;
-  }
-
-  .typing.tall .field {
-    flex-basis: 100%;
+  .field {
+    flex: 1 0 100%;
     order: -1;
+    /* One line, or a voice message, which so take the same room. */
+    min-height: calc(1lh + 1.5 * var(--space));
   }
 
-  .typing.tall .add {
-    margin-right: auto;
+  .field::after,
+  textarea {
+    /* A line has room of its own over its letters, which so are as far from the top as from the side. */
+    padding: calc(var(--space) * 0.75) var(--inset);
   }
 
-  .typing .add {
+  :is(.add, .tool) {
     color: var(--text-soft);
   }
 
-  .typing .add:hover:not(:disabled) {
+  /* The first one is at the left, and the others at the right. */
+  .add,
+  .recording > .tool:first-child {
+    margin-right: auto;
+  }
+
+  :is(.add, .tool):hover:not(:disabled) {
     background: var(--hover);
     color: var(--text);
-  }
-
-  .typing .field {
-    flex: 1;
-    min-width: 0;
-    min-height: var(--control);
-  }
-
-  .measure,
-  .typing .field::after,
-  .typing textarea {
-    padding: calc((var(--control) - 1lh) / 2) var(--space);
-  }
-
-  .measure {
-    position: absolute;
-    width: max-content;
-    white-space: pre;
-    visibility: hidden;
-  }
-
-  .typing .field,
-  .recording .field {
-    border-radius: 0;
-    background: none;
-  }
-
-  .recording .field {
-    min-height: var(--control);
-  }
-
-  .typing .send,
-  .recording .send {
-    margin-bottom: 0;
   }
 
   .send {
@@ -154,28 +115,13 @@
   }
 }
 
-/* The text, here and where a message is edited; and a row of something and its button. */
+/* The text, here and where a message is edited, and the button that ends it. */
 .composer,
 .editing {
-  .writing {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space);
-    align-items: end;
-  }
-
   .field {
     display: grid;
-    min-height: var(--writing);
     max-height: var(--writing-max);
     overflow: hidden;
-    border-radius: var(--radius-large);
-    background: var(--incoming);
-  }
-
-  .field:focus-within {
-    outline: var(--separator) solid var(--focus);
-    outline-offset: calc(-1 * var(--separator));
   }
 
   .field::after,
@@ -183,8 +129,6 @@
     grid-area: 1 / 1;
     min-width: 0;
     max-height: var(--writing-max);
-    /* One line stands in the middle. */
-    padding: calc((var(--writing) - 1lh) / 2) var(--space-large);
     border: 0;
     font: inherit;
     overflow-wrap: anywhere;
@@ -214,8 +158,6 @@
     place-items: center;
     width: var(--control);
     height: var(--control);
-    /* Beside the last line. */
-    margin-bottom: calc((var(--writing) - var(--control)) / 2);
     padding: 0;
     border: 0;
     background: var(--main);
@@ -229,5 +171,36 @@
   .send:disabled {
     background: var(--chosen);
     color: var(--main-text);
+  }
+}
+
+.editing {
+  .writing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space);
+    align-items: end;
+  }
+
+  .field {
+    min-height: var(--writing);
+    border-radius: var(--radius-large);
+    background: var(--incoming);
+  }
+
+  .field:focus-within {
+    outline: var(--separator) solid var(--focus);
+    outline-offset: calc(-1 * var(--separator));
+  }
+
+  .field::after,
+  textarea {
+    /* One line stands in the middle. */
+    padding: calc((var(--writing) - 1lh) / 2) var(--space-large);
+  }
+
+  .send {
+    /* Beside the last line. */
+    margin-bottom: calc((var(--writing) - var(--control)) / 2);
   }
 }

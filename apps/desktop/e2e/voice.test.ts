@@ -63,9 +63,14 @@ scenario(
     await page.press('Control', 'a');
     await page.press('Delete');
 
+    const height = () =>
+      page.run(() => document.querySelector('.composer')!.clientHeight);
+    const written = await height();
     await page.click('button', 'Gravar áudio');
     await reaches(page, 1);
     await page.gone('textbox', 'Mensagem');
+    // It takes the room of one line of text, also paused, and the messages stay.
+    assert.equal(await height(), written);
     assert.deepEqual(await microphones(page), [true]);
 
     // The search window does not come over it.
@@ -89,6 +94,7 @@ scenario(
     await page.gone('dialog', 'Configurações');
     assert.deepEqual(await microphones(page), [false, false]);
     assert.ok((await time(page)) >= 2);
+    assert.equal(await height(), written);
     // Paused, it waits under the search window.
     await page.press('Control', 'k');
     await page.find('dialog', search);

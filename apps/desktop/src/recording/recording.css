@@ -1,14 +1,15 @@
 .composer .recording {
   outline: none;
 
+  /* What shows that it records, or plays it, stands over the bin. */
   .field {
     display: flex;
     gap: var(--space);
     align-items: center;
-    padding: 0 calc((var(--writing) - var(--chip)) / 2);
+    padding: 0 var(--inset) 0 calc((var(--control) - var(--chip)) / 2);
   }
 
-  /* That of the text box makes its height. */
+  /* That of the text makes its height. */
   .field::after {
     content: none;
   }
@@ -17,18 +18,18 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: var(--chip);
-    height: var(--chip);
+    width: var(--control);
+    height: var(--control);
     padding: 0;
     border: 0;
     border-radius: var(--radius-small);
     background: none;
-    color: var(--text-soft);
   }
 
-  .tool:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--text);
+  .field > .tool {
+    align-self: stretch;
+    width: var(--chip);
+    height: auto;
   }
 
   .live {
@@ -53,6 +54,8 @@
   .track {
     flex: 1;
     min-width: 0;
+    /* Lower than the buttons under it, to stand apart from them. */
+    height: calc(var(--space) * 3);
     overflow: hidden;
   }
 }
@@ -69,7 +72,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer .writing.recording .live {
+  .composer .recording .live {
     animation: none;
   }
 }

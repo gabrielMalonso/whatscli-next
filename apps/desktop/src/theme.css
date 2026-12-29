@@ -165,7 +165,7 @@
   --tool: 36px;
   --edge: 7px;
   --writing: 52px;
-  /* Six lines; then it scrolls. */
+  /* Six lines, or seven in the text box; then it scrolls. */
   --writing-max: 152px;
   --accounts-width: 64px;
   /* The corner of the window that its own buttons are over: see .window-buttons, below. */

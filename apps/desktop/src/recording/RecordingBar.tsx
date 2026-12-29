@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MouseEvent, RefObject } from 'react';
+import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { duration } from '../media/look.ts';
@@ -107,12 +107,15 @@ export function RecordingBar({
   recording,
   view,
   bar,
+  account,
   onRecord,
   onSend,
 }: {
   recording: Recording;
   view: RecordingView;
   bar: RefObject<HTMLDivElement | null>;
+  /** Who sends it, among the buttons, as with a text. */
+  account: ReactNode;
   /** Goes on with it. */
   onRecord: () => void;
   onSend: () => void;
@@ -122,18 +125,18 @@ export function RecordingBar({
   return (
     <div
       ref={bar}
-      className="writing recording"
+      className="recording"
       role="group"
       aria-label="Mensagem de voz"
       tabIndex={-1}
     >
+      <Tool
+        icon="trash"
+        label="Descartar"
+        disabled={state === 'leaving'}
+        onClick={() => recording.discard()}
+      />
       <div className="field">
-        <Tool
-          icon="trash"
-          label="Descartar"
-          disabled={state === 'leaving'}
-          onClick={() => recording.discard()}
-        />
         {live ? (
           <>
             <span
@@ -147,24 +150,28 @@ export function RecordingBar({
             <div className="track">
               <Passing levels={levels} />
             </div>
-            <Tool
-              icon="pause"
-              label="Pausar"
-              onClick={() => void recording.pause()}
-            />
           </>
         ) : (
-          <>
-            <Held recording={recording} view={view} />
-            <Tool
-              icon="audio"
-              label="Continuar gravando"
-              disabled={full || state === 'leaving'}
-              onClick={onRecord}
-            />
-          </>
+          <Held recording={recording} view={view} />
         )}
       </div>
+      {account}
+      {live ? (
+        <Tool
+          key="pause"
+          icon="pause"
+          label="Pausar"
+          onClick={() => void recording.pause()}
+        />
+      ) : (
+        <Tool
+          key="record"
+          icon="audio"
+          label="Continuar gravando"
+          disabled={full || state === 'leaving'}
+          onClick={onRecord}
+        />
+      )}
       <Tool
         icon="send"
         label="Enviar"
