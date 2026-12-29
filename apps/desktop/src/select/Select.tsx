@@ -8,7 +8,7 @@ import './select.css';
 
 /** One that the runtime can name. What each action takes is for its button to say. */
 const selectable = ({ id, stubType }: Message): boolean =>
-  id !== null && stubType === null;
+  id !== null && !stubType;
 
 /** The box beside a message while some are being chosen. All of its row is for it. */
 export function Choice({

@@ -4,6 +4,7 @@ import {
   chooseAccount,
   draft,
   fits,
+  history,
   inConversation,
   openChat,
   seesLast,
@@ -232,6 +233,11 @@ scenario(
     await page.click('checkbox', 'Selecionar: Segunda');
     await page.see('2 selecionadas');
     await fits(page);
+    // The button to the end is over the messages, and choosing leaves it so.
+    await page.wheel(await history(page), -900);
+    await page.click('button', /^Mais recentes/);
+    await seesLast(page, 'Terceira');
+    assert.ok(await page.sees('2 selecionadas'));
     await page.click('button', 'Encaminhar');
     const dialog = await page.find('dialog', 'Encaminhar mensagens para');
     await page.click('checkbox', /^Dona Marmota/, dialog);

@@ -267,7 +267,7 @@ export class Forwarding {
     this.doubts.delete(doubt);
     if (refused.length) return;
     const done = doubt.refused
-      ? `As outras foram encaminhadas para ${name}`
+      ? `O resto foi encaminhado para ${name}`
       : `Encaminhada${total > 1 ? 's' : ''} para ${name}`;
     if (unsaid) this.doing.warn(`${done}.${unsaid}`);
     else this.doing.confirm(done);
