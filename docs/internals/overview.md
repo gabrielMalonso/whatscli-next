@@ -24,7 +24,7 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **Limits**: 3 streams at once per runtime (`too-many-media-streams`), 64 MiB per file, 60 s for the phone, 60 s without a byte from WhatsApp (`media-stalled`). View-once messages are refused (`view-once`).
 - **Pace and end**: the runtime reads from WhatsApp only as fast as the client reads, and holds a few blocks at most. Closing the connection cancels the transfer and nothing else; stopping the runtime ends them all. A client that reads nothing for 150 s is disconnected, as in any command.
 - **What is kept**: a [kept file](storage.md#kept-media) is served first, and a file that comes from WhatsApp is copied to the kept ones on its way. No content, thumbnail or file name goes to the log or to observability.
-- **Previews**: `messages` with `"include": ["media-preview"]` adds `thumbnail` (base64 JPEG, or PNG for a sticker, up to 32 KiB) and `waveform` (base64, one level per byte) to `media`, never for a view-once message. It also adds [cards](message-content.md#cards-message-cardsts) to the row.
+- **Previews**: `messages` with `"include": ["media-preview"]` adds `thumbnail` (base64 JPEG, or PNG for a sticker, up to 32 KiB) and `waveform` (base64, one level per byte) to `media`, never for a view-once message. It also adds [cards](message-content.md#cards-message-cardsts) to the row. `"receipt-people"`, alone or beside it, says [who received a message](../user/history.md#who-received-a-message-of-a-group).
 
 ### Sending a file
 

@@ -16,15 +16,21 @@ async function choose(page: Page, chat: string, item: string): Promise<void> {
   await page.click('menuitem', item);
 }
 
-/** The first rows of the list, from the top. */
+/**
+ * The first rows of the list, from the top. Until it knows its new height, as after a new size of
+ * the window, the list draws only some of them.
+ */
 const top = (page: Page, count: number) =>
-  page.run(
-    (count) =>
-      [...document.querySelectorAll('[role=option] .title')]
-        .slice(0, count)
-        .map((title) => title.textContent),
-    count,
-  );
+  until(`${count} rows`, async () => {
+    const rows = await page.run(
+      (count) =>
+        [...document.querySelectorAll('[role=option] .title')]
+          .slice(0, count)
+          .map((title) => title.textContent),
+      count,
+    );
+    return rows.length === count && rows;
+  });
 const stands = (page: Page, names: string[]) =>
   until(`${names.join(', ')} at the top`, async () => {
     const now = await top(page, names.length);
@@ -209,8 +215,6 @@ scenario(
     const page = await world.open();
     await page.resize(960, 900);
     const [account, other] = world.accounts;
-    // The list draws only some rows until it knows its new height.
-    await until('six rows', async () => (await top(page, 6)).length === 6);
     const before = await top(page, 6);
     await account.order('pinned Clube');
     await account.order('pin Capitão');

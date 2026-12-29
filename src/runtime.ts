@@ -891,7 +891,15 @@ export function createRuntime(
         return store.incomingView(command.jid, command.afterId, command.limit);
       case 'messages': {
         linkPeer(command.jid, state);
-        const preview = { mediaPreview: command.include !== undefined };
+        const { include = [] } = command;
+        const views = (messages: Parameters<Store['messageViews']>[0]) => {
+          const rows = store.messageViews(messages, {
+            mediaPreview: include.includes('media-preview'),
+          });
+          return include.includes('receipt-people')
+            ? store.messageReceipts.withPeople(rows)
+            : rows;
+        };
         if (command.has !== undefined || command.beforeId !== undefined) {
           const { messages, next } = store.messagesBefore(
             command.jid,
@@ -901,16 +909,15 @@ export function createRuntime(
           );
           return {
             jid: command.jid,
-            messages: store.messageViews(messages, preview),
+            messages: views(messages),
             truncated: next !== null,
             next,
             coverage: 'local',
           };
         }
         if (command.afterId === undefined)
-          return store.messageViews(
+          return views(
             store.messages(command.jid, command.limit, command.offset),
-            preview,
           );
         const { messages, truncated, afterStored } = store.messagesAfter(
           command.jid,
@@ -921,7 +928,7 @@ export function createRuntime(
           jid: command.jid,
           after: command.afterId,
           afterStored,
-          messages: store.messageViews(messages, preview),
+          messages: views(messages),
           truncated,
           coverage: 'local',
         };

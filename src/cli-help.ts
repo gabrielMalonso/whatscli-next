@@ -22,7 +22,7 @@ export function help(): Record<string, unknown> {
         contacts:
           '--query TEXT [--limit 20] [--offset 0] (never addressing or authorization)',
         messages:
-          '--jid JID [--has media|documents|links] [--limit 20] [--offset 0 | --before MESSAGE_ID|NEXT | --after MESSAGE_ID|none] [--max-text N]',
+          '--jid JID [--has media|documents|links] [--limit 20] [--offset 0 | --before MESSAGE_ID|NEXT | --after MESSAGE_ID|none] [--include receipt-people] [--max-text N]',
         incoming:
           '--jid JID [--after MESSAGE_ID|none] [--limit 20] [--max-text N]',
         search:
@@ -65,7 +65,7 @@ export function help(): Record<string, unknown> {
       maxTextOption:
         '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); truncates text and quote text to N chars with textTruncated: true.',
       linkedPeerField:
-        'linkedPeer (envelope hint on chat/messages/incoming for PN/LID): the other half of a proven person, already included in the answer.',
+        'linkedPeer (on chat/messages/incoming): the other half of a proven person, already included in the answer.',
       helpOption: '--help | -h',
     },
   };
