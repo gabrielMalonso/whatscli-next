@@ -23,6 +23,15 @@ strong {
   font-weight: var(--font-weight-strong);
 }
 
+/* With the mouse, nothing has an outline: `keyboard.ts` says when the keyboard is used. */
+:root:not([data-keyboard]) {
+  --focus: transparent;
+
+  :focus {
+    outline: none;
+  }
+}
+
 /* Where the keyboard is. Weak, so that a piece can put it elsewhere. */
 :where(button, .rows, .area):where(:focus-visible) {
   outline: var(--ring) solid var(--focus);
@@ -285,13 +294,13 @@ strong {
     margin-bottom: var(--space-large);
   }
 
+  > img:only-child {
+    justify-self: center;
+  }
+
   h2 {
     font-size: var(--font-size-title);
     font-weight: var(--font-weight-strong);
-  }
-
-  > p {
-    color: var(--text-soft);
   }
 
   ul {

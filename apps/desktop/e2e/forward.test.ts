@@ -155,7 +155,9 @@ scenario('what cannot be forwarded does not offer it', async (world) => {
     const bubble = await until(`the ${kind}`, () =>
       page.run((kind) => {
         const row = [
-          ...document.querySelectorAll('[aria-label="Mensagens"] [data-key]'),
+          ...document.querySelectorAll(
+            '[role=region][aria-label="Mensagens"] [data-key]',
+          ),
         ].find((row) => (row as HTMLElement).innerText.includes(kind));
         return (row?.querySelector('.bubble') ?? null) as never;
       }, kind),

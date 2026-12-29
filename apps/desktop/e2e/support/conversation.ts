@@ -37,7 +37,9 @@ export const history = (page: Page): Promise<Element> =>
 /** Where a message is, or the first one on screen without a key. */
 export function position(page: Page, key?: string): Promise<Reading | null> {
   return page.run((key) => {
-    const area = document.querySelector('[aria-label="Mensagens"]');
+    const area = document.querySelector(
+      '[role=region][aria-label="Mensagens"]',
+    );
     if (!area) return null;
     const top = area.getBoundingClientRect().top;
     for (const row of area.querySelectorAll<HTMLElement>('[data-key]')) {
@@ -74,7 +76,8 @@ export async function scrollUp(page: Page, pixels = 300): Promise<void> {
   await until('room to scroll up', () =>
     page.run(
       (pixels) =>
-        document.querySelector('[aria-label="Mensagens"]')!.scrollTop > pixels,
+        document.querySelector('[role=region][aria-label="Mensagens"]')!
+          .scrollTop > pixels,
       pixels,
     ),
   );
@@ -87,7 +90,9 @@ export async function scrollUp(page: Page, pixels = 300): Promise<void> {
 /** The text of the last message in the document, and what its tick says. */
 export const lastRow = (page: Page) =>
   page.run(() => {
-    const area = document.querySelector('[aria-label="Mensagens"]');
+    const area = document.querySelector(
+      '[role=region][aria-label="Mensagens"]',
+    );
     const row = [...area!.querySelectorAll<HTMLElement>('[data-key]')].at(-1);
     return row
       ? {
@@ -103,7 +108,9 @@ export const lastRow = (page: Page) =>
 export async function seesLast(page: Page, text: string): Promise<void> {
   await until(`"${text}" at the end of the screen`, () =>
     page.run((text) => {
-      const area = document.querySelector('[aria-label="Mensagens"]')!;
+      const area = document.querySelector(
+        '[role=region][aria-label="Mensagens"]',
+      )!;
       const row = [...area.querySelectorAll<HTMLElement>('[data-key]')].at(-1);
       if (!row?.innerText.includes(text)) return false;
       const [inner, outer] = [row, area].map((element) =>
@@ -118,7 +125,9 @@ export async function seesLast(page: Page, text: string): Promise<void> {
 export async function seesMessage(page: Page, text: string): Promise<void> {
   await until(`the message "${text}" on screen`, () =>
     page.run((text) => {
-      const area = document.querySelector('[aria-label="Mensagens"]');
+      const area = document.querySelector(
+        '[role=region][aria-label="Mensagens"]',
+      );
       if (!area) return false;
       const { top, bottom } = area.getBoundingClientRect();
       return [...area.querySelectorAll<HTMLElement>('[data-key]')].some(
@@ -144,7 +153,7 @@ export const messageWith = (page: Page, text: string): Promise<Element> =>
         (text) =>
           [
             ...document.querySelectorAll<HTMLElement>(
-              '[aria-label="Mensagens"] [data-key]',
+              '[role=region][aria-label="Mensagens"] [data-key]',
             ),
           ].find((row) => row.innerText.includes(text)) ?? null,
         text,
@@ -224,14 +233,14 @@ export async function fits(page: Page): Promise<void> {
   const outside = await page.run(() =>
     [
       ...document.querySelectorAll<HTMLElement>(
-        '[aria-label="Mensagens"], [data-key], h1, h2, header, button, textarea, [role=option]',
+        '[role=region][aria-label="Mensagens"], [data-key], h1, h2, header, button, textarea, [role=option]',
       ),
     ]
       .filter((element) => element.checkVisibility())
       .filter(
         (element) =>
           element.getBoundingClientRect().right > innerWidth + 1 ||
-          (element.matches('[aria-label="Mensagens"]') &&
+          (element.matches('[role=region][aria-label="Mensagens"]') &&
             element.scrollWidth > element.clientWidth),
       )
       .map((element) => element.outerHTML.slice(0, 120)),
