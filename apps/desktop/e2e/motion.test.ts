@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { openChat, seesLast, wordsOf } from './support/conversation.ts';
+import {
+  findChat,
+  openChat,
+  seesLast,
+  wordsOf,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -143,4 +148,69 @@ scenario(
       0,
     );
   },
+);
+
+scenario(
+  'an archived chat leaves with the click, and quick changes end with every row in its place',
+  async (world) => {
+    const page = await world.open();
+    await findChat(page, /^Dona Marmota/);
+    // The runtime answers only later.
+    const answer = world.accounts[0].holdAnswersTo('archive');
+    // In one turn of the page, before any frame.
+    const seen = await page.run(() => {
+      const rows = [
+        ...document.querySelectorAll<HTMLElement>('.all [role=option]'),
+      ];
+      rows
+        .find((row) => row.textContent.includes('Dona Marmota'))!
+        .querySelector<HTMLElement>('[aria-label=Arquivar]')!
+        .click();
+      return new Promise<{ left: number; moving: boolean; names: string[] }>(
+        (done) => {
+          setTimeout(() =>
+            done({
+              left: document.querySelectorAll('.gone').length,
+              moving: document
+                .getAnimations()
+                .some(({ effect }) =>
+                  (effect as KeyframeEffect).target?.matches('.row, .block'),
+                ),
+              names: [
+                ...document.querySelectorAll('.block > [role=option] .title'),
+              ].map((title) => title.textContent),
+            }),
+          );
+        },
+      );
+    });
+    assert.equal(seen.names.includes('Dona Marmota'), false);
+    assert.ok(seen.left === 1 && seen.moving, JSON.stringify(seen));
+    await page.click('button', 'Desfazer');
+    await page.find('option', /^Dona Marmota/);
+    answer();
+    await still(page);
+    const wrong = await page.run(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('.all .block')].flatMap(
+          (block) => {
+            const { top } = block.getBoundingClientRect();
+            return [...block.querySelectorAll<HTMLElement>('.row')].filter(
+              (row) =>
+                Math.abs(
+                  row.getBoundingClientRect().top -
+                    top -
+                    parseFloat(row.style.top),
+                ) > 1 || row.style.zIndex,
+            );
+          },
+        ).length,
+    );
+    assert.equal(wrong, 0);
+    assert.equal(
+      await page.run(() => !!document.querySelector('.gone')),
+      false,
+    );
+  },
+  { actions: ['archive'] },
 );

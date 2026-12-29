@@ -1,4 +1,5 @@
 import {
+  Component,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -25,6 +26,7 @@ import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
 import type { Filter, Item, ListModel } from './model.ts';
+import { Moves } from './moves.ts';
 import { firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
@@ -109,6 +111,23 @@ function useTheme(whose: boolean): Theme {
   return theme;
 }
 
+type Drawn = { moves: Moves; layout: Layout; place: number };
+
+/** Before a change of the list is in the document, which only a class component is told. */
+class BeforeChange extends Component<Drawn> {
+  override getSnapshotBeforeUpdate({ layout, place }: Drawn): null {
+    const { props } = this;
+    if (layout !== props.layout && place === props.place)
+      props.moves.look(layout, props.layout);
+    return null;
+  }
+  /** React asks for it with the one above. */
+  override componentDidUpdate(): void {}
+  override render(): null {
+    return null;
+  }
+}
+
 export function List({
   parts,
   model,
@@ -180,12 +199,18 @@ export function List({
     const words = box.current!.querySelector('.said');
     if (words) setRoom(words.clientWidth);
   }, [box, width, heights, chatDrawn]);
-  const drawn = useRef<{ layout: Layout; place: number } | null>(null);
+  const [moves] = useState(() => new Moves(box));
+  const shows = `${model.filter} ${model.starred}`;
+  const drawn = useRef<{
+    layout: Layout;
+    place: number;
+    shows: string;
+  } | null>(null);
   useLayoutEffect(() => {
     if (someChat && room === Infinity) return;
     const element = box.current!;
     const before = drawn.current;
-    drawn.current = { layout, place };
+    drawn.current = { layout, place, shows };
     const by =
       before?.place === place
         ? shift(before.layout, layout, model.scroll, element.clientHeight)
@@ -194,7 +219,9 @@ export function List({
     if (element.scrollTop !== wanted) element.scrollTo(0, wanted);
     model.scrolled(element.scrollTop);
     setTop(floor(element.scrollTop));
-  }, [model, box, layout, place, someChat, room]);
+    if (before && before.shows !== shows) moves.turn();
+    else moves.play();
+  }, [model, box, layout, place, shows, someChat, room, moves]);
   useEffect(() => {
     if (height) model.look(...between(layout, top, top + step + height));
   }, [model, layout, top, height]);
@@ -358,6 +385,7 @@ export function List({
     return (
       <div
         key={item.key}
+        data-key={item.key}
         id={`item-${index}`}
         className={open?.className ?? called}
         role="option"
@@ -481,11 +509,13 @@ export function List({
           setTop(floor(event.currentTarget.scrollTop));
         }}
       >
+        <BeforeChange moves={moves} layout={layout} place={place} />
         <div className="all" style={{ height: layout.tops.at(-1) }}>
           {items.slice(first, end).map((item, offset) =>
             item.type === 'heading' || item.type === 'note' ? (
               <div
                 key={item.key}
+                data-key={item.key}
                 className={
                   item.type === 'heading' && item.waiting
                     ? 'heading waiting'
@@ -512,6 +542,7 @@ export function List({
               return (
                 <div
                   key={key}
+                  data-key={key}
                   className="block"
                   role="group"
                   aria-label={name ?? undefined}

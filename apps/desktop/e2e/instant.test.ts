@@ -39,7 +39,10 @@ const follow = (page: Page, chat: string): Promise<void> =>
     addEventListener('click', () => (clicked = performance.now()), true);
     new MutationObserver(() => {
       const titles = document.querySelectorAll('#chats .title');
-      const is = [...titles].some(({ textContent }) => textContent === chat);
+      // The picture of one that leaves is not the chat.
+      const is = [...titles].some(
+        (title) => title.textContent === chat && !title.closest('.gone'),
+      );
       if (is === was) return;
       was = is;
       const ms = performance.now() - clicked;

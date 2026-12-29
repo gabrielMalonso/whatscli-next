@@ -491,9 +491,10 @@ export class ListModel {
     if (!pool && this.filter === 'agent') {
       const { rows, settled, unknown } = this.byAgents();
       const more = !(settled && pages.complete);
+      const reading = settled && rows.length ? 'more' : 'chats';
       const notes = [
         ...(more && !pages.failed && !this.agentsFailed
-          ? [note('chats', 'Carregando conversas…', true)]
+          ? [note(reading, 'Carregando conversas…', true)]
           : []),
         ...(!more && !unknown && !rows.length
           ? [note('chats', 'Nenhuma conversa aqui.')]

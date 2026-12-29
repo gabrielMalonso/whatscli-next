@@ -223,7 +223,11 @@ export class AllChats {
           item.type === 'note' && item.key === `note:${key}` ? [item] : [],
         );
       const [unknown] = section === 'chats' ? notes('unknown') : [];
-      const said = notes(section);
+      // By agents, `more` waits for the person to scroll: nothing is being read.
+      const said = [
+        ...notes(section),
+        ...(section === 'chats' ? notes('more') : []),
+      ];
       const note =
         said.find(({ waiting }) => waiting) ??
         (rows.length || unknown ? null : said[0]);

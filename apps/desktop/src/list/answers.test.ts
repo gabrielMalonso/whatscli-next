@@ -526,3 +526,17 @@ test('with an account that cannot be read, the count of all of them says that th
     more: true,
   });
 });
+
+test('the note of the agents tells whether it reads, or waits for the person to scroll', async () => {
+  const rows = Array.from({ length: 250 }, (_, index) => ({
+    jid: `${index}@lid`,
+    at: ago(index / 500),
+    said: [agent],
+  }));
+  const { model } = account(rows);
+  model.show();
+  model.choose('agent');
+  assert.equal(model.items.at(-1)!.key, 'note:chats');
+  await shown(model);
+  assert.equal(model.items.at(-1)!.key, 'note:more');
+});
