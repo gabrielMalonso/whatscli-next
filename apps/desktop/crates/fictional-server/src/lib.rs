@@ -493,27 +493,14 @@ impl World {
                 false,
                 answer("Resposta a algo que não está aqui", 9999, "videoMessage"),
             ),
-            // Its type says PDF, and it would open as a program.
-            (false, media::other("fatura.pdf.exe", "application/pdf")),
-            (
-                true,
-                media::other(
-                    "Convite do clube.docx",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                ),
-            ),
-            (
-                false,
-                media::other(
-                    "Desfile dos balões.pptx",
-                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                ),
-            ),
-            (true, media::other("Fotos da feira.zip", "application/zip")),
+            (false, media::program()),
+            (true, media::invitation()),
+            (false, media::slides()),
+            (true, media::archive()),
             (
                 false,
                 captioned(
-                    media::other("Planta do farol.png", "image/png"),
+                    media::drawing(),
                     "O farol de chocolate, agora com três andares e uma varanda",
                 ),
             ),

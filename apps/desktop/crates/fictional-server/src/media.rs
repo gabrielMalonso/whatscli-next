@@ -195,9 +195,36 @@ pub fn long_sheet() -> Value {
     document("caixas-de-muitos-anos.csv", "text/csv", &LONG_SHEET, None)
 }
 
-/// A document of another kind. Only its name and type matter, and the bytes are those of a sheet.
-pub fn other(name: &str, mimetype: &str) -> Value {
+/// Only its name and type matter: the bytes are those of a sheet.
+fn other(name: &str, mimetype: &str) -> Value {
     document(name, mimetype, SHEET, None)
+}
+
+/// Its type says PDF, and it would open as a program.
+pub fn program() -> Value {
+    other("fatura.pdf.exe", "application/pdf")
+}
+
+pub fn invitation() -> Value {
+    other(
+        "Convite do clube.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+}
+
+pub fn slides() -> Value {
+    other(
+        "Desfile dos balões.pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+}
+
+pub fn archive() -> Value {
+    other("Fotos da feira.zip", "application/zip")
+}
+
+pub fn drawing() -> Value {
+    other("Planta do farol.png", "image/png")
 }
 
 fn is(message: &Value, kind: &str) -> bool {
