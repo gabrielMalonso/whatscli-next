@@ -8,11 +8,12 @@ import { Files, OpenFiles } from './files.ts';
 import type { Source } from './files.ts';
 import {
   duration,
+  fileNameOf,
   inPlace,
   isPdf,
   levelsOf,
+  paperOf,
   ratioOf,
-  typeOf,
   voiceAfter,
 } from './look.ts';
 import { Heard } from './heard.ts';
@@ -193,7 +194,8 @@ test('a large file says how much of it is here, and leaves a place for photos', 
   assert.equal(files.get(a.key), null);
 });
 
-test('a save goes on by itself, once at a time, until it ends or is cancelled', async () => {
+test('a save goes on by itself, once at a time, until it ends or is cancelled', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const asked: {
     ticket: string;
     request: object;
@@ -255,6 +257,15 @@ test('a save goes on by itself, once at a time, until it ends or is cancelled', 
   // The last event can come after the answer.
   asked[3]!.arrive(null);
   assert.equal(save(), 'saved');
+  // It says so for a moment, and not over what came after.
+  t.mock.timers.tick(1000);
+  begin();
+  t.mock.timers.tick(5000);
+  assert.equal(save(), 'choosing');
+  asked[4]!.end(true);
+  await settle();
+  t.mock.timers.tick(5000);
+  assert.equal(save(), undefined);
 });
 
 /** An audio element without sound. */
@@ -364,9 +375,6 @@ test('what the sender declared is only a hint', () => {
   );
   const file = (media: object) =>
     message('x', { contentType: 'documentMessage', media }).media!;
-  assert.equal(typeOf(file({ fileName: 'a.b.XLSX' })), 'XLSX');
-  assert.equal(typeOf(file({ fileName: 'sem tipo. nenhum' })), '');
-  assert.equal(typeOf(file({ mimetype: 'application/pdf' })), 'PDF');
   assert.equal(isPdf(file({ fileName: 'NOTA.PDF' })), true);
   assert.equal(isPdf(file({ fileName: 'nota.pdf.exe' })), false);
   assert.equal(ratioOf({ width: 900, height: 1200 }), 0.75);
@@ -376,6 +384,78 @@ test('what the sender declared is only a hint', () => {
   assert.deepEqual(levelsOf('not base64!', 2), [0, 0]);
   assert.deepEqual(levelsOf(null, 2), [0, 0]);
   assert.equal(duration(68.9), '1:08');
+});
+
+test('a name leaves out how it ends only when nothing about the file is lost', () => {
+  const paper = (fileName: string | null, mimetype: string | null = null) => {
+    const { media } = message('a', { media: { fileName, mimetype } });
+    const { kind, label, name } = paperOf(media!);
+    return [kind, label, name];
+  };
+  const pdf = 'application/pdf';
+  const office = 'application/vnd.openxmlformats-officedocument';
+  assert.deepEqual(paper('Conta de luz.PDF', pdf), [
+    'pdf',
+    'PDF',
+    'Conta de luz',
+  ]);
+  assert.deepEqual(
+    paper('Convite.docx', `${office}.wordprocessingml.document`),
+    ['text', 'DOCX', 'Convite'],
+  );
+  assert.deepEqual(paper('Caixas.xlsx', `${office}.spreadsheetml.sheet`), [
+    'sheet',
+    'XLSX',
+    'Caixas',
+  ]);
+  assert.deepEqual(paper('Fotos.zip', 'application/octet-stream'), [
+    'archive',
+    'ZIP',
+    'Fotos',
+  ]);
+  // What it opens as is said, whatever else the sender says.
+  assert.deepEqual(paper('conta.pdf.exe', pdf), [
+    'other',
+    'EXE',
+    'conta.pdf.exe',
+  ]);
+  assert.deepEqual(paper('conta.exe.pdf', pdf), [
+    'pdf',
+    'PDF',
+    'conta.exe.pdf',
+  ]);
+  assert.deepEqual(paper('conta.docx', pdf), ['text', 'DOCX', 'conta.docx']);
+  assert.deepEqual(paper('conta.command'), ['other', 'COMM…', 'conta.command']);
+  assert.deepEqual(paper('conta\u202efdp.exe'), [
+    'other',
+    'EXE',
+    'contafdp.exe',
+  ]);
+  // Hidden characters, and dots at the end, are not in the name of the saved file.
+  for (const name of [
+    'conta.exe. .',
+    'conta.exe\u200d',
+    'conta.e\u200dxe',
+    'conta.e\nxe',
+    'conta.e\u2028xe',
+  ])
+    assert.deepEqual(paper(name, pdf), ['other', 'EXE', 'conta.exe']);
+  assert.deepEqual(paper('Contrato v1.2.pdf', pdf), [
+    'pdf',
+    'PDF',
+    'Contrato v1.2',
+  ]);
+  // Without an end, the declared type is all there is.
+  assert.deepEqual(paper('Ata 12.03', pdf), ['pdf', 'PDF', 'Ata 12.03']);
+  assert.deepEqual(paper(null, 'image/png'), ['image', '', 'Documento']);
+  assert.deepEqual(paper('.pdf', pdf), ['pdf', 'PDF', '.pdf']);
+
+  const long = message('a', {
+    media: { fileName: `${'🎈'.repeat(9000)}.exe` },
+  }).media!;
+  assert.equal(Array.from(fileNameOf(long)).length, 251);
+  assert.ok(fileNameOf(long).endsWith('🎈.exe'));
+  assert.equal(paperOf(long).label, 'EXE');
 });
 
 test('a voice message is transcribed once, on a click, and a failure can be tried again', async () => {

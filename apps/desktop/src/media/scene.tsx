@@ -144,20 +144,23 @@ export function Arriving({
 }
 
 const lasting = ['MEDIA_GONE', 'MEDIA_TYPE', 'VIEW_ONCE'];
+/** Whether asking again can still bring the file. */
+export const canRetry = ({ code }: Failed): boolean => !lasting.includes(code);
+
 export function Failure({
-  failed: { code, reason },
+  failed,
   onRetry,
 }: {
   failed: Failed;
   onRetry: Retry;
 }) {
+  const { code, reason } = failed;
   const own = /^(MEDIA|SAVE|VIEW)_/.test(code);
   const expired = code === 'MEDIA_EXPIRED';
-  const again = !lasting.includes(code);
   return (
     <span className="trouble" role="status">
       {own ? reason : 'Não foi possível baixar.'}
-      {again && (
+      {canRetry(failed) && (
         <button type="button" onClick={() => onRetry(expired)}>
           {expired ? 'Pedir ao celular' : 'Tentar de novo'}
         </button>
@@ -174,7 +177,13 @@ export const Unplayable = () => (
 );
 
 /** The few pixels that came with the message, until the photo is here. */
-export function Thumbnail({ base64 }: { base64: string }) {
+export function Thumbnail({
+  base64,
+  onError,
+}: {
+  base64: string;
+  onError?: () => void;
+}) {
   const show = useCallback(
     (image: HTMLImageElement) => {
       let url = '';
@@ -191,5 +200,5 @@ export function Thumbnail({ base64 }: { base64: string }) {
     },
     [base64],
   );
-  return <img ref={show} className="thumbnail" alt="" />;
+  return <img ref={show} className="thumbnail" alt="" onError={onError} />;
 }

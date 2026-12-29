@@ -16,16 +16,6 @@
     place-items: center;
   }
 
-  .document .trouble {
-    padding: 0;
-    background: none;
-  }
-
-  .document .arriving {
-    padding: 0;
-    background: none;
-  }
-
   .add {
     display: grid;
     place-items: center;

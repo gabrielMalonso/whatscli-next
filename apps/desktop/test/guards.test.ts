@@ -376,6 +376,9 @@ test('every text of the theme can be read on what is behind it, in each color of
       [['pane', account], ['text-soft']],
       [['chosen', account], ['text-calm']],
     ]),
+    ...['pdf', 'text', 'sheet', 'slides', 'archive', 'image', 'other'].map(
+      (kind): [string[], string[]] => [[`kind-${kind}`], ['on-kind']],
+    ),
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [
       ['#ffffff', 'over-photo'],

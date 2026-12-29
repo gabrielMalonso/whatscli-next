@@ -22,6 +22,7 @@ const candidates = {
   dialog: 'dialog, [role=dialog]',
   group: '[role=group]',
   alert: '[role=alert]',
+  progressbar: '[role=progressbar]',
   region: 'section[aria-label], [role=region]',
 } as const;
 export type Role = keyof typeof candidates;

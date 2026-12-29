@@ -367,7 +367,7 @@ scenario(
 
     await page.click('tab', 'Documentos', panel);
     await page.see('PDF', panel);
-    await page.find('button', 'Salvar', panel);
+    await page.find('button', /^Salvar /, panel);
 
     await page.click('tab', 'Links', panel);
     await page.see('https://exemplo.invalid/caminho', panel);

@@ -37,10 +37,84 @@ export const isPdf = ({ mimetype, fileName }: MediaInfo): boolean =>
   /^application\/pdf\b/i.test(mimetype ?? '') ||
   /\.pdf\s*$/i.test(fileName ?? '');
 
-/** The end of the name in capitals, as people know a kind of file. */
-export function typeOf(media: MediaInfo): string {
-  const end = /\.([a-z\d]{1,5})$/i.exec(oneLine(media.fileName ?? ''))?.[1];
-  return end?.toUpperCase() ?? (isPdf(media) ? 'PDF' : '');
+const kinds = {
+  pdf: 'pdf',
+  text: 'doc docx odt rtf txt md pages',
+  sheet: 'xls xlsx ods csv tsv numbers',
+  slides: 'ppt pptx pps ppsx odp key',
+  archive: 'zip rar 7z gz tgz tar bz2 xz',
+  image: 'jpg jpeg png gif webp heic tif tiff bmp svg',
+};
+export type PaperKind = keyof typeof kinds | 'other';
+const kindOfEnd = new Map(
+  Object.entries(kinds).flatMap(([kind, ends]) =>
+    ends.split(' ').map((end) => [end, kind as PaperKind]),
+  ),
+);
+/** In this order: the types of Office all say "officedocument". */
+const kindsOfType: readonly [type: RegExp, kind: PaperKind][] = [
+  [/^application\/pdf\b/i, 'pdf'],
+  [/^image\//i, 'image'],
+  [/spreadsheet|excel|csv/i, 'sheet'],
+  [/presentation|powerpoint/i, 'slides'],
+  [
+    /wordprocessing|msword|opendocument\.text|rtf|^text\/(plain|markdown)/i,
+    'text',
+  ],
+  [/\b(x-)?(zip|rar|7z|tar|gzip|bzip2)\b/i, 'archive'],
+];
+
+/**
+ * The declared name, without what is left out when it is saved (`file_name` in
+ * `crates/bridge/src/saved.rs`): otherwise it could seem to end as another file. The middle of an
+ * endless one is left out, never its end.
+ */
+export function fileNameOf({ fileName }: MediaInfo): string {
+  const seen = (fileName ?? '')
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029\u2065\u{e0000}-\u{e007f}]/gu, '')
+    .replace(/[. ]+$/, '');
+  const letters = Array.from(oneLine(seen));
+  return letters.length > 255
+    ? `${letters.slice(0, 200).join('')}…${letters.slice(-50).join('')}`
+    : letters.join('') || 'Documento';
+}
+
+/**
+ * How a file looks before it is here, all of it said by the sender. `label` is how its name
+ * ends, because that is what a saved file opens as. The name leaves it out only when nothing is
+ * lost: the app knows that end, the declared type agrees, and what is left does not end as
+ * another file. So `conta.pdf.exe` stays whole.
+ */
+export function paperOf(media: MediaInfo): {
+  kind: PaperKind;
+  label: string;
+  name: string;
+} {
+  const whole = fileNameOf(media);
+  const type = media.mimetype ?? '';
+  const said = kindsOfType.find(([known]) => known.test(type))?.[1];
+  // The number in "Ata 12.03" is not the end of a file.
+  const end = /\.(?!\d+$)([a-z\d]{1,16})$/i.exec(whole)?.[1];
+  if (!end)
+    return {
+      kind: said ?? 'other',
+      label: said === 'pdf' ? 'PDF' : '',
+      name: whole,
+    };
+  const kind = kindOfEnd.get(end.toLowerCase()) ?? 'other';
+  const start = whole.slice(0, -end.length - 1).trimEnd();
+  const agrees = !type || /\boctet-stream\b/i.test(type) || said === kind;
+  const plain =
+    kind !== 'other' &&
+    agrees &&
+    start &&
+    !/\.(?!\d+$)[a-z\d]{1,16}$/i.test(start);
+  return {
+    kind,
+    label:
+      end.length > 5 ? `${end.slice(0, 4).toUpperCase()}…` : end.toUpperCase(),
+    name: plain ? start : whole,
+  };
 }
 
 /** `bars` levels from 0 to 1. Without a waveform, all of them are low. */
