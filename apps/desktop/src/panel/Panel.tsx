@@ -49,6 +49,8 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
     // After whoever has a use for the key: the text box, the list, a menu.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // It belongs to an accent or another input method still being typed.
+      if (event.isComposing || event.keyCode === 229) return;
       if (document.querySelector('dialog[open], [role=menu]')) return;
       event.preventDefault();
       onClose();
@@ -242,8 +244,7 @@ function Search({ account, people, jid, title, onClose, onOpen }: Props) {
               <button
                 type="button"
                 className="hit"
-                disabled={!brief.id}
-                onClick={() => onOpen(brief.id!)}
+                onClick={() => onOpen(brief.id)}
               >
                 <span className="author">
                   <bdi>

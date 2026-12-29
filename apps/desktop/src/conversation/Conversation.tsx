@@ -33,7 +33,7 @@ import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import { PeopleContext } from './Text.tsx';
 import type { ChatAddress } from './address.ts';
-import { clickedAround, giveBack } from './typing.ts';
+import { clickedAround, giveBack, takeAway } from './typing.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
 import './conversation.css';
@@ -54,6 +54,9 @@ type Props = {
   shown: boolean;
   /** Changes when the same message is chosen again. */
   turn: number;
+  /** What is open beside it. */
+  panel: PanelKind | null;
+  onPanel: (panel: PanelKind | null) => void;
 };
 
 const histories = new Histories(call);
@@ -102,6 +105,8 @@ function Open({
   messageId,
   turn,
   shown,
+  panel,
+  onPanel,
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
@@ -339,20 +344,25 @@ function Open({
     : phone !== title
       ? phone
       : null;
-  const [panel, setPanel] = useState<PanelKind | null>(null);
   const section = useRef<HTMLElement>(null);
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
-    flushSync(() => setPanel(null));
+    flushSync(() => onPanel(null));
     giveBack(box);
-  }, [box]);
+  }, [box, onPanel]);
+  const covered = () =>
+    getComputedStyle(section.current!).visibility === 'hidden';
+  useLayoutEffect(() => {
+    // Nobody writes in a box they cannot see.
+    if (panel && covered()) takeAway(box);
+  }, [panel, box]);
   const onHeader = (event: MouseEvent) => {
     const button =
       event.target instanceof Element && event.target.closest('button');
     // Its own, or a number being selected.
     if (button && !button.matches('.about')) return;
     if (!button && getSelection()?.isCollapsed === false) return;
-    setPanel('details');
+    onPanel('details');
   };
   const delay = late(account);
   const strip =
@@ -399,7 +409,15 @@ function Open({
             className="find"
             aria-label="Buscar na conversa"
             title="Buscar na conversa"
-            onClick={() => setPanel('search')}
+            onClick={() => {
+              flushSync(() => onPanel('search'));
+              // Also when it was open already.
+              section
+                .current!.parentElement!.querySelector<HTMLElement>(
+                  '.panel input',
+                )
+                ?.focus();
+            }}
           >
             <Icon name="search" />
           </button>
@@ -483,12 +501,11 @@ function Open({
           doing={doing}
           jid={jid}
           title={title}
-          onKind={setPanel}
+          onKind={onPanel}
           onClose={closePanel}
           onOpen={(messageId) => {
             // Over the conversation, it would hide the message.
-            if (getComputedStyle(section.current!).visibility === 'hidden')
-              closePanel();
+            if (covered()) closePanel();
             history.go(messageId);
           }}
         />

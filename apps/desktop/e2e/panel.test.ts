@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   draft,
   openChat,
+  search,
   seesLast,
   seesMessage,
 } from './support/conversation.ts';
@@ -59,5 +60,15 @@ scenario(
     await page.click('button', /Outro assunto/, panel);
     await page.gone('region', 'Buscar na conversa');
     await seesMessage(page, 'Outro assunto');
+
+    // Nor when the message is chosen in the list.
+    await page.click('button', 'Capitão Cenoura');
+    await page.find('region', 'Dados do contato');
+    await search(page, 'O farol azul');
+    await page.click('option', /O farol azul apagou/);
+    await page.gone('region', 'Dados do contato');
+    await seesMessage(page, 'O farol azul apagou');
+    await page.type('k');
+    assert.equal(await draft(page), 'Rascunhok');
   },
 );
