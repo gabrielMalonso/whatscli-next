@@ -23,7 +23,13 @@ const agent = 'agent-message';
 function setup(rows: Row[]) {
   const asked: string[] = [];
   /** `old` is a runtime from before the pins: it ignores what it does not know. */
-  const state = { rows, broken: false, old: false };
+  const state = {
+    rows,
+    broken: false,
+    old: false,
+    /** What the page of all the chats waits for; the pinned ones do not. */
+    held: Promise.resolve(),
+  };
   const call = async (command: ReadCommand): Promise<unknown> => {
     asked.push(
       command.command === 'chats'
@@ -34,6 +40,7 @@ function setup(rows: Row[]) {
           ? `${command.command} ${command.jid}`
           : command.command,
     );
+    if (command.command === 'chats' && !command.pinned) await state.held;
     if (state.broken)
       throw Object.assign(new Error('Esta conta não está conectada.'), {});
     if (command.command === 'chats')
@@ -199,6 +206,30 @@ test('pinned chats stand first, the last one pinned at the top, also from far be
   model.change();
   await rest();
   assert.deepEqual(jids(model), ['1@lid']);
+});
+
+test('the pinned chats wait for the others, or for their failure', async () => {
+  for (const fails of [false, true]) {
+    const { model, state } = setup(many(3));
+    state.rows[2]!.pinnedAt = 1;
+    let answer = () => {};
+    state.held = new Promise<void>((resolve, reject) => {
+      answer = fails
+        ? () => reject(new Error('Esta conta não está conectada.'))
+        : resolve;
+    });
+    model.show();
+    await rest();
+    assert.deepEqual(texts(model), ['Carregando conversas…']);
+    assert.deepEqual(jids(model), []);
+    answer();
+    await rest();
+    assert.deepEqual(
+      jids(model),
+      fails ? ['2@lid'] : ['2@lid', '0@lid', '1@lid'],
+    );
+    assert.equal(!!model.problem, fails);
+  }
 });
 
 test('a runtime from before the pins gives the list as it was', async () => {
