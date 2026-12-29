@@ -3,6 +3,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { Icon } from '../list/icons.tsx';
+import { formatPhone } from '../list/text.ts';
 import { recordings } from '../recording/all.ts';
 import { RecordingBar, Tool } from '../recording/RecordingBar.tsx';
 import type { Recording } from '../recording/recordings.ts';
@@ -12,6 +13,7 @@ import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
 import { writable } from './address.ts';
+import { lineAtMost, useTall } from './tall.ts';
 import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
@@ -74,6 +76,7 @@ export function Composer({
   // Nobody is recorded out of sight: another chat, another account, or messages being chosen.
   useEffect(() => () => void recording.pause(), [recording]);
   const text = draft?.text ?? '';
+  const [tall, row] = useTall(text);
   const quote = draft?.quote ? latest(draft.quote) : null;
   const cancel = () => {
     writing.quote(jid, null);
@@ -101,6 +104,21 @@ export function Composer({
         <p className="closed">Não dá para escrever nesta conversa.</p>
       </footer>
     );
+  // Its number has no room in one line, and is under the mouse.
+  const answers =
+    whose &&
+    `Responder por ${whose.account.name} ${formatPhone(`+${whose.account.account}`)}`;
+  const account = whose && (
+    <span
+      className="answers"
+      id="answers"
+      role="note"
+      title={answers!}
+      aria-label={answers!}
+    >
+      <Whose part={whose} />
+    </span>
+  );
   return (
     <footer className="composer" inert={behind}>
       {notice && (
@@ -119,93 +137,94 @@ export function Composer({
           </button>
         </div>
       )}
-      {quote && (
-        <div
-          className="answering"
-          role="group"
-          aria-label={`Respondendo a ${authorOf(quote).name}`}
-        >
-          <QuoteBox
-            original={quote}
-            quote={{
-              id: quote.id,
-              participant: null,
-              deleted: quote.deletion !== null,
-              text: quote.text,
-              mentions: quote.mentions,
-              contentType: quote.contentType,
-            }}
-            author={authorOf(quote)}
-          />
-          <button
-            type="button"
-            className="cancel"
-            aria-label="Cancelar a resposta"
-            onClick={cancel}
+      <div className="box">
+        {quote && (
+          <div
+            className="answering"
+            role="group"
+            aria-label={`Respondendo a ${authorOf(quote).name}`}
           >
-            <Icon name="close" />
-          </button>
-        </div>
-      )}
-      {whose && (
-        <p className="answers" id="answers">
-          Responder por <Whose part={whose} number />
-        </p>
-      )}
-      {speaking ? (
-        <RecordingBar
-          recording={recording}
-          view={voice}
-          bar={bar}
-          onRecord={() => onRecord?.()}
-          onSend={onSendVoice}
-        />
-      ) : (
-        <div className="writing">
-          <Add
-            label="Anexar"
-            disabled={!onFiles}
-            onFiles={(files, as) => onFiles?.(files, as)}
-          />
-          {/* The copy gives the box its height: measuring it would move the messages. */}
-          <div className="field" data-text={`${text}\n`}>
-            <textarea
-              ref={box}
-              rows={1}
-              dir="auto"
-              aria-label="Mensagem"
-              aria-describedby={whose ? 'answers' : undefined}
-              placeholder="Digite uma mensagem"
-              value={text}
-              onChange={(event) => writing.write(jid, event.target.value)}
-              onKeyDown={onKeyDown}
+            <QuoteBox
+              original={quote}
+              quote={{
+                id: quote.id,
+                participant: null,
+                deleted: quote.deletion !== null,
+                text: quote.text,
+                mentions: quote.mentions,
+                contentType: quote.contentType,
+              }}
+              author={authorOf(quote)}
             />
-          </div>
-          {text.trim() ? (
             <button
               type="button"
-              className="send"
-              aria-label="Enviar"
-              // The box keeps the keyboard.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={onSend}
+              className="cancel"
+              aria-label="Cancelar a resposta"
+              onClick={cancel}
             >
-              <Icon name="send" />
+              <Icon name="close" />
             </button>
-          ) : (
-            <Tool
-              icon="audio"
-              label="Gravar áudio"
-              className="send record"
-              disabled={!onRecord}
-              // The second click of two on "Enviar", which was here, is not for this.
-              onClick={({ detail }) => {
-                if (detail < 2) onRecord?.();
-              }}
+          </div>
+        )}
+        {speaking && account}
+        {speaking ? (
+          <RecordingBar
+            recording={recording}
+            view={voice}
+            bar={bar}
+            onRecord={() => onRecord?.()}
+            onSend={onSendVoice}
+          />
+        ) : (
+          <div ref={row} className={tall ? 'typing tall' : 'typing'}>
+            <span className="measure" aria-hidden="true">
+              {text.slice(0, lineAtMost)}
+            </span>
+            <Add
+              label="Anexar"
+              disabled={!onFiles}
+              onFiles={(files, as) => onFiles?.(files, as)}
             />
-          )}
-        </div>
-      )}
+            {/* The copy gives the box its height: measuring it would move the messages. */}
+            <div className="field" data-text={`${text}\n`}>
+              <textarea
+                ref={box}
+                rows={1}
+                dir="auto"
+                aria-label="Mensagem"
+                aria-describedby={whose ? 'answers' : undefined}
+                placeholder="Mensagem"
+                value={text}
+                onChange={(event) => writing.write(jid, event.target.value)}
+                onKeyDown={onKeyDown}
+              />
+            </div>
+            {account}
+            {text.trim() ? (
+              // Two buttons: with one, the key that sends could go on and record.
+              <Tool
+                key="send"
+                icon="send"
+                label="Enviar"
+                className="send"
+                onClick={onSend}
+              />
+            ) : (
+              <Tool
+                key="record"
+                icon="audio"
+                label="Gravar áudio"
+                className="send record"
+                disabled={!onRecord}
+                // The second click of two on "Enviar", which was here, is not for this.
+                onClick={({ detail }) => {
+                  if (detail < 2) onRecord?.();
+                }}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </footer>
   );
 }

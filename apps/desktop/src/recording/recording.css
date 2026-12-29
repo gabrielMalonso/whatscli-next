@@ -1,6 +1,4 @@
-/* Over the columns of the text box, whichever sheet comes last. */
-.composer .writing.recording {
-  grid-template-columns: minmax(0, 1fr) auto;
+.composer .recording {
   outline: none;
 
   .field {
@@ -60,7 +58,7 @@
 }
 
 .composer .send.record {
-  background: var(--incoming);
+  background: var(--selected);
   color: var(--text);
 }
 

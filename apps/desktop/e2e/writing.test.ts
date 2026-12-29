@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import {
   chooseAccount,
   draft,
+  fits,
   inConversation,
   messageWith,
   newestOwn,
   openChat,
+  position,
+  scrollUp,
   search,
   seesMessage,
+  staysAt,
   wordsOf,
 } from './support/conversation.ts';
 import type { Element } from './support/page.ts';
@@ -247,5 +251,78 @@ scenario(
     await until('the box', () =>
       page.run(() => document.activeElement?.tagName === 'TEXTAREA'),
     );
+  },
+);
+
+scenario(
+  'the box has one line until the text needs more, and nothing that is read or written moves',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await account.receive('Capitão', 'Quando sai?');
+    await chooseAccount(page, 'Todas as contas');
+    await openChat(page, 'Capitão Cenoura');
+    /** Whether the text is over the buttons, and all of them inside the box. */
+    const shape = () =>
+      page.run(() => {
+        const box = document.querySelector('.composer .box')!;
+        const edge = box.getBoundingClientRect();
+        const parts = [
+          'textarea',
+          '[aria-label="Anexar"]',
+          '.answers',
+          '.send',
+        ].map((part) => box.querySelector(part)!.getBoundingClientRect());
+        for (const { top, bottom, left, right } of parts)
+          if (
+            top < edge.top ||
+            bottom > edge.bottom ||
+            left < edge.left ||
+            right > edge.right
+          )
+            return 'out of the box';
+        const [text, ...others] = parts;
+        return others.every(({ top }) => top >= text!.bottom - 1)
+          ? 'over'
+          : others.every(
+                ({ top, bottom }) =>
+                  Math.abs(top + bottom - text!.top - text!.bottom) <= 2,
+              )
+            ? 'beside'
+            : 'mixed';
+      });
+    const becomes = (wanted: string) =>
+      until(`the text ${wanted} the buttons`, async () => {
+        return (await shape()) === wanted;
+      });
+    await becomes('beside');
+    await scrollUp(page);
+    const reading = (await position(page))!;
+    // Whatever its width, the text has all the buttons beside it or all of them below.
+    const shapes: string[] = [];
+    for (let letters = 0; letters < 160; letters += 4) {
+      await page.type('aab ');
+      shapes.push(await shape());
+    }
+    const first = shapes.indexOf('over');
+    assert.ok(first > 0);
+    assert.deepEqual(new Set(shapes.slice(0, first)), new Set(['beside']));
+    assert.deepEqual(new Set(shapes.slice(first)), new Set(['over']));
+    await staysAt(page, reading);
+    // The caret is where it was: in the middle, the next letter stays there.
+    await page.run(() => {
+      document.querySelector('textarea')!.setSelectionRange(1, 1000);
+    });
+    await page.press('Delete');
+    await becomes('beside');
+    await page.type('b');
+    await page.press('Shift', 'Enter');
+    await becomes('over');
+    await page.type('c');
+    await until('two lines', async () => (await draft(page)) === 'ab\nc');
+    await staysAt(page, reading);
+    await page.resize(480, 700);
+    await becomes('over');
+    await fits(page);
   },
 );
