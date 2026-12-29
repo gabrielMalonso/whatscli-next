@@ -196,11 +196,14 @@ function Skins({
  */
 export function EmojiPanel({
   kind,
+  uses = true,
   at,
   onPick,
   onClose,
 }: {
   kind: Kind;
+  /** Whether what is chosen is used now, and so is one of late the next time. */
+  uses?: boolean;
   at: MenuPlace;
   onPick: (text: string) => void;
   onClose: () => void;
@@ -372,7 +375,8 @@ export function EmojiPanel({
     done.current = true;
     const chosen = tones === undefined ? text : toned(emoji, tones);
     setSkinned(null);
-    keep(chosen, tones === undefined ? undefined : { of: emoji.text, tones });
+    const skin = tones === undefined ? undefined : { of: emoji.text, tones };
+    if (uses || skin) keep(chosen, skin, uses);
     onPick(chosen);
   };
   const showSkins = (at: Cursor, over: HTMLElement) => {

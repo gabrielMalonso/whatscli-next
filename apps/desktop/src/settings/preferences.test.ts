@@ -25,6 +25,7 @@ const usual: PreferenceValues = {
   voiceRate: '1',
   emojiUsed: [],
   emojiReacted: [],
+  emojiOwn: [],
   emojiTones: {},
 };
 

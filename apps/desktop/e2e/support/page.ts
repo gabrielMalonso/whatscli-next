@@ -34,6 +34,7 @@ const keys = {
   Tab: '\uE004',
   ArrowLeft: '\uE012',
   ArrowDown: '\uE015',
+  ArrowUp: '\uE013',
   ArrowRight: '\uE014',
   PageUp: '\uE00E',
   Home: '\uE011',
