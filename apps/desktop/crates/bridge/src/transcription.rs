@@ -7,10 +7,11 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use serde::Serialize;
 use serde_json::Value;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-use ureq::unversioned::multipart::{Form, Part};
+use ureq::unversioned::multipart::{self, Form};
 
 use crate::private::{self, Unread};
 use crate::saved;
@@ -21,8 +22,8 @@ const MODEL: &str = "whisper-large-v3-turbo";
 const LANGUAGE: &str = "pt";
 /// What Groq takes in a request of a free account.
 const MAX_AUDIO: usize = 25_000_000;
-/// For the words of the longest audio, many times over.
-const MAX_ANSWER: u64 = 1024 * 1024;
+/// For the longest audio, whose parts come with much that is not used here.
+const MAX_ANSWER: u64 = 4 * 1024 * 1024;
 /// From the first byte to the last, the audio and the answer included.
 const WAIT: Duration = Duration::from_secs(120);
 const MAX_KEY: usize = 512;
@@ -78,6 +79,20 @@ impl Untold {
             Self::Answer => "A Groq respondeu algo inesperado.",
         }
     }
+}
+
+/// What was said, and when: in seconds of the audio.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Words {
+    pub text: String,
+    /// The same text, in order. Empty when Groq gave no times that make sense.
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Part {
+    pub text: String,
+    pub start: f64,
 }
 
 pub struct Transcriber {
@@ -157,7 +172,7 @@ impl Transcriber {
 
     /// Sends the audio and waits for its words, so it needs a thread of its own. `mimetype` is
     /// what the first bytes of the audio say.
-    pub fn words(&self, audio: &[u8], mimetype: &'static str) -> Result<String, Untold> {
+    pub fn words(&self, audio: &[u8], mimetype: &'static str) -> Result<Words, Untold> {
         if audio.len() > MAX_AUDIO {
             return Err(Untold::TooLarge);
         }
@@ -169,14 +184,15 @@ impl Transcriber {
             _ => return Err(Untold::Format),
         };
         let key = self.read_key()?;
-        let file = Part::bytes(audio)
+        let file = multipart::Part::bytes(audio)
             .file_name(name)
             .mime_str(mimetype)
             .map_err(|_| Untold::Refused)?;
         let form = Form::new()
             .text("model", MODEL)
             .text("language", LANGUAGE)
-            .text("response_format", "json")
+            // With the time of each part, which takes no longer. That of each word would.
+            .text("response_format", "verbose_json")
             .part("file", file);
         let mut answer = self
             .agent
@@ -199,9 +215,35 @@ impl Transcriber {
             .read_to_vec()
             .map_err(|error| untold(&error))?;
         let body: Value = serde_json::from_slice(&body).map_err(|_| Untold::Answer)?;
-        let words = body.get("text").and_then(Value::as_str);
-        Ok(words.ok_or(Untold::Answer)?.trim().to_owned())
+        let text = body.get("text").and_then(Value::as_str);
+        let text = text.ok_or(Untold::Answer)?.trim().to_owned();
+        let parts = parts_of(&body, &text).unwrap_or_default();
+        Ok(Words { text, parts })
     }
+}
+
+/// None unless each part has its time, not before that of the last, and together they say the text.
+fn parts_of(body: &Value, text: &str) -> Option<Vec<Part>> {
+    let mut parts: Vec<Part> = Vec::new();
+    for segment in body.get("segments")?.as_array()? {
+        let said = segment.get("text")?.as_str()?.trim();
+        let start = segment.get("start")?.as_f64()?;
+        if said.is_empty() {
+            continue;
+        }
+        if start < parts.last().map_or(0.0, |last| last.start) {
+            return None;
+        }
+        parts.push(Part {
+            text: said.to_owned(),
+            start,
+        });
+    }
+    let said = parts.iter().flat_map(|part| part.text.split_whitespace());
+    let same = said
+        .flat_map(str::chars)
+        .eq(text.split_whitespace().flat_map(str::chars));
+    same.then_some(parts)
 }
 
 fn untold(error: &ureq::Error) -> Untold {
@@ -267,7 +309,7 @@ mod tests {
         (folder, transcriber)
     }
 
-    fn ask(answer: Option<String>) -> (Result<String, Untold>, String) {
+    fn ask(answer: Option<String>) -> (Result<Words, Untold>, String) {
         let (address, heard) = groq(answer);
         let (_folder, transcriber) = told_by(address, Duration::from_secs(10));
         let words = transcriber.words(AUDIO, "audio/ogg");
@@ -277,7 +319,9 @@ mod tests {
     #[test]
     fn only_the_audio_the_model_and_the_language_leave() {
         let (words, request) = ask(http("200 OK", r#"{"text":" Olá, tudo bem? ","x":1}"#));
-        assert_eq!(words.unwrap(), "Olá, tudo bem?");
+        let words = words.unwrap();
+        assert_eq!(words.text, "Olá, tudo bem?");
+        assert!(words.parts.is_empty());
         let (head, body) = request.split_once("\r\n\r\n").unwrap();
         let mut headers: Vec<_> = head
             .lines()
@@ -310,6 +354,34 @@ mod tests {
         );
         for value in [MODEL, "\r\npt\r\n", "OggS\0 fictional voice"] {
             assert!(body.contains(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn the_parts_have_their_time_or_there_are_none() {
+        let parts = |segments: &str| {
+            let body = format!(r#"{{"text":" Oi! Tudo bem?","segments":{segments}}}"#);
+            ask(http("200 OK", &body)).0.unwrap().parts
+        };
+        let part = |text: &str, start| Part {
+            text: text.to_owned(),
+            start,
+        };
+        assert_eq!(
+            parts(
+                r#"[{"text":" Oi!","start":0,"end":1.5,"tokens":[1]},{"text":" Tudo bem?","start":1.5}]"#
+            ),
+            [part("Oi!", 0.0), part("Tudo bem?", 1.5)]
+        );
+        for wrong in [
+            "7",
+            "[]",
+            r#"[{"text":"Oi!","start":0},{"text":"Tudo bem?"}]"#,
+            r#"[{"text":"Oi!","start":2},{"text":"Tudo bem?","start":1}]"#,
+            // Something is missing.
+            r#"[{"text":"Oi!","start":0}]"#,
+        ] {
+            assert!(parts(wrong).is_empty(), "{wrong}");
         }
     }
 

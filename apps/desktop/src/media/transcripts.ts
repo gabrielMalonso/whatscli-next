@@ -1,4 +1,4 @@
-import type { transcribe } from '../bridge.ts';
+import type { Said, transcribe } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { failureOf, requestOf } from './files.ts';
 import type { Failed } from './files.ts';
@@ -7,7 +7,7 @@ import { keyOf } from './saves.ts';
 export type Transcript =
   | { state: 'waiting' }
   /** Whether it shows, and whether all of it does when it is long. */
-  | { state: 'ready'; words: string; open: boolean; whole: boolean }
+  | { state: 'ready'; said: Said; open: boolean; whole: boolean }
   | Failed;
 
 /** Whether only another key helps. */
@@ -68,8 +68,8 @@ export class Transcripts {
     this.put(key, { state: 'waiting' });
     try {
       const request = { ...requestOf(message), show: 'audio' as const };
-      const words = await this.ask(account, crypto.randomUUID(), request);
-      this.put(key, { state: 'ready', words, open: true, whole: false });
+      const said = await this.ask(account, crypto.randomUUID(), request);
+      this.put(key, { state: 'ready', said, open: true, whole: false });
     } catch (error) {
       const failed = failureOf(error);
       const keyless = failed.code === 'GROQ_KEY_MISSING';

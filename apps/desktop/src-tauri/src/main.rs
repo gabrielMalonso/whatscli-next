@@ -20,7 +20,7 @@ use tauri::AppHandle;
 use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
-use whatscli_bridge::transcription::{Transcriber, Untold};
+use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
     Progress, Sent, copies, links, saved, settings,
@@ -245,7 +245,7 @@ async fn transcribe(
     account: String,
     ticket: String,
     request: MediaRequest,
-) -> Result<String, Failure> {
+) -> Result<Words, Failure> {
     let transcriber = shell.transcriber.clone();
     transcriber.check_key()?;
     let bridge = shell.bridge()?;
