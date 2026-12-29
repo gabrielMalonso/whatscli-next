@@ -21,7 +21,7 @@ pub enum Mood {
     Lost,
     /// A file does not get to WhatsApp, so its message does not leave.
     NotUploaded,
-    /// An older runtime, which quotes only what has text.
+    /// An older runtime, which quotes only what has text and gives every message for `has`.
     Older,
 }
 
