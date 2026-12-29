@@ -19,7 +19,7 @@ import type { Color } from '../bridge.ts';
 import { command, composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { recordings } from '../recording/all.ts';
-import '../snoozing/snoozing.css';
+import { AwayChats } from '../snoozing/AwayChats.tsx';
 import './numbers.css';
 import { awayName, blocksOf } from './blocks.ts';
 import { chatItems, snoozeItems } from './chatItems.ts';
@@ -584,7 +584,7 @@ export function List({
             })}
         </div>
         {items[away]?.type === 'away' && (
-          <div className="away" role="presentation">
+          <AwayChats open={items[away].open}>
             <button
               type="button"
               aria-expanded={items[away].open}
@@ -592,7 +592,7 @@ export function List({
             >
               <Icon name="clock" />
               {awayName} <span>{items[away].count}</span>
-              <Icon name={items[away].open ? 'menu' : 'forward'} />
+              <Icon name="forward" />
             </button>
             {items[away].open && (
               <div
@@ -613,7 +613,7 @@ export function List({
                   )}
               </div>
             )}
-          </div>
+          </AwayChats>
         )}
       </div>
       {menu && (
