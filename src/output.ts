@@ -10,6 +10,12 @@ import { isLid, isPn } from './identity.js';
 import type { ReceiptTimes } from './message-receipts.js';
 import type { MessagePin, PinNotice } from './store-message-pins.js';
 
+/** An own message that the server did not accept yet, or refused. */
+export const isUnaccepted = ({ key, status }: WAMessage): boolean =>
+  !!key.fromMe &&
+  status != null &&
+  status < proto.WebMessageInfo.Status.SERVER_ACK;
+
 export type Deletion = {
   status: 'deleted' | 'unknown';
   source: 'messages.delete' | 'revoke' | 'chat-delete-boundary' | null;
@@ -182,12 +188,7 @@ export function latestReactions(
     });
   for (const envelope of live) {
     // This CLI's own reaction until WhatsApp accepts it, or after it refused it.
-    if (
-      envelope.key.fromMe &&
-      envelope.status != null &&
-      envelope.status < proto.WebMessageInfo.Status.SERVER_ACK
-    )
-      continue;
+    if (isUnaccepted(envelope)) continue;
     const content = normalizeMessageContent(envelope.message);
     const sent = millis(envelope.messageTimestamp);
     const sender = messageParticipant(envelope);
