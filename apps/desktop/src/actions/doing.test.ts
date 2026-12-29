@@ -12,6 +12,7 @@ import {
   sameEmoji,
   starrable,
 } from './doing.ts';
+import { dismiss, problemsOf, undoOf, wordOf } from '../toasts/heard.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -56,7 +57,7 @@ test('a reaction is asked once and shows as pending until it was read again', as
   assert.equal(doing.reacting().get(message().key), '👍');
   // A second one cannot overtake it.
   await react('😂');
-  assert.match(doing.problems().at(-1)!, /ainda está a caminho/);
+  assert.match(problemsOf(doing).at(-1)!, /ainda está a caminho/);
   assert.equal(asked.length, 1);
   assert.deepEqual(
     { ...asked[0], key: '' },
@@ -94,8 +95,8 @@ test('what was refused and what nobody knows are told apart, and never repeated'
     const done = react('👍');
     answers[0]!.fail(failure);
     await done;
-    assert.match(doing.problems().at(-1)!, expected);
-    assert.equal(doing.word(), null);
+    assert.match(problemsOf(doing).at(-1)!, expected);
+    assert.equal(wordOf(doing), null);
     assert.equal(asked.length, 1);
     assert.equal(doing.reacting().size, 0);
   }
@@ -104,9 +105,9 @@ test('what was refused and what nobody knows are told apart, and never repeated'
   const done = react('👍');
   answers[0]!.ok({ attempt: 'sdk-returned', acceptance: 'unknown' });
   await done;
-  assert.match(doing.problems().at(-1)!, /^Sem confirmação/);
+  assert.match(problemsOf(doing).at(-1)!, /^Sem confirmação/);
   await react('👍', false);
-  assert.match(doing.problems().at(-1)!, /sem conexão/);
+  assert.match(problemsOf(doing).at(-1)!, /sem conexão/);
   assert.equal(asked.length, 1);
 });
 
@@ -200,9 +201,9 @@ test('messages are deleted one at a time, each asked once, and marked until the 
     read++;
   };
   await doing.delete(some, 'everyone', false, again);
-  assert.match(doing.problems()[0]!, /sem conexão/);
+  assert.match(problemsOf(doing)[0]!, /sem conexão/);
   assert.equal(asked.length, 0);
-  doing.dismiss();
+  dismiss(doing);
 
   const all = doing.delete(some, 'everyone', true, again);
   assert.equal(doing.changing().size, 3);
@@ -225,7 +226,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
   };
   answers[0]!.ok({ acceptance: 'server-ack' });
   await next(2);
-  assert.deepEqual([doing.changing().size, doing.problems()], [2, []]);
+  assert.deepEqual([doing.changing().size, problemsOf(doing)], [2, []]);
   // A failure does not stop the others, and is not tried again.
   answers[1]!.fail({
     sent: 'no',
@@ -233,17 +234,17 @@ test('messages are deleted one at a time, each asked once, and marked until the 
     reason: 'too-old-to-delete',
   });
   await next(3);
-  assert.match(doing.problems()[0]!, /^Não deu para apagar: passou de 2 dias/);
+  assert.match(problemsOf(doing)[0]!, /^Não deu para apagar: passou de 2 dias/);
   answers[2]!.ok({ attempt: 'sdk-returned', acceptance: 'unknown' });
   await all;
-  assert.match(doing.problems()[1]!, /^Sem confirmação ao apagar/);
+  assert.match(problemsOf(doing)[1]!, /^Sem confirmação ao apagar/);
   assert.deepEqual([doing.changing().size, asked.length, read], [0, 3, 3]);
-  doing.dismiss();
+  dismiss(doing);
   const unknown = doing.delete(some.slice(0, 1), 'me', true, again);
   answers.at(-1)!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
   await unknown;
-  assert.match(doing.problems()[0]!, /atualize o runtime/);
-  doing.dismiss();
+  assert.match(problemsOf(doing)[0]!, /atualize o runtime/);
+  dismiss(doing);
 
   // For the account alone it is the account's own devices that answer.
   for (const status of ['version-matched', 'response-received']) {
@@ -251,8 +252,11 @@ test('messages are deleted one at a time, each asked once, and marked until the 
     answers.at(-1)!.ok({ appStateResponse: { status } });
     await done;
     assert.ok(!('waitAckMs' in asked.at(-1)!));
-    assert.equal(doing.problems().length, status === 'version-matched' ? 0 : 1);
-    assert.equal(doing.word(), 'Mensagem apagada para mim');
+    assert.equal(
+      problemsOf(doing).length,
+      status === 'version-matched' ? 0 : 1,
+    );
+    assert.equal(wordOf(doing), 'Mensagem apagada para mim');
   }
 });
 
@@ -302,9 +306,9 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
       },
     );
   await edit('Olá', false);
-  assert.match(doing.problems()[0]!, /^Não deu para editar: sem conexão/);
+  assert.match(problemsOf(doing)[0]!, /^Não deu para editar: sem conexão/);
   assert.deepEqual([asked.length, doing.unsaved(one)?.text], [0, 'Olá']);
-  doing.dismiss();
+  dismiss(doing);
 
   const first = edit('Olá');
   assert.equal(doing.changing().get(one.key), 'Editando…');
@@ -331,7 +335,7 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   });
   await first;
   assert.match(
-    doing.problems()[0]!,
+    problemsOf(doing)[0]!,
     /^Não deu para editar: já passaram 15.*“Olá, Ana”$/,
   );
   assert.deepEqual([doing.changing().size, read], [0, 1]);
@@ -342,27 +346,27 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   assert.deepEqual(draft(), ['Olá', false]);
   // It was for the text that the message had.
   assert.equal(doing.unsaved({ ...one, text: 'Do celular' }), null);
-  doing.dismiss();
+  dismiss(doing);
 
   const unknown = edit('Olá');
   answers[1]!.ok({ acceptance: 'unknown' });
   await unknown;
-  assert.match(doing.problems()[0]!, /^Sem confirmação ao editar/);
+  assert.match(problemsOf(doing)[0]!, /^Sem confirmação ao editar/);
   // Never offered again: it may have gone.
   assert.deepEqual(draft(), [null, true]);
-  doing.dismiss();
+  dismiss(doing);
   const old = edit('Olá');
   answers[2]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
   await old;
   // The one before may still have gone.
   assert.deepEqual(draft(), ['Olá', true]);
-  assert.match(doing.problems()[0]!, /atualize o runtime/);
-  doing.dismiss();
+  assert.match(problemsOf(doing)[0]!, /atualize o runtime/);
+  dismiss(doing);
 
   const good = edit('Olá');
   answers[3]!.ok({ acceptance: 'server-ack' });
   await good;
-  assert.deepEqual([doing.problems(), doing.unsaved(one)], [[], null]);
+  assert.deepEqual([problemsOf(doing), doing.unsaved(one)], [[], null]);
 });
 
 test('closing is held while any account has messages to delete', async () => {
@@ -413,27 +417,27 @@ test('messages are starred one at a time, and only what the server has counts', 
   while (asked.length < 2) await new Promise(setImmediate);
   answers[1]!.ok({ appStateResponse: { status: 'response-received' } });
   await all;
-  assert.equal(doing.word(), 'Mensagem favoritada: 1');
-  assert.match(doing.problems()[0]!, /^Sem confirmação ao favoritar/);
+  assert.equal(wordOf(doing), 'Mensagem favoritada');
+  assert.match(problemsOf(doing)[0]!, /^Sem confirmação ao favoritar/);
   assert.equal(doing.changing().size, 0);
-  doing.dismiss();
+  dismiss(doing);
 
   // Undone only where it was done, with a key of its own, and once.
-  doing.undo()!();
-  assert.deepEqual([doing.word(), doing.undo()], [null, null]);
+  undoOf(doing)!();
+  assert.deepEqual([wordOf(doing), undoOf(doing)], [null, null]);
   assert.deepEqual(
     asked.slice(2).map((command) => ({ ...command, key: '' })),
     [{ ...asked[0], key: '', value: false }],
   );
   assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
   answers[2]!.ok({ appStateResponse: { status: 'version-matched' } });
-  while (!doing.word()) await new Promise(setImmediate);
-  assert.equal(doing.word(), 'Mensagem desfavoritada: 1');
+  while (!wordOf(doing)) await new Promise(setImmediate);
+  assert.equal(wordOf(doing), 'Mensagem desfavoritada');
 
   const old = doing.star(some.slice(0, 1), false, true, again);
   answers[3]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
   await old;
-  assert.match(doing.problems()[0]!, /desfavoritar: atualize o runtime/);
+  assert.match(problemsOf(doing)[0]!, /desfavoritar: atualize o runtime/);
   // Without its author by LID, the runtime would refuse it.
   const byNumber = message({ jid: group, participant: pn });
   assert.equal(starrable(byNumber, { ...chat, jids: [group] }), null);
@@ -464,7 +468,7 @@ test('a message is pinned for a time, and after the one that gives it its place'
     },
   );
   // Everyone would see it again, so it has no "Desfazer".
-  assert.deepEqual([doing.word(), doing.undo()], ['Mensagem fixada', null]);
+  assert.deepEqual([wordOf(doing), undoOf(doing)], ['Mensagem fixada', null]);
 
   const second = doing.pinMessage(
     named('b'),
@@ -511,8 +515,8 @@ test('a message is pinned for a time, and after the one that gives it its place'
   answers[3]!.ok({ acceptance: 'unknown' });
   await third;
   assert.equal(asked.length, 4);
-  assert.match(doing.problems()[0]!, /^Sem confirmação ao desafixar/);
-  doing.dismiss();
+  assert.match(problemsOf(doing)[0]!, /^Sem confirmação ao desafixar/);
+  dismiss(doing);
   const full = doing.pinMessage(named('c'), '24h', true, again);
   answers[4]!.fail({
     sent: 'no',
@@ -520,15 +524,15 @@ test('a message is pinned for a time, and after the one that gives it its place'
     reason: 'too-many-pinned-messages',
   });
   await full;
-  assert.match(doing.problems()[0]!, /já tem 4 mensagens fixadas/);
-  doing.dismiss();
+  assert.match(problemsOf(doing)[0]!, /já tem 4 mensagens fixadas/);
+  dismiss(doing);
 
   // The one that left is not a secret when the other was refused.
   const lost = doing.pinMessage(named('c'), '24h', true, again, named('d'));
   // Meanwhile the one that leaves can give its place to no other.
   await doing.pinMessage(named('e'), '24h', true, again, named('d'));
-  assert.match(doing.problems()[0]!, /ainda está a caminho/);
-  doing.dismiss();
+  assert.match(problemsOf(doing)[0]!, /ainda está a caminho/);
+  dismiss(doing);
   assert.equal(asked.length, 6);
   answers[5]!.ok(ok);
   while (asked.length < 7) await new Promise(setImmediate);
@@ -538,8 +542,8 @@ test('a message is pinned for a time, and after the one that gives it its place'
     reason: 'not-pinnable',
   });
   await lost;
-  assert.match(doing.problems()[0]!, /não pode ser fixada/);
-  assert.match(doing.problems()[1]!, /mais antiga já foi desafixada/);
+  assert.match(problemsOf(doing)[0]!, /não pode ser fixada/);
+  assert.match(problemsOf(doing)[1]!, /mais antiga já foi desafixada/);
 });
 
 test('a pin that nobody confirmed is not offered again until the runtime tells', async () => {

@@ -97,6 +97,8 @@ export class Pending {
   private readonly listeners = new Set<() => void>();
   /** Told once of each change that a message overtook. */
   onOvertaken: (change: PendingChange) => void = () => {};
+  /** Told of the chats that any list reads. */
+  onRows: (rows: readonly ChatRow[]) => void = () => {};
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -201,6 +203,7 @@ export class Pending {
       this.version++;
     }
     for (const change of overtaken) this.onOvertaken(change);
+    this.onRows(rows);
   }
 
   private now(chat: ChatRow, turn: number): ChatRow {

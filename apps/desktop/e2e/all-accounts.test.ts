@@ -79,7 +79,7 @@ scenario(
       await findChat(page, new RegExp(`^${vera} .*${first.name}\\b`)),
     );
     await page.click('menuitem', 'Marcar como não lida');
-    await page.see(`${first.name}: Conversa marcada como não lida`);
+    await page.see(`${first.name}: Marcada como não lida`);
     assert.deepEqual(
       first.actions.map(({ command, jid, value }) => [command, jid, value]),
       [['mark-read', jid, false]],

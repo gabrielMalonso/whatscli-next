@@ -200,56 +200,6 @@
   }
 }
 
-/* What the last actions did, or why they did not. */
-.words {
-  position: fixed;
-  /* Above the heading of the chats that are away. */
-  bottom: calc(var(--space-page) + var(--row-heading));
-  left: calc(var(--accounts-width) + var(--space-large));
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space);
-  align-items: flex-start;
-  max-width: calc(var(--list-width) - 2 * var(--space-large));
-}
-
-.word {
-  display: flex;
-  gap: var(--space-large);
-  align-items: center;
-  padding: var(--space) var(--space-large);
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-medium);
-  background: var(--surface);
-  overflow-wrap: anywhere;
-}
-
-.word.problem {
-  color: var(--waiting);
-  user-select: text;
-}
-
-.word p + p {
-  margin-top: calc(var(--space) / 2);
-}
-
-.word button {
-  flex: none;
-  height: var(--chip);
-  padding: 0 calc(var(--space) * 1.5);
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  outline-offset: 0;
-}
-
-.word button:hover {
-  background: var(--hover);
-}
-
 .full {
   max-width: var(--list-width);
   margin: auto;
@@ -269,11 +219,4 @@
   background: var(--main);
   color: var(--on-main);
   font: inherit;
-}
-
-/* Over the open conversation, clear of its text box. */
-@media (max-width: 760px) {
-  .words {
-    bottom: calc(var(--writing) + 2 * var(--space-large));
-  }
 }

@@ -197,6 +197,7 @@ export class Forwarding {
       after.state === 'no'
         ? `${went} para ${name}, mas o que você escreveu não foi: ${after.why} “${text}”`
         : `${went} para ${name}, mas sem confirmação do que você escreveu. Confira no celular.`,
+      after.state === 'no',
     );
     return false;
   }
@@ -211,14 +212,15 @@ export class Forwarding {
     for (const [index, why] of different.entries()) {
       const count = reasons.filter((item) => item === why).length;
       const last = index === different.length - 1;
-      this.doing.warn(`${notSent(count, chat, why)}${last ? unsaid : ''}`);
+      const more = last ? unsaid : '';
+      this.doing.fail(`${notSent(count, chat, why)}${more}`, more !== '');
     }
   }
 
   private wonder(doubt: Doubt): void {
     const { name, total, keys, unsaid } = doubt;
     doubt.said = `Sem confirmação ao encaminhar${some(keys.size, total)} para ${name}. Confira no celular.${unsaid}`;
-    this.doing.warn(doubt.said);
+    this.doing.warn(doubt.said, unsaid !== '');
   }
 
   /** Asks once. */
@@ -269,7 +271,7 @@ export class Forwarding {
     const done = doubt.refused
       ? `O resto foi encaminhado para ${name}`
       : `Encaminhada${total > 1 ? 's' : ''} para ${name}`;
-    if (unsaid) this.doing.warn(`${done}.${unsaid}`);
+    if (unsaid) this.doing.warn(`${done}.${unsaid}`, true);
     else this.doing.confirm(done);
   }
 }

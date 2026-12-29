@@ -1,0 +1,277 @@
+/* Over everything, as what `popover` opens. Its place comes from place.ts. */
+.toasts {
+  /* 1 from the foot of the window, -1 from its top. */
+  --way: 1;
+  --room: var(--list-width);
+  --wide: min(var(--toast-width), var(--room) - 2 * var(--space-large));
+
+  position: fixed;
+  inset: auto;
+  left: calc(var(--accounts-width) + (var(--room) - var(--wide)) / 2);
+  width: var(--wide);
+  height: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: var(--font-size) / var(--line-height) var(--font);
+  text-align: left;
+  white-space: normal;
+
+  /* As a window opens its parts show by degrees, but these were there. */
+  &:popover-open {
+    animation: none;
+  }
+
+  > ol {
+    display: contents;
+    list-style: none;
+  }
+}
+
+.toasts[data-edge='bottom'] {
+  bottom: calc(var(--clear) + var(--space-large));
+}
+
+.toasts[data-edge='top'] {
+  --way: -1;
+  --room: 100vw - var(--accounts-width);
+
+  top: calc(var(--clear) + var(--space));
+}
+
+@media (max-width: 760px) {
+  .toasts {
+    --room: 100vw - var(--accounts-width);
+  }
+}
+
+/*
+ * Toaster.tsx says how many are in front of it, their height, its own and that of the first; how
+ * far it is dragged, and to which side it leaves. A picture of one that goes keeps all of it.
+ *
+ * The box goes into the open window, so these rules are stronger than what it says of its own
+ * buttons and lines, and the kind is no class, which could have another meaning there.
+ */
+.toasts .toast {
+  --x: 0px;
+  --y: 0px;
+  --fling: 0;
+  --far: calc(var(--at) * var(--toast-behind));
+  --small: calc(1 - var(--at) * 0.05);
+
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--front, auto);
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-medium);
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+  transform: translate(var(--x), calc(var(--y) - var(--way) * var(--far)))
+    scale(var(--small));
+  touch-action: none;
+  user-select: none;
+  transition: opacity var(--time-toast) var(--ease-back);
+
+  &.open {
+    --far: calc(var(--above) + var(--at) * var(--space));
+    --small: 1;
+
+    height: var(--height, auto);
+  }
+
+  &.open::after {
+    position: absolute;
+    inset: auto 0 100%;
+    height: calc(var(--space) + 2 * var(--separator));
+    content: '';
+  }
+
+  .toasts[data-edge='top'] > ol > &,
+  .toasts[data-edge='top'] > & {
+    inset: 0 0 auto;
+  }
+
+  .toasts[data-edge='top'] > ol > &.open::after {
+    inset: 100% 0 auto;
+  }
+
+  &.unseen:not(.open) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &[data-held] {
+    transition: none;
+  }
+
+  &.coming {
+    animation: motion-show var(--time-toast) var(--ease-back);
+  }
+
+  &.leaving {
+    pointer-events: none;
+    animation: motion-gone var(--time-toast-back) ease-out forwards;
+  }
+
+  > div {
+    display: flex;
+    gap: calc(var(--space) * 1.5);
+    align-items: center;
+    padding: calc(var(--space) * 1.5) var(--space-large);
+    transition: opacity var(--time-toast) var(--ease-back);
+  }
+
+  &.behind:not(.open) > div {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  > div > p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .quotes {
+    user-select: text;
+  }
+
+  bdi {
+    display: block;
+    overflow: hidden;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .icon {
+    width: var(--icon-menu);
+    height: var(--icon-menu);
+    color: var(--sign, var(--text-soft));
+  }
+
+  > [data-kind='done'] {
+    --sign: var(--main-text);
+  }
+
+  > [data-kind='warning'] {
+    --sign: var(--waiting);
+  }
+
+  > [data-kind='error'] {
+    --sign: var(--bad);
+  }
+
+  /* The account, with what it says on its corner. */
+  .from {
+    position: relative;
+    flex: none;
+    margin-block: calc(var(--space) / -4);
+  }
+
+  .from > .tile {
+    width: var(--avatar-tiny);
+    height: var(--avatar-tiny);
+    padding: 0;
+    border-radius: var(--radius-small);
+    font-size: var(--font-size-time);
+  }
+
+  .from > .icon {
+    position: absolute;
+    right: calc(-1 * var(--space));
+    bottom: calc(var(--space) * -0.75);
+    width: var(--icon);
+    height: var(--icon);
+    padding: var(--separator);
+    border-radius: var(--radius-turning);
+    background: var(--surface);
+    corner-shape: var(--corner-turning);
+    stroke-width: 2.4;
+  }
+
+  /* A word, with all the end of the toast to click. */
+  > div > button {
+    flex: none;
+    align-self: stretch;
+    height: auto;
+    margin: calc(var(--space) * -1.5) calc(-1 * var(--space-large))
+      calc(var(--space) * -1.5) calc(-1 * var(--space));
+    padding: 0 var(--space-large);
+    border: 0;
+    border-radius: var(--radius-medium);
+    background: none;
+    font: inherit;
+  }
+
+  > div > .undo {
+    color: var(--main-text);
+    font-weight: var(--font-weight-strong);
+  }
+
+  > div > .undo:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* It makes room for a menu, and for the chats that are away. */
+  .toasts {
+    transition:
+      bottom var(--time-menu) var(--ease-back),
+      top var(--time-menu) var(--ease-back);
+  }
+
+  .toasts .toast {
+    transition:
+      transform var(--time-toast) var(--ease),
+      height var(--time-toast) var(--ease-back),
+      opacity var(--time-toast) var(--ease-back);
+
+    &.coming {
+      animation: toasts-come var(--time-toast) var(--ease);
+    }
+
+    &.leaving {
+      animation: toasts-go var(--time-toast-back) ease-out forwards;
+    }
+
+    > [data-kind='busy'] .icon {
+      animation: toasts-turn 1s linear infinite;
+    }
+  }
+}
+
+@keyframes toasts-come {
+  from {
+    transform: translateY(calc(var(--way) * 100%));
+    opacity: 0;
+  }
+}
+
+/* To the edge that it came from, or to the side that it was dragged to. */
+@keyframes toasts-go {
+  to {
+    transform: translate(
+        calc(var(--x) + var(--fling) * 100%),
+        calc(
+          var(--y) - var(--way) * var(--far) +
+            (1 - var(--fling) * var(--fling)) * var(--way) * 100%
+        )
+      )
+      scale(var(--small));
+    opacity: 0;
+  }
+}
+
+@keyframes toasts-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

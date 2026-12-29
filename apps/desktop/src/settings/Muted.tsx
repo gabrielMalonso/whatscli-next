@@ -60,7 +60,7 @@ export function MutedChats({
               setProblem(null);
               void mutes.set(mute.account, mute.jids, null, {
                 confirm: () => () => {},
-                warn: setProblem,
+                fail: setProblem,
               });
             }}
           />

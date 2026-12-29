@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import { Doing } from '../actions/doing.ts';
 import type { Lasts, Mute } from '../bridge.ts';
 import { Mutes } from './mutes.ts';
+import { problemsOf, wordOf } from '../toasts/heard.ts';
 
 const hour = 3_600_000;
 const mute = (account: string, jids: string[], until: number | null) => ({
@@ -51,12 +52,12 @@ test('it shows what was kept, and says why when it was not', async () => {
   const set = (lasts: Lasts | null) => mutes.set('1', ['7@lid'], lasts, doing);
   await set('always');
   assert.deepEqual(asked, [['1', ['7@lid'], 'always']]);
-  assert.equal(doing.word(), 'Notificações silenciadas');
+  assert.equal(wordOf(doing), 'Conversa silenciada');
   assert.ok(mutes.has('1', ['7@lid']));
   kept = null;
   await set(null);
   assert.ok(mutes.has('1', ['7@lid']));
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     'Não deu para reativar o som: Sem espaço.',
   ]);
 });

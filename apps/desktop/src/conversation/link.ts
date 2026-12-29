@@ -23,5 +23,5 @@ export function addressOf(text: string): string | null {
 /** Only on a click of the person. The Rust side checks the address again. */
 export const openLink = (address: string, doing: Doing): void =>
   void openAddress(address).catch(() =>
-    doing.warn('Não foi possível abrir o link.'),
+    doing.fail('Não deu para abrir o link.'),
   );

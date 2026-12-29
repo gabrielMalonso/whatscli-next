@@ -140,7 +140,8 @@ export function Floating({
   useEffect(() => {
     const outside = (event: Event) => {
       const target = event.target as Element;
-      if (box.current!.contains(target)) return;
+      // A toast is over it, and is not about it.
+      if (box.current!.contains(target) || target.closest('.toasts')) return;
       // A box that was opened from this one comes after it, and is over it.
       const other = target.closest('.menu');
       if (

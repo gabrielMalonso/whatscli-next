@@ -9,7 +9,11 @@ type Ask = (
   jids: readonly string[],
   until: Pick<Snooze, 'until' | 'incoming' | 'activity'> | null,
 ) => Promise<Snooze[]>;
-type Chat = Pick<ChatRow, 'jids' | 'latestIncoming' | 'archived' | 'timestamp'>;
+type Chat = Pick<
+  ChatRow,
+  'jids' | 'latestIncoming' | 'archived' | 'timestamp'
+> &
+  Partial<Pick<ChatRow, 'title'>>;
 
 /** What the list of one account asks. */
 export type Away = {
@@ -129,13 +133,26 @@ export class Snoozes {
     doing: Doing,
   ): Promise<void> {
     const before = this.timeOf(account, chat);
-    if (await this.keep(account, chat, until, doing))
+    if (await this.keep(account, chat, until, doing)) {
+      doing.outdate(
+        ({ what, ids }) =>
+          what === 'snoozed' && ids.some((jid) => chat.jids.includes(jid)),
+      );
       doing.confirm(
         until === null
           ? 'Conversa de volta'
           : `Adiada: ${backAt(new Date(until), new Date())}`,
-        () => void this.keep(account, chat, before, doing),
+        {
+          undo: () => void this.keep(account, chat, before, doing),
+          name: chat.title,
+          about: {
+            what: 'snoozed',
+            ids: chat.jids,
+            incoming: chat.latestIncoming,
+          },
+        },
       );
+    }
   }
 
   private async keep(
@@ -157,7 +174,7 @@ export class Snoozes {
       return true;
     } catch (error) {
       const why = record(error)?.message;
-      doing.warn(
+      doing.fail(
         `Não deu para ${until === null ? 'trazer de volta' : 'adiar'}: ${typeof why === 'string' ? why : 'tente de novo.'}`,
       );
       return false;

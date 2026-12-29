@@ -129,6 +129,8 @@ scenario(
     await seesLast(page, 'Chegou?');
     await page.see(unconfirmed);
     assert.equal(account.actions.length, 1);
+    // It would be over the next window too.
+    await page.click('button', 'Fechar');
 
     await account.order('refuse');
     await toMarmota();

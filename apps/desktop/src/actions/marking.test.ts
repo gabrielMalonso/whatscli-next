@@ -11,6 +11,7 @@ import { Pendings } from '../list/pending.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { Doings } from './doing.ts';
 import { Markings } from './marking.ts';
+import { problemsOf, undoOf, wordOf } from '../toasts/heard.ts';
 
 const account = '12025550100';
 type Kind = 'archive' | 'mark-read' | 'pin';
@@ -270,7 +271,7 @@ for (const older of [false, true])
     marking.mark(rowOf(main, 1), 'archive', true, true, same);
     assert.equal(rows(world), '0 2 3');
     assert.equal(world.count(), 0);
-    assert.equal(world.doing.word(), 'Conversa arquivada');
+    assert.equal(wordOf(world.doing), 'Conversa arquivada');
     marking.pin(rowOf(main, 3), true, true);
     marking.mark(rowOf(main, 2), 'mark-read', false, true, same);
     assert.equal(rows(world), '3* 0 2!');
@@ -289,7 +290,7 @@ for (const older of [false, true])
     await world.event();
     assert.deepEqual([...seen], ['3* 0 2!']);
     assert.equal(world.count(), 1);
-    assert.deepEqual(world.doing.problems(), []);
+    assert.deepEqual(problemsOf(world.doing), []);
     assert.deepEqual(
       world.chats.map(({ archived }) => archived),
       [false, true, false, false],
@@ -352,9 +353,9 @@ test('what did not happen goes back, and why is said once', async () => {
     await world.event();
     await world.event();
     assert.equal(rows(world), '0 1');
-    assert.equal(world.doing.word(), null);
-    assert.equal(world.doing.problems().length, 1);
-    assert.match(world.doing.problems()[0]!, why);
+    assert.equal(wordOf(world.doing), null);
+    assert.equal(problemsOf(world.doing).length, 1);
+    assert.match(problemsOf(world.doing)[0]!, why);
   }
 });
 
@@ -375,14 +376,14 @@ test('one that was refused at once, or has no known end, is no success', async (
     await settle();
     assert.equal(rows(world), '0 1');
     assert.equal(world.asked.length, 1);
-    assert.match(world.doing.problems()[0]!, why);
+    assert.match(problemsOf(world.doing)[0]!, why);
   }
   const world = setup([chatOf(0)]);
   await world.ready();
   world.marking.mark(rowOf(world.main, 0), 'archive', true, false, same);
   assert.equal(rows(world), '0');
   assert.deepEqual(world.asked, []);
-  assert.match(world.doing.problems()[0]!, /sem conexão/);
+  assert.match(problemsOf(world.doing)[0]!, /sem conexão/);
 });
 
 test('a chat with a new message comes back while its change still waits, and it is said once', async () => {
@@ -399,15 +400,15 @@ test('a chat with a new message comes back while its change still waits, and it 
     Object.assign(world.chats[0]!, { incoming: 'new', unread: true, at: 2000 });
     await world.event();
     assert.equal(rows(world), after);
-    assert.equal(world.doing.undo(), null);
+    assert.equal(undoOf(world.doing), null);
     const seen = new Set<string>();
     world.main.subscribe(() => seen.add(rows(world)));
     world.stop('newer-incoming');
     await world.event();
     await world.event();
     assert.deepEqual([...seen], [after]);
-    assert.equal(world.doing.problems().length, 1);
-    assert.match(world.doing.problems()[0]!, /: chegou mensagem nova\.$/);
+    assert.equal(problemsOf(world.doing).length, 1);
+    assert.match(problemsOf(world.doing)[0]!, /: chegou mensagem nova\.$/);
   }
 });
 
@@ -439,9 +440,9 @@ test('a message that comes with the confirmation is in the lists, whichever is r
 
 test('a chat that was seen is read at once and once, and nothing is ever said of it', async () => {
   const said = ({ doing, marking }: World) => [
-    doing.word(),
-    doing.undo(),
-    doing.problems(),
+    wordOf(doing),
+    undoOf(doing),
+    problemsOf(doing),
     marking.waiting,
   ];
   const nothing = [null, null, [], false];
@@ -494,9 +495,58 @@ test('the word of another chat stays, with its undo, when one is seen', async ()
   await world.ready();
   marking.mark(rowOf(main, 1), 'archive', true, true, same);
   marking.saw(rowOf(main, 0));
-  assert.equal(doing.word(), 'Conversa arquivada');
-  doing.undo()!();
+  assert.equal(wordOf(doing), 'Conversa arquivada');
+  undoOf(doing)!();
   assert.equal(rows(world), '0 1');
+});
+
+test('"Desfazer" goes when it is no longer worth anything, and that of another chat stays', async () => {
+  const world = setup([
+    chatOf(0),
+    chatOf(1, { pinnedAt: 5 }),
+    chatOf(2),
+    chatOf(3),
+  ]);
+  const { main, marking, doing, chats } = world;
+  await world.ready();
+  const offered = () =>
+    doing.toasts
+      .snapshot()
+      .filter(({ undo }) => undo)
+      .map(({ text, name }) => `${name}: ${text}`);
+  const unread = 'Pessoa 0: Marcada como não lida';
+  const unpinned = 'Pessoa 1: Conversa desafixada';
+  const other = 'Pessoa 3: Marcada como não lida';
+  const confirm = async () => {
+    while (world.next()) {
+      world.confirm();
+      await world.event();
+    }
+  };
+  marking.mark(rowOf(main, 3), 'mark-read', false, true, same);
+  marking.mark(rowOf(main, 0), 'mark-read', false, true, same);
+  marking.pin(rowOf(main, 1), false, true);
+  await settle();
+  await confirm();
+  assert.deepEqual(offered(), [other, unread, unpinned]);
+  // Opening the chat read it.
+  marking.saw(rowOf(main, 0));
+  assert.deepEqual(offered(), [other, unpinned]);
+  // Archived, it takes no pin.
+  marking.mark(rowOf(main, 1), 'archive', true, true, same);
+  assert.deepEqual(offered(), [other, 'Pessoa 1: Conversa arquivada']);
+  marking.mark(rowOf(main, 2), 'mark-read', false, true, same);
+  await settle();
+  await confirm();
+  assert.equal(offered().length, 3);
+  // The runtime would refuse it now.
+  chats[2]!.incoming = 'new';
+  await world.event();
+  assert.deepEqual(offered(), [other, 'Pessoa 1: Conversa arquivada']);
+  // The account was turned off.
+  marking.forget();
+  assert.deepEqual(offered(), []);
+  assert.deepEqual(problemsOf(doing), []);
 });
 
 test('the open chat stays among the unread ones until another is opened', async () => {
@@ -581,12 +631,12 @@ test('nothing waits of an account that was turned off or taken out', async () =>
     } else world.markings.forget(account);
     assert.deepEqual(world.pendings.of(account).keys, []);
     assert.equal(rows(world), '0 1');
-    assert.equal(world.doing.word(), null);
+    assert.equal(wordOf(world.doing), null);
     assert.equal(marking.waiting, false);
     await world.release('acts');
     // The one that was not asked for yet never is, and nothing is said of the other.
     assert.equal(world.asked.length, 1);
-    assert.deepEqual(world.doing.problems(), []);
+    assert.deepEqual(problemsOf(world.doing), []);
   }
 });
 
@@ -606,7 +656,7 @@ test('a look that fails as the account connects does not lose the next one', asy
   answer();
   await settle();
   assert.equal(rows(world), '0 1');
-  assert.match(world.doing.problems()[0]!, /^Não deu para fixar/);
+  assert.match(problemsOf(world.doing)[0]!, /^Não deu para fixar/);
 
   // With the account down nothing asks by itself.
   world.marking.pin(rowOf(world.main, 1), true, true);
@@ -623,10 +673,10 @@ test('an undo works while the first is on its way, and each has a key of its own
   await world.ready();
   world.state.hold = true;
   world.marking.mark(rowOf(world.main, 0), 'archive', true, true, same);
-  world.doing.undo()!();
+  undoOf(world.doing)!();
   assert.equal(rows(world), '1* 0');
-  assert.equal(world.doing.word(), 'Conversa desarquivada');
-  assert.equal(world.doing.undo(), null);
+  assert.equal(wordOf(world.doing), 'Conversa desarquivada');
+  assert.equal(undoOf(world.doing), null);
   // It goes only after the first, and closing the app now would lose it.
   assert.equal(world.asked.length, 1);
   assert.deepEqual(world.waiting, [true]);
@@ -642,9 +692,9 @@ test('an undo works while the first is on its way, and each has a key of its own
 
   world.marking.pin(rowOf(world.main, 1), false, true);
   assert.equal(rows(world), '0 1');
-  world.doing.undo()!();
+  undoOf(world.doing)!();
   assert.equal(rows(world), '1* 0');
-  assert.deepEqual(world.doing.problems(), []);
+  assert.deepEqual(problemsOf(world.doing), []);
 });
 
 test('of a chat back and forth, what waits for its turn is not asked', async () => {
@@ -676,11 +726,11 @@ test('a fourth pin is told apart, and an older runtime is named', async () => {
   await settle();
   assert.equal(rows(world), '0');
   assert.equal(world.doing.full(), true);
-  assert.deepEqual(world.doing.problems(), []);
+  assert.deepEqual(problemsOf(world.doing), []);
   world.state.fails = { sent: 'no', code: 'INVALID_ARGUMENT' };
   world.marking.pin(rowOf(world.main, 0), true, true);
   await settle();
-  assert.match(world.doing.problems()[0]!, /atualize o runtime/);
+  assert.match(problemsOf(world.doing)[0]!, /atualize o runtime/);
 });
 
 test('without the newest incoming message there is no mark, and one without any says so', async () => {
@@ -704,7 +754,7 @@ test('without the newest incoming message there is no mark, and one without any 
   );
   // Nobody said whether it was read, so there is nothing to go back to.
   world.marking.mark({ ...chat, unread: null }, 'mark-read', true, true, same);
-  assert.equal(world.doing.undo(), null);
+  assert.equal(undoOf(world.doing), null);
 });
 
 test('a menu from before a message hides nothing, not even for a moment', async () => {
@@ -719,7 +769,7 @@ test('a menu from before a message hides nothing, not even for a moment', async 
   mark(before, true);
   assert.equal(rows(world), '0!');
   assert.deepEqual(world.asked, []);
-  assert.match(doing.problems()[0]!, /como lida: chegou mensagem nova/);
+  assert.match(problemsOf(doing)[0]!, /como lida: chegou mensagem nova/);
   mark(rowOf(main, 0), true);
   assert.equal(rows(world), '0');
 });
@@ -835,7 +885,7 @@ test('in any order of clicks, answers and readings, each chat is as it was last 
           wanted,
         );
         assert.equal(new Set(asked.map(({ key }) => key)).size, asked.length);
-        assert.deepEqual(world.doing.problems(), []);
+        assert.deepEqual(problemsOf(world.doing), []);
       },
     ),
     { seed: 20261229, numRuns: 300 },

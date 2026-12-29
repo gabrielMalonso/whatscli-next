@@ -48,16 +48,14 @@ export class Mutes {
     account: string,
     jids: readonly string[],
     lasts: Lasts | null,
-    doing: Pick<Doing, 'confirm' | 'warn'>,
+    doing: Pick<Doing, 'confirm' | 'fail'>,
   ): Promise<void> {
     try {
       this.show(await this.ask(account, jids, lasts));
-      doing.confirm(
-        lasts ? 'Notificações silenciadas' : 'Som das notificações reativado',
-      );
+      doing.confirm(lasts ? 'Conversa silenciada' : 'Som reativado');
     } catch (error) {
       const why = record(error)?.message;
-      doing.warn(
+      doing.fail(
         `Não deu para ${lasts ? 'silenciar' : 'reativar o som'}: ${typeof why === 'string' ? why : 'tente de novo.'}`,
       );
     }

@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import { Doing } from '../actions/doing.ts';
 import type { Snooze } from '../bridge.ts';
 import { Snoozes } from './snoozes.ts';
+import { problemsOf, undoOf, wordOf } from '../toasts/heard.ts';
 
 const minute = 60_000;
 const lid = '7@lid';
@@ -96,7 +97,7 @@ test('undoing another time puts one that came back where it was', async (t: Test
   const doing = new Doing(() => Promise.reject(new Error()), '1');
   await snoozes.set('1', chat, 65 * minute, doing);
   assert.equal(snoozes.back('1', chat), null);
-  doing.undo()!();
+  undoOf(doing)!();
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(snoozes.back('1', chat), 4 * minute);
@@ -111,11 +112,11 @@ test('putting off and bringing back can be undone, and a failure says why', asyn
   const doing = new Doing(() => Promise.reject(new Error()), '1');
   const at = new Date(2026, 11, 30, 9, 0).getTime();
   await snoozes.set('1', chat, at, doing);
-  assert.equal(doing.word(), 'Adiada: amanhã, 9:00');
+  assert.equal(wordOf(doing), 'Adiada: amanhã, 9:00');
   assert.equal(snoozes.until('1', chat), at);
   await snoozes.set('1', chat, null, doing);
-  assert.equal(doing.word(), 'Conversa de volta');
-  doing.undo()!();
+  assert.equal(wordOf(doing), 'Conversa de volta');
+  undoOf(doing)!();
   await Promise.resolve();
   assert.deepEqual(asked, [at, null, at]);
   await Promise.resolve();
@@ -123,7 +124,7 @@ test('putting off and bringing back can be undone, and a failure says why', asyn
   state.fails = true;
   await snoozes.set('1', chat, null, doing);
   assert.equal(snoozes.until('1', chat), at);
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     'Não deu para trazer de volta: Sem espaço.',
   ]);
 });

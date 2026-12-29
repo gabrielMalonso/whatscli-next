@@ -286,7 +286,7 @@ scenario(
     // With the message on screen, the person can.
     await openMenu();
     await page.click('menuitem', 'Marcar como lida');
-    await page.see('Conversa marcada como lida');
+    await page.see('Marcada como lida');
     // The menu from before the message asked for nothing.
     assert.equal(account.actions.length, 1);
     assert.match(String(account.actions[0]!.ifLatestIncoming), /nova/);
@@ -338,11 +338,11 @@ scenario(
     // The name of the row, for a screen reader, keeps the time.
     await findChat(page, /^Dona Marmota \d\d:\d\d /);
     await page.clickOn(read);
-    await page.see('Conversa marcada como lida');
+    await page.see('Marcada como lida');
     assert.deepEqual(await page.all('region', 'Dona Marmota'), []);
     await button('Marcar como não lida');
     await page.click('button', 'Desfazer');
-    await page.see('Conversa marcada como não lida');
+    await page.see('Marcada como não lida');
 
     // The same with the keyboard, which stays in the list when the chat leaves it.
     await filter(page, 'Tudo');
@@ -670,7 +670,7 @@ scenario(
     await page.see('Favoritando…');
     assert.ok(!(await starred('Guarde isto')));
     release();
-    await page.see('Mensagem favoritada: 1');
+    await page.see('Mensagem favoritada');
     assert.ok(await starred('Guarde isto'));
     assert.ok(!(await starred('E isto também')));
 
@@ -689,11 +689,11 @@ scenario(
 
     await choose();
     await page.click('button', 'Desfavoritar');
-    await page.see('Mensagens desfavoritadas: 2');
+    await page.see('2 mensagens desfavoritadas');
     assert.ok(!(await starred('Guarde isto')));
     assert.deepEqual(stars(), [true, true, false, false]);
     await page.click('button', 'Desfazer');
-    await page.see('Mensagens favoritadas: 2');
+    await page.see('2 mensagens favoritadas');
     assert.ok(await starred('Guarde isto'));
     assert.deepEqual(stars(), [true, true, false, false, true, true]);
 
