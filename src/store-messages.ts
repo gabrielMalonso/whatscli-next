@@ -586,6 +586,17 @@ export class StoredMessages {
     return target && { target, content };
   }
 
+  /** Leaves an edit envelope out of the listings and the search. */
+  hideEdit(key: WAMessageKey): void {
+    const identity = encode(this.deletionKey(key));
+    this.store.set('resolved-message-edit', identity, true);
+    const row = this.messageRow(key);
+    if (row)
+      this.store
+        .statement('DELETE FROM message_text WHERE message_rowid=?')
+        .run(Number(row.rowid));
+  }
+
   /** Whether an edit replaced the content of this stored message. */
   isEdited(key: WAMessageKey): boolean {
     return (

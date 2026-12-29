@@ -60,6 +60,7 @@ export const icon = {
   forward: '\u{f0496}',
   reaction: '\u{f01f2}',
   deleted: '\u{f01b4}',
+  edited: '\u{f03eb}',
 };
 
 type Hit = {
