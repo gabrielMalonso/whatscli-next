@@ -88,6 +88,13 @@ export class Player {
   readonly of = (key: string): Playing | null =>
     this.view?.key === key ? this.view : null;
 
+  /** Where it is at this moment, in seconds: `time` is told only a few times in each one. */
+  readonly timeOf = (key: string): number => {
+    const { view, from, sound } = this;
+    if (view?.key !== key) return 0;
+    return from || !sound.src ? view.time : sound.currentTime;
+  };
+
   readonly isBroken = (key: string): boolean => this.broken.has(key);
 
   /** Plays, pauses or goes on. `next` finds what follows. */

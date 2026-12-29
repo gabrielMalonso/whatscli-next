@@ -1,0 +1,431 @@
+/* An audio, its drawing, and its words. */
+.conversation {
+  /* One line. The bubble has the width of it, whatever else is in the message, and `.meta` is at
+     its end when both fit: see .audio-in, below. */
+  .audio {
+    --start: calc(var(--space) * 4.5);
+    --slot: calc(var(--space) * 3.5);
+    position: relative;
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    min-height: var(--start);
+    /* Its button is as close to the edge as a quote. */
+    margin-left: calc(var(--bubble-top) - var(--bubble-side));
+    user-select: none;
+  }
+
+  .audio > button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--slot);
+    height: var(--slot);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+  }
+
+  .audio > .play {
+    width: var(--start);
+    height: var(--start);
+    --plate: var(--selected);
+  }
+
+  .audio .play .icon {
+    width: var(--icon-menu);
+    height: var(--icon-menu);
+    fill: currentcolor;
+  }
+
+  /* Not heard yet. */
+  .audio.unheard .play:not(:disabled) {
+    background: var(--main);
+    color: var(--on-main);
+  }
+
+  .audio.unheard .play:not(:disabled):hover {
+    background: var(--main-over);
+  }
+
+  /* Over the play button, whose drawing it takes the place of. */
+  .audio .loading {
+    position: absolute;
+    left: calc((var(--start) - var(--icon-menu)) / 2);
+    width: var(--icon-menu);
+    height: var(--icon-menu);
+    pointer-events: none;
+  }
+
+  .audio :is(.wave, .track, .trouble) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .audio .track {
+    height: var(--start);
+  }
+
+  .audio .trouble {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) * 0.75) var(--space);
+    align-items: center;
+    padding: 0;
+    background: none;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+    line-height: var(--icon);
+    text-align: start;
+  }
+
+  /* The time alone, and while it plays the speed under it. All of it is the button. */
+  .audio .clock {
+    position: relative;
+    display: grid;
+    flex: none;
+    align-content: center;
+    height: var(--start);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--icon);
+    text-align: end;
+  }
+
+  .audio .rate {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--message-soft);
+    font-size: var(--font-size-time);
+    font-weight: var(--font-weight-strong);
+    line-height: var(--icon);
+    text-align: end;
+  }
+
+  .audio .rate::after {
+    position: absolute;
+    inset: 0 calc(var(--space) / -2);
+    border-radius: var(--radius-small);
+    content: '';
+  }
+
+  .audio .clock:has(.rate:hover) {
+    color: var(--text);
+  }
+
+  .audio .rate:hover {
+    color: inherit;
+  }
+
+  /* As wide as the button of the words, which a song has not. */
+  .audio .kind {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--slot);
+    color: var(--message-soft);
+  }
+
+  /* On its way: in the place of the play button, and with room for that of the words. */
+  .audio .kind:first-child {
+    width: var(--start);
+  }
+
+  .audio .kind:first-child ~ .clock {
+    margin-right: calc(var(--slot) + var(--space));
+  }
+
+  .track .ribbon {
+    overflow: visible;
+    stroke: none;
+  }
+
+  .ribbon stop {
+    stop-color: var(--wave);
+    transition: stop-color var(--passing);
+  }
+
+  .unheard .ribbon stop:not(.played) {
+    stop-color: var(--main-text);
+  }
+
+  .ribbon .played {
+    stop-color: var(--text);
+  }
+
+  .track {
+    position: relative;
+    touch-action: none;
+    width: 100%;
+    height: calc(var(--icon) * 1.75);
+    border-radius: var(--radius-small);
+  }
+
+  .audio .wave .track {
+    cursor: pointer;
+  }
+
+  .track:has(:focus-visible) {
+    outline: var(--separator) solid var(--focus);
+  }
+
+  .track svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--wave);
+    stroke-linecap: round;
+    stroke-width: 2px;
+  }
+
+  .track path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .track .played {
+    stroke: var(--text);
+  }
+
+  /* The bars are the picture of it, and take the pointer; it brings the keyboard. */
+  .track input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* The audio and its hour in one line, or in two where they do not fit. The rest is over it or
+     under it, as wide as the bubble. */
+  .bubble.audio-in {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space);
+    align-content: flex-start;
+    align-items: center;
+    width: calc(var(--audio-width) + 2 * var(--bubble-side));
+  }
+
+  .audio-in > * {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  /* There, two margins do not become one. */
+  .bubble.audio-in > :is(.author, .forwarded) + .quote {
+    margin-top: calc(var(--bubble-parts) - var(--bubble-lines));
+  }
+
+  .audio-in > .audio {
+    flex-basis: var(--audio-least);
+  }
+
+  .audio-in > .meta {
+    flex: none;
+    margin-left: auto;
+    /* On the line of the time. */
+    font-size: var(--font-size-small);
+    line-height: var(--icon);
+  }
+
+  /* What is said in words has a line of its own. */
+  .audio-in > .meta:has(.unconfirmed, [role='status']) {
+    flex-basis: 100%;
+    order: 2;
+    margin-top: calc(var(--space) / 2);
+  }
+
+  /* How it goes, of one on its way, is under that line. */
+  .audio-in > :is(.arriving, .trouble) {
+    order: 1;
+    margin-top: var(--space);
+  }
+
+  .audio-in > .coming {
+    position: absolute;
+  }
+
+  .writing path {
+    stroke-dasharray: 18;
+    animation: media-writing 1s ease-in-out infinite;
+  }
+
+  .writing path:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+
+  .writing path:last-child {
+    animation-delay: 0.24s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .writing path {
+      animation: none;
+      opacity: 0.5;
+    }
+  }
+
+  .transcript button:enabled:hover {
+    background: var(--selected);
+    color: var(--text);
+  }
+
+  .transcript {
+    order: 1;
+    margin-top: var(--space);
+  }
+
+  .words-in {
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .words-in p {
+    margin: 0;
+  }
+
+  .words-in p + p {
+    margin-top: var(--space);
+  }
+
+  .words-in .part {
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .words-in .part:hover {
+    background: var(--selected);
+  }
+
+  /* What is said now stands out from the rest. */
+  .words-in .playing {
+    color: var(--message-soft);
+  }
+
+  .words-in .now {
+    color: var(--text);
+  }
+
+  .words-in .none {
+    color: var(--message-soft);
+  }
+
+  .words-in.cut {
+    max-height: 6lh;
+    overflow: clip;
+  }
+
+  .words-in.long {
+    mask: linear-gradient(var(--text) 60%, transparent);
+  }
+
+  .transcript button {
+    display: flex;
+    align-items: center;
+    padding: calc(var(--space) * 0.75) var(--space);
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: inherit;
+    font-size: var(--font-size-small);
+  }
+
+  /* The words, with their copy beside the first line and the rest under them. */
+  .transcript.said {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 calc(var(--space) / 2);
+    align-items: start;
+  }
+
+  .transcript.said > button {
+    margin: calc(-0.5 * var(--space)) calc(-1 * var(--space)) 0 0;
+    color: var(--message-soft);
+  }
+
+  .transcript.said > .whole {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin: calc(var(--space) / 4) 0 0 calc(-1 * var(--space));
+    font-weight: var(--font-weight-strong);
+  }
+
+  .transcript.failed {
+    display: flex;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+    user-select: none;
+  }
+
+  .transcript.failed > span {
+    flex: 1;
+  }
+
+  .transcript.failed button {
+    flex: none;
+    color: var(--text);
+    font-weight: var(--font-weight-strong);
+  }
+
+  /* A picture of words that close. */
+  .words-leave {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    pointer-events: none;
+  }
+
+  /* Opened by a click, as `unfold.ts` says with this: from the first word to the last. */
+  [data-unfolds] {
+    .words-in {
+      animation: media-words calc(var(--time-words) * 0.7) var(--ease);
+    }
+
+    .in-turn {
+      animation: media-word calc(var(--time-words) * 0.4) ease-out backwards;
+      animation-delay: calc(var(--at) * var(--time-words) * 0.6);
+    }
+
+    .transcript button {
+      animation: motion-show calc(var(--time-words) * 0.4) ease-out backwards;
+      animation-delay: calc(var(--time-words) * 0.6);
+    }
+  }
+}
+
+/* Written from the start, there for a moment, and away by the end. */
+@keyframes media-writing {
+  from {
+    stroke-dashoffset: 18;
+  }
+
+  45%,
+  70% {
+    stroke-dashoffset: 0;
+  }
+
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+
+/* Color, and not opacity, which would make a layer of each word. */
+@keyframes media-word {
+  from {
+    color: transparent;
+  }
+}
+
+@keyframes media-words {
+  from {
+    transform: translateY(var(--space));
+  }
+}

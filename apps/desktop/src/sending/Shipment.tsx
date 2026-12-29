@@ -1,11 +1,16 @@
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+} from 'react';
 import type { CSSProperties } from 'react';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { Card, End } from '../media/Card.tsx';
 import { duration, levelsOf, ratioOf } from '../media/look.ts';
-import { Bars, cardBars } from '../media/Track.tsx';
+import { Ribbon } from '../media/Ribbon.tsx';
 import type { Shipment, Shipping } from './shipping.ts';
 import './sending.css';
 
@@ -88,6 +93,8 @@ export function ShipmentBody({ message }: { message: Message }) {
   const item = useSyncExternalStore(shipping.subscribe, () =>
     shipping.find(message.key),
   );
+  const spoken = item?.file.voice ?? null;
+  const levels = useMemo(() => levelsOf(spoken), [spoken]);
   if (!item) return null;
   const { kind, picture, voice, seconds } = item.file;
   const { step, refusal } = item;
@@ -99,15 +106,15 @@ export function ShipmentBody({ message }: { message: Message }) {
     return (
       <>
         <div className="audio">
+          <span className="kind">
+            <Icon name="audio" label="Mensagem de voz" />
+          </span>
           <div className="track">
-            <Bars levels={levelsOf(voice, cardBars)} />
+            <Ribbon levels={levels} />
           </div>
-          <div className="controls">
-            <span className="kind">
-              <Icon name="audio" label="Mensagem de voz" />
-            </span>
+          <span className="clock">
             <span className="length">{duration(seconds ?? 0)}</span>
-          </div>
+          </span>
         </div>
         {refused}
         {going && <Leaving item={item} shipping={shipping} />}

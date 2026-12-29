@@ -28,6 +28,7 @@ import { Sound } from './Sound.tsx';
 import { Transcript } from './Transcript.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
+import './audio.css';
 import './grow.css';
 
 /** The files of the open chat for the rows inside, and what is opened from them. */

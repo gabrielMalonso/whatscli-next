@@ -4,6 +4,8 @@ import { Icon } from '../list/icons.tsx';
 import { arrive, glide } from './arrive.ts';
 import type { Place, Target } from './history.ts';
 import type { Item } from './message.ts';
+import { unfold } from './unfold.ts';
+import type { Unfolding } from './unfold.ts';
 import {
   extendDown,
   extendUp,
@@ -43,8 +45,12 @@ type Anchor = Pick<Place, 'key' | 'bottom'>;
 type Held = {
   element: Element;
   top: number;
-  /** Whether what opens under it is brought to the screen. */
+  /** Whether what opens under it is brought to the screen, with a movement. */
   reveal: boolean;
+  /** How high its bubble was, as it was seen. */
+  tall: number;
+  /** How far from its place it was seen, once what opened was brought to the screen. */
+  by: number;
   /** Where the scroll and the sizes of the area were left. Any other scroll is of the person. */
   scroll: number;
   area: string;
@@ -81,16 +87,25 @@ export class Scroller extends Component<Props, State> {
    * that came with it, so sizes come first: the place moved, not the person.
    */
   private readonly check = (): void => {
-    if (this.sizesNow() !== this.arranged) this.restore(this.anchor);
-    else if (this.held && this.held.scroll !== this.area.current!.scrollTop)
-      this.held = null;
+    const same = () => this.sizesNow() === this.arranged;
+    const scrolled = this.held?.scroll !== this.area.current!.scrollTop;
+    // Nothing is measured while it moves. Anything else that happens is the end of it.
+    if (this.unfolding && same() && !scrolled) return;
+    this.rest();
+    if (!same()) this.restore(this.anchor ?? this.leftNow());
+    else if (scrolled) this.held = null;
     this.settle();
+    this.unfold();
   };
   private readonly sizes = new ResizeObserver(this.check);
   /** Where the person is, or null at the end. */
   private anchor: Anchor | null = this.props.place;
   private arranged = '';
+  /** Where the scroll was left, and the end of it then. */
+  private scroll = 0;
+  private end = 0;
   private held: Held | null = null;
+  private unfolding: Unfolding | null = null;
   /** The newest row of the last drawing, and where it was, when it is not the newest any more. */
   private newest: { key: string; top: number } | null = null;
   /** Where the row of a new target was in the last drawing. */
@@ -129,6 +144,7 @@ export class Scroller extends Component<Props, State> {
   }
 
   override componentWillUnmount(): void {
+    this.rest();
     this.sizes.disconnect();
   }
 
@@ -148,7 +164,7 @@ export class Scroller extends Component<Props, State> {
       ? { key: key!, top: row.getBoundingClientRect().top }
       : null;
     // A new size can draw again before `check` hears of it. The rows moved then, not the person.
-    const sized = this.sizesNow() !== this.arranged;
+    const sized = this.sizesNow() !== this.arranged || this.unfolding !== null;
     if (this.state.leftAt !== null) return sized ? this.anchor : this.find();
     // And anything else can, before `check` hears that the person left the end.
     const { scrollHeight, scrollTop, clientHeight } = this.area.current!;
@@ -162,8 +178,12 @@ export class Scroller extends Component<Props, State> {
     anchor: Anchor | null,
   ): void {
     const { target } = this.state;
-    if (props.items !== this.props.items || target !== before.target)
-      this.held = null;
+    const changed =
+      props.items !== this.props.items || target !== before.target;
+    // Only what the scroller knows of itself, such as that the end is no longer on screen.
+    if (this.unfolding && !changed && this.sizesNow() === this.arranged) return;
+    this.rest();
+    if (changed) this.held = null;
     const goes = target !== null && target !== before.target;
     const left = anchor !== null && this.state.leftAt === null;
     this.arrange(anchor, goes);
@@ -245,24 +265,58 @@ export class Scroller extends Component<Props, State> {
 
   readonly hold = (element: Element, reveal = false): void => {
     const area = this.area.current!;
+    const [top, tall] = [this.topOf(element), tallOf(element)];
+    // Halfway, it goes on from where it is seen, also when nothing changes of height now.
+    this.rest();
+    area.scrollTop += this.topOf(element) - top;
     this.held = {
       element,
-      top: this.topOf(element),
+      top,
       reveal,
+      tall,
+      by: 0,
       scroll: area.scrollTop,
       area: areaSize(area),
     };
   };
 
+  /** Everything in its place. */
+  private rest(): void {
+    this.unfolding?.end();
+    this.unfolding = null;
+  }
+
+  /** Once all is in its place and noted, what a click opened or closed goes there. */
+  private unfold(): void {
+    const { held } = this;
+    const row = held?.element.closest<HTMLElement>('[data-key]');
+    const bubble = held?.element.closest<HTMLElement>('.bubble');
+    if (!held?.reveal || !row || !bubble) return;
+    const { tall, by } = held;
+    held.tall = tallOf(held.element);
+    held.by = 0;
+    const area = this.area.current!.getBoundingClientRect();
+    this.unfolding = unfold(row, bubble, { tall, by }, area, () => {
+      this.unfolding = null;
+      // Something in the row can be new, which its fixed height hid.
+      this.check();
+    });
+  }
+
   /** Puts what is held back in its place. False when nothing is. */
   private keepHeld(): boolean {
     const area = this.area.current!;
     const { held } = this;
-    if (!held?.element.isConnected || held.area !== areaSize(area)) {
+    if (
+      (held && this.leaves(held.scroll)) ||
+      !held?.element.isConnected ||
+      held.area !== areaSize(area)
+    ) {
       this.held = null;
       return false;
     }
     const topNow = () => this.topOf(held.element);
+    const { top: seen } = held;
     area.scrollTop += topNow() - held.top;
     const row = held.element.closest('[data-key]');
     if (held.reveal && row) {
@@ -276,8 +330,28 @@ export class Scroller extends Component<Props, State> {
         area.scrollTop += Math.min(under, Math.max(0, top - box.top));
       held.top = topNow();
     }
+    held.by = seen - topNow();
     held.scroll = area.scrollTop;
     return true;
+  }
+
+  /**
+   * Whether the person scrolled from there and nobody told it yet. What got shorter scrolls too,
+   * but only to the end.
+   */
+  private leaves(from: number): boolean {
+    const { scrollTop, scrollHeight, clientHeight } = this.area.current!;
+    return scrollTop !== from && scrollHeight - scrollTop - clientHeight > 1;
+  }
+
+  /** Where the person went from the end, in the same moment as a row got another height. */
+  private leftNow(): Anchor | null {
+    const area = this.area.current!;
+    // Another size of the window, or a zoom, scrolls by itself.
+    const rowOnly = this.arranged.startsWith(`${areaSize(area)},`);
+    // Not who was still coming to the end, or past it, as a Mac goes for a moment.
+    const left = this.end - area.scrollTop > nearEnd;
+    return rowOnly && left && this.leaves(this.scroll) ? this.find() : null;
   }
 
   private restore(anchor: Anchor | null): void {
@@ -299,6 +373,8 @@ export class Scroller extends Component<Props, State> {
     const area = this.area.current!;
     const { items, hasOlder, onOlder, onPlace } = this.props;
     this.arranged = this.sizesNow();
+    this.scroll = area.scrollTop;
+    this.end = area.scrollHeight - area.clientHeight;
     const [start, end] = rangeOf(items, this.state);
     const above = area.scrollTop;
     const below = area.scrollHeight - above - area.clientHeight;
@@ -331,6 +407,7 @@ export class Scroller extends Component<Props, State> {
   };
 
   readonly toEnd = (): void => {
+    this.rest();
     this.held = null;
     this.setState({ first: null, last: null, leftAt: null });
   };
@@ -381,6 +458,9 @@ export class Scroller extends Component<Props, State> {
     );
   }
 }
+
+const tallOf = (element: Element): number =>
+  element.closest('.bubble')?.getBoundingClientRect().height ?? 0;
 
 const areaSize = ({ clientWidth, clientHeight }: HTMLElement): string =>
   `${clientWidth},${clientHeight}`;

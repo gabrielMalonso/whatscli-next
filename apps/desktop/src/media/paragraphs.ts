@@ -36,6 +36,39 @@ export function paragraphsOf<One extends Piece>(
   return found;
 }
 
+/** The words that show one after the other. The rest of a long text comes with the last of them. */
+const following = 60;
+
+/**
+ * When each word shows, as a part of the time that all of them take, from the place of the first
+ * one of `text` in the whole. A short text takes less. Spaces stay with the word before them.
+ */
+export function inTurn(
+  text: string,
+  first: number,
+  total: number,
+): { text: string; at: number }[] {
+  const words = text.match(/\S+\s*/g) ?? [];
+  const alone = words.slice(0, Math.max(0, following - first));
+  const rest = words.slice(alone.length).join('');
+  const last = Math.max(24, Math.min(total, following)) - 1;
+  const turns = alone.map((text, at) => ({ text, at: (first + at) / last }));
+  return rest ? [...turns, { text: rest, at: 1 }] : turns;
+}
+
+/** Where the first word of each piece is, and how many there are. */
+export function placesOf(pieces: readonly Piece[]) {
+  let total = 0;
+  const first = new Map(
+    pieces.map((piece) => {
+      const place = total;
+      total += piece.text.match(/\S+/g)?.length ?? 0;
+      return [piece, place];
+    }),
+  );
+  return { first, total };
+}
+
 /** Which piece is said at this second, or -1 before the first. */
 export const pieceAt = (
   pieces: readonly { start: number }[],

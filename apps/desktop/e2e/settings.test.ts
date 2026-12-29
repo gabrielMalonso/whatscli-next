@@ -180,8 +180,9 @@ scenario(
         return !!area && area.scrollHeight > 2 * area.clientHeight;
       }),
     );
+    // In the middle of a tall message: with its upper edge there, a pixel could show the one above.
     await page.run(() => {
-      document.querySelector('.conversation .area')!.scrollTop -= 300;
+      document.querySelector('.conversation .area')!.scrollTop -= 200;
     });
     await page.drawn();
     const place = (await position(page))!;

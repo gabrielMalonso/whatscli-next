@@ -235,11 +235,13 @@ test('every token that is used exists, and every token of the theme is used', ()
   const defined = names(theme, /^ +(--[\w-]+):/gm);
   // Set by the piece that uses it, here or in its `style`.
   const own = names(
-    `${all}\n--ratio: 1; --part: 1; --there: 1; --there-cut: 1; --there-mark: 1; --by: 1`,
+    `${all}\n--ratio: 1; --part: 1; --there: 1; --there-cut: 1; --there-mark: 1; --by: 1; --at: 1`,
     /(--[\w-]+):/g,
   );
-  // Read by the list and the settings themselves.
-  const read = [...defined].filter((name) => /^--(row|choice)-/.test(name!));
+  // Read by the list, the settings and the audios themselves.
+  const read = [...defined].filter((name) =>
+    /^--(row-|choice-|time-words-back|ease-words|lens|ripple)/.test(name!),
+  );
   assert.deepEqual(
     [...used].filter((name) => !defined.has(name) && !own.has(name)),
     [],
@@ -446,6 +448,10 @@ test('every text of the theme can be read on what is behind it, in each color of
       [text],
     ]),
   ];
+  // A drawing, and not a text: the part of an audio that was not played yet.
+  pairs.push(
+    ...bubbles.map(([bubble]): [string[], string[]] => [[bubble!], ['wave']]),
+  );
   const faint = backgrounds.flatMap((background) =>
     mains.flatMap(([main, color]) => {
       const known: Colors = new Map(
@@ -460,8 +466,8 @@ test('every text of the theme can be read on what is behind it, in each color of
             light([...behind, text], known),
           ].sort((one, other) => one - other);
           const contrast = (high! + 0.05) / (low! + 0.05);
-          // WCAG AA for text of a normal size.
-          return contrast < 4.5
+          // WCAG AA for text of a normal size, and for what is drawn.
+          return contrast < (text === 'wave' ? 3 : 4.5)
             ? [
                 `${main} on ${background.name}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
               ]

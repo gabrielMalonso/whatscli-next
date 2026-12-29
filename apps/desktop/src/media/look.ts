@@ -143,19 +143,17 @@ export function paperOf(media: MediaInfo): {
   };
 }
 
-/** `bars` levels from 0 to 1. Without a waveform, all of them are low. */
-export function levelsOf(waveform: string | null, bars: number): number[] {
+/** The levels that came with an audio, from 0 to 1. None when it has no waveform. */
+export function levelsOf(waveform: string | null): number[] {
   let bytes = '';
   try {
     bytes = atob(waveform ?? '');
   } catch {
     // Said by the sender: anything can be there.
   }
-  const top = Math.max(1, ...Array.from(bytes, (byte) => byte.charCodeAt(0)));
-  return Array.from({ length: bars }, (_, bar) => {
-    const at = Math.floor((bar * bytes.length) / bars);
-    return bytes ? bytes.charCodeAt(at) / top : 0;
-  });
+  const levels = Array.from(bytes, (byte) => byte.charCodeAt(0));
+  const top = Math.max(1, ...levels);
+  return levels.map((level) => level / top);
 }
 
 /** Minutes and seconds, as WhatsApp writes the length of an audio. */
