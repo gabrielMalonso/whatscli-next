@@ -78,7 +78,7 @@ async fn main() -> Result<(), Failure> {
     println!("Start it with ! to change how the account answers: 1 !normal, 1 !slow 5 (seconds),");
     println!("!refuse, !uncertain, !lost (sent, but no answer),");
     println!("!not-uploaded (a file does not get to WhatsApp), !offline, !online,");
-    println!("!read (everything, on the phone),");
+    println!("!read (everything, on the phone), !seen (everyone in the groups read yours),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -129,6 +129,7 @@ fn obey(world: &mut World, order: &str) -> bool {
         "offline" => world.set_online(false),
         "online" => world.set_online(true),
         "read" => world.read_all(),
+        "seen" => world.see_all(),
         "split" => world.set_joined(false),
         "join" => world.set_joined(true),
         _ => return false,

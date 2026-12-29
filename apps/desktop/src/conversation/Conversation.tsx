@@ -202,6 +202,7 @@ function Open({
   const closeMenu = useCallback(() => setMenu(null), []);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
+  const group = jid.endsWith('@g.us');
   const itemsFor = (message: Message): MenuItem[] => {
     const target = reactable(message, chat);
     const reactions = target
@@ -245,6 +246,15 @@ function Open({
               label: 'Copiar',
               icon: 'copy' as const,
               run: () => void copyText(text, doing),
+            },
+          ]
+        : []),
+      ...(group && message.fromMe && message.id && !message.deletion
+        ? [
+            {
+              label: 'Dados da mensagem',
+              icon: 'info' as const,
+              run: () => onPanel(message),
             },
           ]
         : []),
@@ -299,7 +309,6 @@ function Open({
           name: people.name(participant ?? jid),
           tone: hue(participant ?? jid),
         };
-  const group = jid.endsWith('@g.us');
   const row = (item: Item) => {
     const { message } = item;
     const quoted = message?.quote?.participant ?? null;
@@ -532,7 +541,12 @@ function Open({
       </section>
       {panel && (
         <Panel
-          kind={panel}
+          kind={
+            typeof panel === 'object'
+              ? // As it is now: more people can have read it.
+                (messages.find(({ key }) => key === panel.key) ?? panel)
+              : panel
+          }
           whose={whose}
           account={account}
           people={people}

@@ -6,7 +6,9 @@ import {
   seesLast,
   seesMessage,
 } from './support/conversation.ts';
+import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
 
 scenario(
   'the bar of a chat opens who it is, and a group says how many it has only with a connection',
@@ -120,5 +122,43 @@ scenario(
         assert.equal(await draft(page), written);
       }
     }
+  },
+);
+
+scenario(
+  'a message of yours in a group says how many were seen to receive and read it',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    /** The newest one of this account. */
+    const own = () =>
+      until('a message of its own', () =>
+        page.run(
+          () =>
+            ([...document.querySelectorAll('.bubble')].findLast((bubble) =>
+              bubble.querySelector(
+                '[aria-label="Enviada"], [aria-label="Entregue"]',
+              ),
+            ) ?? null) as unknown as Element | null,
+        ),
+      );
+    await openChat(page, 'Clube do Balão');
+    await page.rightClick(await own());
+    await page.click('menuitem', 'Dados da mensagem');
+    const panel = await page.find('region', 'Dados da mensagem');
+    await page.see('Chegou sim, pode buscar quando quiser', panel);
+    await page.see('Entregue a 3', panel);
+    await account.order('seen');
+    await page.see('Lida por 11', panel);
+    await page.see('Entregue a 11', panel);
+    await page.press('Escape');
+    await page.gone('region', 'Dados da mensagem');
+    assert.deepEqual(account.actions, []);
+
+    // The ticks say it to one person.
+    await openChat(page, 'Baronesa Abacate');
+    await page.rightClick(await own());
+    await page.find('menuitem', 'Copiar');
+    assert.deepEqual(await page.all('menuitem', 'Dados da mensagem'), []);
   },
 );

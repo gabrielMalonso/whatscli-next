@@ -24,6 +24,18 @@ impl World {
         }
     }
 
+    /// Everyone in the groups reads the account's messages there.
+    pub fn see_all(&mut self) {
+        for chat in &mut self.chats {
+            for row in &mut chat.messages {
+                if chat.jid.ends_with("@g.us") && row["fromMe"] == true {
+                    row["receipts"] = json!({ "delivered": 11, "read": 11 });
+                }
+            }
+        }
+        self.log("participant-receipts", json!([]));
+    }
+
     /// Nobody knows whether the chat was read.
     pub fn forget_unread(&mut self, jid: &str) {
         if let Some(chat) = self.chat_mut(jid) {
