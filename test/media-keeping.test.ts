@@ -177,6 +177,25 @@ function runtime(
       }
       assert.fail(`Not reached: ${JSON.stringify(last)}`);
     },
+    /**
+     * Until this many downloads were asked for and each failure is noted. The next try counts from
+     * that note, so a clock that moves before it moves too early.
+     */
+    async failures(count: number) {
+      const db = new DatabaseSync(join(directory, 'probe.sqlite'), {
+        readOnly: true,
+      });
+      try {
+        const noted = db.prepare(
+          'SELECT coalesce(sum(attempts), 0) AS count FROM media_messages',
+        );
+        await settled(
+          () => asked.length === count && noted.get()!.count === count,
+        );
+      } finally {
+        db.close();
+      }
+    },
     advance(ms: number) {
       state.now += ms;
       for (const entry of [...later])
@@ -307,19 +326,13 @@ test('trouble with the network is tried again later, each time after longer', as
     messages: [message('a')],
     answer: () => new Response(null, { status: 503 }),
   });
-  const asked = async (count: number) => {
-    for (let turn = 0; turn < 300 && live.asked.length < count; turn++)
-      await delay(5);
-    await delay(20);
-    assert.equal(live.asked.length, count);
-  };
-  await asked(1);
+  await live.failures(1);
   live.advance(59_000);
-  await asked(1);
+  await live.failures(1);
   live.advance(1_000);
-  await asked(2);
+  await live.failures(2);
   live.advance(60_000);
-  await asked(2);
+  await live.failures(2);
   live.state.answer = () => undefined;
   live.advance(9 * 60_000);
   await live.until({ files: 1, queued: 0 });
@@ -329,8 +342,7 @@ test('content that is not what the message declares is not kept', async () => {
   const live = runtime({
     messages: [message('a', picture('a', { declared: 'something else' }))],
   });
-  for (let turn = 0; turn < 300 && !live.asked.length; turn++) await delay(5);
-  await delay(20);
+  await live.failures(1);
   await live.until({ files: 0, queued: 1 });
   assert.deepEqual(readdirSync(join(live.directory, 'media', 'incoming')), []);
   // Who asks for it still gets what WhatsApp has, as before.
@@ -537,7 +549,7 @@ test('new media come also after the computer slept through a retry', async () =>
     messages: [message('a')],
     answer: () => new Response(null, { status: 503 }),
   });
-  await settled(() => live.asked.length === 1);
+  await live.failures(1);
   // The clock moved, the timer did not.
   live.state.now += 3 * 3_600_000;
   live.state.answer = () => undefined;
@@ -622,9 +634,9 @@ test('when WhatsApp refuses for being too much, the whole queue waits', async ()
     messages: names.map((name) => message(name)),
     answer: () => new Response(null, { status: 429 }),
   });
-  await settled(() => live.asked.length === 1);
+  await live.failures(1);
   live.receive(message('one-more'));
-  await settled(() => live.asked.length === 1);
+  await live.failures(1);
   live.state.answer = () => undefined;
   live.advance(60_000);
   await live.until({ files: 21, queued: 0 });
@@ -672,7 +684,7 @@ test('a file that never matches its message is given up soon', async () => {
     messages: [message('a', picture('a', { declared: 'something else' }))],
   });
   for (const [turn, wait] of [60_000, 600_000].entries()) {
-    await settled(() => live.asked.length === turn + 1);
+    await live.failures(turn + 1);
     live.advance(wait);
   }
   await live.until({ failed: 1, queued: 0 });
@@ -745,7 +757,7 @@ test('a clock set back does not stretch a pause', async () => {
     messages: [message('a')],
     answer: () => new Response(null, { status: 429 }),
   });
-  await settled(() => live.asked.length === 1);
+  await live.failures(1);
   live.state.now -= 30 * 3_600_000;
   live.state.answer = () => undefined;
   live.receive(message('b'));
@@ -787,12 +799,12 @@ test('one bad transfer after trouble with the network does not give a file up', 
     messages: [message('a')],
     answer: () => new Response(null, { status: 503 }),
   });
-  await settled(() => live.asked.length === 1);
+  await live.failures(1);
   live.advance(60_000);
-  await settled(() => live.asked.length === 2);
+  await live.failures(2);
   live.state.answer = () => new Response(Buffer.alloc(64));
   live.advance(600_000);
-  await settled(() => live.asked.length === 3);
+  await live.failures(3);
   live.state.answer = () => undefined;
   live.advance(3_600_000);
   await live.until({ files: 1, failed: 0 });
