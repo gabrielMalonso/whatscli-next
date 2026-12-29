@@ -227,8 +227,12 @@ scenario(
     account.loseAnswerTo('forward');
     const answer = account.holdAnswersTo('request');
     await page.click('button', 'Enviar', dialog);
+    // Marking the chat read asks one too, of its own key.
     await until('the question about the first', () =>
-      account.commands.some(({ command }) => command === 'request'),
+      account.commands.some(
+        ({ command, key }) =>
+          command === 'request' && key === account.actions[0]?.key,
+      ),
     );
     assert.equal(account.actions.length, 1);
     await world.pressClose();
