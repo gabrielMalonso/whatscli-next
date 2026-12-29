@@ -2,7 +2,7 @@
 
 ## Scope and invariants
 
-- Before changing behavior, check [docs/decisions.md](docs/decisions.md). It is long: list its sections with `grep '^## '`, read the one of your subject, and search the rest for the command or field you change. Changing a decision needs the owner's approval and an update there in the same PR.
+- Before changing behavior, check [docs/decisions.md](docs/decisions.md). It is long: list its sections with `grep '^## '`, read "Scope", "Output contract" and the one of your subject, and search the rest for the command or field you change. Changing a decision needs the owner's approval and an update there in the same PR.
 - When the CLI and WhatsApp Web disagree about a chat state, follow [docs/internals/web-parity.md](docs/internals/web-parity.md): observe, classify the difference, decide with the owner, then test offline.
 - Keep this a small, generic WhatsApp CLI for agents. Organization rules, approved-contact lists, scheduling, customer records and downstream integrations belong in their own repositories.
 - Use the pinned Baileys API. Do not introduce another SDK abstraction, plugin framework, elaborate drafts system or multiple-account orchestration. `apps/desktop` only shows several runtimes, as a client of each; this rule still holds for the CLI.
