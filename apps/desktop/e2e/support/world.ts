@@ -132,6 +132,11 @@ export class World {
     return join(this.root, 'muted.json');
   }
 
+  /** Where the app keeps what was chosen in the settings. */
+  get preferences(): string {
+    return join(this.root, 'preferences.json');
+  }
+
   /** The addresses that the app gave to the browser. */
   get opened(): string[] {
     const file = join(this.root, 'opened');

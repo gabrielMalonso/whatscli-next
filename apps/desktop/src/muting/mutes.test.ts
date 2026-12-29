@@ -28,10 +28,12 @@ test('a chat is muted in its account, under any address, until its time', (t: Te
   assert.equal(told, 1);
   assert.ok(mutes.has('1', ['12025550101@s.whatsapp.net']));
   assert.ok(!mutes.has('2', ['7@lid']));
+  assert.equal(mutes.snapshot().length, 2);
   t.mock.timers.tick(8 * hour);
   // Whoever shows it hears that it is over.
   assert.equal(told, 2);
   assert.ok(!mutes.has('1', ['7@lid']) && mutes.has('1', ['8@lid']));
+  assert.deepEqual(mutes.snapshot(), [mute('1', ['8@lid'], null)]);
 });
 
 test('it shows what was kept, and says why when it was not', async () => {

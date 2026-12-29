@@ -7,20 +7,16 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::account::{Account, AccountState, Status};
-use crate::journal::{Beat, Journal, is_chat, journal, read, read_one};
+use crate::journal::{Beat, Journal, journal, read_one};
 use crate::muted::{self, Muted};
-use crate::protocol::{Fault, Include, OtherState, ReadCommand, StateFilter};
+use crate::preferences::{self, Preferences};
+use crate::protocol::{Fault, ReadCommand, StateFilter};
 use crate::settings::Detail;
-use crate::wording::{Message, Person, Row, is_group};
+use crate::telling::{HIDDEN, PAGE, Told, chats, messages, tell};
+use crate::wording::{Message, Row, is_group};
 
 /// A chat is quiet this long before it makes itself heard again.
 const QUIET_MS: i64 = 30_000;
-/// Chats read at once, as the interface does.
-const PAGE: u32 = 100;
-/// The newest messages of a chat among which the ones that arrived are looked for.
-const MESSAGES: u32 = 20;
-/// People looked up for the mentions of one message. A message can name a whole group.
-const MENTIONS: usize = 10;
 
 /// For the system, not for the interface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +38,8 @@ pub struct Notice {
     pub body: String,
     /// False while the chat is still talking: the text changes without a sound or a banner.
     pub alert: bool,
+    /// Whether it also makes a sound.
+    pub sound: bool,
 }
 
 pub type NewsSink = Arc<dyn Fn(News) + Send + Sync>;
@@ -106,6 +104,7 @@ struct Desks {
     open: Option<(String, String)>,
     focused: bool,
     badge: Option<String>,
+    preferences: Preferences,
 }
 
 /// Every account's notifications, and what the owner is looking at.
@@ -125,18 +124,17 @@ struct Update {
     cleared: bool,
 }
 
-struct Told {
-    id: String,
-    /// `None` once it is deleted.
-    body: Option<String>,
-    is_new: bool,
-}
-
 fn overlap(some: &[String], others: &[String]) -> bool {
     some.iter().any(|jid| others.contains(jid))
 }
 
 impl Desks {
+    /// Whether the settings let a message that arrives in this chat notify now.
+    fn allows(&self, jid: &str) -> bool {
+        let Preferences { notify, groups, .. } = self.preferences;
+        notify && (groups || !is_group(jid)) && !self.preferences.is_quiet(preferences::hour_now())
+    }
+
     fn is_watched(&self, account: &str, jids: &[String]) -> bool {
         self.focused
             && self
@@ -147,7 +145,12 @@ impl Desks {
 }
 
 impl Newsroom {
-    pub fn new(accounts: impl Iterator<Item = String>, muted: Arc<Muted>, sink: NewsSink) -> Self {
+    pub fn new(
+        accounts: impl Iterator<Item = String>,
+        muted: Arc<Muted>,
+        preferences: Preferences,
+        sink: NewsSink,
+    ) -> Self {
         let all = accounts.map(|account| Desk {
             account,
             count: Count::Waiting,
@@ -162,6 +165,7 @@ impl Newsroom {
                 open: None,
                 focused: false,
                 badge: None,
+                preferences,
             }),
         }
     }
@@ -204,6 +208,32 @@ impl Newsroom {
         self.look(&mut desks);
     }
 
+    /// What is on show goes when it says more than is now wanted.
+    pub fn set_preferences(&self, wanted: Preferences) {
+        let mut desks = self.lock();
+        let before = std::mem::replace(&mut desks.preferences, wanted);
+        if (before.notify && !wanted.notify) || (before.text && !wanted.text) {
+            for desk in &mut desks.all {
+                for Shown { chat, .. } in std::mem::take(&mut desk.shown) {
+                    (self.sink)(News::Withdraw {
+                        account: desk.account.clone(),
+                        chat,
+                    });
+                }
+            }
+        }
+    }
+
+    /// What the notifications of an account say: the least that its settings and the app's allow.
+    fn detail(&self, account: &Account) -> Detail {
+        let Preferences { notify, text, .. } = self.lock().preferences;
+        match account.detail() {
+            _ if !notify => Detail::Off,
+            Detail::Text if !text => Detail::Name,
+            detail => detail,
+        }
+    }
+
     /// What the owner sees now needs no notification, and is no longer a burst.
     fn look(&self, desks: &mut Desks) {
         let Some((account, jid)) = desks.open.clone().filter(|_| desks.focused) else {
@@ -234,7 +264,9 @@ impl Newsroom {
 
     /// Whether a chat of the main list notifies. One that the owner muted here does not.
     fn notifies(&self, account: &str, row: &Row, jids: &[String]) -> bool {
-        row.is_listed() && !self.muted.has(account, jids, muted::now())
+        row.is_listed()
+            && self.lock().allows(&row.jid)
+            && !self.muted.has(account, jids, muted::now())
     }
 
     fn is_counted(&self, account: &str) -> bool {
@@ -253,6 +285,9 @@ impl Newsroom {
         let mut desks = self.lock();
         let jids = &update.jids;
         let watched = desks.is_watched(account, jids);
+        let preferences = desks.preferences;
+        let row = update.row.as_ref();
+        let allowed = row.is_some_and(|row| desks.allows(&row.jid));
         let Some(desk) = desks.all.iter_mut().find(|desk| desk.account == account) else {
             return;
         };
@@ -271,10 +306,17 @@ impl Newsroom {
         let (Some(row), Some(told)) = (update.row, update.message) else {
             return;
         };
-        let Some(body) = told.body else {
+        let Some(mut body) = told.body else {
             self.withdraw(desk, jids);
             return;
         };
+        // They can have changed since it was read.
+        if told.is_new && !allowed {
+            return;
+        }
+        if !preferences.text {
+            HIDDEN.clone_into(&mut body);
+        }
         let (mut alert, mut title) = (false, row.title());
         if told.is_new {
             // The chat can have had the person's other JID as name.
@@ -313,80 +355,9 @@ impl Newsroom {
             chat: row.jid,
             body,
             alert,
+            sound: alert && preferences.sound,
         }));
     }
-}
-
-async fn chats(account: &Account, unread: Option<StateFilter>) -> Result<Vec<Row>, Fault> {
-    let command = ReadCommand::Chats {
-        limit: PAGE,
-        offset: 0,
-        include: vec![Include::Contact, Include::LastMessage],
-        unread,
-        archived: Some(StateFilter::Other(OtherState::NotTrue)),
-        with_messages: None,
-        pinned: None,
-    };
-    read(account, command).await
-}
-
-/// Nothing when the runtime refuses the chat.
-async fn messages(account: &Account, jid: &str) -> Result<Vec<Message>, Fault> {
-    let command = ReadCommand::Messages {
-        jid: jid.to_owned(),
-        limit: MESSAGES,
-        offset: 0,
-        include: Vec::new(),
-        has: None,
-        before_id: None,
-    };
-    Ok(read_one(account, command).await?.unwrap_or_default())
-}
-
-/// Someone the runtime does not know, or cannot look up, is a person without a name.
-async fn person(account: &Account, jid: &str) -> Result<Person, Fault> {
-    let command = ReadCommand::Contact {
-        jid: jid.to_owned(),
-    };
-    let answer: Option<Option<Person>> = read_one(account, command).await?;
-    Ok(answer.flatten().unwrap_or_default())
-}
-
-/// What the notification says about a message: in a group, also who wrote it.
-async fn tell(
-    account: &Account,
-    chat: &str,
-    message: &Message,
-    is_new: bool,
-) -> Result<Told, Fault> {
-    let body = if message.is_deleted() {
-        None
-    } else if account.detail() != Detail::Text {
-        Some("Nova mensagem".to_owned())
-    } else {
-        let mut names = message.names(chat);
-        for (index, (written, jid)) in message.mentions().into_iter().enumerate() {
-            let person = if index < MENTIONS && is_chat(&jid) {
-                person(account, &jid).await?
-            } else {
-                Person::default()
-            };
-            names.add(written, person.name(&jid));
-        }
-        let body = message.body(&names);
-        match message.participant.as_ref().filter(|_| is_group(chat)) {
-            Some(jid) => {
-                let author = person(account, jid).await?.title(jid);
-                Some(format!("{author}: {body}"))
-            }
-            None => Some(body),
-        }
-    };
-    Ok(Told {
-        id: message.id.clone().unwrap_or_default(),
-        body,
-        is_new,
-    })
 }
 
 /// Everything is read before anything is told, so trying again tells nothing twice.
@@ -397,9 +368,10 @@ async fn look(
     beat: Beat,
 ) -> Result<(), Fault> {
     let number = account.number();
+    let detail = room.detail(account);
     let on_show = room.shown(number);
     let journal = match heard {
-        Some(heard) if account.detail() != Detail::Off => {
+        Some(heard) if detail != Detail::Off => {
             journal(account, heard, beat, !on_show.is_empty()).await?
         }
         _ => Journal::default(),
@@ -429,7 +401,7 @@ async fn look(
                 continue;
             };
             updates.push(Update {
-                message: Some(tell(account, &row.jid, message, true).await?),
+                message: Some(tell(account, &row.jid, message, true, detail).await?),
                 row: Some(row),
                 jids,
                 cleared: false,
@@ -458,7 +430,7 @@ async fn look(
             let messages = messages(account, jid).await?;
             let same = |message: &&Message| message.id.as_ref() == Some(&id);
             if let Some(message) = messages.iter().find(same) {
-                told = Some(tell(account, jid, message, false).await?);
+                told = Some(tell(account, jid, message, false, detail).await?);
             }
         }
         updates.push(Update {
@@ -536,7 +508,12 @@ mod tests {
             let sink = Arc::new(move |news| log.lock().unwrap().push(news));
             let accounts = [ONE, TWO].map(str::to_owned).into_iter();
             Self {
-                room: Newsroom::new(accounts, Arc::new(Muted::open(None, &[])), sink),
+                room: Newsroom::new(
+                    accounts,
+                    Arc::new(Muted::open(None, &[])),
+                    Preferences::default(),
+                    sink,
+                ),
                 told,
             }
         }
@@ -619,6 +596,38 @@ mod tests {
         assert_eq!(arrive(60_000), [true]);
         desktop.room.set_open(None);
         assert!(desktop.take().is_empty());
+    }
+
+    #[test]
+    fn what_was_read_before_a_choice_is_told_by_it() {
+        let desktop = Desktop::new();
+        let usual = Preferences::default();
+        let arrive = |wanted, chat: &str| {
+            desktop.room.set_preferences(wanted);
+            desktop.arrive(ONE, json!({ "jid": chat }), "Segredo", 0);
+            let told = desktop.take().into_iter();
+            told.filter_map(|news| match news {
+                News::Show(notice) => Some(notice.body),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+        };
+        let group = "120363000000001000@g.us";
+        let groups = Preferences {
+            groups: false,
+            ..usual
+        };
+        let notify = Preferences {
+            notify: false,
+            ..usual
+        };
+        let text = Preferences {
+            text: false,
+            ..usual
+        };
+        assert!(arrive(groups, group).is_empty());
+        assert!(arrive(notify, CHAT).is_empty());
+        assert_eq!(arrive(text, CHAT), [HIDDEN]);
     }
 
     #[test]
