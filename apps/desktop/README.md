@@ -62,6 +62,8 @@ The chats stand in blocks, each with a heading: Fixadas, Hoje, Ontem, Últimos 7
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
 | Esc                     | In the text box: cancel the answer                         |
 
+An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
+
 In a narrow window the list and the conversation take turns on screen.
 
 Known limits, both from the order the runtime gives:

@@ -22,6 +22,7 @@ import { openFiles } from './media/scene.tsx';
 import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
 import { Shippings } from './sending/shipping.ts';
+import { followKeyboard } from './keyboard.ts';
 import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
 import './theme.css';
@@ -35,6 +36,7 @@ const lists = new Lists(call, everyone);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
 refuseStrayFiles();
+followKeyboard();
 const shippings = new Shippings({
   ship: sendMedia,
   stop: cancelMedia,

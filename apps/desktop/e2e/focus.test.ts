@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { history, openChat } from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** What has an outline that a person sees. */
+const outlined = (page: Page): Promise<string[]> =>
+  page.run(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((element) => {
+        const { outlineStyle, outlineWidth, outlineColor } =
+          getComputedStyle(element);
+        return (
+          outlineStyle !== 'none' &&
+          parseFloat(outlineWidth) > 0 &&
+          !/^(transparent|rgba\(.*, 0\))$/.test(outlineColor) &&
+          element.checkVisibility({ visibilityProperty: true })
+        );
+      })
+      .map((element) => element.getAttribute('class') ?? element.tagName),
+  );
+
+scenario(
+  'the outline of the keyboard shows after Tab and the arrows, and never with the mouse',
+  async (world) => {
+    const page = await world.open();
+    // With room for the panel beside the conversation.
+    await page.resize(1300, 800);
+    const none = async (when: string) => {
+      await page.drawn();
+      assert.deepEqual(await outlined(page), [], when);
+    };
+    const shows = (what: string) =>
+      until(`the outline of ${what}`, async () =>
+        (await outlined(page)).includes(what),
+      );
+
+    await openChat(page, 'Astronauta Pipoca');
+    await none('a chat opened with a click');
+    // The keyboard is in the list again, which has a chosen row.
+    await page.click('button', 'Tudo');
+    await none('a click in the list');
+    await page.click('textbox', 'Mensagem');
+    await page.type('oi');
+    // In the text, it moves only the caret.
+    await page.press('ArrowLeft');
+    await none('what is typed in the text box');
+    await page.clickOn(await history(page));
+    await page.press('PageUp');
+    await none('a click on the messages, and scrolling them');
+    // The app gives this box the keyboard.
+    await page.click('button', 'Buscar na conversa');
+    await page.type('a');
+    await none('a box that the app chose');
+
+    await page.press('Tab');
+    await until('an outline', async () => (await outlined(page)).length > 0);
+    await page.click('combobox', 'Pesquisar conversas e mensagens');
+    await none('a click after the keyboard');
+    await page.press('ArrowDown');
+    await shows('row active');
+    await page.clickOn(await history(page));
+    await none('another click');
+
+    // To the messages, which show it too.
+    await page.run(() =>
+      document.querySelector<HTMLElement>('.conversation .area')!.focus(),
+    );
+    await none('the messages, when the app gives them the keyboard');
+    await page.press('ArrowDown');
+    await shows('area');
+  },
+);
