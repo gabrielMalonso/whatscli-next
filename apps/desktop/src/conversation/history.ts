@@ -90,6 +90,8 @@ export class History {
   private task = Promise.resolve();
   private stale = false;
   private wantsOlder = false;
+  /** Messages that something was done to, to be read again. */
+  private readonly changed = new Set<string>();
   private sought: { id: string; pages: number } | null = null;
   /** The last choice in the list that `seek` answered. */
   private turn: number | null = null;
@@ -123,8 +125,12 @@ export class History {
     if (!open) this.landed();
   }
 
-  /** Reads the newest messages, and what is on screen, again. Ends when both were read. */
-  readonly refresh = (): Promise<void> => {
+  /**
+   * Reads the newest messages, what is on screen and the message of `key`, wherever it is, again.
+   * Ends when all were read.
+   */
+  readonly refresh = (key?: string): Promise<void> => {
+    if (key) this.changed.add(key);
     this.stale = true;
     this.people.start();
     return this.work();
@@ -214,6 +220,7 @@ export class History {
 
   private async readNewest(): Promise<void> {
     const known = this.view.messages;
+    const changed = [...this.changed];
     const [first, chat] = await Promise.all([
       this.page(0),
       this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
@@ -238,12 +245,13 @@ export class History {
     }
     messages ??= reuse(known, page);
     // What is on screen can also have changed: ticks, reactions, deletions.
-    const shown = this.place?.key;
-    const index = shown ? messages.findIndex(({ key }) => key === shown) : -1;
-    if (index >= pageSize / 2) {
+    for (const wanted of new Set([this.place?.key, ...changed])) {
+      const index = messages.findIndex(({ key }) => key === wanted);
+      if (index < pageSize / 2) continue;
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
     }
+    for (const key of changed) this.changed.delete(key);
     this.show({
       messages,
       // Even when the oldest was known: a history sync can add others before it.

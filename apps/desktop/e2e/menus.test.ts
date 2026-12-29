@@ -156,3 +156,52 @@ scenario(
   },
   { actions: ['send', 'delete'] },
 );
+
+scenario(
+  'the bar leaves out what is being deleted, and closing is held between two deletions',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    for (const text of ['Uma', 'Duas', 'Três']) {
+      await account.receive('Capitão', text);
+      await seesLast(page, text);
+    }
+    const deletions = () =>
+      account.actions.filter(({ command }) => command === 'delete').length;
+
+    const answer = account.holdAnswersTo('delete');
+    await page.rightClick(await wordsOf(page, 'Uma'));
+    await page.click('menuitem', 'Apagar');
+    await page.click('button', 'Apagar para mim');
+    await page.see('Apagando…');
+    await page.rightClick(await wordsOf(page, 'Duas'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('checkbox', /^Selecionar: Uma/);
+    await page.see('Nem todas podem ser apagadas.');
+    answer();
+    // Gone from the chat, it is no longer one of the chosen.
+    await page.see('1 selecionada');
+    await page.click('checkbox', /^Selecionar: Três/);
+    await page.see('2 selecionadas');
+
+    await page.click('button', 'Apagar');
+    await page.see('Deseja apagar as mensagens?');
+    // Between the two there is no action on its way, only one that waits.
+    const read = account.holdAnswersTo('messages');
+    await page.click('button', 'Apagar para mim');
+    await until(
+      'the first to have its answer',
+      () =>
+        deletions() === 2 &&
+        !account.pending.some(({ command }) => command === 'delete'),
+    );
+    await world.pressClose();
+    await page.see('Feche de novo para sair assim mesmo.');
+    assert.equal(deletions(), 2);
+    read();
+    await page.see('2 mensagens apagadas para mim');
+    assert.equal(deletions(), 3);
+  },
+  { actions: ['delete'] },
+);

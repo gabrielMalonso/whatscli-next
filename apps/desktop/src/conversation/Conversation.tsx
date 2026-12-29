@@ -39,7 +39,7 @@ import { MediaScene } from '../media/Media.tsx';
 import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
-import { itemsOf } from './message.ts';
+import { itemsOf, kindOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
 import type { People } from './people.ts';
@@ -249,7 +249,11 @@ function Open({
   );
   // As they are now, oldest first: one can be deleted while others are being chosen.
   const picks =
-    chosen && messages.filter(({ key }) => chosen.has(key)).reverse();
+    chosen &&
+    messages
+      // One deleted for the account is not drawn, so nobody could take it out.
+      .filter((one) => chosen.has(one.key) && kindOf(one) !== 'hidden')
+      .reverse();
   const sources = picks?.flatMap((message) => forwardable(message) ?? []);
   const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
   const endChoice = useCallback(() => {
@@ -641,7 +645,9 @@ function Open({
               {
                 label: 'Apagar',
                 icon: 'trash',
-                problem: picks.every((message) => deletable(message, chat))
+                problem: picks.every(
+                  (one) => deletable(one, chat) && !deleting.has(one.key),
+                )
                   ? null
                   : 'Nem todas podem ser apagadas.',
                 run: () => setUnwanted(picks),
