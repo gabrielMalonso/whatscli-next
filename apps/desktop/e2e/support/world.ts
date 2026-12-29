@@ -18,7 +18,7 @@ import { Account } from './account.ts';
 import { Newcomer } from './newcomer.ts';
 import { Page } from './page.ts';
 import { Processes } from './processes.ts';
-import { answerDialog, askToClose } from './screen.ts';
+import { answerDialog, askToClose, floats } from './screen.ts';
 import { until } from './until.ts';
 import { Visits } from './visits.ts';
 
@@ -278,6 +278,11 @@ echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
   /** The person presses the close button of the window. The app can stay open. */
   async pressClose(): Promise<void> {
     await askToClose(this.display);
+  }
+
+  /** Whether the words of a button are on screen, which come once the mouse rests on it. */
+  showsWords(): Promise<boolean> {
+    return floats(this.display);
   }
 
   /** The person takes the name and the place that the system's dialog offers, or gives up. */

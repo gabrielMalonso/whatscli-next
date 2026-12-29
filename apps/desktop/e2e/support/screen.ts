@@ -12,6 +12,11 @@ const getInputFocus = 43;
 const grabServer = 36;
 const queryExtension = 98;
 
+/** Where these are among the attributes of a window. */
+const mapState = 26;
+const overridesRedirect = 27;
+const viewable = 2;
+
 const clientMessage = 33;
 const windowName = 39;
 /** Where the keys are on the keyboard of a virtual screen. */
@@ -112,7 +117,7 @@ async function on<T>(
 }
 
 /**
- * Asks every window of a screen to close, as the close button of a window manager does. The
+ * Asks the windows of a screen to close, as the close button of a window manager does. The
  * virtual screen has none, and WebDriver closes the page without asking the app.
  */
 export async function askToClose(display: string): Promise<void> {
@@ -124,6 +129,10 @@ export async function askToClose(display: string): Promise<void> {
     const protocols = await atom('WM_PROTOCOLS');
     const close = await atom('WM_DELETE_WINDOW');
     for (const window of await windows()) {
+      ask(getWindowAttributes, 0, numbers(window));
+      // As a window manager, which leaves these alone: menus, and the words under the mouse. GTK
+      // would destroy that one, and often the app ends a moment later.
+      if ((await answer())[overridesRedirect]) continue;
       const body = Buffer.alloc(40);
       body.writeUInt32LE(window, 0);
       body.writeUInt8(clientMessage, 8);
@@ -136,6 +145,18 @@ export async function askToClose(display: string): Promise<void> {
   });
 }
 
+/** Whether something floats over the windows of a screen, such as the words under the mouse. */
+export const floats = (display: string): Promise<boolean> =>
+  on(display, async ({ ask, answer, windows }) => {
+    for (const window of await windows()) {
+      ask(getWindowAttributes, 0, numbers(window));
+      const attributes = await answer();
+      if (attributes[mapState] === viewable && attributes[overridesRedirect])
+        return true;
+    }
+    return false;
+  });
+
 /** The window with this title, when it is on screen. */
 const shown = (display: string, title: string): Promise<number | null> =>
   on(display, async ({ ask, answer, windows }) => {
@@ -145,8 +166,7 @@ const shown = (display: string, title: string): Promise<number | null> =>
       const length = name.readUInt32LE(16);
       if (name.toString('latin1', 32, 32 + length) !== title) continue;
       ask(getWindowAttributes, 0, numbers(window));
-      const viewable = 2;
-      if ((await answer())[26] === viewable) return window;
+      if ((await answer())[mapState] === viewable) return window;
     }
     return null;
   });
