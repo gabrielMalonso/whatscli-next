@@ -105,13 +105,20 @@ export function chatWrites({
     const jid = store.chatPins.recordJid(named);
     const token = owner();
     let status = 'unknown';
-    const patch = chatModificationToAppPatch({ pin: false }, jid);
     await sendChanges([
       {
         key,
-        patch: () => patch,
+        // Another device may have unpinned the chat, or taken it out of the archive.
+        patch: () =>
+          token &&
+          owner() === token &&
+          store.chatPins.at(named) &&
+          store.chatView(named)?.archived !== false
+            ? chatModificationToAppPatch({ pin: false }, jid)
+            : undefined,
         accepted: ({ version }) =>
           store.chatPins.changed(jid, false, version, clock.now(), true),
+        notTaken: () => {},
         done: (_error, response) => {
           if (response) status = response.status;
         },
@@ -519,8 +526,8 @@ export function chatWrites({
         return {
           request,
           feedback: {
-            // The SDK may resync over the network before sending the patch built
-            // at the check; report a reply stored since, without claiming its effect.
+            // A message can be stored while the patch is on its way: report one
+            // stored since the check, without claiming its effect.
             ...guardFeedback(),
             serverResponse: request.appStateResponse?.status ?? 'unknown',
             stateObservation: pending
@@ -610,6 +617,8 @@ function checkGuard(
 /** WhatsApp keeps at most three pinned chats, and never unpins one by itself. */
 const PINNED_CHATS = 3;
 
+const isPin = ({ kind, value }: ChangeOperation) => kind === 'pin' && value;
+
 /** The pinned chats, each by the JID its record names, once the changes in `ahead` are done too. */
 function pinnedChats(store: Store, ahead: ChangeOperation[]): Set<string> {
   const named = (jid: string) => store.chatPins.recordJid(jid);
@@ -647,8 +656,9 @@ function checkPin(
     );
   };
   if (
-    (moment !== 'queued' && isFull([])) ||
-    (moment !== 'sent' && isFull(ahead))
+    (moment === 'answered' && isFull([])) ||
+    // In one request, only the pins count: the unpin of an archive goes after it.
+    isFull(moment === 'sent' ? ahead.filter(isPin) : ahead)
   )
     refuse(
       'too-many-pinned',
@@ -665,7 +675,7 @@ function pinWaits(store: Store, jid: string, ahead: ChangeOperation[]) {
         change.kind === 'archive' &&
         store.chatPins.recordJid(change.jid) === named,
     ) ||
-    (pinnedChats(store, []).size >= PINNED_CHATS &&
+    (pinnedChats(store, ahead.filter(isPin)).size >= PINNED_CHATS &&
       pinnedChats(store, ahead).size < PINNED_CHATS)
   );
 }

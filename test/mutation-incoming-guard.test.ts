@@ -12,7 +12,7 @@ import type { Command } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, patchReply } from './fixtures/app-state.js';
+import { appStateSeam } from './fixtures/app-state.js';
 import { fakeDaemon, runCli } from './helpers.js';
 
 process.umask(0o077);
@@ -93,12 +93,12 @@ function fixture(seed: WAMessage[], duringModify?: () => void) {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          // The SDK can await a network resync before sending the patch.
+          // A message can arrive while the patch is on its way.
           duringModify?.();
           patches.push(patch);
-          // Names no collection, so the marks stay pending.
-          appState.reply(patch, patches.length, patchReply());
+          appState.reply(patch, patches.length);
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
       } as unknown as WASocket;

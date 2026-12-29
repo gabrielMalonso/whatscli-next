@@ -389,10 +389,11 @@ test('a database from before the pins were kept answers with what WhatsApp said'
 
 test('a pin that hangs holds back the other changes, as in the SDK, and loses none', async () => {
   let answer = () => {};
+  let requests = 0;
   const f = fixture({
     seed,
     patched: () => {
-      const reply = patchReply(f.patches.length);
+      const reply = patchReply(++requests);
       return f.patches.at(-1)?.index[1] === caio
         ? new Promise((resolve) => (answer = () => resolve(reply)))
         : reply;
@@ -408,7 +409,9 @@ test('a pin that hangs holds back the other changes, as in the SDK, and loses no
     assert.equal(f.patches.length, 2);
     answer();
     await Promise.all([hanging, waiting, unpinning]);
+    // Those that waited for it go together.
     assert.equal(f.patches.length, 4);
+    assert.equal(requests, 3);
     assert.equal((await pinned(f)).length, 2);
   } finally {
     await f.close();

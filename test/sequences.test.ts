@@ -97,6 +97,7 @@ async function play(
         return {
           ev,
           ws: { isClosed: true },
+          ...appState.one,
           appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
             calls++;
             if (next === 'failed') throw new Error('Fictional failure');

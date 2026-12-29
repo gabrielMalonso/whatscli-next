@@ -368,7 +368,7 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
           .map(({ data }) => [data.source, data.requestId, data.version]),
         [
           ['local-echo', 'fictional-archive', 1],
-          ['local-echo', 'fictional-mark-read', 2],
+          ['local-echo', 'fictional-mark-read', 1],
         ],
       );
       // Archive cites the newest second; mark-read the range the fixture

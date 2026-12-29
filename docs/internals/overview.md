@@ -98,8 +98,11 @@ Any client of the socket can receive a file without writing it to its own disk. 
 
 #### How changes wait
 
-- **One place sends** (`sendChanges` in `runtime-app-state.ts`): it takes a list of changes of one collection and sends one patch for each. Only one is on its way at a time, as the SDK also does by itself, so a newer change replaces those still waiting.
-- **Before each patch** (`chat-change-queue.ts`) the queue checks the newest incoming message, stored or only announced, the state of the chat, and everything that was checked when the change was asked for. It also names the JID the person's conversation has at that moment.
+- **One place sends** (`sendChanges` in `runtime-app-state.ts`): it takes a list of changes of one collection and sends it in one request, with the SDK's `appPatches`. Only one request is on its way at a time, so all that is asked for meanwhile goes together in the next one, and a newer change replaces those still waiting. The unpin of an archive goes the same way, after the request that confirmed the archive.
+- **Before each request** (`chat-change-queue.ts`) the queue checks, for each change, the newest incoming message, stored or only announced, the state of the chat, and everything that was checked when the change was asked for. It also names the JID the person's conversation has at that moment.
+- **No sync goes before a change just asked for.** WhatsApp refuses a request over a change that this device does not know (a conflict): it takes nothing of it, and the SDK brings that change. Then everything is checked again, and what still holds goes at once, up to three requests in all. After that, or when the collection cannot be synced, it waits like any failure.
+- **WhatsApp takes all of a request or nothing.** A list above its limit (100 changes or 10,000 bytes, about 40 archives) goes in halves. So does one that it refuses, until only the change it does not take is stopped.
+- **Without an answer** every change of the request is uncertain. A change that was twice in that place goes alone, because it may be what fails the others.
 - **Before trying again** it syncs the collection, so a change of another device is seen first. An own patch whose answer was lost comes back in that sync, and is known by its time: the change ends as `observed`, and does not count as another device over a newer change.
 - **A connection that ends within 5 s of a failed patch** may have ended because of it, so that change keeps its wait on the next one.
 

@@ -93,7 +93,7 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 | `"superseded"` | A newer change of the same chat and state (`supersededBy`, its key) took its place.                                                 |
 | `"stopped"`    | Given up, for `reason`. Read the chat and decide again, with a new key.                                                             |
 
-- `queue.attempts` counts the patches that left. With `0`, WhatsApp was never asked. With more, a `superseded` or `stopped` change may still have had its effect: `chat` shows what is known.
+- `queue.attempts` counts the patches that left, except those WhatsApp said it did not take. With `0`, WhatsApp has nothing of this change. With more, a `superseded` or `stopped` change may still have had its effect: `chat` shows what is known.
 - **Reasons**: `newer-incoming` (a message arrived after the intent), `state-changed` (another device changed or read the chat, or a message you sent unarchived it), `refused` (WhatsApp refuses this change), or that of a check that no longer holds, such as `unavailable-incoming`, `recipient-not-allowed`, `mapping-conflict`, `archived-chat` or `too-many-pinned`.
 - **The message check is repeated right before every patch.** It uses `--if-latest-incoming`, or without it, the last incoming message stored when you asked.
 - **When it tries**: 1 s after the first failure, then twice as long each time, up to 1 h; and on a new connection or after a restart, once the messages that waited while offline arrived. If delivery of those [stalls](../operations/runtime.md#receive-continuity-and-protocol-signals), it waits.

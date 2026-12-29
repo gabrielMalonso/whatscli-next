@@ -112,6 +112,7 @@ function live(
             ...options,
             upload: async () => assert.fail('No real uploads'),
           }),
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           const version = patches.push(patchIntent(patch));
           answer = () => appState.reply(patch, version, patchReply(version));

@@ -52,6 +52,7 @@ export function cliRuntime(
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...args: Parameters<WASocket['appPatch']>) =>
           options.appPatch?.(appState, ...args),
         executeUSyncQuery: async () => ({

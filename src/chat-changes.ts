@@ -277,6 +277,32 @@ export class ChatChanges {
     this.store.saveRequest({ ...request, ...(queue ? { queue } : {}) });
   }
 
+  /** WhatsApp has nothing of the last patch, so it leaves no doubt behind. */
+  notTaken(change: Change, attempts: number, again: boolean): void {
+    const { key, operation } = change;
+    const id = `${actions[operation.kind]} ${this.half(change)}`;
+    this.store.transaction(() => {
+      const sent = this.store.get<Sent>('chat-change-sent', id);
+      if (sent) {
+        const last = sent.patches.findLastIndex((patch) => patch.key === key);
+        const patches = sent.patches.filter((_, n) => n !== last);
+        // A sync that came with the refusal may have brought an earlier one.
+        this.store.set(
+          'chat-change-sent',
+          id,
+          patches.length || sent.synced ? { ...sent, patches } : null,
+        );
+      }
+      const { queue: _, ...request } = this.store.request(key)!;
+      this.store.saveRequest({
+        ...request,
+        queue: { status: 'queued', attempts },
+        // Told only when nothing better comes right after it.
+        errorObserved: request.errorObserved || !again,
+      });
+    });
+  }
+
   /** What one patch came to. True when the server's answer proves it. */
   answered(change: Change, returned: boolean): boolean {
     const { key } = change;
@@ -288,9 +314,11 @@ export class ChatChanges {
       const confirmed = request.appStateResponse?.status === 'version-matched';
       if (confirmed) {
         delete request.queue;
-        this.close(change);
+        this.store.set('chat-change', key, null);
         // The SDK saved the version of this patch, so no sync brings it back.
-      } else if (returned) this.forgetSent(change);
+        // When it could not, a sync does, and it must not look like another device.
+        if (returned) this.forgetSent(change);
+      }
       this.store.saveRequest(request);
       this.store.event(
         returned ? 'operation-sdk-returned' : 'operation-uncertain',

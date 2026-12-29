@@ -2,6 +2,8 @@ import type { BaileysEventMap, WAPatchCreate, WASocket } from 'baileys';
 import {
   chatAppStateAction,
   deletedGroupMessage,
+  isRefusal,
+  notTaken,
   patchResponse,
   pinAction,
   starAction,
@@ -36,15 +38,23 @@ type OwnPatch = {
   accepted?: ((response: AppStatePatchResponse) => void) | undefined;
 };
 
-/** One patch for the state of a chat, in the list that `sendChanges` sends. */
+/** The change of one state of a chat, in the list that `sendChanges` sends. */
 export type ChatPatch = {
   key: string;
-  /** Asked for right before it leaves; nothing when it must not leave any more. */
+  /** Asked for right before each request; nothing when it must not leave any more. */
   patch: () => WAPatchCreate | undefined;
   accepted?: OwnPatch['accepted'];
+  /**
+   * WhatsApp has nothing of the patch that just left. With `again`, `patch` is
+   * asked for once more right away; otherwise this is the end, without `done`.
+   */
+  notTaken: (again: boolean) => void;
   /** With what WhatsApp answered, or with the error when no usable answer came. */
   done: (error: unknown, response?: AppStatePatchResponse) => void;
 };
+
+/** How many times one call meets a change of another device before it leaves the rest for later. */
+const CONFLICTS = 3;
 
 /**
  * Sends the CLI's read, archive, pin, star and deletion patches, and keeps the server's answers to
@@ -137,53 +147,97 @@ export function appStateEvidence({
     );
   }
   /**
-   * Sends one read, archive, pin, star or deletion patch. The SDK resolving is not enough: without a
-   * usable server reply the outcome is uncertain, so this rejects. Then the
-   * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
+   * Sends the CLI's own patches. The SDK resolving is not enough: without a
+   * usable server reply the outcome is uncertain, and that patch has no response.
+   * With one, the committed patch itself is the SDK's local evidence (`sdk-local-echo`).
    */
+  async function sendOwn(
+    list: (Pick<OwnPatch, 'key' | 'accepted'> & { patch: WAPatchCreate })[],
+    send: (socket: WASocket) => Promise<void>,
+  ): Promise<(AppStatePatchResponse | undefined)[]> {
+    const current = connected();
+    const token = owner();
+    const sent = list.map(({ key, patch, accepted }) => {
+      const own: OwnPatch = { key, accepted };
+      ownPatches.set(patch, own);
+      return { patch, own };
+    });
+    await send(current);
+    return sent.map(({ patch, own: { key, response } }) => {
+      const echo =
+        response &&
+        chatAppStateAction(
+          { index: patch.index, syncAction: { value: patch.syncAction } },
+          {
+            source: 'local-echo',
+            collection: patch.type,
+            version: response.version,
+            requestId: key,
+          },
+        );
+      if (token && echo)
+        persistAs(token, () =>
+          store.transaction(() => store.recordAppStateChatAction(echo)),
+        );
+      return response;
+    });
+  }
+  /** Sends one star or deletion patch, and rejects without a usable answer. */
   async function sendChatPatch(
     key: string,
     patch: WAPatchCreate,
-    accepted?: OwnPatch['accepted'],
   ): Promise<AppStatePatchResponse> {
-    const current = connected();
-    const token = owner();
-    const sent: OwnPatch = { key, accepted };
-    ownPatches.set(patch, sent);
-    await current.appPatch(patch);
-    const { response } = sent;
-    if (!response) throw new Error('No usable app-state response');
-    const echo = chatAppStateAction(
-      { index: patch.index, syncAction: { value: patch.syncAction } },
-      {
-        source: 'local-echo',
-        collection: patch.type,
-        version: response.version,
-        requestId: key,
-      },
+    const [response] = await sendOwn([{ key, patch }], (socket) =>
+      socket.appPatch(patch),
     );
-    if (token && echo)
-      persistAs(token, () =>
-        store.transaction(() => store.recordAppStateChatAction(echo)),
-      );
+    if (!response) throw noAnswer();
     return response;
   }
+  const noAnswer = () => new Error('No usable app-state response');
+
+  /** The end of the last list, so that each is made with what became of those before it. */
+  let line: Promise<unknown> = Promise.resolve();
   /**
    * The one place that sends the changes of archive, read and pin, which are all
-   * in the same collection. One patch each, in order: the SDK takes no list yet.
+   * in the same collection: one request for the list. WhatsApp takes all of it or
+   * nothing, so a list that is too large, or refused, is sent again in halves.
    */
-  async function sendChanges(changes: ChatPatch[]): Promise<void> {
-    for (const { key, patch, accepted, done } of changes) {
-      const next = patch();
-      if (!next) continue;
+  function sendChanges(changes: ChatPatch[]): Promise<void> {
+    const sent = line.then(() => sendLists([changes]));
+    line = sent.catch(() => undefined);
+    return sent;
+  }
+  async function sendLists(lists: ChatPatch[][]): Promise<void> {
+    let conflicts = 0;
+    for (let list = lists.shift(); list; list = lists.shift()) {
+      const left = list.flatMap((change) => {
+        const patch = change.patch();
+        return patch ? [{ change, patch }] : [];
+      });
+      if (!left.length) continue;
+      const sent = left.map(({ change }) => change);
       let error: unknown;
-      let response: AppStatePatchResponse | undefined;
+      let responses: (AppStatePatchResponse | undefined)[] = [];
       try {
-        response = await sendChatPatch(key, next, accepted);
+        responses = await sendOwn(
+          left.map(({ change, patch }) => ({ ...change, patch })),
+          (socket) => socket.appPatches(left.map(({ patch }) => patch)),
+        );
       } catch (cause) {
         error = cause;
       }
-      done(error, response);
+      const reason = notTaken(error);
+      if (sent.length > 1 && (reason === 'too-large' || isRefusal(error))) {
+        for (const change of sent) change.notTaken(true);
+        const half = Math.ceil(sent.length / 2);
+        lists.unshift(sent.slice(0, half), sent.slice(half));
+      } else if (reason) {
+        const again = reason === 'conflict' && ++conflicts < CONFLICTS;
+        for (const change of sent) change.notTaken(again);
+        if (again) lists.unshift(sent);
+      } else
+        for (const [n, { done }] of sent.entries())
+          done(error ?? (responses[n] ? undefined : noAnswer()), responses[n]);
     }
   }
   return { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors };

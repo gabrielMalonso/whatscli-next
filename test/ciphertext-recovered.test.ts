@@ -72,6 +72,7 @@ function start(directory: string) {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           patches.push(patch);
           // Names no collection, so the marks stay pending.

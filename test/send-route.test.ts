@@ -91,6 +91,7 @@ function fixture(
           events.emit('connection.update', { connection: 'close' });
         },
         onWhatsApp: async () => [{ jid: pn, exists: true }],
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           marks.push(patchIntent(patch));
           // Names no collection, so the marks stay pending.

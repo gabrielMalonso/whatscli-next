@@ -80,6 +80,7 @@ function fixture(directory = temporary(), allowedJid?: string) {
         message: { conversation: 'Fictional first contact' },
       };
     },
+    ...appState.one,
     appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
       appState.reply(patch, ++patches);
     },
