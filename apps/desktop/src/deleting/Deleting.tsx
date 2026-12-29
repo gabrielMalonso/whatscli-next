@@ -28,7 +28,12 @@ export function Deleting({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const done = useRef(false);
-  useEffect(() => dialog.current!.showModal(), []);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    dialog.current!.showModal();
+    // It gave the keyboard to the first button, where Enter would delete.
+    cancel.current!.focus();
+  }, []);
   const found = messages.map((message) => ({
     message,
     can: deletable(message, chat),
@@ -73,7 +78,11 @@ export function Deleting({
         >
           Apagar para mim
         </button>
-        <button type="button" autoFocus onClick={() => dialog.current!.close()}>
+        <button
+          ref={cancel}
+          type="button"
+          onClick={() => dialog.current!.close()}
+        >
           Cancelar
         </button>
       </footer>

@@ -4,29 +4,12 @@
  */
 import { deletedHere, kindOf, readMessages } from '../conversation/message.ts';
 import { record } from '../json.ts';
+import { mediaKinds } from './kinds.ts';
+import type { MediaIcon } from './kinds.ts';
 import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import { firstName, oneLine, rich, withNames } from './text.ts';
 import type { Span } from './text.ts';
-
-export type MediaIcon =
-  'image' | 'video' | 'audio' | 'file' | 'person' | 'place' | 'poll';
-
-export const mediaKinds: Record<string, [MediaIcon, string]> = {
-  imageMessage: ['image', 'Foto'],
-  videoMessage: ['video', 'Vídeo'],
-  ptvMessage: ['video', 'Recado de vídeo'],
-  audioMessage: ['audio', 'Áudio'],
-  documentMessage: ['file', 'Documento'],
-  stickerMessage: ['image', 'Figurinha'],
-  lottieStickerMessage: ['image', 'Figurinha'],
-  contactMessage: ['person', 'Contato'],
-  contactsArrayMessage: ['person', 'Contatos'],
-  locationMessage: ['place', 'Localização'],
-  liveLocationMessage: ['place', 'Localização em tempo real'],
-  pollCreationMessage: ['poll', 'Enquete'],
-  pollCreationMessageV3: ['poll', 'Enquete'],
-};
 
 /** Only what one line of the list shows: never the whole message. */
 export type Brief = {

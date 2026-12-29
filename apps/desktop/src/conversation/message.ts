@@ -1,7 +1,7 @@
 import type { ReadCommand } from '../bridge.ts';
 import { record as fields } from '../json.ts';
-import { mediaKinds } from '../list/previews.ts';
-import type { MediaIcon } from '../list/previews.ts';
+import { mediaKinds } from '../list/kinds.ts';
+import type { MediaIcon } from '../list/kinds.ts';
 import { list, mentionsOf, number, text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
 

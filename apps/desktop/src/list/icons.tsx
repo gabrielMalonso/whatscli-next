@@ -1,4 +1,4 @@
-import type { MediaIcon } from './previews.ts';
+import type { MediaIcon } from './kinds.ts';
 
 const paths = {
   all: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
