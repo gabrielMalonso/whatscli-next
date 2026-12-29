@@ -52,7 +52,11 @@ export function ownDevicesTarget(
       'The message has no stored time, which WhatsApp needs to find it; nothing was sent',
     );
   const { participant } = found.target;
-  if (named.endsWith('@g.us') && !ref.fromMe && !isLid(participant ?? ''))
+  if (
+    named.endsWith('@g.us') &&
+    !ref.fromMe &&
+    !isLid(withoutDevice(participant))
+  )
     refuse(
       'incomplete-message-key',
       'The LID of the author of that group message is not recorded, so no device could find the message; nothing was sent',
@@ -81,11 +85,16 @@ export function ownDevicesPatch(
   );
   return {
     ...patch,
-    index: [...patch.index.slice(0, 4), target.participant ?? '0'],
+    index: [
+      ...patch.index.slice(0, 4),
+      withoutDevice(target.participant) || '0',
+    ],
   };
 }
 
-/** The same messages that show as a bubble. */
+const withoutDevice = (jid: string | null) => receiptUserJid(jid ?? '') ?? '';
+
+/** The same messages that show as a bubble. An author stays as stored, which is how its row is found. */
 function visibleTarget(store: Store, named: string, ref: MessageSelector) {
   const { id, fromMe } = ref;
   const jid = store.citedChat(named, id);
@@ -96,9 +105,7 @@ function visibleTarget(store: Store, named: string, ref: MessageSelector) {
       'That ID is not a message a person can see (a system notice, reaction, edit or other envelope, or a message WhatsApp refused); nothing was sent',
     );
   const participant =
-    jid.endsWith('@g.us') && !fromMe
-      ? (receiptUserJid(messageParticipant(message) ?? '') ?? null)
-      : null;
+    jid.endsWith('@g.us') && !fromMe ? messageParticipant(message) : null;
   const target: ReactionTarget = { jid, id, fromMe, participant };
   return { target, timestamp: toNumber(message.messageTimestamp ?? 0) };
 }

@@ -399,11 +399,20 @@ test('a deletion for the account alone goes only to its own devices, and shows o
 
 test('in a group the record names the LID of another author, as WhatsApp Web does', async () => {
   const pnAuthor = '12025550102@s.whatsapp.net';
+  const device = bob.replace('@', ':5@');
   const f = fixture({
     seed: (store) => {
       seed(store);
       store.observeMessage(
         text(group, 'by-number', { participant: pnAuthor }),
+        false,
+      );
+      store.observeMessage(
+        text(group, 'device', { participant: device }),
+        false,
+      );
+      store.observeMessage(
+        text(group, 'history', {}, { participant: device }),
         false,
       );
     },
@@ -413,22 +422,29 @@ test('in a group the record names the LID of another author, as WhatsApp Web doe
   try {
     await forMe('me-1', 'theirs', false);
     await forMe('me-2', 'recent', true);
+    // An author stored with a device, in the key or only on the message.
+    await forMe('me-4', 'device', false);
+    await forMe('me-5', 'history', false);
     assert.deepEqual(
       f.patches.map(({ index }) => index),
       [
         ['deleteMessageForMe', group, 'theirs', '0', bob],
         ['deleteMessageForMe', group, 'recent', '1', '0'],
+        ['deleteMessageForMe', group, 'device', '0', bob],
+        ['deleteMessageForMe', group, 'history', '0', bob],
       ],
     );
     const deleted = [null, 'deleted', 'messages.delete'];
     assert.deepEqual(await shown(f, group, 'theirs'), deleted);
     assert.deepEqual(await shown(f, group), deleted);
+    assert.deepEqual(await shown(f, group, 'device'), deleted);
+    assert.deepEqual(await shown(f, group, 'history'), deleted);
     await assert.rejects(
       forMe('me-3', 'by-number', false),
       refusal('incomplete-message-key'),
     );
     assert.equal(await f.request('me-3'), null);
-    assert.equal(f.patches.length, 2);
+    assert.equal(f.patches.length, 4);
   } finally {
     await f.close();
   }
