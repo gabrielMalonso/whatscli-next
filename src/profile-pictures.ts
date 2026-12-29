@@ -189,7 +189,9 @@ export class ProfilePictures {
       this.current.overtaken = true;
     for (const half of halves) this.retries.delete(half);
     if (imgUrl === 'removed') this.save(jid, null);
-    else
+    else {
+      // An older picture goes first, while the later "none" still tells that it is older.
+      this.row(halves);
       for (const half of halves) {
         this.run(
           'DELETE FROM profile_pictures WHERE jid=? AND sha256 IS NULL',
@@ -197,6 +199,7 @@ export class ProfilePictures {
         );
         this.run('UPDATE profile_pictures SET changed=1 WHERE jid=?', half);
       }
+    }
   }
 
   /** Every copy, and what is known of who has none. Says how many, and whether all are gone. */
@@ -410,8 +413,12 @@ export class ProfilePictures {
       })
       .sort((a, b) => b.at - a.at);
     for (const { jid, sha256 } of older) {
-      this.run('DELETE FROM profile_pictures WHERE jid=?', jid);
-      if (sha256 && !this.named(sha256)) this.unlink(sha256);
+      try {
+        this.run('DELETE FROM profile_pictures WHERE jid=?', jid);
+        if (sha256 && !this.named(sha256)) this.unlink(sha256);
+      } catch {
+        // A full disk, for one: the last answer still serves, and this goes another time.
+      }
     }
     return last;
   }

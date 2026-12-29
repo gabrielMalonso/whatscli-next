@@ -480,6 +480,15 @@ test('a picture taken off before both JIDs were proven to be one person does not
   assert.deepEqual(f.files(), []);
   f.notice(lid, 'changed');
   assert.equal((await f.one(pn)).state, 'unknown');
+
+  // Also when nobody asked in between.
+  const silentLid = '900000000000207@lid';
+  await f.bring(other);
+  f.advance(SECOND);
+  f.notice(silentLid, 'removed');
+  f.ev.emit('lid-mapping.update', { pn: other, lid: silentLid });
+  f.notice(silentLid, 'changed');
+  assert.equal((await f.one(other)).state, 'unknown');
 });
 
 test('two people with the same picture share a file until neither has it', async () => {
