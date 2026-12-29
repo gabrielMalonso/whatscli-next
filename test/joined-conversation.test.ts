@@ -815,7 +815,7 @@ test('decision: --allow-jid checks the JID named: an allowed PN marks its LID ch
   }
 });
 
-test('quote and react act only on the exact stored message; a refusal names the half that stores it', async () => {
+test('quote and react act on one stored message; the number also reaches one under the LID, never the reverse', async () => {
   const f = live((store) => {
     moved(store);
     store.set('auth', 'creds', { me: { id: me } });
@@ -837,21 +837,20 @@ test('quote and react act only on the exact stored message; a refusal names the 
         emoji: '👍',
         target: { id, fromMe: false },
       } as Command) as Promise<RequestRecord>;
-    for (const act of [quote, react])
-      for (const [jid, id, storedIn] of [
-        [lid, 'p1', pn],
-        [pn, 'l1', lid],
-      ] as const) {
-        const error = await refusal(act(jid, id, `${act.name}-${id}`));
-        assert.deepEqual(object(error.details), { storedIn }, act.name);
-        assert.equal(
-          await f.runtime.execute({
-            command: 'request',
-            key: `${act.name}-${id}`,
-          }),
-          null,
-        );
-      }
+    for (const act of [quote, react]) {
+      const error = await refusal(act(lid, 'p1', `${act.name}-p1`));
+      assert.deepEqual(object(error.details), { storedIn: pn }, act.name);
+      assert.equal(
+        await f.runtime.execute({
+          command: 'request',
+          key: `${act.name}-p1`,
+        }),
+        null,
+      );
+      const sent = await act(pn, 'l1', `${act.name}-l1`);
+      assert.equal(sent.route?.jid, lid);
+      assert.equal((sent.quote?.reference ?? sent.target)?.jid, lid);
+    }
     // Not stored in either half: nothing to name.
     assert.equal(
       (await refusal(quote(lid, 'gone', 'gone'))).details,
