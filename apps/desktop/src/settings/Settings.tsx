@@ -364,6 +364,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
     'Fotos e vídeos',
     [
       ['Outra foto', '←', '→'],
+      ['Zoom da foto', `${command}+`, `${command}−`, `${command}0`],
       ['5 segundos do vídeo', '←', '→'],
       ['Tocar ou pausar', 'Espaço'],
     ],
