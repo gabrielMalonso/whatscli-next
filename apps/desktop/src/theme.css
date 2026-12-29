@@ -20,6 +20,8 @@
   --surface: #202423;
   --selected: rgb(255 255 255 / 10%);
   --hover: rgb(255 255 255 / 6%);
+  /* That over the pane, for what must hide what is below it. */
+  --pane-hover: color-mix(in srgb, #ffffff 6%, var(--pane));
   --line: rgb(255 255 255 / 8%);
   /* Around the text box while it has the keyboard. */
   --line-strong: rgb(255 255 255 / 20%);
@@ -197,12 +199,14 @@
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 68px;
+  /* With two lines of what it says. As high as the other, every chat has one. */
+  --row-chat-tall: 88px;
   --row-found: 68px;
   /* What a chat or found message gets higher by, to say its account. */
   --row-whose: 20px;
   --row-heading: 44px;
   --row-note: 44px;
-  /* Each of the two lines of a row, and between them. */
+  /* Each line of a row, and between its parts. */
   --row-line: 20px;
   --row-gap: 4px;
 }
@@ -249,6 +253,7 @@
 :root.compact {
   --avatar: 36px;
   --row-chat: 52px;
+  --row-chat-tall: 52px;
   --row-found: 52px;
   --row-heading: 36px;
   --row-gap: 0px;

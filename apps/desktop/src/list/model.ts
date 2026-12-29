@@ -10,10 +10,11 @@ import { Lines } from './lines.ts';
 import { matching } from './matching.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
 import { Pages, reason } from './pages.ts';
-import type { Preview } from './previews.ts';
+import type { Preview, Saying } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
 import type { ChatRow } from './rows.ts';
+import { Texts } from './sayings.ts';
 import { Stars } from './stars.ts';
 import { addressPhone, firstName, graphemes, unnamed } from './text.ts';
 
@@ -49,6 +50,8 @@ export type Item =
       back?: number;
       waiting?: true;
       snoozed?: number;
+      /** What decides its height, or null while it is not known. */
+      says?: Saying | null;
       account?: string;
     }
   | { type: 'found'; key: string; found: Found; account?: string }
@@ -125,6 +128,7 @@ export class ListModel {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   private readonly lines: Lines;
+  private readonly texts: Texts;
   private readonly answers: Answers;
   /** How many chats the screen needs. */
   private reach = ahead;
@@ -144,12 +148,13 @@ export class ListModel {
     this.clock = clock;
     this.now = new Date(clock());
     this.answers = new Answers(call, () => this.emit());
+    this.texts = new Texts(call);
     this.lines = new Lines(
       call,
       people,
       clock,
       () => ({ shown: this.viewers > 0, starred: this.starred }),
-      () => this.emit(false),
+      this.emit,
     );
     away?.subscribe(() => this.emit());
     // What agents sent also tells which chats are theirs.
@@ -179,6 +184,8 @@ export class ListModel {
   readonly show = (): (() => void) => {
     this.viewers++;
     this.place++;
+    // It can be another one by now.
+    this.texts.textless = false;
     this.change();
     this.emit();
     return () => {
@@ -218,7 +225,7 @@ export class ListModel {
         : pages === this.pages ||
           (pages === this.pinned && withPins(this.filter));
     const pages: Pages = new Pages(
-      (command) => this.call(command),
+      (command) => this.texts.page(command),
       query,
       () => this.viewers > 0 && shown(),
       () => {
@@ -480,6 +487,7 @@ export class ListModel {
         key: chatKey(chat.jid),
         chat,
         ...place,
+        says: this.lines.says(chat),
       }));
     const { pages, pool, pinned } = this;
     if (!pool && this.filter === 'agent') {
@@ -520,6 +528,7 @@ export class ListModel {
               key: chatKey(chat.jid),
               chat,
               snoozed: until,
+              says: this.lines.says(chat),
             })),
           ]
         : [];

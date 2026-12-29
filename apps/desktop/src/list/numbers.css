@@ -7,9 +7,10 @@
   font: var(--font-size-small) / var(--line-height) var(--font);
 }
 
-/* What is there keeps its name and the keyboard. */
+/* What is there keeps its name and the keyboard, and goes at once: the number is over nothing. */
 .when.numbered > :not(kbd) {
   position: absolute;
   opacity: 0;
+  transition: none;
   pointer-events: none;
 }

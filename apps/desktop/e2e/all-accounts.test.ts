@@ -22,7 +22,7 @@ const all = 'Todas as contas';
 async function openHers(page: Page, account: string): Promise<void> {
   // Answered, she is below everyone who waits, in both accounts. The search stays from one opening
   // to the next, and files that wait keep the keyboard.
-  const row = new RegExp(`^${vera} .*${account}$`);
+  const row = new RegExp(`^${vera} .*${account}\\b`);
   const { shown } = await until('the rows', async () => ({
     shown: (await page.all('option', row)).length > 0,
   }));
@@ -74,7 +74,7 @@ scenario(
 
     await chooseAccount(page, all);
     await page.rightClick(
-      await page.find('option', new RegExp(`^${vera} .*${first.name}$`)),
+      await page.find('option', new RegExp(`^${vera} .*${first.name}\\b`)),
     );
     await page.click('menuitem', 'Marcar como lida');
     await page.see(`${first.name}: Conversa marcada como lida`);
@@ -124,7 +124,7 @@ scenario(
     // The send moves her chat to the top, and a click in that moment lands on the wrong row.
     await page.find(
       'option',
-      new RegExp(`^${vera} .*conserto\\.txt.*${second.name}$`),
+      new RegExp(`^${vera} .*conserto\\.txt.*${second.name}\\b`),
     );
     await openHers(page, first.name);
     assert.equal(await page.sees('conserto', await hers()), false);
@@ -157,7 +157,7 @@ scenario(
     await first.receive('Vera', 'A livraria continua aberta');
     await page.find(
       'option',
-      new RegExp(`^${vera} .*A livraria continua aberta.*${first.name}$`),
+      new RegExp(`^${vera} .*A livraria continua aberta.*${first.name}\\b`),
     );
     await openHers(page, first.name);
     assert.equal(await draft(page), '');

@@ -199,7 +199,7 @@ scenario(
     await chooseAccount(page, 'Todas as contas');
     await page.click(
       'option',
-      new RegExp(`^Vera dos Dois Balcões .*${second.name}$`),
+      new RegExp(`^Vera dos Dois Balcões .*${second.name}\\b`),
     );
     await inConversation(page, 'Vera dos Dois Balcões');
     await seesLast(page, 'Oi, oficina!');

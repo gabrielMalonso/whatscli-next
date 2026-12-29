@@ -106,6 +106,8 @@ pub enum ReadCommand {
 pub enum Include {
     Contact,
     LastMessage,
+    /// With the start of its text. An older runtime refuses it as wrong.
+    LastMessageText,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

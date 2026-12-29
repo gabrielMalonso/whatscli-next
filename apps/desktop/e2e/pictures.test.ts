@@ -31,7 +31,7 @@ scenario(
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
-    await page.resize(1300, 640);
+    await page.resize(1300, 800);
     const asked = () =>
       new Set(
         account.commands.flatMap(({ command, jids }) =>

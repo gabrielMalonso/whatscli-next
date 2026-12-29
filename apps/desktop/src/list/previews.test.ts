@@ -216,3 +216,66 @@ test('the number of unread messages, only while the chat is unread', () => {
     null,
   );
 });
+
+test('counts the files since the last own message, unless the row already says it', () => {
+  const direct = chat({ jid: '1@lid' });
+  const of = (types: string[], row = direct) =>
+    readLatest(
+      types.map((type, index) =>
+        message({
+          id: index ? `m${index}` : 'm',
+          fromMe: type === 'own',
+          contentType: type === 'own' ? 'conversation' : type,
+        }),
+      ),
+      row,
+    ).files;
+  const [photo, voice, words] = [
+    'imageMessage',
+    'audioMessage',
+    'conversation',
+  ];
+  assert.deepEqual(of([words, photo, photo, 'stickerMessage', 'own', voice]), {
+    counts: { image: 2 },
+    more: false,
+  });
+  assert.equal(of([photo, 'own', photo]), null);
+  assert.equal(of(['own', photo]), null);
+  assert.deepEqual(of([words, photo]), { counts: { image: 1 }, more: false });
+  // All that were read are of the person, so there can be others before.
+  assert.deepEqual(of([voice, ...Array<string>(19).fill(words)]), null);
+  assert.deepEqual(of([words, voice, ...Array<string>(18).fill(words)]), {
+    counts: { audio: 1 },
+    more: true,
+  });
+  assert.equal(of([words, photo], chat()), null, 'not in a group');
+});
+
+test('until the messages are read, the list says what it knows', () => {
+  const listed = (lastMessage: object) => {
+    const row = chat({
+      lastMessage: { id: 'm', fromMe: false, ...lastMessage },
+    });
+    const result = preview(
+      row,
+      undefined,
+      () => 'Dona Marmota',
+      () => false,
+    );
+    return result.text.map(({ text }) => text).join('');
+  };
+  const words = { contentType: 'conversation', text: 'Oi *você*' };
+  assert.equal(listed(words), 'Oi você');
+  assert.equal(listed({ contentType: 'imageMessage', text: null }), 'Foto');
+  assert.equal(
+    listed({ ...words, text: null, deletion: { source: 'revoke' } }),
+    'Mensagem apagada',
+  );
+  // The one before takes the place of what was deleted only here.
+  assert.equal(
+    listed({ ...words, text: null, deletion: { source: 'messages.delete' } }),
+    '',
+  );
+  assert.equal(listed({ contentType: null, text: null }), '');
+  assert.equal(listed({ contentType: 'pinInChatMessage', text: null }), '');
+});

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  findChat,
   chooseAccount,
   draft,
   fits,
@@ -77,7 +78,7 @@ scenario(
     answer();
     await page.see('Não enviada:');
     await page.type('tao');
-    await page.find('option', /^Capitão Cenoura/);
+    await findChat(page, /^Capitão Cenoura/);
     assert.equal(
       await page.run(() => (document.activeElement as HTMLInputElement).value),
       'capitao',

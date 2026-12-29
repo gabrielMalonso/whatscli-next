@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { chooseAccount, lastRow, openChat } from './support/conversation.ts';
+import {
+  findChat,
+  chooseAccount,
+  lastRow,
+  openChat,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -96,7 +101,7 @@ scenario(
     await openChat(page, 'Clube do Balão');
     assert.deepEqual(await microphones(page), Array(3).fill(false));
     await page.find('button', 'Gravar áudio');
-    await page.find('option', /^Capitão Cenoura.*Rascunho:.*Áudio/);
+    await findChat(page, /^Capitão Cenoura.*Rascunho:.*Áudio/);
     await chooseAccount(page, other.name);
     await page.find('option', /./);
     await chooseAccount(page, account.name);
@@ -224,7 +229,7 @@ scenario(
     assert.equal(account.actions.length, 1);
     // It is nowhere else: another chat, and closing the app, say that it is here.
     await openChat(page, 'Clube do Balão');
-    await page.find('option', /^Capitão Cenoura.*Não enviada:.*Áudio/);
+    await findChat(page, /^Capitão Cenoura.*Não enviada:.*Áudio/);
     await world.pressClose();
     await page.see('Há um áudio que não foi enviado.');
     await openChat(page, 'Capitão Cenoura');

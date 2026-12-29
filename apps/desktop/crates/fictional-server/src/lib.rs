@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use listing::includes;
 pub use sending::Mood;
 
 const NAMES: [&str; 20] = [
@@ -132,6 +131,10 @@ impl World {
             let chat = self.chats.last_mut().expect("just added");
             chat.unread = Some(index % 90 == 0);
             chat.archived = Some(index % 36 == 0);
+            // Some have one line and others two.
+            if count > 0 {
+                chat.messages[0]["text"] = json!(TEXTS[(index / 9) as usize % TEXTS.len()]);
+            }
         }
     }
 
@@ -268,6 +271,8 @@ impl World {
                 chat.messages.drain(..own);
             }
         }
+        // Two photos that wait for an answer.
+        media::photos(&mut world.chats[7].messages[..2]);
         world.log("connection", json!({ "connection": "open" }));
         // Sent by an agent: an old message, and one that is the last of its chat.
         for (person, index) in [(2, 1), (3, 4)] {
@@ -758,15 +763,15 @@ impl World {
         let mut joined = None;
         let data = match text("command") {
             "status" => self.status(),
-            "chats" => self.list(&request),
             "chat" => {
                 peer = self.linked_peer(text("jid"));
                 chat(text("jid")).map_or(Value::Null, |chat| self.view(chat))
             }
             "contact" => self.contact(text("jid")),
-            "messages" if self.mood == Mood::Older && includes(&request, "receipt-people") => {
+            _ if self.mood == Mood::Older && listing::is_newer(&request) => {
                 return refuse("INVALID_ARGUMENT", "Unknown include");
             }
+            "chats" => self.list(&request),
             "messages" => {
                 peer = self.linked_peer(text("jid"));
                 let named = chat(text("jid"));

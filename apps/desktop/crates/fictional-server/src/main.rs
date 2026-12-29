@@ -84,7 +84,7 @@ async fn main() -> Result<(), Failure> {
     println!("!mention (your newest message of now in each chat mentions someone),");
     println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
     println!("person does), !unpin Name,");
-    println!("!older (quotes only what has text, and does not know --has),");
+    println!("!older (quotes only what has text, and knows neither --has nor the texts of chats),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {

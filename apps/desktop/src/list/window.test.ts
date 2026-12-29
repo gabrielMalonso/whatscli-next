@@ -29,3 +29,14 @@ test('one chat on screen that goes to the top does not take the others along', (
   assert.equal(shift(before, list('e', 'a', 'b', 'c', 'd'), 10, 30), 10);
   assert.equal(shift(before, list('x'), 20, 30), 0);
 });
+
+test('rows above that get higher do not move what is on screen', () => {
+  const of = (first: number) =>
+    layOut(
+      ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({
+        key,
+        height: index ? 10 : first,
+      })),
+    );
+  assert.equal(shift(of(10), of(18), 15, 30), 8);
+});

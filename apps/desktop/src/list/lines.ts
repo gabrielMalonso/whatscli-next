@@ -1,9 +1,10 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
-import { preview, readLatest } from './previews.ts';
-import type { Latest, Preview } from './previews.ts';
+import { latestRead, preview, readLatest } from './previews.ts';
+import type { Latest, Preview, Saying } from './previews.ts';
 import type { Found } from './results.ts';
 import type { ChatRow } from './rows.ts';
+import { previewKey, Sayings } from './sayings.ts';
 
 /** Reads of previews and names at once. The bridge runs four calls per account. */
 const lanes = 3;
@@ -18,10 +19,12 @@ type Known = {
   failed: boolean;
   latest: Latest;
 };
-const nothing: Latest = { last: null, message: null, reaction: null };
-/** The type goes when the message is deleted, and comes when its content does. */
-const previewKey = ({ last, timestamp }: ChatRow) =>
-  `${last.id} ${last.contentType} ${timestamp}`;
+const nothing: Latest = {
+  last: null,
+  message: null,
+  reaction: null,
+  files: null,
+};
 
 /** Whether a message can still change without a newer one: a tick, an edit, a deletion. */
 function settled({ last, message }: Latest, now: number): boolean {
@@ -38,6 +41,7 @@ export class Lines {
   private visible: readonly ChatRow[] = [];
   private visibleFound: readonly Found[] = [];
   private readonly previews = new Map<string, Known>();
+  private readonly sayings = new Sayings();
   private running = 0;
   /** One more for each change of the account. */
   private turn = 0;
@@ -46,14 +50,15 @@ export class Lines {
   private readonly clock: () => number;
   /** Whether the list is shown, and whether with the starred messages. */
   private readonly state: () => { shown: boolean; starred: boolean };
-  private readonly changed: () => void;
+  /** Of the rows themselves, or only of what they say. */
+  private readonly changed: (rows: boolean) => void;
 
   constructor(
     call: (command: ReadCommand) => ReturnType<Call>,
     people: People,
     clock: () => number,
     state: () => { shown: boolean; starred: boolean },
-    changed: () => void,
+    changed: (rows: boolean) => void,
   ) {
     this.call = call;
     this.people = people;
@@ -80,6 +85,11 @@ export class Lines {
     );
   }
 
+  /** What decides the height of its row. */
+  says(chat: ChatRow): Saying | null {
+    return this.sayings.of(chat);
+  }
+
   /** Previews come after the rows, a few at a time, and names after what mentions them. */
   read(): void {
     if (!this.state().shown) return;
@@ -90,14 +100,15 @@ export class Lines {
       this.people.start();
     while (this.running < lanes) {
       const job = this.nextPreview();
-      if (!job) return;
+      if (!job) break;
       this.running++;
       void job.finally(() => {
         this.running--;
-        this.changed();
+        this.changed(false);
         this.read();
       });
     }
+    if (!this.running && this.sayings.settle()) this.changed(true);
   }
 
   private nextPreview(): Promise<void> | null {
@@ -126,11 +137,12 @@ export class Lines {
       return this.call({
         command: 'messages',
         jid: chat.jid,
-        limit: 20,
+        limit: latestRead,
         offset: 0,
       })
         .then((data) => {
           next.latest = readLatest(data, chat);
+          this.sayings.hear(chat, next.latest);
         })
         .catch(() => {
           // The row says less until the next change tries again.

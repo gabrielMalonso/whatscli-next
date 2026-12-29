@@ -27,6 +27,7 @@ import type { Filter, Item, ListModel } from './model.ts';
 import { firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
+import { Widths } from './widths.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
 import { Tint, tinted } from '../tint.tsx';
@@ -45,26 +46,46 @@ const filters: [Filter, string][] = [
 const step = 120;
 const floor = (value: number) => Math.floor(value / step) * step;
 
-/** Heights come from the theme, which is the only place with sizes. */
-function rowHeights(whose: boolean): Record<Item['type'], number> {
+type Heights = Record<Item['type'] | 'tall', number>;
+type Theme = { heights: Heights; widths: Widths };
+
+/** Sizes come from the theme, which is the only place with them. */
+function readTheme(whose: boolean): Theme {
   const style = getComputedStyle(document.documentElement);
-  const height = (name: string) =>
-    parseFloat(style.getPropertyValue(`--row-${name}`)) || 60;
+  const size = (name: string) =>
+    parseFloat(style.getPropertyValue(`--${name}`)) || 0;
+  const height = (name: string) => size(`row-${name}`) || 60;
   const more = whose ? height('whose') : 0;
+  const context = document.createElement('canvas').getContext('2d')!;
+  const font = (weight: string) =>
+    `${style.getPropertyValue(weight)} ${size('font-size')}px ${style.getPropertyValue('--font')}`;
+  const [normal, bold] = [font('--font-weight'), font('--font-weight-strong')];
   return {
-    chat: height('chat') + more,
-    found: height('found') + more,
-    heading: height('heading'),
-    away: height('heading'),
-    note: height('note'),
+    heights: {
+      chat: height('chat') + more,
+      // The line of the account makes three already.
+      tall: height(whose ? 'chat' : 'chat-tall') + more,
+      found: height('found') + more,
+      heading: height('heading'),
+      away: height('heading'),
+      note: height('note'),
+    },
+    widths: new Widths(
+      (text, strong) => {
+        context.font = strong ? bold : normal;
+        return context.measureText(text).width;
+      },
+      { icon: size('icon'), space: size('space'), count: size('count') },
+    ),
   };
 }
 
 /** `fresh` when it was not read yet. */
-const classOf = (item: Item, active: boolean): string =>
+const classOf = (item: Item, active: boolean, tall: boolean): string =>
   [
     'row',
     active && 'active',
+    item.type === 'chat' && tall && 'tall',
     item.type === 'chat' && item.chat.unread === true && 'fresh',
   ]
     .filter(Boolean)
@@ -74,15 +95,15 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
 
-/** Measured again when the person chooses other rows, which is a class of the root element. */
-function useRowHeights(whose: boolean): Record<Item['type'], number> {
-  const [heights, setHeights] = useState(() => rowHeights(whose));
+/** Read again when the person chooses other rows, which is a class of the root element. */
+function useTheme(whose: boolean): Theme {
+  const [theme, setTheme] = useState(() => readTheme(whose));
   useLayoutEffect(() => {
-    const observer = new MutationObserver(() => setHeights(rowHeights(whose)));
+    const observer = new MutationObserver(() => setTheme(readTheme(whose)));
     observer.observe(document.documentElement, { attributeFilter: ['class'] });
     return () => observer.disconnect();
   }, [whose]);
-  return heights;
+  return theme;
 }
 
 export function List({
@@ -104,22 +125,32 @@ export function List({
   useSyncExternalStore(model.subscribe, model.snapshot);
   const search = useRef<HTMLInputElement>(null);
   const several = parts.length > 1;
-  const heights = useRowHeights(several);
-  const [height, setHeight] = useState(0);
+  const { heights, widths } = useTheme(several);
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  /** The width of what a chat says, with its marks. */
+  const [room, setRoom] = useState(Infinity);
   const [top, setTop] = useState(0);
   const { items, place } = model;
   // What is away stands after the list, which has no end while there is more to read.
   const away = items.findIndex(({ type }) => type === 'away');
   const listed = away < 0 ? items.length : away;
-  const layout = useMemo(
-    () =>
-      layOut(
-        items
-          .slice(0, listed)
-          .map(({ key, type }) => ({ key, height: heights[type] })),
-      ),
-    [items, listed, heights],
+  const heightOf = useCallback(
+    (item: Item): number =>
+      item.type === 'chat' &&
+      // As low as the others, they have one line.
+      heights.tall > heights.chat &&
+      widths.two(item, room)
+        ? heights.tall
+        : heights[item.type],
+    [heights, widths, room],
   );
+  const [layout, awayLayout] = useMemo(() => {
+    const sized = items.map((item) => ({
+      key: item.key,
+      height: heightOf(item),
+    }));
+    return [layOut(sized.slice(0, listed)), layOut(sized.slice(listed + 1))];
+  }, [items, listed, heightOf]);
   const blocks = useMemo(() => blocksOf(items), [items]);
   const count = blocks.reduce((sum, { from, end }) => sum + end - from, 0);
 
@@ -150,14 +181,26 @@ export function List({
   }, [model, onSearch]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
-      setHeight(entry!.contentRect.height),
+      setSize(entry!.contentRect),
     );
     observer.observe(box.current!);
     return () => observer.disconnect();
   }, [box]);
 
+  const [first, end] = between(layout, top - step, top + height + 2 * step);
+  const isChat = ({ type }: Item) => type === 'chat';
+  const someChat = items.some(isChat);
+  // What is away is always drawn.
+  const chatDrawn =
+    items.slice(first, end).some(isChat) || items.slice(listed).some(isChat);
+  // Before the list goes to its place, which depends on the heights.
+  useLayoutEffect(() => {
+    const words = box.current!.querySelector('.said');
+    if (words) setRoom(words.clientWidth);
+  }, [box, width, heights, chatDrawn]);
   const drawn = useRef<{ layout: Layout; place: number } | null>(null);
   useLayoutEffect(() => {
+    if (someChat && room === Infinity) return;
     const element = box.current!;
     const before = drawn.current;
     drawn.current = { layout, place };
@@ -169,7 +212,7 @@ export function List({
     if (element.scrollTop !== wanted) element.scrollTo(0, wanted);
     model.scrolled(element.scrollTop);
     setTop(floor(element.scrollTop));
-  }, [model, box, layout, place]);
+  }, [model, box, layout, place, someChat, room]);
   useEffect(() => {
     if (height) model.look(...between(layout, top, top + step + height));
   }, [model, layout, top, height]);
@@ -213,6 +256,13 @@ export function List({
   const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
     null,
   );
+  const openTimes = (chat: ChatRow, part: Part, at: MenuPlace) =>
+    setMenu({
+      label: 'Adiar',
+      items: snoozeItems(chat, part),
+      at,
+      color: part.color,
+    });
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
     const part = item?.type === 'chat' && partOf(parts, item);
@@ -223,13 +273,7 @@ export function List({
       {
         icon: 'clock',
         label: 'Adiar',
-        run: () =>
-          setMenu({
-            label: 'Adiar',
-            items: snoozeItems(chat, part),
-            at,
-            color,
-          }),
+        run: () => openTimes(chat, part, at),
       },
     ]);
     if (items.length) setMenu({ label: 'Conversa', items, at, color });
@@ -253,7 +297,7 @@ export function List({
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const inBox = event.target === box.current;
-    const page = Math.max(1, Math.floor(height / heights.chat) - 1);
+    const page = Math.max(1, Math.floor(height / heights.tall) - 1);
     const moves: Record<string, number> = {
       ArrowDown: 1,
       ArrowUp: -1,
@@ -293,7 +337,6 @@ export function List({
   const noteKeys = () =>
     setByKeys('keyboard' in document.documentElement.dataset);
 
-  const [first, end] = between(layout, top - step, top + height + 2 * step);
   const { active, opened } = model;
   const unread = unreadIn(parts.map(({ account }) => account));
   const problems = parts.flatMap(({ account, called, model: { problem } }) =>
@@ -325,7 +368,11 @@ export function List({
     if (item.type !== 'chat' && item.type !== 'found') return null;
     const part = partOf(parts, item);
     if (!part) return null;
-    const called = classOf(item, index === active);
+    const called = classOf(
+      item,
+      index === active,
+      heightOf(item) > heights.chat,
+    );
     const open = isOpened(item) ? tinted(part.color, called) : null;
     return (
       <div
@@ -340,7 +387,7 @@ export function List({
           // The open one has the color of the account that answers.
           ...open?.style,
           top,
-          height: heights[item.type],
+          height: heightOf(item),
         }}
         onClick={() => pick(item)}
         onContextMenu={(event) => {
@@ -349,45 +396,29 @@ export function List({
         }}
       >
         {item.type === 'chat' ? (
-          <>
-            <Chat
-              chat={item.chat}
-              part={part}
-              actions={
-                <RowActions
-                  chat={item.chat}
-                  part={part}
-                  reached={byKeys && index === active}
-                  box={box}
-                />
-              }
-              reached={byKeys && index === active}
-              number={
-                showNumbers && numbered.includes(item)
-                  ? `${command}${numbered.indexOf(item) + 1}`
-                  : null
-              }
-              opened={item.account === opened?.account ? opened : null}
-              waiting={item.waiting === true}
-            />
-            {several && <Whose part={part} />}
-            {/* Only for the mouse: its name would join the name of the row. */}
-            <button
-              type="button"
-              className="more"
-              tabIndex={-1}
-              title="Abrir menu da conversa"
-              aria-hidden="true"
-              onClick={(event) => {
-                event.stopPropagation();
-                const { left, bottom } =
-                  event.currentTarget.getBoundingClientRect();
-                openMenu(item, { x: left, y: bottom });
-              }}
-            >
-              <Icon name="menu" />
-            </button>
-          </>
+          <Chat
+            chat={item.chat}
+            part={part}
+            actions={
+              <RowActions
+                chat={item.chat}
+                part={part}
+                reached={byKeys && index === active}
+                box={box}
+                onSnooze={(at) => openTimes(item.chat, part, at)}
+                onMenu={(at) => openMenu(item, at)}
+              />
+            }
+            reached={byKeys && index === active}
+            number={
+              showNumbers && numbered.includes(item)
+                ? `${command}${numbered.indexOf(item) + 1}`
+                : null
+            }
+            opened={item.account === opened?.account ? opened : null}
+            waiting={item.waiting === true}
+            whose={several && <Whose part={part} />}
+          />
         ) : (
           <>
             <FoundMessage found={item.found} model={part.model} />
@@ -517,7 +548,7 @@ export function List({
                 role="presentation"
                 style={{
                   top: layout.tops[first + offset],
-                  height: heights[item.type],
+                  height: heightOf(item),
                 }}
               >
                 {item.text}
@@ -570,7 +601,7 @@ export function List({
                 className="block"
                 role="group"
                 aria-label={awayName}
-                style={{ height: (items.length - away - 1) * heights.chat }}
+                style={{ height: awayLayout.tops.at(-1) }}
               >
                 {items
                   .slice(away + 1)
@@ -579,7 +610,7 @@ export function List({
                       item,
                       away + 1 + offset,
                       count - items.length,
-                      offset * heights.chat,
+                      awayLayout.tops[offset]!,
                     ),
                   )}
               </div>
