@@ -13,6 +13,7 @@ import type { Command } from './protocol.js';
 import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
 import type { peerRecipientAttributes } from './send-route.js';
 import { starPatch, starTarget } from './star-message.js';
+import { favoritePatch, stickerToFavorite } from './sticker-favorite.js';
 import type { RequestRecord, Store } from './store.js';
 
 /** What became of one execution, for its observability record. */
@@ -20,7 +21,10 @@ export type Execution = { invoked: boolean; replay: boolean };
 
 export type MessageCommand = Extract<
   Command,
-  { command: 'react' | 'delete' | 'edit' | 'star' | 'pin-message' }
+  {
+    command:
+      'react' | 'delete' | 'edit' | 'star' | 'pin-message' | 'favorite-sticker';
+  }
 >;
 
 type Perform = typeof performOperation;
@@ -44,10 +48,10 @@ type Source = {
     NonNullable<Parameters<Perform>[5]>,
     'pending' | 'route'
   >;
-  validateTarget: (named: string, sending?: boolean) => void;
+  validateTarget: (named: string | undefined, sending?: boolean) => void;
 };
 
-/** The commands that act on one message of a chat. */
+/** The commands that act on one message of a chat, or on the sticker of one. */
 export function messageWrites({
   store,
   clock,
@@ -127,6 +131,38 @@ export function messageWrites({
             ...sendPreparation,
             target: find,
             patchJid: () => store.chatPins.recordJid(jid),
+          },
+        );
+      }
+      case 'favorite-sticker': {
+        const { key, value } = command;
+        const chat = 'target' in command ? command.jid : undefined;
+        const operation = {
+          kind: 'favorite-sticker' as const,
+          value,
+          ...('target' in command
+            ? { sha256: '', jid: command.jid, target: command.target }
+            : { sha256: command.sticker }),
+        };
+        let sticker: ReturnType<typeof stickerToFavorite> | undefined;
+        return perform(
+          state,
+          store,
+          key,
+          operation,
+          () => validateTarget(chat),
+          async () => {
+            await sendChatPatch(
+              key,
+              favoritePatch(sticker!, value, me()?.id, clock.now()),
+            );
+          },
+          {
+            ...sendPreparation,
+            prepare: async () => {
+              sticker = stickerToFavorite(store, command);
+              return { ...operation, sha256: sticker.sha256 };
+            },
           },
         );
       }

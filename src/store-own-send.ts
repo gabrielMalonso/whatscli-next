@@ -20,7 +20,7 @@ type Source = {
 };
 
 const destination = ({ operation, route }: RequestRecord): string =>
-  route?.status === 'proven' ? route.jid : operation.jid;
+  route?.status === 'proven' ? route.jid : (operation.jid ?? '');
 
 const isMessage = ({ operation }: RequestRecord): boolean =>
   isSendOperation(operation) && !actsOnMessage(operation);

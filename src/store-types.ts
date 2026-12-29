@@ -123,6 +123,15 @@ export type Operation =
   | { kind: 'pin'; jid: string; value: boolean }
   | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
   | { kind: 'star'; jid: string; target: MessageSelector; value: boolean }
+  | {
+      kind: 'favorite-sticker';
+      value: boolean;
+      /** Of the file of the sticker. */
+      sha256: string;
+      /** Only when it named a message that shows the sticker. */
+      jid?: string;
+      target?: MessageSelector;
+    }
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
 

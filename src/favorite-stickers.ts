@@ -87,7 +87,7 @@ type Source = {
 
 /**
  * The favorite stickers of the account. Its app state tells of each change, and the ones from
- * before are read once, when a client first asks for them. Nothing here writes to WhatsApp.
+ * before are read once, when a client first asks for them. `sticker-favorite.ts` changes one.
  */
 export class FavoriteStickers {
   private readonly ending = new AbortController();

@@ -287,6 +287,26 @@ test('what the desktop app sent is the owner’s, not an agent’s', async () =>
   assert.deepEqual(app.model.agentAttempts, []);
 });
 
+test('a favorite sticker is of no chat, and the page of the agents shows it', async () => {
+  const { screen, press } = await open(async (command) => {
+    const response = await demoCall(command);
+    if (command.command !== 'events') return response;
+    const data = (response.data as { data: object }[]).map((row) => {
+      const { jid: _jid, ...rest } = row.data as { jid?: string };
+      return 'kind' in rest && rest.kind === 'archive'
+        ? { ...row, data: { ...rest, kind: 'favorite-sticker' } }
+        : row;
+    });
+    return { ...response, data };
+  });
+  press('\x0f');
+  await settle();
+  assert.match(
+    screen(190).canvas.plain().join('\n'),
+    /Figurinhas .*\n.*Favoritou uma figurinha/,
+  );
+});
+
 test('an unconfirmed send stays marked and is never repeated', async () => {
   for (const code of ['TIMEOUT', 'PROTOCOL', 'LOCAL_STATE'] as const) {
     const { model, commands, screen, press } = await open(async (command) => {

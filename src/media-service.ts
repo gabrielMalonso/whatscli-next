@@ -422,7 +422,7 @@ export class MediaService {
   ): Promise<void> {
     try {
       const message = this.store.mediaMessage({
-        jid: route?.jid ?? operation.jid,
+        jid: route?.jid ?? operation.jid!,
         id: messageId!,
         fromMe: true,
       });

@@ -1,5 +1,5 @@
 import { normalizeMessageContent, toNumber } from 'baileys';
-import type { WAMessage } from 'baileys';
+import type { WAMessage, WAMessageKey } from 'baileys';
 import { CommandError } from './errors.js';
 import type { MessageReceipts } from './message-receipts.js';
 import { isMessageEdit } from './message-edits.js';
@@ -28,6 +28,7 @@ import type {
   LatestIncoming,
   StoreRecords,
 } from './store-types.js';
+import { stickerMark } from './sticker-favorite.js';
 import type { VoicePlays } from './voice-plays.js';
 
 /** What it needs from the store. */
@@ -49,6 +50,7 @@ type Source = Pick<
     messageReceipts: MessageReceipts['of'];
     heard: VoicePlays['heard'];
     isStarred: Stars['isStarred'];
+    messageRowid: (key: WAMessageKey) => number | undefined;
     messagePins: MessagePins['of'];
     pinNotice: MessagePins['notice'];
   };
@@ -529,6 +531,10 @@ export class MessageHistory {
           }),
       heard: deletion ? undefined : this.store.heard(message),
       receipts: deletion ? undefined : this.store.messageReceipts(message.key),
+      sticker:
+        options.mediaPreview && !deletion
+          ? stickerMark(this.store, message)
+          : undefined,
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
   }

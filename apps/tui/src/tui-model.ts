@@ -700,7 +700,7 @@ export class Model {
             people.add(row.participant);
       if (this.current && !this.current.contact) people.add(this.current.jid);
       const recent = this.agentAttempts.slice(0, 60);
-      if (this.agents) for (const { jid } of recent) people.add(jid);
+      if (this.agents) for (const { jid } of recent) if (jid) people.add(jid);
       for (const jid of people) {
         const known = this.names.get(jid);
         if (

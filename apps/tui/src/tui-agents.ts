@@ -75,6 +75,13 @@ function describe(
           ? 'Desfavoritou uma mensagem'
           : 'Favoritou uma mensagem',
       ];
+    case 'favorite-sticker':
+      return [
+        icon.star,
+        operation?.kind === 'favorite-sticker' && !operation.value
+          ? 'Tirou uma figurinha das favoritas'
+          : 'Favoritou uma figurinha',
+      ];
     case 'delete-for-me':
       return [icon.deleted, 'Apagou uma mensagem para mim'];
     case 'pin':
@@ -154,11 +161,12 @@ export function drawAgents(
       const request = model.requests.get(attempt.key);
       const [mark, text] = describe(attempt, request);
       const jid = request?.route?.jid ?? attempt.jid;
+      const name = attempt.jid ? model.personName(attempt.jid) : 'Figurinhas';
       const start = y;
       canvas.text(x + 3, y, mark, { fg: color.agentText });
       const time = clock(date);
       canvas.text(x + w - 3 - time.length, y, time, { fg: color.muted });
-      canvas.text(x + 6, y, clip(model.personName(attempt.jid), w - 16), {
+      canvas.text(x + 6, y, clip(name, w - 16), {
         fg: color.text,
         bold: true,
       });
@@ -172,13 +180,14 @@ export function drawAgents(
         );
       const [result, tone] = outcome(request);
       if (result) canvas.text(x + 6, ++y, result, { fg: tone });
-      hits.push({
-        x,
-        y: start,
-        w,
-        h: y - start + 1,
-        action: { do: 'open', jid },
-      });
+      if (jid)
+        hits.push({
+          x,
+          y: start,
+          w,
+          h: y - start + 1,
+          action: { do: 'open', jid },
+        });
       y += 2;
     }
   });

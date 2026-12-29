@@ -399,7 +399,12 @@ function recordAttempt(
   attempts.push({
     sequence: ++sequence,
     at: at * 1000,
-    data: { key, kind: operation.kind, jid: operation.jid, messageId },
+    data: {
+      key,
+      kind: operation.kind,
+      ...(operation.jid ? { jid: operation.jid } : {}),
+      messageId,
+    },
   });
   return request;
 }

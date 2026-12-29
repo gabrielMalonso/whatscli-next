@@ -1070,6 +1070,7 @@ export function createRuntime(
       case 'edit':
       case 'pin':
       case 'star':
+      case 'favorite-sticker':
       case 'pin-message':
       case 'send-contact':
       case 'send-file':
