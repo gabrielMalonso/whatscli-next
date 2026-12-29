@@ -140,6 +140,8 @@ pub enum Fault {
     ViewOnce,
     /// The runtime is from before files could be sent.
     SendOutdated,
+    /// The runtime is from before messages could be forwarded.
+    ForwardOutdated,
     /// Empty, or more than the runtime takes.
     SendSize,
     /// Not what it was sent as.
@@ -173,6 +175,7 @@ impl Fault {
             Self::MediaType => "MEDIA_TYPE",
             Self::ViewOnce => "VIEW_ONCE",
             Self::SendOutdated => "SEND_OUTDATED",
+            Self::ForwardOutdated => "FORWARD_OUTDATED",
             Self::SendSize => "SEND_SIZE",
             Self::SendType => "SEND_TYPE",
             Self::NotUploaded => "SEND_NOT_UPLOADED",
@@ -207,6 +210,7 @@ impl Fault {
             Self::MediaType => "Este formato não abre aqui.",
             Self::ViewOnce => "Abra no celular para ver.",
             Self::SendOutdated => "Atualize o runtime desta conta para enviar arquivos.",
+            Self::ForwardOutdated => "Atualize o runtime desta conta para encaminhar.",
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",

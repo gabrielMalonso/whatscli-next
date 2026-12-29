@@ -433,6 +433,7 @@ function add(jid: string, line: Line, id: string): void {
         sender: null,
         timestamp: at,
       })),
+      ...(isGroup && line.own ? { receipts: { delivered: 2, read: 1 } } : {}),
     },
   );
   const before = history.get(jid) ?? [];

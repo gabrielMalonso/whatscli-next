@@ -29,6 +29,7 @@ A click on the bar of a chat opens a panel beside it, and the magnifying glass t
 
 - **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
 - **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
+- **A message of yours in a group**, from "Dados da mensagem" in its menu: "Lida por 2" and "Entregue a 3". These are the people that the account saw receive and read it ([`receipts`](../../../docs/user/output.md)), and the panel says so: nobody knows how many there are, so the ticks never say that everyone read it. The numbers change while the panel is open, if the message is among the newest or near what is on screen.
 - **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
 
 What the runtime does not give is not there: photos of people, groups in common, and changing anything.
@@ -53,6 +54,17 @@ What the runtime does not give is not there: photos of people, groups in common,
 A message on its way is not part of the history. It goes away when the runtime lists it, found by its ID or by its key in the journal. After a change in the account, an unconfirmed one is looked up by its key (`request`), which only reads.
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
+
+## Forwarding
+
+"Encaminhar", in the menu of a message, opens a window to choose up to five chats, as WhatsApp does, and optionally write a text. `src/forward` holds it; the bridge asks the runtime for [`forward`](../../../docs/internals/overview.md), which sends the stored content again with a new message ID.
+
+- **Only the account of the message.** The window lists its chats and no others, also in "Todas", where it says which account that is. The recent chats come first; a search goes through all of them, by name or number, also the archived ones. Channels and status posts are not there: nobody writes to them from here.
+- **Nothing leaves before the send button**, or Enter in the text. Closing the window forgets what was chosen.
+- **Each chat is an action of its own**, with its own key, one after another. The text goes as a normal message, after the forwarded one and only when that one was sent.
+- **Three ends, as for a text**: forwarded; not forwarded, with the reason; or not confirmed. The last is asked about by its key when the account changes, and never sent again. One chat that fails does not stop the others. A text that did not go is quoted in the notice, so it is not lost.
+- **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. An older runtime does not know the command: the notice says to update it, and nothing was sent.
+- A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app midway leaves the chats not yet asked for without the message, and nothing says so later.
 
 ## Photos, videos, audio and documents
 
@@ -80,7 +92,7 @@ The files stay in memory only. Those that wait in line end with the app, unsent,
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
 
-- **A message**: six emoji, "Responder" and "Copiar", which copies the selected part when there is one. A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A message**: six emoji, then "Dados da mensagem" ([the panel](#the-panel)), for one of yours in a group, "Responder", "Copiar", which copies the selected part when there is one, and ["Encaminhar"](#forwarding). A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
 - **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
 - **What became of it** shows below the list: a passing word when it was done, and a notice that stays until it is closed when it was refused or not confirmed, also if something else is done meanwhile. Nothing is tried again.
