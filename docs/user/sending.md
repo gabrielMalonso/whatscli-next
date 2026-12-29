@@ -34,7 +34,7 @@ In a group `delivery` and `read` stay `"unknown"`, because each member answers a
 ## Quoted replies (`send --quote-id`)
 
 - Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies, to a message of the same conversation: `--jid` is the JID that stores it, or the person's number when the LID stores it and the route is `proven` to that LID.
-- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- The target can be text (`<= 64 KiB` UTF-8), a photo, video, audio, document, sticker or contact card, with or without a caption. Without text, the quote carries only what its preview shows: the length of an audio or video, a document's name, a contact's name, or that the media is view-once. It never carries the file, its key, a thumbnail or the card itself; the other person's WhatsApp shows the original it already has. Deleted messages, other kinds (a location or a poll, for example), and cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
 - Your own messages can be quoted too, without naming the author. As in WhatsApp, the quote names the account by its number, or by its LID in a group that uses LIDs. For a group the runtime asks WhatsApp which one it uses, and refuses with `group-not-verified` when it gets no answer.
 
 ## Reactions (`react`)
