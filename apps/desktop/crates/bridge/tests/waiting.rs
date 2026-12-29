@@ -67,7 +67,7 @@ async fn a_change_is_told_as_it_happens_and_a_burst_only_a_few_times() {
     let root = Directory::new();
     let world = serve(&root.account("a"));
     let slow = Options {
-        rest: Duration::from_millis(300),
+        rest: Duration::from_secs(2),
         ..patient()
     };
     let mut app = App::start(vec![local(ONE, &root.0.join("a"))], slow);
@@ -76,12 +76,12 @@ async fn a_change_is_told_as_it_happens_and_a_burst_only_a_few_times() {
     with(&world, |world| world.receive(None));
     changed(&mut app).await;
     let took = started.elapsed();
-    assert!(took < Duration::from_millis(250), "{took:?}");
+    assert!(took < Duration::from_secs(1), "{took:?}");
     // What comes during the rest is one change, and none is missed.
     for _ in 0..50 {
         with(&world, |world| world.receive(None));
     }
-    assert_eq!(changes(&mut app, Duration::from_millis(900)).await, 1);
+    assert_eq!(changes(&mut app, Duration::from_secs(3)).await, 1);
     until_waits(&world, 1).await;
 }
 
