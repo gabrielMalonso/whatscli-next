@@ -64,6 +64,13 @@ export type ActionCommand = { key: string; jid: string } & (
     }
   /** To a chat of the same account, from any chat of it. */
   | { command: 'forward'; source: Selector & { jid: string } }
+  /** For everyone, only an own message, and it waits for WhatsApp to accept it. */
+  | {
+      command: 'delete';
+      target: Selector;
+      for: 'everyone' | 'me';
+      waitAckMs?: number;
+    }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;

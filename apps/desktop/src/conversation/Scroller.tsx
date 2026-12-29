@@ -3,7 +3,14 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { Place, Target } from './history.ts';
 import type { Item } from './message.ts';
-import { extendDown, extendUp, most, rangeOf, windowAround } from './window.ts';
+import {
+  extendDown,
+  extendUp,
+  most,
+  rangeOf,
+  survivor,
+  windowAround,
+} from './window.ts';
 import type { Window } from './window.ts';
 
 type Props = {
@@ -25,6 +32,8 @@ type Props = {
   onRows: (items: readonly Item[]) => void;
 };
 type State = Window & {
+  /** The rows of the last drawing, to find who was near one that is gone. */
+  items: readonly Item[];
   target: Target | null;
   /** The newest row when the person left the end; null while there. */
   leftAt: string | null;
@@ -41,6 +50,7 @@ const nearEnd = 8;
  */
 export class Scroller extends Component<Props, State> {
   override state: State = {
+    items: this.props.items,
     first: this.props.place?.first ?? null,
     last: this.props.place?.last ?? null,
     target: null,
@@ -65,14 +75,25 @@ export class Scroller extends Component<Props, State> {
     { items, target }: Props,
     state: State,
   ): Partial<State> | null {
-    if (target === state.target) return null;
+    const near = (key: string | null) => survivor(state.items, items, key);
+    const kept =
+      items === state.items
+        ? null
+        : {
+            items,
+            first: near(state.first),
+            last: near(state.last),
+            leftAt: near(state.leftAt),
+          };
+    if (target === state.target) return kept;
     const index = items.findIndex(({ key }) => key === target?.key);
     return index < 0
-      ? { target: null }
+      ? { ...kept, target: null }
       : {
+          ...kept,
           ...windowAround(items, index),
           target,
-          leftAt: state.leftAt ?? items.at(-1)!.key,
+          leftAt: (kept ?? state).leftAt ?? items.at(-1)!.key,
         };
   }
 

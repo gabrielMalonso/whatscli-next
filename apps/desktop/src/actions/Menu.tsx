@@ -5,11 +5,13 @@ import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import './menu.css';
 
-export type MenuItem = { label: string; run: () => void } & (
-  | { icon: IconName }
-  /** In a row above the others. `mine` is the account's reaction now. */
-  | { emoji: string; mine: boolean }
-);
+export type MenuItem = { label: string; run: () => void } &
+  /** `apart` puts a line above it. */
+  (
+    | { icon: IconName; apart?: true }
+    /** In a row above the others. `mine` is the account's reaction now. */
+    | { emoji: string; mine: boolean }
+  );
 export type MenuPlace = { x: number; y: number };
 
 /**
@@ -99,6 +101,7 @@ export function Menu({
     <button
       key={item.label}
       type="button"
+      className={'apart' in item ? 'apart' : undefined}
       role={'emoji' in item ? 'menuitemradio' : 'menuitem'}
       aria-checked={'emoji' in item ? item.mine : undefined}
       aria-label={item.label}

@@ -14,6 +14,8 @@ type Row = {
   unread?: boolean;
   name?: string;
   deleted?: boolean;
+  /** The last message was deleted only for the account, and this is the text of the one before. */
+  before?: string;
   joined?: string[];
 };
 const agent = 'agent-message';
@@ -65,9 +67,19 @@ function setup(rows: Row[]) {
           }),
         );
     if (command.command === 'messages') {
-      const own = state.rows.find(({ jid }) => jid === command.jid)?.own;
+      const { own, before } =
+        state.rows.find(({ jid }) => jid === command.jid) ?? {};
+      const older = {
+        id: 'before',
+        jid: command.jid,
+        fromMe: false,
+        timestamp: 900,
+        text: before,
+        contentType: 'conversation',
+      };
       return [
         {
+          ...(before && { deletion: { source: 'messages.delete' } }),
           id: own ? agent : 'last',
           jid: command.jid,
           fromMe: !!own,
@@ -77,6 +89,7 @@ function setup(rows: Row[]) {
           text: 'olá',
           contentType: 'conversation',
         },
+        ...(before ? [older] : []),
       ];
     }
     if (command.command === 'contact')
@@ -220,6 +233,16 @@ test('previews are read for the rows on screen, and again only while they can ch
   await rest();
   await look(0, 3);
   assert.ok(take().includes('messages 2@lid'));
+  // The one that shows instead can go too, and the row does not say so.
+  rows[2]!.before = 'antes';
+  rows[2]!.at--;
+  for (const said of ['antes', 'antes de antes']) {
+    rows[2]!.before = said;
+    model.change();
+    await rest();
+    await look(0, 3);
+    assert.equal(line(2).text[0]!.text, said);
+  }
 });
 
 test('filters and search have their own place, and leaving the search returns to it', async (t: TestContext) => {
