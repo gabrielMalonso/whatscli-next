@@ -21,7 +21,7 @@ const DOWNLOADS = 3;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const RETRIES = [MINUTE, 10 * MINUTE, 60 * MINUTE, 6 * 60 * MINUTE];
-/** About a month, as long as WhatsApp's links last. */
+/** About a month, as far ahead as the date in WhatsApp's links. */
 const MAX_ATTEMPTS = 34;
 /** The content will not change: a few tries tell a bad transfer from a bad file. */
 const MAX_BAD_CONTENT = 3;

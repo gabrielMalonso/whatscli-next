@@ -56,5 +56,16 @@ Schema version is `PRAGMA user_version=1`. `createSchema()` creates all tables a
 - **Queue** (`media-keeper.ts`): the triggers `media_noted_insert` and `media_noted_update` note a message with a `mediaKey`, or one whose key or link changed, in the transaction that stores it. Receiving does nothing else, a crash loses nothing, and an older build that opens the database keeps noting. Messages from before the triggers are noted once, in slices of `rowid`.
 - **Downloads** run only while connected and after the offline messages arrived: two for what arrives, one for what expires first. HTTP 403, 404 and 410 end as `expired`. Other failures wait 1 min, 10 min, 1 h, 6 h and then a day each; content that does not match its message is given up after 3 tries. HTTP 429, or 3 failures in a row, make the whole queue rest: first 1 min, then 10 min, and after HTTP 429 up to 6 h. Files with fewer attempts go first, so bad ones do not hold the others.
 - **Link date**: the `oe` parameter of the link, in hexadecimal seconds. One before the message or more than a year after it is ignored. A link past its date is not tried. The date is no promise: WhatsApp also refuses links that are still good, which `refused` in `media status` counts.
+- **How long WhatsApp has a file**: measured once, on 2026-12-28, with the 725 media of two accounts whose link was still good or had no date. This is what was seen then, not a rule of WhatsApp.
+
+  | Age when tried                    | Kept | 404 | 410 | 403 |
+  | --------------------------------- | ---- | --- | --- | --- |
+  | Under 17 days                     | 411  | 0   | 0   | 0   |
+  | 17 to 21 days                     | 28   | 97  | 46  | 0   |
+  | 21 to 31 days                     | 20   | 0   | 118 | 0   |
+  | Over 31 days, link without a date | 0    | 0   | 0   | 5   |
+
+  Age explained the refusals; the link date, about 30 days after sending, did not: files were refused with up to 14 days left on it. The 48 kept after 17 days were all images. Some of them can be copies of a file already here, which need no download.
+
 - **`media delete-all`**: one transaction marks the messages `deleted`, forgets the hashes, empties `media_files`, turns the keeping off and sets `media/deleting`. Only then are the files unlinked, and only names that are a SHA-256. The mark goes away at the end, so an interrupted deletion ends at the next start.
 - **Same file twice**: a message whose hash, encrypted hash and key all equal those of a kept one needs no download. The hash alone is only what the sender says.

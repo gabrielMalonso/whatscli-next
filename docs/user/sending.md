@@ -66,7 +66,7 @@ For `cross-domain-route`, react with `--jid <LID>` when the message is stored in
 
 ### Kept media
 
-WhatsApp deletes files from its servers after about a month. The runtime therefore downloads each photo, video, audio, document and sticker once, received or sent, of people and groups, and keeps it in the account's data directory. It is **on by default**.
+WhatsApp stops giving a file out some weeks after it was sent ([measured](../internals/storage.md#kept-media)). The runtime therefore downloads each photo, video, audio, document and sticker once, received or sent, of people and groups, and keeps it in the account's data directory. It is **on by default**.
 
 ```sh
 node dist/src/cli.js media status

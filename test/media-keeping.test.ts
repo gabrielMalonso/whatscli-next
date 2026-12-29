@@ -23,6 +23,7 @@ import type { WAMessage, WASocket } from 'baileys';
 import { commandOf } from '../src/cli-command.js';
 import type { CommandError } from '../src/errors.js';
 import { linkExpiry } from '../src/media-keeper.js';
+import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { encrypted, image, mediaKey } from './fixtures/media-files.js';
@@ -485,6 +486,14 @@ test('a backup says how many kept files it leaves out', async () => {
     bytes: body('a').length,
   });
   assert.ok((result.excluded as string[]).includes('kept-media'));
+  assert.equal(result.scope, 'sqlite-only');
+  assert.equal('media' in result, false);
+  assert.equal(existsSync(join(String(result.directory), 'media')), false);
+  // Compact output, the only one there is, shows all of it.
+  assert.deepEqual(
+    formatResponse('backup', { ok: true, data: result }).data,
+    result,
+  );
 });
 
 test('the totals carry no identity, name or hash', async () => {
