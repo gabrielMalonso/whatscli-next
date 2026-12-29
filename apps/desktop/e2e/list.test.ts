@@ -91,7 +91,11 @@ scenario(
     await page.resize(960, 1000);
     const block = (name: string) => page.find('group', name);
     await openChat(page, 'Dona Marmota');
-    await page.find('option', /^Dona Marmota/, await block('Esperando você'));
+    await page.find(
+      'option',
+      /^Dona Marmota .*Esperando há \d+ (minuto|hora)s?/,
+      await block('Esperando você'),
+    );
     await page.type('Já vou ver');
     await page.press('Enter');
     await page.find(

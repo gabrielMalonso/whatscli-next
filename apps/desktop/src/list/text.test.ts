@@ -9,6 +9,7 @@ import {
   listTime,
   rich,
   withNames,
+  waited,
 } from './text.ts';
 import { mentionsOf } from './rows.ts';
 
@@ -96,4 +97,15 @@ test('a mention with a device, or written like another one, never shows its digi
     '@Contato sem nome oi',
   );
   assert.equal(told('@900 oi', ['900@lid', '900:2@lid']), '@Bia oi');
+});
+
+test('how long someone waits, in minutes, hours and days', () => {
+  const hour = 3600;
+  const short = (seconds: number) => waited(seconds)[0];
+  assert.deepEqual(
+    [0, 59 * 60, hour, 24 * hour - 1, 24 * hour, 6.9 * 24 * hour].map(short),
+    ['1 min', '59 min', '1 h', '23 h', '1 d', '6 d'],
+  );
+  assert.equal(waited(hour)[1], 'Esperando há 1 hora');
+  assert.equal(waited(5 * hour)[1], 'Esperando há 5 horas');
 });
