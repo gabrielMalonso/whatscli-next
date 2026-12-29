@@ -244,7 +244,10 @@ export class Page {
     });
   }
 
-  /** Clicks the middle of an element with the right button. */
+  /**
+   * Clicks the middle of an element with the right button. In CI, the driver then typed a capital
+   * as a small letter, which a real keyboard does not: type small ones after it.
+   */
   async rightClick(over: Element): Promise<void> {
     // Unlike a click, the pointer does not bring what is out of sight.
     await this.run((element) => {
