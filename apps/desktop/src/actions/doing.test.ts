@@ -4,7 +4,14 @@ import type { Act, ActionCommand } from '../bridge.ts';
 import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { readPage } from '../list/rows.ts';
-import { Doing, Doings, deletable, reactable, sameEmoji } from './doing.ts';
+import {
+  Doing,
+  Doings,
+  deletable,
+  editable,
+  reactable,
+  sameEmoji,
+} from './doing.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -277,7 +284,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
   doing.dismiss();
 
   const all = doing.delete(some, 'everyone', true, again);
-  assert.equal(doing.deleting().size, 3);
+  assert.equal(doing.changing().size, 3);
   // Asked for again meanwhile, it does not go twice.
   await doing.delete(some.slice(0, 1), 'me', true, again);
   assert.equal(asked.length, 1);
@@ -297,7 +304,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
   };
   answers[0]!.ok({ acceptance: 'server-ack' });
   await next(2);
-  assert.deepEqual([doing.deleting().size, doing.problems()], [2, []]);
+  assert.deepEqual([doing.changing().size, doing.problems()], [2, []]);
   // A failure does not stop the others, and is not tried again.
   answers[1]!.fail({
     sent: 'no',
@@ -309,7 +316,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
   answers[2]!.ok({ attempt: 'sdk-returned', acceptance: 'unknown' });
   await all;
   assert.match(doing.problems()[1]!, /^Sem confirmação ao apagar/);
-  assert.deepEqual([doing.deleting().size, asked.length, read], [0, 3, 3]);
+  assert.deepEqual([doing.changing().size, asked.length, read], [0, 3, 3]);
   doing.dismiss();
   const unknown = doing.delete(some.slice(0, 1), 'me', true, again);
   answers.at(-1)!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
@@ -326,6 +333,115 @@ test('messages are deleted one at a time, each asked once, and marked until the 
     assert.equal(doing.problems().length, status === 'version-matched' ? 0 : 1);
     assert.equal(doing.word(), 'Mensagem apagada para mim');
   }
+});
+
+test('only a recent own text or caption that was not forwarded can be edited', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const own = { fromMe: true, status: 3, timestamp: now / 1000 - 15 * 60 };
+  const can = (change: Record<string, unknown>, where = chat) =>
+    editable(message({ ...own, ...change }), where, now);
+  const photo = { contentType: 'imageMessage', media: {} };
+  for (const change of [
+    {},
+    photo,
+    { contentType: 'extendedTextMessage' },
+    { contentType: 'videoMessage' },
+  ])
+    assert.deepEqual(can(change), { id: 'm1', fromMe: true });
+  for (const change of [
+    { fromMe: false },
+    { timestamp: now / 1000 - 15 * 60 - 1 },
+    { timestamp: null },
+    { forwarded: true },
+    { status: 0 },
+    { ...photo, text: null },
+    { ...photo, media: { viewOnce: true } },
+    { contentType: 'documentMessage' },
+    { deletion: { source: 'revoke' } },
+    { jid: lid },
+  ])
+    assert.equal(can(change), null, JSON.stringify(change));
+  const moved = { ...chat, jids: [lid, pn], movedOn: () => true };
+  assert.equal(can({}, moved), null);
+});
+
+test('an edit is asked once, and what did not go is kept for the same text', async () => {
+  const { doing, asked, answers } = setup();
+  const one = message({ fromMe: true, status: 3, timestamp: 1 });
+  const target = { id: 'm1', fromMe: true };
+  let read = 0;
+  const edit = (text: string, online = true) =>
+    doing.edit(
+      one,
+      target,
+      { text, typed: `${text}, Ana` },
+      online,
+      async () => {
+        read++;
+      },
+    );
+  await edit('Olá', false);
+  assert.match(doing.problems()[0]!, /^Não deu para editar: sem conexão/);
+  assert.deepEqual([asked.length, doing.unsaved(one)?.text], [0, 'Olá']);
+  doing.dismiss();
+
+  const first = edit('Olá');
+  assert.equal(doing.changing().get(one.key), 'Editando…');
+  // Neither another edit nor a deletion overtakes it.
+  await edit('Outro');
+  await doing.delete([{ message: one, target }], 'me', true, async () => {});
+  assert.deepEqual(
+    asked.map((command) => ({ ...command, key: '' })),
+    [
+      {
+        command: 'edit',
+        key: '',
+        jid: pn,
+        target,
+        text: 'Olá',
+        waitAckMs: 5000,
+      },
+    ],
+  );
+  answers[0]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'too-old-to-edit',
+  });
+  await first;
+  assert.match(
+    doing.problems()[0]!,
+    /^Não deu para editar: já passaram 15.*“Olá, Ana”$/,
+  );
+  assert.deepEqual([doing.changing().size, read], [0, 1]);
+  const draft = () => {
+    const { text, uncertain } = doing.unsaved(one)!;
+    return [text, uncertain];
+  };
+  assert.deepEqual(draft(), ['Olá', false]);
+  // It was for the text that the message had.
+  assert.equal(doing.unsaved({ ...one, text: 'Do celular' }), null);
+  doing.dismiss();
+
+  const unknown = edit('Olá');
+  answers[1]!.ok({ acceptance: 'unknown' });
+  await unknown;
+  assert.match(doing.problems()[0]!, /^Sem confirmação ao editar/);
+  // Never offered again: it may have gone.
+  assert.deepEqual(draft(), [null, true]);
+  doing.dismiss();
+  const old = edit('Olá');
+  answers[2]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
+  await old;
+  // The one before may still have gone.
+  assert.deepEqual(draft(), ['Olá', true]);
+  assert.match(doing.problems()[0]!, /atualize o runtime/);
+  doing.dismiss();
+
+  const good = edit('Olá');
+  answers[3]!.ok({ acceptance: 'server-ack' });
+  await good;
+  assert.deepEqual([doing.problems(), doing.unsaved(one)], [[], null]);
 });
 
 test('closing is held while any account has messages to delete', async () => {
