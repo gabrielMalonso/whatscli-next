@@ -405,6 +405,10 @@
     font: inherit;
   }
 
+  .groq input:focus-visible {
+    outline: var(--ring) solid var(--focus);
+  }
+
   .groq footer {
     max-width: none;
     justify-content: flex-end;
