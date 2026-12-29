@@ -33,7 +33,8 @@ export async function search(page: Page, text: string): Promise<void> {
 
 /** Opens a chat that can be far down the list, where the list draws nothing yet. */
 export async function searchChat(page: Page, name: string): Promise<void> {
-  await search(page, name);
+  // Without accents, which the driver cannot type after a right click.
+  await search(page, name.normalize('NFD').replace(/\p{M}/gu, ''));
   await openChat(page, name);
 }
 

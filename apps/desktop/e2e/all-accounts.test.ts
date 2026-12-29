@@ -22,9 +22,12 @@ const all = 'Todas as contas';
 async function openHers(page: Page, account: string): Promise<void> {
   // Answered, she is below everyone who waits, in both accounts. The search stays from one opening
   // to the next, and files that wait keep the keyboard.
-  if (!(await page.all('option', new RegExp(`^${vera} .*${account}$`))).length)
-    await search(page, vera);
-  await page.click('option', new RegExp(`^${vera} .*${account}$`));
+  const row = new RegExp(`^${vera} .*${account}$`);
+  const { shown } = await until('the rows', async () => ({
+    shown: (await page.all('option', row)).length > 0,
+  }));
+  if (!shown) await search(page, vera);
+  await page.click('option', row);
   await until(`the text box of ${account}`, () =>
     page.run(
       (account) =>
