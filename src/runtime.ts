@@ -118,7 +118,7 @@ export function createRuntime(
     store.event('envelope-arrivals-repair-failed', {});
   }
   try {
-    store.repairAcceptedReads();
+    store.cliReads.repairAcceptedReads();
   } catch {
     // Rolled back whole, like the archive repair above.
     store.event('accepted-reads-repair-failed', {});
