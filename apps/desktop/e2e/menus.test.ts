@@ -181,6 +181,9 @@ scenario(
     await page.see('Apagando…');
     release();
     await seesLast(page, 'Mensagem apagada');
+    // Neither in the chat nor in the list has it ticks.
+    assert.ok(!(await lastRow(page))!.tick);
+    await page.find('option', /^Capitão Cenoura \d\d:\d\d Mensagem apagada/);
     const chat = '12025550103@s.whatsapp.net';
     assert.deepEqual(deletions(), [[chat, 'everyone']]);
 

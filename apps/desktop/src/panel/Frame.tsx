@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
@@ -19,11 +20,14 @@ export function Frame({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const back = useRef<HTMLButtonElement>(null);
+  // What was clicked to come here is gone, and the keyboard with it.
+  useLayoutEffect(() => back.current?.focus(), []);
   return (
     <section className="panel" aria-label={name}>
       <header>
         {onBack && (
-          <button type="button" aria-label="Voltar" onClick={onBack}>
+          <button ref={back} type="button" aria-label="Voltar" onClick={onBack}>
             <Icon name="back" />
           </button>
         )}

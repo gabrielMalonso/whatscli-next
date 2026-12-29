@@ -156,9 +156,9 @@ pub fn gif() -> Value {
     moving("videoMessage", LOOP, details)
 }
 
-/// The short video that a phone records as a circle.
+/// The short video that a phone records as a circle. It does not say its size.
 pub fn video_note() -> Value {
-    let details = json!({ "width": 320, "height": 180, "seconds": 12 });
+    let details = json!({ "seconds": 12 });
     let mut note = moving("ptvMessage", NOTE, details);
     note["media"]["mimetype"] = json!("video/webm");
     note

@@ -29,7 +29,7 @@ Logic in the CLI:
 - **App-state evidence** (`src/app-state.ts`, `observeAppState` and `sendChatPatch` in `src/runtime-app-state.ts`): notices are raw SDK data, so two pure projections decide what may be stored. `chatAppStateAction` is the allowlist (chat, action, times, message keys); `patchResponse` turns the raw reply into `version-matched`, `response-received` or nothing. A patch is matched to its command by the identity of the patch object, never by content.
 - **An SDK that resolves is not enough**: without a usable reply (none, or one carrying an error) the command stays `uncertain`.
 - **Encrypted edits** (`src/message-edits.ts`): `messageSecretCrypto.decryptAddon` with the `Message Edit` use case, once per author pair. The higher-level `decryptMessageAddon` is not used: it is asynchronous, resolves authors by itself and enforces an edit window, so it would change which edits apply.
-- **Archive and read ranges** (`src/store-history.ts`): both are ready `SyncActionMessageRange` objects. The SDK checks and normalizes only a message list, so the CLI refuses a missing timestamp or group author and normalizes `participant` itself. See [read/unread](read-unread.md).
+- **Archive and read ranges** (`src/store-ranges.ts`): both are ready `SyncActionMessageRange` objects. The SDK checks and normalizes only a message list, so the CLI refuses a missing timestamp or group author and normalizes `participant` itself. See [read/unread](read-unread.md).
 
 ## Verify or update
 

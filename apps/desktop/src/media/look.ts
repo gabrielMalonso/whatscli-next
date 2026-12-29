@@ -25,14 +25,10 @@ export function inPlace(message: Message): InPlace | null {
   }
 }
 
+export type Size = { width: number | null; height: number | null };
+
 /** Width over height, within what still looks like a photo in a conversation. */
-export function ratioOf({
-  width,
-  height,
-}: {
-  width: number | null;
-  height: number | null;
-}): number {
+export function ratioOf({ width, height }: Size): number {
   return width && height ? Math.min(2, Math.max(0.5, width / height)) : 1;
 }
 

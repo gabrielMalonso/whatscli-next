@@ -8,6 +8,20 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - Changing these bytes changes the persisted intent hash (`KEY_CONFLICT` on replay of older keys).
 - Incoming card projection unfolds plain `FN`/`TEL` lines and leaves malformed/unsupported encodings incomplete. Card content never feeds identity mappings or verification.
 
+## Cards (`message-cards.ts`)
+
+`messages` with `"include": ["media-preview"]`, over the socket only, adds to a row what a client draws besides its text. The CLI never asks for it, so its output has none of this. Every value is what the sender's app wrote, cut to a limit; nothing is downloaded or checked. A deleted or view-once message has no card.
+
+| Field         | Present                                                             | Content                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `linkPreview` | The address is in the text, with a title, a description or an image | `url` (as it is written, so its scheme can be missing; 2,048 characters or no card), `title?` (300), `description?` (500), `thumbnail?`        |
+| `location`    | Both coordinates are on Earth                                       | `latitude`, `longitude`, `name?` (200), `address?` (500), `caption?` (500), `thumbnail?`, and `live?: true`, where the point is the stored one |
+| `poll`        | It has a question                                                   | `question` (300), `options` (the first 20, of 200), `truncated?: true` when there are more, `multiple?: true` when more than one can be chosen |
+
+- **The address must be written in the text**, whole and of the web: a card with another one, or with a part of a longer one, could show a site and open a different one. It must also be the first with a scheme that the text shows. Letters can still look like others: show the site as `URL` reads it, never as `url` is written.
+- **Left out on purpose**: the address that the sender adds to a location, the key that reads a poll's votes, its votes, and the right answer of a quiz.
+- **Size**: `thumbnail` is base64, of 16 KiB at most, half of a file's, and a larger one is left out. The cards of a full page of 100 messages, all at their limits, take less than 4 MiB. An answer can have 8, and a message's text has no limit: when the rows take more than 7, that page comes without cards.
+
 ## Reactions (`reaction.ts`, `operations.ts`, `store-history.ts`, `store.ts`)
 
 - **Key**: the target key is written from the account's perspective: `remoteJid` is the chat, `fromMe` whether the account wrote the target, and `participant` its author only for another person's group message. The receiving SDK (`cleanMessage`) flips `fromMe` and replaces `remoteJid` with the chat the envelope arrived in, so only the ID and direction (plus the author in a group) identify the target there. The `own-reaction` shape fixture decrypts each stanza on a fictional phone and checks that key.
