@@ -407,10 +407,7 @@ export function List({
             const { account, mutes, doing } = muting.part;
             void mutes.set(account.account, muting.chat.jids, lasts, doing);
           }}
-          onClose={() => {
-            setMuting(null);
-            box.current?.focus();
-          }}
+          onClose={() => setMuting(null)}
         />
       )}
     </>
