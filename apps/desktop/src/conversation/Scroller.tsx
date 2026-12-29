@@ -1,6 +1,7 @@
 import { Component, createContext, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
+import { arrive } from './arrive.ts';
 import type { Place, Target } from './history.ts';
 import type { Item } from './message.ts';
 import {
@@ -90,6 +91,8 @@ export class Scroller extends Component<Props, State> {
   private anchor: Anchor | null = this.props.place;
   private arranged = '';
   private held: Held | null = null;
+  /** The newest row of the last drawing, and where it was, when it is not the newest any more. */
+  private newest: { key: string; top: number } | null = null;
 
   static getDerivedStateFromProps(
     { items, target }: Props,
@@ -127,7 +130,15 @@ export class Scroller extends Component<Props, State> {
     this.sizes.disconnect();
   }
 
-  override getSnapshotBeforeUpdate(): Anchor | null {
+  override getSnapshotBeforeUpdate({ items }: Props): Anchor | null {
+    const key = items.at(-1)?.key;
+    const row =
+      key !== undefined && key !== this.props.items.at(-1)?.key
+        ? this.rowOf(key)
+        : undefined;
+    this.newest = row
+      ? { key: key!, top: row.getBoundingClientRect().top }
+      : null;
     if (this.state.leftAt === null) return null;
     // A new size can draw again before `check` hears of it. The rows moved then, not the person.
     return this.sizesNow() === this.arranged ? this.find() : this.anchor;
@@ -142,6 +153,14 @@ export class Scroller extends Component<Props, State> {
     if (props.items !== this.props.items || target !== before.target)
       this.held = null;
     this.arrange(anchor, target !== null && target !== before.target);
+    const { newest } = this;
+    const last = newest && this.rowOf(newest.key);
+    if (last && this.state.leftAt === null)
+      arrive(
+        this.area.current!,
+        last,
+        before.leftAt === null ? newest.top : null,
+      );
   }
 
   private arrange(anchor: Anchor | null, toTarget: boolean): void {
@@ -188,11 +207,19 @@ export class Scroller extends Component<Props, State> {
     return { key: rows[from]!.dataset.key!, bottom: bottom(from) };
   }
 
+  /** From the area, which can be on its way: see arrive.ts. */
+  private topOf(element: Element): number {
+    return (
+      element.getBoundingClientRect().top -
+      this.area.current!.getBoundingClientRect().top
+    );
+  }
+
   readonly hold = (element: Element, reveal = false): void => {
     const area = this.area.current!;
     this.held = {
       element,
-      top: element.getBoundingClientRect().top,
+      top: this.topOf(element),
       reveal,
       scroll: area.scrollTop,
       area: areaSize(area),
@@ -207,7 +234,7 @@ export class Scroller extends Component<Props, State> {
       this.held = null;
       return false;
     }
-    const topNow = () => held.element.getBoundingClientRect().top;
+    const topNow = () => this.topOf(held.element);
     area.scrollTop += topNow() - held.top;
     const row = held.element.closest('[data-key]');
     if (held.reveal && row) {

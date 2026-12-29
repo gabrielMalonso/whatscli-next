@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { Change } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
@@ -195,6 +195,8 @@ export const Row = memo(function Row(props: RowProps) {
     props;
   const reacted =
     message !== null && (message.reactions.length > 0 || props.reacting);
+  // One that was there as the row was drawn is not new: rows come and go with the scroll.
+  const [had] = useState(reacted);
   const choosing = props.chosen !== null && message !== null;
   const classes = [
     'entry',
@@ -208,7 +210,13 @@ export const Row = memo(function Row(props: RowProps) {
     <li
       className={classes.filter(Boolean).join(' ')}
       data-key={props.id}
-      onAnimationEnd={target ? props.onLanded : undefined}
+      onAnimationEnd={
+        target
+          ? ({ animationName }) => {
+              if (animationName === 'conversation-found') props.onLanded();
+            }
+          : undefined
+      }
     >
       {choosing && (
         <Choice
@@ -289,6 +297,7 @@ export const Row = memo(function Row(props: RowProps) {
           {reacted && (
             <Reactions
               message={message}
+              fresh={!had}
               reacting={props.reacting}
               unreactOf={props.unreactOf}
             />
