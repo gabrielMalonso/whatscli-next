@@ -52,6 +52,9 @@ scenario(
     await page.click('button', 'Remover conta');
     await page.click('button', 'Remover');
     await page.gone('button', /^Oficina Nova/);
+    await until('the account to leave the file', () =>
+      Promise.resolve(world.listed.length === 2),
+    );
     assert.deepEqual(
       world.listed.map(({ expectAccount }) => expectAccount),
       [first.number, '+12025550199'],
