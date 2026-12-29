@@ -42,7 +42,8 @@ export function areas(files: readonly string[]): Areas {
       some(shared) ||
       some(desktopCopy),
     desktop:
-      some(/^apps\/desktop\//) || some(/^\.github\/workflows\/desktop\.yml$/),
+      some(/^apps\/desktop\//) ||
+      some(/^(eslint\.shared\.mjs|\.github\/workflows\/desktop\.yml)$/),
     rust:
       some(/^apps\/desktop\/.*(\.rs|\.toml|\.lock|cli-shapes\.json)$/) ||
       some(/^\.github\/workflows\/desktop\.yml$/),

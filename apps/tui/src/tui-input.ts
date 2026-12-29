@@ -79,7 +79,6 @@ export function parseInput(
       at += 3;
       continue;
     }
-    // eslint-disable-next-line no-control-regex
     const mouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(rest);
     if (mouse) {
       const button = Number(mouse[1]);
@@ -107,7 +106,6 @@ export function parseInput(
       at += mouse[0].length;
       continue;
     }
-    // eslint-disable-next-line no-control-regex
     const sequence = /^\x1b(?:\[([\d;:]*)([A-Za-z~])|O([A-Z]))/.exec(rest);
     if (sequence) {
       const [code = '', modifier] = (sequence[1] ?? '').split(';');
@@ -126,9 +124,7 @@ export function parseInput(
     }
     if (rest[0] === '\x1b') {
       const unfinished =
-        rest.length === 1 ||
-        // eslint-disable-next-line no-control-regex
-        /^\x1b(?:\[[<\d;:]*|O)$/.test(rest);
+        rest.length === 1 || /^\x1b(?:\[[<\d;:]*|O)$/.test(rest);
       if (unfinished && !final) return { events, rest };
       if (rest.length === 1 || unfinished || rest[1] === '\x1b') {
         events.push(key('escape'));

@@ -146,7 +146,7 @@ export class Scroller extends Component<Props, State> {
 
   private rowOf(key: string): HTMLElement | undefined {
     const rows = this.list.current!.children as HTMLCollectionOf<HTMLElement>;
-    return Array.prototype.find.call(rows, (row) => row.dataset.key === key);
+    return [...rows].find((row) => row.dataset.key === key);
   }
 
   /** The first row whose lower edge is on screen. */

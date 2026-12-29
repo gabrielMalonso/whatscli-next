@@ -16,6 +16,7 @@ import type { Mark } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
+import { tickOf } from '../conversation/people.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
@@ -677,7 +678,7 @@ function Chat({
           {line.agent && (
             <Icon name="agent" label="Enviada por um agente" tone="agent" />
           )}
-          <Tick status={line.status} />
+          <Tick status={tickOf(line.status, jid, account.readReceipts)} />
           {line.icon && <Icon name={line.icon} />}
           <bdi>
             <Spans spans={line.text} />

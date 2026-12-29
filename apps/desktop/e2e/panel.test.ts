@@ -146,12 +146,61 @@ scenario(
     await page.press('Escape');
     await page.gone('region', 'Dados da mensagem');
     assert.deepEqual(account.actions, []);
+  },
+);
 
-    // The ticks say it to one person.
+scenario(
+  'a message of yours to a person says when it was seen to arrive and be read, unless read receipts are off',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await account.order('seen');
     await openChat(page, 'Baronesa Abacate');
+    const ticks = async (label: string) =>
+      page
+        .run(
+          (row) =>
+            [
+              ...(row as HTMLElement).querySelectorAll('.meta [aria-label]'),
+            ].map((icon) => icon.getAttribute('aria-label')),
+          (await newestOwn(page)) as unknown,
+        )
+        .then((labels) => labels.includes(label));
+    await until('the blue ticks', () => ticks('Lida'));
     await page.rightClick(await newestOwn(page));
-    await page.find('menuitem', 'Copiar');
-    assert.deepEqual(await page.all('menuitem', 'Dados da mensagem'), []);
+    await page.click('menuitem', 'Dados da mensagem');
+    const panel = await page.find('region', 'Dados da mensagem');
+    const says = (words: RegExp) =>
+      until(String(words), async () =>
+        words.test(
+          await page.run(
+            () =>
+              document.querySelector<HTMLElement>('.panel')?.innerText ?? '',
+          ),
+        ),
+      );
+    await says(
+      /Lida\s+(Hoje|Ontem) às \d\d:\d\d\s+Entregue\s+(Hoje|Ontem) às \d\d:\d\d/,
+    );
+    await account.order('reads-off');
+    await says(/Lida\s+-\s+Entregue\s+(Hoje|Ontem) às \d\d:\d\d/);
+    await page.see(
+      'confirmações de leitura desta conta estão desligadas',
+      panel,
+    );
+    await until('the gray ticks', () => ticks('Entregue'));
+    await account.order('reads-on');
+    await says(/Lida\s+(Hoje|Ontem) às/);
+    await until('the blue ticks again', () => ticks('Lida'));
+    // The setting is not about a voice message that was played.
+    await account.order('reads-off');
+    await says(/Lida\s+-/);
+    await page.click('button', 'Fechar painel');
+    await openChat(page, 'Fada Panqueca');
+    await page.rightClick(await newestOwn(page));
+    await page.click('menuitem', 'Dados da mensagem');
+    await says(/Reproduzida\s+(Hoje|Ontem) às \d\d:\d\d\s+Lida\s+-/);
+    assert.deepEqual(account.actions, []);
   },
 );
 

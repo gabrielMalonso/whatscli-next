@@ -49,7 +49,10 @@ export class Arrivals {
             const { remoteJid: jid, id, fromMe } = record(item) ?? {};
             if (typeof jid !== 'string' || typeof id !== 'string') continue;
             if (fromMe !== false || (!isPn(jid) && !isLid(jid))) continue;
-            chats.set(jid, (chats.get(jid) ?? new Map()).set(id, row.at));
+            chats.set(
+              jid,
+              (chats.get(jid) ?? new Map<string, number>()).set(id, row.at),
+            );
           }
         }
         after = rows.at(-1)?.sequence ?? after;

@@ -155,7 +155,6 @@ function Open({
     if (messageId !== null) history.seek(messageId, turn);
   }, [history, messageId, turn]);
 
-  // Not only `people`: its answers change with each version.
   const senderOf = useCallback(
     (message: Message): Sender =>
       !message.fromMe
@@ -163,7 +162,7 @@ function Open({
         : message.id !== null && people.isAgent(message.id)
           ? 'agent'
           : 'own',
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
     [people, version],
   );
   // Both addresses of a proven person, and only those the runtime named.
@@ -190,7 +189,7 @@ function Open({
   const { messages, hasOlder, loaded } = view;
   const keyOf = useCallback(
     (messageId: string) => people.keyOf(messageId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
     [people, version],
   );
   const items = useMemo(
@@ -399,6 +398,7 @@ function Open({
         pinned={message !== null && pinned.has(pinKey(message))}
         target={item.key === view.target?.key}
         onLanded={history.landed}
+        readReceipts={account.readReceipts}
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}

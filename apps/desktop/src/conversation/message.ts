@@ -44,6 +44,7 @@ export type Quote = {
   mentions: readonly string[];
   contentType: string | null;
 };
+export type Times = Record<'delivered' | 'read' | 'played', number | null>;
 /** What the runtime tells about a message, reduced to what the interface uses. */
 export type Message = {
   /** One per message, in every chat of the account. */
@@ -67,6 +68,11 @@ export type Message = {
    * did, nor how many there are.
    */
   receipts: { delivered: number; read: number } | null;
+  /**
+   * When the person of a direct chat was seen to receive, read and play an own message, in
+   * milliseconds. Null is unknown, not that it did not happen.
+   */
+  times: Times;
   forwarded: boolean;
   starred: boolean;
   /** The text came from an edit. Without the mark, nobody knows. */
@@ -122,6 +128,15 @@ function reactionsOf(value: unknown): Message['reactions'] {
   return [...counts].map(([emoji, count]) => ({ emoji, count }));
 }
 
+function timesOf(value: unknown): Times {
+  const receipts = fields(value);
+  return {
+    delivered: number(receipts?.deliveredAt),
+    read: number(receipts?.readAt),
+    played: number(receipts?.playedAt),
+  };
+}
+
 function receiptsOf(value: unknown): Message['receipts'] {
   const receipts = fields(value);
   const [delivered, read] = [receipts?.delivered, receipts?.read].map(number);
@@ -157,6 +172,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       stubType: number(row.stubType),
       status: number(row.status),
       receipts: receiptsOf(row.receipts),
+      times: timesOf(row.receipts),
       forwarded: row.forwarded === true,
       starred: row.starred === true,
       edited: row.edited === true || fields(row.editOf) !== null,
@@ -296,6 +312,10 @@ export function dayLabel(date: Date, now: Date): string {
   }
   return date.toLocaleDateString('pt-BR');
 }
+
+/** As in "Dados da mensagem" of WhatsApp Web. */
+export const whenLabel = (milliseconds: number, now: Date): string =>
+  `${dayLabel(new Date(milliseconds), now)} às ${clock(milliseconds / 1000)}`;
 
 /** A row of the conversation. System events in a row become one. */
 export type Item = {

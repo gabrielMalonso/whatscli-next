@@ -197,7 +197,7 @@ export function initials(title: string): string {
 }
 
 /** Which of the theme's colors a chat without a photo gets. */
-export const people = 7;
+const people = 7;
 export function hue(jid: string): number {
   let hash = 0;
   for (const character of jid) hash = (hash * 31 + character.charCodeAt(0)) | 0;

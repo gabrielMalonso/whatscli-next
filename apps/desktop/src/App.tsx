@@ -180,8 +180,7 @@ function Chats({
   useLayoutEffect(() => {
     // With one pane, the list is on screen, and a hidden box must not take the keyboard.
     if (box.current && (clicked || !narrow.matches)) write(box.current);
-    // Only as it appears.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as it appears.
   }, []);
   const shown = reading || !onePane;
   // The open chat stays with the account it is in, and so does all that is done there.

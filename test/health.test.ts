@@ -95,6 +95,12 @@ test('verify picks what a change can break', () => {
     ...none,
     desktop: true,
   });
+  assert.deepEqual(areas(['eslint.shared.mjs']), {
+    cli: true,
+    tui: true,
+    desktop: true,
+    rust: false,
+  });
   assert.deepEqual(
     areas(['apps/desktop/crates/fictional-server/tests/cli-shapes.json']),
     { cli: false, tui: true, desktop: true, rust: true },
