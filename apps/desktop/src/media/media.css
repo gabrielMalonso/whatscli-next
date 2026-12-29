@@ -63,6 +63,11 @@
     object-fit: cover;
   }
 
+  /* The message may say another size than that of its file: no part of it is cut. */
+  .photo video {
+    object-fit: contain;
+  }
+
   .photo video[hidden] {
     display: none;
   }
@@ -494,10 +499,6 @@
     max-width: 100%;
     height: 100%;
     margin: 0;
-  }
-
-  .viewer figure video {
-    object-fit: contain;
   }
 
   .viewer figcaption {

@@ -79,6 +79,17 @@ test('says who, the kind and the text, as text', () => {
   );
 });
 
+test('the row of a chat shows no ticks for a deleted message', () => {
+  const own = { fromMe: true, status: 3 };
+  const status = (extra: object) =>
+    line(
+      [message({ ...own, ...extra })],
+      chat({ lastMessage: { id: 'm', ...own } }),
+    ).status;
+  assert.equal(status({}), 3);
+  assert.equal(status({ deletion: { source: 'revoke' } }), null);
+});
+
 test('a pin of a message says who and when, and the chat keeps its place', () => {
   const pin = { id: 'p', timestamp: 500, contentType: 'pinInChatMessage' };
   const row = (extra: object = {}, last: object = {}) =>
