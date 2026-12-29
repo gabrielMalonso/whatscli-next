@@ -1,0 +1,53 @@
+.check {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--space) * 2.5);
+  height: calc(var(--space) * 2.5);
+
+  input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    border: var(--outline) solid var(--text-soft);
+    border-radius: var(--radius-paper);
+    outline-offset: var(--ring);
+    appearance: none;
+  }
+
+  input:checked {
+    border-color: transparent;
+    background: var(--main);
+  }
+
+  input:disabled {
+    opacity: 0.35;
+  }
+
+  /* Over the box, and the click is of the box. */
+  .icon {
+    position: relative;
+    width: calc(var(--icon) - var(--ring));
+    height: calc(var(--icon) - var(--ring));
+    color: var(--on-main);
+    stroke-width: 3;
+    pointer-events: none;
+  }
+
+  input:not(:checked) + .icon {
+    opacity: 0;
+    transform: scale(var(--pop));
+  }
+
+  /* Not an animation, which would come again with each box that is drawn already chosen. */
+  @media (prefers-reduced-motion: no-preference) {
+    input {
+      transition: background var(--time-over);
+    }
+
+    input:checked + .icon {
+      transition: transform var(--time-react) var(--ease-pop);
+    }
+  }
+}

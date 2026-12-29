@@ -1,0 +1,8 @@
+/* The account of a starred message stands beside the picture of its chat, and not below it. */
+.row.starred > .whose {
+  grid-column: 2 / -1;
+}
+
+.row.starred:has(> .whose) > .avatar {
+  grid-row: 1 / 4;
+}

@@ -1,5 +1,5 @@
 .forward {
-  width: min(var(--reading-width), 100% - 2 * var(--space-large));
+  width: min(var(--reading-width) * 0.8, 100% - 2 * var(--space-large));
   max-width: none;
   height: min(var(--dialog-height), 100% - 2 * var(--space-large));
   max-height: none;
@@ -34,22 +34,27 @@
     font-weight: var(--font-weight-strong);
   }
 
-  h3,
-  .none,
+  > .search {
+    margin: 0 var(--space-large) var(--space);
+  }
+
+  .told-here,
   .under,
   footer p {
     color: var(--text-soft);
     font-size: var(--font-size-small);
   }
 
-  h3,
-  .none {
-    padding: var(--space) var(--space-large);
-    font-weight: var(--font-weight-strong);
+  /* What it says is a line below the chats, or in the middle when there are none. */
+  .told-here {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    padding: 0 var(--space);
   }
 
-  .none:empty {
-    display: none;
+  .nothing-here {
+    font-size: var(--font-size);
   }
 
   &[open] button {
@@ -70,7 +75,9 @@
   }
 
   .recipients {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-height: 0;
     padding: 0 var(--space) var(--space);
     overflow: hidden auto;
@@ -78,10 +85,11 @@
 
   .recipient {
     display: grid;
-    grid-template-columns: auto var(--avatar-small) minmax(0, 1fr);
+    flex: none;
+    grid-template-columns: var(--avatar-small) minmax(0, 1fr) auto;
     gap: calc(var(--space) * 1.5);
     align-items: center;
-    padding: var(--space);
+    padding: var(--space) calc(var(--space) * 1.5) var(--space) var(--space);
     border-radius: var(--radius-row);
   }
 
@@ -98,15 +106,12 @@
     color: var(--text-soft);
   }
 
+  /* The outline is around all of its line. */
   .recipient input {
-    width: var(--count);
-    height: var(--count);
-    margin: 0;
     outline: none;
-    accent-color: var(--main);
   }
 
-  .recipient > span:last-child {
+  .recipient > .avatar + span {
     display: grid;
   }
 
@@ -126,9 +131,79 @@
     border-top: var(--separator) solid var(--line);
   }
 
-  footer p {
+  footer p,
+  footer ul {
     grid-column: 1 / -1;
+  }
+
+  /* A place for each of the five, so that none moves when another comes. */
+  footer ul {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 0;
+    list-style: none;
+  }
+
+  &[open] footer li button {
+    display: grid;
+    gap: calc(var(--space) * 0.75);
+    justify-items: center;
+    width: 100%;
+    padding: calc(var(--space) / 2);
+    border-radius: var(--radius-medium);
+    font-size: var(--font-size-small);
+  }
+
+  /* Whole for most: who gets the message must be clear. */
+  li bdi {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--text-soft);
+    line-height: 1.2;
     overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .face {
+    position: relative;
+  }
+
+  .face > .icon {
+    position: absolute;
+    top: calc(var(--space) / -2);
+    right: calc(var(--space) / -2);
+    width: var(--icon);
+    height: var(--icon);
+    padding: calc(var(--ring) * 1.5);
+    border-radius: var(--radius-paper);
+    background: var(--text);
+    color: var(--background);
+    stroke-width: 3;
+    opacity: 0;
+    transition: opacity var(--time-over);
+  }
+
+  li button:is(:hover, :focus-visible) .face > .icon {
+    opacity: 1;
+  }
+
+  /* A low window keeps its room for the chats: only the names, in one line. */
+  @media (max-height: 480px) {
+    .face {
+      display: none;
+    }
+
+    li bdi {
+      -webkit-line-clamp: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .face {
+      animation: forward-pops var(--time-react) var(--ease-pop);
+    }
   }
 
   textarea {
@@ -148,5 +223,11 @@
   &[open] .send:enabled {
     background: var(--main);
     color: var(--on-main);
+  }
+}
+
+@keyframes forward-pops {
+  from {
+    transform: scale(var(--pop));
   }
 }

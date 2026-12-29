@@ -40,7 +40,7 @@ With more than one account, the first of the bar is **Todas**: the chats of ever
 
 ## The chat list
 
-Its top is one line: the name of the account, with its number, or how many accounts there are, under the mouse and for a screen reader; beside it the filter, whose menu has Tudo, Não lidas, Do agente and Arquivadas; the magnifying glass, which opens [the search window](#the-search-window); and "Mais opções". Any filter but Tudo has the color of the app, so that nobody forgets that only some chats are there. The menu is a list of `src/list/List.tsx`, where another filter, such as the groups, is one more line.
+Its top is one line: the name of the account, with its number, or how many accounts there are, under the mouse and for a screen reader; beside it the filter, whose menu has Tudo, Não lidas, Do agente and Arquivadas and, after a line, Favoritas; and the magnifying glass, which opens [the search window](#the-search-window). Any filter but Tudo has the color of the app, so that nobody forgets that only some chats are there. The menu is a list of `src/list/List.tsx`, where another filter, such as the groups, is one more line.
 
 It has the chats of WhatsApp Web's main list. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
@@ -54,10 +54,11 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 - In Não lidas, the open chat stays in its place once it is read, and leaves as another is opened, as in WhatsApp Web (owner, 2026-12-29; this text was not reviewed yet).
 - A crossed bell marks a chat [muted in this app](docs/notifications.md#muting-a-chat), which still counts as unread.
 - A number in the color of the app is how many messages of a chat are unread, `3+` when it is at least that many. When the runtime does not know how many, as after a chat is marked unread by hand or in an older runtime, there is only a mark, as large as one with a number (asked for by the owner on 2026-12-29; this text was not reviewed yet). A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
+- A list without rows says so in its middle, with an icon and two or three words, once it is known that there are none.
 - One tick is sent, two are delivered, two in blue are read.
 - What a chat says takes up to two lines, and a chat whose words fit in one is lower (asked for by the owner on 2026-12-29; this text was not reviewed yet). The marks stand at the end of the last line, only when there is something to tell: in a direct chat the photos, videos, audios and documents that came since the last own message, `+` when there can be more, then the robot when an agent wrote the last message, the pin, the bell and the number of unread messages. With the lower rows every chat has one line. So it is in Todas, where the marks stand on the line of the account, which gives them room.
 - The height of a row comes from the start of the text that [the list of chats](../../docs/user/output.md) carries, measured without drawing it, so a chat keeps its height when it comes on screen, unless its newest event is a reaction or a pin, or its last message was deleted only here. A name in the text counts as one of the usual length, because it is read later. A runtime from before those texts refuses them: the app asks again without them, and the rows on screen get their height together, once all of them were read.
-- "Mais opções", at the top, has "Mensagens favoritas": the messages with a [star](docs/conversation.md#menus), newest first, each with its chat. They take the place of the list until the arrow or Esc, and choosing one opens its chat at that message. In Todas, those of every account stand together. A star of a message that the runtime does not have is not there, and an older runtime has no such list.
+- "Favoritas", at the end of the menu of the filter, has the messages with a [star](docs/conversation.md#menus), newest first, each with its chat and the picture of it. "Mais opções", which had only this, is gone (the owner asked for more care in these screens on 2026-12-29, and has not reviewed this text yet). They take the place of the list until the arrow or Esc, and choosing one opens its chat at that message. In Todas, those of every account stand together. A star of a message that the runtime does not have is not there, and an older runtime has no such list.
 
 | Key                     | Action                                                |
 | ----------------------- | ----------------------------------------------------- |
@@ -107,7 +108,7 @@ Known limits, both from the order the runtime gives:
 
 - A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.
 - An answer that WhatsApp refused still counts as one in "Esperando você": a row of the list does not say that it failed, only the mark on it.
-- Searching, opening "Mensagens favoritas", choosing "Do agente", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
+- Searching, opening the starred messages, choosing "Do agente", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
 
 ## Develop
 

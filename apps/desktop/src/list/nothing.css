@@ -1,0 +1,30 @@
+/* It takes what is left of a list that is a flex column. */
+.nothing-here {
+  display: grid;
+  flex: 1 0 auto;
+  gap: calc(var(--space) * 1.5);
+  place-content: center;
+  justify-items: center;
+  min-width: 0;
+  padding: var(--space-large);
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+  text-align: center;
+
+  .icon {
+    width: calc(var(--icon-menu) * 2);
+    height: calc(var(--icon-menu) * 2);
+    opacity: 0.75;
+    stroke-width: 1.4;
+  }
+}
+
+.rows.bare {
+  display: flex;
+  flex-direction: column;
+
+  > .all,
+  > .away {
+    flex: none;
+  }
+}

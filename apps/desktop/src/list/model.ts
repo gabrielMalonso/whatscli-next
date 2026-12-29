@@ -13,6 +13,8 @@ import { matching } from './matching.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
 import { isOpen, opening, settled } from './opened.ts';
 import type { Opened } from './opened.ts';
+import { nothing } from './empty.ts';
+import type { Note } from './empty.ts';
 import { Pages, reason } from './pages.ts';
 import { Pending } from './pending.ts';
 import type { Preview, Saying } from './previews.ts';
@@ -50,8 +52,7 @@ export type Item =
   | { type: 'heading'; key: string; text: string; waiting?: Unread }
   /** The heading of the ones that are away. Everything after it stands at the end of the list. */
   | { type: 'away'; key: string; count: number; open: boolean }
-  /** `waiting` while there can still be more, and not that there is nothing. */
-  | { type: 'note'; key: string; text: string; waiting: boolean };
+  | Note;
 /** Shorter text matches almost every message. */
 export const searchMinimum = 2;
 export const searchDelayMs = 250;
@@ -440,11 +441,15 @@ export class ListModel {
   }
 
   private build(): Item[] {
-    const note = (key: string, text: string, waiting = false): Item => ({
+    const note = (key: string, text: string, waiting = false): Note => ({
       type: 'note',
       key: `note:${key}`,
       text,
       waiting,
+    });
+    const none = (key: string, list: Filter | 'starred'): Item => ({
+      ...note(key, nothing[list][1]),
+      icon: nothing[list][0],
     });
     const chats = (
       rows: readonly ChatRow[],
@@ -466,9 +471,7 @@ export class ListModel {
         ...(more && !pages.failed && !this.agentsFailed
           ? [note(reading, 'Carregando conversas…', true)]
           : []),
-        ...(!more && !unknown && !rows.length
-          ? [note('chats', 'Nenhuma conversa aqui.')]
-          : []),
+        ...(!more && !unknown && !rows.length ? [none('chats', 'agent')] : []),
         ...(unknown ? [note('unknown', 'Pode faltar conversa.')] : []),
       ];
       return [...inBlocks(chats(rows), (chat) => chat, this.now), ...notes];
@@ -545,17 +548,7 @@ export class ListModel {
       if (pages.failed) return away;
       if (waits || !pages.complete)
         return [note('chats', 'Carregando conversas…', true)];
-      return [
-        note(
-          'chats',
-          this.filter === 'unread'
-            ? 'Nenhuma conversa não lida.'
-            : this.filter === 'archived'
-              ? 'Nenhuma conversa arquivada.'
-              : 'Nenhuma conversa aqui.',
-        ),
-        ...away,
-      ];
+      return [none('chats', this.filter), ...away];
     }
     const messages = (this.stars?.rows ?? this.found).map((found): Item => ({
       type: 'found',
@@ -568,11 +561,9 @@ export class ListModel {
       if (failed || (complete && messages.length)) return messages;
       return [
         ...messages,
-        note(
-          'found',
-          complete ? 'Nenhuma mensagem favorita.' : 'Carregando mensagens…',
-          !complete,
-        ),
+        complete
+          ? none('found', 'starred')
+          : note('found', 'Carregando mensagens…', true),
       ];
     }
     const found = matching(pool.rows, this.searchText);

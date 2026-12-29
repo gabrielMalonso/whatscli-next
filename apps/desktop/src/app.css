@@ -376,22 +376,6 @@ textarea + scroll-bar > i {
   height: calc(var(--icon) * 0.75);
 }
 
-.state {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space);
-  color: var(--text-soft);
-}
-
-.state::before {
-  flex: none;
-  content: '';
-  width: var(--mark);
-  height: var(--mark);
-  border-radius: var(--radius-mark);
-  background: var(--tone);
-}
-
 .good {
   --tone: var(--good);
 }
@@ -647,35 +631,69 @@ dialog:modal:not(.viewer, .finder) {
   user-select: text;
 }
 
-.command {
-  max-width: var(--reading-width);
-  margin-bottom: var(--space-large);
-  padding: calc(var(--space) * 1.5) var(--space-large);
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-small);
-  font: var(--font-size-small) / var(--line-height) var(--font-code);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  user-select: text;
-}
-
-dl {
+/* An account that is not connected, in the middle: what it is, why, and what to do. */
+.details.stopped {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  max-width: var(--reading-width);
-}
+  align-content: safe center;
+  justify-items: center;
+  text-align: center;
 
-dt,
-dd {
-  padding: var(--space) 0;
-  border-top: var(--separator) solid var(--line);
-}
+  > .tile {
+    width: var(--avatar-account);
+    height: var(--avatar-account);
+    margin-bottom: var(--space-large);
+    padding-top: 0;
+    font-size: var(--font-size-title);
+  }
 
-dt {
-  padding-right: var(--space-page);
-  color: var(--text-soft);
-}
+  .sign {
+    min-width: var(--icon);
+    min-height: var(--icon);
+  }
 
-dd {
-  user-select: text;
+  h1 {
+    margin: 0;
+    font-size: var(--font-size-title);
+  }
+
+  .which {
+    color: var(--text-soft);
+  }
+
+  .reason {
+    max-width: calc(var(--reading-width) * 0.8);
+    margin: var(--space-large) 0;
+    text-wrap: balance;
+  }
+
+  .command {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    max-width: min(var(--reading-width), 100%);
+    margin-bottom: var(--space-large);
+    padding: calc(var(--space) / 2) calc(var(--space) / 2)
+      calc(var(--space) / 2) var(--space-large);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    text-align: left;
+  }
+
+  code {
+    min-width: 0;
+    font: var(--font-size-small) / var(--line-height) var(--font-code);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+  }
+
+  .command button {
+    flex: none;
+    padding: var(--space);
+    border: 0;
+  }
+
+  .command .icon {
+    display: block;
+  }
 }

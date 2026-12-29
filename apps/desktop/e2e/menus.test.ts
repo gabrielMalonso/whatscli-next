@@ -136,7 +136,7 @@ scenario(
     const mine = await arrow(/^Dona Marmota/);
     const others = [
       mine,
-      await page.find('button', 'Mais opções'),
+      await page.find('button', /^Filtro/),
       await page.find('button', 'Anexar'),
     ];
     for (const button of others) {
@@ -699,8 +699,8 @@ scenario(
 
     // The list of the starred ones leads to each in its chat.
     await openChat(page, 'Dona Marmota');
-    await page.click('button', 'Mais opções');
-    await page.click('menuitem', 'Mensagens favoritas');
+    await page.click('button', /^Filtro/);
+    await page.click('menuitem', 'Favoritas');
     await page.click('option', /^Capitão Cenoura .*Guarde isto/);
     await inConversation(page, 'Capitão Cenoura');
     await page.click('button', 'Voltar às conversas');

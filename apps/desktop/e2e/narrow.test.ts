@@ -96,8 +96,7 @@ scenario(
         page,
         '.list h1',
         '.filter',
-        '.list > header > button:nth-of-type(1)',
-        '.list > header > button:nth-of-type(2)',
+        '.list > header > button',
         '[role=option]',
       ),
     );
