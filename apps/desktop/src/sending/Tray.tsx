@@ -68,8 +68,6 @@ export function TrayView({
   const item = items[at];
   const id = item?.file.id;
   const whole = useRef<HTMLDivElement>(null);
-  /** Whether the mouse was pressed here since the last key. */
-  const pressed = useRef(false);
   // Without a caption to write yet, Esc must still be heard.
   useEffect(() => {
     const tray = whole.current!;
@@ -99,7 +97,6 @@ export function TrayView({
   const onKeyDown = (event: KeyboardEvent) => {
     // No key reaches the chat behind.
     event.stopPropagation();
-    pressed.current = false;
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -126,9 +123,6 @@ export function TrayView({
       role="dialog"
       aria-label={`Enviar para ${title}${whose ? ` por ${whose.called}` : ''}`}
       onKeyDown={onKeyDown}
-      onMouseDownCapture={() => {
-        pressed.current = true;
-      }}
     >
       <header>
         <button type="button" aria-label="Voltar" onClick={leave}>
@@ -199,6 +193,9 @@ export function TrayView({
           // Even with the longest letters, what the runtime takes.
           maxLength={20_000}
           dir="auto"
+          // With a correction waiting, macOS keeps the click on another file to itself, and what
+          // comes next would go in the caption of this one.
+          autoCorrect="off"
           aria-label="Legenda"
           placeholder="Adicione uma legenda"
           value={item.caption}
@@ -223,13 +220,6 @@ export function TrayView({
                 aria-label={file.name}
                 aria-current={file.id === id}
                 onClick={() => show(file.id)}
-                // With a correction waiting in the caption, macOS keeps the press to itself, so
-                // there is no click, and what comes next would go in the caption of another file.
-                // A release whose press did come, here or elsewhere, may end a selection of text.
-                onMouseUp={({ button }) => {
-                  const kept = document.activeElement === field.current;
-                  if (button === 0 && kept && !pressed.current) show(file.id);
-                }}
               >
                 {file.picture ? (
                   <img draggable={false} src={file.picture.url} alt="" />
