@@ -82,8 +82,9 @@ export type Command =
   | { command: 'group'; jid: string }
   | { command: 'events'; after: number; tail?: number; kind?: string }
   | { command: 'request'; key: string }
-  | { command: 'backup'; path: string }
+  | { command: 'backup'; path: string; withMedia?: boolean }
   | { command: 'media'; action: 'status' | 'on' | 'off' }
+  | { command: 'media'; action: 'delete-all'; confirmFiles: number }
   | { command: 'pair-code'; phone: string }
   | ({
       command: 'send';
@@ -427,7 +428,16 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'request':
       return { command: value.command, key: string(value.key, 'key') };
     case 'backup':
-      return { command: value.command, path: string(value.path, 'path') };
+      if (value.withMedia !== undefined && typeof value.withMedia !== 'boolean')
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'withMedia must be a boolean',
+        );
+      return {
+        command: value.command,
+        path: string(value.path, 'path'),
+        ...(value.withMedia ? { withMedia: true } : {}),
+      };
     case 'pair-code': {
       const phone = string(value.phone, 'phone');
       if (!/^[1-9]\d{7,14}$/.test(phone))
@@ -486,11 +496,23 @@ export function parseCommand(value: Record<string, unknown>): Command {
         ...ackWait(value),
       };
     case 'media': {
-      const { action } = value;
+      const { action, confirmFiles } = value;
+      if (action === 'delete-all') {
+        if (!Number.isSafeInteger(confirmFiles) || Number(confirmFiles) < 0)
+          throw new CommandError(
+            'INVALID_ARGUMENT',
+            'confirmFiles must be the number of kept files',
+          );
+        return {
+          command: value.command,
+          action,
+          confirmFiles: Number(confirmFiles),
+        };
+      }
       if (action !== 'status' && action !== 'on' && action !== 'off')
         throw new CommandError(
           'INVALID_ARGUMENT',
-          'media action must be status, on or off',
+          'media action must be status, on, off or delete-all',
         );
       return { command: value.command, action };
     }

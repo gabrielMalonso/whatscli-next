@@ -1,4 +1,5 @@
 import { record } from '../json.ts';
+import type { Unread } from '../unread.ts';
 import {
   addressPhone,
   formatPhone,
@@ -25,6 +26,8 @@ export type ChatRow = {
   /** Read and archive state as last asked for, by a person or an agent, else as observed. */
   unread: boolean | null;
   archived: boolean | null;
+  /** How many messages are unread, when the runtime knows. */
+  unreadMessages: Unread | null;
   timestamp: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
   latestIncoming: string | null | undefined;
@@ -47,6 +50,9 @@ const flag = (value: unknown): boolean | null =>
   typeof value === 'boolean' ? value : null;
 export const list = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
+
+const strings = (value: unknown): string[] =>
+  list(value).filter((item) => typeof item === 'string');
 
 /** The runtime's answer is not a page: another version, or something else. */
 export const strange = 'O runtime respondeu algo que o aplicativo não entende.';
@@ -80,6 +86,14 @@ function asked(value: unknown): boolean | null {
   return pending && !pending.superseded ? flag(pending.value) : null;
 }
 
+/** Only of an unread chat. One that a person marked has no number. */
+function unreadOf(value: unknown): Unread | null {
+  const count = number(record(value)?.count);
+  return count !== null && count > 0
+    ? { count, more: record(value)?.atLeast === true }
+    : null;
+}
+
 /** Null for what WhatsApp Web does not list: chats with only system notices, status posts. */
 function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
   const last = record(row.lastMessage);
@@ -96,9 +110,8 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
   );
   const known =
     name ?? (phone ? formatPhone(oneLine(phone)) : addressPhone(jid));
-  const joined = list(record(row.joined)?.jids).filter(
-    (item) => typeof item === 'string',
-  );
+  const joined = strings(record(row.joined)?.jids);
+  const unread = asked(pending?.unread) ?? flag(row.unread);
   return {
     jid,
     jids: [...new Set([jid, ...joined])],
@@ -106,7 +119,8 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     named: known !== null,
     phone,
     conflict: contact?.mapping === 'conflict',
-    unread: asked(pending?.unread) ?? flag(row.unread),
+    unread,
+    unreadMessages: unread ? unreadOf(row.unreadMessages) : null,
     archived: asked(pending?.archived) ?? flag(row.archived),
     timestamp: number(record(row.activity)?.timestamp),
     latestIncoming:
@@ -120,3 +134,16 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     },
   };
 }
+
+/**
+ * Who a message or quote mentions. The runtime says it only when there is someone, and an older
+ * one never does, so then a number as long as a LID, longer than any telephone, is taken for one:
+ * it must not show as it is. In a link it is part of the address.
+ */
+export const mentionsOf = (row: Record<string, unknown>): string[] =>
+  Array.isArray(row.mentions)
+    ? // Without the device that some have: a name is the person's.
+      strings(row.mentions).map((jid) => jid.replace(/:\d+@/, '@'))
+    : [
+        ...(text(row.text) ?? '').matchAll(/https?:\/\/\S+|@(\d{14,})/g),
+      ].flatMap(([, user]) => (user ? [`${user}@lid`] : []));

@@ -25,7 +25,8 @@ import {
   useNear,
   useScene,
 } from './scene.tsx';
-import { GroqKey, Transcript } from './Transcript.tsx';
+import { Transcript } from './Transcript.tsx';
+import type { Scene } from './scene.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
 
@@ -36,19 +37,20 @@ export function MediaScene({
   connected,
   shown,
   onCopy,
+  onKey,
   children,
 }: {
   account: string;
   history: History;
   connected: boolean;
   shown: boolean;
-  /** Always the same function. */
+  /** This and the next one are always the same functions. */
   onCopy: (text: string) => void;
+  onKey: Scene['askKey'];
   children: ReactNode;
 }) {
   const files = openFiles.of(account, history);
   const [opened, open] = useState<Message | null>(null);
-  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   useEffect(() => (shown ? () => player.stop() : undefined), [files, shown]);
   const scene = useMemo(
     () => ({
@@ -58,10 +60,10 @@ export function MediaScene({
       shown,
       messages: () => history.snapshot().messages,
       open,
-      askKey,
+      askKey: onKey,
       copy: onCopy,
     }),
-    [account, files, connected, shown, history, onCopy],
+    [account, files, connected, shown, history, onCopy, onKey],
   );
   return (
     <SceneContext value={scene}>
@@ -72,7 +74,6 @@ export function MediaScene({
         ) : (
           <Viewer first={opened.key} onClose={() => open(null)} />
         ))}
-      {key && <GroqKey known={key} onClose={() => askKey(null)} />}
     </SceneContext>
   );
 }
@@ -361,7 +362,7 @@ function Large({ message }: { message: Message }) {
       {url ? <img src={url} alt="Foto" onError={onError} /> : pending}
       {message.text && (
         <figcaption>
-          <Text text={message.text} />
+          <Text text={message.text} mentions={message.mentions} />
         </figcaption>
       )}
     </figure>

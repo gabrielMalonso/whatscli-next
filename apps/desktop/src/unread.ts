@@ -3,7 +3,7 @@ import { record } from './json.ts';
 
 const page = 100;
 
-/** `more` when there are others the count does not include. */
+/** `more` when there are, or can be, others that the count does not include. */
 export type Unread = { count: number; more: boolean };
 export const unreadText = ({ count, more }: Unread): string =>
   `${count}${more ? '+' : ''}`;
@@ -16,6 +16,7 @@ export const unreadQuery: ReadCommand = {
   include: ['last-message'],
   unread: true,
   archived: 'not-true',
+  withMessages: true,
 };
 
 /**

@@ -11,14 +11,16 @@ import type { RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import { hue, unnamed } from '../list/text.ts';
+import { hue, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import { quickEmoji, reactable, sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Composer } from './Composer.tsx';
+import { inPlace } from '../media/look.ts';
 import { MediaScene } from '../media/Media.tsx';
+import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
 import { itemsOf } from './message.ts';
@@ -27,7 +29,9 @@ import { isPerson } from './people.ts';
 import type { People } from './people.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
+import { PeopleContext } from './Text.tsx';
 import type { ChatAddress } from './address.ts';
+import { clickedAround } from './typing.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
 import './conversation.css';
@@ -56,7 +60,11 @@ const histories = new Histories(call);
 export function Conversation({ jid, ...props }: Props) {
   const id = props.account.account;
   const history = histories.of(props.people, id, jid);
-  return <Open key={`${id} ${history.jid}`} {...props} history={history} />;
+  return (
+    <PeopleContext value={props.people}>
+      <Open key={`${id} ${history.jid}`} {...props} history={history} />
+    </PeopleContext>
+  );
 }
 
 type Selected = { key: string | undefined; text: string };
@@ -174,6 +182,7 @@ function Open({
     items: readonly MenuItem[];
     at: MenuPlace;
   } | null>(null);
+  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
@@ -199,7 +208,10 @@ function Open({
         })
       : [];
     const picked = selected.current;
-    const text = (picked?.key === message.key && picked.text) || message.text;
+    const text =
+      (picked?.key === message.key && picked.text) ||
+      (message.text &&
+        saidWithNames(message.text, message.mentions, people.mentioned));
     return [
       ...reactions,
       ...(quotable(message, chat)
@@ -217,6 +229,15 @@ function Open({
               label: 'Copiar',
               icon: 'copy' as const,
               run: () => void copyText(text, doing),
+            },
+          ]
+        : []),
+      ...(inPlace(message) === 'audio' && message.media!.voice
+        ? [
+            {
+              label: 'Chave do Groq',
+              icon: 'key' as const,
+              run: () => askKey('kept'),
             },
           ]
         : []),
@@ -305,6 +326,10 @@ function Open({
         if (group && message?.participant && !message.fromMe)
           wanted.push(message.participant);
         if (message?.quote?.participant) wanted.push(message.quote.participant);
+        wanted.push(
+          ...(message?.mentions ?? []),
+          ...(message?.quote?.mentions ?? []),
+        );
       }
       people.want(wanted);
     },
@@ -335,6 +360,9 @@ function Open({
       onMouseDownCapture={() => {
         selected.current = readSelected();
       }}
+      onClick={(event) =>
+        clickedAround(box, event.target, () => scroller.current?.toEnd())
+      }
     >
       <header>
         <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />
@@ -382,6 +410,7 @@ function Open({
           connected={connected}
           shown={shown}
           onCopy={onCopy}
+          onKey={askKey}
         >
           <Scroller
             ref={scroller}
@@ -418,6 +447,7 @@ function Open({
         authorOf={authorOf}
         onSend={onSend}
       />
+      {key && <GroqKey known={key} onClose={() => askKey(null)} />}
       {menu && (
         <Menu
           label="Mensagem"

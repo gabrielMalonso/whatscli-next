@@ -1,6 +1,7 @@
 //! Invented accounts that answer like a whatscli-next runtime. No name, number or message
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
+mod listing;
 mod media;
 mod phone;
 mod sending;
@@ -79,6 +80,8 @@ struct Chat {
     name: Option<String>,
     contact: Value,
     unread: Option<bool>,
+    /// Marked unread, so the runtime gives no number.
+    by_hand: bool,
     archived: Option<bool>,
     /// Newest first.
     messages: Vec<Value>,
@@ -327,6 +330,15 @@ impl World {
             })
         };
         let me = pn(self.base);
+        let lid = |last: u16| format!("9000{}00{last}@lid", self.base);
+        let mentioned = json!([lid(2), pn(self.base + 2), lid(1)]);
+        let invitation = format!(
+            "Venham @9000{0}002, @1202555{1:04} e @9000{0}001!",
+            self.base,
+            self.base + 2
+        );
+        let mut quoted = quote(&jid, "available", json!(invitation), json!("conversation"));
+        quoted["mentions"] = mentioned.clone();
         let captioned = |mut content: Value, text: &str| {
             content["text"] = json!(text);
             content
@@ -342,6 +354,7 @@ impl World {
                 true,
                 json!({ "status": 0, "text": "Lista de compras:\n- balões\n- *fita* azul\n- cola\n\nOrdem:\n1. cortar\n2. colar\n\n> texto citado à mão\n\n```\nfn main() {\n    println!(\"oi\");\n}\n```" }),
             ),
+            (false, json!({ "text": invitation, "mentions": mentioned })),
             (
                 false,
                 json!({ "text": "Endereço: https://exemplo.invalid/caminho_com_sublinhado?x=1. É só texto, não abre." }),
@@ -428,6 +441,10 @@ impl World {
             ),
             (
                 false,
+                json!({ "text": "Resposta ao convite", "contentType": "extendedTextMessage", "quote": quoted }),
+            ),
+            (
+                false,
                 json!({ "text": "Resposta a uma foto", "contentType": "extendedTextMessage",
                     "quote": quote(&jid, "available", Value::Null, json!("imageMessage")) }),
             ),
@@ -510,6 +527,7 @@ impl World {
             name: name.map(str::to_owned),
             contact,
             unread: None,
+            by_hand: false,
             archived: None,
             messages,
         });
@@ -616,6 +634,7 @@ impl World {
         });
         chat.messages.insert(0, message);
         chat.unread = Some(true);
+        chat.by_hand = false;
         let jid = chat.jid.clone();
         self.log(
             "messages.upsert",
@@ -651,41 +670,7 @@ impl World {
         let mut joined = None;
         let data = match text("command") {
             "status" => self.status(),
-            "chats" => {
-                let mut chats: Vec<&Chat> = self
-                    .chats
-                    .iter()
-                    // A joined person has one row, under the LID.
-                    .filter(|chat| chat.jid.ends_with("@lid") || self.other(chat).is_none())
-                    .filter(|chat| {
-                        let active = self.active(chat);
-                        matches(&request["unread"], active.unread)
-                            && matches(&request["archived"], active.archived)
-                    })
-                    .collect();
-                chats.sort_by_key(|chat| std::cmp::Reverse(self.active(chat).timestamp()));
-                let includes = |name: &str| {
-                    request["include"]
-                        .as_array()
-                        .is_some_and(|list| list.iter().any(|item| item == name))
-                };
-                // Only the rows of the page are built: an account may have thousands.
-                chats
-                    .into_iter()
-                    .skip(number("offset", 0))
-                    .take(number("limit", 20))
-                    .map(|chat| {
-                        let mut row = self.view(chat);
-                        if includes("contact") {
-                            row["contact"] = chat.contact.clone();
-                        }
-                        if includes("last-message") {
-                            row["lastMessage"] = self.active(chat).last_message();
-                        }
-                        row
-                    })
-                    .collect()
-            }
+            "chats" => self.list(&request),
             "chat" => {
                 peer = self.linked_peer(text("jid"));
                 chat(text("jid")).map_or(Value::Null, |chat| self.view(chat))
@@ -939,7 +924,7 @@ impl Chat {
             .messages
             .iter()
             .find(|message| message["fromMe"] == false && message["stubType"].is_null());
-        json!({
+        let mut row = json!({
             "jid": self.jid,
             "name": self.name,
             "archived": self.archived,
@@ -952,7 +937,11 @@ impl Chat {
             })),
             "observedAt": self.timestamp().map(|at| at * 1000),
             "activity": { "timestamp": self.timestamp(), "source": "message.messageTimestamp" },
-        })
+        });
+        if let Some(count) = self.unread_messages() {
+            row["unreadMessages"] = count;
+        }
+        row
     }
 
     fn last_message(&self) -> Value {
@@ -972,16 +961,6 @@ impl Chat {
 
 fn is_person(jid: &str) -> bool {
     jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid")
-}
-
-/// The CLI's state filters: a value, `unknown`, or `not-true`, which keeps unknown.
-fn matches(filter: &Value, state: Option<bool>) -> bool {
-    match filter {
-        Value::Bool(wanted) => state == Some(*wanted),
-        Value::String(filter) if filter == "not-true" => state != Some(true),
-        Value::String(_) => state.is_none(),
-        _ => true,
-    }
 }
 
 fn label(field: &str, value: &str, jid: &str) -> Value {

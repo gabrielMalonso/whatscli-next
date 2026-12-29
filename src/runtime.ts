@@ -1,23 +1,5 @@
-import makeWASocket, {
-  ALL_WA_PATCH_NAMES,
-  areJidsSameUser,
-  chatModificationToAppPatch,
-  toNumber,
-  USyncQuery,
-  USyncUser,
-} from 'baileys';
-import { basename } from 'node:path';
-import type {
-  AuthenticationCreds,
-  BinaryNode,
-  BaileysEventMap,
-  ChatUpdate,
-  WAMessageKey,
-  WAPatchCreate,
-  WASocket,
-} from 'baileys';
-import { chatAppStateAction, patchResponse } from './app-state.js';
-import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
+import makeWASocket, { ALL_WA_PATCH_NAMES, areJidsSameUser } from 'baileys';
+import type { AuthenticationCreds, BinaryNode, WASocket } from 'baileys';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import {
   CLIENT_VERSION_REJECTED,
@@ -40,35 +22,26 @@ import type {
 import {
   accountUser,
   brazilMobileJids,
-  isLid,
   recipientJid,
   sameBrazilMobile,
 } from './identity.js';
 import type { RecipientCheck } from './identity.js';
+import { appStateEvidence } from './runtime-app-state.js';
+import { recordChatEvents } from './runtime-chat-events.js';
+import { chatWrites } from './runtime-writes.js';
 import { ackWaits } from './runtime-ack-waits.js';
 import { issueHistory } from './runtime-issues.js';
 import { sdkLogger } from './runtime-sdk-log.js';
-import { perform as performOperation } from './operations.js';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
 import { commandFields, resultFields } from './observability-context.js';
 import { observeProcess } from './observability-runtime.js';
 import { CommandError, errorResponse } from './errors.js';
 import { createBackup } from './backup.js';
-import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
-import type { SendRoute } from './send-route.js';
-import { contactCard } from './contact-card.js';
-import { prepareQuote, quotedMessage } from './quoted-text.js';
-import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
-import { prepareFile } from './media.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaService } from './media-service.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
-import type { PendingChatState, RequestRecord } from './store.js';
-import { isUnreadCount } from './output.js';
-import { ownRead } from './own-read.js';
-import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
 import { protocolTag } from './frame-census.js';
@@ -167,16 +140,6 @@ export function createRuntime(
     /** Ends a streamed answer whose client left. */
     cancel?: AbortSignal | undefined;
   };
-  function perform(
-    state: ExecutionState,
-    ...args: Parameters<typeof performOperation>
-  ): ReturnType<typeof performOperation> {
-    args[6] = (phase) => {
-      if (phase === 'invoke') state.invoked = true;
-      else state.replay = true;
-    };
-    return performOperation(...args);
-  }
   let socket: WASocket | undefined;
   let socketClosed: Promise<void> | undefined;
   let connection = 'offline';
@@ -193,11 +156,6 @@ export function createRuntime(
   });
   let started = false;
   let owner: object | undefined;
-  /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
-  const ownPatches = new WeakMap<
-    WAPatchCreate,
-    { key: string; response?: AppStatePatchResponse }
-  >();
   let cancelTimer: (() => void) | undefined;
   let retryToken: object | undefined;
   let cancelWatchdogTimer: (() => void) | undefined;
@@ -377,68 +335,6 @@ export function createRuntime(
     stopped: () => stopped,
     frames: options.frameCensus,
   });
-  // From the persisted intent: the operator's PN and the route pinned before invocation.
-  const peerRecipient = (record: RequestRecord) =>
-    peerRecipientAttributes(record.operation.jid, record.route);
-  const sendPreparation = {
-    pending: new Map<string, Promise<void>>(),
-    async route(jid: string): Promise<SendRoute> {
-      const current = connected();
-      let result: Awaited<ReturnType<WASocket['executeUSyncQuery']>>;
-      try {
-        result = await current.executeUSyncQuery(
-          new USyncQuery()
-            .withLIDProtocol()
-            .withContext('background')
-            .withUser(new USyncUser().withId(jid)),
-        );
-      } catch {
-        return unprovenRoute(jid, clock.now(), 'query-failed');
-      }
-      const entry =
-        result && Array.isArray(result.list) && result.list.length === 1
-          ? result.list[0]
-          : undefined;
-      if (
-        entry?.id !== jid ||
-        typeof entry.lid !== 'string' ||
-        !isLid(entry.lid)
-      )
-        return unprovenRoute(jid, clock.now(), 'invalid-response');
-      const observedAt = clock.now();
-      try {
-        // The server's exact PN -> LID answer is identity evidence like any other
-        // association: retained beside contradictions, never last-write-wins, so
-        // mapping status stays computed from all evidence. Only this proven pair.
-        store.transaction(() => {
-          store.observeMapping(
-            jid,
-            entry.lid,
-            'baileys.executeUSyncQuery/lid',
-            observedAt,
-          );
-          store.event('route-mapping', {
-            pn: jid,
-            lid: entry.lid,
-            source: 'baileys.executeUSyncQuery/lid',
-          });
-        });
-      } catch (cause) {
-        throw new CommandError(
-          'LOCAL_STATE',
-          'Route evidence could not be persisted; no send was attempted',
-          { cause },
-        );
-      }
-      return {
-        status: 'proven',
-        jid: entry.lid,
-        source: 'baileys.executeUSyncQuery/lid',
-        observedAt,
-        limit: 'server-association-at-query-time',
-      };
-    },
-  };
   function interrupt(reason: ReceiveInterruption['reason']): void {
     lastInterruption = { at: clock.now(), reason };
     try {
@@ -602,65 +498,6 @@ export function createRuntime(
       );
     return socket;
   }
-  function validateTarget(named: string, sending = false): void {
-    if (
-      (options.requireAllowedJid || allowedJid !== undefined) &&
-      named !== allowedJid
-    )
-      throw new CommandError(
-        'PRECONDITION_FAILED',
-        'Mutation requires the exact --test-jid / allowed recipient JID',
-        { details: { reason: 'recipient-not-allowed' } },
-      );
-    // A send goes by the exact JID named. A mark needs the person's conversation,
-    // which can be under the other JID.
-    const jid = sending ? named : store.activeHalf(named);
-    // A conversation known only from our acknowledged send on a proven route
-    // is markable, not a new send target, and rests on that PN/LID pair.
-    const existence = store.chatExistence(jid);
-    if (store.chat(jid) && !(sending && existence)) {
-      if (existence && store.hasMappingConflict(existence.routeFrom, jid))
-        throw new CommandError(
-          'PRECONDITION_FAILED',
-          'Conversation is known only from a send route whose PN/LID association is now conflicting; inspect it with details.next',
-          {
-            details: {
-              reason: 'mapping-conflict',
-              next: `contact --jid ${shellArg(jid)}`,
-            },
-          },
-        );
-    } else {
-      if (!sending || store.recipientCheck(jid)?.status !== 'confirmed') {
-        // Only a PN JID carries its own phone number; never derive one from a LID.
-        const phone = sending
-          ? /^(\d+)@s\.whatsapp\.net$/.exec(jid)?.[1]
-          : undefined;
-        throw new CommandError(
-          'PRECONDITION_FAILED',
-          'Recipient requires an observed conversation or, for sending, persisted WhatsApp verification via resolve --phone',
-          {
-            details: {
-              reason: 'recipient-not-observed',
-              ...(phone ? { next: `resolve --phone +${phone}` } : {}),
-            },
-          },
-        );
-      }
-      if (store.contactView(jid).mapping.status === 'conflict')
-        throw new CommandError(
-          'PRECONDITION_FAILED',
-          'Recipient has conflicting PN/LID associations; inspect them with details.next',
-          {
-            details: {
-              reason: 'mapping-conflict',
-              next: `contact --jid ${shellArg(jid)}`,
-            },
-          },
-        );
-    }
-    connected();
-  }
   /** Writes what a socket observed, unless another one already replaced it. */
   function persistAs(token: object, action: () => void): void {
     if (owner !== token) return;
@@ -672,70 +509,23 @@ export function createRuntime(
     settleAckWaits();
     media.wake();
   }
-  /**
-   * The SDK's app-state notices, before the chat events of the same actions.
-   * Only projections reach the store: a notice carries raw SDK data.
-   */
-  function observeAppState(token: object, notice: AppStateNotice): void {
-    if (notice.kind === 'patch-response') {
-      const sent = ownPatches.get(notice.patch);
-      if (!sent) return;
-      const { patch, version, reply } = notice;
-      const response = patchResponse(patch, version, reply, sent.key);
-      if (!response) return;
-      sent.response = response;
-      persistAs(token, () =>
-        store.transaction(() => store.recordAppStateResponse(response)),
-      );
-      return;
-    }
-    const { collection, version, initialSync, mutations } = notice;
-    const context = {
-      source: 'sync',
-      collection,
-      version,
-      initialSync,
-    } as const;
-    // Projected before persisting: only a local write failure is fatal.
-    const actions = mutations.flatMap(
-      (mutation) => chatAppStateAction(mutation, context) ?? [],
-    );
-    persistAs(token, () =>
-      store.transaction(() => {
-        for (const action of actions) store.recordAppStateChatAction(action);
-      }),
-    );
-  }
-  /**
-   * Sends one read/archive patch. The SDK resolving is not enough: without a
-   * usable server reply the outcome is uncertain, so this rejects. Then the
-   * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
-   */
-  async function sendChatPatch(
-    key: string,
-    patch: WAPatchCreate,
-  ): Promise<void> {
-    const current = connected();
-    const token = owner;
-    const sent: { key: string; response?: AppStatePatchResponse } = { key };
-    ownPatches.set(patch, sent);
-    await current.appPatch(patch);
-    const { response } = sent;
-    if (!response) throw new Error('No usable app-state response');
-    const echo = chatAppStateAction(
-      { index: patch.index, syncAction: { value: patch.syncAction } },
-      {
-        source: 'local-echo',
-        collection: patch.type,
-        version: response.version,
-        requestId: key,
-      },
-    );
-    if (token && echo)
-      persistAs(token, () =>
-        store.transaction(() => store.recordAppStateChatAction(echo)),
-      );
-  }
+  const { observeAppState, sendChatPatch } = appStateEvidence({
+    store,
+    persistAs,
+    connected,
+    owner: () => owner,
+  });
+  const write = chatWrites({
+    store,
+    clock,
+    allowedJid,
+    requireAllowedJid: options.requireAllowedJid,
+    me: () => auth.state.creds.me,
+    connected,
+    owner: () => owner,
+    persistAs,
+    sendChatPatch,
+  });
   function open(): void {
     if (stopped || socket) return;
     connection = 'connecting';
@@ -862,109 +652,14 @@ export function createRuntime(
       closed = resolve;
     });
     const persist = (action: () => void): void => persistAs(token, action);
-    const persistAll = (action: () => void): void =>
-      persist(() => store.transaction(action));
-    // The SDK's app-state notices (observeAppState) precede these chat events.
-    // Apply accepted state before buffering can sum absolute actions with deltas.
-    const emit = current.ev.emit.bind(current.ev);
-    const latestCaptures = new Map<
-      string,
-      Partial<Record<keyof PendingChatState, number>>
-    >();
-    let captureOrder = 0;
-    const captureChat = (
-      chat: ChatUpdate,
-      source: 'history' | 'snapshot' | 'update',
-      failedReplayTimes?: ReadonlySet<number>,
-    ): void => {
-      if (!chat.id) return;
-      const jid = chat.id;
-      const pendingKeys = {
-        unread: store.readIntentKey(jid),
-        archived: store.archiveIntentKey(jid),
-      };
-      // A conditional capture can activate later; a PN intent persisted after
-      // this capture must not be superseded by it.
-      const peerPendingKeys = store.peerPendingKeys(jid);
-      const order = ++captureOrder;
-      const raw = { ...chat };
-      delete raw.conditional;
-      const activate = (): void => {
-        persistAll(() => {
-          const latest = latestCaptures.get(jid) ?? {};
-          const accepted = { ...raw };
-          if (
-            isUnreadCount(raw.unreadCount) ||
-            typeof raw.markedAsUnread === 'boolean'
-          ) {
-            if (order > (latest.unread ?? 0)) latest.unread = order;
-            else {
-              delete accepted.unreadCount;
-              delete accepted.markedAsUnread;
-            }
-          }
-          if (typeof raw.archived === 'boolean') {
-            if (order > (latest.archived ?? 0)) latest.archived = order;
-            else delete accepted.archived;
-          }
-          latestCaptures.set(jid, latest);
-          store.observeChat(
-            accepted,
-            source,
-            pendingKeys,
-            failedReplayTimes,
-            peerPendingKeys,
-          );
-        });
-      };
-      const conditional = chat.conditional;
-      if (source === 'update' && conditional && current.ev.isBuffering())
-        chat.conditional = (data) => {
-          const matched = conditional(data);
-          if (matched === true) activate();
-          return matched;
-        };
-      else activate();
-    };
-    const projectChat = (chat: ChatUpdate): void => {
-      const metadata = { ...chat };
-      // State was already applied at capture, or its condition was not accepted.
-      // A consolidated callback cannot apply it again or resolve a newer intent.
-      delete metadata.unreadCount;
-      delete metadata.markedAsUnread;
-      delete metadata.archived;
-      store.observeChat(metadata, 'buffered');
-    };
-    current.ev.emit = (event, value) => {
-      if (event === 'messages.update')
-        return emit(
-          'messages.update',
-          (value as BaileysEventMap['messages.update']).map(
-            withoutDerivedMessageEdit,
-          ),
-        );
-      if (event === 'chats.update' || event === 'chats.upsert') {
-        const chats = value as BaileysEventMap['chats.update' | 'chats.upsert'];
-        persistAll(() => {
-          for (const chat of chats)
-            captureChat(chat, event === 'chats.upsert' ? 'snapshot' : 'update');
-        });
-      }
-      if (event === 'messaging-history.set') {
-        const history = value as BaileysEventMap['messaging-history.set'];
-        persistAll(() => {
-          const replayTimes = store.failedReplayTimes(history.messages);
-          for (const chat of history.chats)
-            if (chat.id) captureChat(chat, 'history', replayTimes.get(chat.id));
-          store.announceMessages(history.messages);
-        });
-      }
-      if (event === 'messages.upsert') {
-        const { messages } = value as BaileysEventMap['messages.upsert'];
-        persistAll(() => store.announceMessages(messages, true));
-      }
-      return emit(event, value);
-    };
+    recordChatEvents(current, {
+      store,
+      persist,
+      issue,
+      isOwner: () => owner === token,
+      me: () => auth.state.creds.me,
+      observability,
+    });
     current.ev.on('creds.update', (update) =>
       persist(() => {
         // Keep explicit undefined clears while detaching every mutable field from the SDK.
@@ -1046,127 +741,6 @@ export function createRuntime(
           recovery: recovery.state,
         });
     });
-    current.ev.on('messaging-history.set', (history) =>
-      persistAll(() => {
-        for (const chat of history.chats) projectChat(chat);
-        for (const contact of history.contacts)
-          store.observeContact(contact, 'messaging-history.set');
-        for (const mapping of history.lidPnMappings ?? [])
-          store.observeMapping(
-            mapping.pn,
-            mapping.lid,
-            'messaging-history.set',
-          );
-        for (const message of history.messages) store.observeMessage(message);
-        store.event('history-chunk', {
-          chats: history.chats.length,
-          messages: history.messages.length,
-          progress: history.progress ?? null,
-          isLatest: history.isLatest ?? null,
-          syncType: history.syncType ?? null,
-        });
-      }),
-    );
-    current.ev.on('messaging-history.status', (status) =>
-      persist(() => {
-        store.event('history-status', status);
-        if (status.status === 'paused' || !status.explicit)
-          issue('history-completion-not-explicit');
-      }),
-    );
-    current.ev.on('chats.upsert', (chats) =>
-      persistAll(() => {
-        for (const chat of chats) projectChat(chat);
-        store.event(
-          'chats.upsert',
-          chats.map((chat) => ({ id: chat.id })),
-        );
-      }),
-    );
-    current.ev.on('chats.update', (chats) =>
-      persistAll(() => {
-        for (const chat of chats) projectChat(chat);
-        store.event('chats.update', chats);
-      }),
-    );
-    current.ev.on('chats.delete', (jids) =>
-      persistAll(() => {
-        // Keep historical records, but signal that their current existence is no longer known.
-        for (const jid of jids) store.observeChatDeletion(jid);
-        store.event('chats.delete', jids);
-        store.unreadNumber.followed();
-      }),
-    );
-    current.ev.on('messages.upsert', (event) =>
-      persistAll(() => {
-        for (const message of event.messages)
-          store.observeMessage(message, true, event.type);
-        // A receipt absorbed into A cannot cover an untracked B later in this batch.
-        for (const message of event.messages) {
-          for (const receipt of message.userReceipt ?? [])
-            observeOwnRead(message.key, receipt);
-        }
-        store.event('messages.upsert', {
-          type: event.type,
-          keys: event.messages.map((message) => message.key),
-        });
-      }),
-    );
-    current.ev.on('messages.update', (updates) => {
-      persistAll(() => {
-        for (const { key, update } of updates) {
-          store.updateMessage({ key, update });
-        }
-        store.event(
-          'messages.update',
-          updates.map(({ key, update }) => ({
-            key,
-            status: update.status ?? null,
-          })),
-        );
-      });
-      if (owner !== token) return;
-      for (const { key, update } of updates)
-        if (update.status !== undefined) observeMessageKey(key, update.status);
-    });
-    current.ev.on('contacts.upsert', (contacts) =>
-      persistAll(() => {
-        for (const contact of contacts)
-          store.observeContact(contact, 'contacts.upsert');
-      }),
-    );
-    current.ev.on('contacts.update', (contacts) =>
-      persistAll(() => {
-        for (const contact of contacts)
-          store.observeContact(contact, 'contacts.update');
-      }),
-    );
-    current.ev.on('lid-mapping.update', (mapping) =>
-      persistAll(() => {
-        store.observeMapping(mapping.pn, mapping.lid, 'lid-mapping.update');
-        store.event('lid-mapping', { pn: mapping.pn, lid: mapping.lid });
-      }),
-    );
-    current.ev.on('message-receipt.update', (receipts) =>
-      persistAll(() => {
-        store.event('participant-receipts', receipts);
-        for (const { key, receipt } of receipts) {
-          observeOwnRead(key, receipt);
-          store.ownSendActivity.groupReceipt(key);
-          observeMessageKey(key);
-        }
-      }),
-    );
-    function observeOwnRead(
-      key: WAMessageKey,
-      receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
-    ): void {
-      const read = ownRead(auth.state.creds.me, { key, receipt });
-      if (read) store.observeOwnReadReceipt(read.key, read.readAt);
-    }
-    current.ev.on('messages.delete', (event) =>
-      persist(() => store.deleteMessages(event)),
-    );
   }
   /**
    * Adds the envelope's `linkedPeer` and, for the listings, `joined`, read in
@@ -1191,7 +765,7 @@ export function createRuntime(
             'PRECONDITION_FAILED',
             'Runtime is stopping or another backup is in progress',
           );
-        backupWork = backupDatabase(store.db, command.path);
+        backupWork = media.backup(command, backupDatabase);
         try {
           return await backupWork;
         } finally {
@@ -1411,333 +985,20 @@ export function createRuntime(
         }
         await reconnect();
         return { reconnecting: true };
-      case 'send': {
-        const quote = command.quote;
-        return perform(
-          state,
-          store,
-          command.key,
-          {
-            kind: 'send',
-            jid: command.jid,
-            text: command.text,
-            ...(quote ? { quote } : {}),
-          },
-          () => validateTarget(command.jid, true),
-          async (messageId, destination, record) => {
-            if (!messageId) throw new Error('Missing persisted message ID');
-            return connected().sendMessage(
-              destination,
-              { text: command.text, linkPreview: null },
-              {
-                messageId,
-                ...(record.quote
-                  ? { quoted: quotedMessage(record.quote) }
-                  : {}),
-                ...peerRecipient(record),
-              },
-            );
-          },
-          quote
-            ? {
-                ...sendPreparation,
-                quote: () =>
-                  prepareQuote(
-                    store,
-                    command.jid,
-                    quote,
-                    auth.state.creds.me?.id,
-                  ),
-              }
-            : sendPreparation,
-        );
-      }
-      case 'react': {
-        const { jid } = command;
-        const operation = {
-          kind: 'react' as const,
-          jid,
-          target: command.target,
-          ...('emoji' in command
-            ? { emoji: command.emoji }
-            : { remove: command.remove }),
-        };
-        const target = () => reactionTarget(store, jid, command.target);
-        return perform(
-          state,
-          store,
-          command.key,
-          operation,
-          () => validateTarget(jid, true),
-          async (messageId, destination, record) => {
-            if (!messageId) throw new Error('Missing persisted message ID');
-            if (!record.target) throw new Error('Missing persisted target');
-            return connected().sendMessage(
-              destination,
-              {
-                react: {
-                  // WhatsApp's removal is an empty text.
-                  text: 'emoji' in command ? command.emoji : '',
-                  key: reactionKey(record.target),
-                },
-              },
-              { messageId },
-            );
-          },
-          {
-            ...sendPreparation,
-            target,
-            ...(jid.endsWith('@g.us')
-              ? {
-                  prepare: async () => {
-                    target();
-                    await checkReactionGroup(connected(), jid);
-                    return operation;
-                  },
-                }
-              : {}),
-          },
-        );
-      }
-      case 'send-contact': {
-        const card = contactCard(command.name, command.phone);
-        return perform(
-          state,
-          store,
-          command.key,
-          {
-            kind: 'send-contact',
-            jid: command.jid,
-            name: command.name,
-            phone: command.phone,
-            vcard: card.vcard,
-          },
-          () => validateTarget(command.jid, true),
-          async (messageId, destination, record) => {
-            if (!messageId) throw new Error('Missing persisted message ID');
-            return connected().sendMessage(
-              destination,
-              { contacts: { displayName: card.displayName, contacts: [card] } },
-              { messageId, ...peerRecipient(record) },
-            );
-          },
-          sendPreparation,
-        );
-      }
-      case 'send-file': {
-        let prepared: Buffer | undefined;
-        const placeholder = {
-          kind: 'send-file' as const,
-          jid: command.jid,
-          path: command.path,
-          mime: command.mime,
-          caption: command.caption,
-          bytes: 0,
-          sha256: '',
-        };
-        return perform(
-          state,
-          store,
-          command.key,
-          placeholder,
-          () => validateTarget(command.jid, true),
-          async (messageId, destination, record) => {
-            if (!messageId) throw new Error('Missing persisted message ID');
-            if (!prepared) throw new Error('Missing prepared file buffer');
-            return connected().sendMessage(
-              destination,
-              {
-                document: prepared,
-                mimetype: command.mime,
-                fileName: basename(command.path),
-                caption: command.caption,
-              },
-              { messageId, ...peerRecipient(record) },
-            );
-          },
-          {
-            ...sendPreparation,
-            prepare: async () => {
-              const { buffer, bytes, sha256 } = await prepareFile(command.path);
-              prepared = buffer;
-              return { ...placeholder, bytes, sha256 };
-            },
-          },
-        );
-      }
       case 'download':
         return media.download(command, state.cancel);
       case 'media':
-        return media.command(command.action);
+        return media.command(command);
+      case 'send':
+      case 'react':
+      case 'send-contact':
+      case 'send-file':
       case 'archive':
-      case 'mark-read': {
-        const guard = command.ifLatestIncoming;
-        const operation = {
-          kind: command.command,
-          jid: command.jid,
-          value: command.value,
-          ...(guard === undefined ? {} : { ifLatestIncoming: guard }),
-        };
-        // read/unread cite WhatsApp Web's range, or it discards the mark
-        // (docs/decisions.md). Archive keeps the newest-second boundary.
-        const messageRange = (jid: string) =>
-          (command.command === 'mark-read' ? store.chatReadRange(jid) : null) ??
-          store.chatArchiveRange(jid);
-        const request = await perform(
-          state,
-          store,
-          command.key,
-          operation,
-          // Runs for a new key only, synchronously before the intent is persisted
-          // and the patch is built: nothing can be stored between check and use.
-          () => {
-            validateTarget(command.jid);
-            if (guard !== undefined) {
-              const latestIncoming = store.latestIncoming(command.jid);
-              const newer = (latestIncoming?.id ?? null) !== guard;
-              // Content still pending anywhere in the chat could be a reply the
-              // caller has not read, even before the one it names.
-              const unavailable = store.unavailableIncoming(command.jid);
-              if (newer || unavailable.messages.length > 0) {
-                const listed = store.newerIncoming(command.jid, guard);
-                throw new CommandError(
-                  'PRECONDITION_FAILED',
-                  newer
-                    ? 'Incoming messages were stored after the one this command names (stored order, not timestamp order); nothing was changed. Read them with details.next, then retry as details.retry'
-                    : 'An incoming message in this chat has no readable content yet; nothing was changed. Wait for its content, then retry as details.retry',
-                  {
-                    details: {
-                      precondition: 'if-latest-incoming',
-                      reason: newer ? 'newer-incoming' : 'unavailable-incoming',
-                      expected: guard,
-                      expectedStored: listed.expectedStored,
-                      latestIncoming,
-                      newerIncoming: listed.messages,
-                      truncated: listed.truncated,
-                      unavailableIncoming: unavailable.messages,
-                      unavailableTruncated: unavailable.truncated,
-                      coverage: 'local',
-                      // The key is unused, so the same key retries; <last-listed-id> is the last ID
-                      // that next (paged while truncated) printed. With no incoming message, none.
-                      ...(newer
-                        ? {
-                            next: `incoming --jid ${shellArg(command.jid)} --after ${shellArg(guard ?? 'none')}`,
-                          }
-                        : {}),
-                      retry: `${mutationAction(command.command, command.value)} --jid ${shellArg(command.jid)} --key${command.key.startsWith('-') ? '=' : ' '}${shellArg(command.key)} --if-latest-incoming ${
-                        latestIncoming === null
-                          ? 'none'
-                          : newer
-                            ? '<last-listed-id>'
-                            : shellArg(guard ?? 'none')
-                      }`,
-                    },
-                  },
-                );
-              }
-            }
-            const half = store.activeHalf(command.jid);
-            const last = store.chatMutationMessages(half)[0];
-            if (!last || toNumber(last.messageTimestamp ?? 0) === 0)
-              throw new CommandError(
-                'PRECONDITION_FAILED',
-                'A stored last message with timestamp is required',
-                { details: { reason: 'no-timestamped-message' } },
-              );
-            // Refuses a group range with an incoming message of unknown author.
-            messageRange(half);
-          },
-          async (_messageId, half) => {
-            const lastMessages = messageRange(half);
-            if (owner && command.command === 'mark-read' && command.value)
-              persistAs(owner, () =>
-                store.trackReadRange(command.key, half, {
-                  lastMessageTimestamp: lastMessages.lastMessageTimestamp,
-                  ids: (lastMessages.messages ?? []).flatMap(
-                    ({ key }) => key?.id ?? [],
-                  ),
-                }),
-              );
-            const modification =
-              command.command === 'archive'
-                ? { archive: command.value, lastMessages }
-                : { markRead: command.value, lastMessages };
-            await sendChatPatch(
-              command.key,
-              chatModificationToAppPatch(modification, half),
-            );
-          },
-          {
-            ...sendPreparation,
-            patchJid: () => store.activeHalf(command.jid),
-          },
-        );
-        const localChat = store.chatView(command.jid);
-        const field = command.command === 'archive' ? 'archived' : 'unread';
-        const pending = localChat?.pending[field];
-        const basis =
-          field === 'archived'
-            ? localChat?.archivedBasis
-            : localChat?.unreadBasis;
-        const guardFeedback = () => {
-          if (guard === undefined) return {};
-          if ((localChat?.latestIncoming?.id ?? null) === guard)
-            return { latestIncomingChanged: false };
-          const listed = store.newerIncoming(command.jid, guard);
-          return {
-            latestIncomingChanged: true,
-            newerIncoming: listed.messages,
-            truncated: listed.truncated,
-          };
-        };
-        return {
-          request,
-          feedback: {
-            // The SDK may resync over the network before sending the patch built
-            // at the check; report a reply stored since, without claiming its effect.
-            ...guardFeedback(),
-            serverResponse: request.appStateResponse?.status ?? 'unknown',
-            stateObservation: pending
-              ? pending.key === request.key
-                ? 'pending'
-                : 'superseded'
-              : basis
-                ? basis.key === request.key
-                  ? 'accepted'
-                  : 'superseded'
-                : typeof localChat?.[field] === 'boolean'
-                  ? 'available'
-                  : 'unknown',
-          },
-          localChat,
-        };
-      }
+      case 'mark-read':
+        return write(command, state);
       case 'stop':
         return { stopping: true };
     }
-  }
-  function observeMessageKey(
-    key: {
-      id?: string | null;
-      remoteJid?: string | null;
-      fromMe?: boolean | null;
-      participant?: string | null;
-    },
-    status?: number | null,
-  ): void {
-    if (!observability.enabled) return;
-    observability.record('diagnostic', {
-      label: 'receipt',
-      message: observability.opaque('message', key.id ?? ''),
-      destination: observability.opaque('resource', key.remoteJid ?? ''),
-      participant: observability.opaque('resource', key.participant ?? ''),
-      fromMe: key.fromMe ?? undefined,
-      // The SDK's status is evidence only; participant receipt events remain separate and unclassified.
-      acceptance: status === 2 ? 'server-ack' : undefined,
-      delivery: status === 3 ? 'delivered' : undefined,
-      read: status === 4 ? 'read' : undefined,
-      errorObserved: status === 0 ? true : undefined,
-    });
   }
   function fatal(): never {
     observability.record('diagnostic', {
@@ -1966,19 +1227,6 @@ export function createRuntime(
       return closing;
     },
   };
-}
-
-/** One shell word: plain IDs and JIDs stay bare, anything else is single-quoted. */
-function shellArg(value: string): string {
-  return /^[\w@.:+-]+$/.test(value)
-    ? value
-    : `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
-/** The CLI action that sends this chat mutation, for command templates in refusals. */
-function mutationAction(kind: 'archive' | 'mark-read', value: boolean): string {
-  if (kind === 'archive') return value ? 'archive' : 'unarchive';
-  return value ? 'read' : 'unread';
 }
 
 function transportClosed(ws: WASocket['ws']): Promise<void> {

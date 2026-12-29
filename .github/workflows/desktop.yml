@@ -33,6 +33,10 @@ jobs:
     if: ${{ inputs.called || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Linking the whole app as one takes a minute here, each time. The macOS job does it.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
     steps: &steps
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,18 +55,31 @@ jobs:
           package_json_file: apps/desktop/package.json
           run_install: false
 
-      - name: Install the system's web view and TLS libraries, the web view's WebDriver, its audio and a virtual screen
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev webkit2gtk-driver xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
-
-      - name: Restore Rust dependencies and builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Pull requests start from what main compiled, also when they change Cargo.lock. Only main
+      # saves, and from nothing, so that the cache does not keep what the app no longer uses.
+      # Raise the 1 in both keys when the build itself changes, such as the profile above.
+      - name: Restore Rust dependencies and system packages
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          path: &cached |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
+            ~/debs
             apps/desktop/target
-          key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/Cargo.lock', 'apps/desktop/rust-toolchain.toml') }}
+          key: desktop-1-${{ runner.os }}-${{ hashFiles('apps/desktop/rust-toolchain.toml') }}-${{ hashFiles('apps/desktop/Cargo.lock') }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('desktop-1-{0}-{1}-', runner.os, hashFiles('apps/desktop/rust-toolchain.toml')) || '' }}
+
+      # The package mirror is sometimes very slow: only what changed since the cache comes from it.
+      - name: Install the system's web view and TLS libraries, the web view's WebDriver, its audio and a virtual screen
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/debs/partial
+          sudo rm -f /var/lib/man-db/auto-update # Its index of manuals takes ten seconds.
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::archives="$HOME/debs" \
+            libwebkit2gtk-4.1-dev libssl-dev webkit2gtk-driver xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          sudo rm -rf ~/debs/partial ~/debs/lock
 
       - name: Install the app's dependencies only
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -83,7 +100,14 @@ jobs:
       - name: Use the built app from end to end
         if: runner.os == 'Linux'
         timeout-minutes: 8
-        run: pnpm run e2e
+        run: pnpm run e2e --test-concurrency=3
+
+      - name: Keep Rust dependencies and system packages
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       # Also when a test passed only on its second try. Everything in it is invented.
       - name: Keep the screens and logs of what failed
