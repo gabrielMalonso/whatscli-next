@@ -337,6 +337,59 @@
   color: var(--tone);
 }
 
+/* The name, and the time or the buttons. The line below does not get shorter with them. */
+.first-line {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: var(--space);
+  align-items: center;
+  min-width: 0;
+
+  .title {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.when,
+.acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.acts {
+  display: none;
+
+  button {
+    display: flex;
+    gap: calc(var(--space) * 0.75);
+    align-items: center;
+    padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: var(--text-calm);
+    font: inherit;
+  }
+
+  button:hover {
+    background: var(--selected);
+    color: var(--text);
+  }
+}
+
+.row:hover .acts,
+.list:focus-within .reached .acts {
+  display: flex;
+  margin-right: calc(var(--space) * -0.75);
+}
+
+.row:hover .acts + time,
+.list:focus-within .reached .acts + time {
+  display: none;
+}
+
 .title,
 .preview > bdi {
   overflow: hidden;

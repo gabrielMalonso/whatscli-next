@@ -305,6 +305,16 @@ export class Page {
     });
   }
 
+  /** Puts the pointer over an element. */
+  async hover(over: Element): Promise<void> {
+    await this.act({
+      type: 'pointer',
+      id: 'mouse',
+      parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over }],
+    });
+  }
+
   private async act(source: object): Promise<void> {
     await request('POST', `${this.url}/actions`, { actions: [source] });
   }

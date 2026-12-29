@@ -147,6 +147,80 @@ scenario(
 );
 
 scenario(
+  'the buttons of a row stand in place of its time, and do what its menu does',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [account] = world.accounts;
+    const row = () => page.find('option', /^Dona Marmota/);
+    /** What stands at the end of the first line of the row. */
+    const button = async (label: string) => {
+      await page.hover(await row());
+      return until(`the button ${label}`, async () =>
+        page.run(
+          (row, label) =>
+            [
+              ...(row as unknown as HTMLElement).querySelectorAll('button'),
+            ].find(
+              (button) => button.title === label && button.checkVisibility(),
+            ) as unknown as Element | null,
+          await row(),
+          label,
+        ),
+      );
+    };
+    const wide = async () =>
+      page.run(
+        (row) =>
+          (row as unknown as HTMLElement).querySelector('.preview')!
+            .clientWidth,
+        await row(),
+      );
+    const before = await wide();
+    await page.clickOn(await button('Marcar como lida'));
+    assert.equal(await wide(), before, 'the second line gets no shorter');
+    await page.see('Conversa marcada como lida');
+    assert.deepEqual(await page.all('region', 'Dona Marmota'), []);
+    await button('Marcar como não lida');
+    await page.click('button', 'Desfazer');
+    await page.see('Conversa marcada como não lida');
+
+    // The same with the keyboard, which stays in the list when the chat leaves it.
+    await page.click('button', 'Tudo');
+    await page.run(() =>
+      document.querySelector<HTMLElement>('#chats')!.focus(),
+    );
+    await until('the arrows on the chat', async () => {
+      await page.press('ArrowDown');
+      return page.run(() =>
+        /^Dona Marmota/.test(
+          document.querySelector('.row.active .title')?.textContent ?? '',
+        ),
+      );
+    });
+    await page.press('Tab');
+    await page.press('Tab');
+    await page.press('Enter');
+    await page.see('Conversa arquivada');
+    await page.gone('option', /^Dona Marmota/);
+    assert.equal(await page.run(() => document.activeElement!.id), 'chats');
+    await page.click('button', 'Arquivadas');
+    await page.clickOn(await button('Desarquivar'));
+    await page.see('Conversa desarquivada');
+    assert.deepEqual(
+      account.actions.map(({ command, value }) => [command, value]),
+      [
+        ['mark-read', true],
+        ['mark-read', false],
+        ['archive', true],
+        ['archive', false],
+      ],
+    );
+  },
+  { actions: ['mark-read', 'archive'] },
+);
+
+scenario(
   'a message is deleted only after the question, for everyone or for the account',
   async (world) => {
     const page = await world.open();

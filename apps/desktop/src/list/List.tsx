@@ -7,12 +7,11 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { describe, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { copyText } from '../actions/copy.ts';
-import type { Mark } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
@@ -28,6 +27,7 @@ import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
 import type { Filter, Item, ListModel, Opened } from './model.ts';
 import type { Found as FoundRow } from './results.ts';
+import { marksOf, RowActions } from './RowActions.tsx';
 import type { ChatRow } from './rows.ts';
 import { formatPhone, listTime, oneLine } from './text.ts';
 import { unreadIn, unreadText } from '../unread.ts';
@@ -233,8 +233,12 @@ export function List({
     };
     const steps = moves[event.key];
     const filter = inBox && filters[Number(event.key) - 1];
-    if (steps !== undefined) reveal(model.move(steps));
-    else if (
+    if (steps !== undefined) {
+      // The buttons of the row go when the arrows leave it.
+      if (event.target instanceof Element && event.target.closest('.row'))
+        box.current!.focus();
+      reveal(model.move(steps));
+    } else if (
       event.key === 'Enter' &&
       // Held since a menu, it is still for the menu.
       !event.repeat &&
@@ -250,6 +254,11 @@ export function List({
     else return;
     event.preventDefault();
   };
+
+  /** As `keyboard.ts` says: whether the person goes through the window with the keyboard. */
+  const [byKeys, setByKeys] = useState(false);
+  const noteKeys = () =>
+    setByKeys('keyboard' in document.documentElement.dataset);
 
   const [first, end] = between(layout, top - step, top + height + 2 * step);
   const { active, opened } = model;
@@ -305,6 +314,15 @@ export function List({
             <Chat
               chat={item.chat}
               part={part}
+              actions={
+                <RowActions
+                  chat={item.chat}
+                  part={part}
+                  reached={byKeys && index === active}
+                  box={box}
+                />
+              }
+              reached={byKeys && index === active}
               opened={item.account === opened?.account ? opened : null}
             />
             {several && <Whose part={part} />}
@@ -335,7 +353,14 @@ export function List({
     );
   };
   return (
-    <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
+    <section
+      className="list"
+      aria-label="Conversas"
+      onKeyDownCapture={noteKeys}
+      onFocus={noteKeys}
+      onPointerDown={noteKeys}
+      onKeyDown={onKeyDown}
+    >
       <Heading
         parts={parts}
         starred={model.starred}
@@ -570,16 +595,14 @@ function Missing({ parts }: { parts: readonly Part[] }) {
 
 function chatItems(
   chat: ChatRow,
-  { account, model, doing, mutes }: Part,
+  part: Part,
   /** Asks for how long. */
   onMute: () => void,
 ): MenuItem[] {
+  const { account, model, doing, mutes } = part;
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
-  const mark = (command: Mark, value: boolean) => () =>
-    // The row also shows what became of it when nothing changed.
-    void doing.mark(chat, command, value, online).then(() => model.change());
   const pinned = chat.pinnedAt !== null;
   // An archived chat takes none.
   const pins: MenuItem[] =
@@ -608,25 +631,9 @@ function chatItems(
         },
       ]
     : [];
-  // Without the newest incoming message there is nothing to guard with.
-  if (writable(chat.jid) && chat.latestIncoming !== undefined) {
-    const read = chat.unread !== false;
-    const archive = chat.archived !== true;
-    items.push(
-      {
-        icon: archive ? 'archive' : 'unarchive',
-        label: archive ? 'Arquivar' : 'Desarquivar',
-        run: mark('archive', archive),
-      },
-      ...pins,
-      ...sounds,
-      {
-        icon: read ? 'opened' : 'unopened',
-        label: read ? 'Marcar como lida' : 'Marcar como não lida',
-        run: mark('mark-read', read),
-      },
-    );
-  } else items.push(...pins, ...sounds);
+  const marks = marksOf(chat, part);
+  if (marks) items.push(marks.archive, ...pins, ...sounds, marks.read);
+  else items.push(...pins, ...sounds);
   if (phone && !chat.conflict)
     items.push({
       icon: 'copy',
@@ -692,10 +699,15 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 function Chat({
   chat,
   part: { account, model, writing, mutes },
+  actions,
+  reached,
   opened,
 }: {
   chat: ChatRow;
   part: Part;
+  /** In place of the time, under the mouse or when the arrows reach the row. */
+  actions: ReactNode;
+  reached: boolean;
   /** The chat on screen, when it is of the same account. */
   opened: Opened | null;
 }) {
@@ -713,8 +725,13 @@ function Chat({
   return (
     <>
       <Avatar jid={jid} name={named ? title : null} />
-      <Title jid={jid} title={title} named={named} />
-      <time>{listTime(chat.shownAt, model.now)}</time>
+      <span className="first-line">
+        <Title jid={jid} title={title} named={named} />
+        <span className={reached ? 'when reached' : 'when'}>
+          {actions}
+          <time>{listTime(chat.shownAt, model.now)}</time>
+        </span>
+      </span>
       {draft ? (
         <span className="preview">
           <span className={draft.refused ? 'draft bad' : 'draft'}>

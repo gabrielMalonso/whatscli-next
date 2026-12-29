@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
 import type { Act, ActionCommand } from '../bridge.ts';
 import { pinKey, readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
@@ -162,6 +163,42 @@ test('only what a reaction can reach is offered', () => {
     { emoji: '❤', fromMe: true },
   ];
   assert.equal(message({ reactions }).reaction, '❤');
+});
+
+test('a mark can be undone once, under the same condition', async () => {
+  const { doing, asked, answers } = setup();
+  const done = { request: { attempt: 'sdk-returned' }, feedback: {} };
+  let ended = 0;
+  const mark = async (
+    command: 'archive' | 'mark-read',
+    unread: boolean | null,
+  ) => {
+    const marked = doing.mark(
+      row({ unread }),
+      command,
+      true,
+      true,
+      () => ended++,
+    );
+    answers.at(-1)!.ok(done);
+    await marked;
+  };
+  for (const command of ['archive', 'mark-read'] as const) {
+    await mark(command, true);
+    doing.undo()!();
+    const [first, second] = asked.slice(-2) as Record<string, unknown>[];
+    assert.deepEqual(second, { ...first, key: second!.key, value: false });
+    assert.notEqual(second!.key, first!.key);
+    answers.at(-1)!.ok(done);
+    await settle();
+    assert.match(doing.word()!, /desarquivada|não lida/);
+    assert.equal(doing.undo(), null);
+  }
+  assert.equal(ended, 4);
+  // Nobody said whether it was read, so there is nothing to go back to.
+  await mark('mark-read', null);
+  assert.equal(doing.word(), 'Conversa marcada como lida');
+  assert.equal(doing.undo(), null);
 });
 
 test('a mark names the newest message its row showed, and is asked once', async () => {

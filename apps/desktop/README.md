@@ -58,6 +58,7 @@ The chats stand in blocks, each with a heading: Fixadas, Hoje, Ontem, Últimos 7
 | Ctrl+K, Cmd+K or `/`    | Search                                                     |
 | Esc                     | Leave the search or the starred messages, back to the list |
 | `1` to `3`              | Choose a filter, in the list                               |
+| Tab                     | From the chosen chat to the buttons of its row             |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                       |
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
 | Esc                     | In the text box: cancel the answer                         |
