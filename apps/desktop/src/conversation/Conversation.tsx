@@ -318,6 +318,7 @@ function Open({
             {
               label: 'Apagar',
               icon: 'trash' as const,
+              apart: true as const,
               run: () => setUnwanted(message),
             },
           ]
