@@ -5,6 +5,7 @@ import {
   newestOwn,
   openChat,
   search,
+  searchChat,
   seesLast,
   seesMessage,
 } from './support/conversation.ts';
@@ -335,7 +336,7 @@ scenario(
     await account.order('reads-off');
     await says(/Lida\s+-/);
     await page.click('button', 'Fechar painel');
-    await openChat(page, 'Fada Panqueca');
+    await searchChat(page, 'Fada Panqueca');
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
     await says(/Reproduzida\s+(Hoje|Ontem) às \d\d:\d\d\s+Lida\s+-/);

@@ -20,8 +20,10 @@ const all = 'Todas as contas';
 
 /** Opens her chat of that account, and waits for the text box to be of that account too. */
 async function openHers(page: Page, account: string): Promise<void> {
-  // Answered, she is below everyone who waits, in both accounts.
-  await search(page, vera);
+  // Answered, she is below everyone who waits, in both accounts. The search stays from one opening
+  // to the next, and files that wait keep the keyboard.
+  if (!(await page.all('option', new RegExp(`^${vera} .*${account}$`))).length)
+    await search(page, vera);
   await page.click('option', new RegExp(`^${vera} .*${account}$`));
   await until(`the text box of ${account}`, () =>
     page.run(
@@ -277,7 +279,9 @@ scenario(
     assert.equal(await page.sees('Combinado, livraria!', panel), false);
     await fits(page);
     const searches = (account: typeof first) =>
-      account.commands.filter(({ command }) => command === 'search').length;
+      account.commands.filter(
+        ({ command, query }) => command === 'search' && query === 'combinado,',
+      ).length;
     assert.deepEqual([searches(first), searches(second) > 0], [0, true]);
   },
 );

@@ -31,6 +31,12 @@ export async function search(page: Page, text: string): Promise<void> {
   await page.type(text);
 }
 
+/** Opens a chat that can be far down the list, where the list draws nothing yet. */
+export async function searchChat(page: Page, name: string): Promise<void> {
+  await search(page, name);
+  await openChat(page, name);
+}
+
 export const history = (page: Page): Promise<Element> =>
   page.find('region', 'Mensagens');
 
