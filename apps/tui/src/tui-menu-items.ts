@@ -58,7 +58,6 @@ export function chatItems(chat: ChatRow, doing: Doing): MenuItem[] {
 export function messageItems(
   message: Message,
   chat: ChatRow | null,
-  phone: string | null,
   doing: Doing,
 ): MenuItem[] {
   const items: MenuItem[] = [];
@@ -77,7 +76,7 @@ export function messageItems(
       });
     }
   }
-  if (quoteSelector(message, chat, phone))
+  if (quoteSelector(message, chat))
     items.push({
       icon: 'reply',
       label: 'Responder',

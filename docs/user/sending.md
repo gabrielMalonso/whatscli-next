@@ -22,14 +22,17 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 | `acceptance: "server-ack"`                | Matching server ack observed                                           |
 | `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)    |
 
+A receipt can name one device of the person (WhatsApp Web, for example); it counts for the conversation, whether the send named the number or the LID.
+
 - **Replay**: reusing the exact `--key` with identical args returns the stored record without re-sending (even offline or after restart). Changing any argument fails with `KEY_CONFLICT`.
 - **Timeouts/errors**: never cancel runtime work and never authorize a new `--key`. Inspect `request --key ORIGINAL_KEY`. Outgoing retry cache is disabled so Baileys cannot silently resend.
 - **`--wait-ack-ms MS`** (`0`–`30000`, recommended `5000`): waits for `server-ack` or error without resending; not part of the intent. Adds `wait: {requestedMs, waitedMs, outcome: "accepted"|"error"|"timeout"|"interrupted"}`.
 
 ## Quoted replies (`send --quote-id`)
 
-- Pass `--quote-id ID --quote-from-me true|false` (add `--quote-participant JID` for groups, even for own messages). Text-only replies; same exact stored conversation only.
-- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, own-LID, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies; same exact stored conversation only.
+- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- Your own messages can be quoted too, without naming the author. As in WhatsApp, the quote names the account by its number, or by its LID in a group that uses LIDs. For a group the runtime asks WhatsApp which one it uses, and refuses with `group-not-verified` when it gets no answer.
 
 ## Reactions (`react`)
 

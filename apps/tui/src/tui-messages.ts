@@ -131,14 +131,12 @@ const unreactable = new Set([
 
 /**
  * The exact selector of a message the runtime can quote, else null. It quotes
- * text and captions, and own messages only where they carry the account's
- * phone number. A message stored under a number known to continue in a LID
+ * text and captions; an own message needs no author. A message stored under a number known to continue in a LID
  * cannot be quoted: the answer would go to the LID, which does not have it.
  */
 export function quoteSelector(
   message: Message,
   chat: ChatRow | null,
-  phone: string | null,
 ): MessageSelector | null {
   const { id, fromMe, text } = message;
   const jid = message.jid ?? chat?.jid ?? '';
@@ -157,18 +155,11 @@ export function quoteSelector(
     Buffer.byteLength(text) > 65536
   )
     return null;
+  if (fromMe) return { id, fromMe };
   const participant = message.participant || null;
   const group = jid.endsWith('@g.us');
-  const own = phone && `${phone.slice(1)}@s.whatsapp.net`;
-  const author = participant ?? (group ? null : fromMe ? own : jid);
-  if (
-    !author ||
-    (fromMe
-      ? author !== own || isLid(jid)
-      : group
-        ? !isPn(author) && !isLid(author)
-        : author !== jid)
-  )
+  const author = participant ?? (group ? null : jid);
+  if (!author || (group ? !isPn(author) && !isLid(author) : author !== jid))
     return null;
   return { id, fromMe, ...(participant ? { participant } : {}) };
 }

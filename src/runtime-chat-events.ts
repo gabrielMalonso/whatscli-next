@@ -41,7 +41,7 @@ export function recordChatEvents(
   const captureChat = (
     chat: ChatUpdate,
     source: 'history' | 'snapshot' | 'update',
-    failedReplayTimes?: ReadonlySet<number>,
+    settledTimes?: ReadonlySet<number>,
   ): void => {
     if (!chat.id) return;
     const jid = chat.id;
@@ -78,7 +78,7 @@ export function recordChatEvents(
           accepted,
           source,
           pendingKeys,
-          failedReplayTimes,
+          settledTimes,
           peerPendingKeys,
         );
       });
@@ -119,9 +119,9 @@ export function recordChatEvents(
     if (event === 'messaging-history.set') {
       const history = value as BaileysEventMap['messaging-history.set'];
       persistAll(() => {
-        const replayTimes = store.failedReplayTimes(history.messages);
+        const settled = store.settledTimes(history.messages);
         for (const chat of history.chats)
-          if (chat.id) captureChat(chat, 'history', replayTimes.get(chat.id));
+          if (chat.id) captureChat(chat, 'history', settled.get(chat.id));
         store.announceMessages(history.messages);
       });
     }

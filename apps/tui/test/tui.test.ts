@@ -11,7 +11,7 @@ import { ownKey } from '../src/tui-journal.js';
 import { quickEmoji } from '../src/tui-menu-items.js';
 import { searchDelayMs } from '../src/tui-search.js';
 import { excerpt } from '../src/tui-messages.js';
-import { formatPhone, jidsOf } from '../src/tui-chats.js';
+import { formatPhone, jidsOf, previewKey } from '../src/tui-chats.js';
 import type {
   ChatRow,
   Message,
@@ -738,6 +738,33 @@ test('a reply sends the exact quote of a direct or group message, and a refused 
   assert.equal(refused.model.draft, 'guarde isto');
   assert.equal(refused.model.quote?.text, 'Ótimo, muito obrigada!');
   assert.match(refused.model.notice ?? '', /não pode ser citada/);
+
+  const unread = await open(async (command) =>
+    command.command === 'send'
+      ? {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          error: 'x',
+          details: { reason: 'group-not-verified' },
+        }
+      : demoCall(command),
+  );
+  unread.model.act({ do: 'open', jid: group });
+  await settle();
+  unread.rightClick(group, 'Centro com trânsito parado');
+  unread.choose('Responder');
+  unread.press('chego já\r');
+  await settle();
+  assert.match(unread.model.notice ?? '', /não deu para verificar este grupo/);
+});
+
+test('a deleted last message is read again, though its chat keeps its time', () => {
+  const last = { id: 'x', fromMe: false, contentType: 'conversation' };
+  const chat = { timestamp: 1, lastMessage: last } as ChatRow;
+  assert.notEqual(
+    previewKey(chat),
+    previewKey({ ...chat, lastMessage: { ...last, contentType: null } }),
+  );
 });
 
 test('a reply is offered only where the runtime can quote', async () => {
@@ -751,12 +778,12 @@ test('a reply is offered only where the runtime can quote', async () => {
     // Stored under the number of a joined person: sends go to the LID.
     [helenaLid, { jid: helenaPn }, false],
     [helenaLid, {}, true],
-    [helenaLid, { fromMe: true }, false],
+    [helenaLid, { fromMe: true }, true],
     // Not a message of this chat, or not anymore.
     [marina, { jid: helenaLid }, false],
     [group, { fromMe: false, participant: null }, false],
-    [group, { fromMe: true, participant: '1@lid' }, false],
-    [group, { fromMe: true, participant: '12025550199@s.whatsapp.net' }, true],
+    // An own message may carry this device's suffix, which no command takes.
+    [group, { fromMe: true, participant: '1:39@s.whatsapp.net' }, true],
   ];
   for (const [jid, patch, expected] of cases) {
     const { model, labels } = await open();
