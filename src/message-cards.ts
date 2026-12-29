@@ -82,8 +82,8 @@ function isWebAddress(address: string): boolean {
 
 /**
  * Whether the text has this address between spaces, but for the marks around it. A part of a
- * longer one can be another site: `banco.example.co` of `banco.example.com`. It is the
- * first address too: the text must not show another site before the one that opens.
+ * longer one can be another site: `banco.example.co` of `banco.example.com`. No address with a
+ * scheme may stand before it, whatever is stuck to that one.
  */
 function isWritten(text: string, address: string): boolean {
   // These change the order in which the text around them reads.
@@ -95,7 +95,7 @@ function isWritten(text: string, address: string): boolean {
       const after = start.slice(address.length);
       if (/^[.,;:!?)\]}'"`>”’»…*_~]*$/.test(after)) return true;
     }
-    if (/^https?:\/\//i.test(start)) return false;
+    if (/https?:\/\//i.test(word)) return false;
   }
   return false;
 }

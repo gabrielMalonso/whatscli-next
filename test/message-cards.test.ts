@@ -114,6 +114,8 @@ test('a link preview never opens another site than the one that is read', () => 
     ['https://banco.example.co\u200am', 'https://banco.example.co'],
     // Another one stands before it.
     ['https://a.example/ \n\n https://b.example/', 'https://b.example/'],
+    ['veja:https://a.example/ https://b.example/', 'https://b.example/'],
+    ['\ufeffhttps://a.example/ https://b.example/', 'https://b.example/'],
     // What is not of the web, or hides how it reads.
     ['https://banco.example@b.example/x', 'https://banco.example@b.example/x'],
     ['https://:banco@b.example/x', 'https://:banco@b.example/x'],
