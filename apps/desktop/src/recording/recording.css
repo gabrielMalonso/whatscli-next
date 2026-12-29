@@ -71,7 +71,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer .recording .live {
+  .composer .writing.recording .live {
     animation: none;
   }
 }
