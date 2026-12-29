@@ -40,6 +40,8 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.text === operation.text &&
         sameSelector(prior.target, operation.target)
       );
+    case 'pin':
+      return operation.kind === 'pin' && prior.value === operation.value;
     case 'delete-for-me':
       return (
         operation.kind === 'delete-for-me' &&

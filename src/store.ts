@@ -67,6 +67,7 @@ import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
+import { ChatPins } from './store-pins.js';
 import { createSchema } from './store-schema.js';
 import { actsOnMessage, isSendOperation } from './store-types.js';
 import type {
@@ -162,17 +163,18 @@ export class Store {
   });
 
   readonly unreadNumber = new UnreadNumber({
-    transaction: (work) => this.transaction(work),
-    statement: (sql) => this.statement(sql),
-    get: (category, id) => this.get(category, id),
-    set: (category, id, value) => this.set(category, id, value),
-    event: (kind, data) => this.event(kind, data),
+    ...this.records,
     chat: (jid) => this.contacts.chat(jid),
     halves: (jid) => this.contacts.halves(jid),
     hasIncoming: (jid, id) => this.history.hasIncoming(jid, id),
     unstored: (jid, chat) => this.evidence.unstoredInState(jid, chat),
   });
 
+  readonly pins = new ChatPins({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    knownPeer: (jid) => this.contacts.knownPeer(jid),
+  });
   private readonly chatViews = new ChatViews({
     ...this.records,
     knownPeer: (jid) => this.contacts.knownPeer(jid),
@@ -184,14 +186,11 @@ export class Store {
     unreadNumber: this.unreadNumber,
     latestIncoming: (jid) => this.history.latestIncoming(jid),
     lastMessage: (jid) => this.history.lastMessage(jid),
+    pins: this.pins,
   });
 
   readonly ownSendActivity = new OwnSendActivity({
-    transaction: (work) => this.transaction(work),
-    statement: (sql) => this.statement(sql),
-    get: (category, id) => this.get(category, id),
-    set: (category, id, value) => this.set(category, id, value),
-    event: (kind, data) => this.event(kind, data),
+    ...this.records,
     updateMessage: (change) => this.updateMessage(change),
     observeActivity: (jid, timestamp) =>
       this.observeActivity(jid, timestamp, 'own-send'),
@@ -424,6 +423,7 @@ export class Store {
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
     this.unreadNumber.chatDeleted(jid, through);
+    this.pins.deleted(jid);
     this.statement(
       `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
     ).run(jid);
@@ -511,7 +511,7 @@ export class Store {
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
-    if (operation.kind === 'delete-for-me') return;
+    if (operation.kind === 'delete-for-me' || operation.kind === 'pin') return;
     const pending = this.get<PendingChatState>('pending-chat', half) ?? {};
     if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
@@ -587,7 +587,7 @@ export class Store {
   }
 
   recordAppStateResponse(event: AppStatePatchResponse): void {
-    const { collection } = event;
+    const { collection, version } = event;
     if (!event.requestId) return;
     const request = this.request(event.requestId);
     if (
@@ -612,11 +612,7 @@ export class Store {
         event.serverVersion !== event.version)
     )
       return;
-    const common = {
-      collection,
-      version: event.version,
-      receivedAt: Date.now(),
-    };
+    const common = { collection, version, receivedAt: Date.now() };
     request.appStateResponse =
       event.status === 'version-matched'
         ? {
@@ -657,7 +653,14 @@ export class Store {
           deletedKey({ ...target!, jid: half }),
           'messages.delete',
         );
-    } else if (request.operation.kind === 'archive')
+    } else if (request.operation.kind === 'pin')
+      this.pins.changed(
+        jid,
+        request.operation.value,
+        request.appStateResponse.version,
+        request.appStateResponse.receivedAt,
+      );
+    else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
     else this.acceptRead(request.key, jid, request.appStateResponse);
   }
@@ -1170,6 +1173,7 @@ export class Store {
       ],
       peerPendingKeys,
     );
+    if (source === 'history') this.pins.history(jid, chat.pinned);
     // SDK event-buffer conditions are functions, not persisted state.
     delete merged.conditional;
     this.statement(

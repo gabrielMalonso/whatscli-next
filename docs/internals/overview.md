@@ -76,6 +76,14 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **When it shows here**: once the server's response matches (`appStateResponse.status: "version-matched"`), with `deletion.source: "messages.delete"`. With another response, or none, the message stays. A new key can then ask again: doing it twice changes nothing.
 - **Refusals before anything is recorded**: `not-deletable`, `no-timestamped-message`, and `incomplete-message-key`: in a group the record names another author by LID, and that LID is not recorded.
 
+### Pinned chats
+
+- **Reading**: a pinned chat has `pinnedAt` in `chats` and `chat`: when the account pinned it, in milliseconds. Without the field the chat is not pinned, is archived, or WhatsApp did not say. For a person with a number and a LID, the last change on either answers. The order of `chats` does not change. A client of the socket can ask for them alone with `{"command": "chats", "limit", "offset", "pinned": true}`, the last one pinned first, as WhatsApp shows them.
+- **Pinning**: `{"id", "command": "pin", "jid", "key", "value": true}`, or `false` to unpin. The CLI has no command for it. It is a record of the app state, like `archive`: nothing is sent to the chat, and the same key never acts twice. The record names the LID of a person when it is known. The runtime makes one pin at a time; an unpin does not wait.
+- **When it shows here**: once the server's response matches (`appStateResponse.status: "version-matched"`). With another response, or none, nothing changes, and a new key can ask again.
+- **Archiving** a pinned chat, also with the CLI, unpins it, as in WhatsApp Web: a second record follows that of the archive, so the chat does not come back pinned. It goes only after the archive is confirmed, and the answer to the archive does not wait for it. The request does not name it; the `archived-chat-unpin` event in the journal has its key and result. When it fails, or the runtime stops before it, nothing repeats it: the chat stays archived and comes back pinned.
+- **Refusals before anything is recorded**: `too-many-pinned` (WhatsApp keeps three, and none is unpinned to make room; a pin whose response did not match is not counted until WhatsApp says so) and `archived-chat`.
+
 ## Persistence and evidence
 
 - All durable state (auth keys, messages, tombstones/audits, immutable operation intents, pending chat state, identity mappings, events) lives in `probe.sqlite`, **unencrypted at rest**.
