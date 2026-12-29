@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {
   lastRow,
-  messageWith,
   openChat,
   seesLast,
+  wordsOf,
 } from './support/conversation.ts';
 import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
@@ -94,7 +94,7 @@ scenario(
       return row?.tick === 'Entregue';
     });
     const ask = async (text: string) => {
-      await page.rightClick(await messageWith(page, text));
+      await page.rightClick(await wordsOf(page, text));
       await page.click('menuitem', 'Apagar');
       await page.see('Deseja apagar a mensagem?');
     };
@@ -134,7 +134,7 @@ scenario(
     await account.receive('Capitão', 'Primeira das duas');
     await account.receive('Capitão', 'Segunda das duas');
     await seesLast(page, 'Segunda das duas');
-    await page.rightClick(await messageWith(page, 'Segunda das duas'));
+    await page.rightClick(await wordsOf(page, 'Segunda das duas'));
     await page.click('menuitem', 'Encaminhar');
     await page.click('checkbox', /^Selecionar: Primeira das/);
     await page.see('2 selecionadas');
