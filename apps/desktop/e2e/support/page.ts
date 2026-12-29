@@ -25,6 +25,8 @@ export type Role = keyof typeof candidates;
 const keys = {
   Enter: '\uE007',
   Escape: '\uE00C',
+  Tab: '\uE004',
+  ArrowLeft: '\uE012',
   ArrowRight: '\uE014',
   PageUp: '\uE00E',
   End: '\uE010',

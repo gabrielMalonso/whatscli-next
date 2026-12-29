@@ -71,6 +71,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-subscribe',
         'allow-call',
         'allow-act',
+        'allow-send-media',
         'allow-media',
         'allow-cancel-media',
         'allow-save-media',

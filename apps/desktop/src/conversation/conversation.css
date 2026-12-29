@@ -121,7 +121,8 @@
 
   .history {
     position: relative;
-    grid-row: 4;
+    /* The files about to be sent cover it, in the same place. */
+    grid-area: 4 / 1;
     min-height: 0;
   }
 

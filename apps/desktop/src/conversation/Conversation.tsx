@@ -44,6 +44,10 @@ import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
+import type { OnFiles } from '../sending/Add.tsx';
+import { ShippingContext } from '../sending/Shipment.tsx';
+import { TrayView } from '../sending/Tray.tsx';
+import type { Shipping } from '../sending/shipping.ts';
 import './conversation.css';
 
 type Props = {
@@ -52,6 +56,7 @@ type Props = {
   whose: Named | null;
   people: People;
   writing: Writing;
+  shipping: Shipping;
   doing: Doing;
   forwarding: Forwarding;
   /** The text box, for whoever opens the chat to give it the keyboard. */
@@ -112,6 +117,7 @@ function Open({
   whose,
   people,
   writing,
+  shipping,
   doing,
   forwarding,
   box,
@@ -158,9 +164,21 @@ function Open({
   const named = (joined.includes(jid) ? joined : [jid]).join(' ');
   const jids = useMemo(() => named.split(' '), [named]);
   const outbox = useSyncExternalStore(writing.subscribe, writing.outbox);
+  const shipments = useSyncExternalStore(shipping.subscribe, shipping.outbox);
   const outgoing = useMemo(
-    () => outbox.filter((item) => jids.includes(item.jid)),
-    [outbox, jids],
+    () =>
+      [...outbox, ...shipments]
+        .filter((item) => jids.includes(item.jid))
+        .sort((one, other) => one.at - other.at),
+    [outbox, shipments, jids],
+  );
+  // The files chosen under the other address of a person are also for this chat.
+  const holder = useSyncExternalStore(
+    shipping.subscribe,
+    () => jids.find((one) => shipping.tray(one)) ?? jid,
+  );
+  const tray = useSyncExternalStore(shipping.subscribe, () =>
+    shipping.tray(holder),
   );
   const { messages, hasOlder, loaded } = view;
   const keyOf = useCallback(
@@ -184,8 +202,10 @@ function Open({
     people.reread(jid);
   }, [writing, people, loaded, jid, jids]);
   useEffect(() => {
-    if (loaded) writing.listed(jids, messages, keyOf);
-  }, [writing, loaded, jids, messages, outgoing, keyOf]);
+    if (!loaded) return;
+    writing.listed(jids, messages, keyOf);
+    shipping.listed(jids, messages, keyOf);
+  }, [writing, shipping, loaded, jids, messages, outgoing, keyOf]);
   // The runtime has it, and the next look at the journal can be a second away.
   const arrived = outgoing.some(({ messageId }) => messageId !== null);
   useEffect(() => {
@@ -206,6 +226,7 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const section = useRef<HTMLElement>(null);
   /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
   const onChoose = useCallback(
@@ -225,10 +246,11 @@ function Open({
   const endChoice = useCallback(() => {
     // The text box is back before it gets the keyboard.
     flushSync(() => setChosen(null));
-    giveBack(box);
-  }, [box]);
+    giveBack(section.current!);
+  }, []);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
+  const group = jid.endsWith('@g.us');
   const itemsFor = (message: Message): MenuItem[] => {
     const target = reactable(message, chat);
     const reactions = target
@@ -257,6 +279,15 @@ function Open({
         saidWithNames(message.text, message.mentions, people.mentioned));
     return [
       ...reactions,
+      ...(group && message.fromMe && message.id && !message.deletion
+        ? [
+            {
+              label: 'Dados da mensagem',
+              icon: 'info' as const,
+              run: () => onPanel(message),
+            },
+          ]
+        : []),
       ...(quotable(message, chat)
         ? [
             {
@@ -266,21 +297,21 @@ function Open({
             },
           ]
         : []),
-      ...(forwardable(message)
-        ? [
-            {
-              label: 'Encaminhar',
-              icon: 'share' as const,
-              run: () => setChosen(new Set([message.key])),
-            },
-          ]
-        : []),
       ...(text
         ? [
             {
               label: 'Copiar',
               icon: 'copy' as const,
               run: () => void copyText(text, doing),
+            },
+          ]
+        : []),
+      ...(forwardable(message)
+        ? [
+            {
+              label: 'Encaminhar',
+              icon: 'share' as const,
+              run: () => setChosen(new Set([message.key])),
             },
           ]
         : []),
@@ -324,6 +355,18 @@ function Open({
     )
       scroller.current?.toEnd();
   };
+  const joinedNow = jids.length > 1;
+  const onFiles: OnFiles = (files, as) =>
+    void shipping.add(holder, joinedNow, files, as);
+  const onShip = () => {
+    if (!loaded) return;
+    const message = writing.draft(jid)?.quote ?? null;
+    const quote = message && { message, selector: quotable(message, chat) };
+    if (!shipping.send(holder, joinedNow, online, quote)) return;
+    // The first file took the answer; the text that waits stays.
+    if (quote) writing.quote(jid, null);
+    scroller.current?.toEnd();
+  };
 
   const uncertain = new Set(
     outgoing.flatMap(({ key, state }) => (state === 'uncertain' ? [key] : [])),
@@ -335,7 +378,6 @@ function Open({
           name: people.name(participant ?? jid),
           tone: hue(participant ?? jid),
         };
-  const group = jid.endsWith('@g.us');
   const row = (item: Item) => {
     const { message } = item;
     const quoted = message?.quote?.participant ?? null;
@@ -401,24 +443,23 @@ function Open({
     : phone !== title
       ? phone
       : null;
-  const section = useRef<HTMLElement>(null);
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
     flushSync(() => onPanel(null));
-    giveBack(box);
-  }, [box, onPanel]);
+    giveBack(section.current!);
+  }, [onPanel]);
   const covered = () =>
     getComputedStyle(section.current!).visibility === 'hidden';
   // Nobody writes in a box they cannot see: the panel or the list can be over it. WebKit alone
   // still gives it the keys.
   useLayoutEffect(() => {
     const look = () => {
-      if (covered()) takeAway(box);
+      if (covered()) takeAway(section.current!);
     };
     look();
     window.addEventListener('resize', look);
     return () => window.removeEventListener('resize', look);
-  }, [panel, shown, box]);
+  }, [panel, shown]);
   const onHeader = (event: MouseEvent) => {
     const button =
       event.target instanceof Element && event.target.closest('button');
@@ -514,28 +555,31 @@ function Open({
             onCopy={onCopy}
             onKey={askKey}
           >
-            <Scroller
-              ref={scroller}
-              items={items}
-              target={view.target}
-              hasOlder={view.hasOlder}
-              top={
-                <p className="top">
-                  {view.hasOlder
-                    ? connected &&
-                      !view.problem &&
-                      'Carregando mensagens mais antigas…'
-                    : items.length
-                      ? 'Não há mensagens mais antigas guardadas.'
-                      : 'Nenhuma mensagem guardada nesta conversa.'}
-                </p>
-              }
-              row={row}
-              onOlder={history.older}
-              place={history.place}
-              onPlace={history.keep}
-              onRows={onRows}
-            />
+            <ShippingContext value={shipping}>
+              <Scroller
+                ref={scroller}
+                behind={tray !== null}
+                items={items}
+                target={view.target}
+                hasOlder={view.hasOlder}
+                top={
+                  <p className="top">
+                    {view.hasOlder
+                      ? connected &&
+                        !view.problem &&
+                        'Carregando mensagens mais antigas…'
+                      : items.length
+                        ? 'Não há mensagens mais antigas guardadas.'
+                        : 'Nenhuma mensagem guardada nesta conversa.'}
+                  </p>
+                }
+                row={row}
+                onOlder={history.older}
+                place={history.place}
+                onPlace={history.keep}
+                onRows={onRows}
+              />
+            </ShippingContext>
           </MediaScene>
         ) : (
           <p className="top">
@@ -566,6 +610,21 @@ function Open({
             box={box}
             authorOf={authorOf}
             onSend={onSend}
+            onFiles={loaded ? onFiles : null}
+            behind={tray !== null}
+          />
+        )}
+        {tray && (
+          <TrayView
+            key={holder}
+            tray={tray}
+            shipping={shipping}
+            jid={holder}
+            title={title}
+            whose={whose}
+            onFiles={onFiles}
+            onSend={onShip}
+            back={box}
           />
         )}
         {key && (
@@ -573,7 +632,7 @@ function Open({
             known={key}
             onClose={() => {
               askKey(null);
-              giveBack(box);
+              giveBack(section.current!);
             }}
           />
         )}
@@ -600,7 +659,12 @@ function Open({
       </section>
       {panel && (
         <Panel
-          kind={panel}
+          kind={
+            typeof panel === 'object'
+              ? // As it is now: more people can have read it.
+                (messages.find(({ key }) => key === panel.key) ?? panel)
+              : panel
+          }
           whose={whose}
           account={account}
           people={people}

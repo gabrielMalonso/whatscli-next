@@ -1,0 +1,431 @@
+import { newKey } from '../actions/key.ts';
+import { explain, refusalOf } from '../actions/refusals.ts';
+import type { BridgeEvent, Call, SendMedia } from '../bridge.ts';
+import { isChange } from '../bridge.ts';
+import type { Selector } from '../conversation/address.ts';
+import type { Message } from '../conversation/message.ts';
+import { isListed, outcomeOf, sentNames } from '../conversation/writing.ts';
+import type { KeyOf, Outgoing } from '../conversation/writing.ts';
+import { record as fields } from '../json.ts';
+import { text as string } from '../list/rows.ts';
+import { attach, describe } from './attached.ts';
+import type { Attached, Camera } from './attached.ts';
+
+/** As many as WhatsApp takes at once. */
+const most = 100;
+
+/** Files chosen for a chat and not sent yet. They never move to another chat. */
+export type Tray = {
+  /** Another one each time a chat starts to get files. */
+  readonly id: string;
+  readonly items: readonly { file: Attached; caption: string }[];
+  /** How many are still being prepared. */
+  readonly preparing: number;
+  readonly problem: string | null;
+  /** Whether both addresses of a person were one chat when the first one was chosen. */
+  readonly joined: boolean;
+};
+
+/** A file on its way, shown in its chat until the runtime lists it. */
+export type Shipment = Outgoing & {
+  readonly file: Attached;
+  readonly selector: Selector | null;
+  /** Whole and uploaded can no longer be cancelled. */
+  readonly step: 'queued' | 'sending' | 'whole' | 'done';
+  /** The bytes that left, while `sending`. */
+  readonly left: number;
+  /** Why it was not sent, when that is proven. */
+  readonly refusal: string | null;
+};
+
+const reasonOf = (error: unknown): string | null => {
+  const refusal = refusalOf(error);
+  if (!refusal) return null;
+  // The Rust side says these itself, in words for the person.
+  const own = refusal.code.startsWith('SEND_')
+    ? string(fields(error)?.message)
+    : null;
+  // It goes on from "Não enviada:".
+  return own
+    ? own[0]!.toLowerCase() + own.slice(1)
+    : explain(refusal, 'o runtime recusou o arquivo.');
+};
+
+/** The files of one account: one goes at a time, and texts do not wait for them. */
+export class Shipping {
+  private readonly ship: SendMedia;
+  private readonly stop: (ticket: string) => void;
+  private readonly call: Call;
+  private readonly camera: Camera;
+  private readonly account: string;
+  private readonly now: () => number;
+  private readonly listeners = new Set<() => void>();
+  private readonly trays = new Map<string, Tray>();
+  private shipments: readonly Shipment[] = [];
+  private adding = Promise.resolve();
+  private running = false;
+  private checking = false;
+
+  constructor(
+    ports: {
+      ship: SendMedia;
+      stop: (ticket: string) => void;
+      call: Call;
+      camera: Camera;
+    },
+    account: string,
+    now: () => number = Date.now,
+  ) {
+    ({
+      ship: this.ship,
+      stop: this.stop,
+      call: this.call,
+      camera: this.camera,
+    } = ports);
+    this.account = account;
+    this.now = now;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  private changed(): void {
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Everything on its way, oldest first. The same array until something changes. */
+  readonly outbox = (): readonly Shipment[] => this.shipments;
+  readonly find = (key: string): Shipment | null =>
+    this.shipments.find((item) => item.key === key) ?? null;
+  readonly tray = (jid: string): Tray | null => this.trays.get(jid) ?? null;
+
+  private set(jid: string, change: Partial<Tray>): void {
+    const before = this.trays.get(jid);
+    if (!before) return;
+    const tray = { ...before, ...change };
+    if (tray.items.length || tray.preparing || tray.problem)
+      this.trays.set(jid, tray);
+    else this.trays.delete(jid);
+    this.changed();
+  }
+
+  /** Puts files in the tray of a chat, one after another. Nothing leaves. */
+  add(
+    jid: string,
+    joined: boolean,
+    files: readonly File[],
+    as: 'photo' | 'document',
+  ): Promise<void> {
+    const before = this.trays.get(jid);
+    const taken = (before?.items.length ?? 0) + (before?.preparing ?? 0);
+    const going = files.slice(0, Math.max(0, most - taken));
+    if (!files.length) return this.adding;
+    const id = before?.id ?? newKey();
+    this.trays.set(jid, {
+      id,
+      items: before?.items ?? [],
+      preparing: (before?.preparing ?? 0) + going.length,
+      problem:
+        going.length < files.length
+          ? `Vão no máximo ${most} arquivos de cada vez.`
+          : null,
+      joined: before?.joined ?? joined,
+    });
+    this.changed();
+    // After what was chosen before, which can take longer: the order is the person's.
+    this.adding = this.adding.then(() => this.prepare(jid, id, going, as));
+    return this.adding;
+  }
+
+  private async prepare(
+    jid: string,
+    id: string,
+    files: readonly File[],
+    as: 'photo' | 'document',
+  ): Promise<void> {
+    for (const file of files) {
+      const ready = await attach(file, as, this.camera);
+      const tray = this.trays.get(jid);
+      // It was given up meanwhile.
+      if (tray?.id !== id) {
+        if (typeof ready !== 'string') this.drop(ready);
+        return;
+      }
+      const preparing = tray.preparing - 1;
+      this.set(
+        jid,
+        typeof ready === 'string'
+          ? {
+              preparing,
+              problem: [tray.problem, ready].filter(Boolean).join(' '),
+            }
+          : {
+              preparing,
+              items: [...tray.items, { file: ready, caption: '' }],
+            },
+      );
+    }
+  }
+
+  caption(jid: string, id: string, caption: string): void {
+    const items = this.trays.get(jid)?.items ?? [];
+    this.set(jid, {
+      items: items.map((item) =>
+        item.file.id === id ? { ...item, caption } : item,
+      ),
+    });
+  }
+
+  remove(jid: string, id: string): void {
+    const items = this.trays.get(jid)?.items ?? [];
+    for (const { file } of items) if (file.id === id) this.drop(file);
+    this.set(jid, {
+      items: items.filter(({ file }) => file.id !== id),
+      problem: null,
+    });
+  }
+
+  empty(jid: string): void {
+    for (const { file } of this.trays.get(jid)?.items ?? []) this.drop(file);
+    this.trays.delete(jid);
+    this.changed();
+  }
+
+  private drop({ picture }: Attached): void {
+    if (picture) this.camera.dropUrl(picture.url);
+  }
+
+  /** Sends what the tray of a chat holds, in order. Returns whether something went out. */
+  send(
+    jid: string,
+    joined: boolean,
+    online: boolean,
+    quote: { message: Message; selector: Selector | null } | null,
+  ): boolean {
+    const tray = this.trays.get(jid);
+    if (!tray?.items.length || tray.preparing) return false;
+    // First, because it is said only once.
+    const problem =
+      tray.joined !== joined
+        ? 'Os endereços desta pessoa mudaram. Confira para quem é e envie de novo.'
+        : !online
+          ? 'Sem conexão com o WhatsApp. Os arquivos continuam aqui.'
+          : quote && !quote.selector
+            ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
+            : null;
+    if (problem) {
+      this.set(jid, { problem, joined });
+      return false;
+    }
+    const at = Math.floor(this.now() / 1000);
+    this.shipments = [
+      ...this.shipments,
+      ...tray.items.map(({ file, caption }, index): Shipment => {
+        // Only the first one answers.
+        const answered = index === 0 ? quote : null;
+        return {
+          key: newKey(),
+          jid: answered?.message.jid ?? jid,
+          from: jid,
+          writtenFor: jid,
+          joined,
+          text: caption.trim(),
+          quote: answered?.message ?? null,
+          selector: answered?.selector ?? null,
+          at,
+          state: 'sending',
+          messageId: null,
+          file,
+          step: 'queued',
+          left: 0,
+          refusal: null,
+        };
+      }),
+    ];
+    this.trays.delete(jid);
+    this.changed();
+    void this.run();
+    return true;
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    for (let next; (next = this.shipments.find(isQueued));)
+      await this.deliver(next);
+    this.running = false;
+  }
+
+  /** Asks once. Only a failure that proves that nothing was sent can be tried again. */
+  private async deliver(item: Shipment): Promise<void> {
+    const { key, jid, file, text, selector } = item;
+    this.update(key, { step: 'sending' });
+    try {
+      const request = {
+        key,
+        jid,
+        ...describe(file, text),
+        ...(selector ? { quote: selector } : {}),
+      };
+      const answer = await this.ship(
+        this.account,
+        key,
+        request,
+        file.blob,
+        (progress) => {
+          // It comes apart from the answer, so also after it.
+          if (this.find(key)?.step === 'done') return;
+          this.update(
+            key,
+            typeof progress === 'number'
+              ? { left: progress }
+              : { step: 'whole' },
+          );
+        },
+      );
+      this.update(key, { step: 'done' });
+      this.learn(key, fields(answer));
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal?.code === 'CANCELLED') return this.discard(key);
+      if (
+        selector &&
+        refusal?.code === 'PRECONDITION_FAILED' &&
+        !refusal.reason
+      ) {
+        // The runtime names no reason when it refuses the quote itself.
+        this.update(key, { quote: null, selector: null });
+        return this.refuse(
+          key,
+          'esta mensagem não pode ser citada. “Tentar de novo” envia sem a resposta.',
+        );
+      }
+      const reason = reasonOf(error);
+      if (reason) return this.refuse(key, reason);
+      this.update(key, { step: 'done', state: 'uncertain' });
+      // The runtime may have finished it, and its change was heard before this failure.
+      await this.check();
+    }
+  }
+
+  private update(key: string, change: Partial<Shipment>): void {
+    this.shipments = this.shipments.map((item) =>
+      item.key === key ? { ...item, ...change } : item,
+    );
+    this.changed();
+  }
+
+  private refuse(key: string, refusal: string): void {
+    this.update(key, { step: 'done', state: 'refused', refusal });
+  }
+
+  private learn(key: string, record: Record<string, unknown> | null): void {
+    if (record?.notSent === 'upload-failed')
+      return this.refuse(key, 'o arquivo não subiu para o WhatsApp.');
+    const before = this.find(key);
+    if (!before) return;
+    const state = outcomeOf(record);
+    const messageId = string(record?.messageId) ?? before.messageId;
+    if (state !== before.state || messageId !== before.messageId)
+      this.update(key, { state, messageId });
+  }
+
+  /** Gives up what waits or is leaving. What is whole there goes on. */
+  cancel(key: string): void {
+    const item = this.find(key);
+    if (item?.step === 'queued') this.discard(key);
+    else if (item?.step === 'sending') this.stop(key);
+  }
+
+  /** Sends again, as a new one, what is proven not to have left. */
+  retry(key: string): void {
+    const item = this.find(key);
+    if (item?.state !== 'refused') return;
+    this.shipments = [
+      ...this.shipments.filter((other) => other !== item),
+      {
+        ...item,
+        key: newKey(),
+        at: Math.floor(this.now() / 1000),
+        state: 'sending',
+        step: 'queued',
+        left: 0,
+        refusal: null,
+        messageId: null,
+      },
+    ];
+    this.changed();
+    void this.run();
+  }
+
+  /** Forgets one that waits, was cancelled, or was refused. */
+  discard(key: string): void {
+    this.forget((item) => item.key === key);
+  }
+
+  private forget(wanted: (item: Shipment) => boolean): void {
+    const gone = this.shipments.filter(wanted);
+    if (!gone.length) return;
+    for (const { file } of gone) this.drop(file);
+    this.shipments = this.shipments.filter((item) => !gone.includes(item));
+    this.changed();
+  }
+
+  /** Forgets what the runtime lists by now, given the messages of a chat, newest first. */
+  listed(
+    jids: readonly string[],
+    messages: readonly Message[],
+    keyOf: KeyOf,
+  ): void {
+    const known = sentNames(messages, keyOf);
+    const oldest = messages.at(-1)?.timestamp ?? -Infinity;
+    this.forget(
+      (item) =>
+        jids.includes(item.jid) &&
+        item.step === 'done' &&
+        (isListed(item, known) || (item.state === 'sent' && item.at < oldest)),
+    );
+  }
+
+  /** The account changed: a file without an answer may have one now. It only reads. */
+  async check(): Promise<void> {
+    if (this.checking) return;
+    this.checking = true;
+    try {
+      for (const { key, state } of this.shipments)
+        if (state === 'uncertain') {
+          const command = { command: 'request', key } as const;
+          this.learn(key, fields(await this.call(this.account, command)));
+        }
+    } catch {
+      // The next change asks again. Until then it is still not confirmed.
+    } finally {
+      this.checking = false;
+    }
+  }
+}
+
+const isQueued = ({ step }: Shipment): boolean => step === 'queued';
+
+/** One for each account, so no file of one can reach another. */
+export class Shippings {
+  private readonly accounts = new Map<string, Shipping>();
+  private readonly ports: ConstructorParameters<typeof Shipping>[0];
+
+  constructor(ports: ConstructorParameters<typeof Shipping>[0]) {
+    this.ports = ports;
+  }
+
+  of(account: string): Shipping {
+    const known = this.accounts.get(account);
+    if (known) return known;
+    const shipping = new Shipping(this.ports, account);
+    this.accounts.set(account, shipping);
+    return shipping;
+  }
+
+  readonly receive = (event: BridgeEvent): void => {
+    if (isChange(event)) void this.accounts.get(event.account)?.check();
+  };
+}

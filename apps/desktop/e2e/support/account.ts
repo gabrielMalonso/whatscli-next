@@ -107,24 +107,28 @@ export class Account {
     this.sockets.add(client);
     client.on('close', () => this.sockets.delete(client));
     client.on('error', () => client.destroy());
-    let line = '';
-    client.setEncoding('utf8').on('data', (data) => {
-      const before = line.includes('\n');
-      line += data;
-      if (before || !line.includes('\n')) return;
-      const command = JSON.parse(line) as Command;
+    let first = Buffer.alloc(0);
+    let runtime: Socket | null = null;
+    client.on('data', (data) => {
+      // After the line comes a file, when the app sends one.
+      if (runtime) return void runtime.write(data);
+      first = Buffer.concat([first, data]);
+      const end = first.indexOf('\n');
+      if (end < 0) return;
+      const command = JSON.parse(first.toString('utf8', 0, end)) as Command;
       this.commands.push(command);
       const lost = this.cut === command.command;
       if (lost) this.cut = null;
-      const runtime = connect(this.target);
-      runtime.on('error', () => client.destroy());
-      runtime.write(line);
+      const answers = connect(this.target);
+      runtime = answers;
+      answers.on('error', () => client.destroy());
+      answers.write(first);
       // The app closes when it no longer wants an answer, such as a photo that left the screen.
-      client.on('close', () => runtime.destroy());
-      if (lost) runtime.resume().on('end', () => client.destroy());
+      client.on('close', () => answers.destroy());
+      if (lost) answers.resume().on('end', () => client.destroy());
       else if (this.held?.command === command.command)
-        void this.held.until.then(() => runtime.pipe(client));
-      else runtime.pipe(client);
+        void this.held.until.then(() => answers.pipe(client));
+      else answers.pipe(client);
     });
   }
 

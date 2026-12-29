@@ -509,12 +509,13 @@ export function createRuntime(
     settleAckWaits();
     media.wake();
   }
-  const { observeAppState, sendChatPatch } = appStateEvidence({
-    store,
-    persistAs,
-    connected,
-    owner: () => owner,
-  });
+  const { observeAppState, sendChatPatch, withDeletionAuthors } =
+    appStateEvidence({
+      store,
+      persistAs,
+      connected,
+      owner: () => owner,
+    });
   const write = chatWrites({
     store,
     clock,
@@ -663,6 +664,7 @@ export function createRuntime(
       isOwner: () => owner === token,
       me: () => auth.state.creds.me,
       observability,
+      withDeletionAuthors: (event) => withDeletionAuthors(token, event),
     });
     current.ev.on('creds.update', (update) =>
       persist(() => {
@@ -997,6 +999,7 @@ export function createRuntime(
         return media.command(command);
       case 'send':
       case 'react':
+      case 'delete':
       case 'send-contact':
       case 'send-file':
       case 'send-media':
@@ -1125,7 +1128,8 @@ export function createRuntime(
         command.command === 'send-media' ||
         command.command === 'forward' ||
         command.command === 'send-contact' ||
-        command.command === 'react';
+        command.command === 'react' ||
+        command.command === 'delete';
       try {
         result = await execute(command, state);
         // A concurrent same-key call may already be waiting on this record.

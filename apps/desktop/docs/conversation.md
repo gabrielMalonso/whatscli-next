@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, and `react`, from a message's menu. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, from a message's menu. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What it shows
 
@@ -29,6 +29,7 @@ A click on the bar of a chat opens a panel beside it, and the magnifying glass t
 
 - **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
 - **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
+- **A message of yours in a group**, from "Dados da mensagem" in its menu: "Lida por 2" and "Entregue a 3". These are the people that the account saw receive and read it ([`receipts`](../../../docs/user/output.md)), and the panel says so: nobody knows how many there are, so the ticks never say that everyone read it. The numbers change while the panel is open, if the message is among the newest or near what is on screen.
 - **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
 
 What the runtime does not give is not there: photos of people, groups in common, and changing anything.
@@ -38,7 +39,7 @@ What the runtime does not give is not there: photos of people, groups in common,
 `Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
 
 - **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed. So does coming back to an account whose chat stayed open. A kept draft is continued from its end.
-- **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys.
+- **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys. After Tab to something else, such as the button of a message, or a click on the play button of an audio, a letter still goes to the box, but an accent typed as two keys arrives without its first one: click on the messages or on the box before it.
 - **Answers**: "Responder" in the menu of a message. It is offered only for text and captions, stored where the answer will go; the runtime can also quote media and contacts without text, which this app does not offer yet. Esc or the X cancels it.
 - **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
@@ -65,11 +66,30 @@ A message on its way is not part of the history. It goes away when the runtime l
 - **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. They can be chosen beside others, and then the arrow is off and the bar says why. An older runtime does not know the command: the notice says to update it, and nothing was sent.
 - A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app is held once while something waits its turn; closing again leaves the chats not yet asked for without the message, and nothing says so later.
 
+## Photos and documents
+
+"+" beside the text box asks for photos or for a document, and `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
+
+- **Nothing leaves when a file is chosen.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. A caption does not ask for automatic corrections: on macOS, one that waits takes the click that chooses another file. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
+- **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
+- **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
+- **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.
+- At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.
+
+| On screen                              | What is known                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| "Na fila", or how much left, with an X | Nothing was sent, and the X gives it up                                                                                            |
+| "Enviando ao WhatsApp…"                | The runtime has the whole file. It can no longer be given up                                                                       |
+| "Não enviada", with the reason         | It is proven that nothing left. "Tentar de novo" sends it as a new one, only on that click                                         |
+| "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
+
+The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
+
 ## Menus
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
 
-- **A message**: six emoji, "Responder", ["Encaminhar"](#forwarding) and "Copiar", which copies the selected part when there is one. A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A message**: six emoji, then "Dados da mensagem" ([the panel](#the-panel)), for one of yours in a group, "Responder", "Copiar", which copies the selected part when there is one, and ["Encaminhar"](#forwarding). A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
 - **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
 - **What became of it** shows below the list: a passing word when it was done, and a notice that stays until it is closed when it was refused or not confirmed, also if something else is done meanwhile. Nothing is tried again.

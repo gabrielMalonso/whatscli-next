@@ -4,7 +4,7 @@
  */
 import { readdirSync, statSync } from 'node:fs';
 
-const limits = { '.js': 350_000, '.css': 40_000 };
+const limits = { '.js': 363_000, '.css': 43_500 };
 
 const sizes = Object.fromEntries(Object.keys(limits).map((kind) => [kind, 0]));
 for (const name of readdirSync('dist', { recursive: true })) {

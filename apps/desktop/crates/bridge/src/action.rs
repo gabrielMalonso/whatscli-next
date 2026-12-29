@@ -248,7 +248,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 26] = [
+const REASONS: [&str; 27] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -275,4 +275,5 @@ const REASONS: [&str; 26] = [
     "media-reupload-timeout",
     "media-stalled",
     "media-too-large",
+    "runtime-stopping",
 ];

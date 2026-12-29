@@ -23,7 +23,9 @@ const destination = ({ operation, route }: RequestRecord): string =>
   route?.status === 'proven' ? route.jid : operation.jid;
 
 const isMessage = ({ operation }: RequestRecord): boolean =>
-  isSendOperation(operation) && operation.kind !== 'react';
+  isSendOperation(operation) &&
+  operation.kind !== 'react' &&
+  operation.kind !== 'delete';
 
 /**
  * A message this CLI sent moves its chat, as in WhatsApp, once there is evidence
@@ -54,8 +56,9 @@ export class OwnSendActivity {
    * A group reports only per-participant receipts, never a message status. Any
    * device's receipt for a message this CLI sent proves the server accepted
    * it, and says nothing about the other members. It counts when the server's own
-   * answer was missed: a reaction may then show, and a message moves the chat's
-   * activity, while the request's `acceptance` still waits for that answer.
+   * answer was missed: a reaction may then show, a deletion take effect, and a
+   * message move the chat's activity, while the request's `acceptance` of a message
+   * still waits for that answer.
    */
   groupReceipt({ remoteJid: jid, id, fromMe }: WAMessageKey): void {
     if (fromMe !== true || !id || !jid?.endsWith('@g.us')) return;
@@ -65,7 +68,8 @@ export class OwnSendActivity {
     if (
       requests.some(
         ({ operation, acceptance }) =>
-          operation.kind === 'react' && acceptance === 'unknown',
+          (operation.kind === 'react' || operation.kind === 'delete') &&
+          acceptance === 'unknown',
       )
     )
       this.store.updateMessage({
@@ -127,6 +131,18 @@ export class OwnSendActivity {
     filled.chats = moved.size;
     store.event('own-send-activity-filled', filled);
     store.set('store-repair', marker, { at: Date.now(), ...filled });
+  }
+
+  /** Whether this is a deletion this CLI sent that the server did not accept yet. */
+  awaitsDeletion({ id, fromMe }: WAMessageKey): boolean {
+    return (
+      fromMe === true &&
+      !!id &&
+      this.requests(id).some(
+        ({ operation, acceptance }) =>
+          operation.kind === 'delete' && acceptance === 'unknown',
+      )
+    );
   }
 
   private requests(id: string): RequestRecord[] {
