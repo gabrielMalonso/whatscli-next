@@ -135,6 +135,24 @@ export function collection() {
       proto.SyncdPatch.encode(patches[version - 1]!).finish(),
   };
 }
+type Result =
+  proto.Message.PeerDataOperationRequestResponseMessage.IPeerDataOperationResult;
+const { ResultType } = proto.MediaRetryNotification;
+/** The phone sent the sticker up again, and it is now at `path`. */
+export const reuploaded = (
+  file: Buffer,
+  path: string,
+  extra: proto.Message.IStickerMessage = {},
+): Result => ({
+  mediaUploadResult: ResultType.SUCCESS,
+  stickerMessage: {
+    directPath: `/${path}`,
+    mediaKey,
+    mimetype: 'image/webp',
+    fileSha256: createHash('sha256').update(file).digest(),
+    ...extra,
+  },
+});
 type Collection = ReturnType<typeof collection>;
 
 type Favorites = ReturnType<FavoriteStickers['list']>;
@@ -168,6 +186,8 @@ export function stickerRuntime(
   const sent: proto.IMessage[] = [];
   const reuploads: string[] = [];
   const patches: WAPatchCreate[] = [];
+  /** The stickers of each request to the phone, by their hash. */
+  const phoned: string[][] = [];
   const appState = appStateSeam();
   const state = {
     now: NOW,
@@ -179,6 +199,12 @@ export function stickerRuntime(
     change: (snapshot: proto.SyncdSnapshot) => snapshot,
     changePatch: (patch: proto.SyncdPatch) => patch,
     hold: undefined as Promise<void> | undefined,
+    /** What the phone says of each sticker it is asked for; nothing when it is off. */
+    phone: ((): Result => ({
+      mediaUploadResult: ResultType.NOT_FOUND,
+    })) as ((sha256: string) => Result) | undefined,
+    /** The SDK refuses to send a request to the phone. */
+    unsent: false,
     /** What becomes of an own change, instead of WhatsApp taking it. */
     patched: undefined as ((patch: WAPatchCreate) => unknown) | undefined,
   };
@@ -297,6 +323,19 @@ export function stickerRuntime(
           appState.reply(patch, server.version, patchReply(server.version));
         },
         getMediaHost: () => 'mmg.whatsapp.net',
+        sendPeerDataOperationMessage: async (
+          request: proto.Message.IPeerDataOperationRequestMessage,
+        ) => {
+          if (state.unsent) throw new Error('Connection Closed');
+          const hashes = request.requestStickerReupload!.map(({ fileSha256 }) =>
+            Buffer.from(fileSha256!, 'base64').toString('hex'),
+          );
+          const id = `ASKED-${phoned.push(hashes)}`;
+          const { phone } = state;
+          if (phone)
+            setTimeout(() => answerPhone(id, hashes.map(phone)), 1).unref();
+          return id;
+        },
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
         },
@@ -332,6 +371,41 @@ export function stickerRuntime(
       } as unknown as WASocket; // Deliberately partial SDK boundary.
     },
   );
+  /** The phone's answer to a request, which the SDK passes on as a message. */
+  const answerPhone = (
+    stanzaId: string,
+    results: Result[],
+    fromMe = true,
+    beside: WAMessage[] = [],
+  ) =>
+    events.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: {
+            remoteJid: fromMe ? '12025550199@s.whatsapp.net' : jid,
+            id: `ANSWER-${stanzaId}`,
+            fromMe,
+          },
+          messageTimestamp: NOW / 1000,
+          message: proto.Message.decode(
+            proto.Message.encode({
+              protocolMessage: {
+                type: proto.Message.ProtocolMessage.Type
+                  .PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE,
+                peerDataOperationRequestResponseMessage: {
+                  peerDataOperationRequestType:
+                    proto.Message.PeerDataOperationRequestType.UPLOAD_STICKER,
+                  stanzaId,
+                  peerDataOperationResult: results,
+                },
+              },
+            }).finish(),
+          ),
+        },
+        ...beside,
+      ],
+    });
   live.start();
   if (options.connect !== false) {
     events.emit('connection.update', { connection: 'open' });
@@ -356,6 +430,8 @@ export function stickerRuntime(
     sent,
     reuploads,
     patches,
+    phoned,
+    answerPhone,
     /** An answer of WhatsApp to an own change. */
     answer: appState.reply,
     events,

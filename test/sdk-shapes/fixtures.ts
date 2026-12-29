@@ -414,6 +414,73 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'sticker-reupload',
+    input:
+      "The CLI's request for a sticker of the favorites, through the SDK's own relay: the account's phone decrypts it (`request`) and answers with a new link. The answer is modeled after the protobuf of WhatsApp; no real phone was seen giving one.",
+    run: async (sdk) => {
+      const phone = await placeholderPhone(sdk);
+      const { UPLOAD_STICKER } = proto.Message.PeerDataOperationRequestType;
+      const id = await sdk.run(() =>
+        sdk.sock.sendPeerDataOperationMessage({
+          peerDataOperationRequestType: UPLOAD_STICKER,
+          requestStickerReupload: [
+            { fileSha256: Buffer.alloc(32, 3).toString('base64') },
+          ],
+        }),
+      );
+      const relayed = sdk.sent.find(({ attrs }) => attrs.id === id);
+      const enc = relayed && getBinaryNodeChild(relayed, 'enc');
+      if (!enc) throw new Error('The SDK relayed no request to the phone');
+      const request = proto.Message.decode(
+        unpadRandomMax16(
+          await phone.signal.decryptMessage({
+            jid: jids.meDevicePn,
+            type: enc.attrs.type as 'pkmsg' | 'msg',
+            ciphertext: enc.content as Uint8Array,
+          }),
+        ),
+      );
+      await sdk.receive(
+        await stanza(
+          phone,
+          jids.meDevicePn,
+          {
+            id: 'FICTIONAL-STICKER-ANSWER',
+            from: jids.phonePn,
+            category: 'peer',
+            type: 'text',
+          },
+          {
+            protocolMessage: {
+              type: proto.Message.ProtocolMessage.Type
+                .PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE,
+              peerDataOperationRequestResponseMessage: {
+                peerDataOperationRequestType: UPLOAD_STICKER,
+                stanzaId: id,
+                peerDataOperationResult: [
+                  {
+                    mediaUploadResult:
+                      proto.MediaRetryNotification.ResultType.SUCCESS,
+                    stickerMessage: {
+                      directPath: '/fictional-sticker',
+                      mediaKey: Buffer.alloc(32, 5),
+                      fileSha256: Buffer.alloc(32, 3),
+                      mimetype: 'image/webp',
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ),
+      );
+      return {
+        attrs: { ...relayed.attrs },
+        request: request.protocolMessage?.peerDataOperationRequestMessage,
+      };
+    },
+  },
+  {
     name: 'history-sync',
     input:
       "The account's phone sends an INITIAL_BOOTSTRAP history sync with an inline payload: a LID chat with pnJid (incoming text and an own message with a read receipt) and an archived PN chat with lidJid.",

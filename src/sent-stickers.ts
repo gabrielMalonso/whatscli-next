@@ -1,11 +1,14 @@
+import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
+import type { FavoriteSticker } from './app-state.js';
 import { takenFrom } from './forward.js';
 import type { FileContent } from './send-media.js';
 import { declaredHash } from './media-facts.js';
 import { mediaContent } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
 import { decodeMessage } from './store-codec.js';
-import { SENT_STICKER } from './store-schema.js';
+import { ANY_STICKER, SENT_STICKER } from './store-schema.js';
+import { STICKER_MIME } from './sticker.js';
 import type { Store } from './store.js';
 
 /** One row of `stickers`: it can be drawn, and sent again by its hash. */
@@ -48,7 +51,13 @@ function stickerIn(
     : undefined;
 }
 
-const ROWS = `SELECT json,sha256 FROM messages LEFT JOIN media_messages ON message_rowid=messages.rowid WHERE`;
+const rowsOf = (messages: string) =>
+  `SELECT json,sha256 FROM ${messages} LEFT JOIN media_messages ON message_rowid=messages.rowid WHERE`;
+const ROWS = rowsOf('messages');
+/** Named, because SQLite would take the index of all the stickers, received too. */
+const SENT_ROWS = `${rowsOf('messages INDEXED BY message_sent_sticker')} ${SENT_STICKER}`;
+/** Of one sticker: an old one can be in hundreds of messages, all as dead as the first. */
+const MOST_LINKS = 5;
 
 /** From the newest message that still shows it, of those whose file was kept. */
 function keptSticker(store: Store, sha256: string): FoundSticker | undefined {
@@ -70,9 +79,7 @@ export function messageSticker(
   const kept = keptSticker(store, sha256);
   if (kept) return kept;
   const rows = store.db
-    .prepare(
-      `${ROWS} ${SENT_STICKER} AND instr(json,?) ORDER BY timestamp DESC`,
-    )
+    .prepare(`${SENT_ROWS} AND instr(json,?) ORDER BY timestamp DESC`)
     .iterate(Buffer.from(sha256, 'hex').toString('base64'));
   for (const row of rows) {
     const found = stickerIn(store, row);
@@ -80,6 +87,40 @@ export function messageSticker(
     if (found?.sha256 === sha256) return found;
   }
   return undefined;
+}
+
+/** Where the newest messages that still show this sticker have its file, unless it is known to be gone. */
+export function stickerLinks(
+  store: Store,
+  sha256: string,
+): FavoriteSticker['link'][] {
+  const rows = store.db
+    .prepare(
+      `${ROWS} ${ANY_STICKER} AND instr(json,?) AND state IS NOT 'expired' ORDER BY timestamp DESC`,
+    )
+    .iterate(Buffer.from(sha256, 'hex').toString('base64'));
+  const links = new Map<string, FavoriteSticker['link']>();
+  for (const row of rows) {
+    const found = stickerIn(store, row);
+    if (found?.sha256 !== sha256) continue;
+    // Stored bytes are base64 text; this makes them bytes again.
+    const { directPath, mediaKey } = proto.Message.StickerMessage.fromObject(
+      mediaContent(found.message),
+    );
+    const { width = null, height = null } = found.media;
+    if (!directPath || !mediaKey?.length || links.has(directPath)) continue;
+    links.set(directPath, {
+      directPath,
+      mediaKey: Buffer.from(mediaKey).toString('base64'),
+      fileEncSha256: null,
+      mimetype: STICKER_MIME,
+      width,
+      height,
+      other: false,
+    });
+    if (links.size === MOST_LINKS) break;
+  }
+  return [...links.values()];
 }
 
 /** Whether a message says that this sticker has a sound, which the app state does not tell. */
@@ -105,9 +146,7 @@ const label = (found: FoundSticker | undefined): string | null =>
 /** The stickers that the account sent, from any of its devices, the last one first. */
 export function recentStickers(store: Store, limit: number) {
   const rows = store.db
-    .prepare(
-      `${ROWS} ${SENT_STICKER} ORDER BY timestamp DESC, messages.rowid DESC`,
-    )
+    .prepare(`${SENT_ROWS} ORDER BY timestamp DESC, messages.rowid DESC`)
     .iterate();
   const kept = store.db.prepare('SELECT bytes FROM media_files WHERE sha256=?');
   const items = new Map<string, ListedSticker>();

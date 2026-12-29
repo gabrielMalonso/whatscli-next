@@ -154,7 +154,7 @@ export class MediaKeeper {
         this.store.db.exec(
           `UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL;
           UPDATE favorite_stickers SET state='deleted'
-            WHERE state IN ('queued','stored') OR sha256 IN (SELECT sha256 FROM media_files);
+            WHERE state<>'unsupported' OR sha256 IN (SELECT sha256 FROM media_files);
           DELETE FROM media_files`,
         );
         this.store.set('media', 'off', true);

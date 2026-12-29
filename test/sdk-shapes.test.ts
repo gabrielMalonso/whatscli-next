@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WAMessage } from 'baileys';
 import type { RequestRecord } from '../src/store.js';
+import { isStickerAnswer } from '../src/sticker-links.js';
 import { MARK_READ_RANGE, generateFixtures } from './sdk-shapes/fixtures.js';
 import type { Fixture } from './sdk-shapes/fixtures.js';
 import { GROUP, T0, jids } from './sdk-shapes/harness.js';
@@ -231,6 +232,24 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
   // reads null from its prototype.
   'placeholder-resend-late': (found) =>
     placeholder(found, 'FICTIONAL-PLACEHOLDER-LATE'),
+  // The SDK drops its result, but passes the whole answer on first.
+  async 'sticker-reupload'({ steps }) {
+    const cli = cliRuntime();
+    try {
+      const [answer] = steps.flatMap(({ event, data }) =>
+        event === 'messages.upsert'
+          ? (data as { messages: WAMessage[] }).messages
+          : [],
+      );
+      assert.ok(answer && isStickerAnswer(answer));
+      cli.replay(steps);
+      // It is no message of the account's own conversation.
+      assert.deepEqual(await cli.messages(jids.phonePn), []);
+      assert.equal(await cli.chat(jids.phonePn), null);
+    } finally {
+      await cli.close();
+    }
+  },
   async 'history-sync'({ steps }) {
     const cli = cliRuntime();
     try {
