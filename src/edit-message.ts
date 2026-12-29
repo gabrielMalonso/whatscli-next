@@ -1,7 +1,7 @@
 import { normalizeMessageContent, toNumber } from 'baileys';
 import type { AnyMessageContent, WAMessageKey, proto } from 'baileys';
 import { CommandError } from './errors.js';
-import { mentionsOf, messageOutput } from './output.js';
+import { isViewOnce, mentionsOf, messageOutput } from './output.js';
 import type { MessageSelector } from './protocol.js';
 import type { ReactionTarget } from './reaction.js';
 import { receiptUserJid } from './send-route.js';
@@ -42,9 +42,9 @@ export function editTarget(
       ? ('video' as const)
       : undefined;
   const current = media
-    ? (content?.[`${media}Message`]?.caption ?? '')
+    ? content?.[`${media}Message`]?.caption
     : content?.conversation || content?.extendedTextMessage?.text;
-  if (!isReactable(message) || current == null)
+  if (!isReactable(message) || !current || isViewOnce(message.message))
     refuse(
       'not-editable',
       'Only a text, or the caption of a photo or video, that WhatsApp did not refuse can be edited; nothing was sent',

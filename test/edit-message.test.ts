@@ -224,6 +224,14 @@ test('what WhatsApp would not let a person edit is refused before anything is re
         own(lid, 'document', {
           message: { documentMessage: { caption: 'Fictional caption' } },
         }),
+        own(lid, 'no caption', { message: { imageMessage: {} } }),
+        own(lid, 'view once', {
+          message: {
+            viewOnceMessageV2: {
+              message: { imageMessage: { caption: 'Fictional caption' } },
+            },
+          },
+        }),
         own(lid, 'forwarded', {
           message: {
             extendedTextMessage: {
@@ -241,6 +249,8 @@ test('what WhatsApp would not let a person edit is refused before anything is re
       ['theirs', false, 'not-own-message', 'Fictional fix'],
       ['old', true, 'too-old-to-edit', 'Fictional fix'],
       ['document', true, 'not-editable', 'Fictional fix'],
+      ['no caption', true, 'not-editable', 'Fictional fix'],
+      ['view once', true, 'not-editable', 'Fictional fix'],
       ['forwarded', true, 'forwarded-message', 'Fictional fix'],
       ['recent', true, 'same-text', before[0] as string],
       ['missing', true, undefined, 'Fictional fix'],
