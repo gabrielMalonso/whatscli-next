@@ -40,7 +40,8 @@ export type Acts = ReturnType<typeof useActing>;
 
 /**
  * What the person is doing to the messages of an open chat: the menu, those being chosen, and
- * the window that is open. `Windows.tsx` draws it.
+ * the window that is open. `Windows.tsx` draws it, except the window that edits, which needs the
+ * rows of `Conversation.tsx`.
  */
 export function useActing({
   chat,
