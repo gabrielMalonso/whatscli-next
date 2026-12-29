@@ -370,7 +370,7 @@ textarea + scroll-bar > i {
   --tone: var(--bad);
 }
 
-/* What the settings cover keeps its place and size, so its scrolling stays. */
+/* What the settings and the page of the agents cover keeps its place and size, so its scrolling stays. */
 .place {
   display: grid;
   grid-area: 1 / 2;
@@ -416,8 +416,44 @@ textarea + scroll-bar > i {
   border-left: var(--separator) solid var(--line);
 }
 
+/* At the start of the conversation's own header, which leaves room for it. */
 .back {
+  position: absolute;
+  z-index: 1;
+  top: calc((var(--strip) - var(--avatar-small)) / 2);
+  left: var(--space);
   display: none;
+  place-items: center;
+  width: var(--avatar-small);
+  height: var(--avatar-small);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+}
+
+/* A chat opened from the page of the agents, which it goes back to, has no list beside it. */
+.chats.alone {
+  grid-template-columns: minmax(0, 1fr);
+
+  > * {
+    grid-area: 1 / 1;
+  }
+
+  > .list {
+    visibility: hidden;
+  }
+
+  > .reading-pane {
+    border-left: 0;
+  }
+
+  .back {
+    display: grid;
+  }
+
+  .conversation > header {
+    padding-left: calc(var(--avatar-small) + 2 * var(--space));
+  }
 }
 
 /* Behind messages. The person can choose none of it. */
@@ -522,19 +558,8 @@ textarea + scroll-bar > i {
     visibility: hidden;
   }
 
-  /* At the start of the conversation's own header, which leaves room for it. */
   .back {
-    position: absolute;
-    z-index: 1;
-    top: calc((var(--strip) - var(--avatar-small)) / 2);
-    left: var(--space);
     display: grid;
-    place-items: center;
-    width: var(--avatar-small);
-    height: var(--avatar-small);
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-full);
   }
 
   .reading-pane .conversation > header {
