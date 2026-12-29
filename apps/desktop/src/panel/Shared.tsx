@@ -245,6 +245,7 @@ function Still({ message, from }: { message: Message; from: string }) {
     <button
       type="button"
       className="still"
+      data-photo={message.key}
       aria-label={`${mediaKind(message.contentType)![1]} de ${from}`}
       // Now, so that a video has its player while the click lasts.
       onClick={() => flushSync(() => open(message))}

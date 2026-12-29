@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
@@ -8,6 +8,7 @@ import { Text } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
 import { recordings } from '../recording/all.ts';
 import { Document, DocumentViewer } from './Document.tsx';
+import { goBack, growFrom } from './grow.ts';
 import { inPlace, ratioOf } from './look.ts';
 import {
   Pending,
@@ -26,6 +27,7 @@ import { Sound } from './Sound.tsx';
 import { Transcript } from './Transcript.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
+import './grow.css';
 
 /** The files of the open chat for the rows inside, and what is opened from them. */
 export function MediaScene({
@@ -166,7 +168,7 @@ function Photo({ message }: { message: Message }) {
   // The place is taken before the photo comes, so nothing moves when it does.
   const style = { '--ratio': ratioOf(message.media!) } as CSSProperties;
   return (
-    <div ref={box} className="photo" style={style}>
+    <div ref={box} className="photo" style={style} data-photo={message.key}>
       {url ? (
         <button
           type="button"
@@ -226,20 +228,18 @@ export function Media({ message }: { message: Message }) {
 /** One photo over the window, and the others that are loaded in this chat; in a list, also its videos. */
 function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
   const { messages, go } = useScene();
+  const inPanel = go !== undefined;
   const [key, setKey] = useState(first);
   /** The click that opened it starts a video, and only that one. */
-  const [moved, setMoved] = useState(false);
-  const goTo = (key: string) => {
-    setKey(key);
-    setMoved(true);
-  };
+  const [moved, setMoved] = useState<'older' | 'newer' | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     dialog.current!.showModal();
     // Not on what leaves for the conversation, which comes first.
     close.current!.focus();
-  }, []);
+    growFrom(dialog.current!, first, inPanel);
+  }, [first, inPanel]);
   const photos = messages().filter((message) => {
     const shows = inPlace(message);
     return shows === 'photo' || (go && shows === 'video');
@@ -250,36 +250,40 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
   // Newest first, so the one before is further on.
   const before = photos[at + 1]?.key;
   const after = photos[at - 1]?.key;
+  const goTo = (to: 'older' | 'newer') => {
+    const next = to === 'older' ? before : after;
+    if (next === undefined) return;
+    setKey(next);
+    setMoved(to);
+  };
+  const turn = useEffectEvent(goTo);
+  const leave = () => goBack(dialog.current!, key, inPanel);
   // On the window: a click on a photo or a button can take the focus out of the dialog.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // They are of its controls there.
       if (event.target instanceof HTMLVideoElement) return;
-      const to =
-        event.key === 'ArrowLeft'
-          ? before
-          : event.key === 'ArrowRight'
-            ? after
-            : undefined;
-      if (to !== undefined) {
-        setKey(to);
-        setMoved(true);
-      }
+      if (event.key === 'ArrowLeft') turn('older');
+      else if (event.key === 'ArrowRight') turn('newer');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [before, after]);
+  }, []);
   return (
     <dialog
       ref={dialog}
       className="viewer"
       aria-label={name}
+      // Esc. The buttons and a click beside the photo say it themselves.
+      onCancel={leave}
       onClose={onClose}
       onClick={(event) => {
         // Beside the photo, wherever that is.
         const target = event.target as Element;
-        if (!target.closest('img, .photo, figcaption, button, .trouble'))
+        if (!target.closest('img, .photo, figcaption, button, .trouble')) {
+          leave();
           closeOver(event);
+        }
       }}
     >
       <header>
@@ -291,6 +295,8 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
           <button
             type="button"
             onClick={(event) => {
+              // The conversation moves to the message, so there is nowhere to go back to.
+              goBack(dialog.current!, undefined, inPanel);
               closeOver(event);
               go(message.id!);
             }}
@@ -302,7 +308,10 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
           ref={close}
           type="button"
           aria-label="Fechar"
-          onClick={closeOver}
+          onClick={(event) => {
+            leave();
+            closeOver(event);
+          }}
         >
           <Icon name="close" />
         </button>
@@ -312,12 +321,12 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         className="before"
         aria-label={go ? 'Anterior' : 'Foto anterior'}
         disabled={before === undefined}
-        onClick={() => goTo(before!)}
+        onClick={() => goTo('older')}
       >
         <Icon name="back" />
       </button>
       {message ? (
-        <figure key={key}>
+        <figure key={key} data-moved={moved}>
           {name === 'Vídeo' ? (
             <Video message={message} start={!moved} />
           ) : (
@@ -337,7 +346,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         className="after"
         aria-label={go ? 'Próxima' : 'Próxima foto'}
         disabled={after === undefined}
-        onClick={() => goTo(after!)}
+        onClick={() => goTo('newer')}
       >
         <Icon name="forward" />
       </button>

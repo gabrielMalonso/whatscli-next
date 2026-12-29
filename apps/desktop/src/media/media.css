@@ -610,7 +610,9 @@
     max-height: none;
     padding: var(--space-large);
     border: 0;
-    background: var(--background);
+    /* A photo can grow a little too far. */
+    overflow: hidden;
+    background: none;
     color: var(--text);
   }
 
@@ -646,6 +648,7 @@
     max-width: 100%;
     max-height: 100%;
     min-height: 0;
+    border-radius: var(--radius-small);
     object-fit: contain;
   }
 

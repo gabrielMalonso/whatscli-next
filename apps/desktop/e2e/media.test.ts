@@ -53,6 +53,20 @@ scenario(
     await page.press('Escape');
     await page.gone('dialog', 'Foto');
     await staysAt(page, place);
+    // Closed while it still grows: nothing stays over the conversation, nor hidden in it.
+    await page.click('button', 'Abrir a foto', row);
+    await page.press('Escape');
+    await until('only the conversation', () =>
+      page.run(
+        () =>
+          !document.querySelector('.viewer, .photo-leaves') &&
+          [...document.querySelectorAll<HTMLElement>('[data-photo] img')].every(
+            ({ style }) => !style.visibility,
+          ),
+      ),
+    );
+    await seesPhoto(page, row);
+    await staysAt(page, place);
 
     const lost = await goTo(page, chat, 'Só o celular ainda tem esta');
     await page.see('Não está mais no servidor.', lost);

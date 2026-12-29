@@ -11,12 +11,12 @@
   white-space: nowrap;
   animation:
     menu-grow var(--time-menu) var(--ease),
-    menu-show calc(var(--time-menu) * 0.7) ease-out;
+    motion-show calc(var(--time-menu) * 0.7) ease-out;
 
   /* A copy of the closed one: see src/motion.ts. */
   &.leaving {
     pointer-events: none;
-    animation: menu-leave var(--time-gone) ease-out forwards;
+    animation: motion-gone var(--time-gone) ease-out forwards;
   }
 }
 
@@ -24,18 +24,6 @@
 @keyframes menu-grow {
   from {
     transform: scale(var(--grow));
-  }
-}
-
-@keyframes menu-show {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes menu-leave {
-  to {
-    opacity: 0;
   }
 }
 

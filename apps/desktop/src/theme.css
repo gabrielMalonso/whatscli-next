@@ -215,6 +215,13 @@
   --time-gone: 70ms;
   --grow: 0.9;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* What goes back never goes too far. */
+  --ease-back: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* A photo that opens, that goes back, and the next one, with how far that comes from. */
+  --time-photo: 260ms;
+  --time-photo-back: 200ms;
+  --time-turn: 140ms;
+  --turn: 24px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 68px;
@@ -299,6 +306,10 @@
   --time-menu: 70ms;
   --time-gone: 50ms;
   --grow: 0.97;
+  --time-photo: 170ms;
+  --time-photo-back: 140ms;
+  --time-turn: 90ms;
+  --turn: 12px;
 }
 
 /* It goes a little too far, and comes back. */
@@ -307,6 +318,10 @@
   --time-menu: 160ms;
   --time-gone: 90ms;
   --grow: 0.82;
+  --time-photo: 360ms;
+  --time-photo-back: 260ms;
+  --time-turn: 190ms;
+  --turn: 36px;
   --ease: linear(
     0,
     0.3 12%,
@@ -326,6 +341,10 @@
     --time-menu: 70ms;
     --time-gone: 50ms;
     --grow: 1;
+    --time-photo: 80ms;
+    --time-photo-back: 80ms;
+    --time-turn: 80ms;
+    --turn: 0px;
   }
 }
 
