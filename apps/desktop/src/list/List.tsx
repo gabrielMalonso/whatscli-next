@@ -100,14 +100,26 @@ const classOf = (item: Item, active: boolean, tall: boolean): string =>
     .filter(Boolean)
     .join(' ');
 
-/** Read again when the person chooses other rows, which is a class of the root element. */
+/**
+ * Read again when the person chooses other rows, which is a class of the root element, and when
+ * the emoji are there, which are as wide as their font says.
+ */
 function useTheme(whose: boolean): Theme {
   const [theme, setTheme] = useState(() => readTheme(whose));
+  const [early] = useState(() => document.fonts.status === 'loading');
   useLayoutEffect(() => {
-    const observer = new MutationObserver(() => setTheme(readTheme(whose)));
+    let here = true;
+    const again = () => {
+      if (here) setTheme(readTheme(whose));
+    };
+    const observer = new MutationObserver(again);
     observer.observe(document.documentElement, { attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, [whose]);
+    if (early) void document.fonts.ready.then(again);
+    return () => {
+      here = false;
+      observer.disconnect();
+    };
+  }, [whose, early]);
   return theme;
 }
 

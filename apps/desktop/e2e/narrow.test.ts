@@ -50,12 +50,11 @@ scenario(
     // What fits is told with the letters of the app, and not with those of the system.
     assert.deepEqual(
       await page.run(() =>
-        Array.from(document.fonts, ({ family, status }) => [
-          family.replaceAll('"', ''),
-          status,
-        ]),
+        Array.from(document.fonts)
+          .filter(({ family }) => family.includes('Hanken Grotesk'))
+          .map(({ status }) => status),
       ),
-      [['Hanken Grotesk', 'loaded']],
+      ['loaded'],
     );
     await fits(page);
     await openChat(page, 'Capitão Cenoura');

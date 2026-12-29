@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
+import { EmojiButton } from '../emoji/EmojiButton.tsx';
+import { useSuggestions } from '../emoji/Suggestions.tsx';
 import { Icon } from '../list/icons.tsx';
 import { formatPhone } from '../list/text.ts';
 import { recordings } from '../recording/all.ts';
@@ -88,8 +90,15 @@ export function Composer({
     writing.quote(jid, null);
     box.current?.focus();
   };
+  const suggestions = useSuggestions(box, text);
   const onKeyDown = (event: KeyboardEvent) => {
     if (composing(event.nativeEvent)) return;
+    // First: an Enter that chooses an emoji never sends.
+    if (suggestions.takes(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape' && quote) cancel();
     else if (
       event.key === 'Enter' &&
@@ -217,6 +226,7 @@ export function Composer({
               disabled={!onFiles}
               onFiles={(files, as) => onFiles?.(files, as)}
             />
+            <EmojiButton box={box} onOpen={suggestions.close} />
             {/* The copy gives the box its height: measuring it would move the messages. */}
             <div className="field" data-text={`${text}\n`}>
               <textarea
@@ -229,10 +239,17 @@ export function Composer({
                   tray?.items.some(takesText) ? 'Legenda' : 'Mensagem'
                 }
                 value={text}
-                onChange={(event) => writing.write(jid, event.target.value)}
+                onChange={(event) => {
+                  writing.write(jid, event.target.value);
+                  suggestions.look();
+                }}
+                onSelect={suggestions.look}
+                onBlur={suggestions.close}
                 onKeyDown={onKeyDown}
+                {...suggestions.props}
               />
             </div>
+            {suggestions.strip}
             {account}
             {waits || text.trim() ? (
               // Two buttons: with one, the key that sends could go on and record.

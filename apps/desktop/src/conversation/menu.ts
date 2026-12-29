@@ -8,9 +8,10 @@ import {
   starrable,
 } from '../actions/doing.ts';
 import type { Change, Doing } from '../actions/doing.ts';
+import type { MenuPlace } from '../actions/Floating.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import { forwardable } from '../forward/forwarding.ts';
-import type { ChatAddress } from './address.ts';
+import type { ChatAddress, Selector } from './address.ts';
 import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
 import { isPerson } from './people.ts';
@@ -96,6 +97,8 @@ export function menuOf(
     /** What "Copiar" copies, if anything. */
     copied: string | null;
     onInfo: () => void;
+    /** Opens the panel with every emoji there. */
+    onReact: (target: Selector, at: MenuPlace) => void;
     onReply: () => void;
     onForward: () => void;
     onPin: () => void;
@@ -129,6 +132,10 @@ export function menuOf(
           };
         })
       : []),
+    target && {
+      label: 'Outros emojis',
+      more: (at) => on.onReact(target, at),
+    },
     (message.jid.endsWith('@g.us') || isPerson(message.jid)) &&
       message.fromMe &&
       !!message.id &&

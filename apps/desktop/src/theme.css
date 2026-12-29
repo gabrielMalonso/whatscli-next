@@ -16,6 +16,41 @@
   font-display: block;
 }
 
+/*
+ * Every emoji, drawn by Google and never by the system: see `fonts/README.md`. The second file has
+ * those that begin with a digit, #, *, © or ™, which alone are letters. So it stands after the
+ * letters of the app and before those of the system, which on macOS take these emoji for theirs.
+ */
+@font-face {
+  font-family: 'App Emoji';
+  src: url('./fonts/emoji.ttf') format('truetype');
+  /* For every weight and for italics too, or the web view would draw them twice, or slanted. */
+  font-weight: 1 1000;
+  font-style: oblique 0deg 20deg;
+  font-display: block;
+  /* What it has. Without this the lines of code would take their height from it. */
+  unicode-range:
+    U+200D, U+203C-2121, U+2123-3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
+}
+
+@font-face {
+  font-family: 'App Emoji Keys';
+  src: url('./fonts/emoji-keys.ttf') format('truetype');
+  font-weight: 1 1000;
+  font-style: oblique 0deg 20deg;
+  font-display: block;
+}
+
+/* Of the same file, without the digits: for code, whose digits are letters of the system. */
+@font-face {
+  font-family: 'App Emoji Signs';
+  src: url('./fonts/emoji-keys.ttf') format('truetype');
+  font-weight: 1 1000;
+  font-style: oblique 0deg 20deg;
+  font-display: block;
+  unicode-range: U+A9, U+AE, U+2122, U+FE0F;
+}
+
 :root {
   color-scheme: dark;
 
@@ -98,9 +133,10 @@
   --scroll: rgb(255 255 255 / 22%);
   --scroll-over: rgb(255 255 255 / 42%);
 
-  /* Letters. Other alphabets and emoji come from the system. */
-  --font: 'Hanken Grotesk', system-ui, sans-serif;
-  --font-code: ui-monospace, monospace;
+  /* Letters. Other alphabets come from the system. */
+  --font:
+    'Hanken Grotesk', 'App Emoji', 'App Emoji Keys', system-ui, sans-serif;
+  --font-code: 'App Emoji', 'App Emoji Signs', ui-monospace, monospace;
   /* Initials in the small sign of an account, which its name follows; the type on a small page. */
   --font-size-sign: 9px;
   /* Hours in the list and other details; the hour of a message; messages and most text; names;
@@ -111,6 +147,12 @@
   --font-size-name: 15px;
   --font-size-title: 20px;
   --font-size-emoji: 22px;
+  /* An emoji in the panel; and alone in a message, or with one or two others. A drawing is wider
+     than its letters: 32 in the panel, and 48, 40 and 32. */
+  --font-size-emoji-large: 24px;
+  --font-size-alone: 36px;
+  --font-size-alone-two: 30px;
+  --font-size-alone-three: 24px;
   --font-weight: 400;
   --font-weight-strong: 600;
   --line-height: 1.43;
@@ -211,6 +253,13 @@
   --menu-width: 184px;
   --reactors-width: 288px;
   --menu-item: 36px;
+  /* The panel with the emoji, and that of the reactions; each emoji in it, and the words over some. */
+  --emojis-width: 562px;
+  --emojis-height: 452px;
+  --emojis-width-small: 386px;
+  --emojis-height-small: 332px;
+  --emoji-cell: 44px;
+  --emoji-heading: 32px;
   /* How long a color takes to become another. */
   --passing: 160ms;
   --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);

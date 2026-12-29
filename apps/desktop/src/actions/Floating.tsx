@@ -1,11 +1,45 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { leave } from '../motion.ts';
 import { Tint, useTint } from '../tint.tsx';
 import './menu.css';
 
-export type MenuPlace = { x: number; y: number };
+export type MenuPlace = {
+  x: number;
+  y: number;
+  /**
+   * What must stay in sight: the box opens above it, or below when there is more room there, and
+   * is no higher than that room. Without `left`, `x` is its middle.
+   */
+  beside?: { left?: number; top: number; bottom: number };
+};
+
+/** Gives the box the place and, beside something, the greatest height that `at` asks for. */
+function settle(element: HTMLElement, { x, y, beside }: MenuPlace): void {
+  const { style } = element;
+  const { innerWidth, innerHeight } = window;
+  // Its own size: it is drawn smaller while it grows.
+  const width = element.offsetWidth;
+  let gap = 0;
+  let left = Math.max(0, Math.min(x, innerWidth - width));
+  let top = Math.max(0, Math.min(y, innerHeight - element.offsetHeight));
+  if (beside) {
+    gap = parseFloat(getComputedStyle(element).marginTop);
+    const above = beside.top - 2 * gap;
+    const below = innerHeight - beside.bottom - 2 * gap;
+    const up = above >= Math.min(below, element.offsetHeight);
+    style.maxHeight = `${up ? above : below}px`;
+    left = Math.max(
+      gap,
+      Math.min(beside.left ?? x - width / 2, innerWidth - width - gap),
+    );
+    top = up ? above - element.offsetHeight : beside.bottom;
+  }
+  style.left = `${left}px`;
+  style.top = `${top}px`;
+  style.transformOrigin = `${x - left}px ${y - top - gap}px`;
+}
 
 /**
  * A small box over the window, near what was clicked. It has the keyboard while it is open.
@@ -17,6 +51,8 @@ export function Floating({
   at,
   onClose,
   onKey,
+  className = '',
+  opener,
   children,
 }: {
   role: 'menu' | 'dialog';
@@ -24,22 +60,18 @@ export function Floating({
   at: MenuPlace;
   onClose: () => void;
   onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
+  className?: string;
+  /** What opens and closes it. It then goes on over what scrolls. */
+  opener?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const color = useTint();
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = box.current!;
-    // Its own size: it is drawn smaller while it grows.
-    const { offsetWidth: width, offsetHeight: height, style } = element;
-    const { innerWidth, innerHeight } = window;
-    const left = Math.max(0, Math.min(at.x, innerWidth - width));
-    const top = Math.max(0, Math.min(at.y, innerHeight - height));
-    style.left = `${left}px`;
-    style.top = `${top}px`;
-    style.transformOrigin = `${at.x - left}px ${at.y - top}px`;
+    settle(element, at);
     const before = document.activeElement;
-    element.focus();
+    (element.querySelector('input') ?? element).focus();
     return () => {
       // Unless what was chosen gave the keyboard to something else.
       if (
@@ -51,14 +83,20 @@ export function Floating({
   }, [at]);
   useLayoutEffect(() => {
     const element = box.current!;
-    return () => leave(element, 'menu-box');
-  }, []);
+    return () => leave(element, `menu-box ${className}`);
+  }, [className]);
   useEffect(() => {
     const outside = (event: Event) => {
-      if (!box.current?.contains(event.target as Node)) onClose();
+      const target = event.target as Node;
+      if (![box, opener].some((part) => part?.current?.contains(target)))
+        onClose();
     };
-    // A scroll moves what the box is about away from it.
-    const events = ['pointerdown', 'wheel', 'contextmenu'] as const;
+    const events = [
+      'pointerdown',
+      'contextmenu',
+      // A scroll moves what the box is about away from it.
+      ...(opener ? [] : ['wheel' as const]),
+    ] as const;
     for (const name of events)
       window.addEventListener(name, outside, { capture: true });
     window.addEventListener('blur', onClose);
@@ -69,13 +107,13 @@ export function Floating({
       window.removeEventListener('blur', onClose);
       window.removeEventListener('resize', onClose);
     };
-  }, [onClose]);
+  }, [onClose, opener]);
   return createPortal(
     <Tint color={color}>
       <div
         ref={box}
         // Whoever asks whether a menu is open looks for `menu`, which one that leaves does not have.
-        className="menu menu-box"
+        className={`menu menu-box ${className}`}
         role={role}
         aria-label={label}
         tabIndex={-1}

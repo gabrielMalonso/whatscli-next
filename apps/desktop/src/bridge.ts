@@ -381,6 +381,11 @@ export type PreferenceValues = {
   reduceNoise: boolean;
   /** How fast a voice message begins to play. */
   voiceRate: '1' | '1.5' | '2';
+  /** The emoji of late in texts, and in reactions of the panel: the last one first. */
+  emojiUsed: readonly string[];
+  emojiReacted: readonly string[];
+  /** The skins last chosen for an emoji, by the one without them: `1` to `5`, one or two. */
+  emojiTones: Readonly<Record<string, string>>;
 };
 
 export const readPreferences = (): Promise<PreferenceValues> =>

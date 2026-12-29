@@ -89,6 +89,7 @@
 
 .menu-box .emoji button {
   justify-content: center;
+  min-width: var(--menu-item);
   padding: 0;
   font-size: var(--font-size-emoji);
   line-height: 1;

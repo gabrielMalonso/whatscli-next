@@ -2,23 +2,28 @@ import { useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
+import { Drawing } from '../emoji/Drawing.tsx';
 import { Floating } from './Floating.tsx';
 import type { MenuPlace } from './Floating.tsx';
 
-export type MenuItem = { label: string; run: () => void } &
-  /** `apart` puts a line above it. */
-  (
-    | {
-        icon: IconName;
-        apart?: true;
-        /** At its end, such as an hour. */
-        detail?: string | undefined;
-        /** For one choice among several: whether it is the one now. */
-        checked?: boolean;
-      }
-    /** In a row above the others. `mine` is the account's reaction now. */
-    | { emoji: string; mine: boolean }
-  );
+export type MenuItem = { label: string } & (
+  | ({ run: () => void } &
+      /** `apart` puts a line above it. */
+      (
+        | {
+            icon: IconName;
+            apart?: true;
+            /** At its end, such as an hour. */
+            detail?: string | undefined;
+            /** For one choice among several: whether it is the one now. */
+            checked?: boolean;
+          }
+        /** In a row above the others. `mine` is the account's reaction now. */
+        | { emoji: string; mine: boolean }
+      ))
+  /** After the emoji: opens the others, beside itself. */
+  | { more: (at: MenuPlace) => void }
+);
 
 /**
  * The menu of a chat or message. It keeps what was on screen when it opened, and runs at most
@@ -37,7 +42,7 @@ export function Menu({
 }) {
   const done = useRef(false);
 
-  const emoji = items.filter((item) => 'emoji' in item);
+  const emoji = items.filter((item) => !('icon' in item));
   const lines = items.filter((item) => 'icon' in item);
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const buttons = [
@@ -62,7 +67,8 @@ export function Menu({
     buttons[next]?.focus();
   };
   const button = (item: MenuItem) => {
-    const checked = 'emoji' in item ? item.mine : item.checked;
+    const checked =
+      'emoji' in item ? item.mine : 'icon' in item ? item.checked : undefined;
     return (
       <button
         key={item.label}
@@ -75,22 +81,31 @@ export function Menu({
             ? `${item.label}, ${item.detail}`
             : item.label
         }
-        title={'emoji' in item ? item.label : undefined}
+        aria-haspopup={'more' in item ? 'dialog' : undefined}
+        title={'icon' in item ? undefined : item.label}
         tabIndex={-1}
         onKeyDown={(event) => {
           // Holding the key that opened the menu, or that chose, is one press.
           if (event.repeat && (event.key === 'Enter' || event.key === ' '))
             event.preventDefault();
         }}
-        onClick={() => {
+        onClick={({ currentTarget }) => {
           if (done.current) return;
           done.current = true;
+          const place = currentTarget.getBoundingClientRect();
           onClose();
-          item.run();
+          if ('run' in item) return item.run();
+          item.more({
+            x: place.left + place.width / 2,
+            y: place.top + place.height / 2,
+            beside: place,
+          });
         }}
       >
         {'emoji' in item ? (
-          item.emoji
+          <Drawing text={item.emoji} />
+        ) : 'more' in item ? (
+          <Icon name="plus" />
         ) : (
           <>
             <Icon name={item.icon} /> {item.label}

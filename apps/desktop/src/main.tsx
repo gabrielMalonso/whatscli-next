@@ -19,6 +19,7 @@ import type { PreferenceValues } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Markings } from './actions/marking.ts';
 import { Closing } from './closing.ts';
+import { PreferencesContext } from './emoji/used.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
@@ -48,10 +49,16 @@ const root = createRoot(document.getElementById('root')!);
 /**
  * The list measures its words before it draws them, so the letters of `theme.css` come first.
  * Without them the app opens all the same, with those of the system. The page has the style
- * sheet, which names them, only at `load`: it can come after this script.
+ * sheet, which names them, only at `load`: it can come after this script. The large font of the
+ * emoji begins to load here too, and nobody waits for it: the list measures again when it comes.
  */
 const letters = new Promise((done) => addEventListener('load', done)).then(() =>
-  Promise.allSettled(Array.from(document.fonts, (face) => face.load())),
+  Promise.allSettled(
+    Array.from(document.fonts, (face) => {
+      const loaded = face.load();
+      return /^"?App Emoji"?$/.test(face.family) ? null : loaded;
+    }),
+  ),
 );
 const snoozes = new Snoozes(setSnoozed);
 const pendings = new Pendings();
@@ -146,21 +153,23 @@ subscribe(
         <StrictMode>
           <WithAdding onAdded={choices.choose}>
             {(add) => (
-              <App
-                accounts={accounts}
-                lists={lists}
-                choices={choices}
-                writings={writings}
-                shippings={shippings}
-                doings={doings}
-                markings={markings}
-                forwardings={forwardings}
-                mutes={mutes}
-                snoozes={snoozes}
-                preferences={preferences}
-                closing={closing}
-                onAdd={add}
-              />
+              <PreferencesContext value={preferences}>
+                <App
+                  accounts={accounts}
+                  lists={lists}
+                  choices={choices}
+                  writings={writings}
+                  shippings={shippings}
+                  doings={doings}
+                  markings={markings}
+                  forwardings={forwardings}
+                  mutes={mutes}
+                  snoozes={snoozes}
+                  preferences={preferences}
+                  closing={closing}
+                  onAdd={add}
+                />
+              </PreferencesContext>
             )}
           </WithAdding>
         </StrictMode>,

@@ -150,6 +150,9 @@ scenario(
       microphone: '',
       reduceNoise: true,
       voiceRate: '1',
+      emojiUsed: [],
+      emojiReacted: [],
+      emojiTones: {},
     });
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
   },

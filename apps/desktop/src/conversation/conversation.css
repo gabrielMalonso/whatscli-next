@@ -408,6 +408,36 @@
     white-space: pre-wrap;
   }
 
+  /* A message of one, two or three emoji, and nothing else. */
+  :is(.large-1, .large-2, .large-3) .text {
+    font-size: var(--font-size-alone);
+    line-height: 1.2;
+  }
+
+  .large-2 .text {
+    font-size: var(--font-size-alone-two);
+  }
+
+  .large-3 .text {
+    font-size: var(--font-size-alone-three);
+  }
+
+  .entry .bubble.emoji-in {
+    padding-inline: 0;
+    background: none;
+  }
+
+  .emoji-in .meta {
+    float: none;
+    margin: 0;
+    color: var(--text-soft);
+    text-align: inherit;
+  }
+
+  :is(.own, .agent) .emoji-in {
+    text-align: right;
+  }
+
   .link,
   .mention {
     color: var(--read);
