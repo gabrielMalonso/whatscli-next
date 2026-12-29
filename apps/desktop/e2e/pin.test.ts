@@ -132,8 +132,8 @@ scenario(
     assert.deepEqual(notices, ['Você fixou uma mensagem.']);
 
     await chooseAccount(page, 'Todas as contas');
-    await page.find('option', club);
-    await openChat(page, 'Clube do Balão');
+    // Each account has a chat of that name.
+    await page.click('option', club);
     await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');
     assert.deepEqual([account.actions, other.actions], [[], []]);
   },
