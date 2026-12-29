@@ -49,6 +49,14 @@ export function position(page: Page, key?: string): Promise<Reading | null> {
   }, key ?? null);
 }
 
+/** The key of the message in this row. */
+export const keyOf = (page: Page, row: Element): Promise<string> =>
+  page.run((row) => (row as HTMLElement).dataset.key!, row as unknown);
+
+/** Where the message of this row is. */
+export const placeOf = async (page: Page, row: Element): Promise<Reading> =>
+  (await position(page, await keyOf(page, row)))!;
+
 /** Waits for the message to be where it should. A pixel is what rounding can take. */
 export async function staysAt(page: Page, wanted: Reading): Promise<void> {
   let last: Reading | null = null;
@@ -150,6 +158,19 @@ export const wordsOf = async (page: Page, text: string): Promise<Element> =>
       (row as HTMLElement).querySelector('.bubble') as unknown as Element,
     (await messageWith(page, text)) as unknown,
   );
+
+/** Goes to a message of a chat by its words, through the search. */
+export async function goTo(
+  page: Page,
+  chat: string,
+  words: string,
+): Promise<Element> {
+  await search(page, words);
+  await page.click('option', new RegExp(words));
+  await inConversation(page, chat);
+  await seesMessage(page, words);
+  return messageWith(page, words);
+}
 
 /** What the text box holds. */
 export const draft = (page: Page): Promise<string> =>

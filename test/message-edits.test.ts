@@ -4,7 +4,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cleanMessage, initAuthCreds, makeEventBuffer, proto } from 'baileys';
+import {
+  cleanMessage,
+  initAuthCreds,
+  makeEventBuffer,
+  normalizeMessageContent,
+  proto,
+} from 'baileys';
 import type {
   WAMessage,
   WAMessageKey,
@@ -971,5 +977,139 @@ test('an edited message names the mentions of its current text', () => {
     assert.equal(mentions(), undefined);
   } finally {
     store.close();
+  }
+});
+
+test('an edit that brings neither the quote nor the file loses none of them', () => {
+  const { directory, store } = fixture();
+  const quote = {
+    stanzaId: 'fictional-quoted',
+    participant: me,
+    quotedMessage: { conversation: 'Fictional question' },
+  };
+  const mediaKey = Buffer.alloc(32, 5);
+  const caption = (words: string, contextInfo: proto.IContextInfo) => ({
+    caption: words,
+    contextInfo: { mentionedJid: ['900000000000101@lid'], ...contextInfo },
+  });
+  const file = { mimetype: 'image/jpeg', url: 'https://e.invalid', mediaKey };
+  const mentions = { mentionedJid: ['900000000000102@lid'] };
+  const seeds = {
+    text: {
+      extendedTextMessage: { text: 'Fictional typo', contextInfo: quote },
+    },
+    photo: { imageMessage: { ...file, ...caption('Fictional typo', quote) } },
+    document: {
+      documentWithCaptionMessage: {
+        message: {
+          documentMessage: {
+            ...file,
+            fileName: 'fictional.pdf',
+            ...caption('Fictional typo', quote),
+          },
+        },
+      },
+    },
+    plain: { conversation: 'Fictional typo' },
+  } satisfies Record<string, proto.IMessage>;
+  const key = (id: string, fromMe = false) => ({
+    remoteJid: peer,
+    id,
+    fromMe,
+  });
+  const view = (db: Store, id: string, fromMe = false) =>
+    db.messageView(db.message(key(id, fromMe))!);
+  const other = {
+    stanzaId: 'fictional-other',
+    participant: me,
+    quotedMessage: { conversation: 'Fictional other question' },
+  };
+  const change = (
+    id: string,
+    seconds: number,
+    editedMessage: proto.IMessage,
+    fromMe = false,
+  ) => {
+    const envelope = edit({ ...original(key(id, fromMe)) }, seconds, '', true);
+    envelope.key.id = `${id}-${seconds}`;
+    envelope.message!.protocolMessage!.editedMessage = editedMessage;
+    store.observeMessage(envelope);
+  };
+  let open: Store | undefined = store;
+  try {
+    for (const [id, content] of Object.entries(seeds))
+      for (const fromMe of [false, true])
+        store.observeMessage({
+          ...original(key(id, fromMe)),
+          message: proto.Message.fromObject(content),
+        });
+    for (const fromMe of [false, true]) {
+      change('text', 14, { conversation: 'Fictional first' }, fromMe);
+      change(
+        'text',
+        15,
+        {
+          extendedTextMessage: {
+            text: 'Fictional second',
+            contextInfo: mentions,
+          },
+        },
+        fromMe,
+      );
+      // A caption can come alone, with its kind of file or as words.
+      change(
+        'photo',
+        14,
+        { imageMessage: { caption: 'Fictional fix', contextInfo: mentions } },
+        fromMe,
+      );
+      change('document', 14, { conversation: 'Fictional fix' }, fromMe);
+    }
+    // What the edit does bring wins, and nothing is invented.
+    change('plain', 14, {
+      extendedTextMessage: { text: 'Fictional fix', contextInfo: other },
+    });
+    change('plain', 14, { conversation: 'Fictional fix' }, true);
+    store.close();
+    open = new Store(directory);
+    for (const fromMe of [false, true]) {
+      const expected = {
+        edited: true,
+        quote: { text: 'Fictional question', state: 'available' },
+      };
+      assert.partialDeepStrictEqual(view(open, 'text', fromMe), {
+        ...expected,
+        text: 'Fictional second',
+        mentions: ['900000000000102@lid'],
+      });
+      assert.partialDeepStrictEqual(view(open, 'photo', fromMe), {
+        ...expected,
+        text: 'Fictional fix',
+        contentType: 'imageMessage',
+        mentions: ['900000000000102@lid'],
+      });
+      const document = view(open, 'document', fromMe);
+      assert.partialDeepStrictEqual(document, {
+        ...expected,
+        text: 'Fictional fix',
+        contentType: 'documentMessage',
+      });
+      // The mentions are those of the edit: here, none.
+      assert.equal(document.mentions, undefined);
+      for (const id of ['photo', 'document'])
+        assert.deepEqual(
+          Buffer.from(
+            Object.values(
+              normalizeMessageContent(open.message(key(id, fromMe))!.message)!,
+            ).find((part) => part?.mediaKey)!.mediaKey,
+            'base64',
+          ),
+          mediaKey,
+        );
+    }
+    assert.equal(view(open, 'plain').quote?.text, 'Fictional other question');
+    assert.equal(view(open, 'plain', true).quote, null);
+  } finally {
+    open?.close();
   }
 });

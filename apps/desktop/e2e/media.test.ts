@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import {
   draft,
-  inConversation,
-  messageWith,
+  goTo,
   openChat,
-  position,
-  search,
-  seesMessage,
+  placeOf,
   staysAt,
 } from './support/conversation.ts';
 import type { Element, Page } from './support/page.ts';
@@ -14,15 +11,6 @@ import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
 const chat = 'Mostruário de Mensagens';
-
-/** Goes to a photo by its caption. */
-async function goTo(page: Page, caption: string): Promise<Element> {
-  await search(page, caption);
-  await page.click('option', new RegExp(caption));
-  await inConversation(page, chat);
-  await seesMessage(page, caption);
-  return messageWith(page, caption);
-}
 
 /** The photo came, and WebKit could draw it. */
 async function seesPhoto(page: Page, inside: Element): Promise<void> {
@@ -47,13 +35,9 @@ scenario(
     const [account] = world.accounts;
     await page.resize(1200, 900);
     const photos = account.holdAnswersTo('download');
-    const row = await goTo(page, 'Uma foto com');
+    const row = await goTo(page, chat, 'Uma foto com');
     // The lower edge of its own row: what is above does not tell whether it grew.
-    const key = await page.run(
-      (row) => (row as HTMLElement).dataset.key!,
-      row as unknown,
-    );
-    const place = (await position(page, key))!;
+    const place = (await placeOf(page, row))!;
     photos();
     await seesPhoto(page, row);
     await staysAt(page, place);
@@ -70,7 +54,7 @@ scenario(
     await page.gone('dialog', 'Foto');
     await staysAt(page, place);
 
-    const lost = await goTo(page, 'Só o celular ainda tem esta');
+    const lost = await goTo(page, chat, 'Só o celular ainda tem esta');
     await page.see('Não está mais no servidor.', lost);
     assert.deepEqual(account.actions, []);
     await page.click('button', 'Pedir ao celular', lost);
