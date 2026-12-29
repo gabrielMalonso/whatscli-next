@@ -82,6 +82,11 @@ strong {
   font: inherit;
 }
 
+/* Outside, where the number does not cover it. */
+.account:focus-visible {
+  outline-offset: 0;
+}
+
 .account:hover {
   background: var(--hover);
 }
