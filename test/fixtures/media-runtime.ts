@@ -1,11 +1,17 @@
+import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import type { WAMessage, WASocket } from 'baileys';
+import { generateWAMessage } from 'baileys';
+import type { AnyMessageContent, WAMessage, WASocket } from 'baileys';
 import { createRuntime as actualRuntime } from '../../src/runtime.js';
 import type { RuntimeOptions } from '../../src/runtime.js';
 import { encrypted, image } from './media-files.js';
 
 /** 40 MiB, more than any buffer on the way should hold. */
 export const bigBytes = 40 * 1024 * 1024;
+
+/** The parent chooses how uploads go; `wait` never ends. */
+export type Uploads = 'work' | 'fail' | 'wait';
+let uploads: Uploads = 'work';
 
 /** The parent hears what WhatsApp was asked for, and how much of it was taken. */
 const tell = (message: Record<string, unknown>) => process.send?.(message);
@@ -45,6 +51,11 @@ export function createRuntime(options: RuntimeOptions) {
     answer(
       new URL(input instanceof Request ? input.url : input).pathname.slice(1),
     );
+  process.on('message', (message: { uploads: Uploads }) => {
+    uploads = message.uploads;
+  });
+  // Listening must not hold the exit.
+  process.channel?.unref();
   const events = new EventEmitter();
   const runtime = actualRuntime(
     { ...options, connect: true },
@@ -55,6 +66,28 @@ export function createRuntime(options: RuntimeOptions) {
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
         },
+        waUploadToServer: async () => {
+          tell({ uploading: true });
+          if (uploads === 'wait') return new Promise(() => {});
+          if (uploads === 'fail') throw new Error('Fictional upload failure');
+          return { mediaUrl: 'https://mmg.whatsapp.net/up', directPath: '/up' };
+        },
+        // As the SDK does: the message exists only after its upload.
+        sendMessage: async (
+          to: string,
+          content: AnyMessageContent,
+          options: { messageId: string },
+        ) => {
+          const message = await generateWAMessage(to, content, {
+            userJid: '12025550199@s.whatsapp.net',
+            upload: async () =>
+              assert.fail('The runtime brings its own upload'),
+            ...options,
+          });
+          tell({ sent: options.messageId });
+          return message;
+        },
+        groupMetadata: async (id: string) => ({ id, addressingMode: 'lid' }),
         updateMediaMessage: async (message: WAMessage) => {
           tell({ reupload: message.key.id });
           if (message.key.id === 'expired-lost')

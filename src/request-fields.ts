@@ -1,0 +1,75 @@
+import { CommandError } from './errors.js';
+import { contactJid } from './identity.js';
+
+/** One exact stored message of the command's chat: a quoted or reacted one. */
+export type MessageSelector = {
+  id: string;
+  fromMe: boolean;
+  participant?: string;
+};
+
+/** The value as a plain JSON object, or undefined for anything else. */
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+export function string(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.length === 0)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${label} must be a nonempty string`,
+    );
+  return value;
+}
+
+export function integer(
+  value: unknown,
+  min: number,
+  max: number,
+  message = `Expected an integer from ${min} to ${max}`,
+): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < min ||
+    value > max
+  )
+    throw new CommandError('INVALID_ARGUMENT', message);
+  return value;
+}
+
+export function exactMessage(value: unknown, label: string): MessageSelector {
+  const ref = record(value);
+  if (!ref)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${label} must be an exact message selector`,
+    );
+  if (typeof ref.fromMe !== 'boolean')
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${label}.fromMe must be a boolean`,
+    );
+  if (
+    Object.keys(ref).some(
+      (key) => !['id', 'fromMe', 'participant'].includes(key),
+    )
+  )
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `Unknown ${label} selector field`,
+    );
+  return {
+    id: string(ref.id, `${label}.id`),
+    fromMe: ref.fromMe,
+    ...(ref.participant === undefined
+      ? {}
+      : {
+          participant: contactJid(
+            string(ref.participant, `${label}.participant`),
+          ),
+        }),
+  };
+}

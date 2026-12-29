@@ -185,7 +185,7 @@ test('group history authors come from the message when its key has none, never f
       store,
       group,
       { id: 'history-1', fromMe: false, participant: alice },
-      self,
+      { id: self },
     );
     assert.equal(quote.author, alice);
     assert.equal(quote.reference.participant, alice);

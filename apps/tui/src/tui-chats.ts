@@ -41,7 +41,8 @@ export function listed(rows: readonly ChatRow[]): ChatRow[] {
 }
 
 export const previewKey = (chat: ChatRow): string =>
-  `${chat.lastMessage?.id} ${chat.timestamp}`;
+  // The type goes when the message is deleted, and with it the text to show.
+  `${chat.lastMessage?.id} ${chat.lastMessage?.contentType} ${chat.timestamp}`;
 
 /** The chats WhatsApp lets this account write to, archive or mark. */
 export const writable = (jid: string): boolean =>

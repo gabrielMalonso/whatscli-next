@@ -15,12 +15,15 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 
 ## Durable keys, evidence, and retries
 
-| Field                                     | Meaning                                                                |
-| ----------------------------------------- | ---------------------------------------------------------------------- |
-| `ok: true`                                | Command processed (not delivery)                                       |
-| `attempt: "sdk-returned"` / `"uncertain"` | Baileys returned vs unknown completion (`errorObserved` may be `true`) |
-| `acceptance: "server-ack"`                | Matching server ack observed                                           |
-| `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)    |
+| Field                                     | Meaning                                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ok: true`                                | Command processed (not delivery)                                                                                               |
+| `attempt: "sdk-returned"` / `"uncertain"` | Baileys returned vs unknown completion (`errorObserved` may be `true`)                                                         |
+| `notSent: "upload-failed"`                | Only for `send-media`: proof that the message never left, although `attempt` is `"uncertain"`; the key still never sends again |
+| `acceptance: "server-ack"`                | Matching server ack observed                                                                                                   |
+| `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)                                                            |
+
+A receipt can name one device of the person (WhatsApp Web, for example); it counts for the conversation, whether the send named the number or the LID.
 
 - **Replay**: reusing the exact `--key` with identical args returns the stored record without re-sending (even offline or after restart). Changing any argument fails with `KEY_CONFLICT`.
 - **Timeouts/errors**: never cancel runtime work and never authorize a new `--key`. Inspect `request --key ORIGINAL_KEY`. Outgoing retry cache is disabled so Baileys cannot silently resend.
@@ -28,8 +31,9 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 
 ## Quoted replies (`send --quote-id`)
 
-- Pass `--quote-id ID --quote-from-me true|false` (add `--quote-participant JID` for groups, even for own messages). Text-only replies; same exact stored conversation only.
-- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, own-LID, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies; same exact stored conversation only.
+- Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
+- Your own messages can be quoted too, without naming the author. As in WhatsApp, the quote names the account by its number, or by its LID in a group that uses LIDs. For a group the runtime asks WhatsApp which one it uses, and refuses with `group-not-verified` when it gets no answer.
 
 ## Reactions (`react`)
 
@@ -58,9 +62,10 @@ For `cross-domain-route`, react with `--jid <LID>` when the message is stored in
 ## Files, contact cards, routes, and downloads
 
 - **`send-file`**: sent as WhatsApp document preserving filename; default MIME `application/octet-stream`; limit 64 MiB. Size/SHA-256 manifest committed before send.
+- **Photos, videos and audio** are sent by clients of the runtime's socket, such as the desktop app, with [`send-media`](../internals/overview.md#sending-a-file); the CLI has no command for it. Its record has `operation.kind: "send-media"`.
 - **`send-contact`**: one explicit vCard (`--phone` `+` + 8–15 digits; `--name` nonblank `<= 256` UTF-8 bytes). Never verifies membership or creates identity mappings.
 - **Direct PN routes**: new PN sends query USync for a canonical LID (`route.status: "proven"` routes to LID and records `baileys.executeUSyncQuery/lid` identity evidence; `"unproven"` stays on PN). Authorization and `--allow-jid` always check the original PN. The sent message is stored under `route.jid`, not the PN; reading the PN lists it too ([one conversation](identity.md#one-person-one-conversation)).
-- **Other devices learn the PN**: a `proven` send carries `peer_recipient_pn=<the PN you named>` on the stanza, as WhatsApp Web does, so WhatsApp Web and the phone show the number on the LID conversation instead of "unknown user". Only `send`, `send-file` and `send-contact` with a `proven` route carry it: an `unproven` route, a direct send to a LID and a group send name no PN. A conversation already shown as unknown gets the number on the next proven send to that PN. Nothing in the output changes ([decision](../decisions.md#identity-and-lid)).
+- **Other devices learn the PN**: a `proven` send carries `peer_recipient_pn=<the PN you named>` on the stanza, as WhatsApp Web does, so WhatsApp Web and the phone show the number on the LID conversation instead of "unknown user". Only `send`, `send-file`, `send-media` and `send-contact` with a `proven` route carry it: an `unproven` route, a direct send to a LID and a group send name no PN. A conversation already shown as unknown gets the number on the next proven send to that PN. Nothing in the output changes ([decision](../decisions.md#identity-and-lid)).
 - **Conversation after a proven route**: the first `server-ack` for that message establishes the `route.jid` conversation locally, so `chat`, `read`, `unread`, `archive`, and `unarchive` accept `--jid <route.jid>`. Its `unread` stays `null`, and so does `archived` unless `unarchiveChats` is enabled, in which case that acknowledged send makes it `false` with `archivedBasis.source: "own-send"` ([archive answer](chat-state.md#archive-answer)); `chat` shows `existence: {source: "send-route-server-ack", key, messageId, routeFrom, routeSource, establishedAt}` until an SDK observation establishes the conversation independently. Nothing is established without the ack, when the PN/LID pair is already in `conflict`, or again after an observed `chats.delete`; marks are refused while existence rests on a pair that later becomes conflicting. Under `--allow-jid PN`, naming the LID stays refused (a mark naming the PN reaches it), and such a conversation is not a direct send target (keep sending to the PN). See [chat state](chat-state.md#after-a-proven-route-send) for what to mark.
 - **`download`**: finds the message under either JID of a proven person. Add `--from-me` / `--participant` if ambiguous. Uses the [kept file](#kept-media) when there is one, also with `--offline`; otherwise asks WhatsApp. Writes `0600` (max 64 MiB), never overwrites (`PRECONDITION_FAILED`, `details.reason: "output-exists"`), preserves partial file on failure. When WhatsApp no longer has the file, it asks the phone to send it again and waits at most 60 s (`TIMEOUT`, `details.reason: "media-reupload-timeout"`): the file may still arrive, so a later attempt, with a new `--out`, can work. A transfer that gets no byte for 60 s ends with `media-stalled`. For orphan edits, pass the envelope ID. Video notes (`ptvMessage`) download only while the server still has the file: unlike other media, the SDK cannot ask the phone to upload an expired one again; animated stickers (`lottieStickerMessage`) show `media` but cannot be downloaded (`PRECONDITION_FAILED`).
 

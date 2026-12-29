@@ -97,7 +97,9 @@ export function DocumentViewer({
   /** The address that the Rust side lets the frame go to. */
   const [allowed, allow] = useState<string | null>(null);
   useEffect(() => {
-    if (url) void openDocument(url).then(() => allow(url));
+    if (!url) return;
+    void openDocument(url).then(() => allow(url));
+    return () => void openDocument(null);
   }, [url]);
   const name = nameOf(message);
   return (

@@ -24,6 +24,13 @@ function describe(
           ? `Arquivo ${operation.path.split('/').at(-1)}${operation.caption ? `: ${operation.caption}` : ''}`
           : 'Arquivo',
       ];
+    case 'send-media':
+      return [
+        icon.file,
+        operation?.kind === 'send-media' && operation.caption
+          ? `Arquivo: ${operation.caption}`
+          : 'Arquivo',
+      ];
     case 'send-contact':
       return [
         icon.contact,
