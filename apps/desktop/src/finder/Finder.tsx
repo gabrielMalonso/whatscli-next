@@ -340,7 +340,11 @@ function Result({ hit, parts }: { hit: Hit; parts: readonly Part[] }) {
     hit.type === 'chat' ? hit.chat.shownAt : hit.found.brief.timestamp;
   return (
     <>
-      <Avatar jid={jid} name={named ? title : null} />
+      <Avatar
+        account={part.account.account}
+        jid={jid}
+        name={named ? title : null}
+      />
       <span className="about">
         <bdi className={named ? 'title' : 'title unnamed'}>{title}</bdi>{' '}
         {hit.type === 'chat' ? (

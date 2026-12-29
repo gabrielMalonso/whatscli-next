@@ -111,7 +111,7 @@ function MutedChat({
       : 'Conta desconectada');
   return (
     <div className="option">
-      <Avatar jid={jid} name={known} />
+      <Avatar account={account.account} jid={jid} name={known} />
       <span className="named">
         <bdi>{name}</bdi>
         <small>{until(time)}</small>

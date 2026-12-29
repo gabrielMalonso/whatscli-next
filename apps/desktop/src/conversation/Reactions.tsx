@@ -124,6 +124,7 @@ function Reactors({
           const line = (
             <>
               <Avatar
+                account={people.account}
                 jid={sender ?? ''}
                 name={own || !sender ? null : people.known(sender)}
               />
