@@ -84,7 +84,7 @@ const inStrip = {
   back: '.back .icon',
   panel: '.panel > header :is(h2, .icon)',
   settings: '.settings header :is(h1, h2, .icon)',
-  photo: '.viewer > header :is(time, .icon)',
+  photo: '.viewer > header :is(.from, .icon)',
   file: '.viewer > header :is(.file, .icon)',
   accounts: '.account:first-child',
 };

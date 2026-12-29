@@ -35,12 +35,13 @@ function placeOf(small: HTMLElement, large: DOMRect) {
   );
 }
 
-const largeIn = (viewer: HTMLElement): HTMLImageElement | null =>
+const photoIn = (viewer: HTMLElement): HTMLImageElement | null =>
   viewer.querySelector('figure > img');
 
 /**
- * The photo of an open viewer grows from the small one of its message. Without one on screen, or
- * when the file is still to come, it only shows. The movement itself is in `grow.css`.
+ * The photo of an open viewer grows from the small one of its message, or its preview does while the
+ * file is still to come. Without a small one on screen, it only shows. The movement itself is in
+ * `grow.css`.
  */
 export function growFrom(
   viewer: HTMLElement,
@@ -50,7 +51,8 @@ export function growFrom(
   // One that was going back would be behind.
   for (const picture of document.querySelectorAll('.photo-leaves'))
     picture.remove();
-  const large = largeIn(viewer);
+  const photo = photoIn(viewer);
+  const large = photo ?? viewer.querySelector<HTMLElement>('.frame');
   const small = smallOf(key, inPanel);
   if (!large || !small) return;
   const grow = () => {
@@ -64,8 +66,8 @@ export function growFrom(
     large.classList.add('grows');
     hideWhile(small, large.getAnimations());
   };
-  if (large.complete) grow();
-  else large.addEventListener('load', grow, { once: true });
+  if (!photo || photo.complete) grow();
+  else photo.addEventListener('load', grow, { once: true });
 }
 
 /**
@@ -85,7 +87,7 @@ export function goBack(
   shade.style.opacity = getComputedStyle(viewer, '::backdrop').opacity;
   picture.append(shade);
 
-  const large = largeIn(viewer);
+  const large = photoIn(viewer);
   let small: HTMLElement | null = null;
   if (large?.complete) {
     if (key !== undefined) small = smallOf(key, inPanel);

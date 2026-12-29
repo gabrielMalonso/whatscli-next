@@ -20,7 +20,7 @@ import {
 import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
-import { Saves } from './saves.ts';
+import { Saves, saveNameOf } from './saves.ts';
 import {
   inTurn,
   paragraphsOf,
@@ -294,6 +294,45 @@ test('a save goes on by itself, once at a time, until it ends or is cancelled', 
   await settle();
   t.mock.timers.tick(5000);
   assert.equal(save(), undefined);
+});
+
+test('what can be seen only once is never saved', async () => {
+  const saves = new Saves(
+    () => assert.fail('it was asked for'),
+    () => {},
+  );
+  for (const contentType of ['imageMessage', 'videoMessage']) {
+    const once = message('a', { contentType, media: { viewOnce: true } });
+    await saves.start('one', once, 'Foto.jpg');
+    assert.equal(saves.get('one', once), null);
+  }
+});
+
+test('a photo and a video are saved with when they were sent, and a document with its name', () => {
+  // In the time of this computer, whatever that is.
+  const timestamp = new Date(2026, 11, 29, 16, 34, 12).getTime() / 1000;
+  const name = (contentType: string, media: object, row: object = {}) =>
+    saveNameOf(message('a', { contentType, media, timestamp, ...row }));
+  assert.equal(
+    name('imageMessage', { mimetype: 'image/png' }),
+    'Foto 2026-12-29 16.34.12.png',
+  );
+  assert.equal(name('imageMessage', {}, { timestamp: null }), 'Foto.jpg');
+  // What the sender says decides nothing but how one of the known names ends.
+  assert.equal(
+    name('imageMessage', { mimetype: 'application/x-sh' }),
+    'Foto 2026-12-29 16.34.12.jpg',
+  );
+  assert.equal(
+    name('videoMessage', { mimetype: 'Video/WebM; codecs=vp8' }),
+    'Vídeo 2026-12-29 16.34.12.webm',
+  );
+  assert.equal(name('documentMessage', { fileName: 'nota.csv' }), 'nota.csv');
+  assert.equal(
+    name('documentMessage', { mimetype: 'application/pdf' }),
+    'documento.pdf',
+  );
+  assert.equal(name('documentMessage', {}), 'documento');
 });
 
 /** An audio element without sound. */

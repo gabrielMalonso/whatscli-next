@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   goTo,
   keyOf,
@@ -362,6 +363,67 @@ scenario(
     await until('the app to let go of it', async () => (await coming()) === 0);
     rest();
     assert.deepEqual(world.saved, saved);
+    assert.deepEqual(account.actions, []);
+  },
+);
+
+scenario(
+  'an open photo comes over its preview, in the same place, and a photo and a video are saved whole',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1500, 900);
+    const [account] = world.accounts;
+    await openChat(page, chat);
+    await page.click('button', chat);
+    const answer = account.holdAnswersTo('download');
+    await page.click('button', 'Mídia, links e docs');
+    const panel = await page.find('region', 'Mídia, links e docs');
+    await page.find('button', /^Foto de/, panel);
+    // The one without words, after four that do not come as the others.
+    const photo = (await page.all('button', /^Foto de/, panel))[4]!;
+    await page.clickOn(photo);
+    const viewer = await page.find('dialog', 'Foto');
+    const placeOfIts = (part: string) =>
+      page.run((part) => {
+        const element = document.querySelector(`.viewer figure ${part}`);
+        if (!element || element.getAnimations().length) return null;
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return [left, top, width, height].map(Math.round);
+      }, part);
+    const place = await until('the preview', () => placeOfIts('.frame'));
+    answer();
+    await until('the photo alone', async () =>
+      page.run(() => !document.querySelector('.viewer .room')),
+    );
+    assert.deepEqual(await placeOfIts('> img'), place);
+
+    const save = async (
+      viewer: Element,
+      what: string,
+      name: RegExp,
+      file: string,
+    ) => {
+      await page.click('button', `Salvar ${what}`, viewer);
+      await world.answerSave('Enter');
+      const [saved] = await until(`${what} to be saved`, () => {
+        const found = world.saved.filter((one) => name.test(one.name));
+        return found.length > 0 && found;
+      });
+      const media = new URL(
+        '../crates/fictional-server/media/',
+        import.meta.url,
+      );
+      assert.equal(saved!.text, readFileSync(new URL(file, media), 'utf8'));
+      assert.equal(saved!.mode, 0o600);
+    };
+    // Until it is whole it has a hidden name.
+    await save(viewer, 'a foto', /^Foto [\d-]+ [\d.]+\.jpg$/, 'wide.jpg');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+    const video = (await page.all('button', /^Vídeo de/, panel)).at(-1)!;
+    await page.clickOn(video);
+    const player = await page.find('dialog', 'Vídeo');
+    await save(player, 'o vídeo', /^Vídeo [\d-]+ [\d.]+\.mp4$/, 'clip.mp4');
     assert.deepEqual(account.actions, []);
   },
 );

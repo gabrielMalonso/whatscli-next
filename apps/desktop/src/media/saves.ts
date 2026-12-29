@@ -2,6 +2,7 @@ import type { saveMedia } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { failureOf, requestOf } from './files.ts';
 import type { Failed } from './files.ts';
+import { inPlace, isPdf } from './look.ts';
 
 export type Save =
   /** The system asks for a place. */
@@ -16,6 +17,40 @@ export type Save =
 const doneFor = 2000;
 
 type Entry = { ticket: string; save: Save };
+
+/** How the name of a file of each type ends. */
+const ends: Partial<Record<string, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/3gpp': '3gp',
+};
+
+/**
+ * The name to suggest. A photo or a video has none, so it takes when it was sent: two of them
+ * do not take each other's place in a folder.
+ */
+export function saveNameOf(message: Message): string {
+  const media = message.media!;
+  if (media.fileName !== null) return media.fileName;
+  const type = /^[^;\s]+/.exec(media.mimetype ?? '')?.[0].toLowerCase() ?? '';
+  const kind = inPlace(message);
+  if (kind !== 'photo' && kind !== 'video') {
+    const end = isPdf(media) ? 'pdf' : ends[type];
+    return end ? `documento.${end}` : 'documento';
+  }
+  const [name, usual] =
+    kind === 'photo' ? (['Foto', 'jpg'] as const) : (['Vídeo', 'mp4'] as const);
+  // The Swedish write 2026-12-29 16:34:12, and no system takes the colons.
+  const sent = message.timestamp
+    ? ` ${new Date(message.timestamp * 1000).toLocaleString('sv-SE').replaceAll(':', '.')}`
+    : '';
+  return `${name}${sent}.${ends[type] ?? usual}`;
+}
 
 /**
  * Files on their way to a place the person chose. They go on when the person leaves the chat,
@@ -47,6 +82,8 @@ export class Saves {
     name: string,
     reupload = false,
   ): Promise<void> {
+    // No button offers it. The runtime refuses it too.
+    if (message.media?.viewOnce) return;
     const key = keyOf(account, message);
     const now = this.entries.get(key)?.save.state;
     if (now && now !== 'saved' && now !== 'failed') return;

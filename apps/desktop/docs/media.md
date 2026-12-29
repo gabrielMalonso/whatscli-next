@@ -4,7 +4,7 @@
 
 ## What it does
 
-- **Photos** take their place from the size the sender declared, before the file comes, so nothing moves while reading. Meanwhile the tiny preview that came with the message is there, blurred. A click opens the photo over the window; the arrows go through the photos of the messages already loaded, and Esc closes it. It can be [enlarged](#an-enlarged-photo). From [the list of what was sent](conversation.md#the-panel), videos open there too, and the arrows go through both.
+- **Photos** take their place from the size the sender declared, before the file comes, so nothing moves while reading. Meanwhile the tiny preview that came with the message is there, blurred. A click [opens the photo over the window](#an-open-photo); the arrows go through the photos of the messages already loaded, and Esc closes it. It can be [enlarged](#an-enlarged-photo). From [the list of what was sent](conversation.md#the-panel), videos open there too, and the arrows go through both.
 - **Stickers** have no bubble and do not open. Animated stickers of the newer kind (`lottieStickerMessage`) stay a line of words: the runtime cannot download them.
 - **Audio**: one line, which the owner chose in a mockup on 2026-12-29 and whose text here was not reviewed yet: play, its drawing, the time, the [words](#voice-messages-in-words) of a voice message, and the hour with the ticks. In a narrow window the hour goes under it. While it plays, the speed (1×, 1.5× or 2×), which begins at the one in [the settings](settings.md), is under the time, and both are its button, so nothing in the line moves aside. A click on the drawing, or a drag, plays from there. An audio that is not a voice message has the same line, with its own icon in place of the words. One plays at a time, and it stops on leaving the conversation. The bubble is as wide whatever else is in the message.
 - **The drawing of an audio** is one shape, as thick as the audio is loud (`src/media/shape.ts`): the 64 levels that came with the message, against the loudest of them. What is low is drawn lower than it is, so a pause is seen among words. Without them, as in a song, it is the same all along, because nobody knows what is in it. What was played is lighter, up to the exact point. It grows a little where it plays and under the mouse (`src/media/wave.ts`), as much as the [pace](motion.md) says. It draws itself frame by frame only then and only on screen: an audio that stands still costs nothing.
@@ -16,13 +16,22 @@
 
 Photos, stickers and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents show how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
 
+## An open photo
+
+Chosen by the owner in a sample on 2026-12-29; the owner has not reviewed this text yet. A video opened from the list has the same bar.
+
+- **At the top**: the picture and the name of who sent it, as the conversation says them, and when. Then three icons: "Ver na conversa", which goes to the message, "Salvar" and "Fechar". The words of the message are below the photo.
+- **Until the file is here**, its few pixels stand blurred where the photo will be, in the size that the sender declared, and the photo then shows over them. Without a declared size, they take the room there is. A photo that the conversation already has is there at once.
+- **"Salvar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app suggests one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. When that fails, the reason shows under the icon. Closing the photo does not stop it, and then the reason is there only when the photo is opened again.
+- **What can be seen only once** never opens here and is never saved: `inPlace` and `Saves` refuse it, and so does the runtime.
+
 ## An enlarged photo
 
 Asked for by the owner on 2026-12-29; the owner has not reviewed this text yet. `src/media/enlarge.ts` does it, only for a photo open over the window: a video, a PDF and a photo in the conversation stay as they are.
 
 - **⌘ and the wheel** (Ctrl on Linux; a Mac takes both, because there Ctrl can be of the system's own zoom), or **a pinch** on the trackpad of a Mac, enlarge around the pointer. **Two clicks** take it to 2.5 times around that point, and back. **⌘+, ⌘− and ⌘0** go around the middle.
 - It goes from the size that fits, which is 100%, to five times that, or to all the pixels of the file when they are more. The percentage shows for a moment. It is drawn from the whole file that is already here, never from the small preview.
-- Enlarged, a drag, the wheel or two fingers move it. Its edges stop at the room between the buttons, so nothing of it can only be seen behind them; the date and the caption give their place meanwhile.
+- Enlarged, a drag, the wheel or two fingers move it. Its edges stop at the room between the buttons, so nothing of it can only be seen behind them; who sent it and the caption give their place meanwhile.
 - **Esc** goes back to the size that fits, and the next one closes. Another photo starts at the size that fits. A closed one goes back to the conversation from the size it had. A drag is not a click, so it closes nothing.
 - The keys are heard on the window before anything else, with `preventDefault`, so another zoom only has to leave what was already taken.
 - **On Linux a pinch is not of the photo.** WebKitGTK sends the page no event of it, and enlarges the whole window by itself, as it did before. The wheel, the two clicks and the keys work there.
@@ -75,7 +84,7 @@ After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no l
 
 ### A saved file
 
-1. The system's dialog opens, with the declared name less any folder and invisible characters. The page never learns the path.
+1. The system's dialog opens, with the declared name less any folder and invisible characters, or [one for a photo or a video](#an-open-photo). The page never learns the path.
 2. The file comes into memory, with its progress. Leaving the chat does not stop it.
 3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
 

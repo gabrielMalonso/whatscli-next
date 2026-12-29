@@ -1,13 +1,23 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
-import { clock } from '../conversation/message.ts';
+import { whenLabel } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import { Text } from '../conversation/Text.tsx';
+import { PeopleContext, Text } from '../conversation/Text.tsx';
+import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
+import { ownJid } from '../list/pictures.ts';
 import { recordings } from '../recording/all.ts';
-import { Document, DocumentViewer } from './Document.tsx';
+import { Document, DocumentViewer, SaveFile } from './Document.tsx';
 import { enlarge } from './enlarge.ts';
 import { goBack, growFrom } from './grow.ts';
 import { inPlace, ratioOf } from './look.ts';
@@ -63,6 +73,9 @@ export function MediaScene({
       open,
       askKey: onKey,
       copy: onCopy,
+      go: history.go,
+      title: () => history.snapshot().chat?.name ?? null,
+      apart: false,
     }),
     [account, files, connected, shown, history, onCopy, onKey],
   );
@@ -105,6 +118,8 @@ export function SharedScene({
     askKey: nothing,
     copy: nothing,
     go: onGo,
+    title: () => history.snapshot().chat?.name ?? null,
+    apart: true,
   };
   return (
     <SceneContext value={scene}>
@@ -227,10 +242,33 @@ export function Media({ message }: { message: Message }) {
   }
 }
 
+/** Who sent it, and when. */
+function From({ message }: { message: Message }) {
+  const { account, title } = useScene();
+  const people = useContext(PeopleContext)!;
+  useSyncExternalStore(people.subscribe, people.snapshot);
+  const { fromMe, participant, jid, timestamp } = message;
+  const author = fromMe ? ownJid(account) : (participant ?? jid);
+  const said = participant ? null : title();
+  useEffect(() => {
+    if (!fromMe) people.want([author]);
+  }, [people, fromMe, author]);
+  return (
+    <div className="from">
+      <Avatar
+        account={account}
+        jid={author}
+        name={fromMe ? null : people.known(author, said)}
+      />
+      <bdi>{fromMe ? 'Você' : people.name(author, said)}</bdi>
+      {timestamp && <time>{whenLabel(timestamp * 1000, new Date())}</time>}
+    </div>
+  );
+}
+
 /** One photo over the window, and the others that are loaded in this chat; in a list, also its videos. */
 function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
-  const { messages, go } = useScene();
-  const inPanel = go !== undefined;
+  const { messages, go, apart } = useScene();
   const [key, setKey] = useState(first);
   /** The click that opened it starts a video, and only that one. */
   const [moved, setMoved] = useState<'older' | 'newer' | null>(null);
@@ -240,11 +278,11 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
     dialog.current!.showModal();
     // Not on what leaves for the conversation, which comes first.
     close.current!.focus();
-    growFrom(dialog.current!, first, inPanel);
-  }, [first, inPanel]);
+    growFrom(dialog.current!, first, apart);
+  }, [first, apart]);
   const photos = messages().filter((message) => {
     const shows = inPlace(message);
-    return shows === 'photo' || (go && shows === 'video');
+    return shows === 'photo' || (apart && shows === 'video');
   });
   const at = photos.findIndex((message) => message.key === key);
   const message = photos[at];
@@ -259,7 +297,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
     setMoved(to);
   };
   const turn = useEffectEvent(goTo);
-  const leave = () => goBack(dialog.current!, key, inPanel);
+  const leave = () => goBack(dialog.current!, key, apart);
   // On the window: a click on a photo or a button can take the focus out of the dialog.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -282,35 +320,41 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       onClick={(event) => {
         // Beside the photo, wherever that is.
         const target = event.target as Element;
-        if (!target.closest('img, .photo, figcaption, button, .trouble')) {
+        const taken =
+          'img, .photo, .frame, .from, figcaption, button, .trouble';
+        if (!target.closest(taken)) {
           leave();
           closeOver(event);
         }
       }}
     >
       <header>
-        <time>
-          {message?.timestamp &&
-            `${new Date(message.timestamp * 1000).toLocaleDateString('pt-BR')} ${clock(message.timestamp)}`}
-        </time>
-        {go && message && (
-          <button
-            type="button"
-            onClick={(event) => {
-              // The conversation moves to the message, so there is nowhere to go back to.
-              goBack(dialog.current!, undefined, inPanel);
-              closeOver(event);
-              go(message.id!);
-            }}
-          >
-            Ver na conversa
-          </button>
+        {message && (
+          <>
+            <From message={message} />
+            <button
+              type="button"
+              className="only-icon"
+              aria-label="Ver na conversa"
+              title="Ver na conversa"
+              onClick={(event) => {
+                // The conversation moves to the message, so there is nowhere to go back to.
+                goBack(dialog.current!, undefined, apart);
+                closeOver(event);
+                go(message.id!);
+              }}
+            >
+              <Icon name="chat" />
+            </button>
+            <SaveFile message={message} />
+          </>
         )}
         <button
           ref={close}
           type="button"
           className="only-icon"
           aria-label="Fechar"
+          title="Fechar"
           onClick={(event) => {
             leave();
             closeOver(event);
@@ -322,7 +366,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       <button
         type="button"
         className="before only-icon"
-        aria-label={go ? 'Anterior' : 'Foto anterior'}
+        aria-label={apart ? 'Anterior' : 'Foto anterior'}
         disabled={before === undefined}
         onClick={() => goTo('older')}
       >
@@ -347,7 +391,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       <button
         type="button"
         className="after only-icon"
-        aria-label={go ? 'Próxima' : 'Próxima foto'}
+        aria-label={apart ? 'Próxima' : 'Próxima foto'}
         disabled={after === undefined}
         onClick={() => goTo('newer')}
       >
@@ -357,15 +401,61 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
   );
 }
 
+/** The photo, and until it is drawn its few pixels, blurred, in the place that it will have. */
 function Large({ message }: { message: Message }) {
   const { url, onError, pending } = useImage(message, true);
   const photo = useRef<HTMLImageElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  /** One that was already here is there at once. */
+  const [shows, setShows] = useState<'later' | 'now' | 'whole'>(
+    url ? 'whole' : 'later',
+  );
   useEffect(() => (url ? enlarge(photo.current!) : undefined), [url]);
-  if (!url) return pending;
+  const { thumbnail, width, height } = message.media!;
+  const size =
+    width && height
+      ? ({ '--wide': `${width}px`, '--ratio': width / height } as CSSProperties)
+      : undefined;
+  const onLoad = () => {
+    // Its place is where the preview ends, which can still be growing.
+    const moves = frame.current?.getAnimations() ?? [];
+    void Promise.allSettled(moves.map(({ finished }) => finished)).then(() =>
+      setShows((before) => (before === 'later' ? 'now' : before)),
+    );
+  };
   return (
     <>
-      <img ref={photo} src={url} alt="Foto" onError={onError} />
-      <span className="percent" aria-hidden />
+      {(!url || shows !== 'whole') && (
+        <div className="room">
+          <div
+            ref={frame}
+            className={size ? 'frame sized' : 'frame'}
+            style={size}
+          >
+            {thumbnail && (
+              <>
+                <Thumbnail base64={thumbnail} />
+                <Thumbnail base64={thumbnail} />
+              </>
+            )}
+          </div>
+          {!url && pending}
+        </div>
+      )}
+      {url && (
+        <>
+          <img
+            ref={photo}
+            src={url}
+            alt="Foto"
+            data-shows={shows}
+            onLoad={onLoad}
+            onAnimationEnd={() => setShows('whole')}
+            onError={onError}
+          />
+          <span className="percent" aria-hidden />
+        </>
+      )}
     </>
   );
 }
