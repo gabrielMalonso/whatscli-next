@@ -246,6 +246,8 @@
   }
 
   .entries {
+    /* For the way it goes in unfold.ts. */
+    position: relative;
     display: flow-root;
     max-width: var(--conversation-width);
     margin: 0 auto;

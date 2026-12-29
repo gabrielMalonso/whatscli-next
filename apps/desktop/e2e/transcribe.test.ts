@@ -47,6 +47,26 @@ const scrollTo = async (page: Page, element: Element, top: number) => {
   await page.drawn();
 };
 
+/**
+ * What moves among the messages waits for the test, which takes it from part to part: a slow
+ * machine draws few frames, or none, of what takes a moment.
+ */
+const holdMoves = (page: Page) =>
+  page.run(() => {
+    const held: Animation[] = [];
+    const { animate } = Element.prototype;
+    Object.assign(window, { held, animate });
+    Element.prototype.animate = function (...how) {
+      const move = animate.apply(this, how);
+      if (this.closest('.area')) {
+        move.pause();
+        held.push(move);
+      }
+      return move;
+    };
+  });
+type Held = { held: Animation[]; animate: typeof Element.prototype.animate };
+
 scenario(
   'without a key, "Transcrever" leads to its settings and back, and only then a click asks Groq',
   async (world) => {
@@ -157,6 +177,23 @@ scenario(
         }),
       );
     const before = await places();
+    // It starts again at its end, so what is slow here finds it still playing.
+    await page.run(() => {
+      const { play } = HTMLMediaElement.prototype;
+      HTMLMediaElement.prototype.play = function () {
+        this.loop = true;
+        const from = () => Object.assign(window, { from: this.currentTime });
+        this.addEventListener('seeking', from, { once: true });
+        Object.assign(window, { sound: this });
+        return play.call(this);
+      };
+    });
+    /** Where the audio is, or null when it does not play. */
+    const time = () =>
+      page.run(() => {
+        const { sound } = window as unknown as { sound: HTMLAudioElement };
+        return sound.paused ? null : sound.currentTime;
+      });
 
     // A click on the wave plays from there.
     await page.clickOn(
@@ -166,13 +203,10 @@ scenario(
     );
     await page.click('button', 'Velocidade 1×');
     await page.find('button', 'Velocidade 1.5×');
-    await until('the middle', async () =>
-      page.run(
-        () =>
-          document.querySelector<HTMLInputElement>('.track input')!
-            .valueAsNumber > 3,
-      ),
+    const from = await until('the middle', () =>
+      page.run(() => (window as unknown as { from?: number }).from),
     );
+    assert.ok(from > 3 && from < 5, `from ${from} of 8`);
     assert.deepEqual(await places(), before);
     await page.clickOn(words);
     await groq.answer(1, { text: 'Oi, Baronesa!', parts: [] });
@@ -184,24 +218,41 @@ scenario(
     // It draws itself only while it plays and can be seen.
     await page.run(() => {
       const { requestAnimationFrame: real } = window;
-      document.body.dataset.frames = '0';
+      Object.assign(window, { real, asked: 0 });
       window.requestAnimationFrame = (next) => {
-        const { dataset } = document.body;
-        dataset.frames = String(Number(dataset.frames) + 1);
+        (window as unknown as { asked: number }).asked++;
         return real(next);
       };
     });
-    const frames = async () => {
-      const count = () => page.run(() => Number(document.body.dataset.frames));
-      const start = await count();
-      await page.run(() => new Promise((done) => setTimeout(done, 300)));
-      return (await count()) - start;
-    };
-    assert.ok((await frames()) > 3);
+    /** In how many of ten frames, which take as long as they take, something asks for the next. */
+    const frames = () =>
+      page.run(
+        () =>
+          new Promise<number>((done) => {
+            const now = window as unknown as {
+              real: typeof requestAnimationFrame;
+              asked: number;
+            };
+            let [seen, moved, before] = [0, 0, now.asked];
+            const look = () => {
+              if (now.asked !== before) moved++;
+              before = now.asked;
+              if (++seen > 10) done(moved);
+              else now.real.call(window, look);
+            };
+            now.real.call(window, look);
+          }),
+      );
+    await until('it to move', async () => (await frames()) >= 9);
     await scrollTo(page, words, -2000);
     await until('it to rest out of sight', async () => (await frames()) === 0);
+    const then = await time();
+    assert.notEqual(then, null, 'it still plays');
+    await until('it to play on', async () => (await time()) !== then);
+    assert.equal(await frames(), 0);
+    assert.notEqual(await time(), null, 'it still plays');
     await scrollTo(page, words, 200);
-    await until('it to move again', async () => (await frames()) > 3);
+    await until('it to move again', async () => (await frames()) >= 9);
 
     await page.click('button', 'Pausar');
     assert.deepEqual(await page.all('button', /^Velocidade/), []);
@@ -223,33 +274,18 @@ scenario(
     const button = (await page.all('button', 'Transcrever')).at(-1)!;
     // The pace of a Mac, which goes a little too far.
     await page.run(() => (document.documentElement.dataset.pace = 'natural'));
-    /**
-     * What moves waits for the test, which takes it from part to part: a slow machine draws few
-     * frames, or none, of what takes a moment.
-     */
-    const holdMoves = () =>
-      page.run(() => {
-        const held: Animation[] = [];
-        const { animate } = Element.prototype;
-        Object.assign(window, { held, animate });
-        Element.prototype.animate = function (...how) {
-          const move = animate.apply(this, how);
-          if (this.closest('.area')) {
-            move.pause();
-            held.push(move);
-          }
-          return move;
-        };
-      });
     /** The last bubble at each of these parts of the movement that is held. */
     const seenAt = async (parts: number[]) => {
-      await until('a movement', () =>
-        page.run(
-          () => (window as unknown as { held: Animation[] }).held.length > 0,
+      // The picture of the words that go moves first, alone.
+      await until('the bubble to move', () =>
+        page.run(() =>
+          (window as unknown as Held).held.some(({ effect }) =>
+            (effect as KeyframeEffect).target!.matches('.bubble'),
+          ),
         ),
       );
       return page.run((parts) => {
-        const { held } = window as unknown as { held: Animation[] };
+        const { held } = window as unknown as Held;
         const last = [...document.querySelectorAll('.bubble')].at(-1)!;
         return parts.map((part) => {
           for (const move of held)
@@ -263,7 +299,7 @@ scenario(
     /** The movement ends, and the next one is held too. */
     const letGo = async () => {
       await page.run(() => {
-        const { held } = window as unknown as { held: Animation[] };
+        const { held } = window as unknown as Held;
         for (const move of held.splice(0))
           if (move.playState !== 'idle') move.finish();
       });
@@ -280,11 +316,19 @@ scenario(
     const near = (one: number, other: number) =>
       assert.ok(Math.abs(one - other) <= 1.5, `${one} is not ${other}`);
     const closed = await last();
-    await holdMoves();
+    await holdMoves(page);
 
     await page.clickOn(button);
     await groq.answer(1, { text: long, parts: [] });
     const opening = await seenAt([0, 0.2, 0.5, 0.999]);
+    // All by the clock of the page: another one can draw these apart from it.
+    const moved = await page.run(() =>
+      (window as unknown as Held).held.flatMap((move) =>
+        (move.effect as KeyframeEffect).getKeyframes().flatMap(Object.keys),
+      ),
+    );
+    assert.ok(moved.includes('height') && moved.includes('top'), `${moved}`);
+    assert.ok(!moved.some((name) => /transform|translate/.test(name)));
     await letGo();
     const open = await last();
     // From the height that it had to the new one, a little past it, and all along at the end.
@@ -309,7 +353,7 @@ scenario(
     await page.clickOn(button);
     const [, half] = await seenAt([0, 0.2]);
     await page.run(() => {
-      (window as unknown as { held: Animation[] }).held.length = 0;
+      (window as unknown as Held).held.length = 0;
     });
     await page.clickOn(button);
     const [back] = await seenAt([0]);
@@ -328,27 +372,43 @@ scenario(
     const watch = () =>
       page.run(() => {
         const seen: number[] = [];
-        Object.assign(window, { seen });
+        const watching = { seen, on: true, late: 0 };
+        Object.assign(window, { watching });
+        const last = [...document.querySelectorAll('.bubble')].at(-1)!;
         const look = () => {
-          const last = [...document.querySelectorAll('.bubble')].at(-1)!;
           // It measures what is drawn: after the scroll went to its place in the same frame.
           const drawn = new IntersectionObserver(([entry]) => {
             drawn.disconnect();
             const end = document.querySelector('.to-end') ? 999 : 0;
             seen.push(entry!.boundingClientRect.bottom + end);
-            if (seen.length < 60) requestAnimationFrame(look);
+            if (watching.on) requestAnimationFrame(look);
           });
           drawn.observe(last);
+          // Nothing goes ahead of the rest either while the page is late, for the first frames.
+          if (watching.late > 4 || !last.closest('[style*="height"]')) return;
+          watching.late++;
+          setTimeout(() => {
+            const start = performance.now();
+            while (performance.now() - start < 15);
+            seen.push(last.getBoundingClientRect().bottom);
+          });
         };
         look();
       });
     const stays = async () => {
-      const seen = await until('the last frame', async () => {
-        const seen = await page.run(
-          () => (window as unknown as { seen: number[] }).seen,
-        );
-        return seen.length === 60 && seen;
+      await page.drawn();
+      await until('everything in its place', () =>
+        page.run(() => !document.querySelector('.entry[style*="height"]')),
+      );
+      await page.drawn();
+      const { seen, late } = await page.run(() => {
+        const { watching } = window as unknown as {
+          watching: { seen: number[]; on: boolean; late: number };
+        };
+        watching.on = false;
+        return watching;
       });
+      assert.ok(late > 0, 'it moved');
       for (const bottom of seen) near(bottom, closed.bottom);
     };
     for (let times = 0; times < 2; times++) {
@@ -370,12 +430,13 @@ scenario(
     await page.resize(960, 740);
     const groq = await Groq.pretend(page);
     await openChat(page, 'Fada Panqueca');
-    // Time enough to scroll in the middle of it.
     await page.run(() => (document.documentElement.dataset.pace = 'loose'));
     const button = (await page.all('button', 'Transcrever')).at(-1)!;
-    /** Scrolls in a frame of the movement, or in the one where it begins, before it is drawn. */
-    const scrollAs = (frame: number, by = -160) =>
-      page.run(
+    /** Scrolls in the middle of the movement, or in the frame where it begins, before it is drawn. */
+    const scrollAs = async (when: 'middle' | 'start', by = -160) => {
+      const frame = when === 'middle' ? 3 : 0;
+      if (frame) await holdMoves(page);
+      await page.run(
         (frame, by) => {
           delete document.body.dataset.left;
           const area = document.querySelector<HTMLElement>('.area')!;
@@ -386,6 +447,16 @@ scenario(
             // The new height is here before the scroller hears of it.
             if (row.offsetHeight === before || seen++ < frame)
               return void requestAnimationFrame(look);
+            if (frame) {
+              const { held, animate } = window as unknown as Held;
+              Element.prototype.animate = animate;
+              if (!held.length)
+                return void (document.body.dataset.left = 'nothing moves');
+              for (const move of held) {
+                move.currentTime = 100;
+                move.play();
+              }
+            }
             area.scrollTop += by;
             document.body.dataset.left = String(area.scrollTop);
           };
@@ -394,6 +465,7 @@ scenario(
         frame,
         by,
       );
+    };
     const stays = async () => {
       const left = await until('the scroll', () =>
         page.run(() => document.body.dataset.left),
@@ -409,12 +481,12 @@ scenario(
       await page.click('button', 'Mais recentes');
       await page.gone('button', 'Mais recentes');
     };
-    await scrollAs(3);
+    await scrollAs('middle');
     await page.clickOn(button);
     await groq.answer(1, { text: long, parts: [] });
     await stays();
-    for (const frame of [3, 0, 0]) {
-      await scrollAs(frame);
+    for (const when of ['middle', 'start', 'start'] as const) {
+      await scrollAs(when);
       await page.clickOn(button);
       await stays();
     }
@@ -424,7 +496,7 @@ scenario(
       document.querySelector('.area')!.scrollTop -= 5;
     });
     await page.drawn();
-    await scrollAs(0, 4);
+    await scrollAs('start', 4);
     await page.clickOn(button);
     await page.find('button', 'Copiar o texto');
     await until('the end', () =>
@@ -456,18 +528,22 @@ scenario(
     await page.clickOn(first!);
     await page.gone('button', 'Copiar o texto');
     await page.drawn();
+    await holdMoves(page);
     const place = await page.run(
       (first, second) =>
         new Promise<number>((done) => {
           (first as HTMLElement).click();
           const look = () => {
-            if (!document.querySelector('[data-unfolds]'))
-              return void requestAnimationFrame(look);
-            setTimeout(() => {
-              const top = (second as HTMLElement).getBoundingClientRect().top;
-              (second as HTMLElement).click();
-              done(top);
-            }, 80);
+            const { held, animate } = window as unknown as Held;
+            if (!held.length) return void requestAnimationFrame(look);
+            Element.prototype.animate = animate;
+            for (const move of held) {
+              move.currentTime = 80;
+              move.play();
+            }
+            const top = (second as HTMLElement).getBoundingClientRect().top;
+            (second as HTMLElement).click();
+            done(top);
           };
           look();
         }),

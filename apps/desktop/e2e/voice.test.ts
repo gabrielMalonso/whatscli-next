@@ -135,6 +135,8 @@ scenario(
     await reaches(page, before + 1);
     await page.click('button', 'Pausar');
     assert.deepEqual(await microphones(page), Array(4).fill(false));
+    await page.find('button', 'Ouvir');
+    const length = await time(page);
     await page.click('button', 'Ouvir');
     await page.find('button', 'Parar de ouvir');
     // To its end, and it can be heard again.
@@ -157,7 +159,10 @@ scenario(
       [voice!.kind, voice!.mime, voice!.voice, voice!.caption],
       ['audio', 'audio/ogg; codecs=opus', true, undefined],
     );
-    assert.ok(Number(voice!.seconds) >= 3 && Number(voice!.seconds) <= 9);
+    assert.ok(
+      Math.abs(Number(voice!.seconds) - length) <= 1,
+      `${voice!.seconds} s, and the bar said ${length}`,
+    );
     const waveform = Buffer.from(String(voice!.waveform), 'base64');
     assert.equal(waveform.length, 64);
     assert.ok(Math.max(...waveform) > 30, 'it was not silence');
