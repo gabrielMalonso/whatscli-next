@@ -44,7 +44,11 @@ const settle = async () => {
 };
 
 /** A runtime with a clock that only moves by hand, over a server that can fail. */
-function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
+function fixture(options: {
+  directory?: string;
+  now?: number;
+  seed?: (s: Store) => void;
+}) {
   const directory =
     options.directory ?? mkdtempSync(join(tmpdir(), 'whatscli-queue-'));
   if (!options.directory) {
@@ -59,7 +63,7 @@ function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
     options.seed?.(store);
     store.close();
   }
-  let now = Date.now();
+  let now = options.now ?? Date.now();
   const timers = new Set<{ at: number; run: () => void }>();
   const sockets: ReturnType<typeof makeEventBuffer>[] = [];
   const patches: WAPatchCreate[] = [];
@@ -141,7 +145,9 @@ function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
           throw new Error('Timed out');
         },
         executeUSyncQuery: async () => ({ list: [], sideList: [] }),
-        end: () => ev.emit('connection.update', { connection: 'close' }),
+        end: async () => {
+          ev.emit('connection.update', { connection: 'close' });
+        },
       } as unknown as WASocket;
     },
     {
@@ -164,6 +170,9 @@ function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
     unseen,
     appState,
     syncs: () => syncs,
+    now: () => now,
+    /** Sets the clock back. */
+    back: (ms: number) => (now -= ms),
     ev: () => sockets.at(-1)!,
     does: (next: Fate) => (fate = next),
     takes: (most: number) => (limit = most),
@@ -814,7 +823,6 @@ for (const [kind, guard] of [
   ['archive', `hello ${ana}`],
   ['mark-read', undefined],
   ['mark-read', `hello ${ana}`],
-  ['pin', undefined],
 ] as const) {
   const named = `${kind}${guard ? ' with a guard' : ''}`;
   test(`decision: ${named} is not sent again over a message that came meanwhile`, async () => {
@@ -847,6 +855,156 @@ for (const [kind, guard] of [
     });
   });
 }
+
+for (const value of [true, false])
+  test(`decision: ${value ? 'a pin' : 'an unpin'} is sent also over a message that came meanwhile`, async () => {
+    await run(async (f) => {
+      await f.change('pin', ana, !value, 'before');
+      f.does('dropped');
+      await f.change('pin', ana, value, 'a');
+      f.receive(ana, 'reply');
+      f.does('accepted');
+      await f.pass(1000);
+      assert.ok(await isDone(f, 'a'));
+      assert.equal(Boolean((await f.chat(ana)).pinnedAt), value);
+    });
+  });
+
+const DAY = 24 * 60 * 60 * 1000;
+const expired = (attempts: number) => ({
+  status: 'stopped',
+  attempts,
+  reason: 'expired',
+});
+
+test('decision: a change without a confirmation expires 24 hours after it was asked for', async () => {
+  await run(async (f) => {
+    f.does('dropped');
+    for (const kind of ['archive', 'mark-read', 'pin'] as const)
+      await f.change(kind, ana, true, kind);
+    await f.pass(DAY - 1);
+    assert.equal((await f.request('archive')).queue?.status, 'queued');
+    const attempts = f.patches.filter(
+      ({ index }) => index[0] === 'archive',
+    ).length;
+    await f.pass(1);
+    // WhatsApp may have it, and nobody can tell.
+    const { queue } = await f.request('archive');
+    assert.ok(attempts > 1);
+    assert.deepEqual(queue, expired(attempts));
+    for (const key of ['mark-read', 'pin'])
+      assert.partialDeepStrictEqual((await f.request(key)).queue, {
+        reason: 'expired',
+      });
+    const chat = await f.chat(ana);
+    assert.equal(chat.archived, null);
+    assert.deepEqual(chat.pending, {});
+    f.does('accepted');
+    f.requests.length = 0;
+    await f.pass(DAY);
+    assert.deepEqual(f.requests, []);
+    // The same key tells the same, and a new one asks again.
+    assert.deepEqual(
+      (await f.change('archive', ana, true, 'archive')).queue,
+      queue,
+    );
+    await f.change('archive', ana, true, 'again');
+    assert.ok(await isDone(f, 'again'));
+  });
+});
+
+test('a change expires without a connection, and never over one whose request is on its way', async () => {
+  await run(async (f) => {
+    const release = await onItsWay(f, async () => {
+      for (const jid of [ana, bia])
+        await f.change('archive', jid, true, jid, queued);
+    });
+    await f.pass(DAY);
+    assert.equal((await f.request(ana)).queue?.status, 'queued');
+    await release();
+    for (const jid of [ana, bia]) assert.ok(await isDone(f, jid));
+
+    await f.drop();
+    await f.change('archive', caio, true, 'offline', queued);
+    await f.pass(DAY);
+    assert.deepEqual((await f.request('offline')).queue, expired(0));
+    // WhatsApp was never asked, so what was observed still holds.
+    assert.equal((await f.chat(caio)).archived, false);
+  });
+});
+
+test('decision: after a day offline nothing old leaves, not even in the first request', async () => {
+  let now = 0;
+  const directory = await run(async (f) => {
+    f.does('dropped');
+    await f.change('archive', ana, true, 'sent');
+    await f.drop();
+    await f.change('archive', bia, true, 'old', queued);
+    await f.pass(2 * 60 * 60 * 1000);
+    await f.change('archive', caio, true, 'recent', queued);
+    now = f.now();
+  });
+  const f = fixture({ directory, now: now + DAY - 60 * 60 * 1000 });
+  try {
+    // Before any connection.
+    await settle();
+    assert.deepEqual((await f.request('sent')).queue, expired(1));
+    assert.deepEqual((await f.request('old')).queue, expired(0));
+    f.open();
+    await f.settled();
+    assert.deepEqual(f.requests, [[caio]]);
+    assert.ok(await isDone(f, 'recent'));
+  } finally {
+    await f.close();
+  }
+});
+
+test('a clock that goes back starts the 24 hours again, once', async () => {
+  let now = 0;
+  const directory = await run(async (f) => {
+    f.does('dropped');
+    await f.change('archive', ana, true, 'a');
+    await f.drop();
+    f.back(30 * DAY);
+    await f.change('archive', bia, true, 'other', queued);
+    await settle();
+    assert.equal((await f.request('a')).queue?.status, 'queued');
+    now = f.now();
+  });
+  const f = fixture({ directory, now: now + DAY - 1000 });
+  try {
+    await settle();
+    assert.equal((await f.request('a')).queue?.status, 'queued');
+    await f.pass(1000);
+    assert.deepEqual((await f.request('a')).queue, expired(1));
+  } finally {
+    await f.close();
+  }
+});
+
+test('a clock that goes back does not take an earlier read on the phone for a later one', async () => {
+  await run(async (f) => {
+    f.ev().emit('message-receipt.update', [
+      {
+        key: { remoteJid: ana, id: `hello ${ana}`, fromMe: false },
+        receipt: {
+          userJid: me,
+          readTimestamp: Math.floor(f.now() / 1000) - 600,
+        },
+      },
+    ]);
+    await f.drop();
+    await f.change('mark-read', ana, false, 'unread', queued);
+    f.back(3 * 60 * 60 * 1000);
+    // The queue sees the clock.
+    await f.change('archive', bia, true, 'other', queued);
+    // It is right again, and the runtime connects.
+    await f.pass(3 * 60 * 60 * 1000 + 5000);
+    f.open();
+    await f.settled();
+    assert.ok(await isDone(f, 'unread'));
+  });
+});
 
 test('decision: the guard holds when the patch leaves, not only when the change enters the queue', async () => {
   await run(async (f) => {

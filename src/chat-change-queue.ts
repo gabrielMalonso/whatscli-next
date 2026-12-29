@@ -19,7 +19,12 @@ const DROPPED_BY_PATCH_MS = 5000;
 /** From this many patches without an answer on, a change goes alone: it may be what fails its list. */
 const ALONE_FROM = 2;
 
+/** Later than this, nobody expects the change any more: it ends without being sent. */
+const EXPIRES_AFTER_MS = 24 * 60 * 60 * 1000;
+
 type Waiting = Change & {
+  /** When it was asked for, or when the clock was found to have gone back before that. */
+  agesFrom: number;
   /** The patches that left, without those WhatsApp is known to have nothing of. */
   attempts: number;
   /** How many times in a row it was left for later, which says how long it waits. */
@@ -138,6 +143,21 @@ export function chatChangeQueue({
     return true;
   }
 
+  /** With a clock that went back, before the change was asked for, its time starts again. */
+  function isExpired(change: Waiting): boolean {
+    const now = clock.now();
+    if (change.agesFrom > now) {
+      change.agesFrom = now;
+      changes.ageFrom(change, now);
+    }
+    return now - change.agesFrom >= EXPIRES_AFTER_MS;
+  }
+  /** Needs no connection. Never runs while a request is on its way. */
+  function endExpired(): void {
+    for (const change of [...waiting.values()])
+      if (!stopped && isExpired(change)) endIfOver(change);
+  }
+
   /** Ends the change if it must not be sent any more. */
   function endIfOver(change: Waiting): boolean {
     const { attempts } = change;
@@ -146,13 +166,16 @@ export function chatChangeQueue({
       end(change, { status: 'stopped', attempts, reason });
       return true;
     };
-    if (changes.hasNewIncoming(change)) return stop('newer-incoming');
+    // A new message does not change what a pin is for.
+    if (change.operation.kind !== 'pin' && changes.hasNewIncoming(change))
+      return stop('newer-incoming');
     const since = changes.since(change);
     if (since === 'as-asked') {
       end(change, { status: 'observed', attempts });
       return true;
     }
     if (since === 'changed') return stop('state-changed');
+    if (isExpired(change)) return stop('expired');
     try {
       const together = [...sending].map(({ operation }) => operation);
       check(change, 'sent', together);
@@ -245,6 +268,7 @@ export function chatChangeQueue({
     running = true;
     try {
       for (;;) {
+        endExpired();
         reconnected();
         if (!allDue().length) break;
         await sendChanges(
@@ -301,10 +325,14 @@ export function chatChangeQueue({
   function arm(): void {
     cancelTimer?.();
     cancelTimer = undefined;
-    if (stopped || !link()?.settled) return;
+    if (stopped) return;
+    const canSend = link()?.settled;
     const next = Math.min(
-      ...[...waiting.values()].map(
-        ({ nextAttemptAt }) => nextAttemptAt ?? Infinity,
+      ...[...waiting.values()].map(({ agesFrom, nextAttemptAt }) =>
+        Math.min(
+          agesFrom + EXPIRES_AFTER_MS,
+          (canSend ? nextAttemptAt : undefined) ?? Infinity,
+        ),
       ),
     );
     if (next === Infinity) return;
@@ -331,6 +359,7 @@ export function chatChangeQueue({
     const change: Waiting = {
       key,
       operation,
+      agesFrom: clock.now(),
       attempts: 0,
       delays: 0,
       token: link()?.token,
@@ -347,7 +376,7 @@ export function chatChangeQueue({
         queue: { status: 'queued', attempts: 0 },
       },
       {
-        before: () => changes.before(change),
+        before: () => changes.before(change, change.agesFrom),
         after: () => changes.after(change),
       },
     );
