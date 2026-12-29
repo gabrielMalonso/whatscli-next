@@ -189,19 +189,17 @@ scenario(
       panel,
     );
     await until('the gray ticks', () => ticks('Entregue'));
-    // The setting is not about a voice message that was played.
-    await openChat(page, 'Fada Panqueca');
-    await page.rightClick(await newestOwn(page));
-    await page.click('menuitem', 'Dados da mensagem');
-    const voice = await page.find('region', 'Dados da mensagem');
-    await page.see('Reproduzida', voice);
-    await openChat(page, 'Baronesa Abacate');
-    await page.rightClick(await newestOwn(page));
-    await page.click('menuitem', 'Dados da mensagem');
-    await page.see('confirmações de leitura desta conta estão desligadas');
     await account.order('reads-on');
     await says(/Lida\s+(Hoje|Ontem) às/);
     await until('the blue ticks again', () => ticks('Lida'));
+    // The setting is not about a voice message that was played.
+    await account.order('reads-off');
+    await says(/Lida\s+-/);
+    await page.click('button', 'Fechar painel');
+    await openChat(page, 'Fada Panqueca');
+    await page.rightClick(await newestOwn(page));
+    await page.click('menuitem', 'Dados da mensagem');
+    await says(/Reproduzida\s+(Hoje|Ontem) às \d\d:\d\d\s+Lida\s+-/);
     assert.deepEqual(account.actions, []);
   },
 );
