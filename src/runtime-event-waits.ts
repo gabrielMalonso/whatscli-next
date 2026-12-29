@@ -42,7 +42,7 @@ export function eventWaits({
     const known = store.events(query.after, query);
     if (waitMs === undefined) return known;
     state.envelope = { waitedMs: 0 };
-    if (known.length || stopped) return known;
+    if (known.length || stopped || left?.aborted) return known;
     if (waits.size >= MAX_EVENT_WAITS)
       throw new CommandError(
         'PRECONDITION_FAILED',

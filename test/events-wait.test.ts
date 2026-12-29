@@ -138,6 +138,15 @@ test('a wait ends with its time, its client or the runtime, and there is a limit
   await many[0]!.done;
   assert.equal(time.timers.size, MAX_EVENT_WAITS - 1);
   many.push(ask({}));
+  // One that left before its request began takes no place, and has no time to wait for.
+  const gone = new AbortController();
+  gone.abort();
+  const { length } = many;
+  assert.deepEqual(
+    await waits.answer({ after: 1, waitMs: 25000 }, { cancel: gone.signal }),
+    [],
+  );
+  assert.equal(time.timers.size, length - 1);
 
   // One change wakes them all.
   store.event('chats.update', []);
