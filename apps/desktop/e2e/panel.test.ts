@@ -92,12 +92,14 @@ scenario(
     await page.run(() => document.execCommand('delete'));
     const place = () =>
       page.run(() => document.querySelector('.panel .body')!.scrollTop);
-    await page.run(() => {
-      document.querySelector('.panel .body')!.scrollTop = 120;
-    });
+    const pipa = await page.find('button', /^~Pipa Vermelha/);
+    // The driver would scroll to it by itself, after the place was read.
+    await page.run((button) => {
+      (button as unknown as HTMLElement).scrollIntoView({ block: 'center' });
+    }, pipa);
     const before = await place();
     assert.ok(before > 0);
-    await page.click('button', /^~Pipa Vermelha/);
+    await page.clickOn(pipa);
     await backToGroup();
     assert.equal(await place(), before);
     await page.click('button', /^~Pipa Vermelha/);
