@@ -54,13 +54,19 @@ function countOf({ status, unread }: AccountView): [string, string] | null {
   ];
 }
 
+/** As many as the theme has colors for. */
+const accountColors = 6;
+
 /** One account in the bar: its initials. All the rest is in its name and in the hint. */
 function Account({
   account,
+  index,
   current,
   onChoose,
 }: {
   account: AccountView;
+  /** Its place in the accounts file, which gives its color. */
+  index: number;
   current: boolean;
   onChoose: () => void;
 }) {
@@ -76,7 +82,10 @@ function Account({
       aria-current={current}
       onClick={onChoose}
     >
-      <span className="tile" aria-hidden="true">
+      <span
+        className={`tile account-${index % accountColors}`}
+        aria-hidden="true"
+      >
         {initials(account.name) || account.account.slice(-2)}
         {count && <span className="unread">{count[0]}</span>}
         <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
@@ -284,10 +293,11 @@ export function App({
   return (
     <div className="layout">
       <nav className="accounts" aria-label="Contas">
-        {views.map((view) => (
+        {views.map((view, index) => (
           <Account
             key={view.account}
             account={view}
+            index={index}
             current={view === current}
             onChoose={() => choices.choose(view.account)}
           />
