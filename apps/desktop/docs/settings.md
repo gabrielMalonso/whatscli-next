@@ -35,13 +35,22 @@ The state of a connection stays green, yellow or red. The color is never the onl
 
 In the code, `AccountColor` in `src/settings/Colors.tsx` is the choice of one account; `src/tint.tsx` gives a color to a part of the screen, and the end of `src/theme.css` lists what comes from it.
 
-The colors are bright ones, chosen by the owner on the same day in place of the six softer ones that there were. The bubbles of the owner and the signs are as dark in every color, and words in that color are never too dark to read. A color that the app no longer has, such as "Areia", is as no choice.
+The colors are bright ones, chosen by the owner on the same day in place of the six softer ones that there were. The bubbles of the owner and the signs are as dark in every color, and words in that color are never too dark to read; in the [light theme](#theme), never too light. "Neutro" is white in the dark theme and almost black in the light one. A color that the app no longer has, such as "Areia", is as no choice.
+
+## Theme
+
+Asked for by the owner on 2026-12-29, who approved it in a sample; this text is not yet reviewed by them. `theme` in the file is `dark`, which is also for who never chose, `light`, or `auto`, which is as the system and changes with it, also while the app is open.
+
+- Every color of `src/theme.css` that is not the same in both is `light-dark(…)`, with the light one first. Which one counts comes from `color-scheme`, which `[data-theme]` gives to the page. So the fields and menus that the system draws follow it too, and any part of the page can have the other theme with one line: an open photo, video or file has `color-scheme: dark`, always.
+- In the light theme, words in the color of the app are a dark shade of it, and what is drawn in it, as the wave of an audio not heard yet, stays close to the color itself. So that wave has less contrast with its bubble, 1.6 in lime, than the 3 usual for a drawing: the owner preferred the color itself, and the play button and the name for a screen reader say it too. Yellow and lime, the lightest ones, keep more of their color in words, bubbles and lines than the others, or they would look brown (asked for by the owner on the same day).
+- The contrast that `test/guards.test.ts` asks for is of both themes, on each background and in each color.
+- The Rust side puts the window in the theme, with its title bar, dialogs and menus, and says the choice to the page before it is drawn. In `auto`, macOS tells the window by itself. On Linux, the app reads `color-scheme` of the desktop (`org.gnome.desktop.interface`), because GTK 3 and WebKitGTK do not; a GTK theme whose name ends in `-dark` is dark too, as WebKitGTK takes it.
 
 ## Background
 
-Asked for by the owner on 2026-12-29, who has not reviewed this text yet. "Fundo" is the color behind everything: "Preto", which is also for who never chose, "Carvão", which the app had before, "Ameixa", "Oceano", "Floresta", "Brasa" and "Íris". It is of the whole app, and no account has one of its own.
+Asked for by the owner on 2026-12-29, who has not reviewed this text yet. "Fundo" is the color behind everything: "Puro", black or almost white, which is also for who never chose, "Cinza", "Ameixa", "Oceano", "Floresta", "Terra" and "Íris". The choice is one for both [themes](#theme), and each has its own shade of it. It is of the whole app, and no account has one of its own. In the code they keep their first names, of the dark theme.
 
-Each one is four values at the start of `src/theme.css`, and every other color works itself out from them. The window is there before its page, so the Rust side has the first of the four too, gives it to the window, and names the choice to the page before it is drawn: another color never shows for a moment. To take one away, delete its line in `src/settings/Colors.tsx`, `src/bridge.ts`, and `preferences.rs` (two), and its rule in the theme: `test/guards.test.ts` says what was forgotten, for a color too.
+Each one is four values for each theme at the start of `src/theme.css`, and every other color works itself out from them. The window is there before its page, so the Rust side has the first of the four too, gives it to the window, and names the choice to the page before it is drawn: another color never shows for a moment. To take one away, delete its line in `src/settings/Colors.tsx`, `src/bridge.ts`, and `preferences.rs` (two), and its rule in the theme: `test/guards.test.ts` says what was forgotten, for a color too.
 
 ## Writing and sending
 
