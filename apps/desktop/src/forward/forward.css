@@ -52,7 +52,7 @@
     display: none;
   }
 
-  button {
+  &[open] button {
     padding: var(--space);
     border: 0;
     border-radius: var(--radius-full);
@@ -65,7 +65,7 @@
     display: block;
   }
 
-  button:hover:enabled {
+  &[open] button:hover:enabled {
     background: var(--hover);
   }
 
@@ -145,7 +145,7 @@
     outline: var(--separator) solid var(--focus);
   }
 
-  .send:enabled {
+  &[open] .send:enabled {
     background: var(--good);
     color: var(--background);
   }
