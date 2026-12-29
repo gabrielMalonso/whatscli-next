@@ -67,9 +67,15 @@ export const colorOf = (
 ): Color => (views.length > 1 && colors[account]) || color;
 
 /** What of it is only of the look: the style sheets do the rest. */
-export function dress({ pattern, compact, pace }: PreferenceValues): void {
+export function dress({
+  background,
+  pattern,
+  compact,
+  pace,
+}: PreferenceValues): void {
   const { classList, dataset } = document.documentElement;
   classList.toggle('plain', !pattern);
   classList.toggle('compact', compact);
+  dataset.background = background;
   dataset.pace = pace;
 }

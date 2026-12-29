@@ -100,10 +100,8 @@
     flex-wrap: wrap;
     gap: var(--space) var(--space-large);
     align-items: center;
-    margin: 0 calc(var(--space) * 1.5) var(--space);
-    padding: var(--space) var(--space-large);
-    border-radius: var(--radius-medium);
-    background: var(--surface);
+    padding: var(--space) var(--pane-edge);
+    border-bottom: var(--separator) solid var(--line);
     color: var(--waiting);
     overflow-wrap: anywhere;
     white-space: pre-line;
@@ -311,8 +309,21 @@
     background: var(--own);
   }
 
+  /* Only a line around it. The color of what is behind hides the drawing there. */
   .agent .bubble {
-    background: var(--by-agent);
+    --shade: var(--light);
+
+    background: var(--background);
+  }
+
+  /* Apart from the bubble, so that its parts have the same places as in the others. */
+  .agent .bubble:not(.emoji-in, .sticker-in)::before {
+    position: absolute;
+    inset: 0;
+    border: var(--outline) solid var(--agent-line);
+    border-radius: inherit;
+    pointer-events: none;
+    content: '';
   }
 
   .target .bubble {
@@ -504,6 +515,24 @@
     font-size: var(--font-size-time);
   }
 
+  /* Not the ticks, whose color says whether it was read. */
+  .agent
+    .bubble:not(.photo-only, .sticker-in, .emoji-in)
+    .meta
+    > :is(.by, time) {
+    color: var(--agent-text);
+  }
+
+  /* The robot of an agent, with a name under the mouse. As high as an icon alone, or it would make
+     the line higher at some zooms. */
+  .by {
+    vertical-align: text-bottom;
+  }
+
+  .by > .icon {
+    display: block;
+  }
+
   .meta > * + * {
     margin-left: calc(var(--space) / 2);
   }
@@ -540,11 +569,6 @@
     opacity: 1;
   }
 
-  .by {
-    color: var(--agent);
-    font-weight: var(--font-weight-strong);
-  }
-
   /* Over the lower edge of the bubble, with room for it before the next one. */
   .reacted {
     padding-bottom: calc(var(--space) * 2);
@@ -561,7 +585,7 @@
     display: flex;
     gap: calc(var(--space) / 2);
     padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
-    border: var(--ring) solid var(--pane);
+    border: var(--ring) solid var(--background);
     border-radius: var(--radius-small);
     background: var(--incoming);
     font-size: var(--font-size-small);

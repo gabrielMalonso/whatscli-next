@@ -16,7 +16,7 @@
 }
 
 .go:hover {
-  background: var(--main-text);
+  background: var(--main-over);
 }
 
 .go:disabled {
@@ -73,7 +73,6 @@
 
   .more {
     border-top: var(--separator) solid var(--line);
-    background: var(--hover);
   }
 
   input[type='text'] {
@@ -93,7 +92,7 @@
   }
 
   .problem {
-    margin: 0 var(--space-large) var(--space);
+    margin: 0 0 var(--space);
   }
 }
 

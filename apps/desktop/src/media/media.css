@@ -206,7 +206,9 @@
   }
 
   .entry .bubble.sticker-in {
-    border-color: transparent;
+    /* Of its quote, which stands on the window. */
+    --shade: var(--light);
+
     background: none;
   }
 
@@ -294,7 +296,7 @@
   }
 
   .audio.unheard .play:not(:disabled):hover {
-    background: var(--main-text);
+    background: var(--main-over);
   }
 
   .audio.unheard .track svg {

@@ -15,7 +15,7 @@ import type { Lists } from '../list/lists.ts';
 import type { Way } from '../list/way.ts';
 import { leave } from '../motion.ts';
 import type { Mutes } from '../muting/mutes.ts';
-import { ColorChoice } from './Colors.tsx';
+import { BackgroundChoice, ColorChoice } from './Colors.tsx';
 import { Either, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 import { Accounts } from '../managing/Accounts.tsx';
@@ -178,11 +178,12 @@ function Look({ views, ...use }: Use & Props) {
       </div>
       <div className="box">
         <ColorChoice {...use} several={views.length > 1} />
+        <BackgroundChoice {...use} />
         <Switch
           {...use}
           name="pattern"
           icon="image"
-          label="Fundo"
+          label="Desenho"
           full="Desenho no fundo da conversa"
         />
         <Either

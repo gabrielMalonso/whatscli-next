@@ -177,7 +177,7 @@
 
 @keyframes sending-waits {
   to {
-    background: var(--surface);
+    background: var(--raised);
   }
 }
 

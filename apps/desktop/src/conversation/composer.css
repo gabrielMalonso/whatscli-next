@@ -30,7 +30,7 @@
     padding: var(--edge);
     border: var(--separator) solid var(--line);
     border-radius: var(--radius-pane);
-    background: var(--background);
+    background: var(--raised);
     transition: border-color var(--passing);
   }
 
@@ -54,7 +54,7 @@
 
   .answering .quote {
     margin: 0;
-    background: var(--incoming);
+    background: var(--opened);
   }
 
   .cancel {
@@ -177,7 +177,7 @@
   .field {
     min-height: var(--writing);
     border-radius: var(--radius-large);
-    background: var(--incoming);
+    background: var(--background);
   }
 
   .field:focus-within {

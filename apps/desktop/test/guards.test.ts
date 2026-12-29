@@ -250,11 +250,24 @@ test('every token that is used exists, and every token of the theme is used', ()
   );
 });
 
-/** What a person can choose as the color of the app, in the settings: the first is the one of the theme. */
-const mains = [...theme.matchAll(/^ {2}--choice-\w+: (#[\da-f]{6});/gm)].map(
-  ([, color]) => color!,
+/** What is not in a rule for one background: each name has its first value. */
+const values = new Map(
+  [...theme.matchAll(/^ {2}--([\w-]+):\s+([^;]+);/gm)]
+    .toReversed()
+    .map(([, name, value]) => [name!, value!]),
 );
-let main = mains[0]!;
+/** What a person can choose as the color of the app, and as what is behind everything. */
+const mains = [...values]
+  .filter(([name]) => name.startsWith('choice-'))
+  .toReversed();
+const backgrounds = [
+  ...theme.matchAll(/^\[data-background='(\w+)'\] \{([^}]*)\}/gm),
+].map(([, name, rule]) => ({
+  name: name!,
+  values: [...rule!.matchAll(/--([\w-]+): ([^;]+);/g)].map(
+    ([, name, value]) => [name!, value!] as const,
+  ),
+}));
 
 /** To Oklab, or back with the inverse of each step, as CSS Color 4 mixes there. */
 const times = (rows: number[][], [x, y, z]: number[]): number[] =>
@@ -300,127 +313,196 @@ const fromOklab = (lab: number[]): number[] =>
 
 /** Red, green and blue, and how much of what is behind they hide. */
 type Color = [number, number, number, number];
-function colorOf(name: string): Color {
-  const value = name.startsWith('#')
-    ? name
-    : name === 'main'
-      ? main
-      : new RegExp(`^  --${name}: ([^;]+);`, 'm').exec(theme)?.[1];
-  const mix =
-    /^color-mix\(in oklab, var\(--main\) (\d+)%, (#[\da-f]{6})\)$/.exec(
-      value ?? '',
-    );
+/** The colors that were worked out for one color of the app over one background. */
+type Colors = Map<string, Color>;
+const opaque = ([red, green, blue]: number[]): Color => [
+  red!,
+  green!,
+  blue!,
+  1,
+];
+
+/** What the browser makes of a value of the theme. It knows only what the theme uses. */
+function colorOf(value: string, known: Colors): Color {
+  const [, name] = /^var\(--([\w-]+)\)$/.exec(value) ?? [];
+  if (name) {
+    const before = known.get(name);
+    if (before) return before;
+    const color = colorOf(values.get(name) ?? '', known);
+    known.set(name, color);
+    return color;
+  }
+  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value);
+  if (hex) return opaque(hex.slice(1).map((part) => parseInt(part, 16)));
+  const rgb = /^rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)$/.exec(value);
+  if (rgb) {
+    const [red, green, blue, part] = rgb.slice(1).map(Number);
+    return [red!, green!, blue!, part! / 100];
+  }
+  const mix = /^color-mix\(in (srgb|oklab), (\S+) (\d+)%, (\S+)\)$/.exec(value);
   if (mix) {
-    const part = Number(mix[1]) / 100;
-    const [one, other] = [main, mix[2]!].map((color) =>
-      toOklab(colorOf(color).slice(0, 3)),
-    );
-    const [red, green, blue] = fromOklab(
-      one!.map((value, at) => value * part + other![at]! * (1 - part)),
-    );
-    return [red!, green!, blue!, 1];
+    const [, space, one, percent, other] = mix;
+    const part = Number(percent) / 100;
+    const [from, to] = [one!, other!].map((color) => {
+      const rgb = colorOf(color, known).slice(0, 3);
+      return space === 'srgb' ? rgb : toOklab(rgb);
+    });
+    const mixed = from!.map((of, at) => of * part + to![at]! * (1 - part));
+    return opaque(space === 'srgb' ? mixed : fromOklab(mixed));
   }
-  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
-  if (hex) {
-    const [red, green, blue] = hex.slice(1).map((part) => parseInt(part, 16));
-    return [red!, green!, blue!, 1];
-  }
-  const rgb = /^rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)$/.exec(value ?? '');
-  assert.ok(rgb, `--${name} is neither #rrggbb nor rgb(r g b / n%)`);
-  const [red, green, blue, part] = rgb.slice(1).map(Number);
-  return [red!, green!, blue!, part! / 100];
+  const lch =
+    /^oklch\(from var\(--main\) (max\(l, )?([\d.]+)\)? (?:c|calc\(c \* ([\d.]+)\)) h\)$/.exec(
+      value,
+    );
+  assert.ok(lch, `the test does not know the color "${value}"`);
+  const [, least, lightness, chroma = 1] = lch;
+  const [l, a, b] = toOklab(colorOf('var(--main)', known).slice(0, 3));
+  return opaque(
+    fromOklab([
+      least ? Math.max(l!, Number(lightness)) : Number(lightness),
+      a! * Number(chroma),
+      b! * Number(chroma),
+    ]),
+  );
 }
 /** What is seen of these colors, the first one behind the others. */
-const seen = (names: readonly string[]): Color =>
-  names.map(colorOf).reduce((behind, [red, green, blue, part]) => {
-    const mix = (over: number, under: number) =>
-      over * part + under * (1 - part);
-    return [
-      mix(red, behind[0]),
-      mix(green, behind[1]),
-      mix(blue, behind[2]),
-      1,
-    ];
-  });
+const seen = (names: readonly string[], known: Colors): Color =>
+  names
+    .map((name) =>
+      colorOf(name.startsWith('#') ? name : `var(--${name})`, known),
+    )
+    .reduce((behind, [red, green, blue, part]) => {
+      const mix = (over: number, under: number) =>
+        over * part + under * (1 - part);
+      return [
+        mix(red, behind[0]),
+        mix(green, behind[1]),
+        mix(blue, behind[2]),
+        1,
+      ];
+    });
 function linear(value: number): number {
   const part = value / 255;
   return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
 }
-function light(names: readonly string[]): number {
-  const [red, green, blue] = seen(names).slice(0, 3).map(linear);
+function light(names: readonly string[], known: Colors): number {
+  const [red, green, blue] = seen(names, known).slice(0, 3).map(linear);
   return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
 }
 
-test('every text of the theme can be read on what is behind it, in each color of the app', () => {
+test('every text of the theme can be read on what is behind it, in each color of the app and on each background', () => {
   const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
-  const bubbles = ['incoming', 'own', 'by-agent'];
+  // With a box in them, such as a quote. That of an agent has the color of what is behind it.
+  const bubbles = [
+    ['incoming', 'shade'],
+    ['own', 'shade'],
+    ['background', 'light'],
+  ];
   const pairs: [behind: string[], texts: string[]][] = [
-    ...['background', 'pane', 'surface'].map((behind): [string[], string[]] => [
-      [behind],
-      ['text', 'text-calm', 'text-soft', 'main-text', 'waiting', 'bad'],
-    ]),
+    // The last two are a row under the mouse, and the open one.
+    ...['background', 'raised', 'surface', 'pointed', 'opened'].map(
+      (behind): [string[], string[]] => [
+        [behind],
+        [
+          'text',
+          'text-calm',
+          'text-soft',
+          'main-text',
+          'waiting',
+          'bad',
+          'read',
+        ],
+      ],
+    ),
     ...['background', 'surface'].map((behind): [string[], string[]] => [
       [behind, 'selected'],
       ['text', 'text-soft', 'waiting', 'bad'],
     ]),
-    // A row under the mouse, and the open one.
-    ...[['pane', 'hover'], ['chosen']].map((behind): [string[], string[]] => [
-      behind,
-      ['text', 'text-calm', 'text-soft', 'main-text', 'bad', 'read', 'agent'],
-    ]),
+    [['chosen'], ['text', 'main-text']],
     [['main'], ['on-main']],
+    [['main-over'], ['on-main']],
     [['incoming'], [...people, 'text-soft']],
-    ...bubbles.map((bubble): [string[], string[]] => [
-      [bubble],
+    ...bubbles.map(([bubble]): [string[], string[]] => [
+      [bubble!],
       ['text', 'message-soft', 'read'],
     ]),
-    ...bubbles.map((bubble): [string[], string[]] => [
-      [bubble, 'shade'],
+    ...bubbles.map((both): [string[], string[]] => [
+      both,
       [...people, 'text', 'message-soft', 'main-text'],
     ]),
     [['incoming'], ['waiting']],
     [['own'], ['waiting']],
-    [['by-agent'], ['agent']],
-    // The initials of an account.
-    [['sign'], ['main-text']],
+    [['background'], ['agent-text']],
     ...['pdf', 'text', 'sheet', 'slides', 'archive', 'image', 'other'].map(
       (kind): [string[], string[]] => [[`kind-${kind}`], ['on-kind']],
     ),
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [
       ['#ffffff', 'over-photo'],
-      ['text', 'message-soft', 'read', 'agent', 'waiting'],
+      ['text', 'message-soft', 'read', 'waiting'],
     ],
     ...people.map((text): [string[], string[]] => [
       [text.replace('-text', '')],
       [text],
     ]),
   ];
-  const faint = mains.flatMap((color) => {
-    main = color;
-    return pairs.flatMap(([behind, texts]) =>
-      texts.flatMap((text) => {
-        const [low, high] = [light(behind), light([...behind, text])].sort(
-          (one, other) => one - other,
-        );
-        const contrast = (high! + 0.05) / (low! + 0.05);
-        // WCAG AA for text of a normal size.
-        return contrast < 4.5
-          ? [
-              `${color}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
-            ]
-          : [];
-      }),
-    );
-  });
-  main = mains[0]!;
+  const faint = backgrounds.flatMap((background) =>
+    mains.flatMap(([main, color]) => {
+      const known: Colors = new Map(
+        [...background.values, ['main', color] as const].map(
+          ([name, value]) => [name, colorOf(value, new Map())],
+        ),
+      );
+      return pairs.flatMap(([behind, texts]) =>
+        texts.flatMap((text) => {
+          const [low, high] = [
+            light(behind, known),
+            light([...behind, text], known),
+          ].sort((one, other) => one - other);
+          const contrast = (high! + 0.05) / (low! + 0.05);
+          // WCAG AA for text of a normal size.
+          return contrast < 4.5
+            ? [
+                `${main} on ${background.name}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
+              ]
+            : [];
+        }),
+      );
+    }),
+  );
   assert.deepEqual(faint, []);
 });
 
 test('the colors of the app come from one, which is the first of those to choose', () => {
-  assert.ok(theme.includes(`  --main: ${main};`));
-  // Also the first one to choose, and the state of an account.
-  assert.equal(theme.split(main).length, 4);
+  assert.equal(values.get('main'), mains[0]![1]);
+  assert.equal(theme.split(mains[0]![1]).length, 3);
+});
+
+test('what can be chosen is the same in the theme, in the settings and on the Rust side', () => {
+  const [settings, bridge, rust] = [
+    'src/settings/Colors.tsx',
+    'src/bridge.ts',
+    'crates/bridge/src/preferences.rs',
+  ].map((path) => readFileSync(path, 'utf8')) as [string, string, string];
+  const listed = (text: string, list: RegExp, one: RegExp) =>
+    [...list.exec(text)![1]!.matchAll(one)].map(([, name]) =>
+      name!.toLowerCase(),
+    );
+  for (const [names, list, type] of [
+    [mains.map(([name]) => name.slice(7)), 'colors', 'Color'],
+    [backgrounds.map(({ name }) => name), 'backgrounds', 'Background'],
+  ] as const) {
+    const both = [
+      listed(
+        settings,
+        new RegExp(`const ${list}: [^=]*= \\[([^;]*)`),
+        /\['(\w+)',/g,
+      ),
+      listed(bridge, new RegExp(`export type ${type} =([^;]*);`), /'(\w+)'/g),
+      listed(rust, new RegExp(`pub enum ${type} \\{([^}]*)\\}`), /(\w+),/g),
+    ];
+    assert.deepEqual(both, [names, names, names]);
+  }
 });
 
 // In a test the letters come before the first chat even without this: only a slower computer shows it.
@@ -456,5 +538,17 @@ test('the emoji come from the fonts of the app before any of the system', () => 
 
 test('the window has the color of the theme before anything is drawn', () => {
   const [window] = json('src-tauri/tauri.conf.json').app.windows;
-  assert.ok(theme.includes(`  --background: ${window.backgroundColor};`));
+  assert.equal(window.backgroundColor, values.get('background'));
+  const rust = readFileSync('crates/bridge/src/preferences.rs', 'utf8');
+  assert.deepEqual(
+    [
+      ...rust.matchAll(
+        /Self::(\w+) => \[0x([\da-f]{2}), 0x([\da-f]{2}), 0x([\da-f]{2})\]/g,
+      ),
+    ].map(([, name, ...parts]) => [name!.toLowerCase(), `#${parts.join('')}`]),
+    backgrounds.map(({ name, values }) => [
+      name,
+      new Map(values).get('background'),
+    ]),
+  );
 });

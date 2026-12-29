@@ -350,7 +350,24 @@ export const setMuted = (
 
 /** Each one is `--choice-…` in the theme. */
 export type Color =
-  'green' | 'turquoise' | 'violet' | 'pink' | 'orange' | 'sand';
+  | 'green'
+  | 'lime'
+  | 'yellow'
+  | 'orange'
+  | 'coral'
+  | 'red'
+  | 'pink'
+  | 'magenta'
+  | 'violet'
+  | 'blue'
+  | 'sky'
+  | 'cyan'
+  | 'turquoise'
+  | 'white';
+
+/** Each one is `[data-background]` in the theme. */
+export type Background =
+  'black' | 'coal' | 'plum' | 'ocean' | 'forest' | 'ember' | 'iris';
 
 /** Hundredths. The steps are also in `Zoom` of the bridge. */
 export type Zoom = 80 | 90 | 100 | 110 | 125 | 150;
@@ -364,6 +381,8 @@ export type PreferenceValues = {
   color: Color;
   /** Of an account, by its number. It can have accounts that the app no longer has. */
   colors: Readonly<Record<string, Color>>;
+  /** What is behind everything. The Rust side gives it to the window too. */
+  background: Background;
   /** The drawing behind the messages. */
   pattern: boolean;
   /** Lower rows in the list. */
