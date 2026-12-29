@@ -3,159 +3,27 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeEventBuffer, proto, toNumber } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
+import { proto } from 'baileys';
 import { CommandError } from '../src/errors.js';
-import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, patchIntent } from './fixtures/app-state.js';
+import {
+  envelopes,
+  fixture,
+  group,
+  ids,
+  incoming,
+  jid,
+  own,
+  T,
+  text,
+  webOutcome,
+  webRange,
+} from './fixtures/message-range.js';
+import type { Entry, Range } from './fixtures/message-range.js';
 
 // read/unread cite the range WhatsApp Web builds (constructMessageRange), and
 // archive one that encloses it, or WhatsApp Web discards the change. All chats,
 // IDs and times are fictional.
-
-const jid = '200000000000201@lid';
-const group = '120363000000000201@g.us';
-const T = 1700000300;
-const logger = pino({ level: 'silent' });
-
-type Entry = {
-  id: string;
-  fromMe: boolean;
-  timestamp: number;
-  participant?: string;
-};
-type Range = { last: number; messages: Entry[] };
-
-/**
- * WhatsApp Web's comparison: X encloses Y when every message Y lists that X
- * does not is older than X's boundary.
- */
-const encloses = (x: Range, y: Range): boolean =>
-  y.messages.every(
-    (entry) =>
-      x.messages.some((other) => other.id === entry.id) ||
-      entry.timestamp < x.last,
-  );
-
-/**
- * What WhatsApp Web does with a received mark against its local range: it
- * applies an equal range or one that encloses its own, discards one its own
- * range encloses (read=true then applies only to a chat marked -1), and
- * keeps any other as an orphan until the missing messages arrive. An archive
- * is only sure to apply in the first case.
- */
-const webOutcome = (received: Range, local: Range) =>
-  encloses(received, local)
-    ? 'applied'
-    : encloses(local, received)
-      ? 'discarded'
-      : 'orphan';
-
-/** WhatsApp Web's own range, from messages with the server's timestamps. */
-const webRange = (messages: Entry[]): Range => {
-  const incoming = messages.filter((entry) => !entry.fromMe);
-  const last = Math.max(
-    ...(incoming.length ? incoming : messages).map((entry) => entry.timestamp),
-  );
-  return {
-    last,
-    messages: messages.filter((entry) =>
-      entry.fromMe ? entry.timestamp >= last : entry.timestamp === last,
-    ),
-  };
-};
-
-type Seed = Omit<WAMessage, 'key'> & {
-  key: { id: string; fromMe: boolean; participant?: string };
-};
-const text = (
-  id: string,
-  fromMe: boolean,
-  messageTimestamp: number,
-  extra: Partial<Seed> = {},
-): Seed => ({
-  key: { id, fromMe },
-  messageTimestamp,
-  message: { conversation: 'Fictional fixture' },
-  ...extra,
-});
-
-function fixture(chat: string, messages: Seed[]) {
-  const directory = mkdtempSync(join(tmpdir(), 'read-range-'));
-  const seed = new Store(directory);
-  seed.observeChat({ id: chat, unreadCount: 3, archived: false });
-  for (const message of messages)
-    seed.observeMessage({
-      ...message,
-      key: { remoteJid: chat, ...message.key },
-    } as WAMessage);
-  seed.close();
-  const ev = makeEventBuffer(logger);
-  const sent: { kind: string; range: Range }[] = [];
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          const intent = patchIntent(patch);
-          assert.equal(intent.jid, chat);
-          // The pinned SDK encodes the patch exactly as it would send it.
-          const value = proto.SyncActionValue.decode(
-            proto.SyncActionValue.encode(patch.syncAction).finish(),
-          );
-          const range =
-            value.markChatAsReadAction?.messageRange ??
-            value.archiveChatAction?.messageRange;
-          assert.ok(range);
-          sent.push({
-            kind: intent.command === 'archive' ? 'archive' : 'markRead',
-            range: {
-              last: toNumber(range.lastMessageTimestamp!),
-              messages: range.messages!.map(({ key, timestamp }) => ({
-                id: key!.id!,
-                fromMe: key!.fromMe!,
-                timestamp: toNumber(timestamp!),
-                ...(key!.participant ? { participant: key!.participant } : {}),
-              })),
-            },
-          });
-          appState.reply(patch, sent.length);
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
-    },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
-  let n = 0;
-  return {
-    sent,
-    mark: async (command: 'mark-read' | 'archive', value: boolean) => {
-      await runtime.execute({
-        command,
-        value,
-        jid: chat,
-        key: `fictional-${command}-${++n}`,
-      });
-      return sent.at(-1)!.range;
-    },
-    runtime,
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
-  };
-}
-
-const ids = (range: Range) =>
-  range.messages.map((entry) => entry.id).sort((a, b) => a.localeCompare(b));
 
 test('two replies stored a second apart both enter the range, so WhatsApp Web applies read and unread', async () => {
   // Four incoming messages, an edit envelope stored as incoming, then two
@@ -362,7 +230,7 @@ test('without incoming messages the newest own message sets the boundary', async
     text('own-old', true, T - 60),
     text('own-1', true, T - 1),
     text('own-2', true, T),
-    // No message of the chat there, so no boundary either.
+    // Not listed: WhatsApp Web has no row for it. The next two are, but do not move the boundary.
     text('own-reaction', true, T + 60, {
       message: {
         reactionMessage: {
@@ -371,11 +239,18 @@ test('without incoming messages the newest own message sets the boundary', async
         },
       },
     }),
+    envelopes.deletion('own-deletion', T + 61, 'own-old'),
+    envelopes['encrypted edit']('own-edit', T + 62, 'own-1'),
   ]);
   try {
     const range = await f.mark('mark-read', false);
     assert.equal(range.last, T);
-    assert.deepEqual(ids(range), ['own-1', 'own-2']);
+    assert.deepEqual(ids(range), [
+      'own-1',
+      'own-2',
+      'own-deletion',
+      'own-edit',
+    ]);
   } finally {
     await f.close();
   }
@@ -423,7 +298,7 @@ test('a range lists the newest first, and what a read leaves out past 1000 is th
   }
 });
 
-test('reactions, envelopes and system stubs stay out; undecryptable messages count', async () => {
+test('reactions and system stubs stay out; own deletions and undecryptable messages are listed', async () => {
   const f = fixture(jid, [
     text('in-old', false, T - 30),
     {
@@ -472,6 +347,12 @@ test('reactions, envelopes and system stubs stay out; undecryptable messages cou
       messageTimestamp: T + 4,
       messageStubType: proto.WebMessageInfo.StubType.E2E_ENCRYPTED,
     },
+    // Deleted before this device got it from the history.
+    {
+      key: { id: 'own-deleted', fromMe: true },
+      messageTimestamp: T + 4,
+      messageStubType: proto.WebMessageInfo.StubType.REVOKE,
+    },
     // Sent from the phone, undecryptable here; WhatsApp Web has its content.
     {
       key: { id: 'own-ciphertext', fromMe: true },
@@ -482,21 +363,16 @@ test('reactions, envelopes and system stubs stay out; undecryptable messages cou
   try {
     const range = await f.mark('mark-read', true);
     assert.equal(range.last, T - 10);
-    assert.deepEqual(ids(range), ['in-ciphertext', 'own-ciphertext', 'reply']);
+    assert.deepEqual(ids(range), [
+      'in-ciphertext',
+      'own-ciphertext',
+      'own-deleted',
+      'own-revoke',
+      'reply',
+    ]);
   } finally {
     await f.close();
   }
-});
-
-const own = (id: string, timestamp: number): Entry => ({
-  id,
-  fromMe: true,
-  timestamp,
-});
-const incoming = (id: string, timestamp: number): Entry => ({
-  id,
-  fromMe: false,
-  timestamp,
 });
 
 for (const [name, stored, web, last, cited, outcome] of [

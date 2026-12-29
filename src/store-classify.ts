@@ -67,7 +67,7 @@ function contentKeys(message: Pick<WAMessage, 'message'>): string[] {
 }
 
 /** Deletes another message for everyone. */
-function isRevocation(
+export function isRevocation(
   message: Pick<proto.IWebMessageInfo, 'message'>,
 ): boolean {
   return (
@@ -228,18 +228,31 @@ export function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
 }
 
 /**
- * An own message as WhatsApp Web lists it in a message range: any own
- * message except system stubs and reaction, protocol or edit envelopes, which
- * are not chat messages there. Deleted, failed and automated sends, and own
- * messages from another device that arrived undecryptable, still enter: the
- * CLI cannot always tell them apart, and an extra own message never stops
- * WhatsApp Web from accepting the range, while a missing one can.
+ * An own message that can set the boundary of a read range, and that keeps a
+ * `read` pending when its range left it out: any but system stubs and
+ * reaction, protocol or edit envelopes. A range lists more (`isOwnListed`).
  */
 export function isOwnRangeMessage(message: WAMessage): boolean {
   if (message.key.fromMe !== true) return false;
   if (hasStubType(message))
     return message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
   return isPin(message) || !isEnvelope(message);
+}
+
+/**
+ * An own row that a message range lists. WhatsApp Web has own deletions and
+ * encrypted edits as rows of their own, and a missing one can stop it from
+ * accepting the range, while an extra one never does. So only two kinds stay
+ * out, which it never misses: system notices, not in its comparison, and
+ * reactions, which have no row there.
+ */
+export function isOwnListed(message: WAMessage): boolean {
+  if (message.key.fromMe !== true) return false;
+  const { CIPHERTEXT, REVOKE } = proto.WebMessageInfo.StubType;
+  if (hasStubType(message))
+    return [CIPHERTEXT, REVOKE].includes(message.messageStubType!);
+  const content = normalizeMessageContent(message.message);
+  return !content?.reactionMessage && !content?.encReactionMessage;
 }
 
 /**
@@ -256,9 +269,8 @@ export function unreadWeight(
 }
 
 /**
- * An incoming message of a read range. A pin is in it, though never unread:
- * what WhatsApp Web does with one there was not observed, and a missing
- * message can make it discard the mark.
+ * An incoming message of a read range. A pin is in it, though never unread and
+ * a system notice in WhatsApp Web: one too many does not stop the mark.
  */
 export const inReadRange = (message: WAMessage): boolean =>
   unreadWeight(message) !== null || isPin(message);
