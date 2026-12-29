@@ -10,9 +10,9 @@ use crate::{Mood, World, message, pn};
 
 /// As many as WhatsApp keeps.
 const MOST: usize = 3;
-const MOST_MESSAGES: usize = 4;
+pub(crate) const MOST_MESSAGES: usize = 4;
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)

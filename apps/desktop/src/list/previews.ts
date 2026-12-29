@@ -76,7 +76,8 @@ function readBrief(value: unknown): Brief {
     fromMe: row.fromMe === true,
     participant: text(row.participant),
     timestamp: number(row.timestamp),
-    status: number(row.status),
+    // As in WhatsApp, a deleted one has no ticks.
+    status: deleted ? null : number(row.status),
     icon: deleted ? 'blocked' : (kind?.[0] ?? null),
     text: deleted
       ? 'Mensagem apagada'

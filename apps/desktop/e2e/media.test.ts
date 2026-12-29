@@ -201,6 +201,52 @@ const rowOf = (page: Page, inside: Element): Promise<Element> =>
   );
 
 scenario(
+  'a video that does not say its size takes that of its file, whole, and what is read below stays',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 700);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    // The same one as above, a video message.
+    const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
+    const row = await rowOf(page, start);
+    // Its upper edge is out of the screen, so what is read is below it.
+    await page.run((row) => {
+      const area = document.querySelector('[aria-label="Mensagens"]')!;
+      area.scrollTop +=
+        (row as HTMLElement).getBoundingClientRect().top -
+        area.getBoundingClientRect().top +
+        40;
+    }, row as unknown);
+    await page.drawn();
+    const below = await page.run(
+      (row) => (row as HTMLElement).nextElementSibling as unknown as Element,
+      row as unknown,
+    );
+    const place = await placeOf(page, below);
+    const shape = () =>
+      page.run((row) => {
+        const box = (row as HTMLElement).querySelector('.video')!;
+        const video = box.querySelector('video');
+        return {
+          box: box.clientWidth / box.clientHeight,
+          file: video?.videoWidth ? video.videoWidth / video.videoHeight : null,
+          fit: video && getComputedStyle(video).objectFit,
+        };
+      }, row as unknown);
+    assert.equal(Math.round((await shape()).box * 100), 100);
+    await page.clickOn(start);
+    const shown = await until('its size', async () => {
+      const now = await shape();
+      return now.file !== null && now.box > 1.1 && now;
+    });
+    assert.ok(Math.abs(shown.box - shown.file!) < 0.05, JSON.stringify(shown));
+    assert.equal(shown.fit, 'contain');
+    await staysAt(page, place);
+  },
+);
+
+scenario(
   'a video that the player refuses is tried again without another download, and then offers a way out',
   async (world) => {
     const page = await world.open();
