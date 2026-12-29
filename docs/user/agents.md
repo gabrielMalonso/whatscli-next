@@ -60,6 +60,7 @@ node dist/src/cli.js request --key 'example-msg-001'
 - Use `--wait-ack-ms 5000` instead of sleeping/polling (`wait.outcome: "timeout"` is not a failure).
 - **Never retry an uncertain send with a new key.** Inspect `request --key ORIGINAL_KEY` (replaying the exact key never resends).
 - `ok: true` does not prove delivery; acceptance, delivery, and read are separate fields ([sending](sending.md)).
+- With `readReceipts: false` in `status`, the account turned its read receipts off, and WhatsApp itself shows no reads in direct chats. The CLI still gives what it observed: do not tell the person that a contact read a message without saying so.
 - In a group, `receipts` on your own message counts only the people who were seen. Say "2 people read it", never that everyone did.
 - **A reaction is visible to the other person** and may notify them. Use `react` only when you would also be allowed to send that person a message, never as a private marker or to test. It names one exact message (`--id`, `--from-me`), takes one `--emoji` or `--remove`, and shows in `reactions` once accepted ([reactions](sending.md#reactions-react)).
 - When a PN send returns `route.status: "proven"`, your message is stored under `route.jid`. After `acceptance: "server-ack"`, read and mark the conversation once, with either JID ([chat state](chat-state.md#after-a-proven-route-send)).
