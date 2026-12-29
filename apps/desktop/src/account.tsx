@@ -1,0 +1,75 @@
+import type { AccountView } from './accounts.ts';
+import type { Doing } from './actions/doing.ts';
+import type { Writing } from './conversation/writing.ts';
+import type { IconName } from './list/icons.tsx';
+import type { ListModel } from './list/model.ts';
+import { formatPhone, initials } from './list/text.ts';
+
+/** An account and what belongs only to it. Everything done to its chats goes through here. */
+export type Part = {
+  account: AccountView;
+  /** Its place in the accounts file, which gives its color. */
+  index: number;
+  model: ListModel;
+  writing: Writing;
+  doing: Doing;
+};
+
+/** Whose a row or chat is. In a list of one account they do not say it. */
+export const partOf = (
+  parts: readonly Part[],
+  item: { account?: string } | null,
+): Part | undefined =>
+  parts.length === 1
+    ? parts[0]
+    : parts.find(({ account }) => account.account === item?.account);
+
+/** The state in words, its tone in app.css, and what tells it from a connected one without color. */
+export function describe({
+  status,
+  online,
+}: AccountView): [label: string, tone: string, sign?: IconName] {
+  switch (status) {
+    case 'connecting':
+      return ['Conectando', 'waiting', 'clock'];
+    case 'connected':
+      // The runtime answers, but its own connection is not open.
+      return online
+        ? ['Conectada', 'good']
+        : ['Sem WhatsApp', 'waiting', 'alert'];
+    case 'offline':
+      return ['Desconectada', 'bad', 'close'];
+    case 'wrong-account':
+      return ['Conta errada', 'bad', 'blocked'];
+  }
+}
+
+/** As many as the theme has colors for. */
+const accountColors = 6;
+export const tileOf = (index: number): string =>
+  `tile account-${index % accountColors}`;
+export const initialsOf = ({ name, account }: AccountView): string =>
+  initials(name) || account.slice(-2);
+
+/** Which account something is from: its initials, its name and, to write, its number. */
+export function Whose({
+  part: { account, index },
+  number = false,
+}: {
+  part: Pick<Part, 'account' | 'index'>;
+  number?: boolean;
+}) {
+  return (
+    <span className="whose">
+      <span className={tileOf(index)} aria-hidden="true">
+        {initialsOf(account)}
+      </span>
+      <bdi title={account.name}>{account.name}</bdi>
+      {number && (
+        <span className="whose-number">
+          {formatPhone(`+${account.account}`)}
+        </span>
+      )}
+    </span>
+  );
+}

@@ -66,6 +66,8 @@
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
   /* Hours and other details; messages and most text; names; emoji to choose. */
+  /* Initials in the small sign of an account, which its name follows. */
+  --font-size-sign: 9px;
   --font-size-small: 12px;
   --font-size: 14px;
   --font-size-name: 16px;
@@ -141,6 +143,8 @@
   /* The list reads these heights to draw only the rows on screen: in px, with --gap-row. */
   --row-chat: 76px;
   --row-found: 68px;
+  /* What a chat or found message gets higher by, to say its account. */
+  --row-whose: 20px;
   --row-heading: 40px;
   --row-note: 44px;
 }

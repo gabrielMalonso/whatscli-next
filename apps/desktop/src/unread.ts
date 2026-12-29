@@ -8,6 +8,14 @@ export type Unread = { count: number; more: boolean };
 export const unreadText = ({ count, more }: Unread): string =>
   `${count}${more ? '+' : ''}`;
 
+/** Of several accounts. Those that do not say theirs can have others. */
+export const unreadIn = (
+  accounts: readonly { unread: Unread | null }[],
+): Unread => ({
+  count: accounts.reduce((sum, { unread }) => sum + (unread?.count ?? 0), 0),
+  more: accounts.some(({ unread }) => !unread || unread.more),
+});
+
 /** One page of the unread chats of the main list, as the list's filter reads it. */
 export const unreadQuery: ReadCommand = {
   command: 'chats',

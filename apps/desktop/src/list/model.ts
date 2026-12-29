@@ -1,6 +1,7 @@
 import { isChange } from '../bridge.ts';
 import type { BridgeEvent, Call, ReadCommand } from '../bridge.ts';
 import type { Everyone, People } from '../conversation/people.ts';
+import { AllChats } from './all.ts';
 import { Pages, reason } from './pages.ts';
 import { preview, readFound, readLatest } from './previews.ts';
 import type { Brief, Latest, Preview } from './previews.ts';
@@ -18,13 +19,17 @@ const queries = {
 
 /** A message the runtime found, with its whole text to locate what matched. */
 export type Found = { jid: string; brief: Brief; text: string; query: string };
+/** `account` is only in a list of several accounts, and says whose the row is. */
 export type Item =
-  | { type: 'chat'; key: string; chat: ChatRow }
-  | { type: 'found'; key: string; found: Found }
+  | { type: 'chat'; key: string; chat: ChatRow; account?: string }
+  | { type: 'found'; key: string; found: Found; account?: string }
   | { type: 'heading'; key: string; text: string }
-  | { type: 'note'; key: string; text: string };
+  /** `waiting` while there can still be more, and not that there is nothing. */
+  | { type: 'note'; key: string; text: string; waiting: boolean };
 /** What the conversation shows. `turn` changes when the same message is chosen again. */
 export type Opened = {
+  /** As in `Item`. */
+  account?: string;
   jid: string;
   title: string;
   messageId: string | null;
@@ -262,15 +267,16 @@ export class ListModel {
   }
 
   private build(): Item[] {
-    const note = (key: string, text: string): Item => ({
+    const note = (key: string, text: string, waiting = false): Item => ({
       type: 'note',
       key: `note:${key}`,
       text,
+      waiting,
     });
     const chats = (rows: readonly ChatRow[]) =>
       rows.map((chat): Item => ({
         type: 'chat',
-        key: `chat:${chat.jid}`,
+        key: chatKey(chat.jid),
         chat,
       }));
     const { pages, pool } = this;
@@ -278,7 +284,8 @@ export class ListModel {
       if (pages.rows.length) return chats(pages.rows);
       // The problem has its own place.
       if (pages.failed) return [];
-      if (!pages.complete) return [note('chats', 'Carregando conversas…')];
+      if (!pages.complete)
+        return [note('chats', 'Carregando conversas…', true)];
       return [
         note(
           'chats',
@@ -309,6 +316,7 @@ export class ListModel {
               pool.complete
                 ? 'Nenhuma conversa com esse nome ou número.'
                 : 'Procurando…',
+              !pool.complete,
             ),
           ]),
       { type: 'heading', key: 'heading:found', text: 'Mensagens' },
@@ -317,7 +325,7 @@ export class ListModel {
         key: foundKey(found),
         found,
       })),
-      ...(state ? [note('found', state)] : []),
+      ...(state ? [note('found', state, this.searching !== 'done')] : []),
     ];
   }
 
@@ -447,37 +455,16 @@ export class ListModel {
 
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */
   get active(): number {
-    // A row's own address can change to the person's other one.
-    const at = (key: string) =>
-      this.items.findIndex((item) =>
-        item.type === 'chat'
-          ? item.chat.jids.some((jid) => `chat:${jid}` === key)
-          : item.key === key,
-      );
-    const cursor = this.cursor === null ? -1 : at(this.cursor);
-    if (cursor >= 0 || !this.opened || this.searchText) return cursor;
-    return at(`chat:${this.opened.jid}`);
+    return activeIn(this);
   }
 
   /** Moves by that many chats and results, and returns where it is now. */
   move(steps: number): number {
-    const { items } = this;
-    const real = items.flatMap((item, index) =>
-      item.type === 'chat' || item.type === 'found' ? [index] : [],
-    );
-    if (!real.length) return -1;
-    const from = real.indexOf(this.active);
-    const to = Math.max(
-      0,
-      // The first arrow only shows where the keyboard is.
-      Math.min(
-        from < 0 && Number.isFinite(steps) ? 0 : from + steps,
-        real.length - 1,
-      ),
-    );
-    this.cursor = items[real[to]!]!.key;
+    const to = moved(this, steps);
+    if (to < 0) return to;
+    this.cursor = this.items[to]!.key;
     this.emit(false);
-    return real[to]!;
+    return to;
   }
 
   previewOf(chat: ChatRow): Preview {
@@ -569,12 +556,43 @@ export class ListModel {
   }
 }
 
+type Place = Pick<ListModel, 'items' | 'cursor' | 'opened' | 'searchText'>;
+
+/** Where the arrows are in a list, else its open chat. */
+export function activeIn({ items, cursor, opened, searchText }: Place): number {
+  // A row's own address can change to the person's other one.
+  const at = (key: string) =>
+    items.findIndex((item) =>
+      item.type === 'chat'
+        ? item.chat.jids.some((jid) => chatKey(jid, item.account) === key)
+        : item.key === key,
+    );
+  const index = cursor === null ? -1 : at(cursor);
+  if (index >= 0 || !opened || searchText) return index;
+  return at(chatKey(opened.jid, opened.account));
+}
+
+/** Where that many chats and results from there is, or -1 without any. */
+export function moved(list: Place, steps: number): number {
+  const real = list.items.flatMap((item, index) =>
+    item.type === 'chat' || item.type === 'found' ? [index] : [],
+  );
+  const from = real.indexOf(activeIn(list));
+  // The first arrow only shows where the keyboard is.
+  const to = from < 0 && Number.isFinite(steps) ? 0 : from + steps;
+  return real[Math.max(0, Math.min(to, real.length - 1))] ?? -1;
+}
+
+export const chatKey = (jid: string, account = ''): string =>
+  `chat:${account}${account && ':'}${jid}`;
 const foundKey = ({ jid, brief }: Found): string =>
   `found:${jid}:${brief.fromMe}:${brief.participant}:${brief.id}`;
 
 /** One list per account, so each keeps its filter, chosen chat and place. */
 export class Lists {
   private readonly models = new Map<string, ListModel>();
+  /** The one list of all of them, for the accounts there are. */
+  private mixed: { accounts: string; list: AllChats } | null = null;
   private readonly call: Call;
   private readonly everyone: Everyone;
 
@@ -586,17 +604,36 @@ export class Lists {
   of(account: string): ListModel {
     let model = this.models.get(account);
     if (!model) {
-      model = new ListModel(
-        (command) => this.call(account, command),
-        this.everyone.of(account),
-      );
+      model = this.create(account);
       this.models.set(account, model);
     }
     return model;
   }
 
+  private create(account: string): ListModel {
+    return new ListModel(
+      (command) => this.call(account, command),
+      this.everyone.of(account),
+    );
+  }
+
+  /** It has lists of its own, so a filter or search there changes nothing in each account. */
+  all(accounts: readonly string[]): AllChats {
+    const names = accounts.join(' ');
+    if (this.mixed?.accounts !== names)
+      this.mixed = {
+        accounts: names,
+        list: new AllChats(
+          new Map(accounts.map((account) => [account, this.create(account)])),
+        ),
+      };
+    return this.mixed.list;
+  }
+
   readonly receive = (event: BridgeEvent): void => {
     // The list can stay on screen while its account is down, and missed what changed.
-    if (isChange(event)) this.models.get(event.account)?.change();
+    if (!isChange(event)) return;
+    this.models.get(event.account)?.change();
+    this.mixed?.list.of(event.account)?.change();
   };
 }

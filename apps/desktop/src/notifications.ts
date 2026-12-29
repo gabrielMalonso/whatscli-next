@@ -2,6 +2,9 @@ import { setOpenChat } from './bridge.ts';
 import type { Accounts } from './accounts.ts';
 import type { Lists } from './list/model.ts';
 
+/** Chosen in place of an account, for the list of all of them. */
+export const everyAccount = 'all';
+
 export type Choice = {
   /** Null until one is chosen: then the first is on screen. */
   account: string | null;
@@ -16,9 +19,12 @@ export class Choices {
   private choice: Choice = { account: null, clicks: 0, clicked: false };
   private readonly listeners = new Set<() => void>();
   private readonly accounts: Pick<Accounts, 'snapshot'>;
-  private readonly lists: Pick<Lists, 'of'>;
+  private readonly lists: Pick<Lists, 'of' | 'all'>;
 
-  constructor(accounts: Pick<Accounts, 'snapshot'>, lists: Pick<Lists, 'of'>) {
+  constructor(
+    accounts: Pick<Accounts, 'snapshot'>,
+    lists: Pick<Lists, 'of' | 'all'>,
+  ) {
     this.accounts = accounts;
     this.lists = lists;
   }
@@ -37,12 +43,18 @@ export class Choices {
   readonly choose = (account: string): void =>
     this.set({ account, clicked: false });
 
-  /** A notification can be older than the accounts file. */
+  /** A notification can be older than the accounts file. The list of all stays on screen. */
   readonly open = (account: string, jid: string): void => {
-    if (!this.accounts.snapshot().some((view) => view.account === account))
-      return;
-    this.lists.of(account).openChat(jid);
-    this.set({ account, clicks: this.choice.clicks + 1, clicked: true });
+    const accounts = this.accounts.snapshot().map((view) => view.account);
+    if (!accounts.includes(account)) return;
+    const all = this.choice.account === everyAccount;
+    if (all) this.lists.all(accounts).openChat(account, jid);
+    else this.lists.of(account).openChat(jid);
+    this.set({
+      account: all ? everyAccount : account,
+      clicks: this.choice.clicks + 1,
+      clicked: true,
+    });
   };
 }
 

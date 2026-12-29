@@ -1,6 +1,7 @@
 import type { MediaIcon } from './previews.ts';
 
 const paths = {
+  all: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
   image: 'M2 3h12v10H2zM2 11l4-4 3 3 2-2 3 3M10.5 6h.01',
   video: 'M2 4h8v8H2zM10 7l4-2v6l-4-2',
   audio: 'M6 2h4v7H6zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2',

@@ -133,6 +133,43 @@ strong {
   --behind: var(--account-5);
 }
 
+.account-all {
+  --behind: var(--account-0);
+
+  padding-top: 0;
+}
+
+/* The account of a chat, where several are together: its sign, small, and always its name. */
+.whose {
+  display: flex;
+  gap: calc(var(--space) * 0.75);
+  align-items: center;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+}
+
+.whose .tile {
+  flex: none;
+  width: var(--count);
+  height: var(--count);
+  padding: 0;
+  border-radius: var(--radius-mark);
+  font-size: var(--font-size-sign);
+  line-height: 1;
+}
+
+.whose > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whose-number {
+  flex: none;
+  white-space: nowrap;
+}
+
 .unread,
 .sign {
   position: absolute;

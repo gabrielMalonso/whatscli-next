@@ -7,46 +7,32 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { describe, initialsOf, partOf, tileOf } from './account.tsx';
+import type { Part } from './account.tsx';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { typeInto } from './conversation/typing.ts';
-import type { Writing, Writings } from './conversation/writing.ts';
+import type { Writings } from './conversation/writing.ts';
 import { Icon } from './list/icons.tsx';
-import type { IconName } from './list/icons.tsx';
 import { List } from './list/List.tsx';
+import type { AllChats } from './list/all.ts';
 import type { ListModel, Lists } from './list/model.ts';
-import { initials } from './list/text.ts';
-import { watch } from './notifications.ts';
+import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
-import { unreadText } from './unread.ts';
-
-/** The state in words, its tone in app.css, and what tells it from a connected one without color. */
-function describe({
-  status,
-  online,
-}: AccountView): [label: string, tone: string, sign?: IconName] {
-  switch (status) {
-    case 'connecting':
-      return ['Conectando', 'waiting', 'clock'];
-    case 'connected':
-      // The runtime answers, but its own connection is not open.
-      return online
-        ? ['Conectada', 'good']
-        : ['Sem WhatsApp', 'waiting', 'alert'];
-    case 'offline':
-      return ['Desconectada', 'bad', 'close'];
-    case 'wrong-account':
-      return ['Conta errada', 'bad', 'blocked'];
-  }
-}
+import { unreadIn, unreadText } from './unread.ts';
+import type { Unread } from './unread.ts';
 
 /** How many chats are unread, in the mark and in words. Nothing at zero. */
 function countOf({ status, unread }: AccountView): [string, string] | null {
   if (status !== 'connected' || unread?.count === 0) return null;
   // A connected account's count can still not be known.
   if (!unread) return ['?', 'conversas não lidas: não se sabe'];
+  return inWords(unread);
+}
+
+function inWords(unread: Unread): [string, string] {
   const count = unreadText(unread);
   return [
     count,
@@ -54,8 +40,39 @@ function countOf({ status, unread }: AccountView): [string, string] | null {
   ];
 }
 
-/** As many as the theme has colors for. */
-const accountColors = 6;
+/** Every account in one list. Its count is only of those that say theirs. */
+function Everything({
+  views,
+  current,
+  onChoose,
+}: {
+  views: readonly AccountView[];
+  current: boolean;
+  onChoose: () => void;
+}) {
+  const unread = unreadIn(views);
+  const count = unread.count ? inWords(unread) : null;
+  const missing = views.flatMap(({ name, online }) => (online ? [] : [name]));
+  const words = [
+    'Todas as contas',
+    count?.[1],
+    missing.length > 0 && `sem contar ${missing.join(', ')}`,
+  ];
+  return (
+    <button
+      type="button"
+      className="account"
+      title={words.filter(Boolean).join(', ')}
+      aria-current={current}
+      onClick={onChoose}
+    >
+      <span className="tile account-all" aria-hidden="true">
+        <Icon name="all" />
+        {count && <span className="unread">{count[0]}</span>}
+      </span>
+    </button>
+  );
+}
 
 /** One account in the bar: its initials. All the rest is in its name and in the hint. */
 function Account({
@@ -82,11 +99,8 @@ function Account({
       aria-current={current}
       onClick={onChoose}
     >
-      <span
-        className={`tile account-${index % accountColors}`}
-        aria-hidden="true"
-      >
-        {initials(account.name) || account.account.slice(-2)}
+      <span className={tileOf(index)} aria-hidden="true">
+        {initialsOf(account)}
         {count && <span className="unread">{count[0]}</span>}
         <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
       </span>
@@ -147,18 +161,15 @@ const showAbove = (notice: HTMLElement | null): void => notice?.showPopover();
 
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
 function Chats({
-  account,
+  parts,
   model,
-  writing,
   clicked,
-  doing,
 }: {
-  account: AccountView;
-  model: ListModel;
-  writing: Writing;
+  /** One account, or all of them for the list of all. */
+  parts: readonly Part[];
+  model: ListModel | AllChats;
   /** Starts at the conversation, which came from a notification. */
   clicked: boolean;
-  doing: Doing;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(clicked);
@@ -174,9 +185,11 @@ function Chats({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const shown = reading || !onePane;
-  const [number, jid] = [account.account, opened?.jid];
+  // The open chat stays with the account it is in, and so does all that is done there.
+  const part = partOf(parts, opened);
+  const [number, jid] = [part?.account.account, opened?.jid];
   useEffect(
-    () => (shown && jid ? watch(number, jid) : undefined),
+    () => (shown && number && jid ? watch(number, jid) : undefined),
     [shown, number, jid],
   );
   useEffect(() => {
@@ -192,10 +205,8 @@ function Chats({
   return (
     <div className={reading ? 'chats reading' : 'chats'}>
       <List
-        account={account}
+        parts={parts}
         model={model}
-        writing={writing}
-        doing={doing}
         box={rows}
         onOpen={() => {
           // The chosen chat is drawn before it gets the keyboard, so what is typed from now
@@ -219,39 +230,49 @@ function Chats({
         >
           <Icon name="back" />
         </button>
-        {opened ? (
+        {opened && part ? (
           <Conversation
-            account={account}
+            account={part.account}
+            whose={parts.length > 1 ? part : null}
             jid={opened.jid}
             title={opened.title}
             messageId={opened.messageId}
             turn={opened.turn}
             shown={shown}
-            people={model.people}
-            writing={writing}
-            doing={doing}
+            people={part.model.people}
+            writing={part.writing}
+            doing={part.doing}
             box={box}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>
         )}
       </main>
-      <LastWords doing={doing} />
+      <div className="words">
+        {parts.map(({ account, doing }) => (
+          <LastWords
+            key={account.account}
+            doing={doing}
+            name={parts.length > 1 ? account.name : null}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
 /** What the last actions did. A problem stays until it is closed. */
-function LastWords({ doing }: { doing: Doing }) {
+function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
   const word = useSyncExternalStore(doing.subscribe, doing.word);
   const problems = useSyncExternalStore(doing.subscribe, doing.problems);
+  const said = (text: string) => (name === null ? text : `${name}: ${text}`);
   return (
-    <div className="words">
+    <>
       {problems.length > 0 && (
         <div className="word problem" role="alert">
           <div>
             {problems.map((text) => (
-              <p key={text}>{text}</p>
+              <p key={text}>{said(text)}</p>
             ))}
           </div>
           <button type="button" onClick={doing.dismiss}>
@@ -261,10 +282,10 @@ function LastWords({ doing }: { doing: Doing }) {
       )}
       {word && (
         <p className="word" role="status">
-          {word}
+          {said(word)}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -285,33 +306,51 @@ export function App({
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
+  const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
+  const several = views.length > 1;
+  const all = several && choice.account === everyAccount;
   const current =
     views.find((view) => view.account === choice.account) ?? views[0];
-  const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
   if (!current) return null;
-  const model = lists.of(current.account);
+  const everything = all
+    ? lists.all(views.map(({ account }) => account))
+    : null;
+  const partFor = (account: AccountView): Part => ({
+    account,
+    index: views.indexOf(account),
+    model: everything?.of(account.account) ?? lists.of(account.account),
+    writing: writings.of(account.account),
+    doing: doings.of(account.account),
+  });
+  const parts = all ? views.map(partFor) : [partFor(current)];
+  const model = everything ?? parts[0]!.model;
   return (
     <div className="layout">
       <nav className="accounts" aria-label="Contas">
+        {several && (
+          <Everything
+            views={views}
+            current={all}
+            onChoose={() => choices.choose(everyAccount)}
+          />
+        )}
         {views.map((view, index) => (
           <Account
             key={view.account}
             account={view}
             index={index}
-            current={view === current}
+            current={!all && view === current}
             onChoose={() => choices.choose(view.account)}
           />
         ))}
       </nav>
       {/* An open conversation stays, and says itself why the account is down. */}
-      {current.status === 'connected' || model.opened ? (
+      {all || current.status === 'connected' || model.opened ? (
         <Chats
-          key={`${current.account} ${choice.clicks}`}
+          key={`${all ? everyAccount : current.account} ${choice.clicks}`}
           clicked={choice.clicked}
-          account={current}
+          parts={parts}
           model={model}
-          writing={writings.of(current.account)}
-          doing={doings.of(current.account)}
         />
       ) : (
         <Details account={current} />

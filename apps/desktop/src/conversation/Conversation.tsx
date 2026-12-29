@@ -8,6 +8,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { RefObject } from 'react';
+import { Whose } from '../account.tsx';
+import type { Part } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
@@ -38,6 +40,8 @@ import './conversation.css';
 
 type Props = {
   account: AccountView;
+  /** Says the account in the header and by the text box, when others are in the same list. */
+  whose: Pick<Part, 'account' | 'index'> | null;
   people: People;
   writing: Writing;
   doing: Doing;
@@ -91,6 +95,7 @@ function late({ status, online, reason }: AccountView): string | null {
 
 function Open({
   account,
+  whose,
   people,
   writing,
   doing,
@@ -383,6 +388,7 @@ function Open({
             )}
           </div>
         </div>
+        {whose && <Whose part={whose} />}
       </header>
       {strip && (
         <div className="strip" role="status">
@@ -441,6 +447,7 @@ function Open({
         </p>
       )}
       <Composer
+        whose={whose}
         writing={writing}
         jid={jid}
         box={box}

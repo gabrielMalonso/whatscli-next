@@ -5,7 +5,7 @@ import { Accounts } from './accounts.ts';
 import type { AccountState } from './bridge.ts';
 import { Everyone } from './conversation/people.ts';
 import { Lists } from './list/model.ts';
-import { Choices, watcher } from './notifications.ts';
+import { Choices, everyAccount, watcher } from './notifications.ts';
 
 const [one, two] = ['12025550100', '12025550150'];
 const jid = '12025550101@s.whatsapp.net';
@@ -46,6 +46,16 @@ test('a click opens its account and chat, also one the list did not read', () =>
   assert.equal(choices.snapshot().clicks, 2);
   choices.choose(one);
   assert.equal(choices.snapshot().clicked, false);
+});
+
+test('with every account on screen, a click opens the chat there, in its account', () => {
+  const { lists, choices } = setup();
+  choices.choose(everyAccount);
+  choices.open(two, jid);
+  assert.equal(choices.snapshot().account, everyAccount);
+  assert.equal(choices.snapshot().clicked, true);
+  const { opened } = lists.all([one, two]);
+  assert.deepEqual([opened?.account, opened?.jid], [two, jid]);
 });
 
 test('a click for an account that is no longer there changes nothing', () => {
