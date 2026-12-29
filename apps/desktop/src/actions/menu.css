@@ -186,8 +186,8 @@
   padding: var(--space) var(--space-large);
   border: 0;
   border-radius: var(--radius-full);
-  background: var(--good);
-  color: var(--background);
+  background: var(--main);
+  color: var(--on-main);
   font: inherit;
 }
 

@@ -1,5 +1,6 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
+import { inBlocks } from './blocks.ts';
 import { Pages, reason } from './pages.ts';
 import { preview, readLatest } from './previews.ts';
 import type { Latest, Preview } from './previews.ts';
@@ -97,7 +98,7 @@ export class ListModel {
   scroll = 0;
   place = 0;
   /** Days change without any message, so the window's focus brings a new one. */
-  now = new Date();
+  now: Date;
 
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   private readonly clock: () => number;
@@ -142,6 +143,7 @@ export class ListModel {
     this.call = call;
     this.people = people;
     this.clock = clock;
+    this.now = new Date(clock());
     people.subscribe(() => this.emit(false));
   }
 
@@ -155,9 +157,12 @@ export class ListModel {
 
   /** Something to draw changed: the items themselves, or only what a row says. */
   private readonly emit = (items = true): void => {
-    if (items) this.built = null;
+    const now = new Date(this.clock());
+    // On another day the chats go under other headings.
+    if (items || now.toDateString() !== this.now.toDateString())
+      this.built = null;
     this.version++;
-    this.now = new Date(this.clock());
+    this.now = now;
     for (const listener of this.listeners) listener();
   };
 
@@ -345,8 +350,8 @@ export class ListModel {
       waiting,
     });
     const chats = (rows: readonly ChatRow[], pinned?: true) =>
-      rows.map((chat): Item => ({
-        type: 'chat',
+      rows.map((chat) => ({
+        type: 'chat' as const,
         key: chatKey(chat.jid),
         chat,
         ...(pinned && { pinned }),
@@ -363,7 +368,11 @@ export class ListModel {
       );
       // Until both are read, a pinned chat would jump, or look like the only one.
       if (!waits && first.length + rest.length)
-        return [...chats(first, true), ...chats(rest)];
+        return inBlocks(
+          [...chats(first, true), ...chats(rest)],
+          (chat) => chat,
+          this.now,
+        );
       // The problem has its own place.
       if (pages.failed) return [];
       if (waits || !pages.complete)

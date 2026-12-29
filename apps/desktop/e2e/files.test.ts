@@ -281,6 +281,8 @@ scenario(
   'a document is saved whole where the person chooses, or not at all',
   async (world) => {
     const page = await world.open();
+    // Room for the document below the message that leads to it.
+    await page.resize(960, 700);
     const [account] = world.accounts;
     // It has no words to search for, so the way to it is a message nearby.
     await goTo(page, chat, 'Só o celular ainda tem este');

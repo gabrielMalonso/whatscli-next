@@ -196,7 +196,7 @@ test('every token that is used exists, and every token of the theme is used', ()
   const used = names(`${theme}\n${all}`, /var\((--[\w-]+)/g);
   const defined = names(theme, /^ +(--[\w-]+):/gm);
   // Set by the piece that uses it, here or in its `style`.
-  const own = names(`${all}\n--ratio: 1`, /(--[\w-]+):/g);
+  const own = names(`${all}\n--ratio: 1; --part: 1`, /(--[\w-]+):/g);
   // Read by the list itself.
   const read = [...defined].filter((name) => name!.startsWith('--row-'));
   assert.deepEqual(
@@ -209,12 +209,81 @@ test('every token that is used exists, and every token of the theme is used', ()
   );
 });
 
+/** What a person can choose as the color of the app: the first is the one of the theme. */
+const mains = [
+  '#21c063',
+  '#22b8b0',
+  '#a78bfa',
+  '#f472a8',
+  '#f59e4b',
+  '#d6c7a1',
+];
+let main = mains[0]!;
+
+/** To Oklab, or back with the inverse of each step, as CSS Color 4 mixes there. */
+const times = (rows: number[][], [x, y, z]: number[]): number[] =>
+  rows.map(([a, b, c]) => a! * x! + b! * y! + c! * z!);
+const toOklab = (rgb: number[]): number[] =>
+  times(
+    [
+      [0.2104542553, 0.793617785, -0.0040720468],
+      [1.9779984951, -2.428592205, 0.4505937099],
+      [0.0259040371, 0.7827717662, -0.808675766],
+    ],
+    times(
+      [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005],
+      ],
+      rgb.map(linear),
+    ).map(Math.cbrt),
+  );
+const fromOklab = (lab: number[]): number[] =>
+  times(
+    [
+      [4.0767416621, -3.3077115913, 0.2309699292],
+      [-1.2684380046, 2.6097574011, -0.3413193965],
+      [-0.0041960863, -0.7034186147, 1.707614701],
+    ],
+    times(
+      [
+        [1, 0.3963377774, 0.2158037573],
+        [1, -0.1055613458, -0.0638541728],
+        [1, -0.0894841775, -1.291485548],
+      ],
+      lab,
+    ).map((value) => value ** 3),
+  ).map((part) => {
+    const value = Math.min(1, Math.max(0, part));
+    return (
+      255 *
+      (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055)
+    );
+  });
+
 /** Red, green and blue, and how much of what is behind they hide. */
 type Color = [number, number, number, number];
 function colorOf(name: string): Color {
   const value = name.startsWith('#')
     ? name
-    : new RegExp(`^  --${name}: ([^;]+);`, 'm').exec(theme)?.[1];
+    : name === 'main'
+      ? main
+      : new RegExp(`^  --${name}: ([^;]+);`, 'm').exec(theme)?.[1];
+  const mix =
+    /^color-mix\(in oklab, var\(--main\) (\d+)%, (#[\da-f]{6})\)$/.exec(
+      value ?? '',
+    );
+  if (mix) {
+    const part = Number(mix[1]) / 100;
+    const [one, other] = [main, mix[2]!].map((color) =>
+      toOklab(colorOf(color).slice(0, 3)),
+    );
+    const [red, green, blue] = fromOklab(
+      one!.map((value, at) => value * part + other![at]! * (1 - part)),
+    );
+    return [red!, green!, blue!, 1];
+  }
   const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
   if (hex) {
     const [red, green, blue] = hex.slice(1).map((part) => parseInt(part, 16));
@@ -237,33 +306,34 @@ const seen = (names: readonly string[]): Color =>
       1,
     ];
   });
+function linear(value: number): number {
+  const part = value / 255;
+  return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+}
 function light(names: readonly string[]): number {
-  const [red, green, blue] = seen(names)
-    .slice(0, 3)
-    .map((value) => value / 255)
-    .map((part) =>
-      part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
-    );
+  const [red, green, blue] = seen(names).slice(0, 3).map(linear);
   return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
 }
 
-test('every text of the theme can be read on what is behind it', () => {
+test('every text of the theme can be read on what is behind it, in each color of the app', () => {
   const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
   const accounts = Array.from({ length: 6 }, (_, at) => `account-${at}`);
   const bubbles = ['incoming', 'own', 'by-agent'];
   const pairs: [behind: string[], texts: string[]][] = [
-    [['background'], ['text', 'text-soft', 'good', 'waiting', 'bad']],
-    [
-      ['background', 'selected'],
-      ['text', 'text-soft', 'good', 'bad'],
-    ],
-    [['surface'], ['text', 'text-soft', 'good', 'waiting', 'bad']],
-    [
-      ['surface', 'selected'],
+    ...['background', 'pane', 'surface'].map((behind): [string[], string[]] => [
+      [behind],
+      ['text', 'text-calm', 'text-soft', 'main-text', 'waiting', 'bad'],
+    ]),
+    ...['background', 'surface'].map((behind): [string[], string[]] => [
+      [behind, 'selected'],
       ['text', 'text-soft', 'waiting', 'bad'],
-    ],
-    [['chosen'], ['chosen-text']],
-    [['good'], ['background']],
+    ]),
+    // A row under the mouse, and the open one.
+    ...[['pane', 'hover'], ['chosen']].map((behind): [string[], string[]] => [
+      behind,
+      ['text', 'text-calm', 'text-soft', 'main-text', 'bad', 'read', 'agent'],
+    ]),
+    [['main'], ['on-main']],
     [['incoming'], [...people, 'text-soft']],
     ...bubbles.map((bubble): [string[], string[]] => [
       [bubble],
@@ -271,19 +341,19 @@ test('every text of the theme can be read on what is behind it', () => {
     ]),
     ...bubbles.map((bubble): [string[], string[]] => [
       [bubble, 'shade'],
-      [...people, 'text', 'message-soft', 'good'],
+      [...people, 'text', 'message-soft', 'main-text'],
     ]),
     [['incoming'], ['waiting']],
     [['own'], ['waiting']],
     [['by-agent'], ['agent']],
     // The initials in the bar: alone, under the mouse, and of the account on screen.
     ...accounts.flatMap((account): [string[], string[]][] => [
-      [['surface', account], ['text-soft']],
-      [['surface', 'hover', account], ['text-soft']],
-      [['surface', 'selected', account], ['text']],
-      // The small sign in a row, in a chosen row, and by the text box.
       [['background', account], ['text-soft']],
-      [['background', 'selected', account], ['text-soft']],
+      [['background', 'hover', account], ['text-soft']],
+      [['background', 'selected', account], ['text']],
+      // The small sign in a row, in a chosen row, and by the text box.
+      [['pane', account], ['text-soft']],
+      [['chosen', account], ['text-calm']],
     ]),
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [
@@ -295,19 +365,30 @@ test('every text of the theme can be read on what is behind it', () => {
       [text],
     ]),
   ];
-  const faint = pairs.flatMap(([behind, texts]) =>
-    texts.flatMap((text) => {
-      const [low, high] = [light(behind), light([...behind, text])].sort(
-        (one, other) => one - other,
-      );
-      const contrast = (high! + 0.05) / (low! + 0.05);
-      // WCAG AA for text of a normal size.
-      return contrast < 4.5
-        ? [`--${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`]
-        : [];
-    }),
-  );
+  const faint = mains.flatMap((color) => {
+    main = color;
+    return pairs.flatMap(([behind, texts]) =>
+      texts.flatMap((text) => {
+        const [low, high] = [light(behind), light([...behind, text])].sort(
+          (one, other) => one - other,
+        );
+        const contrast = (high! + 0.05) / (low! + 0.05);
+        // WCAG AA for text of a normal size.
+        return contrast < 4.5
+          ? [
+              `${color}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
+            ]
+          : [];
+      }),
+    );
+  });
+  main = mains[0]!;
   assert.deepEqual(faint, []);
+});
+
+test('the colors of the app come from one, which is the first of those to choose', () => {
+  assert.ok(theme.includes(`  --main: ${main};`));
+  assert.equal(theme.split(main).length, 3, 'and the state of an account');
 });
 
 test('the window has the color of the theme before anything is drawn', () => {

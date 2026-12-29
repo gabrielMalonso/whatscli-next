@@ -5,7 +5,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import type { RefObject } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
@@ -45,6 +45,32 @@ import { useGiven } from '../sending/given.ts';
 import { TrayView } from '../sending/Tray.tsx';
 import type { Shipping } from '../sending/shipping.ts';
 import './conversation.css';
+
+/** The width of each message of the drawing, and whose it is. */
+const shapes: [part: string, side: string][] = [
+  ['62%', ''],
+  ['44%', 'joined'],
+  ['55%', 'mine'],
+  ['70%', ''],
+  ['38%', 'mine'],
+];
+
+/** While the messages are read: their shape, and words only for who does not see it. */
+const Waiting = () => (
+  <div
+    className="history waiting-messages pattern"
+    role="status"
+    aria-label="Carregando as mensagens…"
+  >
+    {shapes.map(([part, side]) => (
+      <span
+        key={part}
+        className={side}
+        style={{ '--part': part } as CSSProperties}
+      />
+    ))}
+  </div>
+);
 
 type Props = {
   account: AccountView;
@@ -372,9 +398,8 @@ function Open({
             </ShippingContext>
           </MediaScene>
         ) : (
-          <p className="top">
-            {connected && !view.problem && 'Carregando as mensagens…'}
-          </p>
+          // Otherwise a strip above says why there are none.
+          connected && !view.problem && <Waiting />
         )}
         {picks ? (
           <ChoiceBar acts={acts} picks={picks} />

@@ -114,8 +114,8 @@
     margin-bottom: calc((var(--writing) - var(--control)) / 2);
     padding: 0;
     border: 0;
-    background: var(--good);
-    color: var(--background);
+    background: var(--main);
+    color: var(--on-main);
   }
 
   .send:focus-visible {
@@ -123,7 +123,7 @@
   }
 
   .send:disabled {
-    background: var(--selected);
-    color: var(--text-soft);
+    background: var(--chosen);
+    color: var(--main-text);
   }
 }

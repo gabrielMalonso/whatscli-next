@@ -69,15 +69,23 @@ function setup(chats: Record<string, Row[]>) {
   return { lists, list: lists.all([one, two]), asked, down };
 }
 
-/** Whose each row is, and when it was, in the order on screen. */
+const headings = (list: ReturnType<typeof setup>['list']) =>
+  list.items.flatMap((item) => (item.type === 'heading' ? [item.text] : []));
+
+/** Whose each row is, and when it was, in the order on screen, under one heading of time. */
 const shown = (list: ReturnType<typeof setup>['list']) =>
-  list.items.map((item) =>
-    item.type === 'chat'
-      ? `${item.account === one ? 1 : 2} ${item.chat.timestamp}`
-      : item.type === 'found'
-        ? `${item.account === one ? 1 : 2} found ${item.found.brief.timestamp}`
-        : item.text,
-  );
+  list.items
+    .filter(({ key }) => key !== old)
+    .map((item) =>
+      item.type === 'chat'
+        ? `${item.account === one ? 1 : 2} ${item.chat.timestamp}`
+        : item.type === 'found'
+          ? `${item.account === one ? 1 : 2} found ${item.found.brief.timestamp}`
+          : item.text,
+    );
+
+/** Every time here is of long ago. */
+const old = 'heading:Mais antigas';
 
 const many = (account: string, count: number, from: number): Row[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -100,20 +108,20 @@ test('chats of every account stand by time, and one person in two stays two chat
   await settle();
   assert.deepEqual(shown(list), ['1 50', '2 40', '1 30', '2 20']);
   const keys = list.items.map(({ key }) => key);
-  assert.equal(new Set(keys).size, 4);
+  assert.equal(new Set(keys).size, 5);
 
   // Opening one opens only that one, in its account.
-  list.pick(keys[3]!);
+  list.pick(keys[4]!);
   assert.deepEqual(
     [list.opened?.account, list.opened?.jid, list.active],
-    [two, vera, 3],
+    [two, vera, 4],
   );
   const opened = list.openedSnapshot();
-  list.pick(keys[3]!);
+  list.pick(keys[4]!);
   assert.equal(list.openedSnapshot(), opened);
-  list.pick(keys[0]!);
-  assert.deepEqual([list.opened?.account, list.active], [one, 0]);
-  assert.equal(list.move(1), 1);
+  list.pick(keys[1]!);
+  assert.deepEqual([list.opened?.account, list.active], [one, 1]);
+  assert.equal(list.move(1), 2);
   hide();
 });
 
@@ -131,7 +139,39 @@ test('the pinned chats of every account stand first, the last one pinned at the 
   });
   const hide = list.show();
   await settle();
-  assert.deepEqual(shown(list), ['1 10', '2 30', '1 20', '2 95', '1 90']);
+  assert.deepEqual(shown(list), [
+    'Fixadas',
+    '1 10',
+    '2 30',
+    '1 20',
+    '2 95',
+    '1 90',
+  ]);
+  assert.deepEqual(headings(list), ['Fixadas', 'Mais antigas']);
+  hide();
+});
+
+test('the headings are of the chats of every account together', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const { list } = setup({
+    [one]: [
+      { jid: '1@g.us', at: now },
+      { jid: '2@g.us', at: 20 },
+    ],
+    [two]: [
+      { jid: '1@g.us', at: now - 1 },
+      { jid: '2@g.us', at: 10, pinnedAt: 1 },
+    ],
+  });
+  const hide = list.show();
+  await settle();
+  const [, , today] = shown(list);
+  assert.equal(today, 'Hoje');
+  assert.deepEqual(headings(list), ['Fixadas', 'Hoje', 'Mais antigas']);
+  // A row is found under its heading, in the account it is of.
+  const row = list.items.findLast(({ type }) => type === 'chat')!;
+  list.pick(row.key);
+  assert.deepEqual([list.opened?.account, list.opened?.jid], [one, '2@g.us']);
   hide();
 });
 
@@ -154,8 +194,8 @@ test('each account is read as far as the screen needs, and no further', async ()
     list.look(list.items.length - 10, list.items.length);
     await settle();
   }
-  const times = list.items.map((item) =>
-    item.type === 'chat' ? item.chat.timestamp! : 0,
+  const times = list.items.flatMap((item) =>
+    item.type === 'chat' ? [item.chat.timestamp!] : [],
   );
   assert.equal(times.length, 500);
   assert.deepEqual(

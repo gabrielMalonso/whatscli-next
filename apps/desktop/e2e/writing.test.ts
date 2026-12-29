@@ -109,7 +109,9 @@ scenario(
     // The keys that scroll are still for the messages.
     const top = () =>
       page.run(
-        () => document.querySelector('[aria-label="Mensagens"]')!.scrollTop,
+        () =>
+          document.querySelector('[role=region][aria-label="Mensagens"]')!
+            .scrollTop,
       );
     const before = await top();
     await page.press('PageUp');
