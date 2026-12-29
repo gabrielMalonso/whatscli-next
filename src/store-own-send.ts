@@ -4,7 +4,7 @@ import type { WAMessageKey, WAMessageUpdate } from 'baileys';
 import { chatKind } from './identity.js';
 import { isPersonMessage } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
-import { isSendOperation } from './store-types.js';
+import { actsOnMessage, isSendOperation } from './store-types.js';
 import type { RequestRecord } from './store-types.js';
 
 /** What the activity of this CLI's own sends needs from the store. */
@@ -23,9 +23,7 @@ const destination = ({ operation, route }: RequestRecord): string =>
   route?.status === 'proven' ? route.jid : operation.jid;
 
 const isMessage = ({ operation }: RequestRecord): boolean =>
-  isSendOperation(operation) &&
-  operation.kind !== 'react' &&
-  operation.kind !== 'delete';
+  isSendOperation(operation) && !actsOnMessage(operation);
 
 /**
  * A message this CLI sent moves its chat, as in WhatsApp, once there is evidence
@@ -56,9 +54,9 @@ export class OwnSendActivity {
    * A group reports only per-participant receipts, never a message status. Any
    * device's receipt for a message this CLI sent proves the server accepted
    * it, and says nothing about the other members. It counts when the server's own
-   * answer was missed: a reaction may then show, a deletion take effect, and a
-   * message move the chat's activity, while the request's `acceptance` of a message
-   * still waits for that answer.
+   * answer was missed: a reaction may then show, a deletion or an edit take effect,
+   * and a message move the chat's activity, while the request's `acceptance` of a
+   * message still waits for that answer.
    */
   groupReceipt({ remoteJid: jid, id, fromMe }: WAMessageKey): void {
     if (fromMe !== true || !id || !jid?.endsWith('@g.us')) return;
@@ -68,8 +66,7 @@ export class OwnSendActivity {
     if (
       requests.some(
         ({ operation, acceptance }) =>
-          (operation.kind === 'react' || operation.kind === 'delete') &&
-          acceptance === 'unknown',
+          actsOnMessage(operation) && acceptance === 'unknown',
       )
     )
       this.store.updateMessage({
@@ -133,16 +130,29 @@ export class OwnSendActivity {
     store.set('store-repair', marker, { at: Date.now(), ...filled });
   }
 
-  /** Whether this is a deletion this CLI sent that the server did not accept yet. */
-  awaitsDeletion({ id, fromMe }: WAMessageKey): boolean {
-    return (
-      fromMe === true &&
-      !!id &&
-      this.requests(id).some(
-        ({ operation, acceptance }) =>
-          operation.kind === 'delete' && acceptance === 'unknown',
+  /** The request of a deletion or an edit this CLI sent. */
+  change(
+    { id, fromMe }: WAMessageKey,
+    kind: 'delete' | 'edit',
+  ): RequestRecord | undefined {
+    return fromMe && id
+      ? this.requests(id).find(({ operation }) => operation.kind === kind)
+      : undefined;
+  }
+
+  /** When each edit of this message was asked for, of those not known to be accepted. */
+  waitingEdits(jid: string, id: string): number[] {
+    return this.store
+      .statement(
+        `SELECT json FROM requests WHERE json_extract(json,'$.operation.kind')='edit'
+          AND json_extract(json,'$.target.jid')=? AND json_extract(json,'$.target.id')=?
+          AND json_extract(json,'$.acceptance')='unknown'`,
       )
-    );
+      .all(jid, id)
+      .flatMap((row) => {
+        const { operation } = decode<RequestRecord>(String(row.json));
+        return operation.kind === 'edit' ? operation.at : [];
+      });
   }
 
   private requests(id: string): RequestRecord[] {

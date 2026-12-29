@@ -13,6 +13,7 @@ import {
   ownDevicesPatch,
   ownDevicesTarget,
 } from './delete-message.js';
+import { editContent, editTarget } from './edit-message.js';
 import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -42,6 +43,7 @@ type WriteCommand = Extract<
       | 'send'
       | 'react'
       | 'delete'
+      | 'edit'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
@@ -356,6 +358,37 @@ export function chatWrites({
           {
             ...sendPreparation,
             target: () => deletionTarget(store, jid, target, clock.now()),
+          },
+        );
+      }
+      case 'edit': {
+        const { jid, target, text } = command;
+        const find = () => editTarget(store, jid, target, text, clock.now());
+        const operation = { kind: 'edit' as const, jid, target, text, at: 0 };
+        return perform(
+          state,
+          store,
+          command.key,
+          operation,
+          () => {
+            validateTarget(jid, true);
+            // Nobody should wait for the route only to hear a refusal.
+            find();
+          },
+          async (messageId, destination, record) =>
+            connected().sendMessage(
+              destination,
+              editContent(record.operation, deletedKey(record.target!)),
+              { messageId: messageId!, ...peerRecipient(record) },
+            ),
+          {
+            ...sendPreparation,
+            target: () => find().target,
+            // Its time is the one other devices see: after the route.
+            finish: () => {
+              const { target: _, ...taken } = find();
+              return { ...operation, ...taken };
+            },
           },
         );
       }
