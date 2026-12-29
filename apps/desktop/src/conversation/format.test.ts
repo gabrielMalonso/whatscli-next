@@ -154,6 +154,7 @@ test('a long text without an address costs little', () => {
   for (const part of [
     'a',
     'a.',
+    'a.b ',
     'a-',
     'a@',
     'a@b.',
