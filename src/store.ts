@@ -183,7 +183,7 @@ export class Store {
     isEdited: (key) => this.stored.isEdited(key),
     storesId: (jid, id) => this.stored.storesId(jid, id),
   });
-  private readonly ranges = new MessageRanges({
+  readonly ranges = new MessageRanges({
     ...this.records,
     visibleMessage: (message) => this.stored.visibleMessage(message),
     deletion: (key) => this.stored.deletion(key),

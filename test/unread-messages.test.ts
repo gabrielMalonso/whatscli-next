@@ -239,15 +239,15 @@ test('only messages with their own bubble count', () =>
     store.db.exec("UPDATE message_arrivals SET excluded=0 WHERE id='extra1'");
     assert.deepEqual(count(store), exactly(2));
     assert.equal(store.latestIncoming(pn)?.id, 'extra2');
-    // A mark names it all the same.
+    // A mark does not name it either: WhatsApp Web has it as a system notice.
     arrive(
       store,
       message(pn, 'pin', base + 30, { message: { pinInChatMessage: { key } } }),
       false,
     );
     assert.deepEqual(
-      store.chatReadRange(pn)?.messages?.map((one) => one.key?.id),
-      ['pin'],
+      store.chatReadRange(pn)?.messages?.some((one) => one.key?.id === 'pin'),
+      false,
     );
   }));
 
