@@ -210,7 +210,7 @@ export class Page {
     });
   }
 
-  /** Types into what has the keyboard, one key at a time. */
+  /** Types into what has the keyboard, one key at a time. In CI, `ç` does not come out. */
   async type(text: string): Promise<void> {
     await this.act({
       type: 'key',
