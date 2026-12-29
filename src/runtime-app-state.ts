@@ -7,6 +7,7 @@ import {
   starAction,
 } from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
+import { noteSyncedPatch } from './chat-changes.js';
 import type { Store } from './store.js';
 
 type Source = {
@@ -17,6 +18,8 @@ type Source = {
     | 'recordAppStateChatAction'
     | 'chatPins'
     | 'stars'
+    | 'get'
+    | 'set'
   >;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
@@ -31,6 +34,16 @@ type OwnPatch = {
   response?: AppStatePatchResponse;
   /** For a patch that goes along with that of the request, whose answer is not its own. */
   accepted?: ((response: AppStatePatchResponse) => void) | undefined;
+};
+
+/** One patch for the state of a chat, in the list that `sendChanges` sends. */
+export type ChatPatch = {
+  key: string;
+  /** Asked for right before it leaves; nothing when it must not leave any more. */
+  patch: () => WAPatchCreate | undefined;
+  accepted?: OwnPatch['accepted'];
+  /** With what WhatsApp answered, or with the error when no usable answer came. */
+  done: (error: unknown, response?: AppStatePatchResponse) => void;
 };
 
 /**
@@ -114,6 +127,7 @@ export function appStateEvidence({
     const stars = mutations.flatMap((mutation) => starAction(mutation) ?? []);
     persistAs(token, () =>
       store.transaction(() => {
+        for (const mutation of mutations) noteSyncedPatch(store, mutation);
         for (const action of actions) store.recordAppStateChatAction(action);
         for (const { jid, pinned, timestamp } of pins)
           store.chatPins.changed(jid, pinned, version, timestamp);
@@ -154,5 +168,23 @@ export function appStateEvidence({
       );
     return response;
   }
-  return { observeAppState, sendChatPatch, withDeletionAuthors };
+  /**
+   * The one place that sends the changes of archive, read and pin, which are all
+   * in the same collection. One patch each, in order: the SDK takes no list yet.
+   */
+  async function sendChanges(changes: ChatPatch[]): Promise<void> {
+    for (const { key, patch, accepted, done } of changes) {
+      const next = patch();
+      if (!next) continue;
+      let error: unknown;
+      let response: AppStatePatchResponse | undefined;
+      try {
+        response = await sendChatPatch(key, next, accepted);
+      } catch (cause) {
+        error = cause;
+      }
+      done(error, response);
+    }
+  }
+  return { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors };
 }

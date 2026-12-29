@@ -79,9 +79,9 @@ node dist/src/cli.js read --jid '12025550101@s.whatsapp.net' --key 'example-read
 
 - **`PRECONDITION_FAILED`** with `details.precondition: "if-latest-incoming"`: nothing changed (`--key` unused). Run `details.next` (`incoming --jid JID --after <guarded-id>`), read all messages, page with `--after <last-listed-id>` while `truncated: true`, wait if any has `available: false`, then run `details.retry` with `<last-listed-id>` filled in (never copy `details.latestIncoming.id` blindly).
 - **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during/after the mutation. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g., `unread` with a new key). Do not repeat the original command.
-- **`archive`/`unarchive` with `feedback.stateObservation: "accepted"`**: done; `localChat.archived` shows the value with `archivedBasis.source: "server-accepted"`. `"pending"` means the server's acceptance was not confirmed: inspect later, do not repeat.
+- **`archive`/`unarchive` with `feedback.stateObservation: "accepted"`**: done; `localChat.archived` shows the value with `archivedBasis.source: "server-accepted"`. `"pending"` means the server's acceptance was not confirmed: while `request.queue.status` is `"queued"` the runtime still tries it, so inspect `request --key` later and do not repeat. `"stopped"` says why it was given up ([changes that wait](chat-state.md#changes-that-wait-for-whatsapp)).
 
-- **`read` with `feedback.stateObservation: "accepted"`**: done; `localChat.unread` is `false` with `unreadBasis`. `"pending"` with `serverResponse: "version-matched"` means a message the command did not cover may be unread: run the `incoming --after` loop, then decide on a new `read` with a new key. With any other response, inspect later and do not repeat.
+- **`read` with `feedback.stateObservation: "accepted"`**: done; `localChat.unread` is `false` with `unreadBasis`. `"pending"` with `serverResponse: "version-matched"` means a message the command did not cover may be unread: run the `incoming --after` loop, then decide on a new `read` with a new key. With any other response it is still tried, as for `archive`: inspect later and do not repeat.
 
 ## 6. Follow refusals
 

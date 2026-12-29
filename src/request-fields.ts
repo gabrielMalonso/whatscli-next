@@ -73,3 +73,28 @@ export function exactMessage(value: unknown, label: string): MessageSelector {
         }),
   };
 }
+
+/** Response option only, like `waitAckMs`: a key repeated without it is the same change. */
+export function queuedAnswer({ queued }: Record<string, unknown>): {
+  queued?: true;
+} {
+  if (queued !== undefined && queued !== true)
+    throw new CommandError('INVALID_ARGUMENT', 'queued must be true');
+  return queued ? { queued } : {};
+}
+
+/** Upper bound for the optional, response-only acceptance wait on sends. */
+export const MAX_WAIT_ACK_MS = 30000;
+/** Response option only: never part of the immutable operation or its idempotency comparison. */
+export type AckWaitOption = { waitAckMs?: number };
+export function ackWait(value: Record<string, unknown>): AckWaitOption {
+  if (value.waitAckMs === undefined) return {};
+  const waitAckMs = integer(
+    value.waitAckMs,
+    0,
+    MAX_WAIT_ACK_MS,
+    `waitAckMs must be an integer from 0 to ${MAX_WAIT_ACK_MS}`,
+  );
+  // Zero keeps the exact immediate response; it is not forwarded as a wait.
+  return waitAckMs === 0 ? {} : { waitAckMs };
+}

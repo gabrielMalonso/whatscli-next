@@ -213,6 +213,22 @@ export function patchResponse(
       };
 }
 
+/**
+ * Whether WhatsApp refused the patch itself, so that the same one would be
+ * refused again. The SDK puts the server's code in `data`, and never there for
+ * a timeout or a lost connection. A conflict, or too many requests, passes.
+ */
+export function isRefusal(error: unknown): boolean {
+  const code =
+    error instanceof Error && 'data' in error ? error.data : undefined;
+  return (
+    typeof code === 'number' &&
+    code >= 400 &&
+    code < 500 &&
+    ![408, 409, 429].includes(code)
+  );
+}
+
 /** The answer as a request keeps it. Undefined for one that no patch of the CLI can get. */
 export function recordedResponse({
   collection,

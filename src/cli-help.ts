@@ -1,4 +1,4 @@
-import { MAX_WAIT_ACK_MS } from './protocol.js';
+import { MAX_WAIT_ACK_MS } from './request-fields.js';
 
 /** The JSON command reference, also returned for --help and -h anywhere before --. */
 export function help(): Record<string, unknown> {

@@ -393,8 +393,9 @@ test('late echoes cannot replace a newer request or an independent observation',
       });
       if (independent)
         f.ev.emit('chats.update', [{ id: jid, archived: false }]);
-      else
-        await f.runtime.execute({
+      const second =
+        !independent &&
+        f.runtime.execute({
           command: 'archive',
           jid,
           value: false,
@@ -402,6 +403,7 @@ test('late echoes cannot replace a newer request or an independent observation',
         });
       release();
       await first;
+      await second;
       const chat = await f.view();
       if (independent) {
         assert.equal(chat.archived, false);

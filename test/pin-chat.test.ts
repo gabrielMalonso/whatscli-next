@@ -387,7 +387,7 @@ test('a database from before the pins were kept answers with what WhatsApp said'
   }
 });
 
-test('a pin that hangs holds back only another pin', async () => {
+test('a pin that hangs holds back the other changes, as in the SDK, and loses none', async () => {
   let answer = () => {};
   const f = fixture({
     seed,
@@ -404,10 +404,11 @@ test('a pin that hangs holds back only another pin', async () => {
     await settled();
     const waiting = f.send(pin(bia));
     assert.deepEqual(await f.send(pin(ana)), done);
-    await f.send(pin(ana, false));
-    assert.equal(f.patches.length, 3);
+    const unpinning = f.send(pin(ana, false));
+    assert.equal(f.patches.length, 2);
     answer();
-    await Promise.all([hanging, waiting]);
+    await Promise.all([hanging, waiting, unpinning]);
+    assert.equal(f.patches.length, 4);
     assert.equal((await pinned(f)).length, 2);
   } finally {
     await f.close();

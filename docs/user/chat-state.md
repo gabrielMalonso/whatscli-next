@@ -68,7 +68,7 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 
 - **`read`**: with `feedback.serverResponse: "version-matched"` the chat counts as read: `unread` is `false`, `unreadBasis` says why, `pending.unread` is gone, and `feedback.stateObservation` is `"accepted"`. WhatsApp often sends no observation afterwards. It holds only for the messages the command covered; see [read answer](#read-answer). Otherwise the intent stays pending until an SDK observation arrives.
 - **`unread`**: the intent stays pending until an independent SDK observation arrives.
-- **`archive` / `unarchive`**: WhatsApp never echoes this device's own app-state patch back to it, so the server's acceptance is the last evidence that arrives. With `feedback.serverResponse: "version-matched"` the requested value is in effect at once: `archived` shows it, `archivedBasis.source` is `"server-accepted"`, `pending.archived` is gone, and `feedback.stateObservation` is `"accepted"`. Treat the chat as archived (or unarchived); no observation will follow. With `"response-received"` or `"unknown"`, the intent stays pending. Archiving a [pinned chat](../internals/overview.md#pinned-chats) then unpins it, as WhatsApp Web does.
+- **`archive` / `unarchive`**: WhatsApp never echoes this device's own app-state patch back to it, so the server's acceptance is the last evidence that arrives. With `feedback.serverResponse: "version-matched"` the requested value is in effect at once: `archived` shows it, `archivedBasis.source` is `"server-accepted"`, `pending.archived` is gone, and `feedback.stateObservation` is `"accepted"`. Treat the chat as archived (or unarchived); no observation will follow. With `"response-received"` or `"unknown"`, the intent stays pending and is [tried again](#changes-that-wait-for-whatsapp). Archiving a [pinned chat](../internals/overview.md#pinned-chats) then unpins it, as WhatsApp Web does.
 
 | Field                       | Values & meaning                                                                                                                                                                |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -81,6 +81,25 @@ After a mutation, the affected field (`archived` or `unread`) becomes `null` wit
 
 - `request.appStateResponse` persists the server response metadata and is inspectable via `request --key KEY`; `events --kind chat-archive-effective` lists each accepted or derived archive state, and `events --kind chat-read-effective` each accepted read.
 - Boolean and `not-true` `chats` filters include pending intents (`matchedBy.FIELD: "pending-intent"`) and accepted or derived archive state (`matchedBy.archived: "server-accepted" | "own-send"`) and an accepted read (`matchedBy.unread: "server-accepted"`) by default. Use `--observed-only` to match only SDK observations.
+
+## Changes that wait for WhatsApp
+
+`archive`, `unarchive`, `read` and `unread` answer after the first patch, with WhatsApp's confirmation or without it. Without it, the runtime **keeps trying by itself**, so a change you were told is `uncertain` can still take effect later. `request.queue`, in the answer and in `request --key KEY`, says how it stands. A confirmed change has no `queue`: `appStateResponse.status` is `"version-matched"`.
+
+| `queue.status` | Meaning                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `"queued"`     | Asked for and **not confirmed**. It is still tried; `nextAttemptAt` (Unix ms) is the next time, when it is known. Do not repeat it. |
+| `"observed"`   | WhatsApp showed the requested state before any patch was confirmed. Nothing more is sent.                                           |
+| `"superseded"` | A newer change of the same chat and state (`supersededBy`, its key) took its place.                                                 |
+| `"stopped"`    | Given up, for `reason`. Read the chat and decide again, with a new key.                                                             |
+
+- `queue.attempts` counts the patches that left. With `0`, WhatsApp was never asked. With more, a `superseded` or `stopped` change may still have had its effect: `chat` shows what is known.
+- **Reasons**: `newer-incoming` (a message arrived after the intent), `state-changed` (another device changed or read the chat, or a message you sent unarchived it), `refused` (WhatsApp refuses this change), or that of a check that no longer holds, such as `unavailable-incoming`, `recipient-not-allowed`, `mapping-conflict`, `archived-chat` or `too-many-pinned`.
+- **The message check is repeated right before every patch.** It uses `--if-latest-incoming`, or without it, the last incoming message stored when you asked.
+- **When it tries**: 1 s after the first failure, then twice as long each time, up to 1 h; and on a new connection or after a restart, once the messages that waited while offline arrived. If delivery of those [stalls](../operations/runtime.md#receive-continuity-and-protocol-signals), it waits.
+- An ended change is never tried again, and its key always returns the same record. Requests recorded before this version have no `queue` and are not tried again.
+- `chat` and `chats` show a waiting change as `pending`, never as the state. Once it stops, `pending` is gone, and the state is what was observed before, or `null` when it is no longer certain.
+- Messages, reactions and every other send are **never** tried again.
 
 ## Archive answer
 

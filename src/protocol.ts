@@ -13,8 +13,15 @@ import { mediaFile } from './media-request.js';
 import type { MediaRequest } from './media-request.js';
 import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
-import { exactMessage, integer, record, string } from './request-fields.js';
-import type { MessageSelector } from './request-fields.js';
+import {
+  ackWait,
+  exactMessage,
+  integer,
+  queuedAnswer,
+  record,
+  string,
+} from './request-fields.js';
+import type { AckWaitOption, MessageSelector } from './request-fields.js';
 
 export { record };
 export type { MessageSelector };
@@ -61,10 +68,6 @@ export function hasOf(value: unknown): MessageHas {
 const messageIncludes = ['media-preview', 'receipt-people'] as const;
 /** Profile pictures in one request: more than a screen of a list shows. */
 const MAX_PICTURES = 50;
-/** Upper bound for the optional, response-only acceptance wait on sends. */
-export const MAX_WAIT_ACK_MS = 30000;
-/** Response option only: never part of the immutable operation or its idempotency comparison. */
-export type AckWaitOption = { waitAckMs?: number };
 /** Parsing leaves it only in a command that waits, so no list of them is needed. */
 export const ackWaitOf = (command: Command): number | undefined =>
   (command as AckWaitOption).waitAckMs;
@@ -179,6 +182,7 @@ export type Command =
       key: string;
       jid: string;
       value: boolean;
+      queued?: true;
     }
   | ({
       /** Over the socket only: the CLI has no command for it. */
@@ -223,6 +227,8 @@ export type Command =
       value: boolean;
       /** Proceed only if this is the latest stored incoming message ID; null means none. */
       ifLatestIncoming?: string | null;
+      /** Over the socket only: answers once the change is saved, before WhatsApp confirms it. */
+      queued?: true;
     };
 
 export function object(value: unknown): Record<string, unknown> {
@@ -233,18 +239,6 @@ export function object(value: unknown): Record<string, unknown> {
 
 /** Journal kinds are fixed internal labels and SDK event names, e.g. messages.upsert. */
 export const eventKind = /^[A-Za-z0-9._-]{1,64}$/;
-
-function ackWait(value: Record<string, unknown>): AckWaitOption {
-  if (value.waitAckMs === undefined) return {};
-  const waitAckMs = integer(
-    value.waitAckMs,
-    0,
-    MAX_WAIT_ACK_MS,
-    `waitAckMs must be an integer from 0 to ${MAX_WAIT_ACK_MS}`,
-  );
-  // Zero keeps the exact immediate response; it is not forwarded as a wait.
-  return waitAckMs === 0 ? {} : { waitAckMs };
-}
 
 function chatFilters(value: Record<string, unknown>): ChatFilters {
   const filters: ChatFilters = {};
@@ -707,6 +701,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
         value: value.value,
+        ...queuedAnswer(value),
       };
     case 'archive':
     case 'mark-read': {
@@ -725,6 +720,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
               ),
             }
           : {}),
+        ...queuedAnswer(value),
       };
     }
     case 'incoming':
