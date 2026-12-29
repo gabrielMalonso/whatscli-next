@@ -84,7 +84,7 @@ export function ShipmentBody({ message }: { message: Message }) {
         <Icon name="file" label="Documento" />
       )}
       <span className="file" dir="auto">
-        {name}
+        <span className="selectable">{name}</span>
       </span>
       <span className="size">{size(blob.size)}</span>
       <div className="actions">{state}</div>

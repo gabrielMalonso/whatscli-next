@@ -66,7 +66,7 @@ export function Document({ message }: { message: Message }) {
   ].filter(Boolean);
   const name = (
     <span className="file" dir="auto">
-      {nameOf(message)}
+      <span className="selectable">{nameOf(message)}</span>
     </span>
   );
   return (
