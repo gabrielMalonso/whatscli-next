@@ -23,7 +23,7 @@ Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not y
 
 - On the screen of an account, its color is that of the whole app.
 - In "Todas", the screen has the color of the app. The open chat has that of the account that answers: its row, the messages, the text box, and the menus and windows that open from it.
-- The sign of an account always has its color, with its count, in the bar, the rows and the settings.
+- The sign of an account always has its color, with its count, in the bar, the rows and the settings. In the bar, its [picture](media.md#profile-pictures) takes the place of the letters.
 
 The state of a connection stays green, yellow or red. The color is never the only sign: the name of the account stays wherever [it has to be](../../../docs/decisions.md).
 

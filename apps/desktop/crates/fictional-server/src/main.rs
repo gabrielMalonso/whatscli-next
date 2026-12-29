@@ -84,6 +84,7 @@ async fn main() -> Result<(), Failure> {
     println!("!mention (your newest message of now in each chat mentions someone),");
     println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
     println!("person does), !unpin Name,");
+    println!("!face 0 to 3 (another picture of the account), !face (none),");
     println!("!older (quotes only what has text, and knows neither --has nor the texts of chats),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -144,6 +145,7 @@ fn obey(world: &mut World, order: &str) -> bool {
         "pin" => return world.notice_pin(rest, true, true),
         "pinned" => return world.notice_pin(rest, false, true),
         "unpin" => return world.notice_pin(rest, true, false),
+        "face" => return world.set_face(rest),
         "split" => world.set_joined(false),
         "join" => world.set_joined(true),
         _ => return false,

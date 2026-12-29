@@ -10,6 +10,7 @@ import type {
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import type { Observability } from './observability.js';
 import { isUnreadCount } from './output.js';
+import { ownJids } from './own-jids.js';
 import { ownRead } from './own-read.js';
 import type { PendingChatState, Store } from './store.js';
 
@@ -283,6 +284,12 @@ export function recordChatEvents(
       current.ws.on(`CB:receipt,type:${type}`, (node: BinaryNode) =>
         persistAll(() => store.voicePlays.receipt(node, me())),
       );
+    // The SDK leaves this one out. It says only that the account's own picture is another now, or gone.
+    current.ws.on('CB:notification,type:account_sync', (node: BinaryNode) => {
+      const [id] = ownJids(me());
+      if (id && getBinaryNodeChild(node, 'picture'))
+        persistAll(() => pictureNotice({ id, imgUrl: 'changed' }));
+    });
     current.ws.on('CB:ack,class:message', (node: BinaryNode) => {
       const { from, id, error } = node.attrs;
       // The SDK knows a refusal in both forms.

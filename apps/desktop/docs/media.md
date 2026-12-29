@@ -71,14 +71,14 @@ The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-taur
 
 ## Profile pictures
 
-`src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, and the windows. The initials are there at once. The picture is drawn over them, in the same place, so nothing moves.
+`src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, and the windows. The initials are there at once. The picture is drawn over them, in the same place, so nothing moves. `src/AccountPicture.tsx` does the same with an account's own picture in the bar, under its count and state. Where an account only says whose a chat is, it keeps its letters: two accounts can have the same picture.
 
 - **Only those on screen are asked for**, once they stay there for a moment, up to 50 in one [`profile-pictures`](../../../docs/internals/overview.md#profile-pictures). The runtime answers at once with what it has, and asks WhatsApp slowly for the others: while it does, the app asks again every 2 seconds.
 - **A change** shows within 5 minutes on screen. Nobody tells the app of it, so it asks the runtime again, which has its own copy and knows. Nothing is asked while the window is hidden.
 - **Each account has its own**: the same person can show a picture to one and not to another.
-- **In memory only**, up to 8 MB for all accounts, without what is drawn. When an account disconnects, those of it that are not drawn leave.
+- **In memory only**, up to 8 MB for all accounts, without what is drawn. When an account disconnects, those of it that are not drawn leave. So the bar keeps the last picture of a disconnected account until the app ends.
 - **What reaches the page** is a JPEG by its first bytes, as a `blob:` address. Anything else leaves the initials.
-- **An older runtime** refuses the request: the initials stay, and it is not asked again until it reconnects.
+- **An older runtime** refuses the request: the initials stay, and it is not asked again until it reconnects. One that knows pictures but not the account's own says `not-observed` for it: that one too waits until the account reconnects.
 
 It is the small picture of WhatsApp, about 96 pixels, so it is a little soft in the panel.
 

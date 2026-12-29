@@ -150,6 +150,16 @@ strong {
   font-weight: var(--font-weight-strong);
 }
 
+/* The picture or the initials of an account, in all of its tile. */
+.account-picture {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-top: inherit;
+  border-radius: inherit;
+}
+
 .account-all {
   padding-top: 0;
 }

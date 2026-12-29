@@ -13,6 +13,8 @@ import { join } from 'node:path';
 import type { WASocket } from 'baileys';
 import { chatKind } from './identity.js';
 import type { KeeperIO } from './media-keeper.js';
+import { ownJids } from './own-jids.js';
+import type { Account } from './own-jids.js';
 import {
   createPrivateFile,
   ensurePrivateDirectory,
@@ -69,6 +71,8 @@ type Source = {
   /** Connected, and done with what waited while offline. */
   ready(): boolean;
   connected(): Pick<WASocket, 'profilePictureUrl'>;
+  /** The linked account, which has a picture too. */
+  me(): Account;
 };
 
 class DownloadError extends Error {
@@ -138,7 +142,7 @@ export class ProfilePictures {
     /** Both JIDs of who is wanted: a person is asked for once. */
     const covered = new Set<string>();
     const pictures = [...new Set(jids)].map((jid): Picture => {
-      const halves = this.store.halves(jid);
+      const halves = this.halves(jid);
       const row = this.row(halves);
       const data = row?.sha256 ? this.read(row.sha256) : undefined;
       const coming =
@@ -183,7 +187,7 @@ export class ProfilePictures {
     if (!jid || (imgUrl !== 'changed' && imgUrl !== 'removed')) return;
     // WhatsApp can name a contact by a hash instead, which says nothing here.
     if (!['direct', 'group'].includes(chatKind(jid))) return;
-    const halves = this.store.halves(jid);
+    const halves = this.halves(jid);
     // The one on its way may be from before.
     if (this.current && halves.includes(this.current.jid))
       this.current.overtaken = true;
@@ -257,10 +261,18 @@ export class ProfilePictures {
     return age < 0 || age >= (row.sha256 ? KEPT_FOR : NONE_FOR);
   }
 
-  /** Never a way to look strangers up: only who this account has seen. */
+  /** Both JIDs of a proven person, or of the account, whose credentials name them. */
+  private halves(jid: string): string[] {
+    const own = ownJids(this.source.me());
+    return own.length > 1 && own.includes(jid) ? own : this.store.halves(jid);
+  }
+
+  /** Never a way to look strangers up: only the account itself and who it has seen. */
   private observed(halves: string[]): boolean {
+    const own = ownJids(this.source.me());
     return halves.some(
       (jid) =>
+        own.includes(jid) ||
         this.met.has(jid) ||
         this.store.db
           .prepare(
@@ -428,7 +440,7 @@ export class ProfilePictures {
     const sha256 = picture && this.write(picture);
     const old: string[] = [];
     this.store.transaction(() => {
-      for (const half of this.store.halves(jid)) {
+      for (const half of this.halves(jid)) {
         const row = this.row([half]);
         if (row?.sha256) old.push(row.sha256);
         this.run('DELETE FROM profile_pictures WHERE jid=?', half);

@@ -123,18 +123,18 @@ A message pinned in a chat shows at its top for everyone in it. It is not a [pin
 
 ### Profile pictures
 
-The small picture of people and groups, for a client that draws a list. The CLI has no command for it: a picture says nothing that an agent acts on.
+The small picture of people, groups and the account itself, for a client that draws a list. The CLI has no command for it: a picture says nothing that an agent acts on.
 
 - **Request**: `{"id", "command": "profile-pictures", "jids": [...]}`, with 1 to 50 JIDs. Ask for those on screen, not for the whole list.
 - **Answer**: at once, `data: {pictures, paused, retryAt?}`, with one row for each distinct JID, in the order asked:
   - `{jid, state: "kept", at, mimetype: "image/jpeg", data}`: the picture in base64, up to 64 KiB, and when WhatsApp gave it, in milliseconds. `outdated: true`: WhatsApp said that there is another one now.
   - `{jid, state: "none", at}`: at that time the person or group had none, or did not show it to this account. WhatsApp does not always say which.
-  - `{jid, state: "unknown"}`: nothing is known. `reason: "not-observed"`: this account has no chat, contact or mapping of that JID, and since the runtime started no client read a group with it among the `members`, or a message that it wrote with `messages`. WhatsApp is not asked about a stranger.
+  - `{jid, state: "unknown"}`: nothing is known. `reason: "not-observed"`: this account has no chat, contact or mapping of that JID, and since the runtime started no client read a group with it among the `members`, or a message that it wrote with `messages`. WhatsApp is not asked about a stranger. The JIDs of the account itself, from its credentials, never have this reason. A runtime from before 2026-12-29 can give it for them: there, do not ask again until the next connection.
 - **`pending: true`** on any row: WhatsApp is being asked, or will be. Ask again in a few seconds for those still on screen. Without it nothing is on its way: use what came.
 - **`paused`** says why nothing can be asked now, or `null`: `offline` (no connection, or what waited while offline is still arriving), `low-disk` (less than 1 GiB free), `storage-error` or `resting`. The last two have `retryAt`, in milliseconds, when it is known. What is here is still served.
 - **Pace**: one question at a time, 1 s apart and 20 a minute at most. WhatsApp publishes no limit: the dozen or so chats of a screen come in seconds, and going down a long list never asks faster than that. The last request goes first, and the queue keeps 100. A person asked for twice, or under both JIDs, is one question. For a number whose LID is not known the SDK looks the LID up first, which is one more small query outside this count.
 - **When it fails**: the person waits 10 minutes. After three failures in a row nothing is asked for 1 minute, then 10. When WhatsApp says that it is too much (429), for 10 minutes, then 1 hour, then 6. An answer ends the count. A failure is `unknown`, or the old picture, never `none`.
-- **Two JIDs**: a [proven person](../user/identity.md#one-person-one-conversation) has the same picture under both. A picture is never shown under a JID that is not proven to be of that person.
+- **Two JIDs**: a [proven person](../user/identity.md#one-person-one-conversation) has the same picture under both, and so has the account when its credentials name both. A picture is never shown under a JID that is not proven to be of that person.
 - **What is kept**: see [profile pictures on disk](storage.md#profile-pictures).
 
 ### Pairing and unlinking

@@ -358,7 +358,8 @@
 }
 
 /* Over the initials, which are there until it is drawn. */
-.avatar > img {
+.avatar > img,
+.account-picture > img {
   position: absolute;
   inset: 0;
   width: 100%;

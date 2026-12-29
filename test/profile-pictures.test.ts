@@ -22,6 +22,8 @@ import { Store } from '../src/store.js';
 
 process.umask(0o077);
 // Fictional identities only.
+const me = '12025550199@s.whatsapp.net';
+const myLid = '900000000000299@lid';
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000000000201@lid';
 const other = '12025550102@s.whatsapp.net';
@@ -70,6 +72,8 @@ function runtime(
   options: {
     directory?: string;
     connect?: boolean;
+    /** Of the account, as its credentials have it. */
+    lid?: string;
     seed?: (store: Store) => void;
   } = {},
 ) {
@@ -78,7 +82,10 @@ function runtime(
   if (!options.directory) {
     const seed = new Store(directory);
     const creds = initAuthCreds();
-    creds.me = { id: '12025550199:7@s.whatsapp.net' };
+    creds.me = {
+      id: '12025550199:7@s.whatsapp.net',
+      ...(options.lid ? { lid: options.lid } : {}),
+    };
     seed.set('auth', 'creds', creds);
     for (const id of [
       pn,
@@ -109,6 +116,7 @@ function runtime(
   const later = new Set<{ at: number; callback: () => void }>();
   // The SDK's own buffer, so that a buffered notice is a real one.
   const ev = makeEventBuffer(pino({ level: 'silent' }));
+  const ws = Object.assign(new EventEmitter(), { isClosed: true });
   const live = createRuntime(
     {
       dataDir: directory,
@@ -126,7 +134,7 @@ function runtime(
     () =>
       ({
         ev,
-        ws: Object.assign(new EventEmitter(), { isClosed: true }),
+        ws,
         end: async () => {
           ev.emit('connection.update', { connection: 'close' } as never);
         },
@@ -158,6 +166,7 @@ function runtime(
     downloads,
     state,
     ev,
+    ws,
     live,
     close,
     ask,
@@ -538,6 +547,47 @@ test('a stranger is never looked up; a member or author that a client read of is
   });
   await f.bring(author);
   assert.deepEqual(f.asked, [silent, author]);
+});
+
+test('the account has its own picture, with no chat with itself, and a stranger is still refused', async () => {
+  const f = runtime();
+  const row = await f.bring(me);
+  assert.deepEqual([row.state, content(row)], ['kept', jpeg(me)]);
+  assert.equal((await f.one(stranger)).reason, 'not-observed');
+  // Its LID is not in the credentials: nobody says that this one is of the account.
+  assert.equal((await f.one(myLid)).reason, 'not-observed');
+  await quiet();
+  assert.deepEqual(f.asked, [me]);
+  await f.close();
+  // The last one known still answers without a connection.
+  const offline = runtime({ directory: f.directory, connect: false });
+  assert.deepEqual(content(await offline.one(me)), jpeg(me));
+});
+
+test('when the person changes the own picture the account hears it, and has one under both JIDs', async () => {
+  const f = runtime({ lid: '900000000000299:7@lid' });
+  await f.bring(me);
+  const notice = (tag: string) =>
+    f.ws.emit('CB:notification,type:account_sync', {
+      tag: 'notification',
+      attrs: { type: 'account_sync' },
+      content: [{ tag, attrs: {} }],
+    });
+  notice('devices');
+  assert.equal((await f.one(me)).outdated, undefined);
+  notice('picture');
+  assert.equal((await f.one(me)).outdated, true);
+  await quiet();
+  f.state.file = () => new Response(new Uint8Array(jpeg('new')));
+  notice('picture');
+  assert.deepEqual(content(await f.bring(me)), jpeg('new'));
+  assert.deepEqual(content(await f.one(myLid)), jpeg('new'));
+  // The notice does not say that it was taken off: WhatsApp does, when asked.
+  f.state.reply = () => Promise.reject(refused(404));
+  notice('picture');
+  assert.equal((await f.bring(me)).state, 'none');
+  assert.deepEqual(f.files(), []);
+  assert.ok(f.asked.every((jid) => jid === me));
 });
 
 test('media delete-all erases the pictures too, and a wrong number erases nothing', async () => {
