@@ -17,11 +17,12 @@ import { Answering } from './Answering.tsx';
 import type { Message } from './message.ts';
 import type { Author } from './Row.tsx';
 import { writable } from './address.ts';
+import { useTextBox } from './box.ts';
 import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
 
-/** The text box of one chat, or its voice message. Only Enter or the button sends, once a press. */
+/** The text box of one chat, or its voice message. Only its key or the button sends, once a press. */
 export function Composer({
   whose,
   writing,
@@ -90,6 +91,7 @@ export function Composer({
     box.current?.focus();
   };
   const suggestions = useSuggestions(box, text);
+  const keys = useTextBox(box, onSend);
   const onKeyDown = (event: KeyboardEvent) => {
     if (composing(event.nativeEvent)) return;
     // First: an Enter that chooses an emoji never sends.
@@ -99,16 +101,7 @@ export function Composer({
       return;
     }
     if (event.key === 'Escape' && quote) cancel();
-    else if (
-      event.key === 'Enter' &&
-      !event.shiftKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      !event.metaKey
-    ) {
-      // Holding the key is one press.
-      if (!event.repeat) onSend();
-    } else return;
+    else if (!keys.takes(event)) return;
     event.preventDefault();
     event.stopPropagation();
   };
@@ -213,11 +206,13 @@ export function Composer({
                 value={text}
                 onChange={(event) => {
                   writing.write(jid, event.target.value);
+                  keys.changed(event);
                   suggestions.look();
                 }}
                 onSelect={suggestions.look}
                 onBlur={suggestions.close}
                 onKeyDown={onKeyDown}
+                {...keys.props}
                 {...suggestions.props}
               />
             </div>
@@ -231,7 +226,7 @@ export function Composer({
                 label="Enviar"
                 className="send"
                 disabled={waits && tray.preparing > 0}
-                onClick={onSend}
+                onClick={keys.send}
               />
             ) : (
               <Tool

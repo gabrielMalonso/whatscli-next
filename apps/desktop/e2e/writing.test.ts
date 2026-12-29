@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import {
   findChat,
   chooseAccount,
   draft,
   inConversation,
+  lastRow,
   messageWith,
   newestOwn,
   openChat,
@@ -14,6 +16,7 @@ import {
   staysAt,
   wordsOf,
 } from './support/conversation.ts';
+import { choose } from './support/files.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -280,4 +283,73 @@ scenario(
     await until('two lines', async () => (await draft(page)) === 'abc\nd');
     await staysAt(page, reading);
   },
+);
+
+scenario(
+  'when Enter breaks the line only Ctrl+Enter sends, and a face that was undone leaves as it was typed',
+  async (world) => {
+    writeFileSync(
+      world.preferences,
+      '{ "enterSends": false, "photoQuality": "high" }',
+      { mode: 0o600 },
+    );
+    const page = await world.open();
+    const [account] = world.accounts;
+    const holds = (whole: string) =>
+      until(`"${whole}"`, async () => (await draft(page)) === whole);
+    const texts = () =>
+      account.actions.map(({ text, caption }) => text ?? caption);
+    await openChat(page, 'Capitão Cenoura');
+    await page.type('oi :) ');
+    await holds('oi 🙂 ');
+    await page.press('Control', 'z');
+    await holds('oi :) ');
+    // What comes next goes after it, and does not change it again.
+    await page.type('vem');
+    await page.press('Enter');
+    // An Enter that takes a suggestion is the same as ever.
+    await page.type(':cora');
+    await page.find('option', /^Coração/);
+    await page.press('Enter');
+    await until('the emoji', async () =>
+      /^oi :\) vem\n[^:\n]+$/.test(await draft(page)),
+    );
+    assert.equal(account.actions.length, 0);
+    await page.press('Control', 'a');
+    await page.type('as cinco ;)');
+    await page.press('Control', 'Enter');
+    await page.press('Control', 'Enter');
+    await until('the message to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.text.includes('as cinco') && row.tick === 'Entregue';
+    });
+    assert.deepEqual(texts(), ['as cinco 😉']);
+
+    // A caption and an edit take the same keys.
+    await choose(page, 'Escolher: Fotos e vídeos', ['ilha.png'], 5000);
+    await page.find('button', 'Ver ilha.png');
+    await page.click('textbox', 'Mensagem');
+    await page.type('A');
+    await page.press('Enter');
+    await page.type('ilha');
+    await holds('A\nilha');
+    assert.deepEqual(texts(), ['as cinco 😉']);
+    await page.press('Control', 'Enter');
+    await until('the photo to leave', () => texts().length === 2);
+    const photo = account.actions.at(-1)!;
+    assert.deepEqual(
+      [photo.caption, photo.width, photo.height],
+      ['A\nilha', 4096, 2048],
+    );
+    await page.rightClick(await wordsOf(page, 'as cinco'));
+    await page.click('menuitem', 'Editar');
+    await page.find('dialog', 'Editar mensagem');
+    await page.press('Enter');
+    await page.type('em ponto');
+    await page.press('Control', 'Enter');
+    await page.gone('dialog', 'Editar mensagem');
+    await until('the edit', () => texts().length === 3);
+    assert.equal(texts()[2], 'as cinco 😉\nem ponto');
+  },
+  { actions: ['send', 'send-media', 'edit'] },
 );

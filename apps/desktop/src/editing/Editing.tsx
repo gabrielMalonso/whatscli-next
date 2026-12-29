@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { editable } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import type { ChatAddress } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
+import { useTextBox } from '../conversation/box.ts';
 import { composing } from '../conversation/typing.ts';
 import { tooLong } from '../conversation/writing.ts';
 import { Icon } from '../list/icons.tsx';
 import { written } from './written.ts';
 import './editing.css';
 
-/** Writes a message again, below it as it is now. Only Enter or the button saves, once. */
+/** Writes a message again, below it as it is now. Only its key or the button saves, once. */
 export function Editing({
   message,
   bubble,
@@ -55,18 +56,22 @@ export function Editing({
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
   }, []);
-  const next = first.back(text).trim();
-  const problem = !online
-    ? 'Sem conexão com o WhatsApp.'
-    : late || message.deletion
-      ? 'Esta mensagem não pode mais ser editada. Copie o texto se precisar dele.'
-      : tooLong(next)
-        ? 'O texto é longo demais para uma mensagem.'
-        : null;
-  const ready =
-    !problem && next !== '' && (first.uncertain || next !== stored.trim());
-  const save = () => {
-    if (done.current || !ready) return;
+  const toSave = (text: string) => first.back(text).trim();
+  const problemOf = (next: string) =>
+    !online
+      ? 'Sem conexão com o WhatsApp.'
+      : late || message.deletion
+        ? 'Esta mensagem não pode mais ser editada. Copie o texto se precisar dele.'
+        : tooLong(next)
+          ? 'O texto é longo demais para uma mensagem.'
+          : null;
+  const isReady = (next: string) =>
+    !problemOf(next) &&
+    next !== '' &&
+    (first.uncertain || next !== stored.trim());
+  const save = (text: string) => {
+    const next = toSave(text);
+    if (done.current || !isReady(next)) return;
     const target = editable(message, chat);
     // The time ran out with the window open.
     if (!target) return setLate(true);
@@ -80,13 +85,8 @@ export function Editing({
     );
     dialog.current!.close();
   };
-  const onKeyDown = (event: KeyboardEvent) => {
-    const { key, shiftKey, ctrlKey, altKey, metaKey } = event;
-    if (key !== 'Enter' || shiftKey || ctrlKey || altKey || metaKey) return;
-    if (composing(event.nativeEvent)) return;
-    event.preventDefault();
-    if (!event.repeat) save();
-  };
+  const keys = useTextBox(field, save);
+  const next = toSave(text);
   return (
     <dialog
       ref={dialog}
@@ -113,7 +113,7 @@ export function Editing({
       </div>
       {/* Always there, or a screen reader would not say what comes. */}
       <p role="status">
-        {problem ??
+        {problemOf(next) ??
           (stored !== first.stored &&
             'O texto desta mensagem mudou. Salvar troca o texto acima pelo seu.')}
       </p>
@@ -123,20 +123,24 @@ export function Editing({
             ref={field}
             rows={1}
             dir="auto"
-            // With a correction waiting, macOS would keep the click on "Salvar" to itself.
-            autoCorrect="off"
             aria-label="Novo texto"
             value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={onKeyDown}
+            {...keys.props}
+            onChange={(event) => {
+              setText(event.target.value);
+              keys.changed(event);
+            }}
+            onKeyDown={(event) => {
+              if (!composing(event.nativeEvent)) keys.takes(event);
+            }}
           />
         </div>
         <button
           type="button"
           className="send"
           aria-label="Salvar"
-          disabled={!ready}
-          onClick={save}
+          disabled={!isReady(next)}
+          onClick={keys.send}
         >
           <Icon name="sent" />
         </button>

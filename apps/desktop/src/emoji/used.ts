@@ -1,10 +1,6 @@
-import { createContext, useContext, useSyncExternalStore } from 'react';
 import { sameEmoji } from '../actions/doing.ts';
 import type { PreferenceValues } from '../bridge.ts';
-import type { Preferences } from '../settings/preferences.ts';
-
-/** Where they are kept, on this computer. */
-export const PreferencesContext = createContext<Preferences | null>(null);
+import { usePreferences } from '../settings/context.ts';
 
 /** The text and the reactions have emoji of late of their own, as in WhatsApp. */
 export type Kind = 'emojiUsed' | 'emojiReacted';
@@ -41,11 +37,7 @@ type Used = [
 ];
 
 export function useUsed(kind: Kind) {
-  const preferences = useContext(PreferencesContext)!;
-  const values = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.snapshot,
-  );
+  const { preferences, values } = usePreferences();
   return {
     used: values[kind],
     tones: values.emojiTones,
@@ -81,11 +73,7 @@ export function withOwn(
 }
 
 export function useOwn() {
-  const preferences = useContext(PreferencesContext)!;
-  const values = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.snapshot,
-  );
+  const { preferences, values } = usePreferences();
   return {
     own: ownOf(values),
     keep: (emojiOwn: readonly string[]) => void preferences.set({ emojiOwn }),

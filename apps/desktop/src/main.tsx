@@ -19,7 +19,6 @@ import type { PreferenceValues } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Markings } from './actions/marking.ts';
 import { Closing } from './closing.ts';
-import { PreferencesContext } from './emoji/used.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
@@ -29,8 +28,9 @@ import { WithAdding } from './managing/Adding.tsx';
 import { openFiles, player } from './media/scene.tsx';
 import { takeNoiseOut } from './recording/all.ts';
 import { chooseMicrophone, hearSpeakers } from './recording/microphone.ts';
-import { film, listen, remake } from './sending/picture.ts';
+import { choosePhotoQuality, film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
+import { chime, SentSound } from './sending/sent.ts';
 import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
 import { pictures } from './list/Avatar.tsx';
@@ -39,6 +39,7 @@ import { Lists } from './list/lists.ts';
 import { Pendings } from './list/pending.ts';
 import { Choices } from './notifications.ts';
 import { drawScrollbars } from './scrollbar.ts';
+import { PreferencesContext } from './settings/context.ts';
 import { dress, Preferences } from './settings/preferences.ts';
 import { followZoom } from './zoom.ts';
 import './theme.css';
@@ -67,7 +68,8 @@ const accounts = new Accounts(call, snoozes, pendings);
 const everyone = new Everyone(call);
 const lists = new Lists(call, everyone, snoozes, pendings);
 const choices = new Choices(accounts, lists);
-const writings = new Writings(act, call);
+const sentSound = new SentSound(call, chime);
+const writings = new Writings(act, call, sentSound);
 refuseStrayFiles();
 followKeyboard();
 beTitleBar();
@@ -78,6 +80,7 @@ const shippings = new Shippings(
     stop: cancelMedia,
     call,
     giveBack: (account, item) => writings.of(account).takeBack([item]),
+    sound: sentSound,
     camera: {
       remake,
       film,
@@ -113,6 +116,8 @@ const prefer = (values: PreferenceValues): void => {
   chooseMicrophone(values.microphone);
   takeNoiseOut(values.reduceNoise);
   hearSpeakers(values.speakers);
+  choosePhotoQuality(values.photoQuality);
+  sentSound.turn(values.soundSent);
 };
 
 // The menu of the web view offers to reload, which would lose what was written.
@@ -135,6 +140,7 @@ subscribe(
     markings.receive(event);
     forwardings.receive(event);
     shippings.receive(event);
+    sentSound.receive(event);
     mutes.receive(event);
     openFiles.receive(event);
     pictures.receive(event);
