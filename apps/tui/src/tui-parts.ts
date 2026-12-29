@@ -61,6 +61,7 @@ export const icon = {
   reaction: '\u{f01f2}',
   deleted: '\u{f01b4}',
   edited: '\u{f03eb}',
+  pin: '\u{f0403}',
 };
 
 type Hit = {

@@ -28,6 +28,8 @@ export type ChatFilters = {
   withMessages?: boolean;
   /** Absent means every kind. */
   kinds?: ChatKind[];
+  /** Over the socket only: the pinned chats, the last one pinned first. */
+  pinned?: true;
 };
 /** Opt-in, read-only enrichment of chats rows. */
 export const chatIncludes = ['contact', 'last-message'] as const;
@@ -133,6 +135,13 @@ export type Command =
       /** `me`: on the account's own devices only. */
       for: 'everyone' | 'me';
     } & AckWaitOption)
+  | {
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'pin';
+      key: string;
+      jid: string;
+      value: boolean;
+    }
   | ({
       /** Over the socket only: the CLI has no command for it. */
       command: 'edit';
@@ -204,6 +213,11 @@ function chatFilters(value: Record<string, unknown>): ChatFilters {
         `${field} must be true, false, unknown or not-true`,
       );
     filters[field] = state;
+  }
+  if (value.pinned !== undefined) {
+    if (value.pinned !== true)
+      throw new CommandError('INVALID_ARGUMENT', 'pinned must be true');
+    filters.pinned = true;
   }
   if (value.kinds !== undefined)
     filters.kinds = list(value.kinds, 'kinds', chatKinds);
@@ -560,6 +574,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
             }),
       };
     }
+    case 'pin':
+      if (typeof value.value !== 'boolean')
+        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        value: value.value,
+      };
     case 'archive':
     case 'mark-read': {
       if (typeof value.value !== 'boolean')
