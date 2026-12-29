@@ -36,7 +36,7 @@ export function help(): Record<string, unknown> {
           '--jid JID --key KEY --id MESSAGE_ID --from-me true|false [--participant JID] (--emoji EMOJI | --remove) [--wait-ack-ms MS] (the other person sees it)',
         download:
           '--jid JID --id MESSAGE_ID --out PATH [--from-me true|false] [--participant JID]',
-        'media status|on|off': '(keeping of received and sent files)',
+        'media status|on|off': '(keeping files)',
         'media delete-all': '--confirm-files COUNT',
         archive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         unarchive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
@@ -44,7 +44,7 @@ export function help(): Record<string, unknown> {
         unread: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',
         request: '--key KEY',
         events: '[--after SEQUENCE] [--tail 1-100] [--kind KIND]',
-        group: '--jid GROUP_JID',
+        group: '--jid GROUP_JID [--members]',
         reconnect: '',
         resync: '',
         'observability enable': '',
