@@ -42,6 +42,7 @@ import { Toasts, longMs } from './toasts/toasts.ts';
 import { Lists } from './list/lists.ts';
 import { Pendings } from './list/pending.ts';
 import { Choices } from './notifications.ts';
+import { glances } from './peeking/all.ts';
 import { drawScrollbars } from './scrollbar.ts';
 import { PreferencesContext } from './settings/context.ts';
 import { dress, Preferences } from './settings/preferences.ts';
@@ -165,12 +166,14 @@ subscribe(
     openFiles.receive(event);
     stickerFiles.receive(event);
     pictures.receive(event);
+    glances.receive(event);
   },
   sayWaiting,
   choices.open,
   (account) => {
     accounts.remove(account);
     markings.forget(account);
+    glances.forget(account);
   },
 )
   .then(readPreferences)

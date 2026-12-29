@@ -120,15 +120,19 @@
   }
 }
 
-/* Also in the list of what was sent. */
 .conversation,
-.panel {
+.panel,
+.peeked {
   .size {
     flex: none;
     color: var(--message-soft);
     font-size: var(--font-size-small);
   }
+}
 
+/* Also in the list of what was sent. */
+.conversation,
+.panel {
   .arriving {
     position: relative;
     display: grid;

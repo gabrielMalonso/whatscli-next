@@ -271,6 +271,12 @@ export class OpenFiles {
     }
   };
 
+  /** The address of a photo or sticker that is here already. It brings nothing, nor keeps it. */
+  here(account: string, key: string): string | null {
+    const file = this.open.get(account)?.files.get(key);
+    return file?.state === 'ready' ? file.url : null;
+  }
+
   of(account: string, chat: object): Files {
     const known = this.open.get(account);
     if (known?.chat === chat) return known.files;

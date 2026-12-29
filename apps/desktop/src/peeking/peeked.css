@@ -1,0 +1,256 @@
+/* What a chat shows beside the list, without being opened. */
+.peeked {
+  position: fixed;
+  /* As a menu: over the lines of `.layout`. */
+  z-index: 3;
+  box-sizing: border-box;
+  width: var(--peeked-width);
+  max-height: min(
+    var(--peeked-height),
+    100vh - var(--space) - var(--window-edge)
+  );
+  margin: var(--space) var(--space) var(--window-edge);
+  padding: calc(var(--space) * 1.25);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-pane);
+  background: var(--raised);
+  box-shadow: var(--menu-shadow);
+  cursor: pointer;
+  user-select: none;
+  /* From the row. */
+  animation:
+    menu-grow var(--time-row) var(--ease),
+    motion-show calc(var(--time-row) * 0.7) ease-out;
+
+  /* A picture of the closed one: see src/motion.ts. */
+  &.leaving {
+    pointer-events: none;
+    animation: motion-gone var(--time-gone) ease-out forwards;
+  }
+
+  /* Another chat in the same place: only what it says comes. */
+  &[data-way] > ol {
+    animation:
+      motion-come var(--time-chat) var(--ease),
+      motion-turn var(--time-chat) ease-out;
+  }
+
+  > ol {
+    display: flow-root;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    /* It is all one thing to click. */
+    pointer-events: none;
+  }
+
+  > ol > li {
+    display: flow-root;
+    width: fit-content;
+    max-width: 90%;
+    margin-top: var(--space);
+    padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
+    border-radius: var(--radius-medium);
+    background: var(--incoming);
+    overflow-wrap: anywhere;
+  }
+
+  > ol > li:first-child {
+    margin-top: 0;
+  }
+
+  > ol > .joined {
+    margin-top: var(--between-same);
+  }
+
+  > ol > :is(.own, .agent) {
+    margin-left: auto;
+    background: var(--own);
+  }
+
+  > ol > .agent {
+    --shade: var(--light);
+
+    background: none;
+    box-shadow: inset 0 0 0 var(--outline) var(--agent-line);
+  }
+
+  .author {
+    display: block;
+    overflow: hidden;
+    color: var(--tone, var(--main-text));
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  time {
+    float: right;
+    margin: calc(var(--space) / 2) 0 0 calc(var(--space) * 1.5);
+    color: var(--message-soft);
+    font-size: var(--font-size-time);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .aside {
+    color: var(--message-soft);
+    font-style: italic;
+  }
+
+  .aside:has(+ :not(time)) {
+    display: block;
+  }
+
+  .icon {
+    vertical-align: text-bottom;
+  }
+
+  .text {
+    unicode-bidi: plaintext;
+    white-space: pre-wrap;
+  }
+
+  :is(.link, .mention) {
+    color: var(--read);
+  }
+
+  li :is(ul, ol) {
+    margin: 0;
+    padding-left: calc(var(--space) * 3);
+  }
+
+  :is(blockquote, .quote) {
+    position: relative;
+    margin: calc(var(--space) / 2) 0;
+    padding: calc(var(--space) / 2) var(--space);
+    border-left: var(--stripe) solid var(--tone, var(--message-soft));
+    border-radius: var(--radius-small);
+    background: var(--shade);
+    color: var(--message-soft);
+  }
+
+  .quote:has(> .thumbnail) {
+    padding-right: calc(var(--icon) * 3 + var(--space));
+  }
+
+  .quote > .thumbnail {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: calc(var(--icon) * 3);
+    height: 100%;
+    border-radius: var(--radius-small);
+    object-fit: cover;
+  }
+
+  .quoted {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: pre-line;
+  }
+
+  :is(code, pre) {
+    margin: 0;
+    background: var(--shade);
+    font: var(--font-size-small) / var(--line-height) var(--font-code);
+    white-space: pre-wrap;
+  }
+
+  /* As wide as the photo, so a caption goes under it. */
+  .seen {
+    width: min-content;
+  }
+
+  .seen :is(.author, .quoted) {
+    width: 0;
+    min-width: 100%;
+  }
+
+  :is(.photo, .sticker) {
+    position: relative;
+    display: block;
+    width: calc(var(--peeked-photo) * min(1, var(--ratio)));
+    max-width: 100%;
+    margin-bottom: calc(var(--space) / 2);
+    aspect-ratio: var(--ratio);
+    overflow: hidden;
+    border-radius: var(--radius-small);
+    background: var(--shade);
+  }
+
+  .sticker {
+    width: calc(var(--peeked-photo) / 2);
+    background: none;
+  }
+
+  :is(.photo, .sticker) img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .sticker img {
+    object-fit: contain;
+  }
+
+  .photo .thumbnail {
+    filter: blur(var(--space));
+  }
+
+  .film {
+    position: absolute;
+    bottom: calc(var(--space) / 2);
+    left: calc(var(--space) / 2);
+    padding: 0 calc(var(--space) * 0.75);
+    border-radius: var(--radius-small);
+    background: var(--over-photo);
+    color: var(--text);
+    font-size: var(--font-size-small);
+  }
+
+  .sound {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+  }
+
+  :is(.sound, .document) {
+    width: var(--peeked-photo);
+    max-width: 100%;
+  }
+
+  .ribbon {
+    flex: 1;
+    min-width: 0;
+    height: calc(var(--icon) * 1.75);
+  }
+
+  .ribbon stop {
+    stop-color: var(--wave);
+  }
+
+  .unheard .ribbon stop {
+    stop-color: var(--main-mark);
+  }
+
+  .linked {
+    display: grid;
+  }
+
+  .linked > .thumbnail {
+    width: 100%;
+    max-height: var(--still);
+    border-radius: var(--radius-small);
+    object-fit: cover;
+  }
+
+  strong {
+    font-weight: var(--font-weight-strong);
+  }
+}

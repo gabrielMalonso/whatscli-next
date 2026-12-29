@@ -32,6 +32,7 @@ const shortcuts = (
     [
       ['Escolher', ['↑', '↓']],
       ['Abrir', ['Enter']],
+      ['Espiar', ['Espaço']],
       ['Saltar', ['PgUp', 'PgDn']],
       ['Início e fim', ['Home', 'End']],
       ['Filtros', ['1–4']],

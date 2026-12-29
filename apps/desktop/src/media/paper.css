@@ -1,6 +1,8 @@
-/* The card of a file, in the conversation and in the list of what was sent. */
+/* The card of a file, in the conversation, in the list of what was sent and in a chat looked at
+   from the list. */
 .conversation,
-.panel {
+.panel,
+.peeked {
   /* A page, what it is, and what saves it. Under them, why it could not. */
   .document {
     position: relative;
