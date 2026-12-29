@@ -27,6 +27,8 @@ import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import { SelectBar } from '../select/Select.tsx';
 import type { Forwarding, Source } from '../forward/forwarding.ts';
+import { PinnedBar } from '../pinning/PinnedBar.tsx';
+import { Pinning } from '../pinning/Pinning.tsx';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
 import { Composer } from './Composer.tsx';
@@ -34,7 +36,7 @@ import { MediaScene } from '../media/Media.tsx';
 import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
-import { menuOf, starring } from './menu.ts';
+import { menuOf, pinnedMenu, starring } from './menu.ts';
 import { itemsOf, kindOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
@@ -258,6 +260,7 @@ function Open({
     giveBack(section.current!);
   }, []);
   const [unwanted, setUnwanted] = useState<readonly Message[] | null>(null);
+  const [pinning, setPinning] = useState<Message | null>(null);
   const [editing, setEdited] = useState<Message | null>(null);
   const edited =
     editing && (messages.find(({ key }) => key === editing.key) ?? editing);
@@ -277,6 +280,7 @@ function Open({
       onReply: () => onReply(message),
       onForward: () => setChosen(new Set([message.key])),
       onKey: () => askKey('kept'),
+      onPin: () => setPinning(message),
       onEdit: () => setEdited(message),
       onDelete: () => setUnwanted([message]),
     });
@@ -522,6 +526,18 @@ function Open({
             </button>
           </div>
         )}
+        {view.pinned.length > 0 && (
+          <PinnedBar
+            // Others are pinned: it starts at the newest again.
+            key={view.pinned.map(({ key }) => key).join(' ')}
+            messages={view.pinned}
+            name={people.mentioned}
+            onOpen={history.go}
+            onMenu={(message, at) =>
+              setMenu({ items: pinnedMenu(message, acting, history.go), at })
+            }
+          />
+        )}
         {view.loaded ? (
           <MediaScene
             account={id}
@@ -679,6 +695,21 @@ function Open({
               setUnwanted(null);
               if (done) endChoice();
               else giveBack(section.current!);
+            }}
+          />
+        )}
+        {pinning && (
+          <Pinning
+            message={pinning}
+            pinned={view.pinned}
+            chat={chat}
+            online={online}
+            doing={doing}
+            name={people.mentioned}
+            reread={history.refresh}
+            onClose={() => {
+              setPinning(null);
+              giveBack(section.current!);
             }}
           />
         )}

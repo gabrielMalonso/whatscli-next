@@ -73,6 +73,11 @@ pub enum ReadCommand {
         limit: u32,
         offset: u64,
     },
+    /// Those pinned in a chat for everyone in it, the newest message first.
+    #[serde(rename = "pinned-messages")]
+    PinnedMessages {
+        jid: String,
+    },
     Request {
         key: String,
     },

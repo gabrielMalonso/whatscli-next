@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use crate::pinning::PIN;
 use crate::{Chat, World, pn};
 
 impl World {
@@ -97,14 +98,16 @@ impl World {
 
 impl Chat {
     pub(crate) fn timestamp(&self) -> Option<u64> {
-        self.messages[0]["timestamp"].as_u64()
+        let moves = |row: &&Value| row["contentType"] != PIN;
+        self.messages.iter().find(moves)?["timestamp"].as_u64()
     }
 
     pub(crate) fn view(&self) -> Value {
-        let incoming = self
-            .messages
-            .iter()
-            .find(|message| message["fromMe"] == false && message["stubType"].is_null());
+        let incoming = self.messages.iter().find(|message| {
+            message["fromMe"] == false
+                && message["stubType"].is_null()
+                && message["contentType"] != PIN
+        });
         let mut row = json!({
             "jid": self.jid,
             "name": self.name,
@@ -155,6 +158,7 @@ impl Chat {
         let count = self
             .messages
             .iter()
+            .filter(|message| message["contentType"] != PIN)
             .take_while(|message| message["fromMe"] == false)
             .filter(|message| message["stubType"].is_null())
             .count();

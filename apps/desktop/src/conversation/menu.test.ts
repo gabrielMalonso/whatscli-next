@@ -47,6 +47,7 @@ test('the star of the menu does the reverse of what the message has', () => {
       onReply: nothing,
       onForward: nothing,
       onKey: nothing,
+      onPin: nothing,
       onEdit: nothing,
       onDelete: nothing,
     })
@@ -57,10 +58,11 @@ test('the star of the menu does the reverse of what the message has', () => {
     answer,
     copy,
     forward,
+    'Fixar',
     'Favoritar',
     'Apagar',
   ]);
-  assert.equal(labels(starred)[3], 'Desfavoritar');
+  assert.equal(labels(starred)[4], 'Desfavoritar');
   assert.ok(!labels(waiting).includes('Favoritar'));
 });
 

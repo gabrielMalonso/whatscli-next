@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
-import { chooseAccount } from './support/conversation.ts';
+import {
+  chooseAccount,
+  openChat,
+  seesLast,
+  wordsOf,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -101,4 +106,72 @@ scenario(
     );
   },
   { actions: ['pin'] },
+);
+
+scenario(
+  'a message is pinned at the top of its chat, and the fifth takes the place of the oldest',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [account, other] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    const texts = ['Primeiro', 'Segundo', 'Terceiro', 'Quarto', 'Quinto'];
+    for (const text of texts) {
+      await account.receive('Capitão', text);
+      await seesLast(page, text);
+    }
+    const pin = async (text: string, button = 'Fixar') => {
+      await page.rightClick(await wordsOf(page, text));
+      await page.click('menuitem', 'Fixar');
+      await page.click('button', button, await page.find('dialog', /./));
+      await page.gone('dialog', /./);
+      await page.see('Mensagem fixada');
+    };
+    // A pin does not move the chat.
+    await account.receive('Clube', 'Reunião hoje');
+    await page.see('Reunião hoje');
+    const order = await top(page, 3);
+    await pin('Primeiro');
+    await page.find('button', /Primeiro$/);
+    // The bar has a place of its own: the page is no higher than the window.
+    assert.ok(
+      await page.run(
+        () => document.documentElement.scrollHeight <= window.innerHeight,
+      ),
+    );
+    for (const text of texts.slice(1, 4)) await pin(text);
+    await page.find('button', /Quarto 1 de 4$/);
+
+    await page.rightClick(await wordsOf(page, 'Quinto'));
+    await page.click('menuitem', 'Fixar');
+    await page.see('Esta será desafixada: “Primeiro”');
+    await page.click('button', 'Cancelar');
+    await page.gone('dialog', /./);
+    await pin('Quinto', 'Substituir');
+    await page.find('button', /Quinto 1 de 4$/);
+    await page.click('button', /Quinto 1 de 4$/);
+    await page.find('button', /Quarto 2 de 4$/);
+
+    await page.click('button', 'Abrir menu da mensagem fixada');
+    await page.find('menuitem', 'Ir para a mensagem');
+    await page.click('menuitem', 'Desafixar');
+    await page.see('Mensagem desafixada');
+    await page.find('button', /1 de 3$/);
+    assert.deepEqual(
+      account.actions.map(({ command, value, duration }) => [
+        command,
+        value,
+        duration,
+      ]),
+      [
+        ...texts.slice(0, 4).map(() => ['pin-message', true, '7d']),
+        ['pin-message', false, undefined],
+        ['pin-message', true, '7d'],
+        ['pin-message', false, undefined],
+      ],
+    );
+    assert.deepEqual(await top(page, 3), order);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['pin-message'] },
 );

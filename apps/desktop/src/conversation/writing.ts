@@ -507,6 +507,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   ],
   forwarded: false,
   starred: false,
+  pinned: false,
   edited: false,
   edit: false,
   quote: item.quote && {

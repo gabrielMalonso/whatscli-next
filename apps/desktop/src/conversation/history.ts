@@ -37,6 +37,8 @@ export type Place = Window & {
 export type HistoryView = {
   /** Newest first, as the runtime gives them. */
   messages: readonly Message[];
+  /** The pinned ones, also newest first. Not all need to be among `messages`. */
+  pinned: readonly Message[];
   /** Null until read; also when the runtime knows no such chat. */
   chat: Chat | null;
   /** Whether the newest messages were read at least once. */
@@ -71,6 +73,7 @@ const explain = (error: unknown): string =>
 export class History {
   private view: HistoryView = {
     messages: [],
+    pinned: [],
     chat: null,
     loaded: false,
     hasOlder: false,
@@ -151,11 +154,11 @@ export class History {
   }
 
   /** Goes back to a message, within `pageLimit` pages. */
-  go(id: string): void {
+  readonly go = (id: string): void => {
     this.sought = { id, pages: 0 };
     this.show({ target: null, notice: null });
     void this.work();
-  }
+  };
 
   /** The highlight ended, or the person closed the notice. */
   readonly landed = (): void => this.show({ target: null });
@@ -224,9 +227,10 @@ export class History {
 
   private async readNewest(changed: readonly string[]): Promise<void> {
     const known = this.view.messages;
-    const [first, chat] = await Promise.all([
+    const [first, chat, pinned] = await Promise.all([
       this.page(0),
       this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
+      this.readPinned(),
     ]);
     let page: readonly Message[] = first;
     let full = page.length >= pageSize;
@@ -256,6 +260,7 @@ export class History {
     }
     this.show({
       messages,
+      pinned: reuse(this.view.pinned, pinned),
       // Even when the oldest was known: a history sync can add others before it.
       hasOlder: full,
       chat: chat && {
@@ -264,6 +269,22 @@ export class History {
         joined: joinedOf(chat.joined),
       },
     });
+  }
+
+  private async readPinned(): Promise<readonly Message[]> {
+    try {
+      return readMessages(
+        await this.call(this.account, {
+          command: 'pinned-messages',
+          jid: this.jid,
+        }),
+        this.jid,
+      );
+    } catch (error) {
+      // A runtime from before the pins says nothing of them. The rest of the chat still shows.
+      if (string(fields(error)?.code) === 'INVALID_ARGUMENT') return [];
+      throw error;
+    }
   }
 
   private async readOlder(): Promise<void> {

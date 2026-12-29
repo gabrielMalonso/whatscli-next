@@ -572,3 +572,71 @@ test('messages are starred one at a time, and only what the server has counts', 
   const byNumber = message({ jid: group, participant: pn });
   assert.equal(starrable(byNumber, { ...chat, jids: [group] }), null);
 });
+
+test('a message is pinned for a time, and after the one that gives it its place', async () => {
+  const { doing, asked, answers } = setup();
+  const named = (id: string) => {
+    const one = message({ id });
+    return { message: one, target: reactable(one, chat)! };
+  };
+  const again = async () => {};
+  const ok = { acceptance: 'server-ack' };
+  const first = doing.pinMessage(named('a'), '7d', true, again);
+  assert.deepEqual([...doing.changing().values()], ['Fixando…']);
+  answers[0]!.ok(ok);
+  await first;
+  assert.deepEqual(
+    { ...asked[0], key: '' },
+    {
+      command: 'pin-message',
+      key: '',
+      jid: pn,
+      target: { id: 'a', fromMe: false },
+      value: true,
+      duration: '7d',
+      waitAckMs: 5000,
+    },
+  );
+  // Everyone would see it again, so it has no "Desfazer".
+  assert.deepEqual([doing.word(), doing.undo()], ['Mensagem fixada', null]);
+
+  const second = doing.pinMessage(
+    named('b'),
+    'forever',
+    true,
+    again,
+    named('a'),
+  );
+  assert.equal(asked.length, 2);
+  assert.deepEqual(
+    { ...asked[1], key: '' },
+    {
+      command: 'pin-message',
+      key: '',
+      jid: pn,
+      target: { id: 'a', fromMe: false },
+      value: false,
+      waitAckMs: 5000,
+    },
+  );
+  answers[1]!.ok(ok);
+  while (asked.length < 3) await new Promise(setImmediate);
+  answers[2]!.ok(ok);
+  await second;
+
+  // Without room, or when nobody knows whether there is, the other is not asked for.
+  const third = doing.pinMessage(named('c'), '24h', true, again, named('b'));
+  answers[3]!.ok({ acceptance: 'unknown' });
+  await third;
+  assert.equal(asked.length, 4);
+  assert.match(doing.problems()[0]!, /^Sem confirmação ao desafixar/);
+  doing.dismiss();
+  const full = doing.pinMessage(named('c'), '24h', true, again);
+  answers[4]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'too-many-pinned-messages',
+  });
+  await full;
+  assert.match(doing.problems()[0]!, /já tem 4 mensagens fixadas/);
+});

@@ -22,6 +22,8 @@ function runtime(count: number) {
     rows: Array.from({ length: count }, (_, index) => row(count - 1 - index)),
     asked: [] as number[],
     fail: null as unknown,
+    /** A runtime from before the pins. */
+    old: false,
     chat: {} as Record<string, unknown>,
     receive(more: number) {
       const from = state.rows.length;
@@ -34,6 +36,11 @@ function runtime(count: number) {
     if (state.fail) throw state.fail;
     if (command.command === 'chat')
       return { jid, name: null, archived: null, ...state.chat };
+    if (command.command === 'pinned-messages') {
+      if (state.old)
+        throw Object.assign(new Error('x'), { code: 'INVALID_ARGUMENT' });
+      return structuredClone(state.rows.filter(({ pinned }) => pinned));
+    }
     if (command.command !== 'messages') return [];
     state.asked.push(command.offset);
     return structuredClone(
@@ -362,4 +369,30 @@ test('what changes between two pages leaves no gap and no repetition', async () 
     }
     assert.deepEqual(ids(), stored(), `${moved}`);
   }
+});
+
+test('the pinned messages come with the chat, also those not read yet', async () => {
+  const { state, history, settled } = runtime(250);
+  const pin = { at: 1, until: null };
+  state.rows[1]!.pinned = pin;
+  state.rows[200]!.pinned = pin;
+  void history.refresh();
+  let view = await settled();
+  assert.deepEqual(
+    view.pinned.map(({ id }) => id),
+    ['m248', 'm49'],
+  );
+  assert.deepEqual(
+    view.messages.flatMap(({ id, pinned }) => (pinned ? [id] : [])),
+    ['m248'],
+  );
+  const before = view.pinned;
+  void history.refresh();
+  view = await settled();
+  assert.equal(view.pinned, before);
+
+  state.old = true;
+  void history.refresh();
+  view = await settled();
+  assert.deepEqual([view.pinned, view.problem], [[], null]);
 });

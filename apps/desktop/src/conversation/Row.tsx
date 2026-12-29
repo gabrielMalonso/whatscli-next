@@ -230,6 +230,7 @@ export const Row = memo(function Row(props: RowProps) {
           <span className="meta">
             {message.edited && <span>Editada</span>}
             {sender === 'agent' && <span className="by">agente</span>}
+            {message.pinned && <Icon name="pin" label="Fixada" />}
             {message.starred && <Icon name="star" label="Favorita" />}
             <time
               title={

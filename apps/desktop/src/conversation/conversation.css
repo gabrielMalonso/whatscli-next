@@ -2,7 +2,10 @@
   display: grid;
   /* Not wider than the pane, however long a name is. */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  /* The header and what can stand under it, then the messages and the text box. */
+  grid-template-rows:
+    auto auto auto auto [messages] minmax(0, 1fr)
+    [writing] auto [end];
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -122,7 +125,7 @@
   .history {
     position: relative;
     /* The files about to be sent cover it, in the same place. */
-    grid-area: 4 / 1;
+    grid-area: messages / 1;
     min-height: 0;
   }
 
@@ -157,7 +160,7 @@
   }
 
   .top {
-    grid-row: 4;
+    grid-row: messages;
     padding: var(--space-large);
   }
 

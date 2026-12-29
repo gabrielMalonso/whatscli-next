@@ -1,4 +1,4 @@
-import type { Act, ActionCommand } from '../bridge.ts';
+import type { Act, ActionCommand, PinDuration } from '../bridge.ts';
 import { isLid, selectorIn, writable } from '../conversation/address.ts';
 import type { ChatAddress, Selector } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
@@ -125,7 +125,12 @@ export function editable(
 export type Mark = 'archive' | 'mark-read';
 /** What is being done to a message, in the words that show in it. */
 export type Change =
-  'Apagando…' | 'Editando…' | 'Favoritando…' | 'Desfavoritando…';
+  | 'Apagando…'
+  | 'Editando…'
+  | 'Favoritando…'
+  | 'Desfavoritando…'
+  | 'Fixando…'
+  | 'Desafixando…';
 /** A message and how the runtime names it. */
 export type Named = { message: Message; target: Selector };
 
@@ -138,6 +143,10 @@ export type Unsaved = { text: string | null; uncertain: boolean };
 /** The server has the account's own record of it. */
 const isRecorded = ({ appStateResponse }: Record<string, unknown>): boolean =>
   fields(appStateResponse)?.status === 'version-matched';
+
+/** The server took what goes to everyone. */
+const isAccepted = ({ acceptance }: Record<string, unknown>): boolean =>
+  acceptance === 'server-ack';
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -261,8 +270,9 @@ export class Doing {
       if (more === null) return null;
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        ['pin', 'delete', 'edit', 'star'].includes(command.command) &&
-        refusal?.code === 'INVALID_ARGUMENT';
+        ['pin', 'pin-message', 'delete', 'edit', 'star'].includes(
+          command.command,
+        ) && refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
         explain(
@@ -445,7 +455,7 @@ export class Doing {
         for: whom,
         ...(everyone ? { waitAckMs: ackMs } : {}),
       }),
-      everyone ? ({ acceptance }) => acceptance === 'server-ack' : isRecorded,
+      everyone ? isAccepted : isRecorded,
     );
     // These leave nothing in their place.
     if (!everyone && length)
@@ -454,6 +464,41 @@ export class Doing {
           ? 'Mensagem apagada para mim'
           : `${length} mensagens apagadas para mim`,
       );
+  }
+
+  /** Pins a message for everyone in the chat, or unpins it without a duration. */
+  async pinMessage(
+    named: Named,
+    duration: PinDuration | null,
+    online: boolean,
+    reread: (key: string) => Promise<void>,
+    /** The pinned one that gives it its place, which has to be out before. */
+    over: Named | null = null,
+  ): Promise<void> {
+    const set = (one: Named, duration: PinDuration | null) =>
+      this.forEach(
+        [one],
+        {
+          change: duration ? 'Fixando…' : 'Desafixando…',
+          verb: `${duration ? 'fixar' : 'desafixar'} a mensagem`,
+          online,
+        },
+        reread,
+        ({ message: { jid }, target }) => ({
+          command: 'pin-message',
+          key: newKey(),
+          jid,
+          target,
+          value: duration !== null,
+          ...(duration && { duration }),
+          waitAckMs: ackMs,
+        }),
+        isAccepted,
+      );
+    // What was asked stays undone, and the word says why.
+    if (over && !(await set(over, null)).length) return;
+    if ((await set(named, duration)).length)
+      this.confirm(duration ? 'Mensagem fixada' : 'Mensagem desafixada');
   }
 
   /** Stars the messages, or unstars them, which can be undone for a moment. Nobody else knows. */
