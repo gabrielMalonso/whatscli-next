@@ -45,6 +45,9 @@ scenario(
     await openChat(page, 'Capitão Cenoura');
     await seesLast(page, 'Outro assunto');
     await page.type('Rascunho');
+    // Also over the other panel: what is typed is a search, never a message.
+    await page.click('button', 'Capitão Cenoura');
+    await page.find('region', 'Dados do contato');
     await page.click('button', 'Buscar na conversa');
     const panel = await page.find('region', 'Buscar na conversa');
     await page.type('FAROL azul');
