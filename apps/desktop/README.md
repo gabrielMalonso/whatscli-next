@@ -15,7 +15,7 @@ This app is a companion of the CLI, not a product by itself. For each account yo
 
 The app does not include the CLI, pair accounts, or start, stop or upgrade a runtime. When an account cannot connect, it says why and shows a command you can run.
 
-To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK and the headers of OpenSSL (`libwebkit2gtk-4.1-dev` and `libssl-dev` on Debian and Ubuntu); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
+To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK and the headers of OpenSSL (`libwebkit2gtk-4.1-dev` and `libssl-dev` on Debian and Ubuntu), and, to play the videos of WhatsApp, a GStreamer decoder of H.264 (`gstreamer1.0-libav`); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ## Install and use
 
