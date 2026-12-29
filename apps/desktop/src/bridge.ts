@@ -263,6 +263,34 @@ export const setMuted = (
   lasts: Lasts | null,
 ): Promise<Mute[]> => invoke('set_muted', { account, jids, lasts });
 
+/**
+ * What the person chose in the settings of this app, as in `preferences.rs`. The Rust side keeps
+ * it, gives a value to what is missing, and notifies by it.
+ */
+export type PreferenceValues = {
+  /** Its color is `--choice-…` in the theme. */
+  color: 'green' | 'turquoise' | 'violet' | 'pink' | 'orange' | 'sand';
+  /** The drawing behind the messages. */
+  pattern: boolean;
+  /** Lower rows in the list. */
+  compact: boolean;
+  notify: boolean;
+  text: boolean;
+  sound: boolean;
+  groups: boolean;
+  quiet: boolean;
+  /** Hours of the day, from 0 to 23. */
+  quietFrom: number;
+  quietTo: number;
+};
+
+export const readPreferences = (): Promise<PreferenceValues> =>
+  invoke('preferences');
+
+/** Rejects when they could not be kept, and then nothing changed. */
+export const keepPreferences = (preferences: PreferenceValues): Promise<void> =>
+  invoke('set_preferences', { preferences });
+
 /** Must be done before a frame goes to that address, each time; and with null once it is closed. */
 export const openDocument = (url: string | null): Promise<void> =>
   invoke('open_document', { url });

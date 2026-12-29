@@ -1,0 +1,28 @@
+# Settings
+
+The gear below the accounts opens them, and so does Cmd+, (Ctrl+, on Linux). They take the place of the list and the conversation, which wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc, the arrow and the gear go back, and an account of the bar goes to it. In a narrow window, the sections and the content take turns on screen.
+
+They are for all the accounts together, only in this app, on this computer. Nothing goes to WhatsApp or to a runtime.
+
+| Section          | What it has                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Aparência**    | The color of the app, among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue |
+| **Lista**        | Comfortable or compact rows                                                                                           |
+| **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                |
+| **Atalhos**      | The keys that the app has                                                                                             |
+
+## Where they are kept
+
+`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices: no account, chat, name or message. A choice counts at once, and goes back, with a warning, when it cannot be kept.
+
+A file that is missing or damaged is the defaults, and never stops the app from opening. A value that is missing, or that this version does not know, is the default one, and the others stay. The next choice writes the whole file again.
+
+The window has no access to files: it has one command that reads the choices and one that keeps them, and the Rust side refuses what is not one of them.
+
+## Add an option
+
+1. A field in `Preferences`, and its value in `Default`, in `crates/bridge/src/preferences.rs`.
+2. The same field in `PreferenceValues`, in `src/bridge.ts`.
+3. A line in its section, in `src/settings/Settings.tsx`, with the controls of `controls.tsx`: `Switch` for on and off, `Either` for one value of a few, and `Option` around anything else. By the owner's rule, it is an icon, a word or two and the control, without a sentence that explains it: the full name is for screen readers and for the mouse. A new section is a line in `sections`, there too. When it is only of the look, `dress` in `src/settings/preferences.ts` puts it on the root element, for the style sheets.
+
+A key that is added, changed or removed changes the list of "Atalhos" too, in `Settings.tsx`.

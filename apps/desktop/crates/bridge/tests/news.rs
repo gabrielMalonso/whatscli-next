@@ -11,7 +11,7 @@ use support::{App, Directory, local, options};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
 use whatscli_bridge::settings::Detail;
-use whatscli_bridge::{Lasts, News, Notice, Options};
+use whatscli_bridge::{Hour, Lasts, News, Notice, Options, Preferences};
 
 const ONE: &str = "12025550100";
 /// Read, and with nobody's name but the saved one.
@@ -237,6 +237,76 @@ async fn a_muted_chat_is_counted_and_does_not_notify() {
     assert_eq!(desktop.shown().await.body, "De volta");
     let elsewhere = desktop.app.bridge.mute("12025550199", vec![], None);
     assert_eq!(elsewhere.unwrap_err().code(), "UNKNOWN_ACCOUNT");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    let set = |desktop: &Desktop, wanted| desktop.app.bridge.set_preferences(wanted).unwrap();
+    let usual = Preferences::default();
+    let bring = |desktop: &Desktop, chat: &str, text: &str| {
+        let content = json!({ "text": text });
+        desktop.act(|world| world.bring(chat, content, "notify"));
+    };
+    bring(&desktop, PERSON, "Segredo");
+    let notice = desktop.shown().await;
+    assert_eq!((&*notice.body, notice.sound), ("Segredo", true));
+
+    // The text goes, also from what is on show, and so does the sound.
+    set(
+        &desktop,
+        Preferences {
+            text: false,
+            sound: false,
+            groups: false,
+            ..usual
+        },
+    );
+    assert_eq!(desktop.next_notice().await, withdrawn(PERSON));
+    bring(&desktop, GROUP, "No grupo");
+    bring(&desktop, OTHER, "Segredo");
+    let notice = desktop.shown().await;
+    assert_eq!((&*notice.chat, &*notice.body), (OTHER, "Nova mensagem"));
+    assert!(notice.alert && !notice.sound);
+
+    // One half of the day or the other is now.
+    let [midnight, noon] = [0, 12].map(|hour| Hour::try_from(hour).unwrap());
+    set(&desktop, usual);
+    let mut heard = 0;
+    for (quiet_from, quiet_to) in [(midnight, noon), (noon, midnight)] {
+        set(
+            &desktop,
+            Preferences {
+                quiet: true,
+                quiet_from,
+                quiet_to,
+                ..usual
+            },
+        );
+        desktop.act(|world| world.read(PERSON));
+        bring(&desktop, PERSON, "Oi");
+        let wait = timeout(Duration::from_secs(1), desktop.next_notice());
+        heard += usize::from(matches!(wait.await, Ok(News::Show(notice)) if notice.chat == PERSON));
+    }
+    assert_eq!(heard, 1);
+
+    set(
+        &desktop,
+        Preferences {
+            notify: false,
+            ..usual
+        },
+    );
+    desktop.act(|world| world.read(PERSON));
+    while timeout(Duration::from_millis(500), desktop.news.recv())
+        .await
+        .is_ok()
+    {}
+    bring(&desktop, PERSON, "Oi");
+    // The number still moves, and what came meanwhile is not told later.
+    assert!(matches!(desktop.next().await, News::Badge(Some(_))));
+    set(&desktop, usual);
+    desktop.nothing_before("on again").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

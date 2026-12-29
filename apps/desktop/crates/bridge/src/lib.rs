@@ -11,10 +11,12 @@ pub mod links;
 mod media;
 mod muted;
 mod news;
+mod preferences;
 mod private;
 mod protocol;
 pub mod saved;
 pub mod settings;
+mod telling;
 pub mod transcription;
 mod tunnel;
 mod upload;
@@ -41,6 +43,7 @@ use muted::Muted;
 pub use muted::{Lasts, Mute};
 use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
+pub use preferences::{Color, Hour, Preferences};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
 pub use upload::Progress;
@@ -83,6 +86,9 @@ pub struct Options {
     pub news: Option<NewsSink>,
     /// The file with the chats that the owner muted. Without it they last as long as the app.
     pub muted: Option<PathBuf>,
+    /// The file with what the person chose in the settings. Without it, that lasts as long as
+    /// the app.
+    pub preferences: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -100,6 +106,7 @@ impl Default for Options {
             open: Duration::from_secs(15),
             news: None,
             muted: None,
+            preferences: None,
         }
     }
 }
@@ -114,6 +121,7 @@ pub struct Bridge {
     acting: AtomicUsize,
     newsroom: Option<Arc<Newsroom>>,
     muted: Arc<Muted>,
+    preferences: preferences::Kept,
     /// The files on their way, by the ticket the interface gave each.
     media: Lock<HashMap<String, oneshot::Sender<()>>>,
     /// The last tickets given up without a file on its way: one to send can still be coming
@@ -141,9 +149,15 @@ impl Bridge {
         }
         let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
         let muted = Arc::new(Muted::open(options.muted.clone(), &numbers));
+        let preferences = preferences::Kept::open(options.preferences.clone());
         let newsroom = options.news.clone().map(|news| {
             let numbers = numbers.into_iter();
-            Arc::new(Newsroom::new(numbers, muted.clone(), news))
+            Arc::new(Newsroom::new(
+                numbers,
+                muted.clone(),
+                preferences.get(),
+                news,
+            ))
         });
         let sink: Sink = match newsroom.clone() {
             None => sink,
@@ -183,6 +197,7 @@ impl Bridge {
             acting: AtomicUsize::new(0),
             newsroom,
             muted,
+            preferences,
             media: Lock::default(),
             given_up: Lock::default(),
         }
@@ -342,6 +357,20 @@ impl Bridge {
     ) -> Result<Vec<Mute>, Fault> {
         self.find(account)?;
         self.muted.set(account, jids, lasts, muted::now())
+    }
+
+    /// What the person chose in the settings.
+    pub fn preferences(&self) -> Preferences {
+        self.preferences.get()
+    }
+
+    /// Keeps them, and notifies by them from now on.
+    pub fn set_preferences(&self, wanted: Preferences) -> Result<(), Fault> {
+        self.preferences.set(wanted)?;
+        if let Some(newsroom) = &self.newsroom {
+            newsroom.set_preferences(wanted);
+        }
+        Ok(())
     }
 
     /// Closes every tunnel. A crash or a kill does the same through the kernel. A request that

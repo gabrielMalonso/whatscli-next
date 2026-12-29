@@ -352,13 +352,13 @@
 }
 
 .when,
-.acts {
+.when > .acts {
   display: flex;
   flex: none;
   align-items: center;
 }
 
-.acts {
+.when > .acts {
   display: none;
 
   button {
@@ -379,8 +379,8 @@
   }
 }
 
-.row:hover .acts,
-.list:focus-within .reached .acts {
+.row:hover .when > .acts,
+.list:focus-within .reached > .acts {
   display: flex;
   margin-right: calc(var(--space) * -0.75);
 }
