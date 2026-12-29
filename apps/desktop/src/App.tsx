@@ -162,12 +162,13 @@ function Chats({
           ref={back}
           type="button"
           className="back"
+          aria-label="Voltar"
           onClick={() => {
             showList();
             rows.current?.focus();
           }}
         >
-          <Icon name="back" /> Voltar
+          <Icon name="back" />
         </button>
         {opened ? (
           <Conversation

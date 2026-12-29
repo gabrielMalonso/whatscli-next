@@ -1,29 +1,39 @@
-/* The only place with literal colors, sizes and spacing. */
+/*
+ * The only place with literal colors, letters, corners and measures. Each value is named for what
+ * it does, not for the piece that uses it, so changing the look is changing a few of them.
+ * `test/guards.test.ts` refuses literal colors, letters and corners elsewhere, and text too faint on its background.
+ */
 :root {
   color-scheme: dark;
 
-  --background: #15181b;
-  --surface: #1b1f23;
-  --selected: #262c31;
-  --line: #2c3238;
-  --text: #dfe3e6;
-  --text-soft: #97a1a9;
-  --good: #7fb894;
-  --waiting: #d0b06c;
-  --bad: #dd8a80;
-  --read: #6fb7d9;
+  /* Colors. The window itself has --background too, in src-tauri/tauri.conf.json. */
+  --background: #161717;
+  /* Over it: accounts, menus, notices. */
+  --surface: #1d1f1f;
+  --selected: rgb(255 255 255 / 10%);
+  --hover: rgb(255 255 255 / 6%);
+  --line: rgb(255 255 255 / 10%);
+  --text: #fafafa;
+  --text-soft: rgb(255 255 255 / 60%);
+  --good: #21c063;
+  --waiting: #d9b566;
+  --bad: #f0928a;
+  --read: #85ccf5;
   --agent: #8fd0f0;
-  --focus: #88a9c9;
+  --focus: #a9c9ea;
+  /* The filter in use, and the reaction already given. */
+  --chosen: #103529;
+  --chosen-text: #d9fdd3;
 
   /* Messages: received, sent by the owner, sent by an agent. */
-  --incoming: #232a2f;
-  --own: #1c4234;
-  --by-agent: #1c4159;
-  --message-soft: #b2bcc2;
+  --incoming: #242626;
+  --own: #144d37;
+  --by-agent: #06478f;
+  --message-soft: rgb(255 255 255 / 70%);
   --found: #6d6136;
   --shade: rgb(0 0 0 / 22%);
   /* Behind words over a photo. */
-  --over-photo: rgb(20 24 27 / 72%);
+  --over-photo: rgb(22 23 23 / 80%);
   /* Behind and on the initials of a chat without a photo. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
@@ -40,49 +50,110 @@
   --person-6: #43241a;
   --person-6-text: #f79a78;
 
+  /* Letters. */
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
-  --font-size: 14px;
+  /* Hours and other details; messages and most text; names; emoji to choose. */
   --font-size-small: 12px;
-  --font-size-title: 18px;
-  --line-height: 1.45;
+  --font-size: 14px;
+  --font-size-name: 16px;
+  --font-size-emoji: 22px;
+  --font-weight: 400;
+  --font-weight-strong: 600;
+  --line-height: 1.43;
 
+  /* Corners. What turns must be a circle; nothing else is. */
+  --corner: squircle;
+  --corner-turning: round;
+  --radius-turning: 50%;
+  /* Quotes, code and other details; bubbles, menus and notices; what touches their edge. */
+  --radius-small: 10px;
+  --radius-medium: 16px;
+  --radius-inside: 13px;
+  /* A row of a list; the text box; and as much as fits: photos of people, buttons, filters. */
+  --radius-row: 18px;
+  --radius-large: 26px;
+  --radius-full: 999px;
+  /* Dots and numbers. */
+  --radius-mark: 999px;
+
+  /* Spaces. */
   --space: 8px;
   --space-large: 16px;
   --space-page: 28px;
+  /* Beside the messages: a part of the width they have. */
+  --space-side: clamp(16px, 6cqi, 62px);
+  /* Between two rows of the list; two messages in a row; and when the turn changes. */
+  --gap-row: 4px;
+  --gap: 2px;
+  --gap-turn: 12px;
+  /* Inside a bubble: above, beside, below; and around a photo. */
+  --bubble-top: 6px;
+  --bubble-side: 9px;
+  --bubble-bottom: 8px;
+  --bubble-edge: 3px;
 
+  /* Lines. */
   --separator: 1px;
-  --mark: 8px;
+  --ring: 2px;
+  --stripe: 4px;
+
+  /* Measures. */
+  --bar: 64px;
+  --control: 40px;
+  --chip: 32px;
+  --writing: 52px;
+  /* Six lines; then it scrolls. */
+  --writing-max: 152px;
   --accounts-width: 112px;
-  --list-width: 350px;
-  --icon: 16px;
-  --avatar: 42px;
-  --avatar-small: 36px;
+  --list-width: clamp(320px, 36vw, 444px);
   --reading-width: 560px;
   --conversation-width: 880px;
   --bubble-width: 600px;
-  --bubble-radius: 8px;
-  --detail-radius: 4px;
-  --writing-radius: 20px;
-  /* About six lines; then it scrolls. */
-  --writing-height: 140px;
-  --send: 38px;
+  --avatar: 48px;
+  --avatar-small: 40px;
+  --icon: 16px;
+  --icon-menu: 18px;
+  --mark: 10px;
+  /* A number in a mark. A chat shows --mark until the runtime counts its messages. */
+  --count: 18px;
   /* The longer side of a photo. */
   --photo-size: 330px;
   --sticker-size: 190px;
-  --audio-width: 320px;
+  --audio-width: 318px;
   --progress-width: 220px;
-  /* As WhatsApp Web draws its menus. */
   --menu-width: 184px;
-  --menu-radius: 16px;
   --menu-item: 36px;
-  --menu-icon: 18px;
   --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);
-  --emoji-size: 22px;
 
-  /* The list reads these heights to draw only the rows on screen: in px. */
-  --row-chat: 66px;
-  --row-found: 58px;
-  --row-heading: 34px;
-  --row-note: 40px;
+  /* The list reads these heights to draw only the rows on screen: in px, with --gap-row. */
+  --row-chat: 76px;
+  --row-found: 68px;
+  --row-heading: 40px;
+  --row-note: 44px;
+}
+
+/*
+ * WebKitGTK does not draw squircles yet. A common corner looks like one with about 60% of its
+ * radius, and as much as fits would be a pill or a circle.
+ */
+@supports not (corner-shape: squircle) {
+  :root {
+    --radius-small: 6px;
+    --radius-medium: 10px;
+    --radius-inside: 8px;
+    --radius-row: 11px;
+    --radius-large: 16px;
+    --radius-full: 12px;
+    --radius-mark: 4px;
+  }
+}
+
+/* A low window keeps its room for the messages. */
+@media (max-height: 480px) {
+  :root {
+    --bar: 48px;
+    --writing: 40px;
+    --avatar-small: 32px;
+  }
 }
