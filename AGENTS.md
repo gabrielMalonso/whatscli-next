@@ -10,7 +10,7 @@
 - Agents that operate WhatsApp use only the CLI. Open or install the terminal interface (`apps/tui`) or the desktop app (`apps/desktop`) only when the person asks for it explicitly.
 - JSON goes to stdout; diagnostics go to stderr. Preserve the distinction between local, partial, unknown and independently observed state.
 - Never derive a telephone number from a LID or address a recipient by display name. Keep identity provenance and ambiguity explicit.
-- Persist an immutable send intent and message ID before invocation. Preserve idempotency across crashes, concurrent calls and restart. Never automatically resend an uncertain intent.
+- Persist an immutable send intent and message ID before invocation. Preserve idempotency across crashes, concurrent calls and restart. Never automatically resend an uncertain intent, except a change of archive, read/unread or chat pin, which the runtime tries again [under fixed stops](docs/decisions.md#chat-state-archive-and-read) (owner approval, 2026-12-29).
 - SDK return, acceptance, delivery, read and a person's phone confirmation are separate evidence. Do not advance observed chat state optimistically.
 - Never expose raw SDK messages, credential objects or embedded cryptographic material in public projections or diagnostics.
 

@@ -13,6 +13,8 @@ type Pin = {
   version: number;
   /** When the change was made, in milliseconds. */
   time: number;
+  /** For a change of this CLI: where the last one that was not stood. */
+  others?: string;
 };
 
 type Source = Pick<StoreRecords, 'statement' | 'get' | 'set'> &
@@ -49,9 +51,16 @@ export class ChatPins {
       );
   }
 
-  /** A pin or unpin of the app state: of another device, or of this CLI once accepted. */
-  changed(jid: string, value: boolean, version: number, time: number): void {
-    const pin = { at: value ? time : null, version, time };
+  /** A pin or unpin of the app state: of another device, or of this CLI (`own`) once accepted. */
+  changed(
+    jid: string,
+    value: boolean,
+    version: number,
+    time: number,
+    own = false,
+  ): void {
+    const pin: Pin = { at: value ? time : null, version, time };
+    if (own) pin.others = this.position(jid);
     const last = this.last(jid);
     if (!last || newer(pin, last)) this.save(jid, pin);
   }
@@ -106,6 +115,12 @@ export class ChatPins {
   /** Null when the chat is not pinned, or WhatsApp never said. */
   at(jid: string): PinTime {
     return this.last(jid)?.at ?? null;
+  }
+
+  /** Moves with every change of the pin that another device made. */
+  position(jid: string): string {
+    const last = this.last(jid);
+    return last ? (last.others ?? `${last.version} ${last.time}`) : '';
   }
 
   /** The JID that WhatsApp names in the record of a pin: the LID of a person, when it is known. */

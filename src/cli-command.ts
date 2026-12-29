@@ -3,8 +3,10 @@ import { only as onlyOptions, required } from './cli-options.js';
 import type { Values } from './cli-options.js';
 import { CommandError } from './errors.js';
 import { chatKinds } from './identity.js';
-import { chatIncludes, eventKind, hasOf, MAX_WAIT_ACK_MS } from './protocol.js';
-import type { AckWaitOption, Command } from './protocol.js';
+import { chatIncludes, eventKind, hasOf } from './protocol.js';
+import type { Command } from './protocol.js';
+import { MAX_WAIT_ACK_MS } from './request-fields.js';
+import type { AckWaitOption } from './request-fields.js';
 
 /** What the runtime is asked, from the words and options of the command line. */
 export function commandOf(

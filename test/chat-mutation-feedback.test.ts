@@ -295,7 +295,12 @@ test('a late response updates its own request without undoing newer intent or co
       'version-matched',
     );
     assert.equal('sdkReported' in object(replay.localChat), false);
-    assert.equal(f.calls(), 2);
+    // The newer one was still waiting when another device did the same.
+    assert.partialDeepStrictEqual(
+      await f.runtime.execute({ command: 'request', key: 'new' }),
+      { queue: { status: 'observed', attempts: 0 } },
+    );
+    assert.equal(f.calls(), 1);
   } finally {
     await f.close();
   }

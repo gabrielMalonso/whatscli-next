@@ -530,15 +530,11 @@ export function createRuntime(
     }
     settleAckWaits();
     media.wake();
+    changes.wake();
   }
-  const { observeAppState, sendChatPatch, withDeletionAuthors } =
-    appStateEvidence({
-      store,
-      persistAs,
-      connected,
-      owner: () => owner,
-    });
-  const write = chatWrites({
+  const { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors } =
+    appStateEvidence({ store, persistAs, connected, owner: () => owner });
+  const { write, changes } = chatWrites({
     store,
     clock,
     allowedJid,
@@ -548,6 +544,18 @@ export function createRuntime(
     owner: () => owner,
     persistAs,
     sendChatPatch,
+    sendChanges,
+    link: () =>
+      owner && connection === 'open' && !stopped
+        ? {
+            token: owner,
+            settled: receivedPendingNotifications,
+            closedAt: lastInterruption?.at ?? 0,
+          }
+        : undefined,
+    comesBack: () =>
+      ['connecting', 'waiting-retry'].includes(recovery.state) && !stopped,
+    fatal,
     sendMedia: (command, perform) =>
       command.command === 'forward'
         ? media.forward(command, perform)
@@ -1122,6 +1130,7 @@ export function createRuntime(
     if (ending) return ending;
     stopped = true;
     media.stop();
+    changes.stop();
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({

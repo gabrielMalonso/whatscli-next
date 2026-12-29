@@ -6,9 +6,11 @@ import {
   USyncUser,
 } from 'baileys';
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
+import { chatChangeQueue } from './chat-change-queue.js';
+import type { ChangeRequest } from './chat-change-queue.js';
+import type { Change, ChangeOperation } from './chat-changes.js';
 import { contactCard } from './contact-card.js';
 import { CommandError } from './errors.js';
-import type { AppStatePatchResponse } from './app-state.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
@@ -17,6 +19,7 @@ import { perform as performOperation } from './operations.js';
 import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
 import { readGroup } from './reaction.js';
+import type { ChatPatch } from './runtime-app-state.js';
 import { messageWrites } from './runtime-message-writes.js';
 import type { Execution, MessageCommand } from './runtime-message-writes.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
@@ -43,7 +46,7 @@ type WriteCommand =
 
 type Source = {
   store: Store;
-  clock: Pick<RecoveryClock, 'now'>;
+  clock: RecoveryClock;
   /** When set, the only JID that a command may name. A mark can still patch the person's other JID. */
   allowedJid: string | undefined;
   /** Refuses every write while `allowedJid` is not set. */
@@ -56,11 +59,12 @@ type Source = {
   owner: () => object | undefined;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
-  sendChatPatch: (
-    key: string,
-    patch: WAPatchCreate,
-    accepted?: (response: AppStatePatchResponse) => void,
-  ) => Promise<AppStatePatchResponse>;
+  sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<unknown>;
+  sendChanges: (changes: ChatPatch[]) => Promise<void>;
+  /** The open connection, and whether an interrupted one comes back by itself. */
+  link: Parameters<typeof chatChangeQueue>[0]['link'];
+  comesBack: () => boolean;
+  fatal: () => void;
   /** Brings and sends the file, through the `perform` given. */
   sendMedia: (
     command: Extract<Command, { command: 'send-media' | 'forward' }>,
@@ -79,6 +83,10 @@ export function chatWrites({
   owner,
   persistAs,
   sendChatPatch,
+  sendChanges,
+  link,
+  comesBack,
+  fatal,
   sendMedia,
 }: Source) {
   function perform(
@@ -91,17 +99,24 @@ export function chatWrites({
     };
     return performOperation(...args);
   }
-  let pinning: Promise<unknown> = Promise.resolve();
   /** As WhatsApp Web does, or the chat would come back pinned. Never rejects. */
   async function unpinArchived(key: string, named: string): Promise<void> {
     if (!store.chatPins.at(named)) return;
     const jid = store.chatPins.recordJid(named);
     const token = owner();
-    const { status } = await sendChatPatch(
-      key,
-      chatModificationToAppPatch({ pin: false }, jid),
-      ({ version }) => store.chatPins.changed(jid, false, version, clock.now()),
-    ).catch(() => ({ status: 'unknown' }));
+    let status = 'unknown';
+    const patch = chatModificationToAppPatch({ pin: false }, jid);
+    await sendChanges([
+      {
+        key,
+        patch: () => patch,
+        accepted: ({ version }) =>
+          store.chatPins.changed(jid, false, version, clock.now(), true),
+        done: (_error, response) => {
+          if (response) status = response.status;
+        },
+      },
+    ]);
     if (token)
       persistAs(token, () =>
         store.event('archived-chat-unpin', { key, jid, status }),
@@ -186,6 +201,10 @@ export function chatWrites({
     return { quote, prepare };
   }
   function validateTarget(named: string, sending = false): void {
+    checkTarget(named, sending);
+    connected();
+  }
+  function checkTarget(named: string, sending: boolean): void {
     if ((requireAllowedJid || allowedJid !== undefined) && named !== allowedJid)
       throw new CommandError(
         'PRECONDITION_FAILED',
@@ -239,7 +258,6 @@ export function chatWrites({
           },
         );
     }
-    connected();
   }
   const writeToMessage = messageWrites({
     store,
@@ -252,7 +270,70 @@ export function chatWrites({
     sendPreparation,
     validateTarget,
   });
-  return async function write(
+  /** What WhatsApp gets for a change, from what is stored right now. */
+  function changePatch({ key, operation }: Change, half: string) {
+    const { kind, value } = operation;
+    if (kind === 'pin') return chatModificationToAppPatch({ pin: value }, half);
+    const lastMessages = messageRange(store, kind, half);
+    const token = owner();
+    if (token && kind === 'mark-read' && value)
+      persistAs(token, () =>
+        store.cliReads.trackReadRange(key, half, {
+          lastMessageTimestamp: lastMessages.lastMessageTimestamp,
+          ids: (lastMessages.messages ?? []).flatMap(
+            ({ key }) => key?.id ?? [],
+          ),
+        }),
+      );
+    return chatModificationToAppPatch(
+      kind === 'archive'
+        ? { archive: value, lastMessages }
+        : { markRead: value, lastMessages },
+      half,
+    );
+  }
+  const changes = chatChangeQueue({
+    store,
+    clock,
+    link,
+    sendChanges,
+    sync: async () => connected().resyncAppState(['regular_low'], false),
+    check({ key, operation }, moment, ahead) {
+      const { kind, jid } = operation;
+      checkTarget(jid, false);
+      if (moment === 'answered' || (moment === 'queued' && !comesBack()))
+        connected();
+      if (kind === 'pin') {
+        if (operation.value) checkPin(store, jid, moment, ahead);
+        return;
+      }
+      checkGuard(store, key, operation);
+      const half = store.activeHalf(jid);
+      const last = store.chatMutationMessages(half)[0];
+      if (!last || toNumber(last.messageTimestamp ?? 0) === 0)
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'A stored last message with timestamp is required',
+          { details: { reason: 'no-timestamped-message' } },
+        );
+      // Refuses a group range with an incoming message of unknown author.
+      messageRange(store, kind, half);
+    },
+    pinWaits: (jid, ahead) => pinWaits(store, jid, ahead),
+    patch: changePatch,
+    // The change is done and recorded: this one does not hold its answer.
+    applied({ key, operation: { kind, jid, value } }) {
+      if (kind === 'archive' && value) void unpinArchived(key, jid);
+    },
+    fatal,
+  });
+  async function change(request: ChangeRequest, state: Execution) {
+    // Another command can be preparing a send with this key.
+    const preparing = sendPreparation.pending.get(request.key);
+    if (preparing) await preparing;
+    return changes.request(request, state);
+  }
+  async function write(
     command: WriteCommand,
     state: Execution,
   ): Promise<unknown> {
@@ -402,145 +483,21 @@ export function chatWrites({
           );
         });
       case 'pin': {
-        const { jid, value } = command;
-        const run = () =>
-          perform(
-            state,
-            store,
-            command.key,
-            { kind: 'pin', jid, value },
-            () => {
-              validateTarget(jid);
-              if (value) checkPin(store, jid);
-            },
-            async (_messageId, half) => {
-              await sendChatPatch(
-                command.key,
-                chatModificationToAppPatch({ pin: value }, half),
-              );
-            },
-            {
-              ...sendPreparation,
-              patchJid: () => store.chatPins.recordJid(jid),
-            },
-          );
-        if (!value || store.request(command.key)) return run();
-        // One at a time, or two at once would both find the last place free.
-        const done = pinning.then(run);
-        pinning = done.catch(() => undefined);
-        return done;
+        const { command: kind, key, jid, value, queued = false } = command;
+        const operation = { kind, jid, value };
+        return change({ key, operation, queued }, state);
       }
       case 'archive':
       case 'mark-read': {
+        const { command: kind, key, jid, value, queued = false } = command;
         const guard = command.ifLatestIncoming;
         const operation = {
-          kind: command.command,
-          jid: command.jid,
-          value: command.value,
+          kind,
+          jid,
+          value,
           ...(guard === undefined ? {} : { ifLatestIncoming: guard }),
         };
-        // read/unread cite WhatsApp Web's range, or it discards the mark
-        // (docs/decisions.md). Archive keeps the newest-second boundary.
-        const messageRange = (jid: string) =>
-          (command.command === 'mark-read' ? store.chatReadRange(jid) : null) ??
-          store.chatArchiveRange(jid);
-        let archived = false;
-        const request = await perform(
-          state,
-          store,
-          command.key,
-          operation,
-          // Runs for a new key only, synchronously before the intent is persisted
-          // and the patch is built: nothing can be stored between check and use.
-          () => {
-            validateTarget(command.jid);
-            if (guard !== undefined) {
-              const latestIncoming = store.latestIncoming(command.jid);
-              const newer = (latestIncoming?.id ?? null) !== guard;
-              // Content still pending anywhere in the chat could be a reply the
-              // caller has not read, even before the one it names.
-              const unavailable = store.unavailableIncoming(command.jid);
-              if (newer || unavailable.messages.length > 0) {
-                const listed = store.newerIncoming(command.jid, guard);
-                throw new CommandError(
-                  'PRECONDITION_FAILED',
-                  newer
-                    ? 'Incoming messages were stored after the one this command names (stored order, not timestamp order); nothing was changed. Read them with details.next, then retry as details.retry'
-                    : 'An incoming message in this chat has no readable content yet; nothing was changed. Wait for its content, then retry as details.retry',
-                  {
-                    details: {
-                      precondition: 'if-latest-incoming',
-                      reason: newer ? 'newer-incoming' : 'unavailable-incoming',
-                      expected: guard,
-                      expectedStored: listed.expectedStored,
-                      latestIncoming,
-                      newerIncoming: listed.messages,
-                      truncated: listed.truncated,
-                      unavailableIncoming: unavailable.messages,
-                      unavailableTruncated: unavailable.truncated,
-                      coverage: 'local',
-                      // The key is unused, so the same key retries; <last-listed-id> is the last ID
-                      // that next (paged while truncated) printed. With no incoming message, none.
-                      ...(newer
-                        ? {
-                            next: `incoming --jid ${shellArg(command.jid)} --after ${shellArg(guard ?? 'none')}`,
-                          }
-                        : {}),
-                      retry: `${mutationAction(command.command, command.value)} --jid ${shellArg(command.jid)} --key${command.key.startsWith('-') ? '=' : ' '}${shellArg(command.key)} --if-latest-incoming ${
-                        latestIncoming === null
-                          ? 'none'
-                          : newer
-                            ? '<last-listed-id>'
-                            : shellArg(guard ?? 'none')
-                      }`,
-                    },
-                  },
-                );
-              }
-            }
-            const half = store.activeHalf(command.jid);
-            const last = store.chatMutationMessages(half)[0];
-            if (!last || toNumber(last.messageTimestamp ?? 0) === 0)
-              throw new CommandError(
-                'PRECONDITION_FAILED',
-                'A stored last message with timestamp is required',
-                { details: { reason: 'no-timestamped-message' } },
-              );
-            // Refuses a group range with an incoming message of unknown author.
-            messageRange(half);
-          },
-          async (_messageId, half) => {
-            const lastMessages = messageRange(half);
-            const token = owner();
-            if (token && command.command === 'mark-read' && command.value)
-              persistAs(token, () =>
-                store.cliReads.trackReadRange(command.key, half, {
-                  lastMessageTimestamp: lastMessages.lastMessageTimestamp,
-                  ids: (lastMessages.messages ?? []).flatMap(
-                    ({ key }) => key?.id ?? [],
-                  ),
-                }),
-              );
-            const modification =
-              command.command === 'archive'
-                ? { archive: command.value, lastMessages }
-                : { markRead: command.value, lastMessages };
-            const { status } = await sendChatPatch(
-              command.key,
-              chatModificationToAppPatch(modification, half),
-            );
-            archived =
-              command.command === 'archive' &&
-              command.value &&
-              status === 'version-matched';
-          },
-          {
-            ...sendPreparation,
-            patchJid: () => store.activeHalf(command.jid),
-          },
-        );
-        // The archive is done and recorded: this one does not hold its answer.
-        if (archived) void unpinArchived(command.key, command.jid);
+        const request = await change({ key, operation, queued }, state);
         const localChat = store.chatView(command.jid);
         const field = command.command === 'archive' ? 'archived' : 'unread';
         const pending = localChat?.pending[field];
@@ -582,11 +539,97 @@ export function chatWrites({
         };
       }
     }
-  };
+  }
+  return { write, changes };
+}
+
+type MarkOperation = Extract<
+  ChangeOperation,
+  { kind: 'archive' | 'mark-read' }
+>;
+
+/**
+ * read/unread cite WhatsApp Web's range, or it discards the mark
+ * (docs/decisions.md). Archive keeps the newest-second boundary.
+ */
+const messageRange = (store: Store, kind: MarkOperation['kind'], jid: string) =>
+  (kind === 'mark-read' ? store.chatReadRange(jid) : null) ??
+  store.chatArchiveRange(jid);
+
+/** Refuses over an incoming message that the caller did not read. */
+function checkGuard(
+  store: Store,
+  key: string,
+  { kind, jid, value, ifLatestIncoming: guard }: MarkOperation,
+): void {
+  if (guard === undefined) return;
+  const latestIncoming = store.latestIncoming(jid);
+  const newer = (latestIncoming?.id ?? null) !== guard;
+  // Content still pending anywhere in the chat could be a reply the
+  // caller has not read, even before the one it names.
+  const unavailable = store.unavailableIncoming(jid);
+  if (newer || unavailable.messages.length > 0) {
+    const listed = store.newerIncoming(jid, guard);
+    throw new CommandError(
+      'PRECONDITION_FAILED',
+      newer
+        ? 'Incoming messages were stored after the one this command names (stored order, not timestamp order); nothing was changed. Read them with details.next, then retry as details.retry'
+        : 'An incoming message in this chat has no readable content yet; nothing was changed. Wait for its content, then retry as details.retry',
+      {
+        details: {
+          precondition: 'if-latest-incoming',
+          reason: newer ? 'newer-incoming' : 'unavailable-incoming',
+          expected: guard,
+          expectedStored: listed.expectedStored,
+          latestIncoming,
+          newerIncoming: listed.messages,
+          truncated: listed.truncated,
+          unavailableIncoming: unavailable.messages,
+          unavailableTruncated: unavailable.truncated,
+          coverage: 'local',
+          // The key is unused, so the same key retries; <last-listed-id> is the last ID
+          // that next (paged while truncated) printed. With no incoming message, none.
+          ...(newer
+            ? {
+                next: `incoming --jid ${shellArg(jid)} --after ${shellArg(guard ?? 'none')}`,
+              }
+            : {}),
+          retry: `${mutationAction(kind, value)} --jid ${shellArg(jid)} --key${key.startsWith('-') ? '=' : ' '}${shellArg(key)} --if-latest-incoming ${
+            latestIncoming === null
+              ? 'none'
+              : newer
+                ? '<last-listed-id>'
+                : shellArg(guard ?? 'none')
+          }`,
+        },
+      },
+    );
+  }
 }
 
 /** WhatsApp keeps at most three pinned chats, and never unpins one by itself. */
-function checkPin(store: Store, jid: string): void {
+const PINNED_CHATS = 3;
+
+/** The pinned chats, each by the JID its record names, once the changes in `ahead` are done too. */
+function pinnedChats(store: Store, ahead: ChangeOperation[]): Set<string> {
+  const named = (jid: string) => store.chatPins.recordJid(jid);
+  const pinned = new Set(
+    store.chats(100, 0, { pinned: true }).map(({ jid }) => named(jid)),
+  );
+  for (const { kind, jid, value } of ahead)
+    if (kind === 'pin' && value) pinned.add(named(jid));
+    else if (kind === 'pin' || (kind === 'archive' && value))
+      pinned.delete(named(jid));
+  return pinned;
+}
+
+/** One asked for with an answer needs a place now; one that waits, when its turn comes. */
+function checkPin(
+  store: Store,
+  jid: string,
+  moment: 'answered' | 'queued' | 'sent',
+  ahead: ChangeOperation[],
+): void {
   const refuse = (reason: string, message: string) => {
     throw new CommandError('PRECONDITION_FAILED', message, {
       details: { reason },
@@ -597,12 +640,34 @@ function checkPin(store: Store, jid: string): void {
       'archived-chat',
       'An archived chat cannot be pinned; nothing was changed',
     );
-  if (store.chatView(jid)?.pinnedAt) return;
-  if (store.chats(100, 0, { pinned: true }).length >= 3)
+  const isFull = (changes: ChangeOperation[]) => {
+    const pinned = pinnedChats(store, changes);
+    return (
+      pinned.size >= PINNED_CHATS && !pinned.has(store.chatPins.recordJid(jid))
+    );
+  };
+  if (
+    (moment !== 'queued' && isFull([])) ||
+    (moment !== 'sent' && isFull(ahead))
+  )
     refuse(
       'too-many-pinned',
       'Three chats are already pinned; unpin one first. Nothing was changed',
     );
+}
+
+/** Whether a change asked for before this pin decides if it can be made. */
+function pinWaits(store: Store, jid: string, ahead: ChangeOperation[]) {
+  const named = store.chatPins.recordJid(jid);
+  return (
+    ahead.some(
+      (change) =>
+        change.kind === 'archive' &&
+        store.chatPins.recordJid(change.jid) === named,
+    ) ||
+    (pinnedChats(store, []).size >= PINNED_CHATS &&
+      pinnedChats(store, ahead).size < PINNED_CHATS)
+  );
 }
 
 /** One shell word: plain IDs and JIDs stay bare, anything else is single-quoted. */

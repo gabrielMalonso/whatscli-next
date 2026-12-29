@@ -639,10 +639,11 @@ export class Store {
       (response.collection === 'regular_high') !==
         ['delete-for-me', 'star'].includes(request.operation.kind) ||
       isSendOperation(request.operation) ||
-      request.appStateResponse
+      (request.appStateResponse && !request.queue)
     )
       return;
     request.appStateResponse = response;
+    if (response.status === 'version-matched') delete request.queue;
     this.saveRequest(request);
     this.event('app-state.response', {
       key: request.key,
@@ -675,6 +676,7 @@ export class Store {
         request.operation.value,
         request.appStateResponse.version,
         request.appStateResponse.receivedAt,
+        true,
       );
     else if (request.operation.kind === 'star') this.stars.accepted(request);
     else if (request.operation.kind === 'archive')

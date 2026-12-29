@@ -174,7 +174,23 @@ export type RequestRecord = {
     | { status: 'version-matched'; serverVersion: number }
     | { status: 'response-received'; serverVersion?: number }
   );
+  /**
+   * Only of an `archive`, `mark-read` or `pin` that the server did not confirm:
+   * it is still tried (`queued`), or how it ended. Never an acceptance.
+   */
+  queue?: ChangeStatus;
 };
+
+type ChangeStatus = {
+  /** Patches that left; with none, WhatsApp was never asked. */
+  attempts: number;
+} & (
+  | { status: 'queued'; nextAttemptAt?: number }
+  /** WhatsApp showed the requested state before any patch was confirmed. */
+  | { status: 'observed' }
+  | { status: 'superseded'; supersededBy: string }
+  | { status: 'stopped'; reason: string }
+);
 
 /**
  * An independent observation of the same field on the PN's known LID peer.

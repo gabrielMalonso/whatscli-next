@@ -121,6 +121,65 @@ function observedStatus({
   return errorObserved ? { status: ERROR } : {};
 }
 
+/** What a key already did, or nothing for a new one. A key never changes what it asks for. */
+export function recorded(
+  store: Store,
+  key: string,
+  operation: Operation,
+): RequestRecord | undefined {
+  recipientJid(operation.jid);
+  if (!key || key.length > 200)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'A nonempty idempotency key (up to 200 characters) is required',
+    );
+  const previous = store.request(key);
+  if (previous && !sameOperation(previous.operation, operation))
+    throw new CommandError(
+      'KEY_CONFLICT',
+      'Idempotency key already used with different arguments',
+    );
+  return previous;
+}
+
+/** Of an intent that nothing answered yet. */
+export const unanswered = {
+  attempt: 'uncertain',
+  acceptance: 'unknown',
+  delivery: 'unknown',
+  read: 'unknown',
+  errorObserved: false,
+} as const;
+
+/** Commits the intent, before anything is sent, with what `also` writes around it. */
+export function saveIntent(
+  store: Store,
+  record: RequestRecord,
+  also?: { before: () => void; after: () => void },
+): void {
+  const { key, operation, patchJid, messageId } = record;
+  try {
+    store.transaction(() => {
+      also?.before();
+      store.saveRequest(record);
+      store.invalidateChatState(key, operation, patchJid);
+      also?.after();
+      store.event('operation-attempt', {
+        key,
+        kind: operation.kind,
+        jid: operation.jid,
+        messageId,
+      });
+    });
+  } catch (cause) {
+    throw new CommandError(
+      'LOCAL_STATE',
+      'Local operation intent could not be persisted; inspect the original idempotency key',
+      { cause },
+    );
+  }
+}
+
 /** A return from the SDK is not a server acknowledgment or a phone-side verification. */
 export async function perform(
   store: Store,
@@ -145,19 +204,8 @@ export async function perform(
   },
   observe?: (phase: 'replay' | 'invoke') => void,
 ): Promise<RequestRecord> {
-  recipientJid(operation.jid);
-  if (!key || key.length > 200)
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      'A nonempty idempotency key (up to 200 characters) is required',
-    );
-  const previous = store.request(key);
+  const previous = recorded(store, key, operation);
   if (previous) {
-    if (!sameOperation(previous.operation, operation))
-      throw new CommandError(
-        'KEY_CONFLICT',
-        'Idempotency key already used with different arguments',
-      );
     observe?.('replay');
     return previous;
   }
@@ -260,30 +308,9 @@ export async function perform(
       ...(quote ? { quote } : {}),
       ...(target ? { target } : {}),
       ...(patchJid !== operation.jid ? { patchJid } : {}),
-      attempt: 'uncertain',
-      acceptance: 'unknown',
-      delivery: 'unknown',
-      read: 'unknown',
-      errorObserved: false,
+      ...unanswered,
     };
-    try {
-      store.transaction(() => {
-        store.saveRequest(record);
-        store.invalidateChatState(key, operation, patchJid);
-        store.event('operation-attempt', {
-          key,
-          kind: operation.kind,
-          jid: operation.jid,
-          messageId: record.messageId,
-        });
-      });
-    } catch (cause) {
-      throw new CommandError(
-        'LOCAL_STATE',
-        'Local operation intent could not be persisted; inspect the original idempotency key',
-        { cause },
-      );
-    }
+    saveIntent(store, record);
   } finally {
     preparation?.pending.delete(key);
     release();
