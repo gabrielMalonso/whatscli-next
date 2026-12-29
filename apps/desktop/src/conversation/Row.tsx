@@ -5,7 +5,7 @@ import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
 import { parseInline } from './format.ts';
-import { clock, kindOf, mediaKind, size } from './message.ts';
+import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { Text, inline, useNames } from './Text.tsx';
 
@@ -92,10 +92,7 @@ function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
       <span className="aside">
-        <Icon name="blocked" />{' '}
-        {message.deletion === 'chat-delete-boundary'
-          ? 'Conteúdo indisponível'
-          : 'Mensagem apagada'}
+        <Icon name="blocked" /> {goneText(message.deletion)}
       </span>
     );
   if (kindOf(message) === 'waiting')

@@ -218,6 +218,12 @@ const hiddenTypes = new Set([
   'pollUpdateMessage',
 ]);
 
+/** What a message without its content says, by `deletion`. */
+export const goneText = (deletion: string): string =>
+  deletion === 'chat-delete-boundary'
+    ? 'Conteúdo indisponível'
+    : 'Mensagem apagada';
+
 /** Content the runtime could not read yet, a system event, or a normal message. */
 export function kindOf(
   message: Message,

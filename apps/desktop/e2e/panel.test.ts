@@ -151,6 +151,10 @@ scenario(
     await account.order('seen');
     await page.see('Lida por 11', panel);
     await page.see('Entregue a 11', panel);
+    // It is no longer known, which is not the same as nobody.
+    await account.order('unsend');
+    await page.see('Mensagem apagada', panel);
+    assert.equal(await page.sees('receber', panel), false);
     await page.press('Escape');
     await page.gone('region', 'Dados da mensagem');
     assert.deepEqual(account.actions, []);

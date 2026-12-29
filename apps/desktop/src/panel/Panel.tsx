@@ -12,7 +12,7 @@ import type { AccountView } from '../accounts.ts';
 import { copyText } from '../actions/copy.ts';
 import type { Doing } from '../actions/doing.ts';
 import { call } from '../bridge.ts';
-import { mediaKind } from '../conversation/message.ts';
+import { goneText, mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { isPerson } from '../conversation/people.ts';
 import type { People } from '../conversation/people.ts';
@@ -193,7 +193,7 @@ function Members({ account, jid }: { account: AccountView; jid: string }) {
 
 /** Who was seen to receive an own message in a group. The ticks would say that everyone did. */
 function About({
-  message: { text, mentions, contentType, timestamp, receipts },
+  message: { text, mentions, contentType, timestamp, receipts, deletion },
   whose,
   people,
   onClose,
@@ -204,32 +204,40 @@ function About({
       <div className="body">
         <div className="about said">
           <p dir="auto">
-            {text
-              ? saidWithNames(safeText(text), mentions, people.mentioned)
-              : (mediaKind(contentType)?.[1] ?? 'Mensagem')}
+            {deletion
+              ? goneText(deletion)
+              : text
+                ? saidWithNames(safeText(text), mentions, people.mentioned)
+                : (mediaKind(contentType)?.[1] ?? 'Mensagem')}
           </p>
           {timestamp !== null && (
             <time>{new Date(timestamp * 1000).toLocaleString('pt-BR')}</time>
           )}
         </div>
-        <div className="about">
-          {receipts ? (
-            <ul>
-              <li>
-                <Icon name="delivered" tone="read" /> Lida por {receipts.read}
-              </li>
-              <li>
-                <Icon name="delivered" /> Entregue a {receipts.delivered}
-              </li>
-            </ul>
-          ) : (
-            <p>Ainda não se viu ninguém receber.</p>
-          )}
-        </div>
-        <p className="note">
-          Conta só quem esta conta viu receber ou ler. O grupo pode ter mais
-          gente, e mensagens antigas podem não ter esse registro.
-        </p>
+        {/* With its content, the runtime also withholds who received it. */}
+        {!deletion && (
+          <>
+            <div className="about">
+              {receipts ? (
+                <ul>
+                  <li>
+                    <Icon name="delivered" tone="read" /> Lida por{' '}
+                    {receipts.read}
+                  </li>
+                  <li>
+                    <Icon name="delivered" /> Entregue a {receipts.delivered}
+                  </li>
+                </ul>
+              ) : (
+                <p>Ainda não se viu ninguém receber.</p>
+              )}
+            </div>
+            <p className="note">
+              Conta só quem esta conta viu receber ou ler. O grupo pode ter mais
+              gente, e mensagens antigas podem não ter esse registro.
+            </p>
+          </>
+        )}
       </div>
     </Frame>
   );
