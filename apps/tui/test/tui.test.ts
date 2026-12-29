@@ -738,6 +738,24 @@ test('a reply sends the exact quote of a direct or group message, and a refused 
   assert.equal(refused.model.draft, 'guarde isto');
   assert.equal(refused.model.quote?.text, 'Ótimo, muito obrigada!');
   assert.match(refused.model.notice ?? '', /não pode ser citada/);
+
+  const unread = await open(async (command) =>
+    command.command === 'send'
+      ? {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          error: 'x',
+          details: { reason: 'group-not-verified' },
+        }
+      : demoCall(command),
+  );
+  unread.model.act({ do: 'open', jid: group });
+  await settle();
+  unread.rightClick(group, 'Centro com trânsito parado');
+  unread.choose('Responder');
+  unread.press('chego já\r');
+  await settle();
+  assert.match(unread.model.notice ?? '', /não deu para verificar este grupo/);
 });
 
 test('a deleted last message is read again, though its chat keeps its time', () => {
