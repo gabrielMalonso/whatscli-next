@@ -24,6 +24,7 @@ async function answer(path: string): Promise<Response> {
     path.startsWith('big')
       ? Buffer.alloc(bigBytes, path)
       : Buffer.from(`Fictional file ${path}`),
+    path.startsWith('voice') ? 'audio' : 'image',
   );
   if (path === 'corrupt') body[body.length - 1]! ^= 1;
   let taken = 0;
@@ -47,10 +48,16 @@ async function answer(path: string): Promise<Response> {
 
 export function createRuntime(options: RuntimeOptions) {
   // The only network of this child: generated files.
-  globalThis.fetch = async (input) =>
-    answer(
-      new URL(input instanceof Request ? input.url : input).pathname.slice(1),
-    );
+  globalThis.fetch = async (input) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    const id = pathname.slice(1);
+    // Its sender deletes it while its file comes.
+    if (id === 'deleted-meanwhile')
+      events.emit('messages.delete', {
+        keys: [{ remoteJid: '12025550101@s.whatsapp.net', id, fromMe: false }],
+      });
+    return answer(id);
+  };
   process.on('message', (message: { uploads: Uploads }) => {
     uploads = message.uploads;
   });
@@ -84,7 +91,7 @@ export function createRuntime(options: RuntimeOptions) {
               assert.fail('The runtime brings its own upload'),
             ...options,
           });
-          tell({ sent: options.messageId });
+          tell({ sent: options.messageId, to, content: message.message });
           return message;
         },
         groupMetadata: async (id: string) => ({ id, addressingMode: 'lid' }),

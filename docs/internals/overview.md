@@ -39,6 +39,18 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **`notSent: "upload-failed"`** in the record is proof that the message never left: the upload to WhatsApp's servers failed or the runtime stopped during it, and the SDK builds the message only from a finished upload. `attempt` stays `uncertain`, and the key never sends again; sending the file again needs a new key. Any other failure has no `notSent`: the message may have left.
 - **On disk**: the plain file is written only to the [kept media](storage.md#kept-media), once sent. The SDK writes an encrypted copy to the system's temporary directory during its upload. It measures nothing itself: what the client leaves out goes unmeasured, because measuring would write a plain copy there.
 
+### Forwarding a message
+
+`forward` sends the content of a stored message again, to any chat the runtime may send to. The CLI has no command for it.
+
+- **Request**: `{"id", "command": "forward", "jid", "key", "source": {"jid", "id", "fromMe"}}`, with `participant` in `source` when a group has the same ID from two people. `jid` receives it; `source.jid` is the chat of the message, under either JID of a proven person. Optional: `waitAckMs`.
+- **What goes**: text; or a photo, video, audio (a voice message stays one) or document, with its caption, preview, size and length. The quote and the mentions do not go. The file goes up again from the [kept copy](storage.md#kept-media); without one it comes from WhatsApp first, or from the phone, and is kept.
+- **The mark**: as in WhatsApp, the message says "Forwarded" and carries how many times it was. An own message that was not forwarded before gets no mark.
+- **Recorded**: the source, the text or caption, the count, and the kind, size and SHA-256 of the file, once the file is here. The same key returns that record, also when the source was edited or deleted since. A source deleted while its file comes is refused.
+- **Refusals before anything is recorded**: `not-forwardable` (stickers, contacts, polls and everything else not listed above), `view-once`, `too-many-uploads`, and for a file that cannot be brought the reason of the [download](#media-over-the-socket), or `media-not-brought`. A message that is deleted or not stored has no reason.
+- **Time**: there are no progress lines. A client that hears nothing for 150 s is disconnected and the forward goes on: the same key waits for it and returns its record.
+- **`notSent: "upload-failed"`** means the same as in [sending a file](#sending-a-file).
+
 ## Persistence and evidence
 
 - All durable state (auth keys, messages, tombstones/audits, immutable operation intents, pending chat state, identity mappings, events) lives in `probe.sqlite`, **unencrypted at rest**.

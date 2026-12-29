@@ -9,7 +9,7 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { WAMessage } from 'baileys';
+import type { proto, WAMessage } from 'baileys';
 import { socketPath } from '../../src/paths.js';
 import { rpc } from '../../src/rpc.js';
 import { Store } from '../../src/store.js';
@@ -62,6 +62,8 @@ export function blocks(file: Buffer, size = 65536): Buffer {
 type Told = {
   uploading?: true;
   sent?: string;
+  to?: string;
+  content?: proto.IMessage;
   asked?: string;
   cancelled?: string;
   taken?: number;
@@ -69,10 +71,11 @@ type Told = {
 };
 
 /** A real daemon whose WhatsApp only has generated files. */
-export async function daemon(ids: string[]) {
+export async function daemon(ids: string[], others: WAMessage[] = []) {
   const directory = temporary();
   const seed = new Store(directory);
-  for (const id of ids) seed.observeMessage(received(id));
+  for (const message of [...ids.map((id) => received(id)), ...others])
+    seed.observeMessage(message);
   seed.observeMessage(
     received('once', { viewOnceMessageV2: { message: image('once') } }),
   );

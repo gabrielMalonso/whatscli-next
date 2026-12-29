@@ -1,5 +1,6 @@
 import type { StatementSync } from 'node:sqlite';
 import type { IdentitySource } from './identity.js';
+import type { ForwardSource } from './forward.js';
 import type { MediaKind } from './media-request.js';
 import type { MessageSelector, ReactionChoice } from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
@@ -63,6 +64,17 @@ export type Operation =
       quote?: MessageSelector;
     }
   | {
+      kind: 'forward';
+      jid: string;
+      source: ForwardSource;
+      /** What was taken from the source: its text, or its file and caption. */
+      text: string;
+      score: number;
+      media?: MediaKind;
+      bytes?: number;
+      sha256?: string;
+    }
+  | {
       kind: 'send-contact';
       jid: string;
       name: string;
@@ -77,16 +89,23 @@ export type Operation =
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
 
-export function isSendOperation(
-  operation: Operation,
-): operation is Extract<
+export function isSendOperation(operation: Operation): operation is Extract<
   Operation,
-  { kind: 'send' | 'send-file' | 'send-media' | 'send-contact' | 'react' }
+  {
+    kind:
+      | 'send'
+      | 'send-file'
+      | 'send-media'
+      | 'forward'
+      | 'send-contact'
+      | 'react';
+  }
 > {
   return (
     operation.kind === 'send' ||
     operation.kind === 'send-file' ||
     operation.kind === 'send-media' ||
+    operation.kind === 'forward' ||
     operation.kind === 'send-contact' ||
     operation.kind === 'react'
   );
