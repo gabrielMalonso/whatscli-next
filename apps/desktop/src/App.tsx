@@ -269,6 +269,7 @@ function Chats({
 /** What the last actions did. A problem stays until it is closed. */
 function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
   const word = useSyncExternalStore(doing.subscribe, doing.word);
+  const undo = useSyncExternalStore(doing.subscribe, doing.undo);
   const problems = useSyncExternalStore(doing.subscribe, doing.problems);
   const said = (text: string) => (name === null ? text : `${name}: ${text}`);
   return (
@@ -286,9 +287,14 @@ function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
         </div>
       )}
       {word && (
-        <p className="word" role="status">
-          {said(word)}
-        </p>
+        <div className="word">
+          <p role="status">{said(word)}</p>
+          {undo && (
+            <button type="button" onClick={undo}>
+              Desfazer
+            </button>
+          )}
+        </div>
       )}
     </>
   );

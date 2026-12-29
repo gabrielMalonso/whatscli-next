@@ -5,6 +5,7 @@ mod forwarding;
 mod listing;
 mod media;
 mod phone;
+mod pinning;
 mod sending;
 mod uploading;
 
@@ -87,6 +88,8 @@ struct Chat {
     /// Marked unread, so the runtime gives no number.
     by_hand: bool,
     archived: Option<bool>,
+    /// When, in milliseconds.
+    pinned: Option<u64>,
     /// Newest first.
     messages: Vec<Value>,
 }
@@ -542,6 +545,7 @@ impl World {
             unread: None,
             by_hand: false,
             archived: None,
+            pinned: None,
             messages,
         });
     }
@@ -947,6 +951,9 @@ impl Chat {
             "observedAt": self.timestamp().map(|at| at * 1000),
             "activity": { "timestamp": self.timestamp(), "source": "message.messageTimestamp" },
         });
+        if let Some(at) = self.pinned {
+            row["pinnedAt"] = json!(at);
+        }
         if let Some(count) = self.unread_messages() {
             row["unreadMessages"] = count;
         }
@@ -1048,7 +1055,7 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         return uploading::receive(&mut stream, &request, world).await;
     }
     let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
-    let acts = ["send", "react", "forward", "archive", "mark-read"];
+    let acts = ["send", "react", "forward", "pin", "archive", "mark-read"];
     let sends = request["command"] == "send" || request["command"] == "forward";
     let answer = if acts.iter().any(|name| request["command"] == *name) {
         let mood = lock().mood;

@@ -28,6 +28,8 @@ export type ChatRow = {
   archived: boolean | null;
   /** How many messages are unread, when the runtime knows. */
   unreadMessages: Unread | null;
+  /** When it was pinned, or null when it is not or nobody said. */
+  pinnedAt: number | null;
   timestamp: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
   latestIncoming: string | null | undefined;
@@ -122,6 +124,7 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     unread,
     unreadMessages: unread ? unreadOf(row.unreadMessages) : null,
     archived: asked(pending?.archived) ?? flag(row.archived),
+    pinnedAt: number(row.pinnedAt),
     timestamp: number(record(row.activity)?.timestamp),
     latestIncoming:
       row.latestIncoming === null

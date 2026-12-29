@@ -15,17 +15,21 @@ type Row = {
   name?: string;
   deleted?: boolean;
   joined?: string[];
+  pinnedAt?: number;
 };
 const agent = 'agent-message';
 
 /** A runtime with these chats, which writes down what it was asked. */
 function setup(rows: Row[]) {
   const asked: string[] = [];
-  const state = { rows, broken: false };
+  /** `old` is a runtime from before the pins: it ignores what it does not know. */
+  const state = { rows, broken: false, old: false };
   const call = async (command: ReadCommand): Promise<unknown> => {
     asked.push(
       command.command === 'chats'
-        ? `chats ${command.offset}`
+        ? command.pinned
+          ? 'pinned'
+          : `chats ${command.offset}`
         : command.command === 'messages' || command.command === 'contact'
           ? `${command.command} ${command.jid}`
           : command.command,
@@ -34,8 +38,16 @@ function setup(rows: Row[]) {
       throw Object.assign(new Error('Esta conta não está conectada.'), {});
     if (command.command === 'chats')
       return state.rows
-        .filter((row) => command.unread !== true || row.unread)
-        .toSorted((a, b) => b.at - a.at)
+        .filter(
+          (row) =>
+            (command.unread !== true || row.unread) &&
+            (!command.pinned || state.old || row.pinnedAt),
+        )
+        .toSorted((a, b) =>
+          command.pinned && !state.old
+            ? b.pinnedAt! - a.pinnedAt!
+            : b.at - a.at,
+        )
         .slice(command.offset, command.offset + command.limit)
         .map(
           ({
@@ -47,8 +59,10 @@ function setup(rows: Row[]) {
             name,
             deleted,
             joined,
+            pinnedAt,
           }) => ({
             jid,
+            ...(pinnedAt && !state.old && { pinnedAt }),
             name: name ?? null,
             ...(joined && { joined: { jid, jids: joined } }),
             contact: null,
@@ -138,6 +152,64 @@ test('reads only what the screen needs, and nothing while hidden', async () => {
   assert.deepEqual(take(), []);
 });
 
+test('pinned chats stand first, the last one pinned at the top, also from far below', async () => {
+  const { model, state, take, look } = setup(many(300));
+  state.rows[250]!.pinnedAt = 1;
+  state.rows[3]!.pinnedAt = 2;
+  model.show();
+  await rest();
+  await look(0, 10);
+  assert.deepEqual(chatReads(take()), ['chats 0']);
+  assert.deepEqual(jids(model).slice(0, 6), [
+    '3@lid',
+    '250@lid',
+    '0@lid',
+    '1@lid',
+    '2@lid',
+    '4@lid',
+  ]);
+  // A new message changes nothing among them.
+  state.rows[250]!.at = 9000;
+  state.rows[2]!.at = 8000;
+  model.change();
+  await rest();
+  assert.deepEqual(jids(model).slice(0, 4), [
+    '3@lid',
+    '250@lid',
+    '2@lid',
+    '0@lid',
+  ]);
+  delete state.rows[3]!.pinnedAt;
+  model.change();
+  await rest();
+  assert.deepEqual(jids(model).slice(0, 5), [
+    '250@lid',
+    '2@lid',
+    '0@lid',
+    '1@lid',
+    '3@lid',
+  ]);
+  // Only what the filter shows, and a search is not a list of pinned chats.
+  state.rows[1]!.unread = true;
+  state.rows[250]!.unread = true;
+  model.choose('unread');
+  await rest();
+  assert.deepEqual(jids(model), ['250@lid', '1@lid']);
+  state.rows[250]!.unread = false;
+  model.change();
+  await rest();
+  assert.deepEqual(jids(model), ['1@lid']);
+});
+
+test('a runtime from before the pins gives the list as it was', async () => {
+  const { model, state } = setup(many(5));
+  state.rows[4]!.pinnedAt = 1;
+  state.old = true;
+  model.show();
+  await rest();
+  assert.deepEqual(jids(model), ['0@lid', '1@lid', '2@lid', '3@lid', '4@lid']);
+});
+
 test('hidden rows are skipped until the screen is full', async () => {
   const { model, take, look } = setup(many(1000, (index) => index % 10 === 0));
   model.show();
@@ -198,6 +270,7 @@ test('previews are read for the rows on screen, and again only while they can ch
     'messages 0@lid',
     'messages 1@g.us',
     'messages 2@lid',
+    'pinned',
     'status',
   ]);
   const line = (index: number) => {
@@ -213,7 +286,7 @@ test('previews are read for the rows on screen, and again only while they can ch
   // Read messages from long ago no longer change.
   model.change();
   await rest();
-  assert.deepEqual(take(), ['chats 0']);
+  assert.deepEqual(take(), ['chats 0', 'pinned']);
   // Unless they are deleted.
   rows[2]!.deleted = true;
   model.change();

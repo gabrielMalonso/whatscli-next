@@ -19,7 +19,14 @@ const queries = {
 export type Found = { jid: string; brief: Brief; text: string; query: string };
 /** `account` is only in a list of several accounts, and says whose the row is. */
 export type Item =
-  | { type: 'chat'; key: string; chat: ChatRow; account?: string }
+  /** `pinned` when it stands at the top for being pinned. */
+  | {
+      type: 'chat';
+      key: string;
+      chat: ChatRow;
+      pinned?: true;
+      account?: string;
+    }
   | { type: 'found'; key: string; found: Found; account?: string }
   | { type: 'heading'; key: string; text: string }
   /** `waiting` while there can still be more, and not that there is nothing. */
@@ -93,7 +100,9 @@ export class ListModel {
   /** One more for each change of the account. */
   private turn = 0;
 
-  private pages = this.open('all');
+  private pages = this.open(queries.all);
+  /** They stand first, and most are too old for the first pages. */
+  private readonly pinned = this.open({ pinned: true });
   /** Every chat, only while searching. */
   private pool: Pages | null = null;
   private scrollBefore = 0;
@@ -158,8 +167,9 @@ export class ListModel {
   /** The account changed. Hidden, it only remembers that. */
   change(): void {
     this.turn++;
-    (this.pool ?? this.pages).touch();
-    if (this.pool) this.pages.touch();
+    this.pool?.touch();
+    this.pages.touch();
+    this.pinned.touch();
     this.details();
   }
 
@@ -173,14 +183,18 @@ export class ListModel {
     this.scroll = to;
   }
 
-  private open(filter: Filter | null): Pages {
+  private open(query: ConstructorParameters<typeof Pages>[1]): Pages {
+    const shown = (): boolean =>
+      this.pool
+        ? pages === this.pool
+        : pages === this.pages ||
+          (pages === this.pinned && this.filter !== 'archived');
     const pages: Pages = new Pages(
       (command) => this.call(command),
-      filter ? queries[filter] : {},
-      () => this.viewers > 0 && pages === (this.pool ?? this.pages),
+      query,
+      () => this.viewers > 0 && shown(),
       () => {
-        if (pages !== (this.pool ?? this.pages)) return;
-        this.emit();
+        if (shown()) this.emit();
       },
     );
     return pages;
@@ -190,8 +204,9 @@ export class ListModel {
     if (this.query) this.search('');
     if (filter !== this.filter) {
       this.filter = filter;
-      this.pages = this.open(filter);
+      this.pages = this.open(queries[filter]);
       this.pages.retry();
+      this.pinned.retry();
     }
     this.go(0);
   }
@@ -225,12 +240,13 @@ export class ListModel {
     if (!wanted) {
       this.pool = null;
       this.pages.retry();
+      this.pinned.retry();
       this.go(this.scrollBefore);
       return;
     }
     if (!before) this.scrollBefore = this.scroll;
     if (!this.pool) {
-      this.pool = this.open(null);
+      this.pool = this.open({});
       this.pool.look(new Set(), Infinity);
     }
     if (graphemes(wanted).length >= searchMinimum) {
@@ -245,7 +261,10 @@ export class ListModel {
 
   /** Why something on screen could not be read. */
   get problem(): string | null {
-    const failed = (this.pool ?? this.pages).failed;
+    const failed = this.pool
+      ? this.pool.failed
+      : (this.pages.failed ??
+        (this.filter === 'archived' ? null : this.pinned.failed));
     if (failed) return `Não deu para ler as conversas. ${failed}`;
     return this.searching === 'failed'
       ? `A busca nas mensagens falhou. ${this.foundReason}`
@@ -258,7 +277,19 @@ export class ListModel {
       this.moreFound();
     }
     (this.pool ?? this.pages).retry();
+    if (!this.pool) this.pinned.retry();
     this.emit();
+  }
+
+  /** The pinned chats of this list. An older runtime answers with others, which say nothing. */
+  private get first(): ChatRow[] {
+    if (this.filter === 'archived') return [];
+    return this.pinned.rows.filter(
+      ({ pinnedAt, archived, unread }) =>
+        pinnedAt !== null &&
+        archived !== true &&
+        (this.filter === 'all' || unread === true),
+    );
   }
 
   /** The chats, or while searching the chats and then the messages found. */
@@ -273,18 +304,28 @@ export class ListModel {
       text,
       waiting,
     });
-    const chats = (rows: readonly ChatRow[]) =>
+    const chats = (rows: readonly ChatRow[], pinned?: true) =>
       rows.map((chat): Item => ({
         type: 'chat',
         key: chatKey(chat.jid),
         chat,
+        ...(pinned && { pinned }),
       }));
-    const { pages, pool } = this;
+    const { pages, pool, pinned } = this;
     if (!pool) {
-      if (pages.rows.length) return chats(pages.rows);
+      const first = this.first;
+      const waits =
+        this.filter !== 'archived' && !pinned.known && !pinned.failed;
+      const above = new Set(first.flatMap(({ jids }) => jids));
+      const rest = pages.rows.filter(
+        ({ jids }) => !jids.some((jid) => above.has(jid)),
+      );
+      // Until both are read, a pinned chat would jump to the top.
+      if (!waits && first.length + rest.length)
+        return [...chats(first, true), ...chats(rest)];
       // The problem has its own place.
       if (pages.failed) return [];
-      if (!pages.complete)
+      if (waits || !pages.complete)
         return [note('chats', 'Carregando conversas…', true)];
       return [
         note(
@@ -421,7 +462,9 @@ export class ListModel {
 
   /** Opens a chat at its newest messages, also one the list did not read yet. */
   openChat(jid: string): void {
-    const chat = this.pages.rows.find(({ jids }) => jids.includes(jid));
+    const chat = [...this.pages.rows, ...this.pinned.rows].find(({ jids }) =>
+      jids.includes(jid),
+    );
     this.start(
       { jid, title: (chat ?? this.chatOf(jid)).title },
       null,

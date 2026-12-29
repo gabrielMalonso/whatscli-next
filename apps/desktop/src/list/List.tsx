@@ -17,6 +17,7 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
+import { Full } from './Full.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
@@ -162,11 +163,12 @@ export function List({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [full, setFull] = useState(false);
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
-    const items = chatItems(item.chat, part);
+    const items = chatItems(item.chat, part, () => setFull(true));
     if (items.length) setMenu({ items, at });
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -382,6 +384,14 @@ export function List({
           })}
         </div>
       </div>
+      {full && (
+        <Full
+          onClose={() => {
+            setFull(false);
+            box.current?.focus();
+          }}
+        />
+      )}
       {menu && (
         <Menu
           label="Conversa"
@@ -434,13 +444,33 @@ function Missing({ parts }: { parts: readonly Part[] }) {
   );
 }
 
-function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
+function chatItems(
+  chat: ChatRow,
+  { account, model, doing }: Part,
+  onFull: () => void,
+): MenuItem[] {
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
   const mark = (command: Mark, value: boolean) => () =>
     // The row also shows what became of it when nothing changed.
     void doing.mark(chat, command, value, online).then(() => model.change());
+  const pinned = chat.pinnedAt !== null;
+  // An archived chat takes none.
+  const pins: MenuItem[] =
+    writable(chat.jid) && chat.archived !== true
+      ? [
+          {
+            icon: pinned ? 'unpin' : 'pin',
+            label: pinned ? 'Desafixar conversa' : 'Fixar conversa',
+            run: () =>
+              void doing.pin(chat, !pinned, online, (full) => {
+                model.change();
+                if (full) onFull();
+              }),
+          },
+        ]
+      : [];
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -451,13 +481,14 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
         label: archive ? 'Arquivar' : 'Desarquivar',
         run: mark('archive', archive),
       },
+      ...pins,
       {
         icon: read ? 'opened' : 'unopened',
         label: read ? 'Marcar como lida' : 'Marcar como não lida',
         run: mark('mark-read', read),
       },
     );
-  }
+  } else items.push(...pins);
   if (phone && !chat.conflict)
     items.push({
       icon: 'copy',
@@ -564,7 +595,12 @@ function Chat({
           </bdi>
         </span>
       )}
-      {unread && <UnreadMark messages={chat.unreadMessages} />}
+      {(unread || chat.pinnedAt !== null) && (
+        <span className="marks">
+          {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
+          {unread && <UnreadMark messages={chat.unreadMessages} />}
+        </span>
+      )}
     </>
   );
 }

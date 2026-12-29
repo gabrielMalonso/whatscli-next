@@ -31,6 +31,8 @@ export type ReadCommand =
       archived?: boolean | 'unknown' | 'not-true';
       /** Only chats where a person wrote. An older runtime ignores it. */
       withMessages?: true;
+      /** Only the pinned ones, the last one pinned first. An older runtime ignores it. */
+      pinned?: true;
     }
   | { command: 'status' }
   | { command: 'chat' | 'contact' | 'group'; jid: string }
@@ -64,6 +66,7 @@ export type ActionCommand = { key: string; jid: string } & (
     }
   /** To a chat of the same account, from any chat of it. */
   | { command: 'forward'; source: Selector & { jid: string } }
+  | { command: 'pin'; value: boolean }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;

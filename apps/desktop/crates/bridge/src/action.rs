@@ -46,6 +46,12 @@ pub enum ActionCommand {
         jid: String,
         source: Source,
     },
+    /// At the top of the list of the account, or no longer there.
+    Pin {
+        key: String,
+        jid: String,
+        value: bool,
+    },
     Archive {
         key: String,
         jid: String,
@@ -123,6 +129,7 @@ impl ActionCommand {
                     },
             ),
             Self::Forward { key, jid, source } => (key, jid, source.valid()),
+            Self::Pin { key, jid, .. } => (key, jid, true),
             Self::Archive {
                 key,
                 jid,
@@ -248,7 +255,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 27] = [
+const REASONS: [&str; 29] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -276,4 +283,6 @@ const REASONS: [&str; 27] = [
     "media-stalled",
     "media-too-large",
     "runtime-stopping",
+    "too-many-pinned",
+    "archived-chat",
 ];

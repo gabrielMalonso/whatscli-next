@@ -6,6 +6,7 @@ import { record as fields } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { newKey } from './key.ts';
 import { explain, refusalOf } from './refusals.ts';
+import type { Refusal } from './refusals.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
 
@@ -14,6 +15,8 @@ export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as 
 /** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
 const reactionAckMs = 5000;
 const confirmedMs = 2500;
+/** Longer, for whoever wants it undone. */
+const undoMs = 6000;
 
 /** Content that acts on another message, or that nobody reads as one. */
 const unreactable = new Set([
@@ -67,7 +70,8 @@ export class Doing {
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
   private readonly marking = new Set<string>();
-  private said: { readonly text: string } | null = null;
+  private said: { readonly text: string; readonly undo?: () => void } | null =
+    null;
   private busy: string | null = null;
   private troubles: readonly string[] = [];
 
@@ -88,6 +92,8 @@ export class Doing {
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
   /** What was just done, which passes by itself, or what is being done. */
   readonly word = (): string | null => this.said?.text ?? this.busy;
+  /** What takes back what `word` says, when something does. */
+  readonly undo = (): (() => void) | null => this.said?.undo ?? null;
   /** What was refused or not confirmed. Each stays until the owner closes them. */
   readonly problems = (): readonly string[] => this.troubles;
 
@@ -114,15 +120,18 @@ export class Doing {
     this.changed();
   };
 
-  readonly confirm = (text: string): void => {
-    const word = { text };
+  readonly confirm = (text: string, undo?: () => void): void => {
+    const word = undo ? { text, undo } : { text };
     this.said = word;
     this.changed();
-    setTimeout(() => {
-      if (this.said !== word) return;
-      this.said = null;
-      this.changed();
-    }, confirmedMs);
+    setTimeout(
+      () => {
+        if (this.said !== word) return;
+        this.said = null;
+        this.changed();
+      },
+      undo ? undoMs : confirmedMs,
+    );
   };
 
   /** Asks once. Says why when nothing was done, or that nobody knows. */
@@ -130,12 +139,25 @@ export class Doing {
     command: ActionCommand,
     verb: string,
     unconfirmed: string,
+    /** Says a refusal in its own way, and then returns true. */
+    said: (refusal: Refusal) => boolean = () => false,
   ): Promise<Record<string, unknown> | null> {
     try {
       return fields(await this.act(this.account, command)) ?? {};
     } catch (error) {
       const refusal = refusalOf(error);
-      const why = refusal && explain(refusal, 'o runtime recusou o pedido.');
+      if (refusal && said(refusal)) return null;
+      // The request is right, so a runtime that finds it wrong does not know it yet.
+      const old =
+        command.command === 'pin' && refusal?.code === 'INVALID_ARGUMENT';
+      const why =
+        refusal &&
+        explain(
+          refusal,
+          old
+            ? 'atualize o runtime desta conta.'
+            : 'o runtime recusou o pedido.',
+        );
       this.warn(why ? `Não deu para ${verb}: ${why}` : unconfirmed);
       return null;
     }
@@ -189,6 +211,58 @@ export class Doing {
     this.setReaction(key, undefined);
   }
 
+  /** Whether a change of the chat can start. One at a time, so that none overtakes another. */
+  private begins({ jids, title }: ChatRow, verb: string, online: boolean) {
+    // The row of a person can take the other address meanwhile.
+    if (jids.some((item) => this.marking.has(item)))
+      this.warn(`A mudança anterior de “${title}” ainda está a caminho.`);
+    else if (!online)
+      this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
+    else {
+      for (const item of jids) this.marking.add(item);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Pins a chat at the top of the list, or unpins it, which can be undone for a moment. `ended`
+   * hears whether WhatsApp has no room for one more.
+   */
+  async pin(
+    chat: ChatRow,
+    value: boolean,
+    online: boolean,
+    ended: (full: boolean) => void,
+  ): Promise<void> {
+    const { jid, jids, title } = chat;
+    const verb = `${value ? 'fixar' : 'desafixar'} “${title}”`;
+    if (!this.begins(chat, verb, online)) return;
+    let full = false;
+    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
+    const answer = await this.ask(
+      { command: 'pin', key: newKey(), jid, value },
+      verb,
+      unconfirmed,
+      ({ reason }) => (full = reason === 'too-many-pinned'),
+    );
+    for (const item of jids) this.marking.delete(item);
+    if (answer) {
+      if (fields(answer.appStateResponse)?.status !== 'version-matched')
+        this.warn(unconfirmed);
+      else if (value) this.confirm('Conversa fixada');
+      else
+        this.confirm('Conversa desafixada', () => {
+          // Once: the word goes with the click.
+          this.said = null;
+          this.changed();
+          // The bridge knows whether there is a connection by then.
+          void this.pin(chat, true, true, ended);
+        });
+    }
+    ended(full);
+  }
+
   /**
    * Archives a chat, marks it read, or the reverse, only if nothing arrived after what the
    * row showed when its menu opened.
@@ -209,12 +283,7 @@ export class Doing {
         : value
           ? [`arquivar ${named}`, 'arquivada']
           : [`desarquivar ${named}`, 'desarquivada'];
-    // The row of a person can take the other address meanwhile.
-    if (jids.some((item) => this.marking.has(item)))
-      return this.warn(`A mudança anterior de ${named} ainda está a caminho.`);
-    if (!online)
-      return this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
-    for (const item of jids) this.marking.add(item);
+    if (!this.begins(chat, verb, online)) return;
     const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
     const answer = await this.ask(
       {

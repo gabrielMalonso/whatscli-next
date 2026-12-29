@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use crate::{Chat, World, pn};
 
 impl World {
-    /// One page of the chats that the request's filters keep, newest first.
+    /// One page of the chats that the request's filters keep, newest first,
+    /// or the last one pinned first.
     pub(crate) fn list(&self, request: &Value) -> Value {
         let number = |field: &str, or: u64| request[field].as_u64().unwrap_or(or) as usize;
         let mut chats: Vec<&Chat> = self
@@ -17,10 +18,14 @@ impl World {
                 let active = self.active(chat);
                 matches(&request["unread"], active.unread)
                     && matches(&request["archived"], active.archived)
+                    && (request["pinned"] != true || active.pinned.is_some())
                     && (request["withMessages"] != true || active.talked())
             })
             .collect();
         chats.sort_by_key(|chat| std::cmp::Reverse(self.active(chat).timestamp()));
+        if request["pinned"] == true {
+            chats.sort_by_key(|chat| std::cmp::Reverse(self.active(chat).pinned));
+        }
         let includes = |name: &str| {
             request["include"]
                 .as_array()

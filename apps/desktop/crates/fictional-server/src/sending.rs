@@ -58,6 +58,7 @@ impl World {
             Some("send") => self.send(request),
             Some("react") => self.react(request),
             Some("forward") => self.forward(request),
+            Some("pin") => self.pin(request),
             _ => self.mark(request),
         }
     }
@@ -185,6 +186,10 @@ impl World {
                         &mut chat.unread
                     };
                     *state = Some(value == archive);
+                    // As in WhatsApp, an archived chat does not come back pinned.
+                    if archive && value {
+                        chat.pinned = None;
+                    }
                     if !archive {
                         chat.by_hand = !value;
                     }
