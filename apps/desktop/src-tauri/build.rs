@@ -13,6 +13,7 @@ fn main() {
         "transcribe",
         "set_groq_key",
         "set_visible",
+        "set_waiting",
         "set_open_chat",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))

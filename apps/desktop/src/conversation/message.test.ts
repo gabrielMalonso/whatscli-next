@@ -74,6 +74,21 @@ test('only an answer with messages is accepted', () => {
   );
 });
 
+test('forwarded and edited are told only when the runtime says so', () => {
+  const marks = read(
+    { id: 'a' },
+    { id: 'b', forwarded: true, edited: true },
+    { id: 'c', forwarded: 'true', edited: 1 },
+    { id: 'd', editOf: { id: 'x' } },
+  ).map(({ forwarded, edited }) => [forwarded, edited]);
+  assert.deepEqual(marks, [
+    [false, false],
+    [true, true],
+    [false, false],
+    [false, true],
+  ]);
+});
+
 test('kinds follow the terminal interface', () => {
   const kinds = read(
     { id: 'a' },
@@ -82,6 +97,7 @@ test('kinds follow the terminal interface', () => {
     { id: 'd', stubType: 39 },
     { id: 'e', contentType: 'reactionMessage' },
     { id: 'f', contentType: null, deletion: { source: 'revoke' } },
+    { id: 'g', contentType: null, deletion: { source: 'messages.delete' } },
   ).map(kindOf);
   assert.deepEqual(kinds, [
     'normal',
@@ -90,6 +106,7 @@ test('kinds follow the terminal interface', () => {
     'system',
     'hidden',
     'normal',
+    'hidden',
   ]);
 });
 

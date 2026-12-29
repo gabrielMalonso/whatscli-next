@@ -6,6 +6,7 @@ import {
   act,
   call,
   cancelMedia,
+  holdClosing,
   sendMedia,
   setVisible,
   subscribe,
@@ -44,8 +45,8 @@ const shippings = new Shippings({
     dropUrl: (url) => URL.revokeObjectURL(url),
   },
 });
-const doings = new Doings(act);
-const forwardings = new Forwardings(act, call, doings);
+const doings = new Doings(act, holdClosing('delete'));
+const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const closing = new Closing();
 
 // The menu of the web view offers to reload, which would lose what was written.

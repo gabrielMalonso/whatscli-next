@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Item } from './message.ts';
-import { extendDown, extendUp, most, rangeOf, windowAround } from './window.ts';
+import {
+  extendDown,
+  extendUp,
+  most,
+  rangeOf,
+  survivor,
+  windowAround,
+} from './window.ts';
 import type { Window } from './window.ts';
 
 const items = (from: number, to: number): Item[] =>
@@ -36,4 +43,26 @@ test('it never grows past its limit unless rows must stay', () => {
     window = extendDown(all, window, false);
   assert.deepEqual(rangeOf(all, window), [1000 - most, 1000]);
   assert.equal(window.last, null);
+});
+
+test('a row that is gone gives its place to the nearest one', () => {
+  const all = items(0, 150);
+  const without = (...gone: number[]) =>
+    all.filter(({ key }) => !gone.includes(Number(key)));
+  assert.equal(survivor(all, all, '7'), '7');
+  assert.equal(survivor(all, without(7, 6), '7'), '5');
+  assert.equal(survivor(all, without(0, 1), '0'), '2');
+  assert.equal(survivor(all, without(149), '149'), '148');
+  assert.equal(survivor(all, [], '7'), '7');
+  assert.equal(survivor(all, all, null), null);
+  // A chat that starts over without the row, and then changes again.
+  let last: string | null = '7';
+  const steps = [all, [], items(100, 200), items(100, 201)];
+  for (const [index, now] of steps.entries())
+    last = survivor(steps[index - 1] ?? all, now, last);
+  assert.deepEqual(rangeOf(steps.at(-1)!, { first: null, last }), [0, 101]);
+  // Without this, the window would start 120 rows before the end.
+  const now = without(0);
+  const first = survivor(all, now, '0');
+  assert.deepEqual(rangeOf(now, { first, last: null }), [0, 149]);
 });

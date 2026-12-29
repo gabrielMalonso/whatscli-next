@@ -4,6 +4,7 @@ import type { BridgeEvent, Call, SendMedia } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import type { Selector } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
+import { unquotable } from '../conversation/quoted.ts';
 import { isListed, outcomeOf, sentNames } from '../conversation/writing.ts';
 import type { KeyOf, Outgoing } from '../conversation/writing.ts';
 import { record as fields } from '../json.ts';
@@ -265,7 +266,7 @@ export class Shipping {
 
   /** Asks once. Only a failure that proves that nothing was sent can be tried again. */
   private async deliver(item: Shipment): Promise<void> {
-    const { key, jid, file, text, selector } = item;
+    const { key, jid, file, text, quote, selector } = item;
     this.update(key, { step: 'sending' });
     try {
       const request = {
@@ -296,6 +297,7 @@ export class Shipping {
       const refusal = refusalOf(error);
       if (refusal?.code === 'CANCELLED') return this.discard(key);
       if (
+        quote &&
         selector &&
         refusal?.code === 'PRECONDITION_FAILED' &&
         !refusal.reason
@@ -304,7 +306,7 @@ export class Shipping {
         this.update(key, { quote: null, selector: null });
         return this.refuse(
           key,
-          'esta mensagem não pode ser citada. “Tentar de novo” envia sem a resposta.',
+          `${unquotable(quote)}. “Tentar de novo” envia sem a resposta.`,
         );
       }
       const reason = reasonOf(error);

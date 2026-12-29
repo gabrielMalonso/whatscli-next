@@ -1,4 +1,4 @@
-import type { MediaIcon } from './previews.ts';
+import type { MediaIcon } from './kinds.ts';
 
 const paths = {
   all: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
@@ -30,6 +30,7 @@ const paths = {
   opened: 'M2 3h12v8H8l-3 3v-3H2zM5.5 7 7.5 9l3-4',
   unopened: 'M2 3h12v8H8l-3 3v-3H2zM8 7h.01',
   unarchive: 'M2 3h12v3H2zM3 6v8h10V6M8 12V8M6 10l2-2 2 2',
+  trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4',
   key: 'M10.5 2.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6M8.4 7.6 3 13M4.5 11.5l2 2',
   reply: 'M6.5 4 3 7.5 6.5 11M3 7.5h6a4 4 0 0 1 4 4V13',
   share: 'M9.5 4 13 7.5 9.5 11M13 7.5H7a4 4 0 0 0-4 4V13',

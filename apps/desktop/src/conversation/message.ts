@@ -1,7 +1,7 @@
 import type { ReadCommand } from '../bridge.ts';
 import { record as fields } from '../json.ts';
-import { mediaKinds } from '../list/previews.ts';
-import type { MediaIcon } from '../list/previews.ts';
+import { mediaKinds } from '../list/kinds.ts';
+import type { MediaIcon } from '../list/kinds.ts';
 import { list, mentionsOf, number, text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
 
@@ -37,6 +37,7 @@ export type MediaInfo = {
   waveform: string | null;
 };
 export type Quote = {
+  id: string | null;
   participant: string | null;
   deleted: boolean;
   text: string | null;
@@ -66,6 +67,9 @@ export type Message = {
    * did, nor how many there are.
    */
   receipts: { delivered: number; read: number } | null;
+  forwarded: boolean;
+  /** The text came from an edit. Without the mark, nobody knows. */
+  edited: boolean;
   /** The runtime has this edit but not the original message. */
   edit: boolean;
   quote: Quote | null;
@@ -91,6 +95,7 @@ function quoteOf(value: unknown): Quote | null {
   const quote = fields(value);
   if (!quote) return null;
   return {
+    id: string(fields(quote.reference)?.id),
     participant: string(fields(quote.reference)?.participant) || null,
     deleted: quote.state === 'deleted',
     text: string(quote.text),
@@ -142,6 +147,8 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       stubType: number(row.stubType),
       status: number(row.status),
       receipts: receiptsOf(row.receipts),
+      forwarded: row.forwarded === true,
+      edited: row.edited === true || fields(row.editOf) !== null,
       edit: fields(row.editOf) !== null,
       quote: quoteOf(row.quote),
       cards: list(fields(row.contacts)?.cards).flatMap(
@@ -210,6 +217,9 @@ export function place(
 
 // The rules and words below come from the CLI's terminal interface: tui-bubble.ts and tui-parts.ts in apps/tui/src.
 
+/** The `deletion.source` of a message that was deleted only on the account's devices. */
+export const deletedHere = 'messages.delete';
+
 const hiddenTypes = new Set([
   'reactionMessage',
   'encReactionMessage',
@@ -228,6 +238,8 @@ export const goneText = (deletion: string): string =>
 export function kindOf(
   message: Message,
 ): 'hidden' | 'system' | 'waiting' | 'normal' {
+  // Deleted only for the account: it is gone, as in WhatsApp.
+  if (message.deletion === deletedHere) return 'hidden';
   if (message.deletion) return 'normal';
   // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
   if (message.stubType === 2) return 'waiting';

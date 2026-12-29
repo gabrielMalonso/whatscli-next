@@ -22,7 +22,7 @@ export function help(): Record<string, unknown> {
         contacts:
           '--query TEXT [--limit 20] [--offset 0] (never addressing or authorization)',
         messages:
-          '--jid JID [--limit 20] [--offset 0] [--max-text N] | --jid JID --after MESSAGE_ID|none [--limit 20] [--max-text N]',
+          '--jid JID [--has media|documents|links] [--limit 20] [--offset 0 | --before MESSAGE_ID|NEXT | --after MESSAGE_ID|none] [--max-text N]',
         incoming:
           '--jid JID [--after MESSAGE_ID|none] [--limit 20] [--max-text N]',
         search:

@@ -2,30 +2,14 @@
  * What a row says about the last message. `mediaKinds`, `kindOf`, `latestReaction` and the
  * wording come from the CLI's terminal interface (`apps/tui/src`, #119).
  */
+import { deletedHere, kindOf, readMessages } from '../conversation/message.ts';
 import { record } from '../json.ts';
+import { mediaKinds } from './kinds.ts';
+import type { MediaIcon } from './kinds.ts';
 import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import { firstName, oneLine, rich, withNames } from './text.ts';
 import type { Span } from './text.ts';
-
-export type MediaIcon =
-  'image' | 'video' | 'audio' | 'file' | 'person' | 'place' | 'poll';
-
-export const mediaKinds: Record<string, [MediaIcon, string]> = {
-  imageMessage: ['image', 'Foto'],
-  videoMessage: ['video', 'Vídeo'],
-  ptvMessage: ['video', 'Recado de vídeo'],
-  audioMessage: ['audio', 'Áudio'],
-  documentMessage: ['file', 'Documento'],
-  stickerMessage: ['image', 'Figurinha'],
-  lottieStickerMessage: ['image', 'Figurinha'],
-  contactMessage: ['person', 'Contato'],
-  contactsArrayMessage: ['person', 'Contatos'],
-  locationMessage: ['place', 'Localização'],
-  liveLocationMessage: ['place', 'Localização em tempo real'],
-  pollCreationMessage: ['poll', 'Enquete'],
-  pollCreationMessageV3: ['poll', 'Enquete'],
-};
 
 /** Only what one line of the list shows: never the whole message. */
 export type Brief = {
@@ -48,7 +32,12 @@ export type Reaction = {
   target: Brief | null;
 };
 /** What was read of a chat's latest messages. */
-export type Latest = { message: Brief | null; reaction: Reaction | null };
+export type Latest = {
+  /** The chat's last message when it was read. `message` can be the one before it. */
+  last: string | null;
+  message: Brief | null;
+  reaction: Reaction | null;
+};
 
 const kept = 300;
 
@@ -157,6 +146,15 @@ function latestReaction(
   };
 }
 
+const isDeletedHere = (row: Record<string, unknown> | undefined): boolean =>
+  record(row?.deletion)?.source === deletedHere;
+
+/** Whether the conversation draws it as a message. */
+const isShown = (row: Record<string, unknown>): boolean => {
+  const kind = kindOf(readMessages([row], '')[0]!);
+  return kind === 'normal' || kind === 'waiting';
+};
+
 /** Reads a chat's newest messages, newest first. */
 export function readLatest(data: unknown, chat: ChatRow): Latest {
   if (!Array.isArray(data)) throw new Error(strange);
@@ -164,10 +162,16 @@ export function readLatest(data: unknown, chat: ChatRow): Latest {
     const row = record(item);
     return row ? [row] : [];
   });
-  const message = rows.find(({ id }) => id === chat.last.id);
+  const last = rows.findIndex(({ id }) => id === chat.last.id);
+  // One deleted only for the account is not there, so the row shows the one before.
+  const gone = isDeletedHere(rows[last]);
+  const message = gone ? rows.slice(last).find(isShown) : rows[last];
+  const reaction = latestReaction(rows, chat);
   return {
+    last: chat.last.id,
     message: message ? readBrief(message) : null,
-    reaction: latestReaction(rows, chat),
+    // It can be one to the message that is gone.
+    reaction: gone && !reaction?.target ? null : reaction,
   };
 }
 
@@ -232,15 +236,16 @@ export function preview(
       : [{ text: say('atualizou uma reação') }];
     return line;
   }
-  const { last } = chat;
-  const message = latest?.message?.id === last.id ? latest.message : null;
+  const message = latest?.last === chat.last.id ? latest.message : null;
+  const last = message ?? chat.last;
   if (last.fromMe) {
     line.agent = isAgent(last.id);
     line.status = message?.status ?? null;
   }
   if (!message) {
     // Until it is read, only the kind is known.
-    const kind = last.contentType && mediaKinds[last.contentType];
+    const type = chat.last.contentType;
+    const kind = type && mediaKinds[type];
     if (kind) {
       line.icon = kind[0];
       line.text = [{ text: kind[1] }];

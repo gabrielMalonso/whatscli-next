@@ -64,6 +64,13 @@ export type ActionCommand = { key: string; jid: string } & (
     }
   /** To a chat of the same account, from any chat of it. */
   | { command: 'forward'; source: Selector & { jid: string } }
+  /** For everyone, only an own message, and it waits for WhatsApp to accept it. */
+  | {
+      command: 'delete';
+      target: Selector;
+      for: 'everyone' | 'me';
+      waitAckMs?: number;
+    }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;
@@ -250,6 +257,18 @@ export function subscribe(
   return invoke('subscribe', { channel });
 }
 
+const waiting = new Set<string>();
+/**
+ * For each kind of action that can wait for its turn here, where closing the app would lose it.
+ * While any does, the first request to close is held.
+ */
+export const holdClosing =
+  (kind: string) =>
+  (waits: boolean): void => {
+    if (waits) waiting.add(kind);
+    else waiting.delete(kind);
+    void invoke('set_waiting', { waiting: waiting.size > 0 });
+  };
 export const setVisible = (visible: boolean): Promise<void> =>
   invoke('set_visible', { visible });
 
