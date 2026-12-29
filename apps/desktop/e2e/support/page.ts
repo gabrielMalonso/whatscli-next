@@ -6,7 +6,7 @@ export type Element = { [reference]: string };
 
 /** What can have each role here. The name that WebKit computes decides among them. */
 const candidates = {
-  button: 'button',
+  button: 'button, [role=button]',
   link: '[role=link]',
   tab: '[role=tab]',
   option: '[role=option]',

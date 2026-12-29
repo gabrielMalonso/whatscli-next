@@ -231,6 +231,46 @@ test('a message that is gone or has nothing to show is explained', async () => {
   assert.match((await settled()).notice!, /não pode ser mostrada/);
 });
 
+test('a quote goes to its message, and says when it is not here', async () => {
+  const { state, history, settled } = runtime(250);
+  const other = '90000000000001@lid';
+  state.chat = { joined: { jids: [jid, other] } };
+  const quote = {
+    participant: null,
+    deleted: false,
+    text: 'x',
+    mentions: [],
+    contentType: 'conversation',
+  };
+  void history.refresh();
+  await settled();
+  // Far back, and named by either address of the person, or by none.
+  for (const [chat, id] of [
+    [jid, 'm3'],
+    [other, 'm5'],
+    [null, 'm7'],
+  ] as const) {
+    history.goQuoted({ ...quote, jid: chat, id });
+    const view = await settled();
+    assert.equal(view.notice, null);
+    assert.equal(
+      view.target?.key,
+      view.messages.find((message) => message.id === id)!.key,
+    );
+  }
+  history.landed();
+  const asked = state.asked.length;
+  // An answer in private to a message of a group. Another message here can have its ID.
+  history.goQuoted({ ...quote, jid: '120363000000000001@g.us', id: 'm3' });
+  let view = await settled();
+  assert.match(view.notice!, /não é desta conversa/);
+  assert.equal(view.target, null);
+  history.goQuoted({ ...quote, jid, id: null });
+  view = await settled();
+  assert.match(view.notice!, /não aparece mais/);
+  assert.equal(state.asked.length, asked, 'nothing is read for these');
+});
+
 test('a failure keeps what was read, and does not repeat by itself', async () => {
   const { state, history, settled } = runtime(250);
   void history.refresh();

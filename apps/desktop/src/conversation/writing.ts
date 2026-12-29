@@ -532,6 +532,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   edited: false,
   edit: false,
   quote: item.quote && {
+    jid: item.quote.jid,
     id: item.quote.id,
     participant: item.quote.fromMe
       ? `${account}@s.whatsapp.net`

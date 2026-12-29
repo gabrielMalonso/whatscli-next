@@ -10,11 +10,12 @@ import {
   reuse,
   rows,
 } from './message.ts';
-import type { Message } from './message.ts';
+import type { Message, Quote } from './message.ts';
 import type { People } from './people.ts';
 import type { Window } from './window.ts';
 
 const gone = 'A mensagem não aparece mais nesta conversa.';
+const elsewhere = 'A mensagem citada não é desta conversa.';
 /** How far a page goes over what is known, since messages can arrive while reading. */
 const overlap = 10;
 /** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
@@ -30,7 +31,13 @@ type Chat = {
 };
 /** `until` is null for one without an end. */
 type Pin = { message: Message; until: number | null };
-export type Target = { readonly key: string };
+export type Target = {
+  readonly key: string;
+  /** The chat was already open, so the messages glide a little on the way to it. */
+  readonly glides: boolean;
+};
+/** A message on the way to be a target. */
+type Sought = { id: string; pages: number; glides: boolean };
 /** Where the person is reading: the rows in the document, and one of them on screen. */
 export type Place = Window & {
   key: string;
@@ -102,7 +109,7 @@ export class History {
   private wantsOlder = false;
   /** Messages that something was done to, to be read again. */
   private readonly changed = new Set<string>();
-  private sought: { id: string; pages: number } | null = null;
+  private sought: Sought | null = null;
   /** The last choice in the list that `seek` answered. */
   private turn: number | null = null;
   /** Kept while the chat is not on screen; null at the end. */
@@ -158,15 +165,25 @@ export class History {
   seek(id: string, turn: number): void {
     if (turn === this.turn) return;
     this.turn = turn;
-    this.go(id);
+    this.start(id, false);
   }
 
   /** Goes back to a message, within `pageLimit` pages. */
-  readonly go = (id: string): void => {
-    this.sought = { id, pages: 0 };
+  readonly go = (id: string): void => this.start(id, true);
+
+  /** Goes to what a message quotes, or says that it is not here. */
+  readonly goQuoted = ({ id, jid }: Quote): void => {
+    if (id === null) this.show({ notice: gone });
+    else if (jid !== null && !this.covers(this.account, jid))
+      this.show({ notice: elsewhere });
+    else this.go(id);
+  };
+
+  private start(id: string, glides: boolean): void {
+    this.sought = { id, pages: 0, glides };
     this.show({ target: null, notice: null });
     void this.work();
-  };
+  }
 
   /** The highlight ended, or the person closed the notice. */
   readonly landed = (): void => this.show({ target: null });
@@ -340,7 +357,7 @@ export class History {
     }
   }
 
-  private async approach(sought: { id: string; pages: number }): Promise<void> {
+  private async approach(sought: Sought): Promise<void> {
     const found = this.view.messages.find(({ id }) => id === sought.id);
     const finish = (change: Partial<HistoryView>) => {
       this.sought = null;
@@ -354,7 +371,7 @@ export class History {
           ? {
               notice: 'A mensagem não pode ser mostrada aqui. Veja no celular.',
             }
-          : { target: { key: found.key } },
+          : { target: { key: found.key, glides: sought.glides } },
       );
     }
     if (!this.view.hasOlder) return finish({ notice: gone });

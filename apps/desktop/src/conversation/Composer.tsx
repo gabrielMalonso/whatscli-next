@@ -183,6 +183,7 @@ export function Composer({
             <QuoteBox
               original={quote}
               quote={{
+                jid: quote.jid,
                 id: quote.id,
                 participant: null,
                 deleted: quote.deletion !== null,

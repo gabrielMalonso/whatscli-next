@@ -348,6 +348,10 @@
     background: var(--shade);
   }
 
+  .quote[role='button'] {
+    cursor: pointer;
+  }
+
   /* Beside both lines, and as high as they are. */
   .quote:has(> .thumbnail) {
     position: relative;

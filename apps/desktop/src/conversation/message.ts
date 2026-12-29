@@ -39,6 +39,8 @@ export type MediaInfo = {
   waveform: string | null;
 };
 export type Quote = {
+  /** The chat it is in, which can be another one. Null when nobody said. */
+  jid: string | null;
   id: string | null;
   participant: string | null;
   deleted: boolean;
@@ -122,6 +124,7 @@ function quoteOf(value: unknown): Quote | null {
   const quote = fields(value);
   if (!quote) return null;
   return {
+    jid: string(fields(quote.reference)?.jid) || null,
     id: string(fields(quote.reference)?.id),
     participant: string(fields(quote.reference)?.participant) || null,
     deleted: quote.state === 'deleted',

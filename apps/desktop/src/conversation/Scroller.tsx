@@ -1,7 +1,7 @@
 import { Component, createContext, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
-import { arrive } from './arrive.ts';
+import { arrive, glide } from './arrive.ts';
 import type { Place, Target } from './history.ts';
 import type { Item } from './message.ts';
 import {
@@ -93,6 +93,8 @@ export class Scroller extends Component<Props, State> {
   private held: Held | null = null;
   /** The newest row of the last drawing, and where it was, when it is not the newest any more. */
   private newest: { key: string; top: number } | null = null;
+  /** Where the row of a new target was in the last drawing. */
+  private targetTop = 0;
 
   static getDerivedStateFromProps(
     { items, target }: Props,
@@ -130,7 +132,13 @@ export class Scroller extends Component<Props, State> {
     this.sizes.disconnect();
   }
 
-  override getSnapshotBeforeUpdate({ items }: Props): Anchor | null {
+  override getSnapshotBeforeUpdate(
+    { items }: Props,
+    before: State,
+  ): Anchor | null {
+    const { target } = this.state;
+    if (target?.glides && target !== before.target)
+      this.targetTop = this.whereIs(target.key);
     const key = items.at(-1)?.key;
     const row =
       key !== undefined && key !== this.props.items.at(-1)?.key
@@ -152,7 +160,10 @@ export class Scroller extends Component<Props, State> {
     const { target } = this.state;
     if (props.items !== this.props.items || target !== before.target)
       this.held = null;
-    this.arrange(anchor, target !== null && target !== before.target);
+    const goes = target !== null && target !== before.target;
+    this.arrange(anchor, goes);
+    if (goes && target.glides)
+      glide(this.area.current!, this.targetTop - this.whereIs(target.key));
     const { newest } = this;
     const last = newest && this.rowOf(newest.key);
     if (last && this.state.leftAt === null)
@@ -188,6 +199,16 @@ export class Scroller extends Component<Props, State> {
   private rowOf(key: string): HTMLElement | undefined {
     const rows = this.list.current!.children as HTMLCollectionOf<HTMLElement>;
     return [...rows].find((row) => row.dataset.key === key);
+  }
+
+  /** The top of a row in the window, or only on which side of the screen it is. */
+  private whereIs(key: string): number {
+    const row = this.rowOf(key);
+    if (row) return row.getBoundingClientRect().top;
+    const { items } = this.props;
+    const at = (wanted?: string) =>
+      items.findIndex(({ key }) => key === wanted);
+    return at(key) < at(this.find()?.key) ? -Infinity : Infinity;
   }
 
   /** The first row whose lower edge is on screen. */

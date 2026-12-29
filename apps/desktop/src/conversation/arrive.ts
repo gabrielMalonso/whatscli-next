@@ -15,19 +15,33 @@ export function arrive(
   // Before it is drawn, but once the text box has the size that it stays with.
   queueMicrotask(() => {
     if (!last.isConnected) return;
-    const { style, dataset } = area;
-    style.animation = 'none';
+    area.style.animation = 'none';
     const by = from === null ? 0 : from - last.getBoundingClientRect().top;
     // So many that nothing of what was there is left to follow.
     if (Math.abs(by) > area.clientHeight) return;
     for (let row = last.nextElementSibling; row; row = row.nextElementSibling)
       grow(row as HTMLElement);
-    const near = Math.max(-farthest, Math.min(by, farthest));
-    style.setProperty('--by', `${near}px`);
-    dataset.rises = '';
-    // From its start, also when the one before had not ended.
-    style.animation = '';
+    rise(area, by);
   });
+}
+
+/**
+ * The person went to a message of the open conversation, which is there at once: only the last
+ * steps are drawn. `by` is how far it came, and which way.
+ */
+export function glide(area: HTMLElement, by: number): void {
+  area.style.animation = 'none';
+  // Read, or the one before would go on.
+  void area.offsetHeight;
+  rise(area, by);
+}
+
+function rise({ style, dataset }: HTMLElement, by: number): void {
+  const near = Math.max(-farthest, Math.min(by, farthest));
+  style.setProperty('--by', `${near}px`);
+  dataset.rises = '';
+  // From its start, also when the one before had not ended.
+  style.animation = '';
 }
 
 /** Only once: what else moves in the row, such as its highlight, would start this again. */

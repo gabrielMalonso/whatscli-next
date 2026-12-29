@@ -82,6 +82,8 @@ Outside a Mac, Ctrl+1 to Ctrl+9 open the first nine chats. They count from the t
 
 An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
 
+A click on a quote goes to [its message](docs/conversation.md#reading).
+
 In a narrow window the list and the conversation take turns on screen.
 
 On macOS the window has no title bar: drag it, or click twice to zoom it, by the top of the accounts, of the list, of the chat, of its panel or of the settings. While another app is in front, the first press only brings the window forward. Its red button only hides it: the accounts stay on, and the Dock brings it back.
