@@ -129,6 +129,13 @@ function Open({
     [writing, jid, box],
   );
   const section = useRef<HTMLElement>(null);
+  /** With the keyboard in one of its parts, also when it was open already. */
+  const openPanel = (kind: PanelKind, part: string) => {
+    flushSync(() => onPanel(kind));
+    section
+      .current!.parentElement!.querySelector<HTMLElement>(`.panel ${part}`)
+      ?.focus();
+  };
   const acts = useActing({
     chat,
     online,
@@ -137,7 +144,7 @@ function Open({
     view,
     people,
     section,
-    onInfo: onPanel,
+    onInfo: (message) => openPanel(message, '.body'),
     onReply,
   });
   const { acting, chosen, picks, edited } = acts;
@@ -301,15 +308,7 @@ function Open({
           people={people}
           view={view}
           onDetails={() => onPanel('details')}
-          onSearch={() => {
-            flushSync(() => onPanel('search'));
-            // Also when it was open already.
-            section
-              .current!.parentElement!.querySelector<HTMLElement>(
-                '.panel input',
-              )
-              ?.focus();
-          }}
+          onSearch={() => openPanel('search', 'input')}
         />
         <Strips account={account} view={view} history={history} />
         {view.pinned.length > 0 && (
