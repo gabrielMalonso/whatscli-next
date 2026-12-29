@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   chooseAccount,
+  draft,
   fits,
   goTo,
   history,
@@ -15,6 +16,7 @@ import {
   staysAt,
   wordsOf,
 } from './support/conversation.ts';
+import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -45,6 +47,96 @@ scenario(
     await page.click('button', 'Novas mensagens');
     await seesLast(page, 'O navio de papel chegou');
   },
+);
+
+scenario(
+  'a quote goes to its message, also far back, and says when there is none',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    const older = () =>
+      account.commands.filter(
+        ({ command, offset }) => command === 'messages' && Number(offset) > 0,
+      ).length;
+    await until('an old message', async () => {
+      await page.run(() => {
+        document.querySelector('.conversation .area')!.scrollTop = 0;
+      });
+      return older() >= 2;
+    });
+    // One that can be quoted, whole on screen.
+    const key = await until('its row', () =>
+      page.run(() => {
+        const area = document.querySelector('.conversation .area')!;
+        const { top, bottom } = area.getBoundingClientRect();
+        const row = [...area.querySelectorAll<HTMLElement>('.entry')].find(
+          (row) => {
+            const place = row.getBoundingClientRect();
+            return (
+              row.querySelector('.text') &&
+              place.top > top &&
+              place.bottom < bottom
+            );
+          },
+        );
+        return row?.dataset.key ?? null;
+      }),
+    );
+    const bubble = await page.run(
+      (key) =>
+        document.querySelector(
+          `[data-key="${key}"] .bubble`,
+        ) as unknown as Element,
+      key,
+    );
+    await page.rightClick(bubble);
+    await page.click('menuitem', 'Responder');
+    await page.type('achei');
+    await page.press('Enter');
+    await seesLast(page, 'achei');
+    // Another chat lets go of what was read.
+    await openChat(page, 'Clube do Balão');
+    await openChat(page, 'Capitão Cenoura');
+    await seesLast(page, 'achei');
+    const read = older();
+    const quote = async () =>
+      page.find('button', /./, await messageWith(page, 'achei'));
+    const arrives = () =>
+      until('the quoted message, in the middle', () =>
+        page.run((key) => {
+          const row = document.querySelector(`[data-key="${key}"].target`);
+          const area = document.querySelector('.conversation .area')!;
+          if (!row || area.getAnimations().length) return false;
+          const [inner, outer] = [row, area].map((element) =>
+            element.getBoundingClientRect(),
+          );
+          const from = (place?: DOMRect) => place!.top + place!.height / 2;
+          return Math.abs(from(inner) - from(outer)) < 2;
+        }, key),
+      );
+    await page.clickOn(await quote());
+    await arrives();
+    assert.ok(older() > read, 'nothing older was read');
+    await page.click('button', 'Mais recentes');
+    await seesLast(page, 'achei');
+
+    // The same with the keyboard, which then is with the text box.
+    await page.run(
+      (quote) => (quote as HTMLElement).focus(),
+      (await quote()) as unknown,
+    );
+    await page.press('Enter');
+    await arrives();
+    await page.type('oi');
+    assert.equal(await draft(page), 'oi');
+
+    await openChat(page, 'Mostruário de Mensagens');
+    const lost = await messageWith(page, 'algo que não está aqui');
+    await page.clickOn(await page.find('button', /./, lost));
+    await page.see('A mensagem não aparece mais nesta conversa.');
+  },
+  { actions: ['send'] },
 );
 
 scenario(

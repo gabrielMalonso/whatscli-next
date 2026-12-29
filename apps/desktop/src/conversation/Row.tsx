@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import type { Change } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { onlyEmoji } from '../emoji/emojis.ts';
@@ -12,7 +13,7 @@ import { ShipmentBody } from '../sending/Shipment.tsx';
 import { MessageCard } from './Card.tsx';
 import { parseInline } from './format.ts';
 import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
-import type { Item, Message, Sender } from './message.ts';
+import type { Item, Message, Quote, Sender } from './message.ts';
 import { tickOf } from './people.ts';
 import { quotedOf } from './quoted.ts';
 import { Reactions } from './Reactions.tsx';
@@ -67,11 +68,14 @@ export function QuoteBox({
   quote,
   original,
   author,
+  onOpen,
 }: {
   quote: NonNullable<Message['quote']>;
   /** The quoted message, when it is loaded. */
   original: Message | null;
   author: Author;
+  /** Goes to the quoted message. */
+  onOpen?: () => void;
 }) {
   const { icon, text, line, thumbnail } = quotedOf(quote, original);
   const short = useMemo(
@@ -92,6 +96,22 @@ export function QuoteBox({
   return (
     <div
       className={`quote ${author.tone === null ? '' : `tone-${author.tone}`}`}
+      // Not a button of HTML, whose words nobody can select.
+      {...(onOpen && {
+        role: 'button',
+        tabIndex: 0,
+        'aria-description': 'Ir para a mensagem',
+        onClick: ({ detail }: MouseEvent) => {
+          // The end of a selection is no click. A key has no detail.
+          if (!detail || getSelection()?.isCollapsed !== false) onOpen();
+        },
+        onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          // Also for the conversation, which then gives the keyboard to the text box.
+          if (!event.repeat) event.currentTarget.click();
+        },
+      })}
     >
       {thumbnail && <Thumbnail base64={thumbnail} />}
       <div className="author">
@@ -182,6 +202,8 @@ type RowProps = {
   pinned: boolean;
   target: boolean;
   onLanded: () => void;
+  /** Goes to what a message quotes. */
+  onQuote: (quote: Quote) => void;
   /** Of the account, as in `AccountView`. */
   readReceipts: boolean | null;
   /** Sent from here, and nobody knows whether it arrived. */
@@ -259,6 +281,7 @@ export const Row = memo(function Row(props: RowProps) {
               quote={message.quote!}
               original={props.original}
               author={{ name: quoted, tone: quotedTone }}
+              onOpen={() => props.onQuote(message.quote!)}
             />
           )}
           <Body message={message} />

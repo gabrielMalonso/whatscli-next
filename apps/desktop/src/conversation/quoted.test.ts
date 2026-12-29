@@ -5,6 +5,7 @@ import type { Quote } from './message.ts';
 import { originals, quotedOf } from './quoted.ts';
 
 const quote = (contentType: string, change: Partial<Quote> = {}): Quote => ({
+  jid: null,
   id: 'm1',
   participant: null,
   deleted: false,

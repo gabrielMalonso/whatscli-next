@@ -325,6 +325,7 @@ function Open({
         pinned={message !== null && pinned.has(pinKey(message))}
         target={item.key === view.target?.key}
         onLanded={history.landed}
+        onQuote={history.goQuoted}
         readReceipts={account.readReceipts}
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}

@@ -91,7 +91,7 @@ export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
   if (
     !active ||
     active === document.body ||
-    ((button || active.matches('.area')) &&
+    ((button || active.matches('.area, .quote')) &&
       active.closest('.conversation')?.contains(box))
   )
     box.focus();
