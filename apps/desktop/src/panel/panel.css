@@ -177,6 +177,8 @@
 
   .members .hit {
     display: flex;
+    gap: var(--space);
+    align-items: center;
     padding: calc(var(--space) / 2) var(--space);
   }
 

@@ -230,20 +230,30 @@ scenario(
     await page.click('menuitem', 'Dados da mensagem');
     const panel = await page.find('region', 'Dados da mensagem');
     await page.see('Chegou sim, pode buscar quando quiser', panel);
-    const names = async (list: RegExp) =>
-      page.run(
-        (found) =>
-          [...(found as HTMLElement).querySelectorAll('bdi')].map(
-            (name) => name.textContent,
-          ),
-        (await page.find('list', list)) as unknown,
+    const names = async (list: string) => {
+      await page.see(list, panel);
+      return page.run(
+        (found, label) =>
+          [
+            ...(found as HTMLElement).querySelectorAll(
+              `[aria-label="${label as string}"] bdi`,
+            ),
+          ].map((name) => name.textContent),
+        panel as unknown,
+        list,
       );
-    await page.see('Entregue a 3', panel);
-    assert.equal((await names(/^Entregue a 3$/)).length, 3);
+    };
+    for (const name of ['Irmãs', 'Baronesa', '+1 202 555-0121'])
+      await page.see(name, panel);
+    assert.deepEqual(await names('Lida por 1'), ['Irmãs Tangerina']);
+    // Who read it is not named again.
+    assert.deepEqual(await names('Entregue a mais 2'), [
+      'Baronesa Abacate',
+      '+1 202 555-0121',
+    ]);
     await account.order('seen');
     await page.see('Lida por 11', panel);
-    // Who read it is not named again.
-    assert.equal(new Set(await names(/^Lida por 11$/)).size, 11);
+    assert.equal((await names('Lida por 11')).length, 11);
     assert.equal(await page.sees('Entregue', panel), false);
     // It is no longer known, which is not the same as nobody.
     await account.order('unsend');

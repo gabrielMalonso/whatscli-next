@@ -11,7 +11,6 @@ const candidates = {
   tab: '[role=tab]',
   option: '[role=option]',
   combobox: '[role=combobox]',
-  list: 'ul, ol',
   searchbox: '[role=searchbox]',
   textbox: 'textarea, input[type=text]:not([role])',
   menuitem: '[role=menuitem]',
