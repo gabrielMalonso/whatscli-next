@@ -23,11 +23,13 @@ export function starPatch(
   star: boolean,
 ): WAPatchCreate {
   const { id, fromMe } = target;
-  return authoredIndex(
+  // The collection of WhatsApp Web; the SDK would write it in `regular_low`.
+  const patch = authoredIndex(
     chatModificationToAppPatch(
       { star: { messages: [{ id, fromMe }], star } },
       jid,
     ),
     target,
   );
+  return { ...patch, type: 'regular_high' };
 }

@@ -110,16 +110,14 @@ export function appStateEvidence({
       collection === 'regular_low'
         ? mutations.flatMap((mutation) => pinAction(mutation) ?? [])
         : [];
-    const stars =
-      collection === 'regular_low'
-        ? mutations.flatMap((mutation) => starAction(mutation) ?? [])
-        : [];
+    const stars = mutations.flatMap((mutation) => starAction(mutation) ?? []);
     persistAs(token, () =>
       store.transaction(() => {
         for (const action of actions) store.recordAppStateChatAction(action);
         for (const { jid, pinned, timestamp } of pins)
           store.pins.changed(jid, pinned, version, timestamp);
-        for (const star of stars) store.stars.changed(star, version);
+        for (const star of stars)
+          store.stars.changed(star, collection, version);
       }),
     );
   }

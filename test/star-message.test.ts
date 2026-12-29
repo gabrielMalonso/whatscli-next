@@ -60,6 +60,8 @@ const phone = (
   [jid, id, fromMe, author = '0']: [string, string, '0' | '1', string?],
   starred: boolean,
   at = Date.now(),
+  collection: 'regular_high' | 'regular_low' | 'regular' = 'regular_high',
+  version?: number,
 ) => {
   const mutation = {
     index: ['star', jid, id, fromMe, author],
@@ -67,7 +69,7 @@ const phone = (
       value: { timestamp: at, starAction: { starred } },
     },
   } as ChatMutation;
-  f.sync(mutation);
+  f.syncIn(collection, [mutation], version);
   processSyncAction(mutation, f.ev, { id: me });
 };
 const later = (store: Store) => {
@@ -80,7 +82,10 @@ const later = (store: Store) => {
 
 test('a star shows here once the server accepts it, and names the message as WhatsApp Web does', async () => {
   let version: number | undefined;
-  const f = fixture({ seed: later, patched: () => patchReply(version) });
+  const f = fixture({
+    seed: later,
+    patched: () => patchReply(version, { name: 'regular_high' }),
+  });
   try {
     const bare = await f.send(star(lid, 'theirs', { key: 'bare' }));
     assert.equal(bare.appStateResponse?.status, 'response-received');
@@ -108,11 +113,11 @@ test('a star shows here once the server accepts it, and names the message as Wha
         syncAction.starAction?.starred,
       ]),
       [
-        ['regular_low', `star ${lid} theirs 0 0`, true],
-        ['regular_low', `star ${lid} theirs 0 0`, true],
-        ['regular_low', `star ${group} theirs 0 ${bob}`, true],
-        ['regular_low', `star ${group} mine 1 0`, true],
-        ['regular_low', `star ${lid} newest 0 0`, true],
+        ['regular_high', `star ${lid} theirs 0 0`, true],
+        ['regular_high', `star ${lid} theirs 0 0`, true],
+        ['regular_high', `star ${group} theirs 0 ${bob}`, true],
+        ['regular_high', `star ${group} mine 1 0`, true],
+        ['regular_high', `star ${lid} newest 0 0`, true],
       ],
     );
     assert.equal((await listed(f))[0], `${lid} newest`);
@@ -235,15 +240,10 @@ test('the version of the app state orders the changes, not their arrival or the 
   const f = fixture({
     patched: () =>
       new Promise((resolve) => {
-        const reply = patchReply(1);
+        const reply = patchReply(1, { name: 'regular_high' });
         answer = () => resolve(reply);
       }),
   });
-  const mutation = (id: string, starred: boolean, timestamp: number) =>
-    ({
-      index: ['star', lid, id, '0', '0'],
-      syncAction: { value: { timestamp, starAction: { starred } } },
-    }) as ChatMutation;
   try {
     // The answer to the star of version 1 comes after the unstar of version 2.
     const sent = f.send(star(lid, 'theirs'));
@@ -255,15 +255,44 @@ test('the version of the app state orders the changes, not their arrival or the 
     // The clock of the phone is behind.
     phone(f, [lid, 'theirs', '0'], true, second * 1000 - 5);
     assert.deepEqual(await listed(f), [`${lid} theirs`]);
-    // The versions of another collection say nothing about these.
-    f.notify({
-      kind: 'sync',
-      collection: 'regular',
-      version: 99,
-      initialSync: false,
-      mutations: [mutation('theirs', false, Date.now())],
-    });
+    // WhatsApp writes no star in this one.
+    phone(f, [lid, 'theirs', '0'], false, Date.now(), 'regular', 99);
     assert.deepEqual(await listed(f), [`${lid} theirs`]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('between the two collections of stars the time decides, in any order of arrival', async () => {
+  const changes = [
+    // Another client of the SDK writes in the other collection, with its own versions.
+    [true, second * 1000, 'regular_low', 90],
+    [false, second * 1000 + 5, 'regular_high', 17],
+    [true, second * 1000 + 9, 'regular_low', 91],
+    [false, second * 1000 + 20, 'regular_high', 18],
+  ] as const;
+  const f = fixture({
+    seed: (store) => {
+      for (const id of ['a', 'b', 'c'])
+        store.observeMessage(text(lid, id), false);
+    },
+  });
+  try {
+    const star = (id: string, n: 0 | 1 | 2 | 3) => {
+      const [starred, at, collection, version] = changes[n];
+      phone(f, [lid, id, '0'], starred, at, collection, version);
+    };
+    star('a', 0);
+    assert.deepEqual(await listed(f), [`${lid} a`]);
+    star('a', 1);
+    assert.deepEqual(await listed(f), []);
+    star('a', 2);
+    for (const n of [2, 1, 0] as const) star('b', n);
+    for (const n of [1, 0] as const) star('c', n);
+    assert.deepEqual((await listed(f)).sort(), [`${lid} a`, `${lid} b`]);
+    // Each collection goes on with its own versions.
+    star('b', 3);
+    assert.deepEqual(await listed(f), [`${lid} a`]);
   } finally {
     await f.close();
   }

@@ -171,7 +171,19 @@ export function fixture(
     /** Actions of the account's other devices, as the SDK announces them. */
     sync: (...mutations: ChatMutation[]) =>
       appState.sync(++appVersion, mutations),
-    notify: appState.notify,
+    /** The same, in the collection of another kind of action. */
+    syncIn: (
+      collection: 'regular_high' | 'regular_low' | 'regular',
+      mutations: ChatMutation[],
+      version = ++appVersion,
+    ) =>
+      appState.notify({
+        kind: 'sync',
+        collection,
+        version,
+        initialSync: false,
+        mutations,
+      }),
     send: async (command: Command) =>
       (await runtime.execute(command)) as RequestRecord,
     emoji: async (jid = lid, id = 'theirs') =>

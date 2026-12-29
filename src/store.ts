@@ -603,7 +603,7 @@ export class Store {
       !request ||
       !response ||
       (response.collection === 'regular_high') !==
-        (request.operation.kind === 'delete-for-me') ||
+        ['delete-for-me', 'star'].includes(request.operation.kind) ||
       isSendOperation(request.operation) ||
       request.appStateResponse
     )

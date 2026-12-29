@@ -10,6 +10,10 @@ import type { StoredMessages } from './store-messages.js';
 import { STARRED } from './store-schema.js';
 import type { RequestRecord, StoreRecords } from './store-types.js';
 
+/** WhatsApp Web writes stars in `regular_high`, and other clients of the SDK in `regular_low`. */
+const collections = ['regular_high', 'regular_low'] as const;
+type Collection = (typeof collections)[number];
+
 type Star = {
   starred: boolean;
   /** The version of the app state that brought the change. */
@@ -17,6 +21,8 @@ type Star = {
   /** When the change was made, in milliseconds. */
   time: number;
 };
+/** The last change in each collection: their versions do not compare. */
+type StarRecord = Partial<Record<Collection, Star>>;
 
 /** The author only for another person's group message, and empty otherwise. */
 type StarKey = [jid: string, id: string, fromMe: boolean, author: string];
@@ -25,9 +31,17 @@ type Source = Pick<StoreRecords, 'statement' | 'get' | 'set'> &
   Pick<Contacts, 'halves'> &
   Pick<StoredMessages, 'visibleMessage' | 'deletion'>;
 
-/** Whether `a` is the last of two changes, in the order of the server. */
-const newer = (a: Star, b: Star) =>
-  (a.version - b.version || a.time - b.time) >= 0;
+/** The last of the changes: by the server's order in one collection, and by their time between the two. */
+function lastOf(records: StarRecord[]): Star | undefined {
+  return collections
+    .flatMap(
+      (collection) =>
+        records
+          .flatMap((record) => record[collection] ?? [])
+          .sort((a, b) => b.version - a.version || b.time - a.time)[0] ?? [],
+    )
+    .sort((a, b) => b.time - a.time)[0];
+}
 
 /**
  * The SDK's event of a star leaves out the author of a group message, so it
@@ -47,12 +61,16 @@ export class Stars {
   constructor(private readonly store: Source) {}
 
   /** A change of the app state: of another device, or of this CLI once accepted. */
-  changed(action: StarAction, version: number): void {
+  changed(action: StarAction, collection: string, version: number): void {
+    const known = collections.find((one) => one === collection);
+    if (!known) return;
     const { jid, id, fromMe, author = '', starred, time } = action;
     const key = encode([jid, id, fromMe, author] satisfies StarKey);
+    const record = this.store.get<StarRecord>('star', key) ?? {};
+    const last = record[known];
     const star = { starred, version, time };
-    const last = this.store.get<Star>('star', key);
-    if (!last || newer(star, last)) this.store.set('star', key, star);
+    if (last && lastOf([{ [known]: star }, { [known]: last }]) === last) return;
+    this.store.set('star', key, { ...record, [known]: star });
   }
 
   /** A star of this CLI whose record the server took. */
@@ -73,6 +91,7 @@ export class Stars {
         starred: operation.value,
         time: appStateResponse.receivedAt,
       },
+      appStateResponse.collection,
       appStateResponse.version,
     );
   }
@@ -81,21 +100,19 @@ export class Stars {
   isStarred(message: WAMessage, key: WAMessageKey = message.key): boolean {
     const { remoteJid: jid, id, fromMe } = key;
     if (!jid || !id || typeof fromMe !== 'boolean') return false;
-    const last = this.authors(key === message.key ? message : { key })
-      .flatMap((author) =>
+    const last = lastOf(
+      this.authors(key === message.key ? message : { key }).flatMap((author) =>
         this.store
           .halves(jid)
-          .map((half) =>
-            this.store.get<Star>(
-              'star',
-              encode([half, id, fromMe, author] satisfies StarKey),
-            ),
+          .flatMap(
+            (half) =>
+              this.store.get<StarRecord>(
+                'star',
+                encode([half, id, fromMe, author] satisfies StarKey),
+              ) ?? [],
           ),
-      )
-      .reduce(
-        (last, star) => (star && !(last && newer(last, star)) ? star : last),
-        undefined,
-      );
+      ),
+    );
     // The history says it in the message.
     return last ? last.starred : message.starred === true;
   }
@@ -144,7 +161,7 @@ export class Stars {
     );
     for (const row of this.store
       .statement(
-        "SELECT id FROM values_store WHERE category='star' AND json_extract(json,'$.starred')",
+        `SELECT id FROM values_store WHERE category='star' AND ${STARRED}`,
       )
       .all()) {
       const [chat, id, fromMe] = decode<StarKey>(String(row.id));
