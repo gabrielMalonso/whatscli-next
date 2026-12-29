@@ -83,3 +83,15 @@ Schema version is `PRAGMA user_version=1`. `createSchema()` creates all tables a
 
 - **`media delete-all`**: renames `media/` to `media-deleted/<random>` in one step, marks the messages `deleted`, forgets the hashes, empties `media_files` and turns the keeping off. Only then are the files in `media-deleted/` unlinked, by name, and nothing else. What an interrupted or failed deletion leaves there goes at the next start. A file kept after the deletion is in a new `media/`, so it is never among them.
 - **Same file twice**: a message whose hash, encrypted hash and key all equal those of a kept one needs no download. The hash alone is only what the sender says.
+
+## Profile pictures
+
+`profile-pictures.ts` answers the [request of a client](overview.md#profile-pictures). It is a cache, apart from the kept media: no count or status includes it.
+
+- **Files**: `profile-pictures/<SHA-256 of the content>`, `0600`, written under a random name first. Two people with the same picture share one, which goes with the last of them. Reading checks the hash; a damaged or missing file is as if it had not come. Files that no row names are removed at each start.
+- **`profile_pictures`**: one row per JID that WhatsApp was asked about: the hash, or `NULL` for none to see, the time of the answer, and whether WhatsApp said since that it changed. It never has the address or the privacy token. An answer replaces the rows of both halves of a proven person.
+- **How long**: 7 days for a picture and 3 for none, because WhatsApp normally says when one changes. A notice can be lost, or name the person by a hash that is not resolved, and nothing tells that a person began to show it to this account. After that the old one is still served while a new one is asked for.
+- **Notices**: the SDK's `contacts.update` with `imgUrl` `"changed"` or `"removed"`, taken before its buffer. `changed` brings nothing by itself. `removed` erases the copy at once. A notice about the one being asked for drops its answer.
+- **From WhatsApp**: `profilePictureUrl(jid, 'preview')`, which leaves the privacy token out of the account's own, and then the file, only from `https://*.whatsapp.net`, without redirects, up to 64 KiB and only a JPEG. 401, 403 and 404 to the question mean none to see. Only the runtime's memory has the queue, the pace and the rests.
+- **Erased with** `media delete-all`, after the number of kept files is confirmed. They come back only if a client asks for them again.
+- **Backup**: never included, and `excluded` says so. The rows are in the database; the runtime of a restored copy finds no files, and asks again when a client does.

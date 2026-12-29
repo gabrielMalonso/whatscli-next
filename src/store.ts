@@ -2212,6 +2212,10 @@ export class Store {
     return this.contacts.joined(jid);
   }
 
+  halves(jid: string): string[] {
+    return this.contacts.halves(jid);
+  }
+
   // Answered by store-messages.ts.
 
   message(key: WAMessageKey): WAMessage | undefined {
