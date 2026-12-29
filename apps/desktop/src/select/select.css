@@ -7,8 +7,16 @@
   padding: 0 var(--space-large);
   border-top: var(--separator) solid var(--line);
 
-  > span {
+  outline: none;
+
+  > p {
     flex: 1;
+    min-width: 0;
+  }
+
+  p span {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
   }
 
   &[role] button {
@@ -30,13 +38,13 @@
   }
 }
 
-.entry:has(> .choice) {
+.choosing {
   position: relative;
   padding-left: calc(var(--count) + 2 * var(--space));
 }
 
 /* Its menu waits until the choice ends. */
-.conversation .entry:has(> .choice) .more {
+.conversation .choosing .more {
   display: none;
 }
 

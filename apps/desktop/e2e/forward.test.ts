@@ -165,6 +165,20 @@ scenario('what cannot be forwarded does not offer it', async (world) => {
   };
   assert.equal(await offered('Várias reações'), true);
   assert.equal(await offered('Robô Limonada'), false);
+  // Beside another it can be chosen, but then nothing is forwarded.
+  await page.rightClick(await wordsOf(page, 'Várias reações'));
+  await page.click('menuitem', 'Encaminhar');
+  await page.click('checkbox', 'Selecionar: Contato');
+  await page.see('2 selecionadas Nem todas podem ser encaminhadas.');
+  assert.equal(
+    await page.run(
+      () =>
+        document.querySelector<HTMLButtonElement>(
+          'button[aria-label="Encaminhar"]',
+        )!.disabled,
+    ),
+    true,
+  );
 });
 
 scenario(
@@ -232,6 +246,34 @@ scenario(
     // What was being written came back with the text box.
     await openChat(page, 'Capitão Cenoura');
     await until('the draft', async () => (await draft(page)) === 'rascunho');
+  },
+  { actions: ['forward'] },
+);
+
+scenario(
+  'closing is held while a chat still waits for its message, also between two actions',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Para duas');
+    await seesLast(page, 'Para duas');
+    const dialog = await forward(page, 'Para duas');
+    await page.click('checkbox', /^Dona Marmota/, dialog);
+    await page.click('checkbox', /^Clube do Balão/, dialog);
+    // The first has no answer, and until the app hears what came of it no action is on its way.
+    account.loseAnswerTo('forward');
+    const answer = account.holdAnswersTo('request');
+    await page.click('button', 'Enviar', dialog);
+    await until('the question about the first', () =>
+      account.commands.some(({ command }) => command === 'request'),
+    );
+    assert.equal(account.actions.length, 1);
+    await world.pressClose();
+    await page.see('Feche de novo para sair assim mesmo.');
+    answer();
+    await until('the second', () => account.actions.length === 2);
+    await page.see('Encaminhada para Clube do Balão');
   },
   { actions: ['forward'] },
 );

@@ -1,10 +1,10 @@
 import { memo, useMemo } from 'react';
 import type { MenuPlace } from '../actions/Menu.tsx';
-import { Choice } from '../forward/Select.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
+import { Choice } from '../select/Select.tsx';
 import { parseInline } from './format.ts';
 import { clock, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
@@ -156,12 +156,14 @@ export const Row = memo(function Row(props: RowProps) {
     props;
   const reacted =
     message !== null && (message.reactions.length > 0 || props.reacting);
+  const choosing = props.chosen !== null && message !== null;
   const classes = [
     'entry',
     sender,
     joined && 'joined',
     target && 'target',
     reacted && 'reacted',
+    choosing && 'choosing',
   ];
   return (
     <li
@@ -169,10 +171,10 @@ export const Row = memo(function Row(props: RowProps) {
       data-key={props.id}
       onAnimationEnd={target ? props.onLanded : undefined}
     >
-      {props.chosen !== null && message && (
+      {choosing && (
         <Choice
           message={message}
-          chosen={props.chosen}
+          chosen={props.chosen === true}
           onChoose={props.onChoose}
         />
       )}

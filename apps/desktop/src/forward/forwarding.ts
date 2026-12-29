@@ -110,14 +110,24 @@ export class Forwarding {
   private readonly doing: Doing;
   private readonly doubts = new Set<Doubt>();
   private line: Promise<void> = Promise.resolve();
-  private waiting = 0;
+  /** How many sendings have chats that were not asked for yet, or whose end is not known. */
+  waiting = 0;
   private checking = false;
 
-  constructor(act: Act, call: Call, account: string, doing: Doing) {
+  private readonly changed: () => void;
+
+  constructor(
+    act: Act,
+    call: Call,
+    account: string,
+    doing: Doing,
+    changed: () => void,
+  ) {
     this.act = act;
     this.call = call;
     this.account = account;
     this.doing = doing;
+    this.changed = changed;
   }
 
   /** Sends the messages to each chat, and after them the text, when there is one. */
@@ -127,6 +137,7 @@ export class Forwarding {
     text: string,
   ): void {
     this.waiting++;
+    this.changed();
     this.doing.during('Encaminhando…');
     this.line = this.line.then(async () => {
       const done: string[] = [];
@@ -134,6 +145,7 @@ export class Forwarding {
         if (await this.toOne(sources, jid, `“${title}”`, text.trim()))
           done.push(title);
       if (!--this.waiting) this.doing.during(null);
+      this.changed();
       if (done.length)
         this.doing.confirm(
           `${sources.length > 1 ? `${sources.length} encaminhadas` : 'Encaminhada'} para ${done.join(', ')}`,
@@ -268,11 +280,19 @@ export class Forwardings {
   private readonly act: Act;
   private readonly call: Call;
   private readonly doings: Doings;
+  private readonly setWaiting: (waiting: boolean) => void;
 
-  constructor(act: Act, call: Call, doings: Doings) {
+  /** `setWaiting` says whether closing the app now would leave something without being sent. */
+  constructor(
+    act: Act,
+    call: Call,
+    doings: Doings,
+    setWaiting: (waiting: boolean) => void,
+  ) {
     this.act = act;
     this.call = call;
     this.doings = doings;
+    this.setWaiting = setWaiting;
   }
 
   of(account: string): Forwarding {
@@ -283,6 +303,10 @@ export class Forwardings {
         this.call,
         account,
         this.doings.of(account),
+        () =>
+          this.setWaiting(
+            [...this.accounts.values()].some(({ waiting }) => waiting > 0),
+          ),
       );
       this.accounts.set(account, forwarding);
     }

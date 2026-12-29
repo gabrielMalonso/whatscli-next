@@ -91,6 +91,7 @@ function setup() {
     return new Promise<unknown>((ok, fail) => answers.push({ ok, fail }));
   };
   const doings = new Doings(act);
+  const waits: boolean[] = [];
   const forwardings = new Forwardings(
     act,
     async (_account, command) => {
@@ -98,6 +99,7 @@ function setup() {
       return records.get('key' in command && command.key) ?? null;
     },
     doings,
+    (waiting) => waits.push(waiting),
   );
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   return {
@@ -105,6 +107,7 @@ function setup() {
     records,
     reads,
     settle,
+    waits,
     doing: doings.of(account),
     forwarding: forwardings.of(account),
     changed: async () => {
@@ -148,7 +151,7 @@ test('each chat gets its own action, in order, and its text only after the messa
 });
 
 test('two forwards at once keep their order', async () => {
-  const { asked, answer, forwarding } = setup();
+  const { asked, answer, waits, forwarding } = setup();
   forwarding.send([source], [1, 2].map(chat), '');
   forwarding.send([{ ...source, id: 'm2' }], [chat(1)], '');
   for (let count = 0; count < 3; count++) await answer(sent);
@@ -156,6 +159,8 @@ test('two forwards at once keep their order', async () => {
     asked.map((command) => 'source' in command && command.source.id),
     ['m1', 'm1', 'm2'],
   );
+  // Closing the app is held until the last one ends.
+  assert.deepEqual(waits, [true, true, true, false]);
 });
 
 test('a refusal says why, keeps what was written, and the other chats still get theirs', async () => {

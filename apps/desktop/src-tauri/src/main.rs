@@ -1,4 +1,4 @@
-//! The window. It gives the interface twelve commands, and nothing else.
+//! The window. It gives the interface thirteen commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -8,6 +8,7 @@ mod notify;
 #[cfg(target_os = "macos")]
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -68,6 +69,8 @@ struct Shell {
     /// Or why there are no accounts.
     bridge: Result<Bridge, String>,
     listener: Arc<Listener>,
+    /// The page still has something to send.
+    waiting: AtomicBool,
     /// When the person heard that closing now means not seeing how an action ends.
     warned: Mutex<Option<Instant>>,
     /// A chat whose notification was clicked before there was a page to open it.
@@ -318,6 +321,12 @@ async fn act(
     })
 }
 
+/// What waits its turn in the page is on no socket yet, and closing would lose it unseen.
+#[tauri::command]
+fn set_waiting(shell: State<'_, Shell>, waiting: bool) {
+    shell.waiting.store(waiting, Ordering::Relaxed);
+}
+
 #[tauri::command]
 fn set_visible(shell: State<'_, Shell>, visible: bool) {
     if let Ok(bridge) = &shell.bridge {
@@ -461,6 +470,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         transcriber: Arc::new(Transcriber::new(path.with_file_name("groq.key"))),
         bridge,
         listener,
+        waiting: AtomicBool::new(false),
         warned: Mutex::default(),
         #[cfg(target_os = "macos")]
         clicked: Mutex::default(),
@@ -500,7 +510,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// Holds the first request to close while an action is on its way, so its end is seen. The
 /// runtime finishes what it was asked to do also without the app.
 fn may_close(shell: &Shell) -> bool {
-    let acting = shell.bridge.as_ref().is_ok_and(Bridge::is_acting);
+    let acting =
+        shell.waiting.load(Ordering::Relaxed) || shell.bridge.as_ref().is_ok_and(Bridge::is_acting);
     let mut warned = shell.warned.lock().unwrap_or_else(PoisonError::into_inner);
     if !acting || warned.is_some_and(|at| at.elapsed() < WARNED) {
         return true;
@@ -544,6 +555,7 @@ fn main() {
             transcribe,
             set_groq_key,
             set_visible,
+            set_waiting,
             set_open_chat
         ])
         .build(tauri::generate_context!())

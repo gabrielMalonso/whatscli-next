@@ -23,7 +23,7 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
-import { SelectBar } from '../forward/Select.tsx';
+import { SelectBar } from '../select/Select.tsx';
 import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
@@ -206,7 +206,7 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  /** The keys of the messages being chosen to forward, or null. */
+  /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
   const onChoose = useCallback(
     ({ key }: Message) =>
@@ -218,12 +218,9 @@ function Open({
     [],
   );
   // As they are now, oldest first: one can be deleted while others are being chosen.
-  const sources =
-    chosen &&
-    messages
-      .filter(({ key }) => chosen.has(key))
-      .flatMap((message) => forwardable(message) ?? [])
-      .reverse();
+  const picks =
+    chosen && messages.filter(({ key }) => chosen.has(key)).reverse();
+  const sources = picks?.flatMap((message) => forwardable(message) ?? []);
   const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
   const endChoice = useCallback(() => {
     // The text box is back before it gets the keyboard.
@@ -545,11 +542,21 @@ function Open({
             {connected && !view.problem && 'Carregando as mensagens…'}
           </p>
         )}
-        {sources ? (
+        {picks && sources ? (
           <SelectBar
-            count={sources.length}
+            count={picks.length}
+            actions={[
+              {
+                label: 'Encaminhar',
+                icon: 'share',
+                problem:
+                  sources.length < picks.length
+                    ? 'Nem todas podem ser encaminhadas.'
+                    : null,
+                run: () => setForwarded(sources),
+              },
+            ]}
             onCancel={endChoice}
-            onForward={() => setForwarded(sources)}
           />
         ) : (
           <Composer

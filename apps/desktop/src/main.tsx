@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
 import { App, Problem } from './App.tsx';
-import { act, call, setVisible, subscribe } from './bridge.ts';
+import { act, call, setVisible, setWaiting, subscribe } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
@@ -22,7 +22,9 @@ const lists = new Lists(call, everyone);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
 const doings = new Doings(act);
-const forwardings = new Forwardings(act, call, doings);
+const forwardings = new Forwardings(act, call, doings, (waiting) => {
+  void setWaiting(waiting);
+});
 const closing = new Closing();
 
 // The menu of the web view offers to reload, which would lose what was written.

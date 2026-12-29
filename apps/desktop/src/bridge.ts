@@ -191,6 +191,9 @@ export function subscribe(
   return invoke('subscribe', { channel });
 }
 
+/** Whether something chosen here waits for its turn, which closing the app would lose. */
+export const setWaiting = (waiting: boolean): Promise<void> =>
+  invoke('set_waiting', { waiting });
 export const setVisible = (visible: boolean): Promise<void> =>
   invoke('set_visible', { visible });
 
