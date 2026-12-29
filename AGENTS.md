@@ -16,7 +16,7 @@
 
 ## Verification, docs, and private state
 
-- Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing. While you work, run only the tests of what you change. Before a PR, run `pnpm verify` once: it runs every check that the branch can break, in the CLI and both apps, and prints only failures. Repeat one step with `pnpm verify STEP`. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
+- Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing. While you work, run only the tests of what you change: `pnpm test dist/test/<name>.test.js` for the CLI, since a direct `node --test` leaves its folders in `/tmp` (42 from one file). Before a PR, run `pnpm verify` once: it runs every check that the branch can break, in the CLI and both apps, and prints only failures. Repeat one step with `pnpm verify STEP`. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
 - A bug fix needs a test that fails without it. Run `pnpm prove` and put its result in the PR.
 - Known debt is listed in `eslint-suppressions.json` and `scripts/limits.json`. Those lists only shrink: fix new findings instead of adding them. When a rule is wrong for one line, turn it off there, with its name and the reason. See [checks](CONTRIBUTING.md#what-the-checks-look-for).
 - Update `docs/user/output.md`, `docs/user/agents.md`, and affected `docs/operations/*` or `docs/internals/*` guides in the same PR whenever CLI flags, env vars, compact output shapes, or architecture change.
