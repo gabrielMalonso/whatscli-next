@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { WASocket } from 'baileys';
+import { perform } from '../src/operations.js';
+import { parseCommand } from '../src/protocol.js';
+import { MediaSender } from '../src/send-media.js';
+import type { SendMediaCommand } from '../src/send-media.js';
+import { Store } from '../src/store.js';
+import { keyServer } from './sdk-shapes/fixtures.js';
+import { ANA, Device, jids, ME, offlineSdk } from './sdk-shapes/harness.js';
+
+process.umask(0o077);
+
+const file = Buffer.alloc(100_000, 'fictional file ');
+const kinds = {
+  image: { mime: 'image/jpeg' },
+  video: { mime: 'video/mp4' },
+  audio: { mime: 'audio/mpeg' },
+  document: { mime: 'application/pdf', fileName: 'fictional.pdf' },
+};
+/** By the clock that the SDK's harness mocks. */
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => void setTimeout(resolve, ms));
+type Kind = keyof typeof kinds;
+type Setup = { kind: Kind; upload?: 'works' | 'slow'; devices?: 'refused' };
+
+/** One send through the pinned SDK's own socket; only the transport is played by the test. */
+async function send({ kind, upload, devices }: Setup) {
+  const temporary = mkdtempSync(join(tmpdir(), 'send-media-'));
+  const before = process.env.TMPDIR;
+  const store = new Store(mkdtempSync(join(tmpdir(), 'send-media-store-')));
+  const sdk = await offlineSdk();
+  process.env.TMPDIR = temporary;
+  const onDisk: string[] = [];
+  let uploads = 0;
+  try {
+    if (devices === 'refused')
+      sdk.respond((node) =>
+        node.attrs.xmlns === 'usync'
+          ? {
+              tag: 'iq',
+              attrs: { id: node.attrs.id!, type: 'error' },
+              content: [{ tag: 'error', attrs: { code: '500', text: 'no' } }],
+            }
+          : undefined,
+      );
+    keyServer(sdk, {
+      [ANA.lid]: { devices: [0], device: new Device() },
+      [ME.lid]: { devices: [0, ME.device], device: new Device() },
+    });
+    // Without 'works', the SDK's own upload runs: the fake server names no host for it.
+    const own = sdk.sock.waUploadToServer;
+    const socket: WASocket = {
+      ...sdk.sock,
+      waUploadToServer: async (...args) => {
+        uploads++;
+        onDisk.push(...readdirSync(temporary));
+        if (upload === 'slow') await delay(45_000);
+        return upload
+          ? { mediaUrl: 'https://mmg.whatsapp.net/up', directPath: '/up' }
+          : own(...args);
+      },
+    };
+    const command = parseCommand({
+      command: 'send-media',
+      jid: jids.anaLid,
+      key: 'file-1',
+      kind,
+      ...kinds[kind],
+      bytes: file.length,
+      sha256: createHash('sha256').update(file).digest('hex'),
+    });
+    const phases: string[] = [];
+    const { record } = await sdk.run(() =>
+      new MediaSender(new AbortController().signal).send(
+        {
+          ...(command as SendMediaCommand),
+          transfer: {
+            receive: async () => file,
+            phase: (name) => void phases.push(name),
+          },
+        },
+        {
+          connected: () => socket,
+          perform: ({ operation, prepare, invoke }) =>
+            perform(
+              store,
+              'file-1',
+              operation,
+              () => {},
+              (messageId, destination) =>
+                invoke(messageId, destination, { messageId }),
+              {
+                pending: new Map(),
+                route: async () => assert.fail('A LID needs no route'),
+                prepare,
+              },
+            ),
+        },
+      ),
+    );
+    return {
+      record,
+      phases,
+      uploads,
+      onDisk,
+      left: readdirSync(temporary),
+      relayed: sdk.sent.filter(({ tag }) => tag === 'message').length,
+    };
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+    await sdk.close();
+    store.close();
+  }
+}
+
+for (const kind of Object.keys(kinds) as Kind[])
+  test(`the SDK sends ${kind} without a plain copy on disk, and sends nothing when its upload fails`, async () => {
+    const good = await send({ kind, upload: 'works' });
+    assert.equal(good.record.attempt, 'sdk-returned');
+    assert.equal(good.record.notSent, undefined);
+    assert.deepEqual(good.phases, ['recorded', 'uploaded']);
+    assert.equal(good.relayed, 1);
+    assert.equal(good.onDisk.length, 1);
+    assert.match(good.onDisk[0]!, /-enc$/);
+    assert.deepEqual(good.left, []);
+
+    const failed = await send({ kind });
+    assert.equal(failed.uploads, 1);
+    assert.equal(failed.relayed, 0);
+    assert.deepEqual(failed.phases, ['recorded']);
+    assert.partialDeepStrictEqual(failed.record, {
+      attempt: 'uncertain',
+      acceptance: 'unknown',
+      notSent: 'upload-failed',
+    });
+    assert.deepEqual(failed.left, []);
+  });
+
+test('a long upload says that it goes on', async () => {
+  const { phases } = await send({ kind: 'image', upload: 'slow' });
+  assert.deepEqual(phases, ['recorded', 'uploading', 'uploaded']);
+});
+
+test('a send that fails after its upload stays in doubt', async () => {
+  const { record, phases } = await send({
+    kind: 'image',
+    upload: 'works',
+    devices: 'refused',
+  });
+  assert.deepEqual(phases, ['recorded', 'uploaded']);
+  assert.equal(record.attempt, 'uncertain');
+  assert.equal(record.notSent, undefined);
+});

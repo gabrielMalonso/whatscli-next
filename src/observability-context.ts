@@ -23,7 +23,8 @@ export function commandFields(
     if (command.unread !== undefined) fields.unread = command.unread;
     if (command.archived !== undefined) fields.archived = command.archived;
   }
-  if (command.command === 'send') fields.quoted = command.quote !== undefined;
+  if (command.command === 'send' || command.command === 'send-media')
+    fields.quoted = command.quote !== undefined;
   return fields;
 }
 

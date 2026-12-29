@@ -1,4 +1,5 @@
-import type { WAMessage } from 'baileys';
+import { Readable } from 'node:stream';
+import type { WAMessage, WASocket } from 'baileys';
 import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
 import { dirname } from 'node:path';
@@ -6,8 +7,8 @@ import { CommandError } from './errors.js';
 import { MediaKeeper } from './media-keeper.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaLibrary } from './media-library.js';
+import { MAX_FILE_BYTES } from './media-request.js';
 import {
-  MAX_FILE_BYTES,
   MAX_MEDIA_STREAMS,
   mediaContent,
   MediaStream,
@@ -15,7 +16,9 @@ import {
 } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
 import type { Command } from './protocol.js';
-import type { Store } from './store.js';
+import { MediaSender } from './send-media.js';
+import type { MediaSending, SendMediaCommand } from './send-media.js';
+import type { RequestRecord, Store } from './store.js';
 
 /** Left free by a backup with media. */
 const SPARE_BYTES = 1024 ** 3;
@@ -33,7 +36,8 @@ type Source = {
   network: boolean;
   /** Connected, and done with what waited while offline. */
   ready(): boolean;
-  reupload(message: WAMessage): Promise<WAMessage>;
+  /** Fails while there is no connection. */
+  connected(): WASocket;
   /** Without it, files are served but none is kept by itself. */
   keep: boolean;
   io?: Partial<KeeperIO> | undefined;
@@ -46,6 +50,9 @@ export class MediaService {
   private readonly keeper: MediaKeeper;
   private readonly library: MediaLibrary;
   private readonly io: KeeperIO;
+  private readonly sender = new MediaSender(this.ending.signal);
+  /** The sent files being kept. */
+  private own = Promise.resolve();
   private streams = 0;
   /** A backup is copying the kept files. */
   private copying = false;
@@ -84,8 +91,8 @@ export class MediaService {
     );
   }
 
-  close(): Promise<void> {
-    return this.keeper.close();
+  async close(): Promise<void> {
+    await Promise.all([this.keeper.close(), this.own]);
   }
 
   summary() {
@@ -155,6 +162,38 @@ export class MediaService {
       );
     } finally {
       this.copying = false;
+    }
+  }
+
+  /** Sends the file a client brings, and keeps it as the received ones are. */
+  async send(
+    command: SendMediaCommand,
+    perform: MediaSending['perform'],
+  ): Promise<RequestRecord> {
+    const { record, file } = await this.sender.send(command, {
+      connected: () => this.source.connected(),
+      perform,
+    });
+    if (file) this.own = this.own.then(() => this.keepSent(record, file));
+    return record;
+  }
+
+  /** The file is here already; without this it would be downloaded back, as any other. */
+  private async keepSent(
+    { route, operation, messageId }: RequestRecord,
+    file: Buffer,
+  ): Promise<void> {
+    try {
+      const message = this.store.mediaMessage({
+        jid: route?.jid ?? operation.jid,
+        id: messageId!,
+        fromMe: true,
+      });
+      const media = mediaContent(message);
+      const copy = this.keeper.keep({ message, media }, Readable.from([file]));
+      while (!(await copy.next()).done);
+    } catch {
+      // The keeper brings it later.
     }
   }
 
@@ -251,7 +290,10 @@ export class MediaService {
       data: { mimetype, bytes: declared },
       keep: (chunks) => this.keeper.keep({ message, media }, chunks),
       ...(reupload
-        ? { reupload: (item: WAMessage) => this.source.reupload(item) }
+        ? {
+            reupload: (item: WAMessage) =>
+              this.source.connected().updateMediaMessage(item),
+          }
         : {}),
     });
   }

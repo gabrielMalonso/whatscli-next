@@ -11,6 +11,7 @@ import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
+import type { MediaService } from './media-service.js';
 import { perform as performOperation } from './operations.js';
 import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
@@ -31,7 +32,13 @@ type WriteCommand = Extract<
   Command,
   {
     command:
-      'send' | 'react' | 'send-contact' | 'send-file' | 'archive' | 'mark-read';
+      | 'send'
+      | 'react'
+      | 'send-contact'
+      | 'send-file'
+      | 'send-media'
+      | 'archive'
+      | 'mark-read';
   }
 >;
 
@@ -51,6 +58,8 @@ type Source = {
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
   sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<void>;
+  /** Brings and sends the file, through the `perform` given. */
+  sendMedia: MediaService['send'];
 };
 
 /** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
@@ -64,6 +73,7 @@ export function chatWrites({
   owner,
   persistAs,
   sendChatPatch,
+  sendMedia,
 }: Source) {
   function perform(
     state: Execution,
@@ -363,6 +373,39 @@ export function chatWrites({
           },
         );
       }
+      case 'send-media':
+        return sendMedia(command, ({ operation, prepare, invoke }) => {
+          const quote =
+            command.quote &&
+            quotePreparation(command.jid, command.quote, operation);
+          return perform(
+            state,
+            store,
+            command.key,
+            operation,
+            () => {
+              // Nobody should bring a file only to hear one of these.
+              validateTarget(command.jid, true);
+              quote?.quote();
+            },
+            (messageId, destination, record) =>
+              invoke(messageId, destination, {
+                messageId,
+                ...(record.quote
+                  ? { quoted: quotedMessage(record.quote) }
+                  : {}),
+                ...peerRecipient(record),
+              }),
+            {
+              ...sendPreparation,
+              ...(quote ? { quote: quote.quote } : {}),
+              prepare: async () => {
+                await quote?.prepare?.();
+                return prepare();
+              },
+            },
+          );
+        });
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;
