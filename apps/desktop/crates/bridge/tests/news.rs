@@ -259,7 +259,7 @@ async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
             text: false,
             sound: false,
             groups: false,
-            ..usual
+            ..usual.clone()
         },
     );
     assert_eq!(desktop.next_notice().await, withdrawn(PERSON));
@@ -271,7 +271,7 @@ async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
 
     // One half of the day or the other is now.
     let [midnight, noon] = [0, 12].map(|hour| Hour::try_from(hour).unwrap());
-    set(&desktop, usual);
+    set(&desktop, usual.clone());
     let mut heard = 0;
     for (quiet_from, quiet_to) in [(midnight, noon), (noon, midnight)] {
         set(
@@ -280,7 +280,7 @@ async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
                 quiet: true,
                 quiet_from,
                 quiet_to,
-                ..usual
+                ..usual.clone()
             },
         );
         desktop.act(|world| world.read(PERSON));
@@ -294,7 +294,7 @@ async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
         &desktop,
         Preferences {
             notify: false,
-            ..usual
+            ..usual.clone()
         },
     );
     desktop.act(|world| world.read(PERSON));
@@ -305,7 +305,7 @@ async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
     bring(&desktop, PERSON, "Oi");
     // The number still moves, and what came meanwhile is not told later.
     assert!(matches!(desktop.next().await, News::Badge(Some(_))));
-    set(&desktop, usual);
+    set(&desktop, usual.clone());
     desktop.nothing_before("on again").await;
 }
 

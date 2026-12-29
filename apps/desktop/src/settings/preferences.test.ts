@@ -14,6 +14,8 @@ const usual: PreferenceValues = {
   quiet: false,
   quietFrom: 20,
   quietTo: 7,
+  microphone: '',
+  voiceRate: '1',
 };
 
 test('a choice shows at once, and is applied before anyone hears of it', async () => {

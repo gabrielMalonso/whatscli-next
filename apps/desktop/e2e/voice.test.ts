@@ -74,7 +74,16 @@ scenario(
     await page.press('Control', ',');
     await page.find('dialog', 'Configurações');
     assert.deepEqual(await microphones(page), [false]);
+    // So the level there never listens beside it, and what was recorded stays.
+    await page.click('button', 'Áudio');
+    await until('the level', () =>
+      page.run(() => document.querySelector('.level .lit') !== null),
+    );
+    assert.deepEqual(await microphones(page), [false, true]);
     await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+    assert.deepEqual(await microphones(page), [false, false]);
+    assert.ok((await time(page)) >= 2);
     // Paused, it waits under the search window.
     await page.press('Control', 'k');
     await page.find('dialog', search);
@@ -85,7 +94,7 @@ scenario(
 
     // Nothing is recorded, or sent, out of its chat and its account.
     await openChat(page, 'Clube do Balão');
-    assert.deepEqual(await microphones(page), [false, false]);
+    assert.deepEqual(await microphones(page), Array(3).fill(false));
     await page.find('button', 'Gravar áudio');
     await page.find('option', /^Capitão Cenoura.*Rascunho:.*Áudio/);
     await chooseAccount(page, other.name);
@@ -98,7 +107,7 @@ scenario(
     await page.click('button', 'Continuar gravando');
     await reaches(page, before + 1);
     await page.click('button', 'Pausar');
-    assert.deepEqual(await microphones(page), [false, false, false]);
+    assert.deepEqual(await microphones(page), Array(4).fill(false));
     await page.click('button', 'Ouvir');
     await page.find('button', 'Parar de ouvir');
     // To its end, and it can be heard again.
@@ -137,7 +146,7 @@ scenario(
       await page.run(() => (document.activeElement as HTMLInputElement).value),
       'Oi',
     );
-    assert.deepEqual(await microphones(page), [false, false, false, false]);
+    assert.deepEqual(await microphones(page), Array(5).fill(false));
     assert.equal(sent().length, 1);
   },
   { actions: ['send-media'] },

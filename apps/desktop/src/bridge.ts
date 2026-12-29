@@ -305,6 +305,10 @@ export type PreferenceValues = {
   /** Hours of the day, from 0 to 23. */
   quietFrom: number;
   quietTo: number;
+  /** What the system calls it, or empty for the one that the system uses. */
+  microphone: string;
+  /** How fast a voice message begins to play. */
+  voiceRate: '1' | '1.5' | '2';
 };
 
 export const readPreferences = (): Promise<PreferenceValues> =>

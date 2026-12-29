@@ -4,17 +4,20 @@ The gear below the accounts opens them, and so does Cmd+, (Ctrl+, on Linux). The
 
 They are for all the accounts together, only in this app, on this computer. Nothing goes to WhatsApp or to a runtime.
 
-| Section          | What it has                                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | The color of the app, among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue |
-| **Lista**        | Comfortable or compact rows                                                                                           |
-| **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                |
-| **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below           |
-| **Atalhos**      | The keys that the app has                                                                                             |
+| Section          | What it has                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Aparência**    | The color of the app, among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue                                                  |
+| **Lista**        | Comfortable or compact rows                                                                                                                                            |
+| **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                 |
+| **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play |
+| **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below                                                            |
+| **Atalhos**      | The keys that the app has                                                                                                                                              |
+
+The microphone is chosen by its name, because WebKit numbers them again each time the app opens. When it is not there, the one of the system records. The system tells the names only after the person allows the microphone, which it asks for when the section opens. Nothing of what is heard for the level is kept.
 
 ## Where they are kept
 
-`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices: no account, chat, name or message. A choice counts at once, and goes back, with a warning, when it cannot be kept.
+`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices, with the name that the system gives to the chosen microphone: no account, chat or message. A choice counts at once, and goes back, with a warning, when it cannot be kept.
 
 A file that is missing or damaged is the defaults, and never stops the app from opening. A value that is missing, or that this version does not know, is the default one, and the others stay. The next choice writes the whole file again.
 

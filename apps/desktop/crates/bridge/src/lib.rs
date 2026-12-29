@@ -393,7 +393,7 @@ impl Bridge {
 
     /// Keeps them, and notifies by them from now on.
     pub fn set_preferences(&self, wanted: Preferences) -> Result<(), Fault> {
-        self.preferences.set(wanted)?;
+        self.preferences.set(&wanted)?;
         if let Some(newsroom) = &self.newsroom {
             newsroom.set_preferences(wanted);
         }

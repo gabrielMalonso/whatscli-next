@@ -215,8 +215,9 @@ impl Newsroom {
     /// What is on show goes when it says more than is now wanted.
     pub fn set_preferences(&self, wanted: Preferences) {
         let mut desks = self.lock();
+        let (notify, text) = (wanted.notify, wanted.text);
         let before = std::mem::replace(&mut desks.preferences, wanted);
-        if (before.notify && !wanted.notify) || (before.text && !wanted.text) {
+        if (before.notify && !notify) || (before.text && !text) {
             for desk in &mut desks.all {
                 for Shown { chat, .. } in std::mem::take(&mut desk.shown) {
                     (self.sink)(News::Withdraw {
@@ -296,7 +297,7 @@ impl Newsroom {
         let mut desks = self.lock();
         let jids = &update.jids;
         let watched = desks.is_watched(account, jids);
-        let preferences = desks.preferences;
+        let preferences = desks.preferences.clone();
         let row = update.row.as_ref();
         let allowed = row.is_some_and(|row| desks.allows(&row.jid));
         let Some(desk) = desks.all.iter_mut().find(|desk| desk.account == account) else {
@@ -628,15 +629,15 @@ mod tests {
         let group = "120363000000001000@g.us";
         let groups = Preferences {
             groups: false,
-            ..usual
+            ..usual.clone()
         };
         let notify = Preferences {
             notify: false,
-            ..usual
+            ..usual.clone()
         };
         let text = Preferences {
             text: false,
-            ..usual
+            ..usual.clone()
         };
         assert!(arrive(groups, group).is_empty());
         assert!(arrive(notify, CHAT).is_empty());

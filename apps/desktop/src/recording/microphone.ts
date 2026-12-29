@@ -29,6 +29,40 @@ const after = (ms: number) =>
 const levelOf = (power: number): number =>
   Math.min(1, Math.max(0, (10 * Math.log10(power + 1e-10) + 55) / 45));
 
+/** The name of the one that the person chose, or empty for that of the system. */
+let chosen = '';
+export const chooseMicrophone = (name: string): void => {
+  chosen = name;
+};
+
+/** Those that the system has. It tells no name before the person allowed one of them. */
+export const microphones = async (): Promise<MediaDeviceInfo[]> =>
+  (await navigator.mediaDevices.enumerateDevices()).filter(
+    ({ kind, label }) => kind === 'audioinput' && label,
+  );
+
+const stop = (stream: MediaStream | null): void =>
+  stream?.getTracks().forEach((track) => track.stop());
+
+/** The chosen one, by its name, because its number is another each time the app opens. */
+async function listen(): Promise<MediaStream> {
+  const find = async () =>
+    (await microphones()).find(({ label }) => label === chosen)?.deviceId;
+  const ask = (deviceId?: string) =>
+    navigator.mediaDevices.getUserMedia({
+      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+    });
+  const known = chosen ? await find() : undefined;
+  const stream = await ask(known);
+  if (!chosen || known || stream.getAudioTracks()[0]?.label === chosen)
+    return stream;
+  // Now there are names. Without the chosen one, that of the system is better than none.
+  const found = await find().catch(() => undefined);
+  if (!found) return stream;
+  stop(stream);
+  return ask(found);
+}
+
 export const openMicrophone: Open = async (hearing) => {
   // On macOS there are no devices at all when the app does not say what it wants them for.
   if (!navigator.mediaDevices || typeof AudioEncoder === 'undefined')
@@ -39,7 +73,7 @@ export const openMicrophone: Open = async (hearing) => {
   let open = true;
   const free = () => {
     open = false;
-    for (const track of stream?.getTracks() ?? []) track.stop();
+    stop(stream);
   };
   const lost = () => {
     if (open) hearing.lost();
@@ -71,7 +105,7 @@ export const openMicrophone: Open = async (hearing) => {
       numberOfChannels: 1,
       bitrate,
     });
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await listen();
     await context.audioWorklet.addModule(tap);
     const capture = new AudioWorkletNode(context, 'tap', {
       channelCount: 1,

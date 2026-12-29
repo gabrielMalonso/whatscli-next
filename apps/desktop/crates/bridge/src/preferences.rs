@@ -50,7 +50,41 @@ impl From<Hour> for u8 {
     }
 }
 
+/// How fast a voice message begins to play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoiceRate {
+    #[serde(rename = "1")]
+    Usual,
+    #[serde(rename = "1.5")]
+    Faster,
+    #[serde(rename = "2")]
+    Double,
+}
+
+/// What the system calls a microphone, or nothing for the one that the system uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Microphone(String);
+
+impl TryFrom<String> for Microphone {
+    type Error = &'static str;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        if name.len() <= 256 && !name.contains(char::is_control) {
+            Ok(Self(name))
+        } else {
+            Err("not a name")
+        }
+    }
+}
+
+impl From<Microphone> for String {
+    fn from(microphone: Microphone) -> Self {
+        microphone.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[expect(clippy::struct_excessive_bools, reason = "each one is a switch")]
 pub struct Preferences {
@@ -68,6 +102,8 @@ pub struct Preferences {
     pub quiet: bool,
     pub quiet_from: Hour,
     pub quiet_to: Hour,
+    pub microphone: Microphone,
+    pub voice_rate: VoiceRate,
 }
 
 /// The app as it was before there was anything to choose.
@@ -84,6 +120,8 @@ impl Default for Preferences {
             quiet: false,
             quiet_from: Hour(20),
             quiet_to: Hour(7),
+            microphone: Microphone::default(),
+            voice_rate: VoiceRate::Usual,
         }
     }
 }
@@ -96,7 +134,7 @@ impl Preferences {
             return read;
         };
         for (name, value) in file {
-            let Ok(Value::Object(mut all)) = serde_json::to_value(read) else {
+            let Ok(Value::Object(mut all)) = serde_json::to_value(&read) else {
                 break;
             };
             all.insert(name, value);
@@ -155,17 +193,17 @@ impl Kept {
     }
 
     pub fn get(&self) -> Preferences {
-        *self.lock()
+        self.lock().clone()
     }
 
     /// Nothing changes when it cannot be kept.
-    pub fn set(&self, wanted: Preferences) -> Result<(), Fault> {
+    pub fn set(&self, wanted: &Preferences) -> Result<(), Fault> {
         let mut now = self.lock();
         if let Some(path) = &self.path {
-            let text = serde_json::to_vec_pretty(&wanted).map_err(|_| Fault::NotKept)?;
+            let text = serde_json::to_vec_pretty(wanted).map_err(|_| Fault::NotKept)?;
             saved::write_private(path, &text).map_err(|_| Fault::NotKept)?;
         }
-        *now = wanted;
+        now.clone_from(wanted);
         Ok(())
     }
 }
@@ -190,15 +228,17 @@ mod tests {
             text: false,
             quiet: true,
             quiet_from: Hour(22),
+            microphone: Microphone("Microfone Exemplo".to_owned()),
+            voice_rate: VoiceRate::Faster,
             ..Preferences::default()
         };
-        kept.set(wanted).unwrap();
+        kept.set(&wanted).unwrap();
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(Kept::open(Some(path)).get(), wanted);
         // What cannot be written changes nothing.
         let nowhere = Kept::open(Some(directory.path().join("missing/preferences.json")));
-        assert_eq!(nowhere.set(wanted), Err(Fault::NotKept));
+        assert_eq!(nowhere.set(&wanted), Err(Fault::NotKept));
         assert_eq!(nowhere.get(), Preferences::default());
     }
 
@@ -209,25 +249,25 @@ mod tests {
         let default = Preferences::default();
         let quieter = Preferences {
             text: false,
-            ..default
+            ..default.clone()
         };
         for (text, expected) in [
-            ("", default),
-            ("{ \"text\": fal", default),
-            ("[false]", default),
-            ("{}", default),
-            (r#"{ "text": false }"#, quieter),
+            ("", &default),
+            ("{ \"text\": fal", &default),
+            ("[false]", &default),
+            ("{}", &default),
+            (r#"{ "text": false }"#, &quieter),
             (
-                r#"{ "color": "plaid", "quietTo": 24, "sound": "no", "later": 1, "text": false }"#,
-                quieter,
+                r#"{ "color": "plaid", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "text": false }"#,
+                &quieter,
             ),
         ] {
             fs::write(&path, text).unwrap();
             fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
             let kept = Kept::open(Some(path.clone()));
-            assert_eq!(kept.get(), expected, "{text}");
+            assert_eq!(&kept.get(), expected, "{text}");
             // A damaged file does not stop the next choice.
-            kept.set(quieter).unwrap();
+            kept.set(&quieter).unwrap();
             assert_eq!(Kept::open(Some(path.clone())).get(), quieter);
         }
         fs::remove_file(&path).unwrap();
