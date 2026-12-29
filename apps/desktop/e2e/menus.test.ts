@@ -196,6 +196,7 @@ scenario(
     await page.type(' na praça');
     await page.press('Enter');
     await page.see('Não deu para editar:');
+    await until('the end of it', async () => !(await page.sees('Editando…')));
     await account.order('normal');
     await open();
     await page.click('button', 'Salvar');

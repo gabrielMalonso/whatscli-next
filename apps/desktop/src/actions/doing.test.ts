@@ -363,9 +363,15 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   const target = { id: 'm1', fromMe: true };
   let read = 0;
   const edit = (text: string, online = true) =>
-    doing.edit(one, target, text, online, async () => {
-      read++;
-    });
+    doing.edit(
+      one,
+      target,
+      { text, typed: `${text}, Ana` },
+      online,
+      async () => {
+        read++;
+      },
+    );
   await edit('Olá', false);
   assert.match(doing.problems()[0]!, /^Não deu para editar: sem conexão/);
   assert.deepEqual([asked.length, doing.unsaved(one)?.text], [0, 'Olá']);
@@ -397,7 +403,7 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   await first;
   assert.match(
     doing.problems()[0]!,
-    /^Não deu para editar: já passaram 15.*“Olá”$/,
+    /^Não deu para editar: já passaram 15.*“Olá, Ana”$/,
   );
   assert.deepEqual([doing.changing().size, read], [0, 1]);
   const draft = () => {
@@ -413,7 +419,8 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   answers[1]!.ok({ acceptance: 'unknown' });
   await unknown;
   assert.match(doing.problems()[0]!, /^Sem confirmação ao editar/);
-  assert.deepEqual(draft(), ['Olá', true]);
+  // Never offered again: it may have gone.
+  assert.deepEqual(draft(), [null, true]);
   doing.dismiss();
   const old = edit('Olá');
   answers[2]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });

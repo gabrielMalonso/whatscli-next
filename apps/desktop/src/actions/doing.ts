@@ -114,8 +114,11 @@ export type Mark = 'archive' | 'mark-read';
 /** What is being done to a message, in the words that show in it. */
 export type Change = 'Apagando…' | 'Editando…';
 
-/** What was written for a message, and whether others may see it already. */
-export type Unsaved = { text: string; uncertain: boolean };
+/**
+ * What was written for a message and did not go, or null, and whether others may see an edit
+ * that was not confirmed. The text of that one is not offered again.
+ */
+export type Unsaved = { text: string | null; uncertain: boolean };
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -152,7 +155,7 @@ export class Doing {
   /** The same map until something changes. */
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
   readonly changing = (): ReadonlyMap<string, Change> => this.changes;
-  /** What was written for a message that still has its old text, to go on from there. */
+  /** Only while the message still has the text it was for. */
   unsaved({ key, text }: Message): Unsaved | null {
     const draft = this.drafts.get(key);
     return draft?.over === text ? draft! : null;
@@ -335,22 +338,24 @@ export class Doing {
   async edit(
     message: Message,
     target: Selector,
-    text: string,
+    /** `typed` has names where `text` has the numbers of who it mentions. */
+    { text, typed }: { text: string; typed: string },
     online: boolean,
     reread: () => Promise<void>,
   ): Promise<void> {
     const { key, jid } = message;
     if (this.changes.has(key)) return;
     const uncertain = this.unsaved(message)?.uncertain ?? false;
-    const keep = (uncertain: boolean) =>
-      this.drafts.set(key, { text, uncertain, over: message.text });
-    keep(uncertain);
-    if (!online)
+    const keep = (draft: Unsaved) =>
+      this.drafts.set(key, { ...draft, over: message.text });
+    if (!online) {
+      keep({ text, uncertain });
       return this.warn('Não deu para editar: sem conexão com o WhatsApp.');
+    }
     this.setChange([key], 'Editando…');
     const unconfirmed = 'Sem confirmação ao editar. Confira no celular.';
     // Until it is refused, it may have gone.
-    keep(true);
+    keep({ text: null, uncertain: true });
     const answer = await this.ask(
       {
         command: 'edit',
@@ -363,10 +368,10 @@ export class Doing {
       'editar',
       unconfirmed,
       ({ reason }) => {
-        keep(uncertain);
+        keep({ text, uncertain });
         // The menu no longer offers to go on from there.
         return reason === 'too-old-to-edit'
-          ? ` O que você escreveu: “${text}”`
+          ? ` O que você escreveu: “${typed}”`
           : '';
       },
     );

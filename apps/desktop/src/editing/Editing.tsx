@@ -70,7 +70,13 @@ export function Editing({
     // The time ran out with the window open.
     if (!target) return setLate(true);
     done.current = true;
-    void doing.edit(message, target, next, online, reread);
+    void doing.edit(
+      message,
+      target,
+      { text: next, typed: text.trim() },
+      online,
+      reread,
+    );
     dialog.current!.close();
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -108,7 +114,7 @@ export function Editing({
       <p role="status">
         {problem ??
           (stored !== first.stored &&
-            'Esta mensagem mudou em outro aparelho. Salvar troca o texto acima pelo seu.')}
+            'O texto desta mensagem mudou. Salvar troca o texto acima pelo seu.')}
       </p>
       <div className="writing">
         <div className="field" data-text={`${text}\n`}>
