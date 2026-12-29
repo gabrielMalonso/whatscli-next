@@ -139,8 +139,16 @@
 
   .about li {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space);
     align-items: center;
+  }
+
+  .about li time {
+    width: 100%;
+    margin-top: calc(-1 * var(--space));
+    padding-left: calc(var(--icon) + var(--space));
+    color: var(--text-soft);
   }
 
   ol {

@@ -12,8 +12,8 @@ import type { AccountView } from '../accounts.ts';
 import { copyText } from '../actions/copy.ts';
 import type { Doing } from '../actions/doing.ts';
 import { call } from '../bridge.ts';
-import { goneText, mediaKind } from '../conversation/message.ts';
-import type { Message } from '../conversation/message.ts';
+import { goneText, mediaKind, whenLabel } from '../conversation/message.ts';
+import type { Message, Times } from '../conversation/message.ts';
 import { isPerson } from '../conversation/people.ts';
 import type { People } from '../conversation/people.ts';
 import { record } from '../json.ts';
@@ -191,14 +191,16 @@ function Members({ account, jid }: { account: AccountView; jid: string }) {
   );
 }
 
-/** Who was seen to receive an own message in a group. The ticks would say that everyone did. */
+/** Who was seen to receive an own message, or when. */
 function About({
-  message: { text, mentions, contentType, timestamp, receipts, deletion },
+  message,
+  account,
   whose,
   people,
   onClose,
 }: Props & { message: Message }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
+  const { text, mentions, contentType, timestamp, deletion } = message;
   return (
     <Frame name="Dados da mensagem" whose={whose} onClose={onClose}>
       <div className="body">
@@ -215,31 +217,78 @@ function About({
           )}
         </div>
         {/* With its content, the runtime also withholds who received it. */}
-        {!deletion && (
-          <>
-            <div className="about">
-              {receipts ? (
-                <ul>
-                  <li>
-                    <Icon name="delivered" tone="read" /> Lida por{' '}
-                    {receipts.read}
-                  </li>
-                  <li>
-                    <Icon name="delivered" /> Entregue a {receipts.delivered}
-                  </li>
-                </ul>
-              ) : (
-                <p>Ainda não se viu ninguém receber.</p>
-              )}
-            </div>
-            <p className="note">
-              Conta só quem esta conta viu receber ou ler. O grupo pode ter mais
-              gente, e mensagens antigas podem não ter esse registro.
-            </p>
-          </>
-        )}
+        {!deletion &&
+          (isPerson(message.jid) ? (
+            <Moments
+              times={message.times}
+              hidden={account.readReceipts === false}
+            />
+          ) : (
+            <Counts receipts={message.receipts} />
+          ))}
       </div>
     </Frame>
+  );
+}
+
+/** In a direct chat. As in WhatsApp Web, a dash is where there is no time. */
+function Moments({ times, hidden }: { times: Times; hidden: boolean }) {
+  const now = new Date();
+  const when = (time: number | null) => (time ? whenLabel(time, now) : '-');
+  const { delivered, read, played } = times;
+  return (
+    <>
+      <div className="about">
+        <ul>
+          {played && !hidden && (
+            <li>
+              <Icon name="audio" tone="read" /> Reproduzida
+              <time>{when(played)}</time>
+            </li>
+          )}
+          <li>
+            <Icon name="delivered" tone="read" /> Lida
+            <time>{when(hidden ? null : read)}</time>
+          </li>
+          <li>
+            <Icon name="delivered" /> Entregue
+            <time>{when(delivered)}</time>
+          </li>
+        </ul>
+      </div>
+      <p className="note">
+        {hidden
+          ? 'As confirmações de leitura desta conta estão desligadas, e o WhatsApp então não mostra se a mensagem foi lida.'
+          : (!read || !delivered) &&
+            'O traço quer dizer que esta conta não viu a hora. Mensagens antigas podem não ter esse registro.'}
+      </p>
+    </>
+  );
+}
+
+/** In a group. The ticks would say that everyone did. */
+function Counts({ receipts }: Pick<Message, 'receipts'>) {
+  return (
+    <>
+      <div className="about">
+        {receipts ? (
+          <ul>
+            <li>
+              <Icon name="delivered" tone="read" /> Lida por {receipts.read}
+            </li>
+            <li>
+              <Icon name="delivered" /> Entregue a {receipts.delivered}
+            </li>
+          </ul>
+        ) : (
+          <p>Ainda não se viu ninguém receber.</p>
+        )}
+      </div>
+      <p className="note">
+        Conta só quem esta conta viu receber ou ler. O grupo pode ter mais
+        gente, e mensagens antigas podem não ter esse registro.
+      </p>
+    </>
   );
 }
 

@@ -382,6 +382,7 @@ function Open({
         }
         target={item.key === view.target?.key}
         onLanded={history.landed}
+        readReceipts={account.readReceipts}
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}

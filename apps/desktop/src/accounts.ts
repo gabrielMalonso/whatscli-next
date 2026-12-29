@@ -1,10 +1,20 @@
 import type { AccountState, BridgeEvent, Call } from './bridge.ts';
+import { record } from './json.ts';
 import { formatPhone } from './list/text.ts';
 import { countUnread, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
 import type { Unread } from './unread.ts';
 
 /** What the interface shows of an account. `unread` is null while it is not known. */
-export type AccountView = AccountState & { unread: Unread | null };
+export type AccountView = AccountState & {
+  unread: Unread | null;
+  /** The setting of its privacy, or null when the runtime did not see it or is older. */
+  readReceipts: boolean | null;
+};
+
+function readReceiptsIn(status: unknown): boolean | null {
+  const known = record(status)?.readReceipts;
+  return typeof known === 'boolean' ? known : null;
+}
 
 /** Its name, and its number too when another account has the same one. */
 export const nameIn = (
@@ -60,7 +70,13 @@ export class Accounts {
 
   readonly receive = (event: BridgeEvent): void => {
     if (event.type === 'accounts') {
-      this.show(event.accounts.map((state) => ({ ...state, unread: null })));
+      this.show(
+        event.accounts.map((state) => ({
+          ...state,
+          unread: null,
+          readReceipts: null,
+        })),
+      );
       for (const { account } of event.accounts) this.read(account);
     } else if (event.type === 'state') {
       const { type: _, ...state } = event;
@@ -98,15 +114,19 @@ export class Accounts {
       return;
     }
     this.reading.set(account, false);
-    void this.call(account, unreadQuery)
-      .then(countUnread, () => null)
-      .then((unread) => {
-        const again = this.reading.get(account);
-        this.reading.delete(account);
-        // An answer from before a disconnection says nothing about now.
-        if (this.find(account)?.status !== 'connected') return;
-        this.update(account, { unread });
-        if (again) this.read(account);
-      });
+    void Promise.all([
+      this.call(account, unreadQuery).then(countUnread, () => null),
+      this.call(account, { command: 'status' }).then(
+        readReceiptsIn,
+        () => null,
+      ),
+    ]).then(([unread, readReceipts]) => {
+      const again = this.reading.get(account);
+      this.reading.delete(account);
+      // An answer from before a disconnection says nothing about now.
+      if (this.find(account)?.status !== 'connected') return;
+      this.update(account, { unread, readReceipts });
+      if (again) this.read(account);
+    });
   }
 }

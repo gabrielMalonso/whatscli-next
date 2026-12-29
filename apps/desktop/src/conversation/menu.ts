@@ -13,6 +13,7 @@ import { forwardable } from '../forward/forwarding.ts';
 import { inPlace } from '../media/look.ts';
 import type { ChatAddress } from './address.ts';
 import type { Message } from './message.ts';
+import { isPerson } from './people.ts';
 import { quotable } from './writing.ts';
 
 /** What an action needs to know of the open chat. */
@@ -67,7 +68,6 @@ export function menuOf(
   const { copied } = on;
   const target = reactable(message, chat);
   const star = starring([message], acting);
-  const group = message.jid.endsWith('@g.us');
   const free = !changing.has(message.key);
   const items: (MenuItem | false | null)[] = [
     ...(target
@@ -89,7 +89,7 @@ export function menuOf(
           };
         })
       : []),
-    group &&
+    (message.jid.endsWith('@g.us') || isPerson(message.jid)) &&
       message.fromMe &&
       !!message.id &&
       !message.deletion && {

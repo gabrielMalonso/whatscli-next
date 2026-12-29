@@ -11,6 +11,7 @@ import { ShipmentBody } from '../sending/Shipment.tsx';
 import { parseInline } from './format.ts';
 import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
+import { tickOf } from './people.ts';
 import { quotedOf } from './quoted.ts';
 import { Text, inline, useNames } from './Text.tsx';
 
@@ -161,6 +162,8 @@ type RowProps = {
   original: Message | null;
   target: boolean;
   onLanded: () => void;
+  /** Of the account, as in `AccountView`. */
+  readReceipts: boolean | null;
   /** Sent from here, and nobody knows whether it arrived. */
   unconfirmed: boolean;
   /** The emoji on its way, or one being removed, until the runtime reports it. */
@@ -240,7 +243,11 @@ export const Row = memo(function Row(props: RowProps) {
             >
               {clock(message.timestamp)}
             </time>
-            {message.fromMe && <Tick status={message.status} />}
+            {message.fromMe && (
+              <Tick
+                status={tickOf(message.status, message.jid, props.readReceipts)}
+              />
+            )}
             {props.changing && (
               <span role="status">
                 <Icon name="clock" /> {props.changing}

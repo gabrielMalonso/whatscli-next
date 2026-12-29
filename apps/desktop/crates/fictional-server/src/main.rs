@@ -78,7 +78,8 @@ async fn main() -> Result<(), Failure> {
     println!("Start it with ! to change how the account answers: 1 !normal, 1 !slow 5 (seconds),");
     println!("!refuse, !uncertain, !lost (sent, but no answer),");
     println!("!not-uploaded (a file does not get to WhatsApp), !offline, !online,");
-    println!("!read (everything, on the phone), !seen (everyone in the groups read yours),");
+    println!("!read (everything, on the phone), !seen (everyone read yours),");
+    println!("!reads-off, !reads-on (the account's read receipts),");
     println!("!unsend (your newest message in each group is deleted),");
     println!("!mention (your newest message of now in each chat mentions someone),");
     println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
@@ -136,6 +137,8 @@ fn obey(world: &mut World, order: &str) -> bool {
         "online" => world.set_online(true),
         "read" => world.read_all(),
         "seen" => world.see_all(),
+        "reads-off" => world.show_reads(false),
+        "reads-on" => world.show_reads(true),
         "unsend" => world.unsend(),
         "mention" => world.mention(),
         "pin" => return world.notice_pin(rest, true, true),
