@@ -176,12 +176,20 @@
   /*
    * A selection shows only behind what the messages say, which is in an inline `.selectable`.
    * WebKit also paints the empty space of each block that it goes through, in the color of that
-   * block. What is copied does not change, and a selection still starts anywhere.
+   * block. Newer ones pass that color on to what is inside, so the words name the one of the
+   * system. Older ones do not, so what is inside the words names it too.
    */
   .entries,
   .entries :not(.selectable, .selectable *) {
     &::selection {
       background: transparent;
+    }
+  }
+
+  .selectable,
+  .selectable * {
+    &::selection {
+      background: Highlight;
     }
   }
 
