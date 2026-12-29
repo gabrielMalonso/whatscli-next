@@ -4,7 +4,7 @@ export async function until<T>(
   ask: () => T | Promise<T>,
   limitMs = 10_000,
   /** The errors to try again after. Any other one ends the wait. */
-  passing = /stale element|no such element/,
+  passing = /stale element|no such (element|frame)/,
 ): Promise<NonNullable<Exclude<T, false>>> {
   const end = performance.now() + limitMs;
   let last: unknown;
