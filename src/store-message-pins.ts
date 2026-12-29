@@ -104,13 +104,17 @@ export class MessagePins {
     });
     const stored = this.copies(envelope, pin.key, this.store.halves(jid), me);
     if (stored?.[0])
-      return named(!!stored[0].key.fromMe, messageParticipant(stored[0]));
+      return named(
+        !!stored[0].key.fromMe,
+        messageParticipant(stored[0]) ?? pin.key.participant,
+      );
     // Not stored here, or it could be one of two: what the pin says itself.
     const author = pin.key.participant;
     if (author) return named(me.includes(jidNormalizedUser(author)), author);
-    if (pin.key.fromMe)
-      return named(!!envelope.key.fromMe, messageParticipant(envelope));
-    return named(group ? null : !envelope.key.fromMe);
+    // A received one can name it as its sender sees it, or as this account does.
+    if (!group) return named(envelope.key.fromMe ? !!pin.key.fromMe : null);
+    if (!pin.key.fromMe) return named(null);
+    return named(!!envelope.key.fromMe, messageParticipant(envelope));
   }
 
   /** The last pin of each message, while it lasts. */

@@ -540,8 +540,8 @@ test('the row of a pin says whether it pins, and which message, as the account s
       [group, { id: 'x3', participant: own }, { id: 'x3', fromMe: true }],
       [group, { id: 'x4', fromMe: false }, { id: 'x4', fromMe: null }],
       [lid, { id: 'theirs', fromMe: true }, { id: 'theirs', fromMe: false }],
-      [lid, { id: 'x5', fromMe: true }, { id: 'x5', fromMe: false }],
-      [lid, { id: 'x6', fromMe: false }, { id: 'x6', fromMe: true }],
+      [lid, { id: 'x5', fromMe: true }, { id: 'x5', fromMe: null }],
+      [lid, { id: 'x6', fromMe: false }, { id: 'x6', fromMe: null }],
     ];
     for (const [n, [jid, target, expected]] of cases.entries()) {
       const type = n % 2 ? UNPIN_FOR_ALL : PIN_FOR_ALL;
@@ -555,6 +555,13 @@ test('the row of a pin says whether it pins, and which message, as the account s
         `case ${n}`,
       );
     }
+    // The author is only in the pin.
+    arrive(f, text(group, 'm6', { fromMe: false }));
+    arrive(f, pinned(group, 'n9', { target: { id: 'm6', participant: bob } }));
+    assert.deepEqual(await notice(group, 'n9'), {
+      value: true,
+      target: { ...theirs, id: 'm6' },
+    });
   } finally {
     await f.close();
   }

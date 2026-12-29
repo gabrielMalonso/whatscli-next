@@ -6,6 +6,7 @@ import {
   activityTimestamp,
   chatUnreadSql,
   isOwnRangeMessage,
+  isPin,
   unreadWeight,
 } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
@@ -193,14 +194,16 @@ export class ReadEvidence {
    */
   unreadCandidates(jid: string, from: number): UnreadCandidate[] {
     const found = new Map<string, UnreadCandidate>();
+    // Older builds counted one, and kept it as the newest message.
+    const pins = new Set<string>();
     for (const row of this.store
       .statement(
         'SELECT id,timestamp,json FROM messages WHERE jid=? AND from_me=0 AND timestamp>=?',
       )
       .all(jid, from)) {
-      const weight = unreadWeight(
-        this.store.visibleMessage(decodeMessage(String(row.json))),
-      );
+      const message = decodeMessage(String(row.json));
+      if (isPin(message)) pins.add(String(row.id));
+      const weight = unreadWeight(this.store.visibleMessage(message));
       if (weight)
         found.set(String(row.id), {
           id: String(row.id),
@@ -211,7 +214,7 @@ export class ReadEvidence {
     const frontier = this.store.get<CounterFrontier>('counter-frontier', jid);
     if (frontier && frontier.timestamp >= from)
       for (const id of frontier.ids)
-        if (!found.has(id))
+        if (!found.has(id) && !pins.has(id))
           found.set(id, {
             id,
             timestamp: frontier.timestamp,
@@ -311,6 +314,7 @@ export class ReadEvidence {
     return (messages ?? []).flatMap(({ message }) =>
       message?.key?.id &&
       message.key.fromMe === false &&
+      !isPin(message) &&
       !this.store.hasIncoming(jid, message.key.id)
         ? [
             {

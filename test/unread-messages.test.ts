@@ -177,6 +177,29 @@ test('an SDK increment is never a total', () => {
   });
 });
 
+const pinOf = (id: string, timestamp: number) =>
+  message(pn, id, timestamp, {
+    message: { pinInChatMessage: { key: { id: 'm1' }, type: 1 } },
+  });
+
+test('a pin that an older build counted does not keep a read chat unread', () =>
+  withStore((store) => {
+    arrive(store, message(pn, 'm1', base + 1));
+    arrive(store, pinOf('pin', base + 2), false);
+    store.set('counter-frontier', pn, { timestamp: base + 2, ids: ['pin'] });
+    assert.equal(store.chatView(pn)?.unread, true);
+    receipt(store, 'm1');
+    assert.equal(store.chatView(pn)?.unread, false);
+  }));
+
+test('a pin not stored yet is no message that a read could miss', () =>
+  withStore((store) => {
+    arrive(store, message(pn, 'm1', base + 1));
+    const chat = { id: pn, messages: [{ message: pinOf('pin', base + 2) }] };
+    store.observeChat(chat, 'update');
+    assert.deepEqual(store['evidence'].unstoredInState(pn), []);
+  }));
+
 test('only messages with their own bubble count', () =>
   withStore((store) => {
     unread(store, 2);
