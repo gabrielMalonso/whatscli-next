@@ -335,7 +335,9 @@ function contactsOutput(content: proto.IMessage | undefined) {
 function contextOf(
   content: proto.IMessage | undefined,
 ): proto.IContextInfo | undefined {
-  return Object.values(content ?? {}).find(
+  // The SDK does not unwrap an animated sticker.
+  const parts = { ...content, ...content?.lottieStickerMessage?.message };
+  return Object.values(parts).find(
     (value): value is { contextInfo: proto.IContextInfo } =>
       typeof value === 'object' &&
       value !== null &&
@@ -345,7 +347,7 @@ function contextOf(
 }
 
 /** As sent, PN or LID: each is written in the text as `@` and its user part. */
-function mentionsOf(content: proto.IMessage | undefined): {
+export function mentionsOf(content: proto.IMessage | undefined): {
   mentions?: string[];
 } {
   const mentions = [...new Set(contextOf(content)?.mentionedJid ?? [])].filter(
@@ -393,11 +395,14 @@ export function messageOutput(
   options: {
     deletion?: Deletion;
     reactions?: Reaction[];
+    receipts?: { delivered: number; read: number } | undefined;
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
     /** An edit envelope whose original is not stored: project its content. */
     edit?: { content: proto.IMessage; target: QuoteReference };
+    /** An edit was applied to the stored message. */
+    edited?: boolean;
     /** Also the thumbnail and the waveform, which only a screen needs. */
     mediaPreview?: boolean;
   } = {},
@@ -410,6 +415,7 @@ export function messageOutput(
   const content = deletion.source
     ? undefined
     : normalizeMessageContent(options.edit?.content ?? message.message);
+  const forwarded = contextOf(content);
   const media =
     content?.documentMessage ??
     content?.imageMessage ??
@@ -431,6 +437,13 @@ export function messageOutput(
     deletion,
     text: messageText(content),
     ...mentionsOf(content),
+    // What WhatsApp writes as "Forwarded" and "Edited"; absent when not seen.
+    ...(forwarded?.isForwarded || forwarded?.forwardingScore
+      ? { forwarded: true as const }
+      : {}),
+    ...(content && (options.edited || options.edit)
+      ? { edited: true as const }
+      : {}),
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,
@@ -453,6 +466,8 @@ export function messageOutput(
         }
       : null,
     reactions: options.reactions ?? [],
+    // Only what was observed of an own message in a group.
+    ...(options.receipts ? { receipts: options.receipts } : {}),
     /**
      * Set when this row is an edit whose original is not stored: the content
      * above is the edited content, and `id` is the edit envelope's own ID.

@@ -6,6 +6,7 @@ import {
 } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
+import type { GroupReceipts } from './group-receipts.js';
 import { isMessageEdit } from './message-edits.js';
 import {
   latestReactions,
@@ -67,8 +68,9 @@ type Source = Pick<
     | 'otherHalfOf'
     | 'deletion'
     | 'orphanEdit'
+    | 'isEdited'
     | 'storesId'
-  >;
+  > & { groupReceipts: GroupReceipts['of'] };
 
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
 export class MessageHistory {
@@ -571,7 +573,7 @@ export class MessageHistory {
     if (!orphan)
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'That ID is an edit envelope; download the edited message by its own ID',
+        'That ID is an edit envelope; use the ID of the edited message',
       );
     if (this.store.deletion(orphan.target))
       throw new CommandError(
@@ -613,7 +615,8 @@ export class MessageHistory {
             },
           }
         : {}),
-      // Reactions follow the body: deletion evidence withholds them too.
+      edited: this.store.isEdited(message.key),
+      // Reactions and receipts follow the body: deletion evidence withholds them too.
       ...(options.reactions === false || deletion
         ? {}
         : {
@@ -622,6 +625,7 @@ export class MessageHistory {
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
+      receipts: deletion ? undefined : this.store.groupReceipts(message.key),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
   }

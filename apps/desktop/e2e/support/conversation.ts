@@ -22,7 +22,8 @@ export async function inConversation(page: Page, name: string): Promise<void> {
 }
 
 export async function chooseAccount(page: Page, name: string): Promise<void> {
-  await page.click('button', new RegExp(name));
+  // The name of the button of all accounts can hold those of the ones that are missing.
+  await page.click('button', new RegExp(`^${name}`));
 }
 
 export async function search(page: Page, text: string): Promise<void> {

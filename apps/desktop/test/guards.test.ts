@@ -75,6 +75,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-cancel-media',
         'allow-save-media',
         'allow-open-document',
+        'allow-open-link',
         'allow-transcribe',
         'allow-set-groq-key',
         'allow-set-visible',
@@ -106,6 +107,18 @@ test('style sheets take every color from the theme', () => {
     [...text.matchAll(color)].map(
       ({ 0: value, index }) => `${path}:${lineOf(text, index)}: ${value}`,
     ),
+  );
+  assert.deepEqual(found, []);
+});
+
+// Probably it does not always see that what `:has()` looks for is gone: see src/panel/panel.css.
+test('no rule with `:has()` hides what it matches, because WebKit may not show it again', () => {
+  const found = sheets.flatMap(({ path, text }) =>
+    [
+      ...text.matchAll(
+        /:has\([^{};]*\{[^{}]*(?:visibility: hidden|display: none|opacity: 0;)/g,
+      ),
+    ].map(({ index }) => `${path}:${lineOf(text, index)}`),
   );
   assert.deepEqual(found, []);
 });
@@ -265,6 +278,9 @@ test('every text of the theme can be read on what is behind it', () => {
       [['surface', account], ['text-soft']],
       [['surface', 'hover', account], ['text-soft']],
       [['surface', 'selected', account], ['text']],
+      // The small sign in a row, in a chosen row, and by the text box.
+      [['background', account], ['text-soft']],
+      [['background', 'selected', account], ['text-soft']],
     ]),
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [

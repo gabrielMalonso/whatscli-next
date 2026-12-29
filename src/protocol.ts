@@ -8,6 +8,7 @@ import {
 import type { ChatKind } from './identity.js';
 import { contactName } from './contact-card.js';
 import { CommandError } from './errors.js';
+import type { ForwardSource } from './forward.js';
 import { mediaFile } from './media-request.js';
 import type { MediaRequest } from './media-request.js';
 import { exactMessage, integer, record, string } from './request-fields.js';
@@ -102,6 +103,13 @@ export type Command =
       caption: string;
     } & AckWaitOption)
   | (MediaRequest & AckWaitOption)
+  | ({
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'forward';
+      key: string;
+      jid: string;
+      source: ForwardSource;
+    } & AckWaitOption)
   | ({
       command: 'send-contact';
       key: string;
@@ -423,6 +431,19 @@ export function parseCommand(value: Record<string, unknown>): Command {
       };
     case 'send-media':
       return { ...mediaFile(value), ...ackWait(value) };
+    case 'forward': {
+      const { jid, ...source } = record(value.source) ?? {};
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        source: {
+          jid: recipientJid(string(jid, 'source.jid')),
+          ...exactMessage(source, 'source'),
+        },
+        ...ackWait(value),
+      };
+    }
     case 'send-contact':
       return {
         command: value.command,

@@ -1,5 +1,6 @@
 import {
   accessSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -103,12 +104,20 @@ export class World {
     }
   }
 
-  /** Opens the app and waits for the chats of the first account. */
-  async open(): Promise<Page> {
+  /** The addresses that the app gave to the browser. */
+  get opened(): string[] {
+    const file = join(this.root, 'opened');
+    return existsSync(file)
+      ? readFileSync(file, 'utf8').split('\n').filter(Boolean)
+      : [];
+  }
+
+  /** Opens the app and waits for the chats of the first account, which can be the only one. */
+  async open({ alone = false } = {}): Promise<Page> {
     const { root, processes } = this;
     const stopped = join(root, '3');
     mkdirSync(stopped, { mode: 0o700 });
-    writeFileSync(join(root, 'accounts.json'), this.settings(stopped), {
+    writeFileSync(join(root, 'accounts.json'), this.settings(stopped, alone), {
       mode: 0o600,
     });
     const screen = processes.start(
@@ -121,9 +130,17 @@ export class World {
       () => /^(\d+)\n/.exec(screen.output())?.[1],
     );
     this.display = display;
+    // Nothing that a test clicks reaches the browser of who runs it.
+    const tools = join(root, 'bin');
+    mkdirSync(tools);
+    writeFileSync(
+      join(tools, 'xdg-open'),
+      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${root}/opened'\n`,
+      { mode: 0o755 },
+    );
     const port = await freePort();
     processes.start(driver, [`--port=${port}`, '--host=127.0.0.1'], {
-      PATH: process.env.PATH,
+      PATH: `${tools}:${process.env.PATH}`,
       LANG: 'C.UTF-8',
       HOME: root,
       TMPDIR: root,
@@ -153,19 +170,20 @@ export class World {
     return this.window;
   }
 
-  private settings(stopped: string): string {
+  private settings(stopped: string, alone: boolean): string {
     const entry = (name: string, expectAccount: string, dataDir: string) => ({
       name,
       expectAccount,
       dataDir,
     });
+    const accounts = [
+      ...this.accounts.map(({ name, number, directory }) =>
+        entry(name, number, directory),
+      ),
+      entry(this.stopped, '+12025550199', stopped),
+    ];
     return JSON.stringify({
-      accounts: [
-        ...this.accounts.map(({ name, number, directory }) =>
-          entry(name, number, directory),
-        ),
-        entry(this.stopped, '+12025550199', stopped),
-      ],
+      accounts: alone ? accounts.slice(0, 1) : accounts,
     });
   }
 

@@ -43,6 +43,7 @@ import {
   isMissing,
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
+import { GroupReceipts } from './group-receipts.js';
 import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
@@ -133,14 +134,20 @@ export class Store {
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     halves: (jid) => this.contacts.halves(jid),
   });
+  readonly groupReceipts = new GroupReceipts({
+    statement: (sql) => this.statement(sql),
+    knownPeer: (jid) => this.contacts.knownPeer(jid),
+  });
   private readonly history = new MessageHistory({
     ...this.records,
+    groupReceipts: (key) => this.groupReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     orphanEditRows: (jid, id) => this.stored.orphanEditRows(jid, id),
     otherHalfOf: (ref) => this.stored.otherHalfOf(ref),
     deletion: (key) => this.stored.deletion(key),
     orphanEdit: (message) => this.stored.orphanEdit(message),
+    isEdited: (key) => this.stored.isEdited(key),
     storesId: (jid, id) => this.stored.storesId(jid, id),
   });
   private readonly evidence = new ReadEvidence({
@@ -1762,10 +1769,7 @@ export class Store {
     if (
       !applyingEdit &&
       previous?.message &&
-      this.get(
-        'message-edit-version',
-        encode(this.stored.deletionKey(message.key)),
-      )
+      this.stored.isEdited(message.key)
     ) {
       // An old history snapshot cannot undo an observed edit. It may supply a
       // previously missing secret without restoring its old visible body.
