@@ -1584,7 +1584,7 @@
     ]
   },
   "app-state-local-echo": {
-    "input": "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, through appPatch; the SDK hands the CLI the patch and the raw reply (onAppState), and the fake server accepts each patch at the next version.",
+    "input": "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, in one request through appPatches; the SDK hands the CLI each patch with the raw reply (onAppState), and the fake server accepts the request at the next version.",
     "shape": [
       "[0] onAppState = {}",
       "[0] onAppState.kind = \"patch-response\"",
@@ -1658,7 +1658,7 @@
       "[1] onAppState.reply = {}",
       "[1] onAppState.reply.attrs = {}",
       "[1] onAppState.reply.attrs.from = \"s.whatsapp.net\"",
-      "[1] onAppState.reply.attrs.id = string <sdk-id-4>",
+      "[1] onAppState.reply.attrs.id = string <sdk-id-2>",
       "[1] onAppState.reply.attrs.type = \"result\"",
       "[1] onAppState.reply.content = Array(1)",
       "[1] onAppState.reply.content[0] = {}",
@@ -1668,12 +1668,12 @@
       "[1] onAppState.reply.content[0].content[0].attrs = {}",
       "[1] onAppState.reply.content[0].content[0].attrs.has_more_patches = \"false\"",
       "[1] onAppState.reply.content[0].content[0].attrs.name = \"regular_low\"",
-      "[1] onAppState.reply.content[0].content[0].attrs.version = \"2\"",
+      "[1] onAppState.reply.content[0].content[0].attrs.version = \"1\"",
       "[1] onAppState.reply.content[0].content[0].content = Array(0)",
       "[1] onAppState.reply.content[0].content[0].tag = \"collection\"",
       "[1] onAppState.reply.content[0].tag = \"sync\"",
       "[1] onAppState.reply.tag = \"iq\"",
-      "[1] onAppState.version = 2"
+      "[1] onAppState.version = 1"
     ]
   },
   "send-receipts": {

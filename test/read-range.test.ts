@@ -98,6 +98,7 @@ function fixture(chat: string, messages: Seed[]) {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           const intent = patchIntent(patch);
           assert.equal(intent.jid, chat);

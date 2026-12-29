@@ -75,6 +75,7 @@ function connect(directory: string) {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           version++;
           beforeReply?.();

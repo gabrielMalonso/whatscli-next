@@ -570,24 +570,20 @@ const scenarios: Scenario[] = [
   {
     name: 'app-state-local-echo',
     input:
-      "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, through appPatch; the SDK hands the CLI the patch and the raw reply (onAppState), and the fake server accepts each patch at the next version.",
+      "The CLI's own archive (the newest second) and mark-read (WhatsApp Web's shape: the newest incoming message and a later own reply), each with a ready message range, in one request through appPatches; the SDK hands the CLI each patch with the raw reply (onAppState), and the fake server accepts the request at the next version.",
     run: async (sdk) => {
       await appStateServer(sdk);
       await sdk.run(() =>
-        sdk.sock.appPatch(
+        sdk.sock.appPatches([
           chatModificationToAppPatch(
             { archive: true, lastMessages: ARCHIVE_RANGE },
             jids.anaLid,
           ),
-        ),
-      );
-      await sdk.run(() =>
-        sdk.sock.appPatch(
           chatModificationToAppPatch(
             { markRead: true, lastMessages: MARK_READ_RANGE },
             jids.anaLid,
           ),
-        ),
+        ]),
       );
     },
   },
@@ -964,7 +960,11 @@ export async function appStateServer(sdk: Sdk) {
     const uploaded = (requested.content as BinaryNode[] | undefined)?.find(
       (child) => child.tag === 'patch',
     );
-    const result = (content: BinaryNode[], version: number): BinaryNode => ({
+    const result = (
+      content: BinaryNode[],
+      version: number,
+      extra = {},
+    ): BinaryNode => ({
       tag: 'iq',
       attrs: { id: node.attrs.id!, type: 'result', from: 's.whatsapp.net' },
       content: [
@@ -978,6 +978,7 @@ export async function appStateServer(sdk: Sdk) {
                 name,
                 version: String(version),
                 has_more_patches: 'false',
+                ...extra,
               },
               content,
             },
@@ -986,8 +987,19 @@ export async function appStateServer(sdk: Sdk) {
       ],
     });
     if (uploaded) {
-      server.patches.push(uploaded.content as Uint8Array);
-      return result([], from + 1);
+      if (from !== server.patches.length)
+        return result(
+          [{ tag: 'error', attrs: { code: '409', text: 'conflict' } }],
+          from,
+          { type: 'error' },
+        );
+      const version = from + 1;
+      const patch = proto.SyncdPatch.decode(uploaded.content as Uint8Array);
+      // As it goes to the other devices. Its hash is not kept, as nobody checks it.
+      patch.version = { version };
+      server.state = { ...server.state, version };
+      server.patches.push(proto.SyncdPatch.encode(patch).finish());
+      return result([], version);
     }
     const newer = server.patches.slice(from);
     return result(

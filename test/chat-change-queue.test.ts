@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -21,8 +21,22 @@ const [ana, bia, caio, davi] = ['3', '4', '5', '6'].map(
 ) as [string, string, string, string];
 const people = [ana, bia, caio, davi, lid];
 
-/** What the server does with a patch: `lost` applies it and the answer never comes. */
-type Fate = 'accepted' | 'unmatched' | 'lost' | 'dropped' | number;
+/**
+ * What the server does with a request: `lost` applies it and the answer never
+ * comes, and `unsaved` answers it, but the SDK cannot save its version.
+ */
+type Fate =
+  | 'accepted'
+  | 'unmatched'
+  | 'lost'
+  | 'unsaved'
+  | 'dropped'
+  | 'blocked'
+  | number;
+
+/** A refusal of the SDK, as OWNED_SDK.md describes it. */
+const refused = (statusCode: number, data?: object) =>
+  Object.assign(new Error('Refused'), { data, output: { statusCode } });
 
 const settle = async () => {
   for (let n = 0; n < 8; n++)
@@ -49,12 +63,19 @@ function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
   const timers = new Set<{ at: number; run: () => void }>();
   const sockets: ReturnType<typeof makeEventBuffer>[] = [];
   const patches: WAPatchCreate[] = [];
+  /** The chats that each request named. */
+  const requests: string[][] = [];
   const sends: string[] = [];
   /** What the server has and this device did not see yet. */
   const unseen: ChatMutation[] = [];
   const appState = appStateSeam();
   let version = 0;
   let syncs = 0;
+  /** What another device does while each of the next requests is on its way. */
+  const meanwhile: ChatMutation[][] = [];
+  let limit = 100;
+  let isBad = (_patch: WAPatchCreate) => false;
+  let isCut = isBad;
   let fate: Fate = 'accepted';
   let gate: Promise<void> | undefined;
   const runtime = createRuntime(
@@ -64,37 +85,56 @@ function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
       const ev = makeEventBuffer(pino({ level: 'silent' }));
       const ws = Object.assign(new EventEmitter(), { isClosed: true });
       sockets.push(ev);
+      const see = () => {
+        const seen = unseen.splice(0);
+        if (!seen.length) return;
+        appState.sync(++version, seen);
+        for (const one of seen) processSyncAction(one, ev, { id: me });
+      };
       return {
         ev,
         ws,
         resyncAppState: async () => {
           syncs++;
-          const seen = unseen.splice(0);
-          if (!seen.length) return;
-          appState.sync(++version, seen);
-          for (const one of seen) processSyncAction(one, ev, { id: me });
+          see();
         },
-        appPatch: async (patch: WAPatchCreate) => {
-          patches.push(patch);
+        // The SDK's contract; chat-change-requests.test.ts runs the SDK itself.
+        appPatches: async (list: WAPatchCreate[]) => {
+          if (list.length > limit)
+            throw refused(413, { appPatches: 'too-large' });
+          patches.push(...list);
+          requests.push(list.map(({ index }) => index[1]!));
           const outcome = fate;
           await gate;
-          if (typeof outcome === 'number')
-            throw Object.assign(new Error('Refused'), { data: outcome });
-          if (outcome === 'dropped') throw new Error('Connection Closed');
-          if (outcome === 'lost') {
-            const { index, syncAction } = patch;
-            unseen.push({
-              index: index as ChatMutation['index'],
-              syncAction: { value: syncAction },
+          unseen.push(...(meanwhile.shift() ?? []));
+          if (outcome === 'blocked')
+            throw refused(409, { appPatches: 'conflict', synced: false });
+          if (outcome === 'dropped' || list.some(isCut))
+            throw new Error('Connection Closed');
+          if (unseen.length) {
+            see();
+            throw refused(409, { appPatches: 'conflict', synced: true });
+          }
+          if (typeof outcome === 'number' || list.some(isBad))
+            throw Object.assign(new Error('Refused'), {
+              data: typeof outcome === 'number' ? outcome : 400,
             });
+          if (outcome === 'lost' || outcome === 'unsaved') {
+            for (const { index, syncAction } of list)
+              unseen.push({
+                index: index as ChatMutation['index'],
+                syncAction: { value: syncAction },
+              });
+            if (outcome === 'unsaved')
+              for (const patch of list) appState.reply(patch, version + 1);
             throw new Error('Timed out');
           }
           version++;
-          appState.reply(
-            patch,
-            version,
-            patchReply(outcome === 'accepted' ? version : version + 10),
+          const reply = patchReply(
+            outcome === 'accepted' ? version : version + 10,
           );
+          for (const patch of list) appState.reply(patch, version, reply);
+          if (outcome !== 'accepted') throw refused(502);
         },
         sendMessage: async (jid: string) => {
           sends.push(jid);
@@ -118,18 +158,23 @@ function fixture(options: { directory?: string; seed?: (s: Store) => void }) {
     directory,
     runtime,
     patches,
+    requests,
     sends,
+    meanwhile,
     unseen,
     appState,
     syncs: () => syncs,
     ev: () => sockets.at(-1)!,
     does: (next: Fate) => (fate = next),
+    takes: (most: number) => (limit = most),
+    refuses: (bad: typeof isBad) => (isBad = bad),
+    cuts: (cut: typeof isBad) => (isCut = cut),
     /** Holds every answer until the returned function is called. */
     hold() {
       let release!: () => void;
-      gate = new Promise((resolve) => (release = resolve));
+      const own = (gate = new Promise<void>((resolve) => (release = resolve)));
       return async () => {
-        gate = undefined;
+        if (gate === own) gate = undefined;
         release();
         await settle();
       };
@@ -235,6 +280,335 @@ const queued = { queued: true } as const;
 const isArchive = ({ syncAction }: WAPatchCreate) =>
   syncAction.archiveChatAction?.archived;
 
+/** Asks for everything while another change is on its way; then all of it is, until the returned call. */
+async function onItsWay(f: Fixture, asked: () => Promise<unknown>) {
+  const first = f.hold();
+  await f.change('mark-read', lid, true, 'ahead', queued);
+  await settle();
+  const sent = f.requests.length;
+  await asked();
+  const release = f.hold();
+  await first();
+  f.requests.splice(0, sent);
+  f.patches.splice(0, sent);
+  return release;
+}
+const isDone = async (f: Fixture, key: string) => {
+  const { queue, appStateResponse } = await f.request(key);
+  return !queue && appStateResponse?.status === 'version-matched';
+};
+
+test('what waits together leaves in one request, and each change keeps its own evidence', async () => {
+  await run(async (f) => {
+    const asked = [ana, bia, caio].flatMap((jid) =>
+      (['archive', 'mark-read'] as const).map((kind) => ({ kind, jid })),
+    );
+    const release = await onItsWay(f, async () => {
+      for (const { kind, jid } of asked)
+        await f.change(kind, jid, true, `${kind} ${jid}`, queued);
+      await f.change('pin', davi, true, 'pin', queued);
+    });
+    await release();
+    // One request for the seven, where each used to take two.
+    assert.deepEqual(f.requests, [[ana, ana, bia, bia, caio, caio, davi]]);
+    assert.equal(f.syncs(), 0);
+    for (const { kind, jid } of asked) {
+      const request = await f.request(`${kind} ${jid}`);
+      assert.partialDeepStrictEqual(request, {
+        operation: { kind, jid },
+        attempt: 'sdk-returned',
+        errorObserved: false,
+        appStateResponse: { status: 'version-matched', version: 2 },
+      });
+      assert.equal('queue' in request, false);
+    }
+    const chat = await f.chat(bia);
+    assert.equal(chat.archived, true);
+    assert.equal(chat.unread, false);
+    assert.ok((await f.chat(davi)).pinnedAt);
+    const events = (await f.runtime.execute({
+      command: 'events',
+      after: 0,
+    })) as { kind: string; data: { source?: string; requestId?: string } }[];
+    const echoes = events
+      .filter(({ data }) => data.source === 'local-echo')
+      .map(({ data }) => data.requestId);
+    assert.deepEqual(echoes, [
+      'ahead',
+      ...asked.map(({ kind, jid }) => `${kind} ${jid}`),
+    ]);
+  });
+});
+
+test('over an unrelated change of another device the list goes again at once, and answers as always', async () => {
+  await run(async (f) => {
+    f.meanwhile.push([mutation({ archived: true }, davi)]);
+    const direct = await f.change('archive', ana, true, 'direct');
+    assert.equal('queue' in direct, false);
+    assert.partialDeepStrictEqual(direct, {
+      attempt: 'sdk-returned',
+      errorObserved: false,
+      appStateResponse: { status: 'version-matched' },
+    });
+    assert.deepEqual(f.requests, [[ana], [ana]]);
+    // The SDK already brought the change.
+    assert.equal(f.syncs(), 0);
+    assert.equal((await f.chat(davi)).archived, true);
+  });
+});
+
+test('decision: after a conflict every rule is checked again, and only what still holds is sent', async () => {
+  await run(async (f) => {
+    await f.change('pin', ana, true, 'pinned 1');
+    await f.change('pin', bia, true, 'pinned 2');
+    const guard = { ifLatestIncoming: `hello ${caio}` };
+    const release = await onItsWay(f, async () => {
+      await f.change('archive', ana, true, 'undone', queued);
+      await f.change('mark-read', bia, true, 'same', queued);
+      await f.change('archive', caio, true, 'reply', queued);
+      await f.change('mark-read', caio, false, 'guarded', {
+        ...queued,
+        ...guard,
+      });
+      await f.change('pin', davi, true, 'fourth', queued);
+      await f.change('archive', davi, true, 'replaced', queued);
+      await f.change('mark-read', davi, true, 'fine', queued);
+    });
+    assert.deepEqual(f.requests, [[ana, bia, caio, caio, davi, davi, davi]]);
+    // All of it happens while the list is on its way.
+    const timestamp = Date.now() + 1000;
+    f.meanwhile.push([
+      mutation({ archived: false }, ana, { timestamp }),
+      mutation({ read: true }, bia, { timestamp }),
+      {
+        index: ['pin_v1', lid],
+        syncAction: { value: { timestamp, pinAction: { pinned: true } } },
+      },
+    ]);
+    f.receive(caio, 'reply');
+    await f.change('archive', davi, false, 'newer', queued);
+    await release();
+    const over = { status: 'stopped', attempts: 0 };
+    for (const [key, queue] of Object.entries({
+      undone: { ...over, reason: 'state-changed' },
+      same: { status: 'observed', attempts: 0 },
+      reply: { ...over, reason: 'newer-incoming' },
+      guarded: { ...over, reason: 'newer-incoming' },
+      fourth: { ...over, reason: 'too-many-pinned' },
+      replaced: { ...over, status: 'superseded', supersededBy: 'newer' },
+    }))
+      assert.deepEqual((await f.request(key)).queue, queue, key);
+    assert.deepEqual(f.requests.slice(1), [[davi], [davi]]);
+    assert.ok(await isDone(f, 'fine'));
+    assert.ok(await isDone(f, 'newer'));
+    // WhatsApp has nothing of them, so what was observed still holds.
+    const chat = await f.chat(caio);
+    assert.equal(chat.archived, false);
+    assert.deepEqual(chat.pending, {});
+  });
+});
+
+test('conflicts are tried a fixed number of times, and then wait like any failure', async () => {
+  await run(async (f) => {
+    for (let n = 0; n < 4; n++)
+      f.meanwhile.push([mutation({ archived: n % 2 === 0 }, davi)]);
+    const first = await f.change('archive', ana, true, 'a');
+    assert.equal(f.requests.length, 3);
+    // Not applied is known, and is told: no patch may be in WhatsApp.
+    assert.partialDeepStrictEqual(first, {
+      attempt: 'uncertain',
+      errorObserved: true,
+      queue: { status: 'queued', attempts: 0 },
+    });
+    assert.ok(first.queue && 'nextAttemptAt' in first.queue);
+    await f.pass(900);
+    assert.equal(f.requests.length, 3);
+    // Then it meets the last one, and passes.
+    await f.pass(200);
+    assert.equal(f.requests.length, 5);
+    assert.ok(await isDone(f, 'a'));
+    assert.equal((await f.request('a')).errorObserved, false);
+
+    // A collection that cannot be synced is not tried again at once, and waits longer each time.
+    f.does('blocked');
+    await f.change('archive', bia, true, 'b');
+    const counts = [];
+    for (let second = 0; second < 7; second++) {
+      await f.pass(1000);
+      counts.push(f.requests.length - 5);
+    }
+    assert.deepEqual(counts, [2, 2, 3, 3, 3, 3, 4]);
+    assert.equal((await f.request('b')).queue?.attempts, 0);
+    f.does('accepted');
+    await f.pass(8000);
+    assert.ok(await isDone(f, 'b'));
+  });
+});
+
+test('a list that is too large goes in parts, and none is lost or sent twice', async () => {
+  await run(async (f) => {
+    f.takes(2);
+    const release = await onItsWay(f, async () => {
+      for (const jid of people)
+        await f.change('archive', jid, true, jid, queued);
+    });
+    await release();
+    assert.deepEqual(f.requests, [[ana, bia], [caio], [davi, lid]]);
+    for (const jid of people) {
+      assert.ok(await isDone(f, jid));
+      assert.equal((await f.chat(jid)).archived, true);
+    }
+  });
+});
+
+test('a lost answer is uncertain for every change of the request, until a sync tells', async () => {
+  for (const fate of ['lost', 'dropped'] as const)
+    await run(async (f) => {
+      f.does(fate);
+      const release = await onItsWay(f, async () => {
+        for (const jid of [ana, bia, caio])
+          await f.change('archive', jid, true, jid, queued);
+      });
+      await release();
+      for (const jid of [ana, bia, caio]) {
+        const request = await f.request(jid);
+        assert.partialDeepStrictEqual(request, {
+          attempt: 'uncertain',
+          errorObserved: true,
+          queue: { status: 'queued', attempts: 1 },
+        });
+        assert.equal('appStateResponse' in request, false);
+        assert.equal((await f.chat(jid)).archived, null);
+      }
+      f.does('accepted');
+      f.requests.length = 0;
+      await f.pass(1000);
+      assert.ok(f.syncs() > 0);
+      // Applied: nothing goes twice. Not applied: all goes again.
+      const list = [ana, bia, caio];
+      if (fate === 'lost') assert.deepEqual(f.requests, []);
+      else assert.deepEqual(f.requests.flat().sort(), [...list, lid].sort());
+      for (const jid of list) {
+        const { queue } = await f.request(jid);
+        assert.deepEqual(
+          queue,
+          fate === 'lost' ? { status: 'observed', attempts: 1 } : undefined,
+        );
+        assert.equal((await f.chat(jid)).archived, true);
+      }
+    });
+});
+
+test('a change that WhatsApp refuses does not stop the others of its request', async () => {
+  await run(async (f) => {
+    f.refuses(({ index }) => index[1] === caio);
+    const release = await onItsWay(f, async () => {
+      for (const jid of [ana, bia, caio, davi])
+        await f.change('archive', jid, true, jid, queued);
+    });
+    await release();
+    assert.deepEqual((await f.request(caio)).queue, {
+      status: 'stopped',
+      attempts: 1,
+      reason: 'refused',
+    });
+    for (const jid of [ana, bia, davi]) assert.ok(await isDone(f, jid));
+    assert.equal(f.syncs(), 0);
+    await f.pass(24 * 60 * 60 * 1000);
+    assert.deepEqual(f.requests, [
+      [ana, bia, caio, davi],
+      [ana, bia],
+      [caio, davi],
+      [caio],
+      [davi],
+    ]);
+  });
+});
+
+test('a change that fails every request it is in ends up alone, and the others pass', async () => {
+  await run(async (f) => {
+    f.cuts(({ index }) => index[1] === ana);
+    const release = await onItsWay(f, async () => {
+      for (const jid of [ana, bia, caio])
+        await f.change('archive', jid, true, jid, queued);
+    });
+    await release();
+    await f.pass(5000);
+    for (const jid of [bia, caio]) assert.ok(await isDone(f, jid));
+    assert.equal((await f.request(ana)).queue?.status, 'queued');
+  });
+});
+
+test('a crash with a list on its way leaves every change of it to be found', async () => {
+  let sent: WAPatchCreate[] = [];
+  const directory = await run(async (f) => {
+    await onItsWay(f, async () => {
+      for (const jid of [ana, bia, caio])
+        await f.change('archive', jid, true, jid, queued);
+    });
+    assert.deepEqual(f.requests, [[ana, bia, caio]]);
+    sent = [...f.patches];
+  });
+  for (const applied of [false, true]) {
+    const copy = mkdtempSync(join(tmpdir(), 'whatscli-queue-'));
+    cpSync(directory, copy, { recursive: true });
+    const f = fixture({ directory: copy });
+    try {
+      if (applied)
+        for (const { index, syncAction } of sent)
+          f.unseen.push({
+            index: index as ChatMutation['index'],
+            syncAction: { value: syncAction },
+          });
+      f.open();
+      await f.settled();
+      assert.deepEqual(f.requests, applied ? [] : [[ana, bia, caio]]);
+      for (const jid of [ana, bia, caio]) {
+        assert.equal((await f.chat(jid)).archived, true);
+        const { queue } = await f.request(jid);
+        assert.equal(queue?.status, applied ? 'observed' : undefined);
+      }
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test('archives in one request are each unpinned after it, unless another device undid one', async () => {
+  await run(async (f) => {
+    for (const jid of [ana, bia]) await f.change('pin', jid, true, jid);
+    const release = await onItsWay(f, async () => {
+      for (const jid of [ana, bia])
+        await f.change('archive', jid, true, `archive ${jid}`, queued);
+    });
+    // The unpin of ana meets the phone, which took bia out of the archive.
+    const timestamp = Date.now() + 1000;
+    f.meanwhile.push([], [mutation({ archived: false }, bia, { timestamp })]);
+    await release();
+    assert.deepEqual(f.requests, [[ana, bia], [ana], [ana]]);
+    assert.equal((await f.chat(ana)).pinnedAt, undefined);
+    assert.ok((await f.chat(bia)).pinnedAt);
+  });
+});
+
+test('an archive holds the place of its pin until the unpin is accepted', async () => {
+  await run(async (f) => {
+    for (const jid of [ana, bia]) await f.change('pin', jid, true, jid);
+    const release = await onItsWay(f, async () => {
+      await f.change('pin', caio, true, 'third', queued);
+      await f.change('archive', ana, true, 'archive', queued);
+      await f.change('pin', davi, true, 'fourth', queued);
+    });
+    await release();
+    // Never four at once, though the last one has a place in the end.
+    assert.deepEqual(f.requests, [[caio, ana], [ana], [davi]]);
+    assert.deepEqual(
+      new Set(await f.chats({ pinned: true })),
+      new Set([bia, caio, davi]),
+    );
+  });
+});
+
 test('without a confirmation the caller hears that the change is still tried, and it is, until confirmed', async () => {
   await run(async (f) => {
     f.does('dropped');
@@ -260,7 +634,7 @@ test('without a confirmation the caller hears that the change is still tried, an
     // An answer that proves nothing does not end it either.
     await f.pass(8000);
     assert.partialDeepStrictEqual(await f.request('a'), {
-      attempt: 'sdk-returned',
+      attempt: 'uncertain',
       queue: { status: 'queued', attempts: 5 },
       appStateResponse: { status: 'response-received' },
     });
@@ -367,6 +741,7 @@ test('a pin and an unpin right after it both go, also with a chat that was archi
     for (const value of [true, false]) {
       const release = f.hold();
       const first = f.change('pin', ana, value, `first ${value}`);
+      await settle();
       const second = f.change('pin', ana, !value, `second ${value}`, queued);
       await second;
       await release();
@@ -402,16 +777,16 @@ test('what is asked for now does not wait for all that is tried again', async ()
     f.does('dropped');
     for (const jid of [ana, bia, caio])
       await f.change('archive', jid, true, jid);
-    f.does('accepted');
-    const release = f.hold();
     await f.pass(1000);
+    // Twice without an answer: from here on each goes alone.
+    f.does('accepted');
+    const before = f.requests.length;
+    const release = f.hold();
+    await f.pass(2000);
     const now = f.change('archive', davi, true, 'now');
     await release();
     await now;
-    assert.deepEqual(
-      f.patches.slice(3).map(({ index }) => index[1]),
-      [ana, davi, bia, caio],
-    );
+    assert.deepEqual(f.requests.slice(before), [[ana], [davi], [bia], [caio]]);
   });
 });
 
@@ -420,6 +795,7 @@ test('a change on its way that fails gives way to a newer one', async () => {
     const release = f.hold();
     f.does('dropped');
     const first = f.change('mark-read', ana, true, 'old');
+    await settle();
     f.does('accepted');
     const second = f.change('mark-read', ana, false, 'new');
     await release();
@@ -588,6 +964,7 @@ test('an own patch whose answer was lost does not undo the change asked for afte
   await run(async (f) => {
     f.does('lost');
     await f.change('archive', ana, true, 'archive');
+    // Refused over the archive, which nobody here knew of, and sent again at once.
     await f.change('pin', bia, true, 'pin');
     f.does('accepted');
     const { queue } = await f.change('archive', ana, false, 'unarchive');
@@ -599,7 +976,26 @@ test('an own patch whose answer was lost does not undo the change asked for afte
     assert.equal(chat.archived, false);
     assert.equal(chat.archivedBasis?.key, 'unarchive');
     assert.equal((await f.chat(bia)).pinnedAt, undefined);
-    assert.equal(f.patches.length, 4);
+    assert.equal(f.patches.length, 5);
+  });
+});
+
+test('an accepted patch that the SDK could not save does not undo the change asked for after it', async () => {
+  await run(async (f) => {
+    f.does('unsaved');
+    const { queue, appStateResponse } = await f.change(
+      'archive',
+      ana,
+      true,
+      'archive',
+    );
+    assert.equal(queue, undefined);
+    assert.equal(appStateResponse?.status, 'version-matched');
+    f.does('accepted');
+    // The sync brings it back, and it is no other device.
+    const undone = await f.change('archive', ana, false, 'unarchive');
+    assert.equal(undone.queue, undefined);
+    assert.equal((await f.chat(ana)).archived, false);
   });
 });
 
@@ -694,6 +1090,7 @@ test('a connection lost in the middle: what waits goes on the next one', async (
     const before = f.patches.length;
     const release = f.hold();
     const cut = f.change('archive', ana, true, 'cut');
+    await settle();
     const behind = f.change('archive', caio, true, 'behind');
     await f.drop();
     await release();
@@ -754,7 +1151,9 @@ test('what WhatsApp refuses ends, and what can pass is tried again', async () =>
     assert.equal((await f.chat(ana)).archived, null);
     for (const code of [409, 429, 500]) {
       f.does(code);
-      await f.change('archive', bia, true, `code ${code}`);
+      const { queue } = await f.change('archive', bia, true, `code ${code}`);
+      // Too many requests is no doubt about what WhatsApp has.
+      if (code === 429) assert.equal(queue?.attempts, 0);
     }
     f.does('accepted');
     await f.pass(5000);

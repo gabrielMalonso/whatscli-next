@@ -16,8 +16,15 @@ const retryDelay = (attempts: number) =>
 /** A connection that ends this soon after a patch failed may have ended because of it. */
 const DROPPED_BY_PATCH_MS = 5000;
 
+/** From this many patches without an answer on, a change goes alone: it may be what fails its list. */
+const ALONE_FROM = 2;
+
 type Waiting = Change & {
+  /** The patches that left, without those WhatsApp is known to have nothing of. */
   attempts: number;
+  /** How many times in a row it was left for later, which says how long it waits. */
+  delays: number;
+  delayedAt?: number;
   nextAttemptAt?: number | undefined;
   /** The connection that was open when it was asked for, in this run. */
   token?: object | undefined;
@@ -36,7 +43,10 @@ type Source = {
   sendChanges: (patches: ChatPatch[]) => Promise<void>;
   /** Brings what other devices changed in the collection of the chat states. */
   sync: () => Promise<unknown>;
-  /** Refuses a change that must not be sent, when it is asked for and right before each patch. */
+  /**
+   * Refuses a change that must not be sent, when it is asked for, after those that
+   * wait (`ahead`), and right before each patch, after those in the same request.
+   */
   check: (
     change: Change,
     moment: 'answered' | 'queued' | 'sent',
@@ -58,8 +68,9 @@ export type ChangeRequest = Change & {
 /**
  * The changes of archive, read and pin that WhatsApp did not confirm yet. Each
  * is saved before it is sent and tried until it is confirmed or must not be sent
- * any more. Only one patch is on its way at a time, so that the last change of a
- * chat replaces those still waiting, and each is checked right before it leaves.
+ * any more. All that can go leave in one request, and only one request is on its
+ * way at a time, so that the last change of a chat replaces those still waiting,
+ * and each is checked right before it leaves.
  */
 export function chatChangeQueue({
   store,
@@ -75,10 +86,12 @@ export function chatChangeQueue({
 }: Source) {
   const changes = new ChatChanges(store);
   const waiting = new Map<string, Waiting>(
-    changes.waiting().map((change) => [change.key, change]),
+    changes
+      .waiting()
+      .map((change) => [change.key, { ...change, delays: change.attempts }]),
   );
-  /** The change whose patch left and has no outcome yet. */
-  let sending: string | undefined;
+  /** The changes of the request that is on its way, or that is being made. */
+  const sending = new Set<Waiting>();
   let running = false;
   let stopped = false;
   let connection: object | undefined;
@@ -141,7 +154,8 @@ export function chatChangeQueue({
     }
     if (since === 'changed') return stop('state-changed');
     try {
-      check(change, 'sent', []);
+      const together = [...sending].map(({ operation }) => operation);
+      check(change, 'sent', together);
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
       const { reason } = error.details ?? {};
@@ -159,12 +173,28 @@ export function chatChangeQueue({
     change.attempts++;
     change.nextAttemptAt = undefined;
     changes.sending(change, change.attempts, prepared);
-    sending = change.key;
+    sending.add(change);
     if (change.answer && change.execution) change.execution.invoked = true;
     return prepared;
   }
+  function delay(change: Waiting): number {
+    change.delayedAt = clock.now();
+    return (change.nextAttemptAt =
+      change.delayedAt + retryDelay(++change.delays));
+  }
+  function later(change: Waiting): void {
+    if (supersede(change)) return;
+    changes.retryAt(change, change.attempts, delay(change));
+    answer(change);
+  }
+  /** WhatsApp has nothing of the patch: the change is as it was before it. */
+  function notTaken(change: Waiting, again: boolean): void {
+    sending.delete(change);
+    changes.notTaken(change, --change.attempts, again);
+    if (!again) later(change);
+  }
   function outcome(change: Waiting, returned: boolean, error: unknown): void {
-    sending = undefined;
+    sending.delete(change);
     const { attempts } = change;
     if (changes.answered(change, returned)) {
       waiting.delete(change.key);
@@ -172,16 +202,12 @@ export function chatChangeQueue({
       applied(change);
     } else if (isRefusal(error))
       end(change, { status: 'stopped', attempts, reason: 'refused' });
-    else if (!supersede(change)) {
-      change.nextAttemptAt = clock.now() + retryDelay(attempts);
-      changes.retryAt(change, attempts, change.nextAttemptAt);
-      answer(change);
-    }
+    else later(change);
   }
 
   /** Asked for on this connection and not sent yet: what is known here is current. */
   const isNew = (change: Waiting): boolean =>
-    change.attempts === 0 && change.token === link()?.token;
+    change.delays === 0 && change.token === link()?.token;
   const isDue = (change: Waiting): boolean => {
     const open = link();
     return (
@@ -201,44 +227,49 @@ export function chatChangeQueue({
   const isFresh = (change: Waiting): boolean =>
     isNew(change) && !changes.isUnanswered(change);
 
+  const allDue = () => [...waiting.values()].filter(isDue);
+  /** Of what is due, what goes in the next request. */
+  async function nextList(): Promise<Waiting[]> {
+    // What was just asked for does not wait for a sync: WhatsApp takes no patch
+    // over a change that this device does not know.
+    const fresh = allDue().filter(isFresh);
+    if (fresh.length) return fresh;
+    // An earlier patch may have arrived, or another device changed the chat meanwhile.
+    await sync().catch(() => undefined);
+    const due = allDue();
+    const together = due.filter(({ attempts }) => attempts < ALONE_FROM);
+    return together.length ? together : due.slice(0, 1);
+  }
   async function drain(): Promise<void> {
     if (running || stopped || !waiting.size) return;
     running = true;
-    let change: Waiting | undefined;
     try {
       for (;;) {
         reconnected();
-        const due = [...waiting.values()].filter(isDue);
-        if (!due.length) break;
-        const fresh = due.filter(isFresh);
-        // An earlier patch may have arrived, or another device changed the chat meanwhile.
-        if (!fresh.length) await sync().catch(() => undefined);
+        if (!allDue().length) break;
         await sendChanges(
-          (fresh.length ? fresh : due).map((next) => ({
-            key: next.key,
-            // What was just asked for does not wait for all that is tried again.
-            patch: () =>
-              !fresh.length &&
-              [...waiting.values()].some((one) => isFresh(one) && isDue(one))
-                ? undefined
-                : prepare((change = next)),
-            done: (error, response) => outcome(next, Boolean(response), error),
+          (await nextList()).map((change) => ({
+            key: change.key,
+            patch: () => prepare(change),
+            notTaken: (again) => notTaken(change, again),
+            done: (error, response) =>
+              outcome(change, Boolean(response), error),
           })),
         );
       }
-      change = undefined;
       for (const late of waiting.values()) answer(late);
     } catch (cause) {
-      failed(cause, change);
+      failed(cause);
     } finally {
       running = false;
       arm();
     }
   }
   /** Local persistence failed: whoever waits hears it, and otherwise the runtime cannot go on. */
-  function failed(cause: unknown, change?: Waiting): void {
-    sending = undefined;
-    if (change) change.nextAttemptAt = clock.now() + retryDelay(1);
+  function failed(cause: unknown): void {
+    sending.clear();
+    for (const change of waiting.values())
+      if ((change.nextAttemptAt ?? 0) <= clock.now()) delay(change);
     const heard = [...waiting.values()].filter((one) => one.answer);
     for (const one of heard) {
       one.answer!.reject(
@@ -258,15 +289,13 @@ export function chatChangeQueue({
     if (!open || open.token === connection) return;
     connection = open.token;
     for (const change of waiting.values()) {
-      const { attempts, nextAttemptAt } = change;
       if (
-        nextAttemptAt === undefined ||
-        open.closedAt - (nextAttemptAt - retryDelay(attempts)) <=
-          DROPPED_BY_PATCH_MS
+        change.nextAttemptAt === undefined ||
+        open.closedAt - change.delayedAt! <= DROPPED_BY_PATCH_MS
       )
         continue;
       change.nextAttemptAt = undefined;
-      changes.retryAt(change, attempts);
+      changes.retryAt(change, change.attempts);
     }
   }
   function arm(): void {
@@ -303,6 +332,7 @@ export function chatChangeQueue({
       key,
       operation,
       attempts: 0,
+      delays: 0,
       token: link()?.token,
       execution,
     };
@@ -323,7 +353,7 @@ export function chatChangeQueue({
     );
     waiting.set(key, change);
     for (const older of sameState(change))
-      if (older !== change && older.key !== sending) supersede(older, change);
+      if (older !== change && !sending.has(older)) supersede(older, change);
     if (queued) {
       queueMicrotask(() => void drain());
       return store.request(key)!;
@@ -344,7 +374,7 @@ export function chatChangeQueue({
       stopped = true;
       cancelTimer?.();
       for (const change of waiting.values())
-        if (change.key !== sending) answer(change);
+        if (!sending.has(change)) answer(change);
     },
   };
 }

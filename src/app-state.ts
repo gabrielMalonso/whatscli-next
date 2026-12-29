@@ -229,6 +229,25 @@ export function isRefusal(error: unknown): boolean {
   );
 }
 
+/**
+ * What `appPatches` says of a list that WhatsApp did not take: `conflict` when
+ * another device changed the collection and that is known here by now, `later`
+ * when it could not be synced or there are too many requests, and `too-large`. Undefined for any other error,
+ * after which the list may be in WhatsApp.
+ */
+export function notTaken(
+  error: unknown,
+): 'conflict' | 'later' | 'too-large' | undefined {
+  const { data, output } = Object(error) as {
+    data?: { appPatches?: string; synced?: boolean } | number | null;
+    output?: { statusCode?: number };
+  };
+  if (typeof data === 'number') return data === 429 ? 'later' : undefined;
+  if (data?.appPatches === 'too-large') return 'too-large';
+  if (data?.appPatches === 'conflict' && data.synced) return 'conflict';
+  return output?.statusCode === 409 ? 'later' : undefined;
+}
+
 /** The answer as a request keeps it. Undefined for one that no patch of the CLI can get. */
 export function recordedResponse({
   collection,

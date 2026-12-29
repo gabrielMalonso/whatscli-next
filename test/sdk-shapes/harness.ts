@@ -16,6 +16,7 @@ import type {
   SignalDataSet,
   SignalDataTypeMap,
   SignalKeyStore,
+  UserFacingSocketConfig,
   WASocket,
 } from 'baileys';
 import { makeLibSignalRepository } from 'baileys/lib/Signal/libsignal.js';
@@ -171,7 +172,9 @@ export type Sdk = Awaited<ReturnType<typeof offlineSdk>>;
  * Starts the pinned SDK's socket against a fake transport. Time is mocked at
  * T0 so stanza ages, timers and timestamps are deterministic; call close().
  */
-export async function offlineSdk() {
+export async function offlineSdk(
+  onAppState?: UserFacingSocketConfig['onAppState'],
+) {
   mock.timers.enable({
     apis: ['Date', 'setTimeout', 'setInterval'],
     now: T0 * 1000,
@@ -201,7 +204,10 @@ export async function offlineSdk() {
     syncFullHistory: false,
     enableRecentMessageCache: false,
     getMessage: async () => undefined,
-    onAppState: (data) => void events.push({ event: 'onAppState', data }),
+    onAppState: (data) => {
+      events.push({ event: 'onAppState', data });
+      onAppState?.(data);
+    },
   });
   const sent: BinaryNode[] = [];
   const responders: Responder[] = [];

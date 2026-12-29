@@ -43,6 +43,7 @@ function fixture() {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           calls++;
           const { command, jid, range } = patchIntent(patch);

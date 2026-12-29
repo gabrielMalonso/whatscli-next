@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import type { BinaryNode, ChatMutation, WAPatchCreate, proto } from 'baileys';
+import type {
+  BinaryNode,
+  ChatMutation,
+  WAPatchCreate,
+  WASocket,
+  proto,
+} from 'baileys';
+import { patchResponse } from '../../src/app-state.js';
 import type { AppStateNotice } from '../../src/app-state.js';
 
 /**
@@ -8,22 +15,43 @@ import type { AppStateNotice } from '../../src/app-state.js';
  */
 export function appStateSeam() {
   let onAppState: ((notice: AppStateNotice) => void) | undefined;
+  /** The patches whose answer named the version they asked for. */
+  const proven = new WeakSet<WAPatchCreate>();
   const notify = (notice: AppStateNotice) => {
     assert.ok(onAppState, 'The runtime did not register onAppState');
     onAppState(notice);
+    if (notice.kind !== 'patch-response') return;
+    const { patch, version, reply } = notice;
+    const answer = patchResponse(patch, version, reply, 'any');
+    if (answer?.status === 'version-matched') proven.add(patch);
   };
   return {
     notify,
     connect(config: { onAppState?: (notice: AppStateNotice) => void }) {
       onAppState = config.onAppState;
     },
-    /** The server's reply to an own patch that asked for `version`. */
+    /**
+     * Spread in a fake socket that only has `appPatch`, for tests about one change
+     * at a time: like the SDK, it rejects an answer that does not prove the version.
+     */
+    one: {
+      async appPatches(
+        this: Pick<WASocket, 'appPatch'>,
+        [patch, ...more]: WAPatchCreate[],
+      ) {
+        assert.equal(more.length, 0, 'This fake takes one change at a time');
+        await this.appPatch(patch!);
+        if (!proven.has(patch!)) throw new Error('Version not confirmed');
+      },
+    },
+    /** The server's reply to an own patch that asked for `version`, and whether it proves it. */
     reply(
       patch: WAPatchCreate,
       version: number,
       reply: BinaryNode = patchReply(version),
-    ) {
+    ): boolean {
       notify({ kind: 'patch-response', patch, version, reply });
+      return proven.has(patch);
     },
     /** A committed page of actions from the account's other devices. */
     sync(

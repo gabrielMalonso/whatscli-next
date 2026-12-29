@@ -36,9 +36,7 @@ function fixture(
   const ev = makeEventBuffer(logger);
   let calls = 0;
   const appState = appStateSeam();
-  // Names no collection: the mark stays pending beside its local echo.
-  const accept = (patch: WAPatchCreate) =>
-    appState.reply(patch, calls, patchReply());
+  const accept = (patch: WAPatchCreate) => appState.reply(patch, calls);
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
     (config) => {
@@ -47,6 +45,7 @@ function fixture(
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           calls++;
           if (modify) await modify(patch, calls);
@@ -100,11 +99,13 @@ for (const [command, value, field, expected] of [
       f.ev.flush();
       assert.equal(object(result.request).attempt, 'sdk-returned');
       const chat = await f.view();
-      assert.equal(chat[field], null);
-      assert.deepEqual(object(chat.pending)[field], {
-        key: intent.key,
-        value: expected,
-      });
+      // Only the server's acceptance puts an archive or a read in effect.
+      const accepted = field === 'archived' || value;
+      assert.equal(chat[field], accepted ? expected : null);
+      assert.deepEqual(
+        chat.pending,
+        accepted ? {} : { unread: { key: intent.key, value: expected } },
+      );
       const report = object(object(chat.sdkReported)[field]);
       assert.equal(report.value, expected);
       assert.equal(report.source, 'sdk-local-echo');
@@ -410,7 +411,7 @@ test('late echoes cannot replace a newer request or an independent observation',
         assert.deepEqual(chat.pending, {});
         assert.equal('sdkReported' in chat, false);
       } else {
-        assert.equal(chat.archived, null);
+        assert.equal(object(chat.archivedBasis).key, 'new');
         assert.equal(object(object(chat.sdkReported).archived).value, false);
         assert.equal(
           object(object(chat.sdkReported).archived).requestKey,
@@ -426,7 +427,7 @@ test('late echoes cannot replace a newer request or an independent observation',
 
 test('a reply before an SDK failure stays server evidence, without a local echo of an uncommitted patch', async () => {
   const f = fixture(async (patch) => {
-    f.accept(patch);
+    f.appState.reply(patch, 1, patchReply());
     throw new Error('Fictional failure after the reply');
   });
   try {
@@ -561,9 +562,10 @@ for (const interrupted of ['archive', 'send'] as const) {
             ev,
             ws,
             executeUSyncQuery: async () => ({ list: [] }),
+            ...appState.one,
             appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
               if (first) fail();
-              appState.reply(patch, 1, patchReply());
+              appState.reply(patch, 1);
             },
             sendMessage: async (
               ...[, , options]: Parameters<WASocket['sendMessage']>
@@ -627,7 +629,7 @@ for (const interrupted of ['archive', 'send'] as const) {
           }),
         );
         assert.equal(object(next.request).attempt, 'sdk-returned');
-        assert.equal(object(next.localChat).archived, null);
+        assert.equal(object(next.localChat).archived, true);
         assert.equal(
           object(object(object(next.localChat).sdkReported).archived)
             .requestKey,

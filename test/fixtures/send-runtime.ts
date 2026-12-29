@@ -113,6 +113,16 @@ export function fixture(
   const patches: WAPatchCreate[] = [];
   const appState = appStateSeam();
   let appVersion = 0;
+  /** One request: the answer to it is that of each patch, and whether it proves them. */
+  const patched = async (list: WAPatchCreate[]) => {
+    patches.push(...list);
+    const version = ++appVersion;
+    const reply = options.patched
+      ? await options.patched()
+      : patchReply(version, { name: list[0]!.type });
+    if (!reply) return false;
+    return list.map((patch) => appState.reply(patch, version, reply))[0];
+  };
   let groupQueries = 0;
   const runtime = createRuntime(
     {
@@ -126,12 +136,10 @@ export function fixture(
         ev,
         ws,
         appPatch: async (patch: WAPatchCreate) => {
-          patches.push(patch);
-          const version = ++appVersion;
-          const reply = options.patched
-            ? await options.patched()
-            : patchReply(version, { name: patch.type });
-          if (reply) appState.reply(patch, version, reply);
+          await patched([patch]);
+        },
+        appPatches: async (list: WAPatchCreate[]) => {
+          if (!(await patched(list))) throw new Error('Version not confirmed');
         },
         executeUSyncQuery: async () => {
           await options.onRoute?.();

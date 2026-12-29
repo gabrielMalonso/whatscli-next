@@ -46,6 +46,7 @@ function fixture() {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           patches.push(patchIntent(patch));
           appState.reply(patch, 1);

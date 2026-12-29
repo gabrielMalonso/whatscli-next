@@ -55,6 +55,7 @@ function fixture(unarchiveChats: boolean, matched = true) {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           version++;
           appState.reply(
@@ -546,7 +547,6 @@ test('deleting a chat retires its unconfirmed archive intent, so a new conversat
     await f.runtime.execute(archive('fictional-arch'));
     const before = await f.chat();
     assert.equal(object(object(before.pending).archived).value, true);
-    assert.ok(before.sdkReported);
     f.ev.emit('chats.delete', [group]);
     f.ev.emit('messages.upsert', {
       type: 'notify',
@@ -566,7 +566,6 @@ test('deleting a chat retires its unconfirmed archive intent, so a new conversat
     const after = await f.chat();
     assert.equal(after.archived, null);
     assert.deepEqual(after.pending, {});
-    assert.equal(after.sdkReported, undefined);
     assert.deepEqual(
       (await f.queue({ archived: 'not-true' })).map((row) => row.jid),
       [group],

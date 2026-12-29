@@ -57,6 +57,7 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
       return {
         ev,
         ws: { isClosed: true },
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           const version = patches.push(patch);
           assert.deepEqual(patch.index[1], jid);
@@ -228,14 +229,13 @@ for (const reply of [
         serverResponse,
         stateObservation: 'pending',
       });
-      // An SDK that resolves without a usable reply proves nothing.
-      const uncertain = reply !== 'bare' && reply !== 'mismatch';
-      assert.equal(request.errorObserved, uncertain);
-      assert.equal(request.attempt, uncertain ? 'uncertain' : 'sdk-returned');
+      // The SDK rejects an answer that does not prove the version.
+      assert.equal(request.errorObserved, true);
+      assert.equal(request.attempt, 'uncertain');
       // Only a committed patch is the SDK's own local evidence.
-      assert.equal('sdkReported' in object(result.localChat), !uncertain);
+      assert.equal('sdkReported' in object(result.localChat), false);
       assert.equal(object(result.localChat).unread, null);
-      if (uncertain && reply !== 'commit-error')
+      if (serverResponse === 'unknown')
         assert.equal('appStateResponse' in request, false);
       assert.doesNotMatch(
         JSON.stringify([
@@ -263,7 +263,10 @@ test('a late response updates its own request without undoing newer intent or co
       key: 'new',
     } as const;
     const release = f.hold();
-    const pending = [f.runtime.execute(older), f.runtime.execute(newer)];
+    const pending = [f.runtime.execute(older)];
+    // The older one is on its way when the newer one is asked for.
+    await new Promise((resolve) => setImmediate(resolve));
+    pending.push(f.runtime.execute(newer));
     const [first] = f.patches;
     f.appState.reply(first!, 1);
     let replay = object(await f.runtime.execute(older));

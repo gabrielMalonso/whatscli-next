@@ -68,6 +68,7 @@ function connect(directory: string) {
         ev,
         ws: { isClosed: true },
         // The server accepts every patch; WhatsApp never echoes it back.
+        ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           appState.reply(patch, ++version);
         },
