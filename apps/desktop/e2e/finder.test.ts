@@ -182,3 +182,47 @@ scenario(
   },
   { actions: ['mark-read', 'archive'] },
 );
+
+scenario(
+  'the scrollbar of the list is not drawn over a window or a menu',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1000, 700);
+    /** What the bar changes on its own column, inside this element. */
+    const bar = async (over: string) => {
+      const box = await page.run((over) => {
+        const list = document.querySelector('.rows')!.getBoundingClientRect();
+        const { top, bottom } = document
+          .querySelector(over)!
+          .getBoundingClientRect();
+        return [
+          Math.floor(list.right) - 12,
+          Math.ceil(Math.max(top, list.top)) + 2,
+          Math.floor(list.right),
+          Math.floor(Math.min(bottom, list.bottom)) - 2,
+        ] as [number, number, number, number];
+      }, over);
+      const shot = async (hidden: boolean) => {
+        await page.run((hidden) => {
+          const rows = document.querySelector<HTMLElement>('.rows')!;
+          rows.style.overflowY = hidden ? 'hidden' : '';
+          // One that floats shows only after a scroll.
+          rows.scrollBy(0, 40);
+          rows.scrollBy(0, -40);
+        }, hidden);
+        await page.drawn();
+        return page.screenshot();
+      };
+      const shown = await shot(false);
+      return page.changed(shown, await shot(true), box);
+    };
+    assert.ok((await bar('.rows')) > 0, 'the list has a bar');
+    await openFinder(page);
+    assert.equal(await bar('.finder'), 0);
+    await page.press('Escape');
+    await page.gone('dialog', name);
+    await page.rightClick(await page.find('option', /^Astronauta/));
+    await page.find('menuitem', 'Arquivar');
+    assert.equal(await bar('.menu'), 0);
+  },
+);

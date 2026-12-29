@@ -19,6 +19,23 @@ body {
   cursor: default;
 }
 
+/*
+ * WebKitGTK paints its own scrollbars, which float, after everything else: over a window, a menu or
+ * a panel too, and no layer changes that. Bars of the app are painted with what they scroll. macOS
+ * keeps its own. As in theme.css, squircles tell the two apart.
+ */
+@supports not (corner-shape: squircle) {
+  ::-webkit-scrollbar {
+    width: var(--scrollbar);
+    height: var(--scrollbar);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border-radius: var(--radius-mark);
+    background: var(--selected);
+  }
+}
+
 strong {
   font-weight: var(--font-weight-strong);
 }
