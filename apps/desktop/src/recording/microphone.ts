@@ -1,3 +1,4 @@
+import { connectVoice } from './connect.ts';
 import { rate } from './ogg.ts';
 import tap from './tap.js?url';
 
@@ -13,7 +14,11 @@ type Hearing = {
 /** Frees the microphone at once, and ends after the last packet. */
 export type Close = () => Promise<void>;
 /** Ends once there is sound. It fails with the name of a `DOMException`. */
-export type Open = (hearing: Hearing) => Promise<Close>;
+export type Open = (
+  /** Whether to take the noise out. */
+  clean: boolean,
+  hearing: Hearing,
+) => Promise<Close>;
 
 const bitrate = 32_000;
 /** How long an open microphone may give nothing, and the encoder take to end. */
@@ -63,7 +68,7 @@ async function listen(): Promise<MediaStream> {
   return ask(found);
 }
 
-export const openMicrophone: Open = async (hearing) => {
+export const openMicrophone: Open = async (clean, hearing) => {
   // On macOS there are no devices at all when the app does not say what it wants them for.
   if (!navigator.mediaDevices || typeof AudioEncoder === 'undefined')
     throw failure('NotSupportedError');
@@ -136,8 +141,8 @@ export const openMicrophone: Open = async (hearing) => {
         blocks = 0;
       };
     });
-    // The one place where the sound can change on its way, such as to take the noise out.
-    context.createMediaStreamSource(stream).connect(capture);
+    const source = context.createMediaStreamSource(stream);
+    source.connect(capture);
     // Silent, but WebKit runs only what leads somewhere.
     capture.connect(context.destination);
     void context.resume();
@@ -147,9 +152,13 @@ export const openMicrophone: Open = async (hearing) => {
     context.onstatechange = () => {
       if (context.state !== 'running') lost();
     };
-    return () => {
+    // Only now: a filter gives silence for a microphone that gives nothing.
+    const leaveVoice = await connectVoice(source, capture, clean);
+    return async () => {
+      const last = leaveVoice();
       free();
-      return finish();
+      await Promise.race([last, after(patience)]);
+      await finish();
     };
   } catch (error) {
     free();

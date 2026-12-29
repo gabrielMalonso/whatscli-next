@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { microphones, openMicrophone } from '../recording/microphone.ts';
 import type { Close } from '../recording/microphone.ts';
 import { whyNot } from '../recording/recordings.ts';
-import { Either, Option } from './controls.tsx';
+import { Either, Option, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 
 const steps = Array.from({ length: 18 }, (_, step) => step);
@@ -46,7 +46,8 @@ function useListening(microphone: string) {
       setProblem(whyNot(error));
     };
     const start = async () => {
-      const opened = await openMicrophone({
+      // As the microphone hears it.
+      const opened = await openMicrophone(false, {
         packet: () => {},
         level: (level) => {
           if (!gone) setLevel(level);
@@ -126,6 +127,13 @@ export function Sounds(use: Use) {
             ))}
           </span>
         </Option>
+        <Switch
+          {...use}
+          name="reduceNoise"
+          icon="wind"
+          label="Reduzir ruído"
+          full="Reduzir o ruído ao gravar"
+        />
       </div>
       <div className="box">
         <Either

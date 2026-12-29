@@ -15,6 +15,7 @@ const usual: PreferenceValues = {
   quietFrom: 20,
   quietTo: 7,
   microphone: '',
+  reduceNoise: false,
   voiceRate: '1',
 };
 

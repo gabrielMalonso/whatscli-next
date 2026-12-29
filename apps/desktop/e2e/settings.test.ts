@@ -115,6 +115,10 @@ scenario(
     await page.click('button', 'Reativar Clube do Balão');
     await page.gone('button', 'Reativar Clube do Balão');
 
+    await page.click('button', 'Áudio');
+    await page.click('switch', 'Reduzir o ruído ao gravar');
+    await keeps('reduceNoise', true);
+
     await page.press('Escape');
     await page.find('option', /^Clube do Balão/);
     assert.deepEqual(await page.all('option', /Silenciada/), []);
@@ -132,6 +136,7 @@ scenario(
       quietFrom: 20,
       quietTo: 7,
       microphone: '',
+      reduceNoise: true,
       voiceRate: '1',
     });
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);

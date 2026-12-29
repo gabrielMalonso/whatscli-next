@@ -103,6 +103,8 @@ pub struct Preferences {
     pub quiet_from: Hour,
     pub quiet_to: Hour,
     pub microphone: Microphone,
+    /// Takes the noise out of what is recorded.
+    pub reduce_noise: bool,
     pub voice_rate: VoiceRate,
 }
 
@@ -121,6 +123,7 @@ impl Default for Preferences {
             quiet_from: Hour(20),
             quiet_to: Hour(7),
             microphone: Microphone::default(),
+            reduce_noise: false,
             voice_rate: VoiceRate::Usual,
         }
     }
@@ -229,6 +232,7 @@ mod tests {
             quiet: true,
             quiet_from: Hour(22),
             microphone: Microphone("Microfone Exemplo".to_owned()),
+            reduce_noise: true,
             voice_rate: VoiceRate::Faster,
             ..Preferences::default()
         };

@@ -5,9 +5,18 @@
 import { readdirSync, statSync } from 'node:fs';
 
 const limits = { '.js': 500_000, '.css': 90_000 };
+/**
+ * The noise filter counts apart: the content policy lets the page fetch no `.wasm`, so it is text
+ * in a file of its own, which loads only to record with the setting on. Vite ends the name with a
+ * hash of eight characters.
+ */
+const filter = { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 };
 
 const sizes = Object.fromEntries(Object.keys(limits).map((kind) => [kind, 0]));
-for (const name of readdirSync('dist', { recursive: true })) {
+const files = readdirSync('dist', { recursive: true });
+const filters = files.filter((name) => filter.name.test(name));
+for (const name of files) {
+  if (filters.includes(name)) continue;
   const kind = Object.keys(limits).find((end) => name.endsWith(end));
   if (kind) sizes[kind] += statSync(`dist/${name}`).size;
 }
@@ -20,3 +29,13 @@ for (const [kind, limit] of Object.entries(limits)) {
   );
   if (!ok) process.exitCode = 1;
 }
+
+const size = filters.reduce(
+  (sum, name) => sum + statSync(`dist/${name}`).size,
+  0,
+);
+const ok = filters.length === 1 && size <= filter.limit;
+process.stdout.write(
+  `noise filter ${size} of ${filter.limit} bytes, in ${filters.length} file(s)${ok ? '' : ': over the limit, or not exactly one'}\n`,
+);
+if (!ok) process.exitCode = 1;

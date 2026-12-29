@@ -153,6 +153,56 @@ scenario(
 );
 
 scenario(
+  'the noise is taken out of the next voice message once the settings say so',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    // A microphone in an empty and noisy room.
+    await page.run(() => {
+      MediaDevices.prototype.getUserMedia = () => {
+        const context = new AudioContext();
+        const end = context.createMediaStreamDestination();
+        const second = context.createBuffer(1, context.sampleRate, 48_000);
+        const sound = second.getChannelData(0);
+        for (let at = 0; at < sound.length; at++)
+          sound[at] = (Math.random() - 0.5) / 5;
+        const noise = new AudioBufferSourceNode(context, {
+          buffer: second,
+          loop: true,
+        });
+        noise.connect(end);
+        noise.start();
+        return Promise.resolve(end.stream);
+      };
+    });
+    await openChat(page, 'Capitão Cenoura');
+    /** How loud the second half of a voice message is, from 0 to 100. */
+    const loudness = async (): Promise<number> => {
+      const before = account.actions.length;
+      await page.click('button', 'Gravar áudio');
+      await reaches(page, 3);
+      await page.click('button', 'Enviar');
+      await until(
+        'the voice message to leave',
+        () => account.actions.length > before,
+      );
+      await page.find('textbox', 'Mensagem');
+      const { waveform } = account.actions.at(-1)!;
+      return Math.max(...Buffer.from(String(waveform), 'base64').subarray(32));
+    };
+    const asItIs = await loudness();
+    assert.ok(asItIs > 40, `${asItIs}`);
+    await page.press('Control', ',');
+    await page.click('button', 'Áudio');
+    await page.click('switch', 'Reduzir o ruído ao gravar');
+    await page.press('Escape');
+    const without = await loudness();
+    assert.ok(without < asItIs / 4, `${without} of ${asItIs}`);
+  },
+  { actions: ['send-media', 'send-media'] },
+);
+
+scenario(
   'without a microphone, or with an older runtime, it says so and loses nothing',
   async (world) => {
     const page = await world.open();

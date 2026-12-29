@@ -9,8 +9,9 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 const jids = ['12025550101@s.whatsapp.net'];
 
 /** Microphones that the test speaks into. */
-function start() {
+function start(cleans = () => false) {
   const asked: {
+    clean: boolean;
     allow: () => void;
     fail: (name: string) => void;
     /** Tenths of a second. */
@@ -20,12 +21,13 @@ function start() {
     end: () => void;
     free: boolean;
   }[] = [];
-  const open: Open = (hearing) =>
+  const open: Open = (clean, hearing) =>
     new Promise((resolve, reject) => {
       let end = () => {};
       const ended = new Promise<void>((done) => (end = done));
       const packet = () => hearing.packet(Uint8Array.of(248, asked.length));
       const one = {
+        clean,
         free: false,
         allow: () =>
           resolve(() => {
@@ -48,7 +50,7 @@ function start() {
       asked.push(one);
     });
   const held: boolean[] = [];
-  const recordings = new Recordings(open, (waits) => held.push(waits));
+  const recordings = new Recordings(open, (waits) => held.push(waits), cleans);
   return { recordings, asked, held, one: recordings.of('+1', jids) };
 }
 
@@ -104,6 +106,31 @@ test('it is recorded, paused, continued and handed over once, with its end', asy
   );
   assert.equal(one.snapshot().state, 'empty');
   assert.deepEqual(held, [true, false]);
+});
+
+test('taking the noise out counts from the next recording, not from a pause', async () => {
+  let clean = false;
+  const { one, asked } = start(() => clean);
+  const record = async () => {
+    void one.start(false);
+    await settled();
+    const last = asked.at(-1)!;
+    last.allow();
+    await settled();
+    last.speak(1);
+    void one.pause();
+    last.end();
+    await settled();
+  };
+  await record();
+  clean = true;
+  await record();
+  one.discard();
+  await record();
+  assert.deepEqual(
+    asked.map((each) => each.clean),
+    [false, false, true],
+  );
 });
 
 test('a microphone allowed too late is freed, and records nothing', async () => {
