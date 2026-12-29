@@ -77,6 +77,9 @@ type Turn = { close: Close | null };
 export class Recording {
   private readonly open: Open;
   private readonly changed: () => void;
+  private readonly cleans: () => boolean;
+  /** Whether the noise is taken out. It stays as it was when the recording began. */
+  private clean = false;
   private view = nothing;
   private packets: Uint8Array[] = [];
   private levels: number[] = [];
@@ -84,9 +87,10 @@ export class Recording {
   /** What was recorded last is still being encoded. */
   private ending = Promise.resolve();
 
-  constructor(open: Open, changed: () => void) {
+  constructor(open: Open, changed: () => void, cleans: () => boolean) {
     this.open = open;
     this.changed = changed;
+    this.cleans = cleans;
   }
 
   readonly snapshot = (): RecordingView => this.view;
@@ -102,6 +106,7 @@ export class Recording {
     if (full || (state !== 'empty' && state !== 'held')) return;
     const turn: Turn = { close: null };
     this.turn = turn;
+    if (state === 'empty') this.clean = this.cleans();
     // What comes late belongs to what was being recorded, also after another one began.
     const { packets, levels } = this;
     this.show({
@@ -113,7 +118,7 @@ export class Recording {
     try {
       await this.ending;
       if (this.turn !== turn) return;
-      const close = await this.open({
+      const close = await this.open(this.clean, {
         packet: (packet) => {
           if (turn.close) packets.push(packet);
         },
@@ -200,13 +205,19 @@ export class Recording {
 /** Those of every chat of every account, in memory only. */
 export class Recordings {
   private readonly open: Open;
+  private readonly cleans: () => boolean;
   private readonly hold: (waits: boolean) => void;
   private readonly all = new Map<string, Recording>();
   private readonly listeners = new Set<() => void>();
   private kept = false;
 
-  constructor(open: Open, hold: (waits: boolean) => void) {
+  constructor(
+    open: Open,
+    hold: (waits: boolean) => void,
+    cleans: () => boolean,
+  ) {
     this.open = open;
+    this.cleans = cleans;
     this.hold = hold;
   }
 
@@ -244,7 +255,7 @@ export class Recordings {
     const found =
       known.find((one) => one.snapshot().state !== 'empty') ?? known[0];
     if (found) return found;
-    const made = new Recording(this.open, () => this.changed());
+    const made = new Recording(this.open, () => this.changed(), this.cleans);
     this.all.set(`${account} ${jids[0]}`, made);
     return made;
   }

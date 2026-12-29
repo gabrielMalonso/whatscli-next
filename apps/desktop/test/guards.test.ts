@@ -32,7 +32,8 @@ test('the window loads only its own files and talks only to its own Rust side', 
   const { security } = json('src-tauri/tauri.conf.json').app;
   assert.deepEqual(policy(security.csp), {
     'default-src': ["'none'"],
-    'script-src': ["'self'"],
+    // The noise filter of a recording is WASM. This allows no script from text.
+    'script-src': ["'self'", "'wasm-unsafe-eval'"],
     'style-src': ["'self'"],
     'style-src-attr': ["'unsafe-hashes'", ...viewerStyles.map(hashOf)],
     // Files of messages, which the Rust side brings into memory.

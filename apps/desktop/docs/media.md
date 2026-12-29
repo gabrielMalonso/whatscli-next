@@ -82,6 +82,21 @@ The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-taur
 
 It is the small picture of WhatsApp, about 96 pixels, so it is a little soft in the panel.
 
+## Voice messages without the noise
+
+`src/recording/connect.ts` puts the filter between the microphone and what hands the sound to the encoder; `src/recording/denoise.ts` has the filter and is a file of its own in the build, which the window loads only when the setting is on.
+
+- **The start is not lost.** The package does not say when its WASM is ready, and gives silence until then. A low tone goes through it first, and the recording begins once it comes out.
+- **The end is not lost.** The filter holds back 32 ms, so the recording ends after they came out. The microphone is free at once.
+- **Without the filter, the voice is recorded as it is**: when it does not load in two seconds, or stops in the middle.
+- **What it costs**: 273 KB in the build and, on the Linux it was measured on, 6% of one core while it records. It keeps what is under 8 kHz.
+
+To see on a Mac, where it was never measured:
+
+1. With the setting on, record, and look at the console of a development build: `Refused to create a WebAssembly object` means that the policy stopped it, and the voice was recorded with its noise.
+2. Play the same noise near the microphone, such as a fan, and record the same sentence with the setting off and on. In each file, `ffmpeg -ss 0 -t 1 -i FILE -af volumedetect -f null -` says how loud a second without voice is.
+3. macOS already filters the microphone, because the window asks for it with `echoCancellation`, which is on by itself. If the two numbers of step 2 are close, Apple's filter was enough there.
+
 ## Voice messages in words
 
 "Transcrever", an icon in the line of each voice message, asks [Groq](https://groq.com), a service in the United States, for its words. Nothing is transcribed without that click, and it does not mark the message as listened. The words can be wrong, and the name of the button says so when pointed at and to a screen reader. They are kept in memory until the app closes, in one place (`src/media/transcripts.ts`), with whether they are open.

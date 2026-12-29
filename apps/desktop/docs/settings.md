@@ -15,6 +15,8 @@ They are for all the accounts together, only in this app, on this computer. Noth
 
 The microphone is chosen by its name, because WebKit numbers them again each time the app opens. When it is not there, the one of the system records. The system tells the names only after the person allows the microphone, which it asks for when the section opens. Nothing of what is heard for the level is kept.
 
+"Reduzir ruído" takes the [noise out](media.md#voice-messages-without-the-noise) of what is recorded, from the next recording on. It starts off, and the level shows the microphone without it.
+
 ## Where they are kept
 
 `preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices, with the name that the system gives to the chosen microphone: no account, chat or message. A choice counts at once, and goes back, with a warning, when it cannot be kept.
