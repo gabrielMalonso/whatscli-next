@@ -4,6 +4,7 @@ import { CommandError } from './errors.js';
 import { mentionsOf, messageOutput } from './output.js';
 import type { MessageSelector } from './protocol.js';
 import type { ReactionTarget } from './reaction.js';
+import { receiptUserJid } from './send-route.js';
 import type { Store } from './store.js';
 import { isReactable } from './store-classify.js';
 import { encode } from './store-codec.js';
@@ -35,32 +36,44 @@ export function editTarget(
   const content = normalizeMessageContent(message.message);
   const current = content?.conversation || content?.extendedTextMessage?.text;
   if (!isReactable(message) || !current)
-    refuse('not-editable', 'Only a text can be edited; nothing was sent');
+    refuse(
+      'not-editable',
+      'Only a text that WhatsApp did not refuse can be edited; nothing was sent',
+    );
   if (messageOutput(message).forwarded)
     refuse(
       'forwarded-message',
       'WhatsApp does not let a forwarded message be edited; nothing was sent',
     );
-  if (current === text)
+  // Others may already see an edit that this CLI does not know to be accepted.
+  const waiting = store.ownSendActivity.waitingEdits(jid, id);
+  if (current === text && !waiting.length)
     refuse('same-text', 'The message already has that text; nothing was sent');
   if (now - toNumber(message.messageTimestamp ?? 0) * 1000 > EDIT_WINDOW_MS)
     refuse(
       'too-old-to-edit',
       'The message is more than 15 minutes old, and WhatsApp no longer accepts an edit; nothing was sent',
     );
-  // A mention goes on while its words are in the text.
-  const mentions = mentionsOf(content).mentions?.filter((mentioned) =>
-    new RegExp(`@${mentioned.split('@')[0]}(?!\\d)`).test(text),
-  );
   const last = store.get<{ timestamp: number | null }>(
     'message-edit-version',
     encode([jid, id, 1, '']),
   );
+  // Every device shows the edit with the latest time, so this one would not show.
+  if ((last?.timestamp ?? 0) >= now)
+    refuse(
+      'edited-later',
+      'The last edit of the message has a later time than the clock here, so this one would not replace it; nothing was sent. Try again after that time',
+    );
+  // A mention goes on while its words are in the text.
+  const mentions = (mentionsOf(content).mentions ?? [])
+    .flatMap((mentioned) => receiptUserJid(mentioned) ?? [])
+    .filter((jid) =>
+      new RegExp(`@${jid.slice(0, jid.indexOf('@'))}(?!\\d)`).test(text),
+    );
   return {
     target: { jid, id, fromMe, participant: null },
-    // After the text it replaces, also when the clock of the phone is ahead.
-    at: Math.max(now, (last?.timestamp ?? 0) + 1),
-    ...(mentions?.length ? { mentions } : {}),
+    at: Math.max(now, ...waiting.map((at) => at + 1)),
+    ...(mentions.length ? { mentions } : {}),
   };
 }
 

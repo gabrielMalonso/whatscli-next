@@ -102,6 +102,7 @@ export function chatWrites({
   // From the persisted intent: the operator's PN and the route pinned before invocation.
   const peerRecipient = (record: RequestRecord) =>
     peerRecipientAttributes(record.operation.jid, record.route);
+  let lastEdit = 0;
   const sendPreparation = {
     pending: new Map<string, Promise<void>>(),
     async route(jid: string): Promise<SendRoute> {
@@ -391,10 +392,12 @@ export function chatWrites({
             ...sendPreparation,
             prepare: async () => {
               const { at, mentions } = find();
+              // Two asked for at once keep their order.
+              lastEdit = Math.max(at, lastEdit + 1);
               return {
                 ...operation,
                 ...(mentions ? { mentions } : {}),
-                at,
+                at: lastEdit,
               };
             },
             target: () => find().target,

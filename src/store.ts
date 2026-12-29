@@ -1964,9 +1964,9 @@ export class Store {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }
-    // One of this CLI takes effect in `receipt`, once the server accepts it.
-    if (this.ownSendActivity.awaitsAcceptance(envelope.key, 'edit')) {
-      this.hideEdit(envelope.key);
+    // One of this CLI takes effect in `receipt`, from its intent, once accepted.
+    if (this.ownSendActivity.change(envelope.key, 'edit')) {
+      this.stored.hideEdit(envelope.key);
       return;
     }
     if (this.stored.deletion(target) || this.stored.deletion(envelope.key))
@@ -2030,19 +2030,8 @@ export class Store {
           envelope.key.remoteJid!,
           envelope.key.id,
         );
-      this.hideEdit(envelope.key);
+      this.stored.hideEdit(envelope.key);
     }
-  }
-
-  /** Leaves an edit envelope out of the listings and the search. */
-  private hideEdit(key: WAMessageKey): void {
-    const identity = encode(this.stored.deletionKey(key));
-    this.set('resolved-message-edit', identity, true);
-    const row = this.stored.messageRow(key);
-    if (row)
-      this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
-        Number(row.rowid),
-      );
   }
 
   private applyMessageEdit(
@@ -2088,7 +2077,11 @@ export class Store {
       return;
     }
     // One of this CLI takes effect in `receipt`, once the server accepts it.
-    if (this.ownSendActivity.awaitsAcceptance(message.key, 'delete')) return;
+    if (
+      this.ownSendActivity.change(message.key, 'delete')?.acceptance ===
+      'unknown'
+    )
+      return;
     const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
@@ -2111,7 +2104,8 @@ export class Store {
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
       if (
         update.key &&
-        this.ownSendActivity.awaitsAcceptance(update.key, 'delete')
+        this.ownSendActivity.change(update.key, 'delete')?.acceptance ===
+          'unknown'
       )
         return;
       const notification = update.key

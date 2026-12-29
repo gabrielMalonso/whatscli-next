@@ -257,12 +257,6 @@ test('what WhatsApp would not let a person edit is refused before anything is re
       peer_recipient_pn: pn,
     });
     f.ack(lid, waited.messageId!);
-    // An edit on a phone whose clock is ahead does not win over a later one.
-    f.ev.emit('messages.upsert', {
-      type: 'append',
-      messages: [phoneEdit(lid, 'Fictional ahead', 600)],
-    });
-    assert.equal((await shown(f))[0], 'Fictional ahead');
     // It can be edited again, and deleted.
     await f.send(edit({ key: 'edit-2', text: 'Fictional second' }));
     f.ack(lid, (await f.request('edit-2'))!.messageId!);
@@ -285,6 +279,72 @@ test('what WhatsApp would not let a person edit is refused before anything is re
     f.ack(lid, late.messageId!);
     assert.equal((await shown(f))[0], null);
     assert.deepEqual(await found(f, 'fictional third'), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test('an edit that no device would show is refused: the phone edited with a clock ahead', async () => {
+  const f = fixture({ seed });
+  try {
+    f.ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [phoneEdit(lid, 'Fictional ahead', 600)],
+    });
+    await assert.rejects(f.send(edit()), refusal('edited-later'));
+    assert.equal(await f.request('edit-1'), null);
+    assert.equal((await shown(f))[0], 'Fictional ahead');
+  } finally {
+    await f.close();
+  }
+});
+
+test('the first text can come back while an edit may be out there, and the last one asked for wins', async () => {
+  const f = fixture({
+    seed: (store) => {
+      seed(store);
+      store.observeMessage(
+        own(lid, 'devices', {
+          message: {
+            extendedTextMessage: {
+              text: `Fictional ${at(bob)}`,
+              contextInfo: {
+                mentionedJid: [bob.replace('@', ':7@'), '(x@lid', '@lid'],
+              },
+            },
+          },
+        }),
+        false,
+      );
+    },
+  });
+  try {
+    const first = await f.send(edit());
+    const back = await f.send(
+      edit({ key: 'edit-2', text: before[0] as string }),
+    );
+    f.ack(lid, back.messageId!);
+    f.ack(lid, first.messageId!);
+    assert.equal((await shown(f))[0], before[0]);
+    // Two asked for at once keep their order too.
+    const twice = await Promise.all(
+      ['Fictional one', 'Fictional two'].map((words, index) =>
+        f.send(edit({ key: `twice-${index}`, text: words })),
+      ),
+    );
+    for (const { messageId } of twice) f.ack(lid, messageId!);
+    assert.equal((await shown(f))[0], 'Fictional two');
+    // Odd mentions do not stop the edit, and one with a device still counts.
+    await f.send(
+      edit({
+        key: 'odd',
+        target: { id: 'devices', fromMe: true },
+        text: `Fictional fix ${at(bob)}`,
+      }),
+    );
+    assert.deepEqual((f.sends.at(-1)![1] as { mentions?: string[] }).mentions, [
+      bob,
+    ]);
   } finally {
     await f.close();
   }
