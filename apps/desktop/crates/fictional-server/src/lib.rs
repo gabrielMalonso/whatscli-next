@@ -1,6 +1,7 @@
 //! Invented accounts that answer like a whatscli-next runtime. No name, number or message
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
+mod forwarding;
 mod listing;
 mod media;
 mod phone;
@@ -1047,19 +1048,20 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         return uploading::receive(&mut stream, &request, world).await;
     }
     let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
-    let acts = ["send", "react", "archive", "mark-read"];
+    let acts = ["send", "react", "forward", "archive", "mark-read"];
+    let sends = request["command"] == "send" || request["command"] == "forward";
     let answer = if acts.iter().any(|name| request["command"] == *name) {
         let mood = lock().mood;
         // A sent message is listed before its answer; a reaction or mark shows once accepted.
         if let Mood::Slow(seconds) = mood
-            && request["command"] != "send"
+            && !sends
         {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
         }
         let answer = lock().act(&request);
         sending::follow(world);
         if let Mood::Slow(seconds) = mood
-            && request["command"] == "send"
+            && sends
         {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
         }

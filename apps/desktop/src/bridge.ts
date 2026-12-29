@@ -62,6 +62,8 @@ export type ActionCommand = { key: string; jid: string } & (
       remove?: true;
       waitAckMs: number;
     }
+  /** To a chat of the same account, from any chat of it. */
+  | { command: 'forward'; source: Selector & { jid: string } }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;

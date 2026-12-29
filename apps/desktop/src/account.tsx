@@ -1,6 +1,7 @@
 import type { AccountView } from './accounts.ts';
 import type { Doing } from './actions/doing.ts';
 import type { Writing } from './conversation/writing.ts';
+import type { Forwarding } from './forward/forwarding.ts';
 import type { Shipping } from './sending/shipping.ts';
 import type { IconName } from './list/icons.tsx';
 import type { ListModel } from './list/model.ts';
@@ -17,6 +18,7 @@ export type Part = {
   writing: Writing;
   shipping: Shipping;
   doing: Doing;
+  forwarding: Forwarding;
 };
 
 /** What it takes to say which account it is. */
