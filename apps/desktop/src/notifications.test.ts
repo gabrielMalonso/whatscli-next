@@ -33,11 +33,13 @@ function setup() {
 test('a click opens its account and chat, also one the list did not read', () => {
   const { lists, choices } = setup();
   choices.choose(one);
+  choices.showSettings(true);
   choices.open(two, jid);
   assert.deepEqual(choices.snapshot(), {
     account: two,
     clicks: 1,
     clicked: true,
+    settings: false,
   });
   assert.equal(lists.of(two).opened?.jid, jid);
   assert.equal(lists.of(two).opened?.messageId, null);

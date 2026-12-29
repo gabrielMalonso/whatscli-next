@@ -18,6 +18,9 @@ import {
   photo,
   request,
   temporary,
+  voice,
+  voiceFile,
+  waveform,
 } from './fixtures/media-daemon.js';
 
 process.umask(0o077);
@@ -106,6 +109,66 @@ test('a file quotes an own message in a group, and can wait for the server', asy
       quote: { author: '123450099@lid', text: 'Fictional own text' },
       wait: { requestedMs: 1, outcome: 'timeout' },
     });
+  } finally {
+    await runtime.stop();
+  }
+});
+
+test('a voice message goes as one, once, and never as a sound file', async () => {
+  const runtime = await daemon(['seed']);
+  try {
+    const file = voiceFile();
+    const quote = { id: 'text', fromMe: false };
+    const fields = { ...request(file), ...voice, key: 'voice-1', quote };
+    const heard = { ...ready, voice: true };
+    // The type is right, and what is inside is not.
+    for (const wrong of [voiceFile(2), photo]) {
+      const refused = runtime.send({
+        ...request(wrong),
+        ...voice,
+        key: 'voice-1',
+      });
+      assert.deepEqual(await refused.line(), heard);
+      refused.socket.write(blocks(wrong));
+      assert.partialDeepStrictEqual(await refused.line(), {
+        id: 'media',
+        phase: 'received',
+      });
+      assert.partialDeepStrictEqual(await refused.line(), {
+        ok: false,
+        code: 'INVALID_ARGUMENT',
+        details: { reason: 'unsupported-voice-format' },
+      });
+    }
+    assert.equal((await runtime.request('voice-1')).data, null);
+
+    const sending = runtime.send(fields);
+    assert.deepEqual(await sending.line(), heard);
+    sending.socket.write(blocks(file));
+    let line;
+    do line = await sending.line();
+    while (line.phase);
+    assert.partialDeepStrictEqual(line.data, {
+      attempt: 'sdk-returned',
+      operation: { kind: 'send-media', media: 'audio', voice: true },
+      quote: { text: 'Fictional text' },
+    });
+    const { content } = await runtime.until(
+      ({ sent }) => sent === line.data.messageId,
+    );
+    assert.partialDeepStrictEqual(content!.audioMessage, {
+      mimetype: 'audio/ogg; codecs=opus',
+      seconds: 3,
+      ptt: true,
+      waveform,
+    });
+
+    const again = runtime.send(fields);
+    assert.equal((await again.line()).data.messageId, line.data.messageId);
+    const { voice: _, waveform: __, ...sound } = fields;
+    const other = runtime.send(sound);
+    assert.partialDeepStrictEqual(await other.line(), { code: 'KEY_CONFLICT' });
+    assert.equal(runtime.told.filter(({ sent }) => sent).length, 1);
   } finally {
     await runtime.stop();
   }
@@ -335,7 +398,27 @@ test('the request is checked before any byte', () => {
     assert.throws(() => parse({ mime }), {
       details: { reason: 'unsupported-media-type' },
     });
+  assert.deepEqual(parse(voice), {
+    ...rest,
+    media: 'audio',
+    mime: voice.mime,
+    caption: '',
+    seconds: 3,
+    voice: { waveform: Buffer.from(waveform, 'base64') },
+  });
+  for (const mime of ['audio/mp4', 'audio/ogg', 'audio/ogg; codecs=vorbis'])
+    assert.throws(() => parse({ ...voice, mime }), {
+      details: { reason: 'unsupported-voice-format' },
+    });
   for (const wrong of [
+    { voice: true },
+    { ...voice, voice: undefined },
+    { ...voice, voice: false },
+    { ...voice, seconds: undefined },
+    { ...voice, waveform: undefined },
+    { ...voice, waveform: 'not base64' },
+    { ...voice, waveform: Buffer.alloc(63).toString('base64') },
+    { ...voice, waveform: Buffer.alloc(64, 101).toString('base64') },
     { kind: 'sticker' },
     { bytes: 0 },
     { bytes: 64 * 1024 * 1024 + 1 },

@@ -1,0 +1,255 @@
+//! What the person chose in the settings of this app, on this computer. It says how the app looks
+//! and notifies, and nothing about an account, a chat or a message.
+//!
+//! A new one is a field here, its value in `Default`, and the same field in `src/bridge.ts`.
+
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::private;
+use crate::protocol::Fault;
+use crate::saved;
+
+const MAX_BYTES: u64 = 16 * 1024;
+
+/// The colors themselves are in `src/theme.css`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Color {
+    Green,
+    Turquoise,
+    Violet,
+    Pink,
+    Orange,
+    Sand,
+}
+
+/// An hour of the day, from 0 to 23.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct Hour(u8);
+
+impl TryFrom<u8> for Hour {
+    type Error = &'static str;
+
+    fn try_from(hour: u8) -> Result<Self, Self::Error> {
+        if hour < 24 {
+            Ok(Self(hour))
+        } else {
+            Err("not an hour")
+        }
+    }
+}
+
+impl From<Hour> for u8 {
+    fn from(hour: Hour) -> Self {
+        hour.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[expect(clippy::struct_excessive_bools, reason = "each one is a switch")]
+pub struct Preferences {
+    pub color: Color,
+    /// The drawing behind the messages.
+    pub pattern: bool,
+    /// Lower rows in the list.
+    pub compact: bool,
+    pub notify: bool,
+    /// What was written, and not only who wrote.
+    pub text: bool,
+    pub sound: bool,
+    pub groups: bool,
+    /// Nothing notifies from one hour to the other.
+    pub quiet: bool,
+    pub quiet_from: Hour,
+    pub quiet_to: Hour,
+}
+
+/// The app as it was before there was anything to choose.
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            color: Color::Green,
+            pattern: true,
+            compact: false,
+            notify: true,
+            text: true,
+            sound: true,
+            groups: true,
+            quiet: false,
+            quiet_from: Hour(20),
+            quiet_to: Hour(7),
+        }
+    }
+}
+
+impl Preferences {
+    /// Each value that is missing or not understood is the default one, and the others stay.
+    fn parse(text: &str) -> Self {
+        let mut read = Self::default();
+        let Ok(Value::Object(file)) = serde_json::from_str(text) else {
+            return read;
+        };
+        for (name, value) in file {
+            let Ok(Value::Object(mut all)) = serde_json::to_value(read) else {
+                break;
+            };
+            all.insert(name, value);
+            if let Ok(with_it) = serde_json::from_value(Value::Object(all)) {
+                read = with_it;
+            }
+        }
+        read
+    }
+
+    /// Whether this hour is one of silence. It can go past midnight.
+    pub(crate) fn is_quiet(&self, hour: u8) -> bool {
+        let (from, to) = (self.quiet_from.0, self.quiet_to.0);
+        self.quiet
+            && if from <= to {
+                (from..to).contains(&hour)
+            } else {
+                hour >= from || hour < to
+            }
+    }
+}
+
+/// The hour on the clock of this computer.
+pub(crate) fn hour_now() -> u8 {
+    let seconds = crate::muted::now() / 1000;
+    // SAFETY: `tm` is plain numbers and a pointer that may be null, so zeros are a valid one.
+    let mut told: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: both outlive the call, which writes only to `told`.
+    unsafe { libc::localtime_r(&raw const seconds, &raw mut told) };
+    u8::try_from(told.tm_hour).unwrap_or(0)
+}
+
+/// The preferences in use, and the file that keeps them.
+pub(crate) struct Kept {
+    /// `None` keeps them only while the app runs.
+    path: Option<PathBuf>,
+    now: Mutex<Preferences>,
+}
+
+impl Kept {
+    /// No file, or one that cannot be read, is the defaults. It never holds the app.
+    pub fn open(path: Option<PathBuf>) -> Self {
+        let text = path
+            .as_ref()
+            .and_then(|path| private::read(path, MAX_BYTES).ok());
+        Self {
+            path,
+            now: Mutex::new(
+                text.map_or_else(Preferences::default, |text| Preferences::parse(&text)),
+            ),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Preferences> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn get(&self) -> Preferences {
+        *self.lock()
+    }
+
+    /// Nothing changes when it cannot be kept.
+    pub fn set(&self, wanted: Preferences) -> Result<(), Fault> {
+        let mut now = self.lock();
+        if let Some(path) = &self.path {
+            let text = serde_json::to_vec_pretty(&wanted).map_err(|_| Fault::NotKept)?;
+            saved::write_private(path, &text).map_err(|_| Fault::NotKept)?;
+        }
+        *now = wanted;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::private::TemporaryDirectory;
+
+    #[test]
+    fn they_are_kept_privately_and_come_back() {
+        let directory = TemporaryDirectory::new().unwrap();
+        let path = directory.path().join("preferences.json");
+        let kept = Kept::open(Some(path.clone()));
+        assert_eq!(kept.get(), Preferences::default());
+        assert!(!path.exists());
+        let wanted = Preferences {
+            color: Color::Violet,
+            text: false,
+            quiet: true,
+            quiet_from: Hour(22),
+            ..Preferences::default()
+        };
+        kept.set(wanted).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(Kept::open(Some(path)).get(), wanted);
+        // What cannot be written changes nothing.
+        let nowhere = Kept::open(Some(directory.path().join("missing/preferences.json")));
+        assert_eq!(nowhere.set(wanted), Err(Fault::NotKept));
+        assert_eq!(nowhere.get(), Preferences::default());
+    }
+
+    #[test]
+    fn what_is_missing_or_not_understood_is_the_default_and_the_rest_stays() {
+        let directory = TemporaryDirectory::new().unwrap();
+        let path = directory.path().join("preferences.json");
+        let default = Preferences::default();
+        let quieter = Preferences {
+            text: false,
+            ..default
+        };
+        for (text, expected) in [
+            ("", default),
+            ("{ \"text\": fal", default),
+            ("[false]", default),
+            ("{}", default),
+            (r#"{ "text": false }"#, quieter),
+            (
+                r#"{ "color": "plaid", "quietTo": 24, "sound": "no", "later": 1, "text": false }"#,
+                quieter,
+            ),
+        ] {
+            fs::write(&path, text).unwrap();
+            fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+            let kept = Kept::open(Some(path.clone()));
+            assert_eq!(kept.get(), expected, "{text}");
+            // A damaged file does not stop the next choice.
+            kept.set(quieter).unwrap();
+            assert_eq!(Kept::open(Some(path.clone())).get(), quieter);
+        }
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert_eq!(Kept::open(Some(path)).get(), default);
+    }
+
+    #[test]
+    fn silence_can_go_past_midnight_and_its_last_hour_is_not_in_it() {
+        let silent = |from, to| -> Vec<u8> {
+            let preferences = Preferences {
+                quiet: true,
+                quiet_from: Hour(from),
+                quiet_to: Hour(to),
+                ..Preferences::default()
+            };
+            (0..24).filter(|hour| preferences.is_quiet(*hour)).collect()
+        };
+        assert_eq!(silent(22, 2), [0, 1, 22, 23]);
+        assert_eq!(silent(12, 14), [12, 13]);
+        assert!(silent(8, 8).is_empty());
+        assert!(!Preferences::default().is_quiet(21));
+        assert!(hour_now() < 24);
+    }
+}

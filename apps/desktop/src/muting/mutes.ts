@@ -31,6 +31,9 @@ export class Mutes {
     return () => this.listeners.delete(listener);
   };
 
+  /** Those that still last. */
+  readonly snapshot = (): readonly Mute[] => this.mutes;
+
   has(account: string, jids: readonly string[]): boolean {
     return this.mutes.some(
       (mute) =>
@@ -45,7 +48,7 @@ export class Mutes {
     account: string,
     jids: readonly string[],
     lasts: Lasts | null,
-    doing: Doing,
+    doing: Pick<Doing, 'confirm' | 'warn'>,
   ): Promise<void> {
     try {
       this.show(await this.ask(account, jids, lasts));
@@ -61,11 +64,11 @@ export class Mutes {
   }
 
   private show(mutes: readonly Mute[]): void {
-    this.mutes = mutes;
     clearTimeout(this.timer);
     const now = Date.now();
-    const ends = mutes.flatMap(({ until }) =>
-      until !== null && until > now ? [until - now] : [],
+    this.mutes = mutes.filter(({ until }) => until === null || until > now);
+    const ends = this.mutes.flatMap(({ until }) =>
+      until === null ? [] : [until - now],
     );
     // The longest is a week, which a timer can count.
     if (ends.length)

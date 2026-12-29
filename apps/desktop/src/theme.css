@@ -40,6 +40,13 @@
   --read: #85ccf5;
   --agent: #8fd0f0;
   --focus: #a9c9ea;
+  /* The colors of the app to choose from, in the settings: each takes the place of --main. */
+  --choice-green: #21c063;
+  --choice-turquoise: #22b8b0;
+  --choice-violet: #a78bfa;
+  --choice-pink: #f472a8;
+  --choice-orange: #f59e4b;
+  --choice-sand: #d6c7a1;
 
   /*
    * Behind the initials of each account, in the order of the accounts file, and then again. All
