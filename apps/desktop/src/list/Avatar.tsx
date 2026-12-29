@@ -1,12 +1,62 @@
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { call } from '../bridge.ts';
 import { Icon } from './icons.tsx';
+import { Pictures } from './pictures.ts';
 import { hue, initials } from './text.ts';
 
-/** In place of a photo: the initials, or who it is when there is no name to take them from. */
-export function Avatar({ jid, name }: { jid: string; name: string | null }) {
+export const pictures = new Pictures(call, {
+  toUrl: (blob) => URL.createObjectURL(blob),
+  dropUrl: (url) => URL.revokeObjectURL(url),
+});
+
+const watching = new WeakMap<Element, (seen: boolean) => void>();
+const sight = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries)
+    watching.get(target)?.(isIntersecting);
+});
+
+/**
+ * The profile picture. Until it is here, and when there is none, the initials, or who it is when
+ * there is no name to take them from.
+ */
+export function Avatar({
+  account,
+  jid,
+  name,
+}: {
+  /** The number of the account that sees them: each one can see another picture. */
+  account: string;
+  jid: string;
+  name: string | null;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const url = useSyncExternalStore(pictures.subscribe, () =>
+    pictures.url(account, jid),
+  );
+  useEffect(() => {
+    const element = box.current!;
+    const { see, release } = pictures.hold(account, jid);
+    watching.set(element, see);
+    sight.observe(element);
+    return () => {
+      sight.unobserve(element);
+      release();
+    };
+  }, [account, jid]);
   const letters = name === null ? '' : initials(name);
   return (
-    <span className={`avatar tone-${hue(jid)}`} aria-hidden="true">
+    <span ref={box} className={`avatar tone-${hue(jid)}`} aria-hidden="true">
       {letters || <Icon name={jid.endsWith('@g.us') ? 'group' : 'person'} />}
+      {/* Another picture is another element: one must never show the person before. */}
+      {url && (
+        <img
+          key={url}
+          src={url}
+          alt=""
+          draggable={false}
+          onError={() => pictures.refuse(account, jid)}
+        />
+      )}
     </span>
   );
 }

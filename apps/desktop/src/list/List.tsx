@@ -712,7 +712,7 @@ function Chat({
   const unread = chat.unread === true;
   return (
     <>
-      <Avatar jid={jid} name={named ? title : null} />
+      <Avatar account={account.account} jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time>{listTime(chat.shownAt, model.now)}</time>
       {draft ? (

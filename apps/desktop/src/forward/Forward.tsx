@@ -133,7 +133,11 @@ export function Forward({
                 disabled={full && !checked}
                 onChange={() => toggle(row)}
               />
-              <Avatar jid={row.jid} name={row.named ? row.title : null} />
+              <Avatar
+                account={id}
+                jid={row.jid}
+                name={row.named ? row.title : null}
+              />
               <span>
                 <bdi className={row.named ? 'title' : 'title unnamed'}>
                   {row.title}

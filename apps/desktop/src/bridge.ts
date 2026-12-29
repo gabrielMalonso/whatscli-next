@@ -64,6 +64,8 @@ export type ReadCommand =
   | { command: 'events'; after: number; tail?: number; kind: string }
   /** The newest message first. An older runtime refuses it as wrong. */
   | { command: 'pinned-messages'; jid: string }
+  /** At once what the runtime has; it asks WhatsApp for the others. An older one refuses it. */
+  | { command: 'profile-pictures'; jids: string[] }
   | { command: 'request'; key: string };
 
 /** How long a message stays pinned. */

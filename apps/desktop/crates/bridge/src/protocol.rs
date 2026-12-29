@@ -91,6 +91,11 @@ pub enum ReadCommand {
         limit: u32,
         offset: u64,
     },
+    /// The small pictures of people and groups. An older runtime refuses it as wrong.
+    #[serde(rename = "profile-pictures")]
+    ProfilePictures {
+        jids: Vec<String>,
+    },
     Request {
         key: String,
     },

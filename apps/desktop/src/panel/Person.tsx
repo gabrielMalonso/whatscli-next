@@ -62,7 +62,7 @@ export function Person({
     >
       <div className="body">
         <div className="card">
-          <Avatar jid={jid} name={name} />
+          <Avatar account={id} jid={jid} name={name} />
           <h3
             className={title === unnamed(jid) ? 'unnamed' : undefined}
             dir="auto"

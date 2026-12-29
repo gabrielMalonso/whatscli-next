@@ -127,7 +127,11 @@ function Details({
     <Frame name={detailsName(jid)} whose={whose} onClose={onClose}>
       <div ref={body} className="body">
         <div className="card">
-          <Avatar jid={jid} name={named ? title : null} />
+          <Avatar
+            account={account.account}
+            jid={jid}
+            name={named ? title : null}
+          />
           <h3 className={named ? undefined : 'unnamed'} dir="auto">
             {title}
           </h3>
@@ -160,6 +164,7 @@ function Details({
         {description && <Description text={description} />}
         {members && (
           <Members
+            account={account.account}
             members={members}
             query={query}
             last={chosen}

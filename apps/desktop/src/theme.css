@@ -61,7 +61,7 @@
   --shade: rgb(0 0 0 / 22%);
   /* Behind words over a photo. */
   --over-photo: rgb(22 23 23 / 80%);
-  /* Behind and on the initials of a chat without a photo. */
+  /* Behind and on the initials of a chat, until its picture comes. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
   --person-1: #3d2b12;
