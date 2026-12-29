@@ -57,7 +57,7 @@ Any client of the socket can receive a file without writing it to its own disk. 
 
 - **Request**: `{"id", "command": "delete", "jid", "key", "target": {"id", "fromMe": true}, "for": "everyone"}`. Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID, as in [`react`](../user/sending.md#reactions-react).
 - **When it shows here**: once the server accepts it (`acceptance: "server-ack"`) or, in a group, at the first receipt of a participant. The message keeps its place and time, with `deletion: {"status": "deleted", "source": "revoke"}` and no content. Until then, or after an error, it stays as it was. That says nothing about each person's device: one that was offline, or an old version, can still show the message.
-- **Refusals before anything is recorded**: `not-own-message`, `not-deletable` (a reaction, notice, edit or other envelope, or a message WhatsApp refused), `too-old-to-delete` (more than 2 days), `cross-domain-route`. A message already deleted or not stored has no reason.
+- **Refusals before anything is recorded**: `not-own-message`, `not-deletable` (a reaction, notice, edit or other envelope, or a message WhatsApp refused), `too-old-to-delete` (more than 2 days: it is better to refuse than to show as deleted what the other person still sees), `cross-domain-route`. A message already deleted or not stored has no reason.
 - **What it does not change**: the archive state, the unread count and the chat's activity. A [kept file](storage.md#kept-media) of the message stays on the disk, as when the phone deletes it.
 
 ## Persistence and evidence
