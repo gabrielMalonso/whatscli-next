@@ -625,6 +625,12 @@
   background: var(--main);
 }
 
+/* In a row it is as large with a number as without one. */
+.marks > .mark {
+  width: var(--count);
+  height: var(--count);
+}
+
 .mark.counted {
   width: auto;
   min-width: var(--count);
