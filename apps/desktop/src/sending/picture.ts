@@ -1,7 +1,18 @@
+import type { PhotoQuality } from '../bridge.ts';
 import { bare } from './jpeg.ts';
 
-/** The longer side of a photo that is sent, as WhatsApp does. */
-const longest = 1600;
+/** The longer side of a photo that is sent, and how much of it the JPEG keeps. */
+const sizes = {
+  // As WhatsApp does.
+  standard: { longest: 1600, kept: 0.85 },
+  // The side that the press measured in the HD photos of WhatsApp, which does not say it itself.
+  high: { longest: 4096, kept: 0.92 },
+} as const satisfies Record<PhotoQuality, object>;
+let size: (typeof sizes)[PhotoQuality] = sizes.standard;
+/** Of the photos chosen from now on. */
+export const choosePhotoQuality = (quality: PhotoQuality): void => {
+  size = sizes[quality];
+};
 const thumbnailSide = 100;
 /** Of the still image of a video, which only this app shows. */
 const posterSide = 800;
@@ -68,12 +79,13 @@ async function opened<Result>(
 /** Draws the photo again as a JPEG. Rejects when this system cannot open it. */
 export const remake = (file: Blob): Promise<Picture> =>
   opened(file, async (url) => {
+    const { longest, kept } = size;
     const image = new Image();
     image.src = url;
     await image.decode();
     // Already turned as the camera was held.
     const { naturalWidth: width, naturalHeight: height } = image;
-    const photo = await draw(image, { width, height }, longest, 0.85);
+    const photo = await draw(image, { width, height }, longest, kept);
     const tiny = await draw(image, { width, height }, thumbnailSide, 0.5);
     return { ...photo, thumbnail: await base64(tiny.blob) };
   });

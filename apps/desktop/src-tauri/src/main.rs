@@ -8,6 +8,7 @@ mod full_screen;
 mod look;
 #[cfg(target_os = "macos")]
 mod notify;
+mod spelling;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -628,6 +629,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         window
     };
+    #[cfg(target_os = "macos")]
+    spelling::turn_on();
     // Before anything is drawn, so that nothing flashes or moves.
     let window = window
         .background_color(look::window_color(background))
@@ -658,6 +661,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_download(|_, _| false)
         .build()?;
     look::draw_at(window.as_ref(), zoom);
+    #[cfg(target_os = "linux")]
+    spelling::turn_on(&window);
     #[cfg(target_os = "macos")]
     badge.apply(app.handle());
     Ok(())

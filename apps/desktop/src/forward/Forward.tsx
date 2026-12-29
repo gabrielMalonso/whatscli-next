@@ -4,6 +4,7 @@ import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
+import { useTextBox } from '../conversation/box.ts';
 import { composing } from '../conversation/typing.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
@@ -43,6 +44,7 @@ export function Forward({
   const [chosen, setChosen] = useState<readonly ChatRow[]>([]);
   const [text, setText] = useState('');
   const search = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     dialog.current!.showModal();
     search.current!.focus();
@@ -59,12 +61,13 @@ export function Forward({
           ? [...before, row]
           : before,
     );
-  const send = () => {
+  const send = (text: string) => {
     if (sent.current || !chosen.length || !online) return;
     sent.current = true;
     forwarding.send(sources, chosen, text);
     dialog.current?.close();
   };
+  const keys = useTextBox(box, send);
   /** The arrows go from the search to the chats, and among them. */
   const onArrow = (event: KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -166,17 +169,19 @@ export function Forward({
             {!online && <span role="status"> Sem conexão com o WhatsApp.</span>}
           </p>
           <textarea
+            ref={box}
             rows={2}
             dir="auto"
             aria-label="Adicione uma mensagem"
             placeholder="Adicione uma mensagem"
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            {...keys.props}
+            onChange={(event) => {
+              setText(event.target.value);
+              keys.changed(event);
+            }}
             onKeyDown={(event) => {
-              if (composing(event.nativeEvent)) return;
-              if (event.key !== 'Enter' || event.shiftKey) return;
-              event.preventDefault();
-              if (!event.repeat) send();
+              if (!composing(event.nativeEvent)) keys.takes(event);
             }}
           />
           <button
@@ -184,7 +189,7 @@ export function Forward({
             className="send"
             aria-label="Enviar"
             disabled={!online}
-            onClick={send}
+            onClick={keys.send}
           >
             <Icon name="send" />
           </button>

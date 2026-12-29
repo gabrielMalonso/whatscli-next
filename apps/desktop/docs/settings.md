@@ -40,6 +40,27 @@ Asked for by the owner on 2026-12-29, who has not reviewed this text yet. "Fundo
 
 Each one is four values at the start of `src/theme.css`, and every other color works itself out from them. The window is there before its page, so the Rust side has the first of the four too, gives it to the window, and names the choice to the page before it is drawn: another color never shows for a moment. To take one away, delete its line in `src/settings/Colors.tsx`, `src/bridge.ts`, and `preferences.rs` (two), and its rule in the theme: `test/guards.test.ts` says what was forgotten, for a color too.
 
+## Writing and sending
+
+Asked for by the owner on 2026-12-29, who approved the five in a sample and has not reviewed this text yet. The owner asked for the good options of WhatsApp Web. No WhatsApp was opened to compare, so what is marked as our choice may differ there.
+
+| Option                               | At first | What it does                                                                              |
+| ------------------------------------ | -------- | ----------------------------------------------------------------------------------------- |
+| `enterSends`                         | On       | Enter sends. Off, Enter breaks the line, and Cmd+Enter (Ctrl) sends                       |
+| `spelling`                           | On       | The system [underlines](#spelling) the words that it does not know                        |
+| `smileys`                            | On       | A `:)` that is typed [becomes 🙂](conversation.md#a-face-that-is-typed)                   |
+| `photoQuality`, `standard` or `high` | Standard | How large and good [a photo goes](conversation.md#photos-videos-audio-and-documents)      |
+| `soundSent`                          | Off      | [A sound](conversation.md#a-sound-when-it-is-sent) when what was written here is accepted |
+
+The first three are the same in every box that a message is written in: the message, which is also the caption, the edit, and the text of a forward (our choice). `useTextBox` in `src/conversation/box.ts` has them. Shift+Enter breaks the line in both cases, and an Enter that takes a suggested emoji never sends.
+
+### Spelling
+
+It is the checker of the system, with its dictionaries. The app downloads nothing, and no word is ever changed: the boxes have `autocorrect="off"`. The web view has it off by itself, on both systems (measured on macOS 27.3 and on WebKitGTK 2.52). `src-tauri/src/spelling.rs` turns it on before the page opens, and the `spellcheck` of each box says whether it is for it. So the option counts at once, also for what is already written.
+
+- **macOS**: `WebContinuousSpellCheckingEnabled`, in the defaults of this app alone. The languages are those of the system settings. The checker does not touch what the system itself changes as one types, such as a straight quote into a bent one, or the replacements that the person made there: they are as before.
+- **Linux**: the languages of the system that have a dictionary (Hunspell, Aspell or another one of Enchant), and always Brazilian Portuguese if it is there. A word is right when one of them knows it. Without a dictionary, such as `hunspell-pt-br`, nothing is underlined. Left to itself, on a system in English, WebKitGTK would take the English one and underline all of a text in Portuguese.
+
 ## Zoom
 
 Asked for by the owner on 2026-12-29, who has not reviewed this text yet. Cmd and +, − or 0 (Ctrl on Linux) make everything in the window larger, smaller, or as it was, from anywhere; "Zoom", in **Aparência**, does the same. The steps are 80, 90, 100, 110, 125 and 150%. It is kept with the other choices, and the window opens with it.

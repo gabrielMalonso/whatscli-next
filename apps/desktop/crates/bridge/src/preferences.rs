@@ -139,6 +139,14 @@ pub enum VoiceRate {
     Double,
 }
 
+/// How large and how good a photo goes. `src/sending/picture.ts` has the measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhotoQuality {
+    Standard,
+    High,
+}
+
 /// What the system calls a microphone, or nothing for the one that the system uses.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -277,6 +285,8 @@ pub struct Preferences {
     pub text: bool,
     pub sound: bool,
     pub groups: bool,
+    /// A sound when a message written here is accepted.
+    pub sound_sent: bool,
     /// Nothing notifies from one hour to the other.
     pub quiet: bool,
     pub quiet_from: Hour,
@@ -287,6 +297,13 @@ pub struct Preferences {
     /// The person hears the others from speakers, which the microphone hears too.
     pub speakers: bool,
     pub voice_rate: VoiceRate,
+    /// Enter sends what is written. Without it, Enter breaks the line.
+    pub enter_sends: bool,
+    /// The system underlines the words that it does not know.
+    pub spelling: bool,
+    /// A `:)` that is typed becomes an emoji.
+    pub smileys: bool,
+    pub photo_quality: PhotoQuality,
     /// In texts, and in reactions.
     pub emoji_used: Emoji,
     pub emoji_reacted: Emoji,
@@ -295,7 +312,7 @@ pub struct Preferences {
     pub emoji_tones: Tones,
 }
 
-/// The app as it was before there was anything to choose.
+/// The app as it was before there was anything to choose, with the options of writing on.
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -315,6 +332,7 @@ impl Default for Preferences {
             text: true,
             sound: true,
             groups: true,
+            sound_sent: false,
             quiet: false,
             quiet_from: Hour(20),
             quiet_to: Hour(7),
@@ -322,6 +340,10 @@ impl Default for Preferences {
             reduce_noise: false,
             speakers: false,
             voice_rate: VoiceRate::Usual,
+            enter_sends: true,
+            spelling: true,
+            smileys: true,
+            photo_quality: PhotoQuality::Standard,
             emoji_used: Emoji::default(),
             emoji_reacted: Emoji::default(),
             emoji_own: Own::default(),
@@ -444,6 +466,11 @@ mod tests {
             reduce_noise: true,
             speakers: true,
             voice_rate: VoiceRate::Faster,
+            enter_sends: false,
+            spelling: false,
+            smileys: false,
+            photo_quality: PhotoQuality::High,
+            sound_sent: true,
             emoji_used: Emoji(vec!["🎉".to_owned(), "👍🏽".to_owned()]),
             emoji_reacted: Emoji(vec!["🔥".to_owned()]),
             emoji_own: Own(vec!["⏳".to_owned()]),
@@ -488,6 +515,11 @@ mod tests {
                 r#"{ "colors": { "12025550100": "orange", "12025550101": "sand" } }"#,
                 &orange,
             ),
+            // As a version without the options of writing left it.
+            (
+                r#"{ "text": false, "voiceRate": "1", "groups": true }"#,
+                &quieter,
+            ),
             (r#"{ "text": false }"#, &quieter),
             (r#"{ "emojiOwn": [] }"#, &without),
             (
@@ -495,7 +527,7 @@ mod tests {
                 &quieter,
             ),
             (
-                r#"{ "color": "sand", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "color": "sand", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {
