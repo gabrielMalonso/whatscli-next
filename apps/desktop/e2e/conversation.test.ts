@@ -123,3 +123,29 @@ scenario(
     assert.equal(await page.sees('@9000'), false, 'a LID is on screen');
   },
 );
+
+scenario(
+  'a link opens in the browser on a click, and only then',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive(
+      'Capitão',
+      'Veja https://exemplo.invalid/a_b?c=1&d=$(x) e ftp://exemplo.invalid/',
+    );
+    await seesLast(page, 'Veja https://');
+    const address = 'https://exemplo.invalid/a_b?c=1&d=$(x)';
+    const link = await page.find('link', address);
+    assert.equal(
+      await page.run((link) => (link as HTMLElement).title, link as unknown),
+      address,
+    );
+    assert.equal((await page.all('link', /ftp/)).length, 0);
+    assert.deepEqual(world.opened, []);
+    await page.clickOn(link);
+    await until('the browser', () => world.opened.length > 0);
+    assert.deepEqual(world.opened, [address]);
+    await seesLast(page, 'Veja https://');
+  },
+);
