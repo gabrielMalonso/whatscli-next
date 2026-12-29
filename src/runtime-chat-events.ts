@@ -30,7 +30,7 @@ export function recordChatEvents(
 ): void {
   const persistAll = (action: () => void): void =>
     persist(() => store.transaction(action));
-  // The SDK's app-state notices (observeAppState) precede these chat events.
+  // The SDK's app-state notices (observeAppState in runtime-app-state.ts) precede these chat events.
   // Apply accepted state before buffering can sum absolute actions with deltas.
   const emit = current.ev.emit.bind(current.ev);
   const latestCaptures = new Map<

@@ -16,7 +16,10 @@ type Source = {
   owner: () => object | undefined;
 };
 
-/** Sends the read and archive patches, and keeps what the server answers and syncs about them. */
+/**
+ * Sends the CLI's read and archive patches, and keeps the server's answers to
+ * them and every read or archive action that syncs, from any device.
+ */
 export function appStateEvidence({
   store,
   persistAs,
