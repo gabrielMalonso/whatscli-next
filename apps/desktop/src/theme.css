@@ -25,6 +25,18 @@
   --chosen: #103529;
   --chosen-text: #d9fdd3;
 
+  /*
+   * Behind the initials of each account, in the order of the accounts file, and then again. All
+   * the same, as the signs of WhatsApp Web's bar. For a color each, give them different values,
+   * far from those of people.
+   */
+  --account-0: rgb(255 255 255 / 10%);
+  --account-1: rgb(255 255 255 / 10%);
+  --account-2: rgb(255 255 255 / 10%);
+  --account-3: rgb(255 255 255 / 10%);
+  --account-4: rgb(255 255 255 / 10%);
+  --account-5: rgb(255 255 255 / 10%);
+
   /* Messages: received, sent by the owner, sent by an agent. */
   --incoming: #242626;
   --own: #144d37;
@@ -105,8 +117,8 @@
   --writing: 52px;
   /* Six lines; then it scrolls. */
   --writing-max: 152px;
-  --accounts-width: 112px;
-  --list-width: clamp(320px, 36vw, 444px);
+  --accounts-width: 64px;
+  --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
   --conversation-width: 880px;
   --bubble-width: 600px;
