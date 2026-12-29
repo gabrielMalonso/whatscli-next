@@ -22,6 +22,8 @@ import { Icon } from '../list/icons.tsx';
 import { safeText, saidWithNames, unnamed } from '../list/text.ts';
 import { Author, Frame } from './Frame.tsx';
 import { Description, GroupLine, Members, useGroup } from './Group.tsx';
+import type { Member } from './group.ts';
+import { Person } from './Person.tsx';
 import { Shared, sharedName } from './Shared.tsx';
 import { ChatSearch } from './search.ts';
 import './panel.css';
@@ -44,6 +46,8 @@ type Props = {
   onClose: () => void;
   /** Goes to a message of this conversation. */
   onOpen: (messageId: string) => void;
+  /** Goes to another chat of the account. */
+  onChat: (jid: string) => void;
 };
 
 export const detailsName = (jid: string): string =>
@@ -84,6 +88,7 @@ function Details({
   title,
   onKind,
   onClose,
+  onChat,
 }: Props) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   const named = title !== unnamed(jid);
@@ -91,10 +96,35 @@ function Details({
   const conflict = people.conflict(jid);
   const asked = useGroup(account, jid);
   const { description, members } = asked.group ?? {};
+  const [query, setQuery] = useState('');
+  const [chosen, setChosen] = useState<Member | null>(null);
+  const [open, setOpen] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const place = useRef(0);
+  useLayoutEffect(() => {
+    if (open || !body.current) return;
+    body.current.scrollTop = place.current;
+    body.current
+      .querySelector<HTMLElement>('[data-last]')
+      ?.focus({ preventScroll: true });
+  }, [open]);
   const about = isPerson(jid) ? people.about(jid) : null;
+  if (chosen && open)
+    return (
+      <Person
+        member={chosen}
+        account={account}
+        whose={whose}
+        people={people}
+        doing={doing}
+        onChat={onChat}
+        onBack={() => setOpen(false)}
+        onClose={onClose}
+      />
+    );
   return (
     <Frame name={detailsName(jid)} whose={whose} onClose={onClose}>
-      <div className="body">
+      <div ref={body} className="body">
         <div className="card">
           <Avatar jid={jid} name={named ? title : null} />
           <h3 className={named ? undefined : 'unnamed'} dir="auto">
@@ -127,7 +157,19 @@ function Details({
           </div>
         )}
         {description && <Description text={description} />}
-        {members && <Members members={members} />}
+        {members && (
+          <Members
+            members={members}
+            query={query}
+            last={chosen}
+            onQuery={setQuery}
+            onChoose={(member) => {
+              place.current = body.current!.scrollTop;
+              setChosen(member);
+              setOpen(true);
+            }}
+          />
+        )}
       </div>
     </Frame>
   );
