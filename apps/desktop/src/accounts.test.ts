@@ -72,7 +72,7 @@ test('the read receipts of an account follow its changes, and unknown is not off
     await settle();
     return accounts.snapshot()[0]!.readReceipts;
   };
-  accounts.receive({ type: 'accounts', accounts: [state('1')] });
+  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
   asked[0]!.answer(chats(1));
   await settle();
   assert.equal(await told({ readReceipts: false }), false);
