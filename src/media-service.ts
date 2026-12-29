@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
 import { dirname } from 'node:path';
 import { CommandError } from './errors.js';
-import { forwardedMessage, textContent } from './forward.js';
+import { checkUnchanged, forwardedMessage, textContent } from './forward.js';
 import { MediaKeeper } from './media-keeper.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaLibrary } from './media-library.js';
@@ -183,15 +183,19 @@ export class MediaService {
     perform: MediaSending['perform'],
   ) {
     const select = () => forwardedMessage(this.store, source);
+    let selected: ReturnType<typeof select> | undefined;
     const operation = { kind: 'forward' as const, jid, source };
     return this.keeping(
       this.sender.run(
         {
           operation: { ...operation, text: '', score: 0 },
-          // It may be deleted while its file comes.
-          check: () => void select(),
+          // It may be deleted or edited while its file or the route comes.
+          check: () => {
+            const now = select();
+            if (selected) checkUnchanged(selected, now);
+          },
           prepare: async (hold) => {
-            const { message, text, score, media } = select();
+            const { message, text, score, media } = (selected = select());
             if (!media)
               return {
                 operation: { ...operation, text, score },

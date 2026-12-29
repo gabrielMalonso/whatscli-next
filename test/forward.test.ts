@@ -137,6 +137,22 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
           jpegThumbnail: thumbnail,
         },
       }),
+      message('gif', {
+        videoMessage: {
+          ...image('gif').imageMessage,
+          mimetype: 'video/mp4',
+          gifPlayback: true,
+        },
+      }),
+      message('document', {
+        documentMessage: {
+          ...image('document').imageMessage,
+          mimetype: 'application/pdf',
+          fileName: 'fictional.pdf',
+          pageCount: 3,
+          jpegThumbnail: thumbnail,
+        },
+      }),
       message('voice', {
         audioMessage: {
           url: 'https://mmg.whatsapp.net/voice',
@@ -184,6 +200,27 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
     await runtime.forward(from('photo'), 'f3');
     assert.deepEqual(asked(), ['photo', 'voice']);
 
+    for (const [id, expected] of [
+      ['gif', { videoMessage: { gifPlayback: true } }],
+      [
+        'document',
+        {
+          documentMessage: {
+            fileName: 'fictional.pdf',
+            mimetype: 'application/pdf',
+            pageCount: 3,
+            jpegThumbnail: thumbnail.toString('base64'),
+          },
+        },
+      ],
+    ] as const) {
+      const { data } = await runtime.forward(from(id), id);
+      assert.partialDeepStrictEqual(
+        await runtime.last(data?.messageId ?? null),
+        expected,
+      );
+    }
+
     runtime.uploads('fail');
     const failed = await runtime.forward(from('photo'), 'f4');
     assert.partialDeepStrictEqual(failed.data, {
@@ -197,9 +234,13 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
 
 test('a forward that cannot be whole is refused, and records nothing', async () => {
   const runtime = await running(
-    ['old-lost', 'expired-again', 'deleted-meanwhile'],
+    ['old-lost', 'expired-again', 'held-file'],
     [
       message('sticker', { stickerMessage: { mimetype: 'image/webp' } }),
+      message('caption-only', { imageMessage: { caption: 'Fictional' } }),
+      message('words', { conversation: 'Fictional old words' }),
+      // WhatsApp refused this own message.
+      { ...message('refused', { conversation: 'Fictional' }, true), status: 0 },
       message('gone', { conversation: 'Fictional deleted text' }),
       message('revoke', {
         protocolMessage: {
@@ -214,8 +255,8 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
       ['old-lost', 'media-unavailable'],
       ['once', 'view-once'],
       ['sticker', 'not-forwardable'],
+      ['caption-only', 'not-forwardable'],
       ['gone', undefined],
-      ['deleted-meanwhile', undefined],
       ['unknown', undefined],
     ] as const) {
       const answer = await runtime.forward(from(id), id);
@@ -223,10 +264,109 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
       assert.equal(answer.details?.reason, reason, id);
       assert.equal((await runtime.request(id)).data, null, id);
     }
+    const refused = await runtime.forward(from('refused', true), 'refused');
+    assert.equal(refused.details?.reason, 'not-forwardable');
     // WhatsApp lost this one, and the phone sent it again.
     const { data } = await runtime.forward(from('expired-again'), 'again');
     assert.equal(data.attempt, 'sdk-returned');
-    assert.equal(runtime.told.filter(({ sent }) => sent).length, 1);
+
+    // Edited or deleted by its sender while the file or the route comes.
+    const edited = (id: string, editedMessage: proto.IMessage) => ({
+      emit: [
+        'messages.upsert',
+        {
+          type: 'notify',
+          messages: [
+            // Plain: it goes to the runtime's process as JSON.
+            received(`edit-${id}`, {
+              protocolMessage: {
+                // From the sender's side: their own message, in the chat with us.
+                key: {
+                  remoteJid: '12025550199@s.whatsapp.net',
+                  id,
+                  fromMe: true,
+                },
+                type: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT,
+                editedMessage,
+                timestampMs: 1700000009000,
+              },
+            }),
+          ],
+        },
+      ] as [string, unknown],
+    });
+    const file = runtime.forward(from('held-file'), 'file');
+    await runtime.until(({ asked }) => asked === 'held-file');
+    const { imageMessage } = image('held-file');
+    await runtime.order(
+      edited('held-file', {
+        imageMessage: {
+          ...imageMessage,
+          caption: 'New',
+          mediaKey: mediaKey.toString('base64') as unknown as Uint8Array,
+        },
+      }),
+    );
+    await runtime.order({ release: true });
+    assert.equal((await file).details?.reason, 'source-changed');
+    await runtime.order({ holdRoute: true });
+    const words = runtime.forward(from('words'), 'words');
+    await runtime.until(({ routing }) => routing !== undefined);
+    await runtime.order(edited('words', { conversation: 'New words' }));
+    await runtime.order({ release: true });
+    assert.equal((await words).details?.reason, 'source-changed');
+    runtime.told.length = 0;
+    const deleted = runtime.forward(from('words'), 'deleted');
+    await runtime.until(({ routing }) => routing !== undefined);
+    await runtime.order({
+      emit: [
+        'messages.delete',
+        {
+          keys: [from('words')].map(({ jid, ...key }) => ({
+            ...key,
+            remoteJid: jid,
+          })),
+        },
+      ],
+    });
+    await runtime.order({ release: true });
+    assert.equal((await deleted).code, 'PRECONDITION_FAILED');
+    for (const key of ['file', 'words', 'deleted'])
+      assert.equal((await runtime.request(key)).data, null);
+    assert.equal(runtime.told.filter(({ sent }) => sent).length, 0);
+  } finally {
+    await runtime.stop();
+  }
+});
+
+test('one file at a time also for a forward; words do not wait', async () => {
+  const runtime = await running(
+    ['held-file', 'photo'],
+    [message('words', { conversation: 'Fictional words' })],
+  );
+  try {
+    const first = runtime.forward(from('held-file'), 'first');
+    await runtime.until(({ asked }) => asked === 'held-file');
+    const second = await runtime.forward(from('photo'), 'second');
+    assert.equal(second.details?.reason, 'too-many-uploads');
+    assert.partialDeepStrictEqual(await runtime.send().line(), {
+      details: { reason: 'too-many-uploads' },
+    });
+    const words = await runtime.forward(from('words'), 'words');
+    assert.equal(words.data.attempt, 'sdk-returned');
+    await runtime.order({ release: true });
+    assert.equal((await first).data.attempt, 'sdk-returned');
+    // The place is free, and the record outlives its source.
+    const { data } = await runtime.forward(from('photo'), 'second');
+    assert.equal(data.attempt, 'sdk-returned');
+    await runtime.order({
+      emit: [
+        'messages.delete',
+        { keys: [{ remoteJid: jid, id: 'photo', fromMe: false }] },
+      ],
+    });
+    const again = await runtime.forward(from('photo'), 'second');
+    assert.equal(again.data.messageId, data.messageId);
   } finally {
     await runtime.stop();
   }

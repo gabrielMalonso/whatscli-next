@@ -21,11 +21,11 @@ type Forwarded = {
 };
 
 const kinds = {
-  imageMessage: ['image', 'image/jpeg'],
-  videoMessage: ['video', 'video/mp4'],
-  audioMessage: ['audio', 'audio/mp4'],
-  documentMessage: ['document', 'application/octet-stream'],
-} as const satisfies Record<string, readonly [MediaKind, string]>;
+  imageMessage: 'image',
+  videoMessage: 'video',
+  audioMessage: 'audio',
+  documentMessage: 'document',
+} as const satisfies Record<string, MediaKind>;
 
 function refuse(reason: string, message: string): never {
   throw new CommandError(
@@ -63,34 +63,36 @@ export function forwardedMessage(
     if (type === 'conversation' || type === 'extendedTextMessage') {
       if (text) return { message, text, score };
     } else if (type && type in kinds) {
-      const [media, mime] = kinds[type as keyof typeof kinds];
       const file: proto.Message.IImageMessage &
         proto.Message.IVideoMessage &
         proto.Message.IAudioMessage &
         proto.Message.IDocumentMessage = part!;
       const known = <K extends string, V>(name: K, value: V) =>
         value ? ({ [name]: value } as Record<K, NonNullable<V>>) : {};
-      return {
-        message,
-        text: file.caption ?? '',
-        score,
-        media: {
-          media,
-          mime: file.mimetype || mime,
-          ...known('fileName', file.fileName),
-          ...known('gif', file.gifPlayback ? (true as const) : null),
-          ...known('width', file.width),
-          ...known('height', file.height),
-          ...known('seconds', file.seconds),
-          ...known(
-            'thumbnail',
-            file.jpegThumbnail?.length
-              ? Buffer.from(file.jpegThumbnail).toString('base64')
-              : null,
-          ),
-          ...(file.ptt ? { voice: { waveform: file.waveform ?? null } } : {}),
-        },
-      };
+      // An edit can bring the caption alone. Without the rest the file would go as another kind.
+      if (file.mimetype && file.mediaKey?.length)
+        return {
+          message,
+          text: file.caption ?? '',
+          score,
+          media: {
+            media: kinds[type as keyof typeof kinds],
+            mime: file.mimetype,
+            ...known('fileName', file.fileName),
+            ...known('gif', file.gifPlayback ? (true as const) : null),
+            ...known('width', file.width),
+            ...known('height', file.height),
+            ...known('seconds', file.seconds),
+            ...known('pages', file.pageCount),
+            ...known(
+              'thumbnail',
+              file.jpegThumbnail?.length
+                ? Buffer.from(file.jpegThumbnail).toString('base64')
+                : null,
+            ),
+            ...(file.ptt ? { voice: { waveform: file.waveform ?? null } } : {}),
+          },
+        };
     }
   }
   return refuse(
@@ -98,6 +100,23 @@ export function forwardedMessage(
     'Only text, photos, videos, audio and documents with readable content can be forwarded',
   );
 }
+
+/** Refuses when the message was edited since it was selected. A new link to the same file is no change. */
+export function checkUnchanged(before: Forwarded, now: Forwarded): void {
+  const seen = ({ message, ...taken }: Forwarded) =>
+    JSON.stringify([taken, message.message && fileKey(message)]);
+  if (seen(before) !== seen(now))
+    refuse('source-changed', 'The message was edited while it was prepared');
+}
+
+const fileKey = ({ message }: WAMessage) => {
+  const content = normalizeMessageContent(message);
+  const type = getContentType(content);
+  const part = type && content?.[type];
+  return part && typeof part === 'object' && 'mediaKey' in part
+    ? String(part.mediaKey)
+    : null;
+};
 
 /** As WhatsApp marks it: an own message forwarded for the first time has no mark. */
 export const forwardMark = (score: number) =>

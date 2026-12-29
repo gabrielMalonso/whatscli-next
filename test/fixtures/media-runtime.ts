@@ -12,6 +12,13 @@ export const bigBytes = 40 * 1024 * 1024;
 /** The parent chooses how uploads go; `wait` never ends. */
 export type Uploads = 'work' | 'fail' | 'wait';
 let uploads: Uploads = 'work';
+export type Orders = {
+  order?: number;
+  uploads?: Uploads;
+  holdRoute?: true;
+  emit?: [string, unknown];
+  release?: true;
+};
 
 /** The parent hears what WhatsApp was asked for, and how much of it was taken. */
 const tell = (message: Record<string, unknown>) => process.send?.(message);
@@ -24,7 +31,13 @@ async function answer(path: string): Promise<Response> {
     path.startsWith('big')
       ? Buffer.alloc(bigBytes, path)
       : Buffer.from(`Fictional file ${path}`),
-    path.startsWith('voice') ? 'audio' : 'image',
+    path.startsWith('voice')
+      ? 'audio'
+      : path === 'gif'
+        ? 'video'
+        : path === 'document'
+          ? 'document'
+          : 'image',
   );
   if (path === 'corrupt') body[body.length - 1]! ^= 1;
   let taken = 0;
@@ -50,16 +63,24 @@ export function createRuntime(options: RuntimeOptions) {
   // The only network of this child: generated files.
   globalThis.fetch = async (input) => {
     const { pathname } = new URL(input instanceof Request ? input.url : input);
-    const id = pathname.slice(1);
-    // Its sender deletes it while its file comes.
-    if (id === 'deleted-meanwhile')
-      events.emit('messages.delete', {
-        keys: [{ remoteJid: '12025550101@s.whatsapp.net', id, fromMe: false }],
-      });
-    return answer(id);
+    const path = pathname.slice(1);
+    if (path.startsWith('held')) await held('asked', path);
+    return answer(path);
   };
-  process.on('message', (message: { uploads: Uploads }) => {
-    uploads = message.uploads;
+  /** Tells the parent that this waits, until the parent lets it go on. */
+  const held = async (name: string, value: string) => {
+    tell({ [name]: value });
+    await new Promise<void>((resolve) => (release = resolve));
+  };
+  let release = () => {};
+  let holdRoute = false;
+  process.on('message', (message: Orders) => {
+    if (message.uploads) uploads = message.uploads;
+    if (message.holdRoute) holdRoute = true;
+    // What WhatsApp says, as the SDK announces it.
+    if (message.emit) events.emit(...message.emit);
+    if (message.release) release();
+    tell({ done: message.order });
   });
   // Listening must not hold the exit.
   process.channel?.unref();
@@ -78,6 +99,10 @@ export function createRuntime(options: RuntimeOptions) {
           if (uploads === 'wait') return new Promise(() => {});
           if (uploads === 'fail') throw new Error('Fictional upload failure');
           return { mediaUrl: 'https://mmg.whatsapp.net/up', directPath: '/up' };
+        },
+        executeUSyncQuery: async () => {
+          if (holdRoute) await held('routing', 'held');
+          return { list: [], sideList: [] };
         },
         // As the SDK does: the message exists only after its upload.
         sendMessage: async (

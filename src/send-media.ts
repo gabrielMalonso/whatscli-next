@@ -20,6 +20,7 @@ export type FileContent = Pick<
 > & {
   /** Only a forward has these. */
   voice?: { waveform: Uint8Array | null };
+  pages?: number;
   score?: number;
 };
 
@@ -97,6 +98,8 @@ export function fileContent(
       mimetype,
       fileName: command.fileName ?? 'file',
       ...caption,
+      ...(look.jpegThumbnail ? { jpegThumbnail: look.jpegThumbnail } : {}),
+      ...(command.pages ? { pageCount: command.pages } : {}),
     },
   }[media];
   // The SDK takes null for "not known"; its types only know a missing value.
