@@ -81,7 +81,7 @@ export class People {
 
   /** The key of each recorded send, by message ID. */
   private readonly sends = new Map<string, string>();
-  /** Every address that an agent acted on. */
+  /** Every address that an agent sent something to. */
   private readonly agentChats = new Set<string>();
   /** The oldest and newest recorded actions read, or null before the first read. */
   private range: { oldest: number; newest: number; key: unknown } | null = null;
@@ -128,8 +128,8 @@ export class People {
     return key !== undefined && isOfAgent(key);
   }
 
-  /** Whether an agent ever did something in this chat, such as a reaction or a message. */
-  agentsWereIn(jids: readonly string[]): boolean {
+  /** Whether an agent ever sent a message to one of these addresses. */
+  agentsWroteTo(jids: readonly string[]): boolean {
     return jids.some((jid) => this.agentChats.has(jid));
   }
 
@@ -368,7 +368,9 @@ export class People {
       const key = string(data?.key);
       const jid = string(data?.jid);
       if (id && key) this.sends.set(id, key);
-      if (jid && key && isOfAgent(key)) this.agentChats.add(jid);
+      // Marks have no message, and a reaction answers nobody.
+      if (id && jid && key && data?.kind !== 'react' && isOfAgent(key))
+        this.agentChats.add(jid);
     }
   }
 }

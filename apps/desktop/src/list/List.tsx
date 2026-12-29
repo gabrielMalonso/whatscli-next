@@ -749,7 +749,7 @@ function Chat({
       )}
       {(waiting || unread || muted || chat.pinnedAt !== null) && (
         <span className="marks">
-          {waiting && <Wait since={chat.timestamp!} />}
+          {waiting && <Wait since={chat.saidAt!} />}
           {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
           {unread && <UnreadMark messages={chat.unreadMessages} />}

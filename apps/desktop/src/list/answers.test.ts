@@ -19,6 +19,12 @@ type Said = {
 type Row = {
   jid: string;
   at: number | null;
+  /** A reaction moved the chat then, after its last message. */
+  movedAt?: number;
+  /** What an agent named when it sent, if not the address of the row. */
+  sentTo?: string;
+  /** An agent only marked it read. */
+  marked?: true;
   /** Newest first. */
   said: Said[];
   pinnedAt?: number;
@@ -45,7 +51,7 @@ function account(rows: Row[]) {
     if (command.command === 'chats')
       return rows
         .filter(({ pinnedAt }) => !command.pinned || pinnedAt)
-        .toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0))
+        .toSorted((a, b) => (b.movedAt ?? b.at ?? 0) - (a.movedAt ?? a.at ?? 0))
         .slice(command.offset, command.offset + command.limit)
         .map((row) => {
           // As the runtime does it: no reactions and no notices but the one of a pin.
@@ -56,10 +62,15 @@ function account(rows: Row[]) {
             jid: row.jid,
             ...(row.pinnedAt && { pinnedAt: row.pinnedAt }),
             archived: row.archived === null ? null : false,
-            activity: { timestamp: row.at },
+            activity: { timestamp: row.movedAt ?? row.at },
+            contact: row.sentTo && {
+              phone: `+${row.sentTo.split('@')[0]}`,
+              mapping: 'known',
+            },
             lastMessage: {
               id: id(row, last),
               fromMe: row.said[last]!.by !== 'person',
+              timestamp: row.at,
               contentType: row.said[last]!.type ?? 'conversation',
             },
           };
@@ -82,22 +93,35 @@ function account(rows: Row[]) {
     if (command.command === 'events')
       return command.after
         ? []
-        : rows.flatMap((row) =>
-            row.said.flatMap(({ by }, index) =>
+        : rows.flatMap((row) => [
+            ...(row.marked
+              ? [
+                  {
+                    sequence: 1,
+                    data: {
+                      key: 'agente',
+                      kind: 'read',
+                      jid: row.jid,
+                      messageId: null,
+                    },
+                  },
+                ]
+              : []),
+            ...row.said.flatMap(({ by }, index) =>
               by === 'agent'
                 ? [
                     {
                       sequence: 1,
                       data: {
                         key: 'agente',
-                        jid: row.jid,
+                        jid: row.sentTo ?? row.jid,
                         messageId: id(row, index),
                       },
                     },
                   ]
                 : [],
             ),
-          );
+          ]);
     return {};
   };
   const people = new People((_account, command) => call(command), '1');
@@ -297,4 +321,60 @@ test('the heading counts who waits, and says when there can be more', async () =
   model.change();
   await shown(model);
   assert.deepEqual(count(), { count: 75, more: false });
+});
+
+test('a reaction moves the chat, but not since when the person waits', async () => {
+  const rows: Row[] = [
+    { jid: '1@lid', at: ago(3), movedAt: ago(0), said: [reaction, them] },
+    { jid: '2@lid', at: ago(20), movedAt: ago(0.1), said: [reaction, them] },
+    { jid: '3@lid', at: ago(1), said: [them] },
+  ];
+  const { model } = account(rows);
+  model.show();
+  const expected = ['# Esperando você', '3', '1', '# Hoje', '2'];
+  assert.deepEqual(await shown(model), expected);
+  const list = new AllChats(new Map([['', model]]));
+  list.show();
+  assert.deepEqual(await shown(list), expected);
+});
+
+test('a chat of an agent is known by its number too, and not by a mark; a reply does not empty the list', async () => {
+  const sentTo = '12025550101@s.whatsapp.net';
+  const rows: Row[] = [
+    { jid: '1@lid', at: ago(0.1), said: [agent], sentTo },
+    { jid: '2@lid', at: ago(0.2), said: [them, agent] },
+    { jid: '3@g.us', at: ago(0.3), said: long(500), marked: true },
+  ];
+  const { model, state } = account(rows);
+  model.show();
+  model.choose('agent');
+  assert.deepEqual(await shown(model), ['# Hoje', '1', '2']);
+  rows[0]!.said = [them, agent];
+  rows[0]!.at = ago(0.05);
+  state.refuses = 'messages';
+  model.change();
+  // Also while nobody can say more.
+  assert.deepEqual((await shown(model)).slice(0, 3), ['# Hoje', '1', '2']);
+  state.refuses = '';
+  model.change();
+  assert.deepEqual(await shown(model), ['# Hoje', '1', '2']);
+});
+
+test('with an account that cannot be read, the count of all of them says that there can be more', async () => {
+  const one = account([{ jid: '1@lid', at: ago(0), said: [them] }]);
+  const two = account([]);
+  two.state.refuses = 'chats';
+  const list = new AllChats(
+    new Map([
+      ['a', one.model],
+      ['b', two.model],
+    ]),
+  );
+  list.show();
+  await shown(list);
+  const [first] = list.items;
+  assert.deepEqual(first?.type === 'heading' && first.waiting, {
+    count: 1,
+    more: true,
+  });
 });
