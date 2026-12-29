@@ -278,6 +278,9 @@ test('every text of the theme can be read on what is behind it', () => {
       [['surface', account], ['text-soft']],
       [['surface', 'hover', account], ['text-soft']],
       [['surface', 'selected', account], ['text']],
+      // The small sign in a row, in a chosen row, and by the text box.
+      [['background', account], ['text-soft']],
+      [['background', 'selected', account], ['text-soft']],
     ]),
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [

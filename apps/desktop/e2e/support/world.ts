@@ -112,12 +112,12 @@ export class World {
       : [];
   }
 
-  /** Opens the app and waits for the chats of the first account. */
-  async open(): Promise<Page> {
+  /** Opens the app and waits for the chats of the first account, which can be the only one. */
+  async open({ alone = false } = {}): Promise<Page> {
     const { root, processes } = this;
     const stopped = join(root, '3');
     mkdirSync(stopped, { mode: 0o700 });
-    writeFileSync(join(root, 'accounts.json'), this.settings(stopped), {
+    writeFileSync(join(root, 'accounts.json'), this.settings(stopped, alone), {
       mode: 0o600,
     });
     const screen = processes.start(
@@ -170,19 +170,20 @@ export class World {
     return this.window;
   }
 
-  private settings(stopped: string): string {
+  private settings(stopped: string, alone: boolean): string {
     const entry = (name: string, expectAccount: string, dataDir: string) => ({
       name,
       expectAccount,
       dataDir,
     });
+    const accounts = [
+      ...this.accounts.map(({ name, number, directory }) =>
+        entry(name, number, directory),
+      ),
+      entry(this.stopped, '+12025550199', stopped),
+    ];
     return JSON.stringify({
-      accounts: [
-        ...this.accounts.map(({ name, number, directory }) =>
-          entry(name, number, directory),
-        ),
-        entry(this.stopped, '+12025550199', stopped),
-      ],
+      accounts: alone ? accounts.slice(0, 1) : accounts,
     });
   }
 

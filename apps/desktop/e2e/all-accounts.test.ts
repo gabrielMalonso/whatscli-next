@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import type { Page } from './support/page.ts';
+import { chooseAccount, draft, fits } from './support/conversation.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** She writes to both accounts, from the same number. */
+const vera = 'Vera dos Dois Balcões';
+const jid = '12025550190@s.whatsapp.net';
+const all = 'Todas as contas';
+
+/** Opens her chat of that account, and waits for the text box to be of that account too. */
+async function openHers(page: Page, account: string): Promise<void> {
+  await page.click('option', new RegExp(`^${vera} .*${account}$`));
+  await until(`the text box of ${account}`, () =>
+    page.run(
+      (account) =>
+        [
+          document.querySelector('.conversation header')!,
+          document.querySelector('#answers')!,
+        ].every((element) => element?.textContent.includes(account)),
+      account,
+    ),
+  );
+}
+
+const writes = (page: Page, text: string) =>
+  until(`the draft "${text}"`, async () => (await draft(page)) === text);
+
+scenario(
+  'one person in two accounts has two chats, and what is done in each stays in its account',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Oi, livraria!');
+    await second.receive('Vera', 'Oi, oficina!');
+    const page = await world.open();
+    await chooseAccount(page, all);
+    await openHers(page, first.name);
+    await page.type('Da livraria');
+    await writes(page, 'Da livraria');
+
+    await openHers(page, second.name);
+    assert.equal(await draft(page), '');
+    await page.type('Da oficina');
+    await page.press('Enter');
+    await until('the send', () => second.actions.length === 1);
+    assert.deepEqual(
+      second.actions.map(({ command, jid, text }) => [command, jid, text]),
+      [['send', jid, 'Da oficina']],
+    );
+
+    // The draft waited in its own account, also in the list of that account alone.
+    await openHers(page, first.name);
+    await writes(page, 'Da livraria');
+    await chooseAccount(page, first.name);
+    await page.click('option', new RegExp(`^${vera}`));
+    await writes(page, 'Da livraria');
+
+    await chooseAccount(page, all);
+    await page.rightClick(
+      await page.find('option', new RegExp(`^${vera} .*${first.name}$`)),
+    );
+    await page.click('menuitem', 'Marcar como lida');
+    await page.see(`${first.name}: Conversa marcada como lida`);
+    assert.deepEqual(
+      first.actions.map(({ command, jid, value }) => [command, jid, value]),
+      [['mark-read', jid, true]],
+    );
+    assert.equal(second.actions.length, 1);
+  },
+  { actions: ['send', 'mark-read'] },
+);
+
+scenario(
+  'an account that goes away in the middle of a send hides nothing of the others',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Oi, livraria!');
+    await second.receive('Vera', 'Oi, oficina!');
+    const page = await world.open();
+    await chooseAccount(page, all);
+    // It never had a runtime, and is said to be missing from the start.
+    await page.see(`${world.stopped}: Desconectada.`);
+    await openHers(page, second.name);
+    second.holdAnswersTo('send');
+    await page.type('Chegou?');
+    await page.press('Enter');
+    await until('the send', () => second.actions.length === 1);
+    await second.down();
+    await page.see('Não confirmada. Confira no celular.');
+    await page.see(`${second.name}: Desconectada.`);
+    await page.see('os números podem estar incompletos');
+
+    await first.receive('Vera', 'A livraria continua aberta');
+    await page.find(
+      'option',
+      new RegExp(`^${vera} .*A livraria continua aberta.*${first.name}$`),
+    );
+    await openHers(page, first.name);
+    assert.equal(await draft(page), '');
+
+    // Back, it is asked what came of the message, which is not sent again by either.
+    const before = second.commands.length;
+    await second.up();
+    await until('the app to ask about the lost send', () =>
+      second.commands
+        .slice(before)
+        .some(({ command }) => command === 'request'),
+    );
+    assert.equal(second.actions.length, 1);
+    assert.equal(first.actions.length, 0);
+  },
+  { actions: ['send'] },
+);
+
+scenario(
+  'the panel of a chat says its account and searches only there, also in a narrow window',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Combinado, livraria!');
+    await second.receive('Vera', 'Combinado, oficina!');
+    const page = await world.open();
+    await page.resize(480, 640);
+    await chooseAccount(page, all);
+    await openHers(page, second.name);
+    await fits(page);
+    await page.click('button', vera);
+    const details = await page.find('region', 'Dados do contato');
+    await page.see(second.name, details);
+    await fits(page);
+
+    await page.click('button', 'Buscar', details);
+    const panel = await page.find('region', 'Buscar na conversa');
+    await page.see(second.name, panel);
+    await page.type('combinado,');
+    await page.find('button', /Combinado, oficina!/, panel);
+    assert.equal(await page.sees('Combinado, livraria!', panel), false);
+    await fits(page);
+    const searches = (account: typeof first) =>
+      account.commands.filter(({ command }) => command === 'search').length;
+    assert.deepEqual([searches(first), searches(second) > 0], [0, true]);
+  },
+);
+
+scenario('one account alone has no list of all', async (world) => {
+  const page = await world.open({ alone: true });
+  await page.find('button', new RegExp(`^${world.accounts[0].name}`));
+  assert.deepEqual(await page.all('button', new RegExp(all)), []);
+});

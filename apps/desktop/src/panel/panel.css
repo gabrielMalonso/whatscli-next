@@ -26,6 +26,14 @@
     padding: 0 var(--space-large);
   }
 
+  > header h2 {
+    flex: none;
+  }
+
+  > header .whose {
+    margin-left: auto;
+  }
+
   h2,
   h3 {
     font-size: var(--font-size-name);

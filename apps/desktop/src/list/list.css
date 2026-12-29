@@ -232,6 +232,21 @@
   padding: 0 var(--space);
 }
 
+/* Last, below the preview or the found message. */
+.row > .whose {
+  grid-column: 1 / -1;
+  height: var(--row-whose);
+}
+
+.row:has(> .avatar) > .whose {
+  grid-column: 2 / -1;
+}
+
+.row:has(> .whose) > .avatar {
+  grid-row: 1 / 4;
+  align-self: center;
+}
+
 .row:hover {
   background-color: var(--hover);
 }

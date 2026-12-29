@@ -1,5 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { Whose } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
@@ -10,12 +12,15 @@ import './composer.css';
 
 /** The text box of one chat. Only Enter or the button sends, once for each press. */
 export function Composer({
+  whose,
   writing,
   jid,
   box,
   authorOf,
   onSend,
 }: {
+  /** The account that answers, when it has to be said. It is that of the chat, always. */
+  whose: Named | null;
   writing: Writing;
   jid: string;
   /** For whoever opens the chat to give it the keyboard. */
@@ -96,6 +101,11 @@ export function Composer({
           </button>
         </div>
       )}
+      {whose && (
+        <p className="answers" id="answers">
+          Responder por <Whose part={whose} number />
+        </p>
+      )}
       <div className="writing">
         {/* The copy gives the box its height: measuring it would move the messages. */}
         <div className="field" data-text={`${text}\n`}>
@@ -104,6 +114,7 @@ export function Composer({
             rows={1}
             dir="auto"
             aria-label="Mensagem"
+            aria-describedby={whose ? 'answers' : undefined}
             placeholder="Digite uma mensagem"
             value={text}
             onChange={(event) => writing.write(jid, event.target.value)}
