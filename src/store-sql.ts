@@ -15,7 +15,7 @@ export const notResolvedEdit = `NOT EXISTS (
 export const talkedSql = `talked(jid) AS MATERIALIZED (
         SELECT stored.jid FROM (SELECT DISTINCT jid FROM messages) stored
         WHERE EXISTS (SELECT 1 FROM messages m ${deletionJoin}
-          WHERE m.jid=stored.jid AND person_message(COALESCE(d.audit_json,m.json))
+          WHERE m.jid=stored.jid AND last_message(COALESCE(d.audit_json,m.json))
             AND ${notResolvedEdit})
       ),`;
 
