@@ -99,6 +99,15 @@ function Details({
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<Member | null>(null);
   const [open, setOpen] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const place = useRef(0);
+  useLayoutEffect(() => {
+    if (open || !body.current) return;
+    body.current.scrollTop = place.current;
+    body.current
+      .querySelector<HTMLElement>('[data-last]')
+      ?.focus({ preventScroll: true });
+  }, [open]);
   const about = isPerson(jid) ? people.about(jid) : null;
   if (chosen && open)
     return (
@@ -115,7 +124,7 @@ function Details({
     );
   return (
     <Frame name={detailsName(jid)} whose={whose} onClose={onClose}>
-      <div className="body">
+      <div ref={body} className="body">
         <div className="card">
           <Avatar jid={jid} name={named ? title : null} />
           <h3 className={named ? undefined : 'unnamed'} dir="auto">
@@ -155,6 +164,7 @@ function Details({
             last={chosen}
             onQuery={setQuery}
             onChoose={(member) => {
+              place.current = body.current!.scrollTop;
               setChosen(member);
               setOpen(true);
             }}

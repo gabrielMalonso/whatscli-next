@@ -48,9 +48,9 @@ scenario(
       'Astronauta Pipoca',
       'Capitão Cenoura',
       'Engenheiro Girassol',
-      'Homem Biscoito',
       'Irmãs Tangerina',
       '~Pipa Vermelha | +1 202 555-0122',
+      'Vera dos Dois Balcões',
       '+1 202 555-0121',
       '+1 202 555-0124',
       'Contato sem nome',
@@ -71,10 +71,17 @@ scenario(
     const search = await page.find('searchbox', 'Pesquisar membros');
     await page.run((box) => (box as unknown as HTMLElement).focus(), search);
     await page.type('0124');
+    await page.gone('button', /^Baronesa Abacate Admin/);
     await page.click('button', '+1 202 555-0124');
     await page.see('Ainda não há conversa com este contato nesta conta.');
     await page.gone('button', 'Conversar');
     await backToGroup();
+    // The search is still there, and the keyboard on who was open.
+    assert.equal(
+      await page.run(() => document.activeElement!.textContent),
+      '+1 202 555-0124',
+    );
+    assert.deepEqual(await page.all('button', /^Baronesa Abacate Admin/), []);
     // By LID, with a chat under the number that WhatsApp gives beside it.
     await page.run(
       (box) => (box as unknown as HTMLInputElement).select(),

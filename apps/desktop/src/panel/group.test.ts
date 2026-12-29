@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ReadCommand } from '../bridge.ts';
 import { matching } from '../list/model.ts';
 import { chatWith, readGroup } from './group.ts';
 
+type Asked = Extract<ReadCommand, { command: 'messages' }>;
 const lid = '900000000000001@lid';
 const pn = '12025550101@s.whatsapp.net';
 const label = (field: string, value: string, jid: string) => ({
@@ -48,6 +50,11 @@ test('a member has a name, or a number that WhatsApp gave, never the digits of a
     number,
   ]);
   // The evidence contradicts itself: neither the name nor the number of the other address.
+  const { members } = readGroup({
+    participantCount: 1,
+    members: [{ jid: lid, pn, contact: contact('name', 'conflict') }],
+  });
+  assert.deepEqual(members![0]!.addresses, [lid]);
   assert.deepEqual(
     only({ jid: lid, pn, contact: contact('name', 'conflict') }),
     ['Contato sem nome', null],
@@ -127,14 +134,22 @@ test('a chat with a member is one with a message, under either address', async (
   const notice = { id: 'B', stubType: 1 };
   const having = (chats: Record<string, object[]>) =>
     chatWith(
-      (_account, command) =>
-        Promise.resolve(chats[(command as { jid: string }).jid] ?? []),
+      (_account, command) => {
+        const { jid, limit, offset } = command as Asked;
+        return Promise.resolve(
+          (chats[jid] ?? []).slice(offset, offset + limit),
+        );
+      },
       '12025550100',
       [lid, pn],
     );
   assert.equal(await having({ [lid]: [message] }), lid);
   assert.equal(await having({ [lid]: [notice], [pn]: [notice, message] }), pn);
   assert.equal(await having({ [lid]: [notice] }), null);
+  const page = Array.from({ length: 100 }, () => notice);
+  assert.equal(await having({ [lid]: [...page, ...page, message] }), lid);
+  // The runtime lists a chat with only a missed call too.
+  assert.equal(await having({ [pn]: [{ id: 'C', stubType: 40 }] }), pn);
   await assert.rejects(
     chatWith(() => Promise.reject(new Error('closed')), '1', [lid]),
   );

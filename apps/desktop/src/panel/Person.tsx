@@ -35,19 +35,23 @@ export function Person({
   useSyncExternalStore(people.subscribe, people.snapshot);
   const { jid, name, title, phone, conflict, addresses } = member;
   const id = account.account;
-  /** The address of the chat with them, or that there is none. */
-  const [chat, setChat] = useState<string | 'none' | 'failed' | null>(null);
+  /** Where the chat with them is, once known. */
+  const [chat, setChat] = useState<{ jid: string | null } | 'failed' | null>(
+    null,
+  );
+  const { status } = account;
   useEffect(() => {
     let wanted = true;
     people.want(addresses);
     chatWith(call, id, addresses).then(
-      (found) => wanted && setChat(found ?? 'none'),
+      (jid) => wanted && setChat({ jid }),
       () => wanted && setChat('failed'),
     );
     return () => {
       wanted = false;
     };
-  }, [people, id, addresses]);
+  }, [people, id, addresses, status]);
+  const place = typeof chat === 'object' ? chat?.jid : null;
   const about = addresses.map((address) => people.about(address)).find(Boolean);
   return (
     <Frame
@@ -70,7 +74,7 @@ export function Person({
           ) : (
             phone && phone !== title && <p>{phone}</p>
           )}
-          {chat === 'none' && (
+          {typeof chat === 'object' && chat?.jid === null && (
             <p>Ainda não há conversa com este contato nesta conta.</p>
           )}
           {chat === 'failed' && (
@@ -78,8 +82,8 @@ export function Person({
           )}
         </div>
         <div className="acts">
-          {chat?.includes('@') && (
-            <button type="button" onClick={() => onChat(chat)}>
+          {place && (
+            <button type="button" onClick={() => onChat(place)}>
               <Icon name="chat" /> Conversar
             </button>
           )}

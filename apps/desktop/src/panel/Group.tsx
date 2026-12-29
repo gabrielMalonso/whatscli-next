@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { parseInline } from '../conversation/format.ts';
@@ -96,19 +96,17 @@ export function Members({
 }: {
   members: readonly Member[];
   query: string;
-  /** The one that was open, which gets the keyboard back. */
+  /** The one that was open. */
   last: Member | null;
   onQuery: (query: string) => void;
   onChoose: (member: Member) => void;
 }) {
   const heading = membersName(members.length);
   const found = query.trim() ? matching(members, query.trim()) : members;
-  const button = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => button.current?.focus(), []);
   return (
     <div className="about members">
       <h4>{heading}</h4>
-      {members.length > many && (
+      {(members.length > many || query) && (
         <div className="search">
           <Icon name="search" />
           <input
@@ -129,9 +127,11 @@ export function Members({
           return (
             <li key={jid || members.indexOf(member)}>
               <button
-                ref={member === last ? button : undefined}
                 type="button"
                 className="hit"
+                data-last={
+                  (jid ? jid === last?.jid : member === last) || undefined
+                }
                 onClick={() => onChoose(member)}
               >
                 <Avatar jid={jid} name={name} />

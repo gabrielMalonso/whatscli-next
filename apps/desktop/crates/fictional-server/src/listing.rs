@@ -148,10 +148,13 @@ impl World {
             let chat = self.chats.iter().find(|chat| chat.jid == jid);
             chat.map_or(Value::Null, |chat| chat.contact.clone())
         };
-        let mut members: Vec<Value> = [9, 2, 21, 7, 1, 5, 3, 8]
+        let mut members: Vec<Value> = [9, 2, 21, 7, 1, 5, 3]
             .map(|person| pn(self.base + person))
+            .into_iter()
+            // She writes to both accounts.
+            .chain([pn(190)])
             .map(|jid| json!({ "jid": jid, "contact": known(&jid) }))
-            .into();
+            .collect();
         members[1]["admin"] = json!("admin");
         members[3]["admin"] = json!("creator");
         let own = pn(self.base);
