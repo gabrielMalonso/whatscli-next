@@ -283,6 +283,8 @@ export function List({
     /** The key of that chat. */
     of?: string;
   } | null>(null);
+  /** The button that opened a menu can end in a click, which would open the chat or archive it. */
+  const forMenu = useRef(false);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
     null,
@@ -425,6 +427,7 @@ export function List({
         onClick={() => pick(item)}
         onContextMenu={(event) => {
           event.preventDefault();
+          forMenu.current = true;
           openMenu(item, { x: event.clientX, y: event.clientY });
         }}
       >
@@ -528,6 +531,13 @@ export function List({
         aria-label={model.starred ? 'Mensagens favoritas' : 'Conversas'}
         aria-activedescendant={activeId}
         tabIndex={0}
+        onMouseDownCapture={() => {
+          forMenu.current = false;
+        }}
+        onClickCapture={(event) => {
+          // One made by a key counts no clicks.
+          if (forMenu.current && event.detail) event.stopPropagation();
+        }}
         onScroll={(event) => {
           model.scrolled(event.currentTarget.scrollTop);
           setTop(floor(event.currentTarget.scrollTop));

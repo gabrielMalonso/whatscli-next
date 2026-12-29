@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { until } from './until.ts';
+import type { Visits } from './visits.ts';
 
 /**
  * The commands that only read: `ReadCommand` in `crates/bridge/src/protocol.rs`, and `download` in
@@ -34,6 +35,8 @@ type Runtime = { write: (line: string) => void; output: () => string };
 export class Account {
   /** Every command the app sent, in order. */
   readonly commands: Command[] = [];
+  /** Those with which the app read a chat because the person saw it. See `Visits`. */
+  readonly seen: Command[] = [];
   readonly name: string;
   readonly number: string;
   /** The account's data directory, as the app knows it. */
@@ -41,6 +44,7 @@ export class Account {
   private readonly runtime: Runtime;
   private readonly index: 1 | 2;
   private readonly target: string;
+  private readonly visits: Visits;
   private server: Server | null = null;
   /** Each open connection of the app, and what it asked for. */
   private readonly sockets = new Map<Socket, Command | null>();
@@ -56,7 +60,10 @@ export class Account {
     settings: { name: string; expectAccount: string; dataDir: string },
     directory: string,
     runtime: Runtime,
+    /** Of all the accounts, because one chat is on screen. */
+    visits: Visits,
   ) {
+    this.visits = visits;
     this.index = index;
     this.name = settings.name;
     this.number = settings.expectAccount;
@@ -66,10 +73,15 @@ export class Account {
     mkdirSync(directory, { mode: 0o700 });
   }
 
-  /** The commands that do something in WhatsApp. A `reupload` asks the phone for a file. */
+  /**
+   * The commands that do something in WhatsApp, but for `seen`. A `reupload` asks the phone for a
+   * file.
+   */
   get actions(): Command[] {
     return this.commands.filter(
-      ({ command, reupload }) => !reads.has(command) || reupload === true,
+      (one) =>
+        (!reads.has(one.command) || one.reupload === true) &&
+        !this.seen.includes(one),
     );
   }
 
@@ -141,6 +153,7 @@ export class Account {
       if (end < 0) return;
       const command = JSON.parse(first.toString('utf8', 0, end)) as Command;
       this.commands.push(command);
+      if (this.visits.explain(this.number, command)) this.seen.push(command);
       this.sockets.set(client, command);
       const lost = this.cut === command.command;
       if (lost) this.cut = null;

@@ -276,6 +276,8 @@ scenario(
       page.rightClick(await findChat(page, /^Dona Marmota/));
     await openMenu();
     await page.find('menuitem', 'Marcar como lida');
+    // The menu alone opens no chat, which would read it.
+    assert.deepEqual(await page.all('region', 'Dona Marmota'), []);
     await account.receive('Dona', 'Espere');
     await page.see('Espere');
     await page.click('menuitem', 'Marcar como lida');
@@ -323,6 +325,12 @@ scenario(
         await row(),
       );
     const before = await wide();
+    // With the right button too, it is only the menu that opens.
+    await page.rightClick(await button('Marcar como lida'));
+    await page.find('menuitem', 'Arquivar');
+    await page.press('Escape');
+    await page.gone('menuitem', 'Arquivar');
+    assert.deepEqual(account.actions, []);
     const read = await button('Marcar como lida');
     assert.equal(await wide(), before, 'the second line gets no shorter');
     // The name of the row, for a screen reader, keeps the time.

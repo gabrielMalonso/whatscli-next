@@ -436,6 +436,130 @@ test('a message that comes with the confirmation is in the lists, whichever is r
   }
 });
 
+test('a chat that was seen is read at once and once, and nothing is ever said of it', async () => {
+  const said = ({ doing, marking }: World) => [
+    doing.word(),
+    doing.undo(),
+    doing.problems(),
+    marking.waiting,
+  ];
+  const nothing = [null, null, [], false];
+  const world = setup([chatOf(0, { unread: true }), chatOf(1)]);
+  const { main, marking, state } = world;
+  await world.ready();
+  marking.saw(rowOf(main, 0));
+  assert.equal(rows(world), '0 1');
+  assert.equal(world.count(), 0);
+  await settle();
+  assert.deepEqual(
+    world.asked.map(({ key: _, ...command }) => command),
+    [
+      {
+        command: 'mark-read',
+        jid: jidOf(0),
+        value: true,
+        ifLatestIncoming: 'm0',
+        queued: true,
+      },
+    ],
+  );
+  assert.deepEqual(said(world), nothing);
+  // A message meanwhile, and then the runtime gives up.
+  Object.assign(world.chats[0]!, { incoming: 'new', unread: true });
+  await world.event();
+  assert.equal(rows(world), '0! 1');
+  world.stop('newer-incoming');
+  await world.event();
+  assert.deepEqual(said(world), nothing);
+
+  for (const fails of [
+    { sent: 'no', code: 'PRECONDITION_FAILED', reason: 'newer-incoming' },
+    { code: 'TIMEOUT' },
+  ]) {
+    state.fails = fails;
+    marking.saw(rowOf(main, 0));
+    assert.equal(rows(world), '0 1');
+    await settle();
+    assert.equal(rows(world), '0! 1');
+    assert.deepEqual(said(world), nothing);
+  }
+  assert.equal(world.asked.length, 3);
+});
+
+test('the word of another chat stays, with its undo, when one is seen', async () => {
+  const world = setup([chatOf(0, { unread: true }), chatOf(1)]);
+  const { main, marking, doing } = world;
+  await world.ready();
+  marking.mark(rowOf(main, 1), 'archive', true, true, same);
+  marking.saw(rowOf(main, 0));
+  assert.equal(doing.word(), 'Conversa arquivada');
+  doing.undo()!();
+  assert.equal(rows(world), '0 1');
+});
+
+test('the open chat stays among the unread ones until another is opened', async () => {
+  const world = setup([
+    chatOf(0, { unread: true }),
+    chatOf(1, { unread: true }),
+    chatOf(2, { unread: true, pinnedAt: 5 }),
+    chatOf(3),
+  ]);
+  const { main, all, marking } = world;
+  const open = (index: number) => {
+    main.openChat(jidOf(index));
+    all.openChat(account, jidOf(index));
+    // Drawn, as on the screen.
+    return rows(world);
+  };
+  const read = async () => {
+    marking.saw(main.rowOf(main.opened!.jid)!);
+    while (world.next()) {
+      world.confirm();
+      await world.event();
+    }
+    await world.ready();
+  };
+  const settled = async () => {
+    await world.event();
+    await world.ready();
+  };
+  main.choose('unread');
+  all.choose('unread');
+  await world.ready();
+  assert.equal(rows(world), '2*! 0! 1!');
+  assert.equal(open(1), '2*! 0! 1!');
+  marking.saw(rowOf(main, 1));
+  assert.equal(rows(world), '2*! 0! 1');
+  await settle();
+  world.confirm();
+  await settled();
+  assert.equal(rows(world), '2*! 0! 1');
+  // What is said there now takes it up, as everywhere.
+  Object.assign(world.chats[1]!, { at: 2000 });
+  await settled();
+  assert.equal(rows(world), '2*! 1 0!');
+  assert.equal(open(2), '2*! 0!');
+  await read();
+  assert.equal(rows(world), '2* 0!');
+  // Read on the phone.
+  open(0);
+  world.chats[0]!.unread = false;
+  await settled();
+  assert.equal(rows(world), '0');
+  // Archived, it is not there any more.
+  marking.mark(rowOf(main, 0), 'archive', true, true, same);
+  assert.equal(rows(world), '');
+  // One that was read already as it was opened does not come.
+  open(3);
+  await settled();
+  assert.equal(rows(world), '');
+  for (const list of [main, all]) list.choose('all');
+  await world.ready();
+  for (const list of [main, all]) list.choose('unread');
+  await world.ready();
+  assert.equal(rows(world), '');
+});
+
 test('nothing waits of an account that was turned off or taken out', async () => {
   for (const off of [true, false]) {
     const world = setup([chatOf(0), chatOf(1)]);
