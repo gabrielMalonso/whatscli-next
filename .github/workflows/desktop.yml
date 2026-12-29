@@ -90,11 +90,24 @@ jobs:
       - name: Install the Rust version of rust-toolchain.toml
         run: rustup toolchain install
 
+      # With it, `pnpm build` asks nothing of the network. A new font changes the script.
+      - name: Keep the font with the emoji
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/desktop/src/fonts/emoji.ttf
+          key: emoji-font-${{ hashFiles('apps/desktop/scripts/emoji-font.ts') }}
+          enableCrossOsArchive: true
+
       - name: Lint, format, types, tests and app lint
         run: pnpm verify
 
       - name: Build the app
         run: pnpm app:build
+
+      # Linux does it in the end-to-end tests.
+      - name: Check that Apple's font draws no emoji
+        if: runner.os == 'macOS'
+        run: node scripts/emoji-macos.ts
 
       - name: Build the fictional server
         if: runner.os == 'Linux'

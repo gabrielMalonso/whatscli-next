@@ -5,8 +5,10 @@
 import { readdirSync, statSync } from 'node:fs';
 
 const limits = { '.js': 540_000, '.css': 100_000 };
-/** The letters load before anything is drawn. See `src/fonts/README.md`. */
-const kinds = { ...limits, '.woff2': 45_000 };
+/**
+ * The letters load before anything is drawn, and the emoji just after. See `src/fonts/README.md`.
+ */
+const kinds = { ...limits, '.woff2': 45_000, '.ttf': 15_250_000 };
 /**
  * The noise filter counts apart: the content policy lets the page fetch no `.wasm`, so it is text
  * in a file of its own, which loads only to record with the setting on. Vite ends the name with a
