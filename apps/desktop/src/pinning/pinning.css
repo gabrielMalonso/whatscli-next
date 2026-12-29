@@ -29,7 +29,7 @@
   }
 
   &:hover .open,
-  .open:focus-visible {
+  .open:is(:focus-visible, [aria-expanded='true']) {
     opacity: 1;
   }
 

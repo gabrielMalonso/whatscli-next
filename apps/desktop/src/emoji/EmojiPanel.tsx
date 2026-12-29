@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react';
+import type { KeyboardEvent, SyntheticEvent } from 'react';
 import { Floating } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { composing } from '../conversation/typing.ts';
@@ -197,13 +197,11 @@ function Skins({
 export function EmojiPanel({
   kind,
   at,
-  opener,
   onPick,
   onClose,
 }: {
   kind: Kind;
   at: MenuPlace;
-  opener?: RefObject<HTMLElement | null>;
   onPick: (text: string) => void;
   onClose: () => void;
 }) {
@@ -425,7 +423,8 @@ export function EmojiPanel({
       label="Emojis"
       className={small ? 'emojis small' : 'emojis'}
       at={at}
-      {...(opener && { opener })}
+      // In the text box, it is over what scrolls and beside what does not.
+      stays={!small}
       onClose={onClose}
       onKey={() => {}}
     >
@@ -446,6 +445,7 @@ export function EmojiPanel({
               <button
                 key={icon}
                 type="button"
+                className="only-icon"
                 role="tab"
                 aria-label={title}
                 title={title}
@@ -487,6 +487,7 @@ export function EmojiPanel({
           {query && (
             <button
               type="button"
+              className="only-icon"
               aria-label="Limpar busca"
               tabIndex={-1}
               onClick={() => {

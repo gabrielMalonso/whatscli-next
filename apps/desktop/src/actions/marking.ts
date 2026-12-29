@@ -26,6 +26,8 @@ type Asked = {
   retract: () => void;
   /** The runtime has it, and goes on trying by itself. */
   queued: boolean;
+  /** Nobody asked for it, so nothing is said of it, also when it did not happen. */
+  quiet: boolean;
 };
 
 /**
@@ -72,7 +74,7 @@ export class Marking {
 
   /** Whether closing the app now would leave something without being asked. */
   get waiting(): boolean {
-    return this.line.length > 0;
+    return this.line.some(({ key }) => this.asked.get(key)?.quiet !== true);
   }
 
   /**
@@ -128,6 +130,27 @@ export class Marking {
     );
   }
 
+  /**
+   * Reads the open chat, whose newest message the person has just seen: see `Seen`. It goes as
+   * the marks above, once and with the same guard, but without a word.
+   */
+  saw(chat: ChatRow): void {
+    const { jid, latestIncoming } = chat;
+    if (latestIncoming === undefined) return;
+    this.ask(
+      {
+        command: 'mark-read',
+        key: newKey(),
+        jid,
+        value: true,
+        ifLatestIncoming: latestIncoming,
+        queued: true,
+      },
+      chat,
+      { verb: '', done: '', retract: () => {}, quiet: true },
+    );
+  }
+
   /** Pins a chat at the top of the list, or unpins it, which can be undone for a moment. */
   pin(chat: ChatRow, value: boolean, online: boolean): void {
     this.start(
@@ -152,6 +175,20 @@ export class Marking {
       return this.doing.warn(
         `Não deu para ${verb}: sem conexão com o WhatsApp.`,
       );
+    this.ask(command, chat, {
+      verb,
+      done,
+      retract: this.doing.confirm(done, undo),
+      quiet: false,
+    });
+  }
+
+  /** On screen at once, and in line for the runtime. */
+  private ask(
+    command: Command,
+    chat: ChatRow,
+    words: Pick<Asked, 'verb' | 'done' | 'retract' | 'quiet'>,
+  ): void {
     const { key, value } = command;
     const [kind, shown] = (
       {
@@ -164,13 +201,7 @@ export class Marking {
     // What it took the place of is of no interest any more, whatever becomes of it.
     for (const old of this.asked.keys())
       if (!this.pending.waiting(old)) this.asked.delete(old);
-    this.asked.set(key, {
-      verb,
-      title: chat.title,
-      done,
-      retract: this.doing.confirm(done, undo),
-      queued: false,
-    });
+    this.asked.set(key, { ...words, title: chat.title, queued: false });
     this.line.push(command);
     if (this.asking) this.onWaiting();
     else void this.askAll();
@@ -251,7 +282,7 @@ export class Marking {
     this.pending.settle(key);
     // A message can have come with the end of it, in a page that was asked for just before.
     this.reread();
-    if (late && !change.overtaken) {
+    if (late && !change.overtaken && !asked.quiet) {
       asked.retract();
       this.doing.warn(
         `${asked.done}, mas chegou mensagem nova depois: “${asked.title}”.`,
@@ -271,7 +302,7 @@ export class Marking {
     else {
       this.pending.drop(key);
       asked.retract();
-      this.explain(asked.verb, change.kind, refusal);
+      if (!asked.quiet) this.explain(asked.verb, change.kind, refusal);
     }
     this.reread();
   }
@@ -298,7 +329,7 @@ export class Marking {
   /** The chat is in sight again. What the runtime says later of the change adds nothing. */
   private overtaken({ key, kind }: PendingChange): void {
     const asked = this.asked.get(key);
-    if (!asked) return;
+    if (!asked || asked.quiet) return;
     asked.retract();
     const back = kind === 'archived' ? 'voltou' : 'segue não lida';
     this.doing.warn(`“${asked.title}” ${back}: chegou mensagem nova.`);

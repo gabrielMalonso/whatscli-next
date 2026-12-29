@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { Menu } from '../actions/Menu.tsx';
+import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import './sending.css';
@@ -48,15 +49,12 @@ export function Add({
     <>
       <button
         type="button"
-        className="add"
+        className="add only-icon"
         aria-label={label}
         title={label}
-        aria-haspopup="menu"
+        {...opens('menu')}
         disabled={disabled}
-        onClick={(event) => {
-          const { left, top } = event.currentTarget.getBoundingClientRect();
-          setAt({ x: left, y: top });
-        }}
+        onClick={({ currentTarget }) => setAt(below(currentTarget))}
       >
         <Icon name="attach" />
       </button>

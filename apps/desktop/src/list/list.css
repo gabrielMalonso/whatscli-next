@@ -55,17 +55,6 @@
     padding: var(--space);
     border: 0;
     border-radius: var(--radius-small);
-    background: none;
-    color: var(--text-soft);
-  }
-
-  button:enabled:hover {
-    background: var(--hover);
-    color: var(--text);
-  }
-
-  button:disabled {
-    opacity: 0.5;
   }
 
   /* Their drawings, not the room around them, stand at the edges. */
@@ -83,8 +72,18 @@
     align-items: center;
     margin-left: calc(var(--space) / -2);
     padding: calc(var(--space) / 8) calc(var(--space) / 2);
+    background: none;
+    color: var(--text-soft);
     font: inherit;
     font-size: var(--font-size-small);
+  }
+
+  .filter:hover {
+    background: var(--hover);
+  }
+
+  .filter:is(:hover, [aria-expanded='true']) {
+    color: var(--text);
   }
 
   /* Only some of the chats are there. */
@@ -154,12 +153,6 @@
   padding: calc(var(--space) / 2);
   border: 0;
   border-radius: var(--radius-small);
-  background: none;
-  color: inherit;
-}
-
-.search button:hover {
-  color: var(--text);
 }
 
 .notice button {
@@ -434,13 +427,6 @@
     padding: calc(var(--space) / 2);
     border: 0;
     border-radius: var(--radius-small);
-    background: none;
-    color: var(--text-calm);
-  }
-
-  button:hover {
-    background: var(--selected);
-    color: var(--text);
   }
 }
 
@@ -455,8 +441,8 @@
   transition: opacity var(--time-over);
 }
 
-.row:not(:hover) .when:not(.reached) > .acts,
-.list:not(:focus-within) .row:not(:hover) .when > .acts {
+.row:not(:hover) .when:not(.reached, .held) > .acts,
+.list:not(:focus-within) .row:not(:hover) .when:not(.held) > .acts {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -467,6 +453,7 @@
 }
 
 .row:hover .acts + time,
+.held > .acts + time,
 .list:focus-within .reached > .acts + time {
   opacity: 0;
 }
@@ -636,6 +623,12 @@
   height: var(--mark);
   border-radius: var(--radius-mark);
   background: var(--main);
+}
+
+/* In a row it is as large with a number as without one. */
+.marks > .mark {
+  width: var(--count);
+  height: var(--count);
 }
 
 .mark.counted {

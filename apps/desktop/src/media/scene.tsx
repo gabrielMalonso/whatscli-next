@@ -136,7 +136,12 @@ export function Arriving({
       ) : (
         <span className="size">Aguardando a conexão da conta</span>
       )}
-      <button type="button" aria-label="Cancelar" onClick={onCancel}>
+      <button
+        type="button"
+        className="only-icon"
+        aria-label="Cancelar"
+        onClick={onCancel}
+      >
         <Icon name="close" />
       </button>
     </span>

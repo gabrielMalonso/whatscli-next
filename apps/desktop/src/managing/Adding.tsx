@@ -94,7 +94,7 @@ function Adding({
         {!linked && (failure || step.step !== 'linking') && (
           <button
             type="button"
-            className="leave"
+            className="leave only-icon"
             aria-label="Fechar"
             title="Fechar"
             onClick={() => void close()}

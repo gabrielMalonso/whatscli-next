@@ -154,14 +154,16 @@ scenario(
     );
     await inConversation(page, vera);
 
+    // Seen on screen, it was read by then.
+    await until('the mark', () => second.seen.length === 1);
     await openFinder(page);
-    await page.type('marcar como lida');
-    await chosen(page, 'Marcar como lida');
+    await page.type('marcar como');
+    await chosen(page, 'Marcar como não lida');
     await page.press('Enter');
-    await page.see(`${second.name}: Conversa marcada como lida`);
+    await page.see(`${second.name}: Conversa marcada como não lida`);
     assert.deepEqual(
       second.actions.map(({ command, value }) => [command, value]),
-      [['mark-read', true]],
+      [['mark-read', false]],
     );
     assert.deepEqual(first.actions, []);
 

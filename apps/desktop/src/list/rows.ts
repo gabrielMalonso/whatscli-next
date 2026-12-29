@@ -27,8 +27,6 @@ export type ChatRow = {
   /** Read and archive state as last asked for, by a person or an agent, else as observed. */
   unread: boolean | null;
   archived: boolean | null;
-  /** When a read chat was read, in seconds, or null when the runtime does not say it. */
-  readAt: number | null;
   /** How many messages are unread, when the runtime knows. */
   unreadMessages: Unread | null;
   /** When it was pinned, or null when it is not or nobody said. */
@@ -41,6 +39,8 @@ export type ChatRow = {
   shownAt: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
   latestIncoming: string | null | undefined;
+  /** It is the last one stored, and others are newer by their time. */
+  incomingIsOld?: boolean;
   last: {
     id: string;
     fromMe: boolean;
@@ -120,15 +120,6 @@ function unreadOf(value: unknown): Unread | null {
     : null;
 }
 
-/** By another device of the account, or by a mark of this app or of an agent. */
-function readTimeOf(row: Record<string, unknown>): number | null {
-  const marked = number(record(row.unreadBasis)?.at);
-  return (
-    number(record(row.readObservation)?.readAt) ??
-    (marked === null ? null : marked / 1000)
-  );
-}
-
 /** Null for what WhatsApp Web does not list: chats with only system notices, status posts. */
 function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
   const last = record(row.lastMessage);
@@ -159,7 +150,6 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     conflict: contact?.mapping === 'conflict',
     unread,
     unreadMessages: unread ? unreadOf(row.unreadMessages) : null,
-    readAt: unread === false ? readTimeOf(row) : null,
     archived: asked(pending?.archived) ?? flag(row.archived),
     pinnedAt: number(row.pinnedAt),
     timestamp,
@@ -173,6 +163,7 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
       row.latestIncoming === null
         ? null
         : (text(record(row.latestIncoming)?.id) ?? undefined),
+    incomingIsOld: record(row.latestIncoming)?.notNewestByTimestamp === true,
     last: {
       id,
       fromMe: last.fromMe === true,

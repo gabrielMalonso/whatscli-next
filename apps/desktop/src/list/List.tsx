@@ -8,11 +8,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 import { describe, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
+import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import type { Color } from '../bridge.ts';
 import { command, composing } from '../conversation/typing.ts';
@@ -30,7 +31,6 @@ import { Moves } from './moves.ts';
 import { firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
-import { onMinute } from './Wait.tsx';
 import { Widths } from './widths.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
@@ -190,12 +190,8 @@ export function List({
 
   useEffect(() => model.show(), [model]);
   useEffect(() => {
-    const stop = onMinute(model.refreshTime);
-    window.addEventListener('focus', model.refreshTime);
-    return () => {
-      stop();
-      window.removeEventListener('focus', model.refreshTime);
-    };
+    window.addEventListener('focus', model.refreshDay);
+    return () => window.removeEventListener('focus', model.refreshDay);
   }, [model]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
@@ -279,17 +275,22 @@ export function List({
     at: MenuPlace;
     /** Of the account of its chat. */
     color?: Color;
+    /** The key of that chat. */
+    of?: string;
   } | null>(null);
+  /** The button that opened a menu can end in a click, which would open the chat or archive it. */
+  const forMenu = useRef(false);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
     null,
   );
-  const openTimes = (chat: ChatRow, part: Part, at: MenuPlace) =>
+  const openTimes = (item: ChatItem, part: Part, at: MenuPlace) =>
     setMenu({
       label: 'Adiar',
-      items: snoozeItems(chat, part),
+      items: snoozeItems(item.chat, part),
       at,
       color: part.color,
+      of: item.key,
     });
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
@@ -301,10 +302,11 @@ export function List({
       {
         icon: 'clock',
         label: 'Adiar',
-        run: () => openTimes(chat, part, at),
+        run: () => openTimes(item, part, at),
       },
     ]);
-    if (items.length) setMenu({ label: 'Conversa', items, at, color });
+    if (items.length)
+      setMenu({ label: 'Conversa', items, at, color, of: item.key });
   };
   /** Out of the starred messages. */
   const leave = () => {
@@ -420,6 +422,7 @@ export function List({
         onClick={() => pick(item)}
         onContextMenu={(event) => {
           event.preventDefault();
+          forMenu.current = true;
           openMenu(item, { x: event.clientX, y: event.clientY });
         }}
       >
@@ -433,11 +436,12 @@ export function List({
                 part={part}
                 reached={byKeys && index === active}
                 box={box}
-                onSnooze={(at) => openTimes(item.chat, part, at)}
+                onSnooze={(at) => openTimes(item, part, at)}
                 onMenu={(at) => openMenu(item, at)}
               />
             }
             reached={byKeys && index === active}
+            held={!!menu?.at.opener && menu.of === item.key}
             number={
               showNumbers && numbered.includes(item)
                 ? `${command}${numbered.indexOf(item) + 1}`
@@ -469,7 +473,6 @@ export function List({
         parts={parts}
         filter={model.filter}
         count={countIn(model.filter, unread)}
-        filtering={menu?.label === filterName}
         starred={model.starred}
         onBack={leave}
         onFilter={(at) =>
@@ -523,6 +526,13 @@ export function List({
         aria-label={model.starred ? 'Mensagens favoritas' : 'Conversas'}
         aria-activedescendant={activeId}
         tabIndex={0}
+        onMouseDownCapture={() => {
+          forMenu.current = false;
+        }}
+        onClickCapture={(event) => {
+          // One made by a key counts no clicks.
+          if (forMenu.current && event.detail) event.stopPropagation();
+        }}
         onScroll={(event) => {
           model.scrolled(event.currentTarget.scrollTop);
           setTop(floor(event.currentTarget.scrollTop));
@@ -631,18 +641,13 @@ export function List({
   );
 }
 
-/** Where a menu opens: below its button. */
-const below = ({ currentTarget }: MouseEvent): MenuPlace => {
-  const { left, bottom } = currentTarget.getBoundingClientRect();
-  return { x: left, y: bottom };
-};
+type ChatItem = Extract<Item, { type: 'chat' }>;
 
 /** Whose list this is, what it shows of it, and what else it can show. */
 function Heading({
   parts,
   filter,
   count,
-  filtering,
   starred,
   onBack,
   onFilter,
@@ -652,8 +657,6 @@ function Heading({
   parts: readonly Part[];
   filter: Filter;
   count: string | undefined;
-  /** The menu of the filters is open. */
-  filtering: boolean;
   starred: boolean;
   onBack: () => void;
   onFilter: (at: MenuPlace) => void;
@@ -674,7 +677,12 @@ function Heading({
   return (
     <header>
       {starred && (
-        <button type="button" aria-label="Voltar às conversas" onClick={onBack}>
+        <button
+          type="button"
+          className="only-icon"
+          aria-label="Voltar às conversas"
+          onClick={onBack}
+        >
           <Icon name="back" />
         </button>
       )}
@@ -700,9 +708,8 @@ function Heading({
               aria-label={[`${filterName}: ${called}`, count]
                 .filter(Boolean)
                 .join(', ')}
-              aria-haspopup="menu"
-              aria-expanded={filtering}
-              onClick={(event) => onFilter(below(event))}
+              {...opens('menu')}
+              onClick={(event) => onFilter(below(event.currentTarget))}
             >
               {called}
               {count && <span className="number">{count}</span>}
@@ -713,6 +720,7 @@ function Heading({
       </div>
       <button
         type="button"
+        className="only-icon"
         aria-label="Buscar"
         title={`Buscar (${command}K)`}
         disabled={recording}
@@ -725,10 +733,11 @@ function Heading({
       {!starred && (
         <button
           type="button"
+          className="only-icon"
           aria-label="Mais opções"
           title="Mais opções"
-          aria-haspopup="menu"
-          onClick={(event) => onOptions(below(event))}
+          {...opens('menu')}
+          onClick={(event) => onOptions(below(event.currentTarget))}
         >
           <Icon name="options" />
         </button>

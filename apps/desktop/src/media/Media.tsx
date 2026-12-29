@@ -8,6 +8,7 @@ import { Text } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
 import { recordings } from '../recording/all.ts';
 import { Document, DocumentViewer } from './Document.tsx';
+import { enlarge } from './enlarge.ts';
 import { goBack, growFrom } from './grow.ts';
 import { inPlace, ratioOf } from './look.ts';
 import {
@@ -307,6 +308,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         <button
           ref={close}
           type="button"
+          className="only-icon"
           aria-label="Fechar"
           onClick={(event) => {
             leave();
@@ -318,7 +320,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       </header>
       <button
         type="button"
-        className="before"
+        className="before only-icon"
         aria-label={go ? 'Anterior' : 'Foto anterior'}
         disabled={before === undefined}
         onClick={() => goTo('older')}
@@ -343,7 +345,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       )}
       <button
         type="button"
-        className="after"
+        className="after only-icon"
         aria-label={go ? 'Próxima' : 'Próxima foto'}
         disabled={after === undefined}
         onClick={() => goTo('newer')}
@@ -356,5 +358,13 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
 
 function Large({ message }: { message: Message }) {
   const { url, onError, pending } = useImage(message, true);
-  return url ? <img src={url} alt="Foto" onError={onError} /> : pending;
+  const photo = useRef<HTMLImageElement>(null);
+  useEffect(() => (url ? enlarge(photo.current!) : undefined), [url]);
+  if (!url) return pending;
+  return (
+    <>
+      <img ref={photo} src={url} alt="Foto" onError={onError} />
+      <span className="percent" aria-hidden />
+    </>
+  );
 }

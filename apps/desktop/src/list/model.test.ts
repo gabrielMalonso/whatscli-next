@@ -347,7 +347,7 @@ test('previews are read for the rows on screen, and again only while they can ch
   // Read messages from long ago no longer change.
   model.change();
   await rest();
-  assert.deepEqual(take(), ['chats 0', 'pinned', 'unread 0']);
+  assert.deepEqual(take(), ['unread 0', 'chats 0', 'pinned']);
   // Unless they are deleted.
   rows[2]!.deleted = true;
   model.change();
@@ -475,7 +475,7 @@ test('at midnight the chats go under the headings of the new day', async () => {
   await rest();
   assert.deepEqual(texts(model), ['Hoje']);
   now = new Date(2026, 11, 29, 0, 10);
-  model.refreshTime();
+  model.refreshDay();
   assert.deepEqual(texts(model), ['Ontem']);
   assert.deepEqual(jids(model), ['1@g.us']);
 });

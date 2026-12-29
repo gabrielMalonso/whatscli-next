@@ -13,7 +13,7 @@ import './recording.css';
 export const Tool = ({
   icon,
   label,
-  className = 'tool',
+  className = 'tool only-icon',
   disabled = false,
   onClick,
 }: {

@@ -79,6 +79,98 @@ scenario(
 );
 
 scenario(
+  'an open photo is enlarged and dragged without closing, and Esc takes it back before it closes',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1200, 900);
+    const row = await goTo(page, chat, 'Uma foto com');
+    await page.click('button', 'Abrir a foto', row);
+    await seesPhoto(page, await page.find('dialog', 'Foto'));
+    /** Where it is drawn, once it stopped, and the room it has. */
+    const still = async () => {
+      const now = () =>
+        page.run(() => {
+          const photo = document.querySelector('.viewer figure > img')!;
+          const [box, room] = [photo, photo.parentElement!].map((element) => {
+            const { left, right, top, bottom } =
+              element.getBoundingClientRect();
+            return { left, right, top, bottom, width: right - left };
+          });
+          return { box: box!, room: room! };
+        });
+      let before = '';
+      return until('the photo to stop', async () => {
+        await page.drawn();
+        const place = await now();
+        const stopped = JSON.stringify(place) === before;
+        before = JSON.stringify(place);
+        return stopped && place;
+      });
+    };
+    const fits = (await still()).box;
+    /** What part of the photo is there, from its left edge. */
+    const under = ({ left, width }: typeof fits, x: number) =>
+      (x - left) / width;
+    const x = Math.round(fits.left + fits.width / 4);
+    const y = Math.round((fits.top + fits.bottom) / 2);
+
+    // By hand: the wheel of the driver does not say which keys are down.
+    await page.run(
+      (clientX, clientY) =>
+        document.querySelector('.viewer figure > img')!.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -100,
+            ctrlKey: true,
+            clientX,
+            clientY,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      x,
+      y,
+    );
+    const turned = (await still()).box;
+    assert.ok(turned.width > fits.width * 1.1, JSON.stringify(turned));
+    assert.ok(Math.abs(under(turned, x) - under(fits, x)) < 0.01);
+    await page.press('Control', '0');
+    assert.deepEqual((await still()).box, fits);
+
+    await page.clickAt(x, y, 2);
+    assert.ok((await still()).box.width > fits.width * 2);
+    // From under the bar, as far as it goes.
+    await page.point({ x, y: 30 }, 'down');
+    await page.point({ x: 1190, y: 890 });
+    await page.point({ x: 1190, y: 890 }, 'up');
+    const { box, room } = await still();
+    assert.ok(Math.abs(box.left - room.left) < 1, JSON.stringify(box));
+
+    // On a Mac, a click on the bar comes only later: a drag that ends there is none either.
+    const onMac = (on: boolean) =>
+      page.run(
+        (on) => document.documentElement.classList.toggle('window-buttons', on),
+        on,
+      );
+    await onMac(true);
+    await page.point({ x, y }, 'down');
+    await page.point({ x, y: 30 });
+    await page.point({ x, y: 30 }, 'up');
+    await page.run(() => {
+      setTimeout(() => (document.body.dataset.later = 'yes'), 400);
+    });
+    await until('what comes after that click', () =>
+      page.run(() => document.body.dataset.later === 'yes'),
+    );
+    await onMac(false);
+
+    await page.press('Escape');
+    assert.deepEqual((await still()).box, fits);
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+  },
+);
+
+scenario(
   'one voice message plays at a time, and stops with its chat',
   async (world) => {
     const page = await world.open();

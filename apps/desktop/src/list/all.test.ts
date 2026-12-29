@@ -252,6 +252,34 @@ test('filters are of every account, and leave the list of each one alone', async
   hide();
 });
 
+test('a chat that was opened and read leaves the unread ones with the next, also of another account', async () => {
+  const chats = {
+    [one]: [{ jid: vera, at: 50, unread: true }],
+    [two]: [{ jid: vera, at: 40, unread: true }],
+  };
+  const { lists, list } = setup(chats);
+  list.show();
+  list.choose('unread');
+  const ready = async () => {
+    await settle();
+    list.look(0, 10);
+    await settle();
+  };
+  await ready();
+  assert.deepEqual(shown(list), ['1 50', '2 40']);
+  list.openChat(one, vera);
+  assert.deepEqual(shown(list), ['1 50', '2 40']);
+  chats[one]![0]!.unread = false;
+  lists.receive({ type: 'changed', account: one });
+  await ready();
+  assert.deepEqual(shown(list), ['1 50', '2 40']);
+  list.openChat(two, vera);
+  assert.deepEqual(shown(list), ['2 40']);
+  // The first is opened again as any other.
+  list.openChat(one, vera);
+  assert.deepEqual([list.opened?.account, list.opened?.jid], [one, vera]);
+});
+
 test('a search finds chats and messages of every account', async (t: TestContext) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { lists, list } = setup({

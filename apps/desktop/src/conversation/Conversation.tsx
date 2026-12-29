@@ -12,10 +12,12 @@ import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { hue, noticeText } from '../list/text.ts';
+import type { ListModel } from '../list/model.ts';
 import type { Way } from '../list/way.ts';
 import { copyText } from '../actions/copy.ts';
 import { sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
+import type { Marking } from '../actions/marking.ts';
 import { ChoiceBar, Windows } from './Windows.tsx';
 import { Editing } from '../editing/Editing.tsx';
 import type { Forwarding } from '../forward/forwarding.ts';
@@ -28,12 +30,13 @@ import { Composer } from './Composer.tsx';
 import { MediaScene } from '../media/Media.tsx';
 import { Header, Strips } from './Header.tsx';
 import { Histories } from './history.ts';
-import type { History } from './history.ts';
+import type { History, Place } from './history.ts';
 import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
 import type { People } from './people.ts';
 import { originals } from './quoted.ts';
 import { useReading } from './reading.ts';
+import { useSeen } from './seen.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import { LinkContext, PeopleContext } from './Text.tsx';
@@ -82,10 +85,13 @@ type Props = {
   account: AccountView;
   /** Says the account in the header and by the text box, when others are in the same list. */
   whose: Named | null;
+  /** The list of its account. */
+  list: ListModel;
   people: People;
   writing: Writing;
   shipping: Shipping;
   doing: Doing;
+  marking: Marking;
   forwarding: Forwarding;
   /** The text box, for whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
@@ -96,6 +102,8 @@ type Props = {
   messageId: string | null;
   /** Whether it is on screen: in a narrow window the list can be instead. */
   shown: boolean;
+  /** In a narrow window, the person went back to the list. */
+  left: boolean;
   /** Changes when the same message is chosen again. */
   turn: number;
   /** Where it is in the list from the chat that was open, or null when none was. */
@@ -111,7 +119,7 @@ type Props = {
 
 const histories = new Histories(call);
 
-/** One chat. Opening it marks nothing read; it sends only what the person writes in it. */
+/** One chat. Seeing it reads it (`Seen`); it sends only what the person writes in it. */
 export function Conversation({ jid, ...props }: Props) {
   const id = props.account.account;
   const history = histories.of(props.people, id, jid, props.whose !== null);
@@ -127,10 +135,12 @@ export function Conversation({ jid, ...props }: Props) {
 function Open({
   account,
   whose,
+  list,
   people,
   writing,
   shipping,
   doing,
+  marking,
   forwarding,
   box,
   history,
@@ -139,6 +149,7 @@ function Open({
   turn,
   way,
   shown,
+  left,
   panel,
   onPanel,
   onKey,
@@ -366,6 +377,19 @@ function Open({
   }, [onPanel]);
   const covered = () =>
     getComputedStyle(section.current!).visibility === 'hidden';
+  const checkSeen = useSeen({
+    account,
+    history,
+    list,
+    marking,
+    left,
+    inSight: () => shown && !covered(),
+  });
+  const onPlace = (place: Place | null) => {
+    const wasAway = history.place !== null;
+    history.keep(place);
+    if (wasAway && !place) checkSeen();
+  };
   // Nobody writes in a box they cannot see: the panel or the list can be over it. WebKit alone
   // still gives it the keys.
   useLayoutEffect(() => {
@@ -451,7 +475,7 @@ function Open({
                 row={row}
                 onOlder={history.older}
                 place={history.place}
-                onPlace={history.keep}
+                onPlace={onPlace}
                 onRows={onRows}
               />
               {edited && (

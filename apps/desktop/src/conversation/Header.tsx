@@ -71,7 +71,7 @@ export function Header({
       </div>
       <button
         type="button"
-        className="find"
+        className="find only-icon"
         aria-label="Buscar na conversa"
         title="Buscar na conversa"
         onClick={onSearch}

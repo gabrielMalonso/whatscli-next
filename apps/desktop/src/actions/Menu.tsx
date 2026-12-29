@@ -99,6 +99,7 @@ export function Menu({
             x: place.left + place.width / 2,
             y: place.top + place.height / 2,
             beside: place,
+            opener: at.opener,
           });
         }}
       >

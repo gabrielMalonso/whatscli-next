@@ -81,7 +81,12 @@ export function SelectBar({
       aria-label="Seleção"
       tabIndex={-1}
     >
-      <button type="button" aria-label="Cancelar a seleção" onClick={onCancel}>
+      <button
+        type="button"
+        className="only-icon"
+        aria-label="Cancelar a seleção"
+        onClick={onCancel}
+      >
         <Icon name="close" />
       </button>
       <p role="status">
@@ -92,6 +97,7 @@ export function SelectBar({
         <button
           key={label}
           type="button"
+          className="only-icon"
           aria-label={label}
           title={label}
           disabled={!count || problem !== null}

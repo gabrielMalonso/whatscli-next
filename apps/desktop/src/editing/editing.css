@@ -27,8 +27,6 @@
   > header button {
     display: flex;
     padding: var(--space);
-    border-color: transparent;
-    background: none;
   }
 
   /* A long message scrolls, and the box stays. */

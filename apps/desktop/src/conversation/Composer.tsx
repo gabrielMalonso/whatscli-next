@@ -195,7 +195,7 @@ export function Composer({
             />
             <button
               type="button"
-              className="cancel"
+              className="cancel only-icon"
               aria-label="Cancelar a resposta"
               onClick={cancel}
             >

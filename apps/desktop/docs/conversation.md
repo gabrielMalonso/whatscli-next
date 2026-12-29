@@ -1,11 +1,24 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `pinned-messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+
+## What opening a chat reads
+
+Opening a chat marks it read, as in WhatsApp (owner, 2026-12-29; the owner has not reviewed this text yet). Before, only the menu or the eye did. `src/conversation/seen.ts` has the rule:
+
+- **Only what the person sees.** The chat is open, its messages were read, the window is visible and has the keyboard, and nothing is over the chat, such as the settings, an open photo or, in a narrow window, the list. Otherwise it waits. Half a second has to go by first, so going quickly through several chats reads none.
+- **A message that comes while it is open** is read too, at the end of the conversation. Further up, it waits until the person gets there.
+- **Once for each newest message, from when the chat is opened until it is left.** So one marked unread by hand, here or on the phone, stays unread while it is open, until a new message comes or the person goes elsewhere and back. To go to another window is not to leave it.
+- **In silence.** It takes the path of the [marks of a chat](#menus), with the same guard, in the account of that chat alone, but without a word or "Desfazer". When it did not happen, the row goes back to what the runtime says, without a notice, and it is tried again the next time that the chat is opened. An account without a connection waits.
+- However it was opened: from the list, a notification, the search window, the starred messages or the empty screen. Pointing at a chat, moving over it with the arrows or opening its menu reads nothing.
+- **What the other person sees does not change.** It is the `read` of the runtime, which [sends no read receipt](../../../docs/user/chat-state.md): their ticks do not turn blue by it, whatever the setting of the account. An audio is not marked as heard either.
+
+Only this app does it: the CLI, what agents read and the terminal interface still mark nothing by reading.
 
 ## What it shows
 
 - **Gray** is received. **The color of the account**, or of the app when it has [none of its own](settings.md#a-color-for-each-account), is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
-- **While the messages are read**, their shape stands in their place. With no chat open, up to three unread chats of the list are there to click; opening one marks nothing read.
+- **While the messages are read**, their shape stands in their place. With no chat open, up to three unread chats of the list are there to click, which opens them as the list does.
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Mentions** show a name in blue, in place of the number or LID the text carries, also in quotes, in the list, in a search and in what "Copiar" copies. Who is mentioned comes from the message's `mentions`; other numbers stay as written. Without a name it is the phone number, when one is known, or "@Contato sem nome", and the account itself is "@Você". An older runtime does not say who is mentioned: there, 14 digits or more after an `@`, longer than a phone number, count as a LID.
@@ -138,6 +151,8 @@ The sound goes from the microphone to an `AudioWorklet` (`tap.js`), 20 ms at a t
 ## Menus
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does. A menu [grows from the click](motion.md).
+
+**The button that opens something also closes it**, as in WhatsApp Web (asked for by the owner on 2026-12-29, who has not reviewed this text yet): the arrow of a row or of a message, "Mais opções", the filter, the clock that puts a chat off, the paper clip, the face, the reactions. One place does it for all, `src/actions/Floating.tsx`: a button says with `opens` that it opens something, and gives itself as the `opener` of the place. While it is open, the button stays in sight and looks on, and the menu never covers it: without room below, it opens above, or else beside. The button of another chat closes the first menu and opens its own in the same click. With the keyboard, Enter opens and, with nothing chosen yet, closes; Esc closes, and the button has the keyboard again, except after the face, which gives it back to the text. The right button of the mouse opens the menu where it is, and always again.
 
 - **A message**: six emoji and a "+" for [the others](#emoji), then "Dados da mensagem" ([the panel](#the-panel)), for one of yours, "Responder", "Copiar", which copies the selected part when there is one, ["Encaminhar"](#forwarding), "Fixar" or "Desafixar", "Favoritar" or "Desfavoritar", "Editar" and, after a line, "Apagar". The order is that of WhatsApp Web. What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time. A click on the reactions of a bubble says who reacted and with what, the account first, whose line removes its own, also an emoji that is not among the six. An encrypted reaction, as in the announcements of a community, is not there: the runtime cannot read it.

@@ -37,24 +37,6 @@
     justify-content: center;
     height: var(--tool);
     padding: 0;
-    color: var(--text-soft);
-  }
-
-  .tabs button:hover {
-    background: var(--hover);
-  }
-
-  .tabs button:focus {
-    background: none;
-  }
-
-  .tabs button[aria-selected='true'] {
-    color: var(--text);
-  }
-
-  .tabs button:disabled {
-    background: none;
-    opacity: 0.4;
   }
 
   /* Under the section on screen. */

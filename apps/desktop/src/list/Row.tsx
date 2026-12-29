@@ -75,6 +75,7 @@ export function Chat({
   part: { account, model, writing, shipping, mutes, snoozes },
   actions,
   reached,
+  held,
   number,
   opened,
   waiting,
@@ -85,6 +86,8 @@ export function Chat({
   /** In place of the time, under the mouse or when the arrows reach the row. */
   actions: ReactNode;
   reached: boolean;
+  /** One of them has a menu open, so they stay. */
+  held: boolean;
   /** What opens it, in place of the time, while its key is held. */
   number: string | null;
   /** The chat on screen, when it is of the same account. */
@@ -146,7 +149,12 @@ export function Chat({
       <span className="first-line">
         <Title jid={jid} title={title} named={named} />
         <span
-          className={['when', reached && 'reached', number && 'numbered']
+          className={[
+            'when',
+            reached && 'reached',
+            held && 'held',
+            number && 'numbered',
+          ]
             .filter(Boolean)
             .join(' ')}
         >

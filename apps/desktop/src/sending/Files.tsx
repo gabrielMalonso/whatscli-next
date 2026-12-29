@@ -50,7 +50,12 @@ function Large({ file, onClose }: { file: Attached; onClose: () => void }) {
           {file.name}
         </span>
         <span className="size">{measures(file)}</span>
-        <button type="button" aria-label="Fechar" onClick={closeOver}>
+        <button
+          type="button"
+          className="only-icon"
+          aria-label="Fechar"
+          onClick={closeOver}
+        >
           <Icon name="close" />
         </button>
       </header>
@@ -108,7 +113,7 @@ function One({
       )}
       <button
         type="button"
-        className="take-out"
+        className="take-out only-icon"
         aria-label={`Tirar ${name}`}
         title="Tirar"
         // The text box keeps the keyboard.
@@ -164,7 +169,7 @@ export function Files({
           <li>
             <button
               type="button"
-              className="one"
+              className="one only-icon"
               aria-label="Tirar todos"
               title="Tirar todos"
               onMouseDown={(event) => event.preventDefault()}

@@ -107,7 +107,7 @@ export class AllChats {
     };
   };
 
-  readonly refreshTime = (): void => this.each((model) => model.refreshTime());
+  readonly refreshDay = (): void => this.each((model) => model.refreshDay());
 
   scrolled(to: number): void {
     this.scroll = to;
@@ -342,6 +342,8 @@ export class AllChats {
     )
       return;
     this.opened = { ...opened, account };
+    for (const [other, model] of this.models)
+      if (other !== account) model.close();
   }
 
   get active(): number {

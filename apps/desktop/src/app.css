@@ -48,6 +48,33 @@ strong {
   outline-offset: calc(-1 * var(--ring));
 }
 
+/*
+ * A button that is only an icon: under the mouse, or while what it opens is open, the icon gets
+ * lighter, and nothing lights up behind it. `!important`, so that no piece has to leave them out
+ * of how its other buttons look. A piece says only what is always there: --resting, the color of the
+ * icon, --plate, what is behind it, and --rim, the line around that.
+ */
+.only-icon {
+  border-color: var(--rim, transparent) !important;
+  background: var(--plate, none) !important;
+  color: var(--resting, var(--text-soft)) !important;
+  transition: color var(--time-over);
+
+  &:enabled:is(
+      :hover,
+      [aria-current='true'],
+      [aria-expanded='true'],
+      [aria-pressed='true'],
+      [aria-selected='true']
+    ) {
+    color: var(--text) !important;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+}
+
 /* Of `scrollbar.ts`, which gives the place and the length. It is seen, and never in the way. */
 scroll-bar {
   position: absolute;
@@ -143,7 +170,8 @@ textarea + scroll-bar > i {
   position: sticky;
   bottom: calc(var(--space) * -0.75);
   margin-top: auto;
-  background: var(--background);
+  /* Over the accounts that scroll. */
+  --plate: var(--background);
 }
 
 /* Outside, where the number does not cover it. */
@@ -454,17 +482,10 @@ textarea + scroll-bar > i {
     padding: 0;
     border: 0;
     border-radius: var(--radius-full);
-    background: none;
-    color: inherit;
-    font: inherit;
   }
 
   .reading-pane .conversation > header {
     padding-left: calc(var(--avatar-small) + 2 * var(--space));
-  }
-
-  .back:hover {
-    background: var(--selected);
   }
 }
 

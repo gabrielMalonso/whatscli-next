@@ -105,6 +105,100 @@ scenario(
 );
 
 scenario(
+  'the button that opens a menu closes it, and that of another chat opens its own',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    await openChat(page, 'Capitão Cenoura');
+    /** The arrow at the end of a row, which shows under the mouse. */
+    const arrow = async (name: RegExp) => {
+      const row = await findChat(page, name);
+      await page.hover(row);
+      return page.run(
+        (row) =>
+          (row as unknown as HTMLElement).querySelector(
+            '[title="Abrir menu da conversa"]',
+          ) as unknown as Element,
+        row,
+      );
+    };
+    const isOpen = (button: Element) =>
+      page.run(
+        (button) => (button as unknown as HTMLElement).ariaExpanded === 'true',
+        button,
+      );
+    const isClosed = async (button: Element) => {
+      // One that opened again would be there by now.
+      await page.drawn();
+      assert.deepEqual(await page.all('menuitem', /./), []);
+      assert.equal(await isOpen(button), false);
+    };
+    const mine = await arrow(/^Dona Marmota/);
+    const others = [
+      mine,
+      await page.find('button', 'Mais opções'),
+      await page.find('button', 'Anexar'),
+    ];
+    for (const button of others) {
+      await page.clickOn(button);
+      await page.find('menuitem', /./);
+      assert.ok(await isOpen(button));
+      // In a row, it is still there without the mouse.
+      await page.hover(await page.find('menuitem', /./));
+      await page.clickOn(button);
+      await isClosed(button);
+    }
+
+    await page.clickOn(await arrow(/^Dona Marmota/));
+    await page.find('menuitem', /./);
+    const other = await arrow(/^Astronauta Pipoca/);
+    await page.clickOn(other);
+    await page.find('menuitem', /./);
+    assert.deepEqual([await isOpen(mine), await isOpen(other)], [false, true]);
+    await page.clickOn(other);
+    await isClosed(other);
+
+    // The menu of a message is higher than the room over or under a button in the middle.
+    await page.resize(960, 500);
+    const middle = await until('the arrow of a message in the middle', () =>
+      page.run(
+        () =>
+          [...document.querySelectorAll('.more')].find((button) => {
+            const { top } = button.getBoundingClientRect();
+            return top > 230 && top < 270;
+          }) as unknown as Element | undefined,
+      ),
+    );
+    await page.hover(middle);
+    await page.clickOn(middle);
+    await page.find('menuitem', 'Responder');
+    await page.clickOn(middle);
+    await isClosed(middle);
+    await page.resize(960, 900);
+
+    // With the keyboard, which Esc gives back to the button.
+    const [, options] = others as [Element, Element];
+    await page.run(
+      (button) => (button as unknown as HTMLElement).focus(),
+      options,
+    );
+    for (const key of ['Enter', 'Escape'] as const) {
+      await page.press('Enter');
+      await page.find('menuitem', /./);
+      await page.press(key);
+      await isClosed(options);
+      assert.ok(
+        await page.run(
+          (button) => document.activeElement === (button as unknown),
+          options,
+        ),
+      );
+    }
+    for (const { actions } of world.accounts) assert.deepEqual(actions, []);
+  },
+);
+
+scenario(
   'a click on a reaction says who reacted, and takes only the own one off',
   async (world) => {
     const page = await world.open();
@@ -182,6 +276,8 @@ scenario(
       page.rightClick(await findChat(page, /^Dona Marmota/));
     await openMenu();
     await page.find('menuitem', 'Marcar como lida');
+    // The menu alone opens no chat, which would read it.
+    assert.deepEqual(await page.all('region', 'Dona Marmota'), []);
     await account.receive('Dona', 'Espere');
     await page.see('Espere');
     await page.click('menuitem', 'Marcar como lida');
@@ -201,9 +297,11 @@ scenario(
 scenario(
   'the buttons of a row stand in place of its time, and do what its menu does',
   async (world) => {
+    const [account] = world.accounts;
+    // The newest: once read, it stays far from the notice at the foot of the list.
+    await account.receive('Dona', 'Chegou?');
     const page = await world.open();
     await page.resize(960, 900);
-    const [account] = world.accounts;
     const row = () => findChat(page, /^Dona Marmota/);
     /** What stands at the end of the first line of the row. */
     const button = async (label: string) => {
@@ -229,6 +327,12 @@ scenario(
         await row(),
       );
     const before = await wide();
+    // With the right button too, it is only the menu that opens.
+    await page.rightClick(await button('Marcar como lida'));
+    await page.find('menuitem', 'Arquivar');
+    await page.press('Escape');
+    await page.gone('menuitem', 'Arquivar');
+    assert.deepEqual(account.actions, []);
     const read = await button('Marcar como lida');
     assert.equal(await wide(), before, 'the second line gets no shorter');
     // The name of the row, for a screen reader, keeps the time.
@@ -258,12 +362,13 @@ scenario(
     });
     assert.equal(shown, 'visible');
     await until('the arrows on the chat', async () => {
-      await page.press('ArrowDown');
-      return page.run(() =>
+      const isThere = await page.run(() =>
         /^Dona Marmota/.test(
           document.querySelector('.row.active .title')?.textContent ?? '',
         ),
       );
+      if (!isThere) await page.press('ArrowDown');
+      return isThere;
     });
     // After "Adiar" and "Marcar como lida".
     for (let count = 0; count < 3; count++) await page.press('Tab');

@@ -65,7 +65,7 @@
     display: block;
   }
 
-  &[open] button:hover:enabled {
+  .recipients button:hover {
     background: var(--hover);
   }
 

@@ -80,13 +80,6 @@ export class Pages {
     return this.known && this.pages.at(-1)!.size < pageSize;
   }
 
-  /** Whether every chat with activity since then was read. */
-  covers(since: number): boolean {
-    const last = this.pages.at(-1);
-    // The ones without a date come last.
-    return this.complete || (!!last && (last.until ?? 0) < since);
-  }
-
   look(visible: ReadonlySet<string>, reach: number): void {
     this.visible = visible;
     this.reach = Math.max(1, reach);

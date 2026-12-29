@@ -20,6 +20,7 @@ import { Page } from './page.ts';
 import { Processes } from './processes.ts';
 import { answerDialog, askToClose } from './screen.ts';
 import { until } from './until.ts';
+import { Visits } from './visits.ts';
 
 const target = resolve(
   import.meta.dirname,
@@ -118,9 +119,10 @@ export class World {
       );
       const served = JSON.parse(readFileSync(`${root}/s/accounts.json`, 'utf8'))
         .accounts as [Settings, Settings];
+      const visits = new Visits();
       const accounts = [
-        new Account(1, served[0], `${root}/1`, runtime),
-        new Account(2, served[1], `${root}/2`, runtime),
+        new Account(1, served[0], `${root}/1`, runtime, visits),
+        new Account(2, served[1], `${root}/2`, runtime, visits),
       ] as const;
       for (const account of accounts) await account.up();
       return new World(root, processes, accounts);
