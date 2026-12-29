@@ -101,7 +101,7 @@ scenario(
     );
     await inConversation(page, vera);
 
-    window = await openFinder(page);
+    await openFinder(page);
     await page.type('marcar como lida');
     // Not chosen until the messages are searched too.
     await until('the action to be chosen', () =>
