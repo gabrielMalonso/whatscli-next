@@ -50,6 +50,7 @@ const ACTIONS = new Set([
   'search',
   'starred',
   'pinned-messages',
+  'profile-pictures',
   'send',
   'send-file',
   'send-media',
