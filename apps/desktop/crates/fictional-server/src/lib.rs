@@ -4,6 +4,7 @@
 mod forwarding;
 mod listing;
 mod media;
+mod notices;
 mod phone;
 mod pinning;
 mod sending;
@@ -642,6 +643,11 @@ impl World {
 
     /// The same in the newest chat with `name` in its name or JID; an empty one fits all.
     pub fn receive_from(&mut self, name: &str, text: Option<&str>) -> Option<String> {
+        let index = self.chat_named(name)?;
+        Some(self.receive_in(index, text))
+    }
+
+    fn chat_named(&self, name: &str) -> Option<usize> {
         let shown = |chat: &&(usize, &Chat)| !chat.1.last_message().is_null();
         let mut chats = self.chats.iter().enumerate().collect::<Vec<_>>();
         chats.sort_by_key(|(_, chat)| std::cmp::Reverse(chat.timestamp()));
@@ -661,7 +667,7 @@ impl World {
                             .is_some_and(|value| value.contains(name))
                     })
         })?;
-        Some(self.receive_in(*index, text))
+        Some(*index)
     }
 
     fn receive_in(&mut self, index: usize, text: Option<&str>) -> String {

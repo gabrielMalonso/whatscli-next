@@ -14,7 +14,7 @@ import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import { hue, saidWithNames, unnamed } from '../list/text.ts';
+import { hue, pinText, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import {
   deletable,
@@ -429,6 +429,12 @@ function Open({
           name: people.name(participant ?? jid),
           tone: hue(participant ?? jid),
         };
+  const pinnerOf = (pin: Message) =>
+    pin.fromMe
+      ? null
+      : pin.participant || !group
+        ? authorOf(pin).name
+        : 'Alguém';
   const loadedById = useMemo(() => originals(messages), [messages]);
   const row = (item: Item) => {
     const { message } = item;
@@ -439,6 +445,9 @@ function Open({
         key={item.key}
         id={item.key}
         message={message}
+        notice={
+          item.pin ? pinText(pinnerOf(item.pin)) : 'Atualização da conversa'
+        }
         day={item.day}
         joined={item.joined}
         sender={message ? senderOf(message) : 'other'}
@@ -474,9 +483,9 @@ function Open({
   const onRows = useCallback(
     (shown: readonly Item[]) => {
       const wanted = [jid];
-      for (const { message } of shown) {
-        if (group && message?.participant && !message.fromMe)
-          wanted.push(message.participant);
+      for (const { message, pin } of shown) {
+        const { participant, fromMe } = message ?? pin ?? {};
+        if (group && participant && !fromMe) wanted.push(participant);
         if (message?.quote?.participant) wanted.push(message.quote.participant);
         wanted.push(
           ...(message?.mentions ?? []),

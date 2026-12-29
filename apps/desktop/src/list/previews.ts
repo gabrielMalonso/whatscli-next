@@ -8,7 +8,14 @@ import { mediaKinds } from './kinds.ts';
 import type { MediaIcon } from './kinds.ts';
 import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
-import { firstName, oneLine, rich, withNames } from './text.ts';
+import {
+  firstName,
+  oneLine,
+  pinText,
+  pinType,
+  rich,
+  withNames,
+} from './text.ts';
 import type { Span } from './text.ts';
 
 /** Only what one line of the list shows: never the whole message. */
@@ -237,6 +244,18 @@ export function preview(
     return line;
   }
   const message = latest?.last === chat.last.id ? latest.message : null;
+  if (chat.last.contentType === pinType) {
+    const { fromMe } = chat.last;
+    const author = message?.participant;
+    const name = author
+      ? personName(author)
+      : group
+        ? message && 'Alguém'
+        : chat.title;
+    // Until it is read, nobody knows who in a group.
+    if (fromMe || name) line.text = [{ text: pinText(fromMe ? null : name) }];
+    return line;
+  }
   const last = message ?? chat.last;
   if (last.fromMe) {
     line.agent = isAgent(last.id);

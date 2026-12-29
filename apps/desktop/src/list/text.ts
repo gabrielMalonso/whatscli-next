@@ -163,6 +163,12 @@ export function labelName(
 export const firstName = (name: string): string =>
   name.startsWith('+') || name === unnamedPerson ? name : name.split(' ')[0]!;
 
+/** The content of the notice that someone pinned a message of the chat, or unpinned one. */
+export const pinType = 'pinInChatMessage';
+/** What that notice says, with null for the account itself. */
+export const pinText = (name: string | null): string =>
+  `${name === null ? 'Você' : firstName(name)} fixou uma mensagem.`;
+
 /** Empty when the title has no word to take them from, such as a number. */
 export function initials(title: string): string {
   const words = title

@@ -13,6 +13,7 @@
 - **Marks**: "Encaminhada" above a forwarded message, and "Editada" before the time of an edited one, with its current text. The text before the edit is not shown.
 - **Quotes** show the text of the quoted message, or what it is: "0:04 Áudio", the name of a file or contact, "Foto" with its thumbnail (`quoted.ts`). What is to be seen once has no thumbnail.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
+- **A pinned message** leaves a line of its own: "Dona fixou uma mensagem.", or "Você…" once WhatsApp accepted it. An unpin leaves none. A runtime that does not say which of the two it was gives the line of a system event.
 
 Message text is untrusted: it is parsed to a tree and drawn as text, never as HTML, and characters that are invisible or reorder text are removed.
 

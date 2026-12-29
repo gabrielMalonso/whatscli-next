@@ -538,6 +538,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   mentions: [],
   reactions: [],
   reaction: null,
+  pins: null,
 });
 const drawn = new WeakMap<Outgoing, Message>();
 
