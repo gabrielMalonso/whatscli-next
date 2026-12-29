@@ -163,6 +163,15 @@ async function execute(
       };
     throw error;
   }
+  if (
+    command.command === 'messages' &&
+    (command.has !== undefined || command.beforeId !== undefined) &&
+    Array.isArray(response.data)
+  )
+    throw new CommandError(
+      'PRECONDITION_FAILED',
+      'The running runtime is older than this CLI and does not know --has or --before; it needs a stop and a start with the new build',
+    );
   if (action === 'stop' && response.ok === true) {
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
