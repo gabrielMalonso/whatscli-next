@@ -31,7 +31,7 @@ A receipt can name one device of the person (WhatsApp Web, for example); it coun
 
 ## Quoted replies (`send --quote-id`)
 
-- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies; same exact stored conversation only.
+- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies, to a message of the same conversation: `--jid` is the JID that stores it, or the person's number when the LID stores it and the route is `proven` to that LID.
 - Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
 - Your own messages can be quoted too, without naming the author. As in WhatsApp, the quote names the account by its number, or by its LID in a group that uses LIDs. For a group the runtime asks WhatsApp which one it uses, and refuses with `group-not-verified` when it gets no answer.
 
@@ -53,7 +53,7 @@ A reaction is a send: the other person sees it and may be notified. It has the s
 | `community-announcement-group` | Reactions there need an encryption the SDK does not send                                                                                                                                                |
 | `group-not-verified`           | The group's metadata could not be read, so the check above is not possible                                                                                                                              |
 
-For `cross-domain-route`, react with `--jid <LID>` when the message is stored in the LID chat; a message stored only under the phone number cannot be reacted to from here.
+Naming the number also reaches a message stored in the LID chat, when the route is `proven` to that LID; without that proof the refusal names the LID in `details.storedIn`. A message stored only under the phone number cannot be reacted to from here once the conversation moved to the LID.
 
 **What the CLI shows.** WhatsApp does not send a device its own reaction back, so the CLI stores what it sent. The target's `reactions` changes only once the server's acceptance is known (`acceptance: "server-ack"`); until then, or after an error, the earlier reaction stays. In a direct chat acceptance arrives with the first receipt. A group has no message status, so there the first receipt from any participant's device counts: it proves the server accepted the reaction, not that everyone got it, and `delivery` and `read` stay `"unknown"`. The reaction also has its own row in `messages` from the SDK's return, like any own send (`contentType: "reactionMessage"`, `status: 1` until accepted). If the runtime stopped before the SDK returned, a later receipt still updates `request --key`, but the reaction is not shown.
 
