@@ -8,6 +8,7 @@ import { Media } from '../media/Media.tsx';
 import { Thumbnail } from '../media/scene.tsx';
 import { Choice } from '../select/Select.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
+import { MessageCard } from './Card.tsx';
 import { parseInline } from './format.ts';
 import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
@@ -120,11 +121,15 @@ function Body({ message }: { message: Message }) {
         <Icon name="clock" /> Aguardando esta mensagem
       </span>
     );
-  if (!message.text && !mediaKind(message.contentType))
+  if (!message.text && !message.card && !mediaKind(message.contentType))
     return <span className="aside">Abra no celular para ver</span>;
   return (
     <>
-      <Attachment message={message} />
+      {message.card ? (
+        <MessageCard card={message.card} mentions={message.mentions} />
+      ) : (
+        <Attachment message={message} />
+      )}
       {message.text && <Text text={message.text} mentions={message.mentions} />}
     </>
   );

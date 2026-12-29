@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   chooseAccount,
   fits,
+  goTo,
   history,
   inConversation,
   messageWith,
@@ -121,6 +122,60 @@ scenario(
     await page.see(text, await messageWith(page, 'Venham'));
     await page.see(text, await messageWith(page, 'Resposta ao convite'));
     assert.equal(await page.sees('@9000'), false, 'a LID is on screen');
+  },
+);
+
+scenario(
+  'a link preview, a location and a poll show what they bring, and open only on a click',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, 'Mostruário de Mensagens');
+    const row = await goTo(page, 'Mostruário de Mensagens', 'caminho_com');
+    const preview = await page.find('link', /^Feira de balões inventada/, row);
+    const drawn = await page.run(
+      (card) => (card as HTMLElement).innerText,
+      preview as unknown,
+    );
+    assert.match(drawn, /exemplo\.invalid\s*$/);
+    assert.deepEqual(world.opened, []);
+    await page.clickOn(preview);
+    const address = 'https://exemplo.invalid/caminho_com_sublinhado?x=1';
+    await until('the browser', () => world.opened.length > 0);
+    assert.deepEqual(world.opened, [address]);
+
+    // What a sender chose neither hides the end of the site nor makes the card huge.
+    await page.run((card) => {
+      const button = card as HTMLElement;
+      button.querySelector('.size')!.textContent =
+        `${'banco.example.'.repeat(17)}outro.example`;
+      const sliver = document.createElement('canvas');
+      [sliver.width, sliver.height] = [1, 4000];
+      sliver.toBlob((blob) => {
+        button.querySelector('img')!.src = URL.createObjectURL(blob!);
+      });
+    }, preview as unknown);
+    const [height, hidden] = await until('the other image', () =>
+      page.run((card) => {
+        const button = card as HTMLElement;
+        const site = button.querySelector('.size')!;
+        return (
+          button.querySelector('img')!.naturalHeight === 4000 && [
+            button.offsetHeight,
+            site.scrollHeight - site.clientHeight,
+          ]
+        );
+      }, preview as unknown),
+    );
+    assert.ok(height! < 300, `${height} pixels high`);
+    assert.equal(hidden, 0);
+
+    await goTo(page, 'Mostruário de Mensagens', 'Resposta ao convite');
+    await page.click('link', /^Praça dos Balões/);
+    await until('the map', () => world.opened.length > 1);
+    assert.equal(world.opened[1], 'https://www.google.com/maps?q=-10.5,20.25');
+    await page.see('De que cor vai ser o balão?');
+    await page.see('Amarelo com bolinhas');
+    await page.see('Votos no celular');
   },
 );
 

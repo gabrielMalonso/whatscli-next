@@ -4,6 +4,8 @@ import { mediaKinds } from '../list/kinds.ts';
 import type { MediaIcon } from '../list/kinds.ts';
 import { list, mentionsOf, number, text as string } from '../list/rows.ts';
 import { pinType, safeText } from '../list/text.ts';
+import { cardOf } from './card.ts';
+import type { Card } from './card.ts';
 
 export type Fields = Record<string, unknown>;
 
@@ -83,6 +85,7 @@ export type Message = {
   quote: Quote | null;
   /** Names in shared contact cards. They prove nobody's identity. */
   cards: string[];
+  card: Card | null;
   media: MediaInfo | null;
   /** The last reaction of each person, as the runtime knows them. */
   reactions: {
@@ -198,6 +201,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         (card) =>
           string(fields(card)?.displayName) ?? string(fields(card)?.name) ?? [],
       ),
+      card: deletion === null ? cardOf(row) : null,
       media: media && {
         mimetype: string(media.mimetype),
         fileName: string(media.fileName),
