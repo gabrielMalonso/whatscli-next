@@ -40,17 +40,21 @@ export class Pages {
   /** Whether anyone still looks at this list. */
   private readonly wanted: () => boolean;
   private readonly changed: () => void;
+  /** The activity that the pages must reach, also when the screen needs fewer. */
+  private readonly since: () => number;
 
   constructor(
     call: (command: ReadCommand) => ReturnType<Call>,
     query: Query,
     wanted: () => boolean,
     changed: () => void,
+    since: () => number = () => Infinity,
   ) {
     this.call = call;
     this.query = query;
     this.wanted = wanted;
     this.changed = changed;
+    this.since = since;
   }
 
   /** The first page was read, so an empty list is really empty. */
@@ -63,10 +67,27 @@ export class Pages {
     return this.known && this.pages.at(-1)!.size < pageSize;
   }
 
+  /** Whether every chat with activity since then was read. */
+  covers(since: number): boolean {
+    const last = this.pages.at(-1);
+    // The ones without a date come last.
+    return this.complete || (!!last && (last.until ?? 0) < since);
+  }
+
   look(visible: ReadonlySet<string>, reach: number): void {
     this.visible = visible;
     this.reach = Math.max(1, reach);
     this.read();
+  }
+
+  /** How many rows the pages read so far have. */
+  get depth(): number {
+    return this.pages.reduce((sum, page) => sum + page.rows.length, 0);
+  }
+
+  /** Reads one page more. */
+  more(): void {
+    this.look(this.visible, this.depth + 1);
   }
 
   /** Something changed in the account. Reads only while someone looks. */
@@ -90,7 +111,8 @@ export class Pages {
         page.rows.some(({ jid }) => this.visible.has(jid));
       if (page.moved || (page.stale && (index === 0 || shown()))) return index;
       count += page.rows.length;
-      if (count >= this.reach) return null;
+      if (count >= this.reach && !((page.until ?? 0) >= this.since()))
+        return null;
     }
     return this.complete ? null : this.pages.length;
   }

@@ -7,6 +7,7 @@ import {
   history,
   inConversation,
   openChat,
+  searchChat,
   seesLast,
   wordsOf,
 } from './support/conversation.ts';
@@ -256,7 +257,7 @@ scenario(
     await openChat(page, 'Dona Marmota');
     await seesLast(page, 'Terceira');
     // What was being written came back with the text box.
-    await openChat(page, 'Capitão Cenoura');
+    await searchChat(page, 'Capitão Cenoura');
     await until('the draft', async () => (await draft(page)) === 'rascunho');
   },
   { actions: ['forward'] },

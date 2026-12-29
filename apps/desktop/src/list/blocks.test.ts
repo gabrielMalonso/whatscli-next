@@ -5,7 +5,11 @@ import type { Item } from './model.ts';
 
 type Chat = Extract<Item, { type: 'chat' }>;
 const now = new Date(2026, 11, 29, 9, 0);
-const chat = (key: string, day: number | null, pinned = false): Chat =>
+const chat = (
+  key: string,
+  day: number | null,
+  place?: 'pinned' | 'waiting',
+): Chat =>
   ({
     type: 'chat',
     key,
@@ -13,17 +17,18 @@ const chat = (key: string, day: number | null, pinned = false): Chat =>
       timestamp:
         day === null ? null : new Date(2026, 11, day, 22, 0).getTime() / 1000,
     },
-    ...(pinned && { pinned }),
+    ...(place && { [place]: true }),
   }) as Chat;
 const said = (...chats: Chat[]) =>
   inBlocks(chats, (chat) => chat, now).map((item) =>
     item.type === 'heading' ? item.text : item.key,
   );
 
-test('chats stand under the heading of their day, and the pinned ones first', () => {
+test('chats stand under the heading of their day, after the pinned ones and those that wait', () => {
   assert.deepEqual(
     said(
-      chat('pinned', 1, true),
+      chat('pinned', 1, 'pinned'),
+      chat('waiting', 24, 'waiting'),
       // The clock of another computer can be ahead.
       chat('tomorrow', 30),
       chat('today', 29),
@@ -36,6 +41,8 @@ test('chats stand under the heading of their day, and the pinned ones first', ()
     [
       'Fixadas',
       'pinned',
+      'Esperando você',
+      'waiting',
       'Hoje',
       'tomorrow',
       'today',
