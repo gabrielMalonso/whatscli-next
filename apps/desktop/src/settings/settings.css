@@ -1,6 +1,6 @@
 /* Over the list and the conversation, in the same two places. */
 .settings {
-  /* Also over the scroll bars of what is behind. */
+  /* Also over what is placed in what is behind. */
   position: relative;
   z-index: 1;
   grid-area: 1 / 2;

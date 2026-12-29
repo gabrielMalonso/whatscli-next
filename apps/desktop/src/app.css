@@ -4,6 +4,16 @@
   box-sizing: border-box;
   margin: 0;
   corner-shape: var(--corner);
+  /*
+   * `scrollbar.ts` draws one that takes no room. WebKitGTK also paints its own after everything
+   * else, over a window or a menu too.
+   */
+  scrollbar-width: none;
+}
+
+/* For a WebKit that does not know `scrollbar-width`. */
+::-webkit-scrollbar {
+  display: none;
 }
 
 html,
@@ -17,25 +27,6 @@ body {
   color: var(--text);
   font: var(--font-size) / var(--line-height) var(--font);
   cursor: default;
-}
-
-/*
- * WebKitGTK paints its own scrollbars, which float, after everything else: over a window, a menu or
- * a panel too, and no layer changes that. Bars of the app are painted with what they scroll. macOS
- * keeps its own. As in theme.css, squircles tell the two apart.
- */
-@supports not (corner-shape: squircle) {
-  ::-webkit-scrollbar {
-    width: var(--scrollbar);
-    height: var(--scrollbar);
-  }
-
-  ::-webkit-scrollbar-thumb {
-    /* Thousands of chats would leave almost nothing to take hold of. */
-    min-height: var(--control);
-    border-radius: var(--radius-mark);
-    background: var(--selected);
-  }
 }
 
 strong {
@@ -55,6 +46,49 @@ strong {
 :where(button, .rows, .area):where(:focus-visible) {
   outline: var(--ring) solid var(--focus);
   outline-offset: calc(-1 * var(--ring));
+}
+
+/* Of `scrollbar.ts`, which gives the place and the length. It is seen, and never in the way. */
+scroll-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--scroll-edge) + var(--scroll-width-over));
+  padding: var(--space) 0;
+  opacity: 0;
+  pointer-events: none;
+
+  > i {
+    position: absolute;
+    right: var(--scroll-edge);
+    width: var(--scroll-width);
+    min-height: var(--scroll-least);
+    border-radius: var(--radius-mark);
+    background: var(--scroll);
+  }
+
+  &.over > i {
+    width: var(--scroll-width-over);
+    background: var(--scroll-over);
+  }
+
+  &.shown {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: opacity 0.2s;
+  }
+}
+
+/* Clear of its round corners. */
+dialog > scroll-bar {
+  padding-block: var(--space-large);
+}
+
+/* Two lines leave it little room to move. */
+textarea + scroll-bar > i {
+  min-height: calc(var(--scroll-least) / 2);
 }
 
 .layout {
@@ -88,12 +122,6 @@ strong {
   margin-top: var(--buttons-height);
   padding: calc(var(--space) * 0.75) 0;
   overflow: hidden auto;
-  scrollbar-width: none;
-}
-
-/* For a WebKit that does not know `scrollbar-width`. */
-.accounts::-webkit-scrollbar {
-  display: none;
 }
 
 .account {

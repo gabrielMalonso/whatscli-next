@@ -63,6 +63,8 @@
   }
 
   .body {
+    /* What scrolls inside it, and its bar, scroll away together. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden auto;

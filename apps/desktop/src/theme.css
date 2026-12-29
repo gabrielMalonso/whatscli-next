@@ -81,6 +81,10 @@
   --person-6: #43241a;
   --person-6-text: #f79a78;
 
+  /* The part of a scroll bar that moves, over whatever scrolls; and with the mouse on it. */
+  --scroll: rgb(255 255 255 / 22%);
+  --scroll-over: rgb(255 255 255 / 42%);
+
   /* Letters. */
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
@@ -143,7 +147,12 @@
   --separator: 1px;
   --ring: 2px;
   --stripe: 4px;
-  --scrollbar: 6px;
+
+  /* A scroll bar: how thick, and with the mouse on it; how far from the edge; how short. */
+  --scroll-width: 5px;
+  --scroll-width-over: 8px;
+  --scroll-edge: 2px;
+  --scroll-least: 32px;
 
   /* Measures. */
   --bar: 64px;
