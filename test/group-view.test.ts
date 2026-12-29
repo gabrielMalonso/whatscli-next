@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { configureObservability } from '../src/observability.js';
 import { parseCommand } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
+import { fakeDaemon, runCli, tempDir } from './helpers.js';
 import { bob, fixture, group, lid, me, pn } from './fixtures/send-runtime.js';
 
 process.umask(0o077);
 const strangerPn = '12025550188@s.whatsapp.net';
 const strangerLid = '900000000000288@lid';
 const onlyLid = '900000000000289@lid';
+const otherPn = '12025550189@s.whatsapp.net';
+const otherLid = '900000000000290@lid';
+const conflictLid = '900000000000291@lid';
 
 type View = {
   description: string | null;
@@ -118,14 +123,15 @@ test('a group tells its description, and who is in it only when asked', async ()
   }
 });
 
-test('members leave no trace in the database, the journal or the diagnostics', async () => {
+test('members leave no trace but a username that the SDK reports', async () => {
   const f = fixture({
+    seed: (store) => configureObservability(store.directory, true),
     group: {
       subject: 'Fictional group',
       desc: 'Fictional secret rules',
       participants: [
         participant(strangerLid, strangerPn),
-        participant(onlyLid),
+        { ...participant(onlyLid), username: 'fictional.user' },
       ],
     },
   });
@@ -140,7 +146,20 @@ test('members leave no trace in the database, the journal or the diagnostics', a
       after: 0,
       tail: 100,
     });
-    assert.doesNotMatch(JSON.stringify(events), /9000000000002|12025550188/);
+    assert.doesNotMatch(
+      JSON.stringify(events),
+      /9000000000002|12025550188|fictional\.user/,
+    );
+    const { contacts } = (await f.runtime.execute({
+      command: 'contact',
+      jid: onlyLid,
+    })) as { contacts: { metadata: Record<string, { value: string }> }[] };
+    assert.deepEqual(
+      contacts.map(({ metadata }) =>
+        Object.entries(metadata).map(([field, { value }]) => [field, value]),
+      ),
+      [[['username', 'fictional.user']]],
+    );
   } finally {
     await f.runtime.close();
   }
@@ -150,15 +169,10 @@ test('members leave no trace in the database, the journal or the diagnostics', a
   })
     .filter((file) => file.isFile())
     .map((file) => join(file.parentPath, file.name));
-  assert.ok(files.length > 0);
+  assert.ok(files.some((file) => file.includes('/observability/')));
   for (const file of files) {
     const content = readFileSync(file, 'latin1');
-    for (const part of [
-      '900000000000288',
-      '900000000000289',
-      '12025550188',
-      'secret rules',
-    ])
+    for (const part of ['900000000000288', '12025550188', 'secret rules'])
       assert.equal(content.includes(part), false, `${part} in ${file}`);
   }
 });
@@ -223,4 +237,97 @@ test('a group without members or that cannot be read is told so, and members is 
   assert.throws(() =>
     parseCommand({ command: 'group', jid: group, members: false }),
   );
+  assert.deepEqual(
+    parseCommand({ command: 'group', jid: group, members: true }),
+    { command: 'group', jid: group, members: true },
+  );
+});
+
+test('--members reaches the runtime only when given', async (t) => {
+  const directory = tempDir(t);
+  const { requests } = await fakeDaemon(t, directory, () => ({
+    ok: true,
+    data: { jid: group, members: [] },
+  }));
+  await runCli(directory, ['group', '--jid', group]);
+  await runCli(directory, ['group', '--jid', group, '--members']);
+  assert.deepEqual(
+    requests.map(({ members }) => members),
+    [undefined, true],
+  );
+});
+
+test('a number that contradicts what was proven is told as a conflict, and changes nothing', async () => {
+  const f = fixture({
+    seed: (store) => {
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+      store.observeMapping(pn, conflictLid, 'lid-mapping.update');
+      store.observeMapping(otherPn, otherLid, 'lid-mapping.update');
+      for (const [id, name] of [
+        [strangerPn, 'Fictional Other'],
+        [otherPn, 'Fictional Bob'],
+        [onlyLid, 'Fictional Newcomer'],
+        [pn, 'Fictional Saved'],
+      ] as const)
+        store.observeContact({ id, name }, 'contacts.upsert');
+    },
+    group: {
+      participants: [
+        participant(otherLid, strangerPn),
+        participant(onlyLid, otherPn),
+        participant(lid, pn),
+      ],
+    },
+  });
+  const read = async () => {
+    const view = (await f.runtime.execute({
+      command: 'group',
+      jid: group,
+      members: true,
+    })) as View;
+    return compact(view).members;
+  };
+  const conflict = (jid: string, pn: string, labels: object[] = []) => ({
+    jid,
+    pn,
+    contact: { phone: null, mapping: 'conflict', labels },
+  });
+  try {
+    const expected = [
+      // Proven to be another number.
+      conflict(otherLid, strangerPn),
+      // A number proven to be of another LID.
+      conflict(onlyLid, otherPn, [
+        { field: 'name', value: 'Fictional Newcomer' },
+      ]),
+      // In conflict before the group was read.
+      conflict(lid, pn),
+    ];
+    assert.deepEqual(await read(), expected);
+    assert.deepEqual(await read(), expected);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+test('the account is itself under its number or its LID, with or without a device', async () => {
+  for (const own of [
+    '12025550199@s.whatsapp.net',
+    '12025550199:3@s.whatsapp.net',
+    '900000000000299@lid',
+    '900000000000299:7@lid',
+  ]) {
+    const f = fixture({ group: { participants: [participant(own)] } });
+    try {
+      const view = (await f.runtime.execute({
+        command: 'group',
+        jid: group,
+        members: true,
+      })) as View;
+      assert.equal(view.onlyThisAccount, true, own);
+      assert.equal(view.members![0]!.self, true, own);
+    } finally {
+      await f.runtime.close();
+    }
+  }
 });
