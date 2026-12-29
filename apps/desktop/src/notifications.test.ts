@@ -46,6 +46,7 @@ test('a click opens its account and chat, also one the list did not read', () =>
     clicked: true,
     settings: false,
     section: null,
+    agents: null,
   });
   assert.equal(lists.of(two).opened?.jid, jid);
   assert.equal(lists.of(two).opened?.messageId, null);
@@ -100,4 +101,18 @@ test('only the last chat of a moment is told', async () => {
   leaveSecond();
   await settle();
   assert.deepEqual(told, [[one, jid], [two, jid], null]);
+});
+
+test('a conversation opened from the page of the agents leads back to it, until the person goes elsewhere', () => {
+  const { lists, choices } = setup();
+  choices.showAgents(true);
+  choices.openFromAgents(two, jid, 'A1', 'Dona Marmota');
+  assert.equal(lists.of(two).opened?.messageId, 'A1');
+  assert.equal(choices.snapshot().agents, 'chat');
+  // The settings over it do not lose the way back.
+  choices.showSettings(true);
+  choices.showSettings(false);
+  assert.equal(choices.snapshot().agents, 'chat');
+  choices.open(one, jid);
+  assert.equal(choices.snapshot().agents, null);
 });

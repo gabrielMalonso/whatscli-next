@@ -1,6 +1,7 @@
 //! Invented accounts that answer like a whatscli-next runtime. No name, number or message
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
+mod agents;
 mod forwarding;
 mod listing;
 mod media;
@@ -339,31 +340,6 @@ impl World {
             "operation-attempt",
             json!({ "key": key, "kind": "send", "jid": jid, "messageId": id }),
         );
-    }
-
-    /// Agents sent some of the account's messages, more than one journal page of them, and
-    /// the terminal interface sent others, which are the owner's.
-    fn log_agents(&mut self) {
-        let mut sends = Vec::new();
-        for chat in &self.chats {
-            let own = chat
-                .messages
-                .iter()
-                .rev()
-                .filter(|row| row["fromMe"] == true);
-            for (index, row) in own.enumerate() {
-                let sender = match index % 5 {
-                    1 | 2 => "agente-ficticio",
-                    4 => "whatscli-tui",
-                    _ => continue,
-                };
-                let id = row["id"].as_str().unwrap_or_default().to_owned();
-                sends.push((format!("{sender}-{id}"), chat.jid.clone(), id));
-            }
-        }
-        for (key, jid, id) in sends {
-            self.log_send(&key, &jid, id);
-        }
     }
 
     /// A chat with one message of each kind the runtime can describe.

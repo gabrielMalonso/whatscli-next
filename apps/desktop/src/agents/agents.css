@@ -1,0 +1,435 @@
+/* In the place of the list and the conversation, as the settings. */
+.agents {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 2;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: var(--background);
+  color: var(--text);
+  animation: motion-show var(--time-page) ease-out;
+
+  > header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--strip);
+    margin-bottom: var(--separator);
+    padding: 0 var(--space-large);
+  }
+
+  > header > div {
+    display: flex;
+    gap: calc(var(--space) / 2);
+  }
+
+  > header button {
+    display: flex;
+    padding: var(--space);
+    border: 0;
+    border-radius: var(--radius-small);
+  }
+
+  /* The one in use, as the filter of the list. */
+  > header [aria-pressed='true'] .icon {
+    color: var(--main-text);
+  }
+
+  h1 {
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-strong);
+  }
+
+  /* One column, in the middle. */
+  > .day,
+  .area > * {
+    width: 100%;
+    max-width: calc(var(--reading-width) + 8 * var(--space));
+    margin: 0 auto;
+    padding: 0 var(--space-large);
+  }
+
+  > .day {
+    flex: none;
+    padding-top: var(--space-large);
+    padding-bottom: var(--space);
+    user-select: none;
+  }
+
+  .totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2) calc(var(--space) * 2.25);
+    min-height: 1lh;
+    font-size: var(--font-size-name);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-strong);
+
+    > span {
+      display: flex;
+      gap: calc(var(--space) * 0.75);
+      align-items: center;
+    }
+
+    .icon {
+      color: var(--text-soft);
+    }
+  }
+
+  .bars {
+    display: flex;
+    gap: calc(var(--space) * 0.375);
+    height: calc(var(--space) * 7);
+    margin-top: calc(var(--space) * 1.5);
+
+    button {
+      display: flex;
+      flex: 1;
+      align-items: flex-end;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-paper);
+      background: none;
+    }
+
+    i {
+      width: 100%;
+      height: max(calc(var(--part) * 100%), calc(var(--space) * 0.375));
+      border-radius: var(--radius-paper);
+      background: var(--agent-line);
+      transition: background var(--time-over);
+    }
+
+    button:disabled i {
+      background: var(--selected);
+    }
+
+    button:hover:enabled i,
+    [aria-pressed='true'] i {
+      background: var(--main-mark);
+    }
+
+    /* With one of them chosen, the others step back. */
+    &:has([aria-pressed='true']) [aria-pressed='false'] i {
+      background: var(--selected);
+    }
+  }
+
+  .scale {
+    display: flex;
+    justify-content: space-between;
+    margin-top: calc(var(--space) / 2);
+    color: var(--text-soft);
+    font-size: var(--font-size-time);
+  }
+
+  .area {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    /* `steady.ts` holds the place, which not every web view does. */
+    overflow-anchor: none;
+  }
+
+  .area:focus-visible {
+    outline: 0;
+  }
+
+  ol {
+    padding-bottom: var(--window-edge);
+    list-style: none;
+  }
+
+  .of-day {
+    padding: calc(var(--space) * 1.5) 0 calc(var(--space) / 2);
+  }
+
+  h2 {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+  }
+
+  /* Until it was drawn once, as high as one with a message. */
+  .far {
+    min-height: calc(var(--space) * 11);
+  }
+
+  /* The row under the mouse begins outside the words, as in the list. */
+  .did {
+    display: grid;
+    grid-template-columns: var(--avatar) minmax(0, 1fr);
+    gap: 0 calc(var(--space) * 1.5);
+    align-items: start;
+    margin: 0 calc(-1 * var(--space));
+    padding: calc(var(--space) * 1.25) var(--space);
+    border-radius: var(--radius-row);
+    transition: background var(--time-over);
+  }
+
+  .did:hover {
+    background: var(--pointed);
+  }
+
+  .of-it {
+    min-width: 0;
+  }
+
+  h3 {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    font: inherit;
+
+    time {
+      flex: none;
+      margin-left: auto;
+      color: var(--text-soft);
+      font-size: var(--font-size-small);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .name,
+  .before,
+  .bubble {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  .name {
+    overflow: hidden;
+    min-width: 0;
+    padding: 0;
+    border-radius: var(--radius-paper);
+    font-size: var(--font-size-name);
+    font-weight: var(--font-weight-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .why {
+    display: flex;
+    flex: none;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    color: var(--waiting);
+    font-size: var(--font-size-small);
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--between-same);
+    align-items: flex-start;
+    margin-top: calc(var(--space) * 0.75);
+  }
+
+  .before {
+    margin-top: calc(var(--space) / 2);
+    padding: 0;
+    border-radius: var(--radius-paper);
+    color: var(--main-text);
+    font-size: var(--font-size-small);
+  }
+
+  .before:hover {
+    text-decoration: underline;
+  }
+
+  /* As a message of an agent in a conversation: a line in the color of the account. */
+  .bubble {
+    display: flex;
+    gap: calc(var(--space) * 0.75);
+    align-items: flex-end;
+    max-width: 100%;
+    padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
+    border: var(--outline) solid var(--agent-line);
+    border-radius: var(--radius-medium);
+    transition: background var(--time-over);
+
+    > .icon {
+      align-self: flex-start;
+      margin-top: calc((1lh - var(--icon)) / 2);
+      color: var(--text-soft);
+    }
+  }
+
+  .bubble:hover {
+    background: var(--hover);
+  }
+
+  .doubt {
+    border-color: var(--waiting);
+    color: var(--waiting);
+  }
+
+  .bubble.doubt {
+    color: inherit;
+  }
+
+  .wrote {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+  }
+
+  .unknown {
+    color: var(--text-soft);
+  }
+
+  .meta {
+    display: flex;
+    flex: none;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    /* On the line of the last words. */
+    margin: 0 0 calc((var(--font-size) - var(--font-size-time)) / 2)
+      calc(var(--space) / 2);
+    color: var(--agent-text);
+    font-size: var(--font-size-time);
+    font-variant-numeric: tabular-nums;
+
+    .icon {
+      color: var(--text-soft);
+    }
+
+    .icon.read {
+      color: var(--read);
+    }
+
+    .icon.waiting {
+      color: var(--waiting);
+    }
+  }
+
+  .doubt .meta {
+    color: var(--waiting);
+  }
+
+  .foot {
+    display: flex;
+    gap: calc(var(--space) * 1.25);
+    align-items: center;
+    min-height: var(--row-line);
+    margin-top: calc(var(--space) * 0.75);
+    color: var(--text-soft);
+  }
+
+  .mark-done {
+    display: flex;
+    font-size: var(--font-size);
+    line-height: 1;
+  }
+
+  .missing {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space) var(--space-large);
+    padding-top: var(--space);
+    padding-bottom: var(--space);
+    list-style: none;
+
+    li {
+      display: flex;
+      gap: var(--space);
+      align-items: center;
+      font-size: var(--font-size-small);
+    }
+
+    li > :last-child {
+      color: var(--waiting);
+    }
+  }
+
+  .reading {
+    padding-bottom: var(--space-large);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    text-align: center;
+  }
+
+  .nothing {
+    display: grid;
+    gap: var(--space-large);
+    place-content: center;
+    place-items: center;
+    height: 100%;
+    color: var(--text-soft);
+  }
+
+  /* The robot, with a message that it did not send. */
+  .drawn {
+    position: relative;
+    color: var(--agent-line);
+
+    .icon {
+      display: block;
+      width: calc(var(--avatar) * 2);
+      height: calc(var(--avatar) * 2);
+      stroke-width: 1;
+    }
+
+    i {
+      position: absolute;
+      top: calc(-1 * var(--space));
+      left: calc(100% - var(--space));
+      width: calc(var(--space) * 5.5);
+      height: calc(var(--space) * 3);
+      border: var(--outline) dashed currentcolor;
+      border-radius: var(--radius-small);
+      border-bottom-left-radius: 0;
+    }
+  }
+
+  .busy .drawn {
+    opacity: 0.5;
+  }
+}
+
+/* The robot in the bar of the accounts, and the mark that something needs the person. */
+.account .robot {
+  position: relative;
+  display: grid;
+
+  .icon {
+    width: calc(var(--icon) * 1.5);
+    height: calc(var(--icon) * 1.5);
+  }
+
+  i {
+    position: absolute;
+    top: calc(var(--space) / -2);
+    right: calc(var(--space) * -0.75);
+    width: calc(var(--mark) + var(--ring));
+    height: calc(var(--mark) + var(--ring));
+    border: var(--ring) solid var(--background);
+    border-radius: var(--radius-mark);
+    background: var(--waiting);
+  }
+}
+
+/* There the icon is enough. Its word stays under the mouse and for a screen reader. */
+@media (max-width: 760px) {
+  .agents .why > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}

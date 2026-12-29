@@ -12,6 +12,10 @@ import { AccountPicture } from './AccountPicture.tsx';
 import type { Part } from './account.tsx';
 import { allInWords, isOn, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
+import type { Agents } from './agents/agents.ts';
+import type { Field } from './agents/fields.ts';
+import type { Act } from './agents/journal.ts';
+import { Page as AgentsPage } from './agents/Page.tsx';
 import type { Doing, Doings } from './actions/doing.ts';
 import { Full } from './actions/Full.tsx';
 import type { Markings } from './actions/marking.ts';
@@ -124,6 +128,35 @@ function Account({
   );
 }
 
+/** What agents did, in every account. A mark says that something of it needs the person. */
+function Robot({
+  agents,
+  current,
+  onChoose,
+}: {
+  agents: Agents;
+  current: boolean;
+  onChoose: () => void;
+}) {
+  const needed = useSyncExternalStore(agents.subscribe, agents.needsYou);
+  return (
+    <button
+      type="button"
+      className="account only-icon"
+      title={needed ? 'Agentes, algo precisa de você' : 'Agentes'}
+      aria-current={current}
+      // As the settings: the keyboard goes back to where it was.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onChoose}
+    >
+      <span className="robot" aria-hidden="true">
+        <Icon name="agent" />
+        {needed && <i />}
+      </span>
+    </button>
+  );
+}
+
 function Details({ account }: { account: AccountView }) {
   const { reason } = account;
   const [state, tone] = describe(account);
@@ -214,9 +247,11 @@ function Chats({
   places,
   clicked,
   covered,
+  signed,
   visits,
   onOther,
   onKey,
+  onBack,
 }: {
   /** One account, or all of them for the list of all. */
   parts: readonly Part[];
@@ -226,12 +261,16 @@ function Chats({
   places: readonly Action[];
   /** Starts at the conversation, which came from a notification. */
   clicked: boolean;
-  /** The settings are over it. */
+  /** The settings, or the page of the agents, are over it. */
   covered: boolean;
+  /** The conversation says of which account it is. */
+  signed: boolean;
   visits: Visits;
   onOther: Choices['open'];
   /** Goes to where the key of Groq is kept. Always the same function. */
   onKey: () => void;
+  /** Goes back to the page of the agents, which the chat came from: then no list is beside it. */
+  onBack: (() => void) | null;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [seen, setSeen] = useState<{ opened: typeof opened; way: Way | null }>({
@@ -246,7 +285,8 @@ function Chats({
     });
   const [reading, setReading] = useState(clicked);
   const [panel, setPanel] = useState<PanelKind | null>(null);
-  const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
+  const isNarrow = useSyncExternalStore(onNarrow, () => narrow.matches);
+  const onePane = isNarrow || onBack !== null;
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -293,6 +333,7 @@ function Chats({
     else back.current?.focus();
   };
   const toList = () => {
+    if (onBack) return onBack();
     // Drawn at once, because a pane that is not on screen cannot take the keyboard.
     flushSync(() => setReading(false));
     rows.current?.focus();
@@ -306,7 +347,11 @@ function Chats({
     showChat();
   };
   return (
-    <div className={reading ? 'chats reading' : 'chats'}>
+    <div
+      className={['chats', reading && 'reading', onBack && 'alone']
+        .filter(Boolean)
+        .join(' ')}
+    >
       <List
         parts={parts}
         model={model}
@@ -321,7 +366,7 @@ function Chats({
           className={
             opened && panel ? 'back only-icon with-panel' : 'back only-icon'
           }
-          aria-label="Voltar"
+          aria-label={onBack ? 'Voltar aos agentes' : 'Voltar'}
           onClick={toList}
         >
           <Icon name="back" />
@@ -330,7 +375,7 @@ function Chats({
           <Tint color={part.color}>
             <Conversation
               account={part.account}
-              whose={parts.length > 1 ? part : null}
+              whose={signed ? part : null}
               jid={opened.jid}
               title={opened.title}
               messageId={opened.messageId}
@@ -363,7 +408,7 @@ function Chats({
         finder={finder}
         places={places}
         onChat={goTo}
-        onList={toList}
+        onList={onBack ? null : toList}
       />
       <Before
         visits={visits}
@@ -418,8 +463,11 @@ function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
   );
 }
 
-/** Opens and closes the settings, and gives the keyboard back to where it was. */
-function useSettings(choices: Choices, settings: boolean) {
+/**
+ * Opens and closes the settings and the page of the agents, and gives the keyboard back to where
+ * it was. `over` is whether one of them is over the chats.
+ */
+function useOver(choices: Choices, over: boolean) {
   const place = useRef<HTMLDivElement>(null);
   const before = useRef<Element | null>(null);
   const onSettings = useCallback(
@@ -430,6 +478,14 @@ function useSettings(choices: Choices, settings: boolean) {
     [choices],
   );
   const onClose = useCallback(() => onSettings(false), [onSettings]);
+  const onAgents = useCallback(
+    (open: boolean) => {
+      if (open) before.current = document.activeElement;
+      choices.showAgents(open);
+    },
+    [choices],
+  );
+  const onAgentsClose = useCallback(() => onAgents(false), [onAgents]);
   const onKey = useCallback(() => onSettings(true, sounding), [onSettings]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -437,7 +493,8 @@ function useSettings(choices: Choices, settings: boolean) {
       if (event.shiftKey || event.altKey) return;
       event.preventDefault();
       // What is open over the window comes first, also the settings themselves.
-      if (!document.querySelector('dialog[open], .menu')) onSettings(true);
+      if (!document.querySelector('dialog[open]:not(.agents), .menu'))
+        onSettings(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -446,10 +503,10 @@ function useSettings(choices: Choices, settings: boolean) {
   // Not as the settings go: React then gives the keyboard back to what had it, the button.
   useLayoutEffect(() => {
     const opened = covered.current;
-    covered.current = settings;
+    covered.current = over;
     const behind = place.current;
     // Another account that was chosen gave the keyboard to its own chat.
-    if (settings || !opened || !behind) return;
+    if (over || !opened || !behind) return;
     if (behind.contains(document.activeElement)) return;
     const last = before.current;
     if (last instanceof HTMLElement && behind.contains(last))
@@ -459,12 +516,13 @@ function useSettings(choices: Choices, settings: boolean) {
     if (conversation) giveBack(conversation);
     if (!behind.contains(document.activeElement))
       behind.querySelector<HTMLElement>('.rows')?.focus();
-  }, [settings]);
-  return { place, onSettings, onClose, onKey };
+  }, [over]);
+  return { place, onSettings, onClose, onKey, onAgents, onAgentsClose };
 }
 
 export function App({
   accounts,
+  agents,
   lists,
   choices,
   writings,
@@ -479,6 +537,7 @@ export function App({
   onAdd,
 }: {
   accounts: Accounts;
+  agents: Agents;
   lists: Lists;
   choices: Choices;
   writings: Writings;
@@ -501,7 +560,14 @@ export function App({
     preferences.snapshot,
   );
   const { settings } = choice;
-  const { place, onSettings, onClose, onKey } = useSettings(choices, settings);
+  /** The page of the agents, or a chat that was opened from it. */
+  const amongAgents = choice.agents !== null;
+  const covered = settings || choice.agents === 'page';
+  const { place, onSettings, onClose, onKey, onAgents, onAgentsClose } =
+    useOver(choices, covered);
+  useEffect(() => {
+    if (!amongAgents) agents.close();
+  }, [agents, amongAgents]);
   const active = views.filter(isOn);
   const several = active.length > 1;
   const all = several && choice.account === everyAccount;
@@ -554,6 +620,17 @@ export function App({
     if (document.activeElement === document.body)
       document.querySelector<HTMLElement>('#chats')?.focus();
   };
+  const openAct = ({ account, jid }: Field, act: Act | null) => {
+    const desk = agents.of(account)!;
+    const told = act && desk.toldOf(act);
+    choices.openFromAgents(
+      account,
+      // WhatsApp can have it under the other address of the person.
+      told?.jid ?? act?.jid ?? jid,
+      told?.stored ? act!.messageId : null,
+      desk.nameOf(jid),
+    );
+  };
   const places: Action[] = [
     ...(several && !all
       ? [
@@ -571,6 +648,7 @@ export function App({
         label: nameIn(views, view),
         run: () => goTo(view.account),
       })),
+    { icon: 'agent', label: 'Agentes', run: () => onAgents(true) },
     { icon: 'gear', label: 'Configurações', run: () => onSettings(true) },
   ];
   return (
@@ -580,7 +658,7 @@ export function App({
           <Everything
             views={active}
             color={values.color}
-            current={all && !settings}
+            current={all && !settings && !amongAgents}
             onChoose={() => choices.choose(everyAccount)}
           />
         )}
@@ -590,10 +668,16 @@ export function App({
             account={view}
             called={nameIn(views, view)}
             color={colorOf(values, views, view)}
-            current={!all && !settings && view === current}
+            current={!all && !settings && !amongAgents && view === current}
             onChoose={() => choices.choose(view.account)}
           />
         ))}
+        <Robot
+          agents={agents}
+          current={amongAgents && !settings}
+          // From a chat that was opened there, it goes back.
+          onChoose={() => onAgents(settings || choice.agents !== 'page')}
+        />
         <button
           type="button"
           className="account only-icon"
@@ -614,7 +698,7 @@ export function App({
           <Icon name="gear" />
         </button>
       </nav>
-      <div ref={place} className="place" inert={settings}>
+      <div ref={place} className="place" inert={covered}>
         {/* An open conversation stays, and says itself why the account is down. */}
         {!all && !isOn(current) ? (
           <Off part={parts[0]!} />
@@ -626,10 +710,12 @@ export function App({
             model={model}
             finder={finder}
             places={places}
-            covered={settings}
+            covered={covered}
+            signed={all || (several && amongAgents)}
             visits={visits}
             onOther={choices.open}
             onKey={onKey}
+            onBack={choice.agents === 'chat' ? () => onAgents(true) : null}
           />
         ) : (
           <>
@@ -655,6 +741,18 @@ export function App({
           </>
         )}
       </div>
+      {choice.agents === 'page' && !settings && (
+        <AgentsPage
+          agents={agents}
+          parts={views.map((account) => ({
+            account,
+            color: colorOf(values, views, account),
+            called: nameIn(views, account),
+          }))}
+          onOpen={openAct}
+          onClose={onAgentsClose}
+        />
+      )}
       {settings && (
         <Settings
           preferences={preferences}

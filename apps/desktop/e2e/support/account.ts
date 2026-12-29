@@ -85,18 +85,35 @@ export class Account {
     );
   }
 
+  /** Straight to the runtime, as another program does. */
+  private async ask(command: Command): Promise<string> {
+    const socket = connect(this.target);
+    socket.write(`${JSON.stringify(command)}\n`);
+    let answer = '';
+    for await (const data of socket) answer += String(data);
+    return answer;
+  }
+
+  /** An agent sends a text through the runtime. The app only hears of it. */
+  async agentSends(jid: string, text: string): Promise<void> {
+    const answer = await this.ask({
+      command: 'send',
+      expectAccount: this.number.replace('+', ''),
+      key: `agente-${text}`,
+      jid,
+      text,
+    });
+    if (!answer.includes('"ok":true')) throw new Error(answer);
+  }
+
   /** WhatsApp answered a change of a chat, or another one took its place. The app is not asked. */
   async ended({ key }: Command): Promise<void> {
-    const ask = async (): Promise<string> => {
-      const socket = connect(this.target);
-      socket.write(`${JSON.stringify({ command: 'request', key })}\n`);
-      let answer = '';
-      for await (const data of socket) answer += String(data);
-      return answer;
-    };
     await until(
       'the end of the change',
-      async () => !(await ask()).includes('"status":"queued"'),
+      async () =>
+        !(await this.ask({ command: 'request', key })).includes(
+          '"status":"queued"',
+        ),
     );
   }
 
