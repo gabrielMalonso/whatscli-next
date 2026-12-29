@@ -56,6 +56,7 @@ const ACTIONS = new Set([
   'react',
   'delete',
   'edit',
+  'pin',
   'download',
   'media',
   'archive',

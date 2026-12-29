@@ -4,7 +4,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateWAMessage, initAuthCreds, makeEventBuffer } from 'baileys';
-import type { BinaryNode, WAMessage, WAPatchCreate, WASocket } from 'baileys';
+import type {
+  BinaryNode,
+  ChatMutation,
+  WAMessage,
+  WAPatchCreate,
+  WASocket,
+} from 'baileys';
 import { pino } from 'pino';
 import { CommandError } from '../../src/errors.js';
 import type { Command } from '../../src/protocol.js';
@@ -53,7 +59,7 @@ export function fixture(
     send?: (messageId: string) => Promise<void> | void;
     onRoute?: () => unknown;
     /** The server's reply to an app-state patch; none when it returns undefined. */
-    patched?: () => BinaryNode | undefined;
+    patched?: () => BinaryNode | undefined | Promise<BinaryNode | undefined>;
   } = {},
 ) {
   const directory =
@@ -87,6 +93,7 @@ export function fixture(
   const sends: Parameters<WASocket['sendMessage']>[] = [];
   const patches: WAPatchCreate[] = [];
   const appState = appStateSeam();
+  let appVersion = 0;
   let groupQueries = 0;
   const runtime = createRuntime(
     {
@@ -100,9 +107,10 @@ export function fixture(
         ev,
         ws,
         appPatch: async (patch: WAPatchCreate) => {
-          const version = patches.push(patch);
+          patches.push(patch);
+          const version = ++appVersion;
           const reply = options.patched
-            ? options.patched()
+            ? await options.patched()
             : patchReply(version, { name: patch.type });
           if (reply) appState.reply(patch, version, reply);
         },
@@ -160,6 +168,9 @@ export function fixture(
     request,
     rows,
     groupQueries: () => groupQueries,
+    /** Actions of the account's other devices, as the SDK announces them. */
+    sync: (...mutations: ChatMutation[]) =>
+      appState.sync(++appVersion, mutations),
     send: async (command: Command) =>
       (await runtime.execute(command)) as RequestRecord,
     emoji: async (jid = lid, id = 'theirs') =>

@@ -23,6 +23,7 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
+import { SelectBar } from '../select/Select.tsx';
 import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
@@ -227,7 +228,28 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [forwarded, setForwarded] = useState<Source | null>(null);
+  const section = useRef<HTMLElement>(null);
+  /** The keys of the messages being chosen, or null while none are. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const onChoose = useCallback(
+    ({ key }: Message) =>
+      setChosen((before) => {
+        const now = new Set(before);
+        if (!now.delete(key)) now.add(key);
+        return now;
+      }),
+    [],
+  );
+  // As they are now, oldest first: one can be deleted while others are being chosen.
+  const picks =
+    chosen && messages.filter(({ key }) => chosen.has(key)).reverse();
+  const sources = picks?.flatMap((message) => forwardable(message) ?? []);
+  const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
+  const endChoice = useCallback(() => {
+    // The text box is back before it gets the keyboard.
+    flushSync(() => setChosen(null));
+    giveBack(section.current!);
+  }, []);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
@@ -252,7 +274,6 @@ function Open({
           };
         })
       : [];
-    const source = forwardable(message);
     const picked = selected.current;
     const text =
       (picked?.key === message.key && picked.text) ||
@@ -287,12 +308,12 @@ function Open({
             },
           ]
         : []),
-      ...(source
+      ...(forwardable(message)
         ? [
             {
               label: 'Encaminhar',
               icon: 'share' as const,
-              run: () => setForwarded(source),
+              run: () => setChosen(new Set([message.key])),
             },
           ]
         : []),
@@ -340,7 +361,8 @@ function Open({
   const onFiles: OnFiles = (files, as, folders) =>
     void shipping.add(holder, joinedNow, files, as, folders);
   const { dropping, ...drop } = useGiven(
-    loaded && writable(jid) ? onFiles : null,
+    // While messages are being chosen, the text box and its files are out of the way.
+    loaded && !chosen && writable(jid) ? onFiles : null,
     shown,
   );
   const onShip = () => {
@@ -395,6 +417,8 @@ function Open({
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
         onMenu={openMenu}
+        chosen={chosen && chosen.has(item.key)}
+        onChoose={onChoose}
       />
     );
   };
@@ -426,7 +450,6 @@ function Open({
     : phone !== title
       ? phone
       : null;
-  const section = useRef<HTMLElement>(null);
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
     flushSync(() => onPanel(null));
@@ -571,16 +594,34 @@ function Open({
             {connected && !view.problem && 'Carregando as mensagens…'}
           </p>
         )}
-        <Composer
-          whose={whose}
-          writing={writing}
-          jid={jid}
-          box={box}
-          authorOf={authorOf}
-          onSend={onSend}
-          onFiles={loaded ? onFiles : null}
-          behind={tray !== null}
-        />
+        {picks && sources ? (
+          <SelectBar
+            count={picks.length}
+            actions={[
+              {
+                label: 'Encaminhar',
+                icon: 'share',
+                problem:
+                  sources.length < picks.length
+                    ? 'Nem todas podem ser encaminhadas.'
+                    : null,
+                run: () => setForwarded(sources),
+              },
+            ]}
+            onCancel={endChoice}
+          />
+        ) : (
+          <Composer
+            whose={whose}
+            writing={writing}
+            jid={jid}
+            box={box}
+            authorOf={authorOf}
+            onSend={onSend}
+            onFiles={loaded ? onFiles : null}
+            behind={tray !== null}
+          />
+        )}
         {dropping && <p className="dropping">Solte aqui para anexar</p>}
         {tray && (
           <TrayView
@@ -608,9 +649,12 @@ function Open({
           <Forward
             account={account}
             whose={whose}
-            source={forwarded}
+            sources={forwarded}
             forwarding={forwarding}
-            onClose={() => setForwarded(null)}
+            onClose={(sent) => {
+              setForwarded(null);
+              if (sent) endChoice();
+            }}
           />
         )}
         {menu && (

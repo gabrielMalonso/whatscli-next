@@ -26,6 +26,7 @@ import type {
   StoreRecords,
   UnreadBasisOutput,
 } from './store-types.js';
+import type { ChatPins } from './store-pins.js';
 import type { UnreadNumber } from './store-unread.js';
 
 /**
@@ -74,7 +75,7 @@ type Source = Pick<StoreRecords, 'statement' | 'get'> &
   > & { unreadNumber: Pick<UnreadNumber, 'output'> } & Pick<
     MessageHistory,
     'latestIncoming' | 'lastMessage'
-  >;
+  > & { pins: Pick<ChatPins, 'at' | 'all'> };
 
 /** What is answered about a chat. It changes nothing. */
 export class ChatViews {
@@ -235,6 +236,12 @@ export class ChatViews {
       'read-reconciliation',
       conversation.unread,
     );
+    const pinnedAt = this.store.pins.at(jid);
+    const archive = archiveView(
+      archived.output.archived,
+      pending,
+      this.archiveBasis(conversation.archived),
+    );
     const existence = this.chatExistence(jid);
     const joined = this.store.joined(jid);
     const activity = [rows.get(active)!, ...rows.values()].reduce((a, b) =>
@@ -250,11 +257,7 @@ export class ChatViews {
       name: names.find((name) => name !== null) ?? null,
       ...(joined ? { joined } : {}),
       ...(existence ? { existence } : {}),
-      ...archiveView(
-        archived.output.archived,
-        pending,
-        this.archiveBasis(conversation.archived),
-      ),
+      ...archive,
       ...unreadView(
         unread.output,
         pending,
@@ -265,6 +268,8 @@ export class ChatViews {
       ...(readReconciliation ? { readReconciliation } : {}),
       ...(Object.keys(sdkReported).length ? { sdkReported } : {}),
       ...this.store.unreadNumber.output(jid, conversation.unread, unread),
+      // WhatsApp shows no pin in an archived chat.
+      ...(pinnedAt && !archive.archived ? { pinnedAt } : {}),
       latestIncoming: this.store.latestIncoming(jid),
       observedAt: Math.max(
         ...[...rows.values()].map((row) => Number(row.observed_at)),
@@ -419,6 +424,10 @@ export class ChatViews {
       );
       values.push(...filters.kinds);
     }
+    if (filters.pinned) {
+      clauses.push(`jid IN (SELECT value FROM json_each(?))`);
+      values.push(JSON.stringify(this.store.pins.all()));
+    }
     // The person's row, whichever half has the messages and gives it its name.
     if (filters.withMessages)
       clauses.push(`jid<>'status@broadcast' AND jid IN (
@@ -515,8 +524,8 @@ export class ChatViews {
       ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
       )
-      .all(...values, limit, offset);
-    return rows.flatMap((row) => {
+      .all(...values, ...(filters.pinned ? [-1, 0] : [limit, offset]));
+    const views = rows.flatMap((row) => {
       const jid = String(row.jid);
       const chat = this.chatView(jid);
       if (!chat) return [];
@@ -556,6 +565,12 @@ export class ChatViews {
         ...(Object.keys(matchedBy).length ? { matchedBy } : {}),
       };
     });
+    if (!filters.pinned) return views;
+    // The page is of the order by pin.
+    return views
+      .filter(({ pinnedAt }) => pinnedAt)
+      .sort((a, b) => b.pinnedAt! - a.pinnedAt!)
+      .slice(offset, offset + limit);
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */

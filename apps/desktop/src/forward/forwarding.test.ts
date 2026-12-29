@@ -91,6 +91,7 @@ function setup() {
     return new Promise<unknown>((ok, fail) => answers.push({ ok, fail }));
   };
   const doings = new Doings(act);
+  const waits: boolean[] = [];
   const forwardings = new Forwardings(
     act,
     async (_account, command) => {
@@ -98,6 +99,7 @@ function setup() {
       return records.get('key' in command && command.key) ?? null;
     },
     doings,
+    (waiting) => waits.push(waiting),
   );
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   return {
@@ -105,6 +107,7 @@ function setup() {
     records,
     reads,
     settle,
+    waits,
     doing: doings.of(account),
     forwarding: forwardings.of(account),
     changed: async () => {
@@ -127,7 +130,7 @@ const sent = { attempt: 'sdk-returned', acceptance: 'server-ack' };
 
 test('each chat gets its own action, in order, and its text only after the message', async () => {
   const { asked, answer, doing, forwarding } = setup();
-  forwarding.send(source, [chat(1), chat(2)], ' Veja ');
+  forwarding.send([source], [chat(1), chat(2)], ' Veja ');
   assert.equal(doing.word(), 'Encaminhando…');
   for (let count = 1; count <= 4; count++) {
     await answer(sent);
@@ -148,19 +151,21 @@ test('each chat gets its own action, in order, and its text only after the messa
 });
 
 test('two forwards at once keep their order', async () => {
-  const { asked, answer, forwarding } = setup();
-  forwarding.send(source, [1, 2].map(chat), '');
-  forwarding.send({ ...source, id: 'm2' }, [chat(1)], '');
+  const { asked, answer, waits, forwarding } = setup();
+  forwarding.send([source], [1, 2].map(chat), '');
+  forwarding.send([{ ...source, id: 'm2' }], [chat(1)], '');
   for (let count = 0; count < 3; count++) await answer(sent);
   assert.deepEqual(
     asked.map((command) => 'source' in command && command.source.id),
     ['m1', 'm1', 'm2'],
   );
+  // Closing the app is held until the last one ends.
+  assert.deepEqual(waits, [true, true, true, false]);
 });
 
 test('a refusal says why, keeps what was written, and the other chats still get theirs', async () => {
   const { asked, answer, fail, doing, forwarding } = setup();
-  forwarding.send(source, [chat(1), chat(2)], 'Veja');
+  forwarding.send([source], [chat(1), chat(2)], 'Veja');
   await fail({ sent: 'no', code: 'FORWARD_OUTDATED' });
   assert.deepEqual(doing.problems(), [
     'Não encaminhada para “Pessoa 1”: atualize o runtime desta conta para encaminhar. O que você escreveu não foi enviado: “Veja”',
@@ -177,7 +182,7 @@ test('a refusal says why, keeps what was written, and the other chats still get 
 
 test('a file that did not go up was not sent', async () => {
   const { answer, doing, forwarding } = setup();
-  forwarding.send(source, [chat(1)], '');
+  forwarding.send([source], [chat(1)], '');
   await answer({ attempt: 'uncertain', notSent: 'upload-failed' });
   assert.deepEqual(doing.problems(), [
     'Não encaminhada para “Pessoa 1”: o arquivo não subiu para o WhatsApp.',
@@ -186,7 +191,7 @@ test('a file that did not go up was not sent', async () => {
 
 test('without an answer it is asked what came of it, and nothing is sent again', async () => {
   const { asked, reads, records, changed, fail, doing, forwarding } = setup();
-  forwarding.send(source, [chat(1)], 'Veja');
+  forwarding.send([source], [chat(1)], 'Veja');
   await fail({ code: 'TIMEOUT', sent: 'unknown' });
   const unconfirmed = [
     'Sem confirmação ao encaminhar para “Pessoa 1”. Confira no celular. O que você escreveu não foi enviado: “Veja”',
@@ -206,4 +211,54 @@ test('without an answer it is asked what came of it, and nothing is sent again',
   await changed();
   assert.equal(reads.length, 3);
   assert.equal(asked.length, 1);
+});
+
+const several = ['m1', 'm2', 'm3'].map((id) => ({ ...source, id }));
+
+test('several messages go in order to one chat, then the text, then the next chat', async () => {
+  const { asked, answer, doing, forwarding } = setup();
+  forwarding.send(several, [chat(1), chat(2)], 'Veja');
+  for (let count = 0; count < 8; count++) await answer(sent);
+  assert.deepEqual(
+    asked.map((command) => [
+      command.jid,
+      'source' in command ? command.source.id : command.command,
+    ]),
+    [1, 2].flatMap((index) =>
+      ['m1', 'm2', 'm3', 'send'].map((what) => [chat(index).jid, what]),
+    ),
+  );
+  assert.equal(new Set(asked.map(({ key }) => key)).size, 8);
+  assert.equal(doing.word(), '3 encaminhadas para Pessoa 1, Pessoa 2');
+});
+
+test('of several messages, it says how many did not go and how many nobody knows', async () => {
+  const { asked, records, changed, answer, fail, doing, forwarding } = setup();
+  forwarding.send(several, [chat(1)], 'Veja');
+  await fail({ sent: 'no', code: 'NOT_CONNECTED' });
+  await fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await answer({ attempt: 'uncertain' });
+  const refused =
+    '1 de 3 não foi encaminhada para “Pessoa 1”: esta conta não está conectada.';
+  const unsaid = 'O que você escreveu não foi enviado: “Veja”';
+  assert.deepEqual(doing.problems(), [
+    refused,
+    `Sem confirmação ao encaminhar 2 de 3 para “Pessoa 1”. Confira no celular. ${unsaid}`,
+  ]);
+  records.set(asked[1]!.key, sent);
+  await changed();
+  assert.deepEqual(doing.problems(), [
+    refused,
+    `Sem confirmação ao encaminhar 1 de 3 para “Pessoa 1”. Confira no celular. ${unsaid}`,
+  ]);
+  records.set(asked[2]!.key, {
+    attempt: 'uncertain',
+    notSent: 'upload-failed',
+  });
+  await changed();
+  assert.deepEqual(doing.problems(), [
+    refused,
+    `1 de 3 não foi encaminhada para “Pessoa 1”: o arquivo não subiu para o WhatsApp. ${unsaid}`,
+  ]);
+  assert.equal(asked.length, 3);
 });
