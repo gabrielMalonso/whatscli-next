@@ -347,6 +347,13 @@ export const holdClosing =
 export const setVisible = (visible: boolean): Promise<void> =>
   invoke('set_visible', { visible });
 
+/** Moves the window with the mouse, whose button is down, until it is up. */
+export const dragWindow = (): Promise<void> =>
+  invoke('plugin:window|start_dragging');
+/** Makes the window as large as fits, or as it was. */
+export const zoomWindow = (): Promise<void> =>
+  invoke('plugin:window|internal_toggle_maximize');
+
 /** The chat on screen, which the system does not notify while the window has the keyboard. */
 export const setOpenChat = (
   open: [account: string, jid: string] | null,

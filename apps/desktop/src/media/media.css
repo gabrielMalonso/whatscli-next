@@ -475,6 +475,7 @@
     gap: var(--space-large);
     align-items: center;
     justify-content: space-between;
+    padding-left: var(--buttons-width);
     color: var(--text-soft);
   }
 

@@ -85,6 +85,10 @@ test('the interface has only the permissions listed here', () => {
         'allow-set-visible',
         'allow-set-waiting',
         'allow-set-open-chat',
+        // The page is where the title bar of macOS was, so it says where the window is dragged and
+        // where two clicks zoom it.
+        'core:window:allow-start-dragging',
+        'core:window:allow-internal-toggle-maximize',
       ],
       local: true,
       remote: undefined,

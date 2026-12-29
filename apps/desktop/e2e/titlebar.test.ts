@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import {
+  chooseAccount,
+  fits,
+  goTo,
+  openChat,
+  wordsOf,
+} from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** As the Rust side does on macOS, where the system draws the buttons of the window over the page. */
+const showButtons = (page: Page, over: boolean) =>
+  page.run((over) => {
+    document.documentElement.classList.toggle('window-buttons', over);
+  }, over);
+
+/** What is written or can be clicked where the buttons of the window are: 78 by 36 px. */
+const underButtons = (page: Page): Promise<string[]> =>
+  page.run(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        'button, input, textarea, h1, h2, p, .closing, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .reading-pane, .details, .options',
+      ),
+    ]
+      .filter((element) =>
+        element.checkVisibility({ visibilityProperty: true }),
+      )
+      // Behind a window that takes all of it, or scrolled out of the bar.
+      .filter((element) => {
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        if (right <= 0 || bottom <= 0 || left >= 78 || top >= 36) return false;
+        const over = document.elementsFromPoint(
+          Math.max(left, 0) + 1,
+          Math.max(top, 0) + 1,
+        );
+        return over.some((one) => element.contains(one));
+      })
+      .map((element) => element.outerHTML.slice(0, 120)),
+  );
+
+const sizes = [
+  [960, 640],
+  [480, 640],
+  [480, 320],
+] as const;
+
+scenario(
+  'on macOS, nothing is under the buttons of the window, and full screen gives their place back',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.receive('Clube', 'Quem vem?');
+    const page = await world.open();
+    const clear = async (where: string) => {
+      for (const [width, height] of sizes) {
+        await page.resize(width, height);
+        assert.deepEqual(await underButtons(page), [], `${where}, ${width}`);
+        await fits(page);
+      }
+      await page.resize(960, 640);
+    };
+    const firstTop = () =>
+      page.run(
+        () => document.querySelector('.account')!.getBoundingClientRect().top,
+      );
+    const system = await firstTop();
+    assert.notDeepEqual(await underButtons(page), [], 'the check finds them');
+    await showButtons(page, true);
+    await clear('the list');
+    assert.equal(await firstTop(), system + 36);
+
+    // More accounts than fit scroll below the buttons, not under them.
+    await page.resize(480, 320);
+    await page.run(() => {
+      const bar = document.querySelector('.accounts')!;
+      bar.scrollTop = bar.scrollHeight;
+    });
+    assert.ok((await firstTop()) < system + 36, 'the bar scrolls');
+    assert.equal(
+      await page.run(
+        () => document.querySelector('.accounts')!.getBoundingClientRect().top,
+      ),
+      36,
+    );
+    await page.resize(960, 640);
+
+    await chooseAccount(page, 'Todas as contas');
+    await clear('all the accounts');
+    await chooseAccount(page, world.stopped);
+    await page.see('Estado');
+    await clear('an account without a runtime');
+
+    await chooseAccount(page, account.name);
+    await openChat(page, 'Capitão Cenoura');
+    await clear('a chat');
+    await page.click('button', 'Configurações');
+    await page.find('dialog', 'Configurações');
+    await clear('the settings');
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+
+    const photo = await goTo(page, 'Mostruário de Mensagens', 'Uma foto com');
+    await page.click('button', 'Abrir a foto', photo);
+    await page.find('dialog', 'Foto');
+    await clear('a photo');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+    await page.rightClick(await wordsOf(page, 'Uma foto com'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('button', 'Encaminhar');
+    await page.find('dialog', 'Encaminhar mensagem para');
+    await clear('a window over it');
+    await page.press('Escape');
+    await page.gone('dialog', 'Encaminhar mensagem para');
+    await page.press('Escape');
+
+    await openChat(page, 'Capitão Cenoura');
+    const answer = account.holdAnswersTo('send');
+    await page.type('oi');
+    await page.press('Enter');
+    await until('the send', () => account.actions.length === 1);
+    await world.pressClose();
+    await page.see('Feche de novo para sair assim mesmo.');
+    await clear('the notice of closing');
+    answer();
+
+    await showButtons(page, false);
+    assert.equal(await firstTop(), system);
+  },
+  { actions: ['send'] },
+);
+
+scenario(
+  'on macOS, a click on the bar of a chat still opens its details, and a drag does not',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 640);
+    await showButtons(page, true);
+    await openChat(page, 'Capitão Cenoura');
+    /** Presses beside the search button, and lets go so far to the left. */
+    const press = (far: number) =>
+      page.run((far) => {
+        const bar = document.querySelector('.conversation > header')!;
+        const { right, top } = bar.getBoundingClientRect();
+        const send = (type: string, x: number, buttons: number) =>
+          bar.dispatchEvent(
+            new MouseEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: top + 20,
+              buttons,
+              detail: 1,
+            }),
+          );
+        const kept = !send('mousedown', right - 80, 1);
+        send('mousemove', right - 80 - far, 1);
+        send('mouseup', right - 80 - far, 0);
+        send('click', right - 80 - far, 0);
+        return kept;
+      }, far);
+    assert.ok(await press(40), 'the bar takes the mouse');
+    await page.drawn();
+    assert.deepEqual(await page.all('region', 'Dados do contato'), []);
+    await press(0);
+    await page.find('region', 'Dados do contato');
+    await page.click('button', 'Fechar painel');
+
+    // With the title bar of the system, as on Linux, the page never takes it.
+    await showButtons(page, false);
+    assert.equal(await press(40), false);
+    await page.find('region', 'Dados do contato');
+  },
+);

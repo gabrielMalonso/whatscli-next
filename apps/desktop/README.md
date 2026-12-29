@@ -69,6 +69,8 @@ An outline shows where the keyboard is after Tab or the arrows, until the next c
 
 In a narrow window the list and the conversation take turns on screen.
 
+On macOS the window has no title bar: drag it, or click twice to zoom it, by the top of the accounts, of the list, of the chat, of its panel or of the settings.
+
 Known limits, both from the order the runtime gives:
 
 - A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.

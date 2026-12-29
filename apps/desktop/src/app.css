@@ -48,7 +48,7 @@ strong {
 /* At the top, clear of the text box, and never in the way of a click. */
 .closing {
   position: fixed;
-  inset: var(--space) var(--space) auto;
+  inset: var(--space) max(var(--space), var(--buttons-width)) auto;
   width: fit-content;
   margin: 0 auto;
   padding: var(--space) var(--space-large);
@@ -65,6 +65,8 @@ strong {
   flex-direction: column;
   gap: calc(var(--space) / 2);
   align-items: center;
+  /* Outside what scrolls, so that no account goes under the buttons of the window. */
+  margin-top: var(--buttons-height);
   padding: calc(var(--space) * 0.75) 0;
   overflow: hidden auto;
   scrollbar-width: none;
@@ -282,6 +284,11 @@ strong {
   background: var(--pane);
 }
 
+/* Beside the bar, clear of the buttons of the window. */
+.place > .details {
+  margin-left: var(--buttons-beside);
+}
+
 .reading-pane {
   position: relative;
   overflow: clip;
@@ -389,6 +396,10 @@ strong {
     grid-area: 1 / 1;
   }
 
+  .reading-pane {
+    margin-left: var(--buttons-beside);
+  }
+
   .chats:not(.reading) > .reading-pane,
   .chats.reading > .list {
     visibility: hidden;
@@ -424,6 +435,16 @@ strong {
 .details {
   overflow-y: auto;
   padding: var(--space-page);
+}
+
+/* The only thing in the window, without accounts. */
+#root > .details {
+  padding-top: calc(var(--space-page) + var(--buttons-height));
+}
+
+/* What opens over the window stands below its buttons. A photo takes all of it, around them. */
+dialog:modal:not(.viewer) {
+  top: var(--buttons-height);
 }
 
 .details h1 {

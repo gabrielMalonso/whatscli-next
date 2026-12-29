@@ -34,6 +34,13 @@ const LAST_COPIES: Duration = Duration::from_secs(1);
 /// How long a second request to close counts as the answer to the notice.
 const WARNED: Duration = Duration::from_secs(10);
 
+/// Says to the style sheets whether the buttons of macOS are over the page, which they are but in
+/// full screen. Linux never runs it: there the system draws its own title bar.
+#[cfg(target_os = "macos")]
+fn say_buttons(over: bool) -> String {
+    format!("document.documentElement.classList.toggle('window-buttons', {over})")
+}
+
 /// What the interface hears. `accounts` comes first, with all of them.
 #[derive(Clone, Serialize)]
 #[serde(untagged)]
@@ -80,6 +87,8 @@ struct Shell {
     clicked: Mutex<Option<Message>>,
     #[cfg(target_os = "macos")]
     notifications: Option<notify::Notifications>,
+    #[cfg(target_os = "macos")]
+    full_screen: AtomicBool,
     /// The address of the document about to be shown. The only one a frame may go to, once.
     document: Arc<Mutex<Option<String>>>,
     copies: copies::Copies,
@@ -561,6 +570,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         clicked: Mutex::default(),
         #[cfg(target_os = "macos")]
         notifications,
+        #[cfg(target_os = "macos")]
+        full_screen: AtomicBool::new(false),
     });
     let config = &app.config().app.windows[0];
     let window = WebviewWindowBuilder::from_config(app.handle(), config)?;
@@ -573,6 +584,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         window
     };
+    // Before anything is drawn, so nothing moves.
+    #[cfg(target_os = "macos")]
+    let window = window.initialization_script(say_buttons(true));
     window
         // The window shows only the app itself, wherever a link points.
         .on_navigation(move |url| {
@@ -620,6 +634,16 @@ fn main() {
                 && let Ok(bridge) = &shell.bridge
             {
                 bridge.set_focused(*focused);
+            }
+            // Going in or out of full screen always changes the size.
+            #[cfg(target_os = "macos")]
+            if let WindowEvent::Resized(_) = event
+                && let Some(shell) = window.try_state::<Shell>()
+                && let Ok(full) = window.is_fullscreen()
+                && shell.full_screen.swap(full, Ordering::Relaxed) != full
+                && let Some(page) = window.get_webview_window("main")
+            {
+                let _ = page.eval(say_buttons(!full));
             }
             if let WindowEvent::CloseRequested { api, .. } = event
                 && let Some(shell) = window.try_state::<Shell>()
