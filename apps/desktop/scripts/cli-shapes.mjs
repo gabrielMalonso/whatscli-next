@@ -222,13 +222,26 @@ function over(example, extra) {
 }
 
 source.search = source.messages;
-// src/runtime.ts: group.
-for (const onlyThisAccount of [true, null])
+// src/group-view.ts: the members only when asked for, and each field only when it is so.
+const contact = source.chats[0].contact;
+const groups = [
+  { onlyThisAccount: true, description: '' },
+  {
+    onlyThisAccount: null,
+    description: null,
+    members: [
+      { jid: '', pn: '', admin: '', self: true, contact },
+      { jid: '', contact: { ...contact, phone: null } },
+      { jid: '', contact: null },
+    ],
+  },
+];
+for (const group of groups)
   samples.push([
     'group',
     {
       ...samples.find(([action]) => action === 'contact')[1],
-      data: { jid: '', subject: '', participantCount: 0, onlyThisAccount },
+      data: { jid: '', subject: '', participantCount: 0, ...group },
     },
   ]);
 

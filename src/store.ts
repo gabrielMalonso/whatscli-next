@@ -48,6 +48,7 @@ import {
   isMissing,
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
+import { withinAnswer } from './message-cards.js';
 import { MessageReceipts } from './message-receipts.js';
 import { acceptedPin } from './pin-message.js';
 import { receiptChat } from './send-route.js';
@@ -2315,7 +2316,8 @@ export class Store {
     messages: readonly WAMessage[],
     options?: { mediaPreview?: boolean },
   ) {
-    return this.history.messageViews(messages, options);
+    const rows = this.history.messageViews(messages, options);
+    return options?.mediaPreview ? withinAnswer(rows) : rows;
   }
 
   messageView(
