@@ -2,21 +2,35 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
+import { duration } from '../media/look.ts';
 import { Add } from './Add.tsx';
 import type { OnFiles } from './Add.tsx';
+import type { Attached } from './attached.ts';
 import type { Shipping, Tray } from './shipping.ts';
 import './sending.css';
 
-const summary = ({ items }: Tray): string => {
-  const photos = items.filter(({ file }) => file.kind === 'image').length;
-  const documents = items.length - photos;
-  return [
-    photos && `${photos} ${photos === 1 ? 'foto' : 'fotos'}`,
-    documents && `${documents} ${documents === 1 ? 'documento' : 'documentos'}`,
-  ]
+const names = {
+  image: ['foto', 'fotos'],
+  video: ['vídeo', 'vídeos'],
+  audio: ['áudio', 'áudios'],
+  document: ['documento', 'documentos'],
+} as const;
+const together = new Intl.ListFormat('pt-BR');
+
+const summary = ({ items }: Tray): string =>
+  together.format(
+    Object.entries(names).flatMap(([kind, [one, many]]) => {
+      const count = items.filter(({ file }) => file.kind === kind).length;
+      return count ? [`${count} ${count === 1 ? one : many}`] : [];
+    }),
+  );
+
+const iconOf = ({ kind }: Attached) => (kind === 'audio' ? 'audio' : 'file');
+/** What the still image of a video does not say. */
+const measures = ({ seconds, blob }: Attached): string =>
+  [seconds !== null && duration(seconds), size(blob.size)]
     .filter(Boolean)
-    .join(' e ');
-};
+    .join(' · ');
 
 /** What was chosen for a chat, before anything leaves: each file, its caption, and for whom. */
 export function TrayView({
@@ -68,6 +82,9 @@ export function TrayView({
       if (leaving) setLeaving(false);
       else leave();
     }
+    // An audio has no caption to press it in.
+    if (event.key === 'Enter' && event.target === whole.current)
+      if (!event.repeat) onSend();
   };
   return (
     <div
@@ -117,15 +134,20 @@ export function TrayView({
         ) : (
           item && (
             <div className="sheet">
-              <Icon name="file" />
+              <Icon name={iconOf(item.file)} />
               <span dir="auto">{item.file.name}</span>
-              <span className="size">{size(item.file.blob.size)}</span>
+              <span className="size">{measures(item.file)}</span>
             </div>
           )
         )}
       </div>
-      {item?.file.note && <p className="warning size">{item.file.note}</p>}
-      {item && (
+      {item?.file.note && (
+        <p className="warning size">
+          {item.file.kind === 'video' && `${measures(item.file)}. `}
+          {item.file.note}
+        </p>
+      )}
+      {item && item.file.kind !== 'audio' && (
         <textarea
           ref={field}
           key={id}
@@ -161,7 +183,7 @@ export function TrayView({
                 {file.picture ? (
                   <img src={file.picture.url} alt="" />
                 ) : (
-                  <Icon name="file" />
+                  <Icon name={iconOf(file)} />
                 )}
               </button>
               <button

@@ -30,12 +30,14 @@ import type { People } from './people.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import { PeopleContext } from './Text.tsx';
+import { writable } from './address.ts';
 import type { ChatAddress } from './address.ts';
 import { clickedAround } from './typing.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
 import type { OnFiles } from '../sending/Add.tsx';
 import { ShippingContext } from '../sending/Shipment.tsx';
+import { useGiven } from '../sending/given.ts';
 import { TrayView } from '../sending/Tray.tsx';
 import type { Shipping } from '../sending/shipping.ts';
 import './conversation.css';
@@ -293,8 +295,12 @@ function Open({
       scroller.current?.toEnd();
   };
   const joinedNow = jids.length > 1;
-  const onFiles: OnFiles = (files, as) =>
-    void shipping.add(holder, joinedNow, files, as);
+  const onFiles: OnFiles = (files, as, folders) =>
+    void shipping.add(holder, joinedNow, files, as, folders);
+  const { dropping, ...drop } = useGiven(
+    loaded && writable(jid) ? onFiles : null,
+    shown,
+  );
   const onShip = () => {
     if (!loaded) return;
     const message = writing.draft(jid)?.quote ?? null;
@@ -388,6 +394,7 @@ function Open({
   return (
     <section
       className="conversation"
+      {...drop}
       aria-label={title}
       onMouseDownCapture={() => {
         selected.current = readSelected();
@@ -484,6 +491,7 @@ function Open({
         onFiles={loaded ? onFiles : null}
         behind={tray !== null}
       />
+      {dropping && <p className="dropping">Solte aqui para anexar</p>}
       {tray && (
         <TrayView
           key={holder}

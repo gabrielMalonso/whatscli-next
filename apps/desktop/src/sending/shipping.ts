@@ -114,21 +114,26 @@ export class Shipping {
     jid: string,
     joined: boolean,
     files: readonly File[],
-    as: 'photo' | 'document',
+    as: 'media' | 'document',
+    folders = 0,
   ): Promise<void> {
     const before = this.trays.get(jid);
     const taken = (before?.items.length ?? 0) + (before?.preparing ?? 0);
     const going = files.slice(0, Math.max(0, most - taken));
-    if (!files.length) return;
+    if (!files.length && !folders) return;
     const id = before?.id ?? newKey();
     this.trays.set(jid, {
       id,
       items: before?.items ?? [],
       preparing: (before?.preparing ?? 0) + going.length,
       problem:
-        going.length < files.length
-          ? `Vão no máximo ${most} arquivos de cada vez.`
-          : null,
+        [
+          going.length < files.length &&
+            `Vão no máximo ${most} arquivos de cada vez.`,
+          folders > 0 && 'Uma pasta não pode ser enviada, só os arquivos dela.',
+        ]
+          .filter(Boolean)
+          .join(' ') || null,
       joined: before?.joined ?? joined,
     });
     this.changed();
@@ -218,7 +223,8 @@ export class Shipping {
           from: jid,
           writtenFor: jid,
           joined,
-          text: caption.trim(),
+          // WhatsApp shows none with an audio.
+          text: file.kind === 'audio' ? '' : caption.trim(),
           quote: answered?.message ?? null,
           selector: answered?.selector ?? null,
           at,

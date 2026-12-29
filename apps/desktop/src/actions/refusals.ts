@@ -23,6 +23,7 @@ const refusals: Record<string, string> = {
     'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
   'group-not-verified':
     'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
+  'runtime-stopping': 'o runtime está parando. Tente quando ele voltar.',
   'too-many-uploads': 'outros arquivos já estão sendo enviados.',
   'upload-incomplete': 'o envio parou no meio.',
   'upload-stalled': 'o envio parou no meio.',

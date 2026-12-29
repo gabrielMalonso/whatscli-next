@@ -123,7 +123,8 @@ function Body({ message }: { message: Message }) {
 /** The bubble around a photo, sticker or audio. */
 function bubbleOf(message: Message): string {
   const kind = onItsWay(message)
-    ? message.contentType === 'imageMessage'
+    ? message.contentType === 'imageMessage' ||
+      message.contentType === 'videoMessage'
       ? 'photo'
       : 'document'
     : inPlace(message);

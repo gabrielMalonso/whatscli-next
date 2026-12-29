@@ -62,19 +62,27 @@ export function ShipmentBody({ message }: { message: Message }) {
     shipping.find(message.key),
   );
   if (!item) return null;
-  const { picture, name, blob } = item.file;
+  const { kind, picture, name, blob } = item.file;
   const state = <State item={item} shipping={shipping} />;
   return picture ? (
     <div
       className="photo"
       style={{ '--ratio': ratioOf(picture) } as CSSProperties}
     >
-      <img src={picture.url} alt="Foto" draggable={false} />
+      <img
+        src={picture.url}
+        alt={kind === 'video' ? 'Vídeo' : 'Foto'}
+        draggable={false}
+      />
       <div className="over">{state}</div>
     </div>
   ) : (
     <div className="document">
-      <Icon name="file" label="Documento" />
+      {kind === 'audio' ? (
+        <Icon name="audio" label="Áudio" />
+      ) : (
+        <Icon name="file" label="Documento" />
+      )}
       <span className="file" dir="auto">
         {name}
       </span>

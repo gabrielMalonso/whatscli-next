@@ -35,6 +35,20 @@
     background: none;
   }
 
+  /* The files are over the chat, not over this. */
+  .dropping {
+    z-index: 2;
+    display: grid;
+    grid-area: 1 / 1 / -1;
+    place-items: center;
+    margin: var(--space);
+    border: var(--ring) dashed var(--good);
+    border-radius: var(--radius-large);
+    background: var(--over-photo);
+    font-size: var(--font-size-name);
+    pointer-events: none;
+  }
+
   /* Over the messages and the text box, which wait behind. */
   .tray {
     z-index: 1;

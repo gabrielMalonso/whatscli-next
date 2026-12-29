@@ -38,11 +38,11 @@ scenario(
     await openChat(page, 'Capitão Cenoura');
 
     await page.click('button', 'Anexar');
-    await page.find('menuitem', 'Fotos');
+    await page.find('menuitem', 'Fotos e vídeos');
     await page.press('Escape');
-    await choose(page, 'Escolher fotos', ['ilha.png']);
+    await choose(page, 'Escolher: Fotos e vídeos', ['ilha.png']);
     await page.see('Enviar para Capitão Cenoura');
-    await choose(page, 'Escolher documentos', ['mapa.txt']);
+    await choose(page, 'Escolher: Documento', ['mapa.txt']);
     await page.see('1 foto e 1 documento');
     // Choosing sent nothing, and it was seen on screen before the click.
     assert.deepEqual(sent(), []);
@@ -66,7 +66,7 @@ scenario(
 
     // WhatsApp does not get the next one: it goes again only on a click, as a new one.
     await account.order('not-uploaded');
-    await choose(page, 'Escolher documentos', ['bilhete.txt']);
+    await choose(page, 'Escolher: Documento', ['bilhete.txt']);
     await page.click('button', 'Enviar 1');
     await page.see('Não enviada:');
     assert.equal(sent().length, 3);
@@ -76,4 +76,39 @@ scenario(
     assert.deepEqual(other.actions, []);
   },
   { actions: ['send-media'] },
+);
+
+scenario(
+  'a file that is dropped or pasted waits for a click',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    const give = (kind: 'dragenter' | 'drop' | 'paste') =>
+      page.run((kind) => {
+        const given = new DataTransfer();
+        given.items.add(new File(['oi'], `${kind}.txt`, { type: 'text/csv' }));
+        const target = document.querySelector('textarea')!;
+        const options = { bubbles: true, cancelable: true };
+        target.dispatchEvent(
+          kind === 'paste'
+            ? new ClipboardEvent(kind, { ...options, clipboardData: given })
+            : new DragEvent(kind, { ...options, dataTransfer: given }),
+        );
+      }, kind);
+    await give('dragenter');
+    await page.see('Solte aqui para anexar');
+    await give('drop');
+    await page.see('Enviar para Capitão Cenoura');
+    await page.see('drop.txt');
+    assert.ok(!(await page.sees('Solte aqui para anexar')));
+    await give('paste');
+    await page.see('2 documentos');
+    assert.deepEqual(account.actions, []);
+    await page.press('Escape');
+    await page.see('Descartar os 2 arquivos?');
+    await page.click('button', 'Descartar');
+    await page.gone('button', 'Enviar 2');
+    assert.deepEqual(account.actions, []);
+  },
 );

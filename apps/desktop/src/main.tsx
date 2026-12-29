@@ -15,7 +15,8 @@ import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { openFiles } from './media/scene.tsx';
-import { remake } from './sending/picture.ts';
+import { film, listen, remake } from './sending/picture.ts';
+import { refuseStrayFiles } from './sending/given.ts';
 import { Shippings } from './sending/shipping.ts';
 import { Lists } from './list/model.ts';
 import { Choices } from './notifications.ts';
@@ -29,12 +30,15 @@ const everyone = new Everyone(call);
 const lists = new Lists(call, everyone);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
+refuseStrayFiles();
 const shippings = new Shippings({
   ship: sendMedia,
   stop: cancelMedia,
   call,
   camera: {
     remake,
+    film,
+    listen,
     toUrl: (blob) => URL.createObjectURL(blob),
     dropUrl: (url) => URL.revokeObjectURL(url),
   },

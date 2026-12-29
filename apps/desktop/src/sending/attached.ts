@@ -1,6 +1,6 @@
 import type { FileRequest } from '../bridge.ts';
 import { oneLine } from '../list/text.ts';
-import type { Picture } from './picture.ts';
+import type { Film, Picture } from './picture.ts';
 
 /** What the runtime takes, in bytes. */
 const largest = 64 * 1024 * 1024;
@@ -9,11 +9,13 @@ const largest = 64 * 1024 * 1024;
 export type Attached = {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'image' | 'document';
+  readonly kind: 'image' | 'video' | 'audio' | 'document';
   readonly mimetype: string;
   /** What goes: the photo drawn again, or the file itself, read only when its turn comes. */
   readonly blob: Blob;
-  /** Only of a photo. The address must be dropped once nothing shows it. */
+  /** Of a video or an audio. */
+  readonly seconds: number | null;
+  /** Only of a photo or a video, of which it is the beginning. The address must be dropped once nothing shows it. */
   readonly picture: {
     readonly url: string;
     readonly width: number;
@@ -26,6 +28,9 @@ export type Attached = {
 
 export type Camera = {
   remake: (file: Blob) => Promise<Picture>;
+  film: (file: Blob) => Promise<Film>;
+  /** How long an audio is. */
+  listen: (file: Blob) => Promise<number | null>;
   toUrl: (blob: Blob) => string;
   dropUrl: (url: string) => void;
 };
@@ -36,6 +41,11 @@ const isImage = (file: File): boolean =>
 const photos = /^image\/(jpeg|png|webp|heic|heif)$|^$/;
 /** On every image that goes whole, whichever way it was chosen. */
 const place = 'e pode levar o lugar onde a foto foi tirada.';
+
+/** Those that WhatsApp plays. The Rust side looks at the bytes too. */
+const videos = 'video/mp4';
+const audios = /^audio\/(mpeg|mp3|mp4|x-m4a|m4a|aac|x-aac|ogg|amr)$/;
+const filmed = 'e pode levar o lugar onde o vídeo foi gravado.';
 
 const lengthOf = (text: string): number =>
   new TextEncoder().encode(text).length;
@@ -52,52 +62,101 @@ export function nameOf({ name }: { name: string }): string {
 /** Prepares a file, or says why it cannot go. */
 export async function attach(
   file: File,
-  as: 'photo' | 'document',
+  as: 'media' | 'document',
   camera: Camera,
 ): Promise<Attached | string> {
   const name = nameOf(file);
-  const document = (note: string | null): Attached | string => {
-    if (!file.size) return `“${name}” está vazio.`;
-    if (file.size > largest) return `“${name}” passa de 64 MB.`;
-    return {
-      id: crypto.randomUUID(),
-      name,
-      kind: 'document',
-      mimetype: file.type,
-      blob: file,
-      picture: null,
-      note,
-    };
+  const whole = {
+    id: crypto.randomUUID(),
+    name,
+    mimetype: file.type,
+    blob: file,
+    picture: null,
+    seconds: null,
   };
+  const photo = isImage(file);
+  const video = file.type.startsWith('video/');
+  const document = (note: string | null): Attached => ({
+    ...whole,
+    kind: 'document',
+    note,
+  });
+  if (!file.size) return `“${name}” está vazio.`;
+  // A photo that is drawn again gets smaller, so it is tried first.
+  const tooLarge = file.size > largest && `“${name}” passa de 64 MB.`;
   if (as === 'document')
-    return document(isImage(file) ? `O original vai inteiro, ${place}` : null);
-  if (!photos.test(file.type) || !isImage(file))
+    return (
+      tooLarge ||
+      document(
+        photo
+          ? `O original vai inteiro, ${place}`
+          : video
+            ? `O original vai inteiro, ${filmed}`
+            : null,
+      )
+    );
+  if (photo && photos.test(file.type))
+    try {
+      const { blob, width, height, thumbnail } = await camera.remake(file);
+      return {
+        ...whole,
+        kind: 'image',
+        mimetype: blob.type,
+        blob,
+        picture: { url: camera.toUrl(blob), width, height, thumbnail },
+        note: null,
+      };
+    } catch {
+      return (
+        tooLarge ||
+        document(
+          `Esta foto não abre aqui, então vai inteira, como documento, ${place}`,
+        )
+      );
+    }
+  if (tooLarge) return tooLarge;
+  if (photo)
     return document(
       file.type === 'image/gif'
         ? `Um GIF vai inteiro, como documento, para não perder o movimento, ${place}`
         : `Este formato vai inteiro, como documento, ${place}`,
     );
-  try {
-    const { blob, width, height, thumbnail } = await camera.remake(file);
-    return {
-      id: crypto.randomUUID(),
-      name,
-      kind: 'image',
-      mimetype: blob.type,
-      blob,
-      picture: { url: camera.toUrl(blob), width, height, thumbnail },
-      note: null,
-    };
-  } catch {
-    return document(
-      `Esta foto não abre aqui, então vai inteira, como documento, ${place}`,
+  if (video) {
+    const other = document(
+      `Este vídeo vai inteiro, como documento, por causa do formato, ${filmed}`,
     );
+    if (file.type !== videos) return other;
+    try {
+      const { blob, seconds, ...picture } = await camera.film(file);
+      return {
+        ...whole,
+        kind: 'video',
+        seconds,
+        picture: { url: camera.toUrl(blob), ...picture },
+        note: `O vídeo vai como está, ${filmed}`,
+      };
+    } catch {
+      return other;
+    }
   }
+  if (file.type.startsWith('audio/')) {
+    const other = document(
+      'Este áudio vai como documento, por causa do formato.',
+    );
+    if (!audios.test(file.type)) return other;
+    try {
+      const seconds = await camera.listen(file);
+      return { ...whole, kind: 'audio', seconds, note: null };
+    } catch {
+      return other;
+    }
+  }
+  return document(null);
 }
 
 /** What the Rust side needs to know, which the bytes do not say. */
 export const describe = (
-  { kind, name, mimetype, picture }: Attached,
+  { kind, name, mimetype, picture, seconds }: Attached,
   caption: string,
 ): Omit<FileRequest, 'key' | 'jid'> => ({
   kind,
@@ -105,6 +164,7 @@ export const describe = (
   ...(kind === 'document'
     ? { fileName: name, ...(mimetype ? { mimetype } : {}) }
     : {}),
+  ...(seconds !== null ? { seconds } : {}),
   ...(picture
     ? {
         width: picture.width,

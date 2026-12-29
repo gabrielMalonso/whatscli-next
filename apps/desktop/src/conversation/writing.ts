@@ -518,7 +518,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
         bytes: item.file.blob.size,
         width: item.file.picture?.width ?? null,
         height: item.file.picture?.height ?? null,
-        seconds: null,
+        seconds: item.file.seconds,
         pages: null,
         voice: false,
         animated: false,

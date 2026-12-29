@@ -44,13 +44,16 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
 
-## Photos and documents
+## Photos, videos, audio and documents
 
-"+" beside the text box asks for photos or for a document, and `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
+"+" beside the text box asks for photos and videos, a document, or audio. Files can also be dropped on the chat, or pasted while it is on screen. `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
 
-- **Nothing leaves when a file is chosen.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
+- **Nothing leaves when a file is chosen, dropped or pasted.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
-- **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
+- **A video** goes as it is, not compressed, with a still image of its beginning. It can carry the place where it was filmed, and the preview says so. Only an MP4 that this system plays goes as a video; others, such as the MOV of an iPhone, go as documents, and the preview says why.
+- **An audio** goes as an audio file, never as a voice message, and has no caption. MP3, M4A, AAC, OGG and AMR; others go as documents.
+- **Dropped or pasted**, each file goes as what it is, as from "Fotos e vídeos". A folder does not go. What is copied as words and also as a picture of them is pasted as words. On Linux, WebKitGTK does not give a pasted picture to the page.
+- **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos e vídeos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.
 - At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.
 
