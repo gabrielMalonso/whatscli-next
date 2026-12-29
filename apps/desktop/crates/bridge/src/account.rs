@@ -12,7 +12,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tokio::sync::{Notify, Semaphore, oneshot, watch};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::action::{ActionCommand, Failed};
 use crate::cli::Trouble;
@@ -82,6 +82,14 @@ struct Link {
     pid: Option<u64>,
 }
 
+/// What the journal answered.
+struct Read {
+    sequence: u64,
+    online: bool,
+    /// Whether the runtime knows how to wait for a change.
+    waited: bool,
+}
+
 pub struct Account {
     settings: AccountSettings,
     options: Arc<Options>,
@@ -98,9 +106,9 @@ pub struct Account {
     uploads: Semaphore,
     /// Also apart: a forward can bring a file and send it up again before it answers.
     forwards: Semaphore,
-    /// Ends the current wait: the window came back, or the link was lost.
+    /// Ends the current wait, to read the journal now: the window came back, or the link was lost.
     pub wake: Notify,
-    /// Every time the journal's position was read, also when it did not move.
+    /// Every time the journal's position was known, also when it did not move.
     pub beats: watch::Sender<Beat>,
 }
 
@@ -249,6 +257,22 @@ impl Account {
         self.trouble.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Reads the journal at once, for a new beat, instead of waiting for a change.
+    pub fn read_now(&self) {
+        if self.state().status == Status::Connected {
+            self.wake.notify_one();
+        }
+    }
+
+    /// Between reads of a journal that is not waited for.
+    pub fn interval(&self) -> Duration {
+        if self.visible.load(Ordering::Relaxed) {
+            self.options.interval
+        } else {
+            self.options.hidden_interval
+        }
+    }
+
     fn lose(&self, directory: &str, fault: &Fault) {
         let status = match fault {
             Fault::WrongAccount => Status::WrongAccount,
@@ -357,7 +381,9 @@ impl Account {
             directory: directory.clone(),
             pid: answer.pid,
         };
-        let (sequence, online) = self.journal(&link).await?;
+        let Read {
+            sequence, online, ..
+        } = self.journal(&link, 0, None).await?;
         self.set(Status::Connected, Some(online), None, Some(link));
         self.beats.send_replace(Beat::now(sequence));
         Ok(sequence)
@@ -395,15 +421,17 @@ impl Account {
         }
     }
 
-    /// One cheap journal read per interval, until the link is lost.
+    /// Asks to be answered when the journal moves, again and again, until the link is lost. A
+    /// runtime that cannot wait, or not now, is read at intervals.
     async fn watch(&self, mut known: u64) -> Fault {
+        let options = &*self.options;
+        let mut pause = options.rest;
+        let mut is_moving = false;
+        let mut at_once = false;
+        // `None` for a runtime that does not know how. A newer one is another process.
+        let mut waits_from = Some(Instant::now());
         loop {
-            let interval = if self.visible.load(Ordering::Relaxed) {
-                self.options.interval
-            } else {
-                self.options.hidden_interval
-            };
-            self.wait(interval).await;
+            at_once |= self.wait(pause).await;
             // A call found out first that this is no longer the confirmed runtime.
             let Some(link) = self.link() else {
                 return if self.state().status == Status::WrongAccount {
@@ -412,46 +440,98 @@ impl Account {
                     Fault::Restarted
                 };
             };
-            match self.journal(&link).await {
-                Ok((sequence, online)) => {
-                    if self.link().as_ref() == Some(&link) {
-                        self.set(Status::Connected, Some(online), None, Some(link));
-                        self.beats.send_replace(Beat::now(sequence));
-                    }
-                    if sequence != known {
-                        known = sequence;
-                        (self.sink)(Event::Changed {
-                            account: self.settings.number.clone(),
-                        });
-                    }
+            let can_wait = waits_from.is_some_and(|from| Instant::now() >= from);
+            let wait = if at_once || !can_wait {
+                None
+            } else if self.visible.load(Ordering::Relaxed) {
+                Some(options.wait)
+            } else {
+                Some(options.hidden_wait)
+            };
+            at_once = false;
+            pause = Duration::ZERO;
+            let asked = Beat::now(known);
+            let read = tokio::select! {
+                read = self.journal(&link, known, wait) => read,
+                () = self.wake.notified(), if wait.is_some() => {
+                    at_once = true;
+                    continue;
+                }
+            };
+            let read = match read {
+                Ok(read) => read,
+                Err(Fault::TooManyWaits) => {
+                    waits_from = Some(Instant::now() + options.max_retry);
+                    continue;
                 }
                 Err(fault) => return fault,
+            };
+            let beat = Beat::now(read.sequence);
+            // The computer slept, and this is from before: a beat says what is known now.
+            if wait.is_some_and(|wait| asked.is_older(beat, wait + options.timeout)) {
+                at_once = true;
+                continue;
             }
+            if self.link().as_ref() == Some(&link) {
+                self.set(Status::Connected, Some(read.online), None, Some(link));
+                self.beats.send_replace(beat);
+            }
+            let moved = read.sequence != known;
+            if moved {
+                known = read.sequence;
+                (self.sink)(Event::Changed {
+                    account: self.settings.number.clone(),
+                });
+            }
+            if wait.is_some() && !read.waited {
+                waits_from = None;
+            }
+            // Hidden, only the first change after a quiet time, and what came right after it, are
+            // told at once: a busy account wakes the computer no more than at intervals.
+            let is_busy = moved && is_moving && !self.visible.load(Ordering::Relaxed);
+            pause = if !can_wait || waits_from.is_none() || is_busy {
+                self.interval()
+            } else {
+                options.rest
+            };
+            is_moving = moved;
         }
     }
 
-    async fn journal(&self, link: &Link) -> Result<(u64, bool), Fault> {
+    /// Reads the journal's position or, with `wait`, hears of the first change after `known`, for
+    /// up to that long.
+    async fn journal(
+        &self,
+        link: &Link,
+        known: u64,
+        wait: Option<Duration>,
+    ) -> Result<Read, Fault> {
         #[derive(Deserialize)]
         struct Entry {
             sequence: u64,
         }
+        let after = if wait.is_some() { known } else { 0 };
         let command = ReadCommand::Events {
-            after: 0,
+            after,
             tail: Some(1),
             kind: None,
+            wait_ms: wait.map(|wait| wait.as_millis() as u64),
         };
-        let answer = self
-            .ask(&link.socket, &command, Some(&self.settings.number))
-            .await?;
+        let limit = self.options.timeout + wait.unwrap_or_default();
+        let answer = exchange(&link.socket, &command, Some(&self.settings.number));
+        let answer = timeout(limit, answer)
+            .await
+            .unwrap_or(Err(Fault::Timeout))?;
         if answer.pid != link.pid {
             return Err(Fault::Restarted);
         }
         let entries: Vec<Entry> =
             serde_json::from_str(answer.data.get()).map_err(|_| Fault::Protocol)?;
-        Ok((
-            entries.last().map_or(0, |entry| entry.sequence),
-            answer.online,
-        ))
+        Ok(Read {
+            sequence: entries.last().map_or(after, |entry| entry.sequence),
+            online: answer.online,
+            waited: answer.waited,
+        })
     }
 
     async fn ask(
@@ -635,8 +715,9 @@ impl Account {
         self.told(&link, answer)
     }
 
-    async fn wait(&self, time: Duration) {
-        let _ = timeout(time, self.wake.notified()).await;
+    /// Whether it was woken before the end.
+    async fn wait(&self, time: Duration) -> bool {
+        timeout(time, self.wake.notified()).await.is_ok()
     }
 }
 

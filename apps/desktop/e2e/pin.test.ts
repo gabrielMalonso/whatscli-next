@@ -128,6 +128,13 @@ scenario(
     // A pin does not move the chat.
     await account.receive('Clube', 'Reunião hoje');
     await page.see('Reunião hoje');
+    // Reading it does, and the app reads what is on screen a moment later.
+    await until('the last one to be read', () =>
+      account.seen.some(({ ifLatestIncoming }) =>
+        String(ifLatestIncoming).endsWith('nova-5'),
+      ),
+    );
+    await page.gone('option', /^Capitão Cenoura.*não lida/i);
     const order = await top(page, 3);
     await pin('Primeiro');
     await page.find('button', /Primeiro$/);

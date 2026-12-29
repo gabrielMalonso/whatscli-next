@@ -119,7 +119,14 @@ pub struct Options {
     pub media_wait: Duration,
     /// For each silence once the runtime has a whole file: it hangs up after 150 s without a word.
     pub upload_wait: Duration,
-    /// Between journal reads while the window is visible, and while it is hidden.
+    /// How long a runtime holds the request that hears of the next change, while the window is
+    /// visible and while it is hidden. A dead link is noticed after this and `timeout`.
+    pub wait: Duration,
+    pub hidden_wait: Duration,
+    /// Between an answer and the next wait: what comes meanwhile is one change.
+    pub rest: Duration,
+    /// Between journal reads of a runtime that cannot wait. The hidden one is also the rest of a
+    /// hidden window while changes keep coming.
     pub interval: Duration,
     pub hidden_interval: Duration,
     /// Before trying again, doubling up to `max_retry` while ssh cannot connect.
@@ -152,6 +159,9 @@ impl Default for Options {
             action_timeout: Duration::from_secs(120),
             media_wait: Duration::from_secs(65),
             upload_wait: Duration::from_secs(160),
+            wait: Duration::from_secs(10),
+            hidden_wait: Duration::from_secs(25),
+            rest: Duration::from_millis(200),
             interval: Duration::from_secs(1),
             hidden_interval: Duration::from_secs(10),
             retry: Duration::from_secs(3),
@@ -516,7 +526,7 @@ impl Bridge {
         self.media.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Reads the journals less often while nobody sees the window.
+    /// Hears of a busy account less often while nobody sees the window.
     pub fn set_visible(&self, visible: bool) {
         if !self.visible.swap(visible, Ordering::Relaxed) && visible {
             for held in self.accounts() {
@@ -570,8 +580,11 @@ impl Bridge {
         jids: Vec<String>,
         until: Option<Until>,
     ) -> Result<Vec<Snooze>, Fault> {
-        self.find(account)?;
-        self.snoozed.set(account, jids, until, kept::now())
+        let found = self.find(account)?;
+        let kept = self.snoozed.set(account, jids, until, kept::now())?;
+        // The number changes, and nothing in the journal says it.
+        found.read_now();
+        Ok(kept)
     }
 
     /// What the person chose in the settings.

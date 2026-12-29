@@ -5,6 +5,9 @@
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use tokio::time::sleep;
 
 use crate::account::{Account, AccountState, Status};
 use crate::counts::{Count, label};
@@ -478,9 +481,24 @@ async fn look(
 pub async fn follow(account: Arc<Account>, room: Arc<Newsroom>) -> Infallible {
     let mut beats = account.beats.subscribe();
     let mut heard = None;
-    let mut away = Vec::new();
+    let mut away: Vec<(Vec<String>, i64)> = Vec::new();
+    let mut failed = false;
     loop {
-        if beats.changed().await.is_err() {
+        // What the journal does not tell: a read to try again, and a snoozed chat that comes back.
+        let due = if failed {
+            Some(account.interval())
+        } else {
+            let first = away.iter().map(|(_, until)| *until).min();
+            first.map(|until| Duration::from_millis((until - kept::now()).max(0) as u64))
+        };
+        let beat = tokio::select! {
+            beat = beats.changed() => beat,
+            () = sleep(due.unwrap_or_default()), if due.is_some() => {
+                account.read_now();
+                beats.changed().await
+            }
+        };
+        if beat.is_err() {
             // The account holds the other end, so this cannot happen.
             std::future::pending::<()>().await;
         }
@@ -493,7 +511,8 @@ pub async fn follow(account: Arc<Account>, room: Arc<Newsroom>) -> Infallible {
         if still && before == away && room.is_counted(account.number()) {
             continue;
         }
-        if look(&account, &room, from, beat).await.is_err() {
+        failed = look(&account, &room, from, beat).await.is_err();
+        if failed {
             // The next beat tries again from the same place.
             heard = from.or(heard);
             let mut desks = room.lock();
@@ -702,7 +721,6 @@ mod tests {
         use crate::Options;
         use crate::settings::{AccountSettings, Place};
         use std::sync::atomic::AtomicBool;
-        use std::time::Duration;
 
         let directory = std::env::temp_dir()
             .canonicalize()
@@ -727,7 +745,7 @@ mod tests {
         };
         // It reads the journal once, and the beats after that are the test's.
         let options = Options {
-            interval: Duration::from_secs(600),
+            rest: Duration::from_secs(600),
             ..Options::default()
         };
         let visible = Arc::new(AtomicBool::new(true));

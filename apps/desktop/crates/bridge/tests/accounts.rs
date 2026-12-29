@@ -169,7 +169,7 @@ async fn a_restarted_runtime_is_confirmed_again_before_anything_else() {
     );
     // Long intervals, so that the call is what notices.
     let slow = whatscli_bridge::Options {
-        interval: Duration::from_secs(60),
+        rest: Duration::from_secs(60),
         ..options()
     };
     let mut app = App::start(vec![local(ONE, &directory)], slow);

@@ -72,6 +72,16 @@ There is no field for a password or key: any unknown field is refused, and then 
 - **The number**: before anything else, and again after every reconnection, the app asks the runtime which account it holds. If it is not `expectAccount`, it reads nothing from it. Every later request also names the expected account, so the runtime itself refuses a mismatch.
 - **Reads only**, once it is in the list: `status`, `chats`, `chat`, `contact`, `group`, `messages`, `events`, `search`, `pinned-messages`, `starred` and `request`. Any other command is refused before a socket is opened.
 
+## Hearing of a change
+
+The app asks each runtime to answer when [something changes](../../../docs/internals/overview.md#hearing-of-a-change) (`events` with `waitMs`), so a message is here in a few milliseconds and an account without news costs almost nothing. The request has a connection of its own, so it takes no turn from the reads of the interface, and it ends with the account.
+
+- **With the window visible**, a request waits up to 10 s, and the next one leaves 200 ms after an answer: what comes in between is one change. A link that died without a word is noticed 18 s later at most, before the keepalive of `ssh`, which takes 30 to 40 s.
+- **Hidden**, it waits up to 25 s, and the first change after a wait with nothing is still told at once, for the notifications. So is what came right after it. While changes go on, the next request leaves only after 10 s, so a busy account wakes the computer no more than it did when the app read every 10 s. Showing the window reads at once.
+- **A runtime from before `waitMs`** answers at once, without `waitedMs`. It is read every second, or every 10 s while hidden, for as long as that process lives.
+- **With too many waits there** (`too-many-event-waits`), the app reads at the same intervals for 30 s and then tries to wait again. The account stays connected.
+- **After the computer slept**, an answer that took longer than its limit is from before, so the app reads again without waiting.
+
 ## When an account does not connect
 
 The app tells these cases apart, and shows a command for you to run, which it never runs, or a button for what it does itself.

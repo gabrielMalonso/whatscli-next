@@ -38,6 +38,8 @@ impl Desktop {
         let (send, news) = unbounded_channel();
         let options = Options {
             news: Some(Arc::new(move |news| drop(send.send(news)))),
+            // Longer than any test, so that no news comes only because a wait ended.
+            wait: Duration::from_secs(60),
             ..options()
         };
         let mut account = local(ONE, &directory);
@@ -400,6 +402,40 @@ async fn the_open_chat_is_silent_only_while_the_window_has_the_keyboard() {
     assert_eq!(desktop.shown().await.chat, PERSON);
     desktop.app.bridge.set_focused(true);
     assert_eq!(desktop.next_notice().await, withdrawn(PERSON));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_failed_is_read_again_though_nothing_changes() {
+    use support::{answer, line, runtime};
+    let root = Directory::new();
+    let directory = root.account("a");
+    let broken = Arc::new(Mutex::new(true));
+    let fails = broken.clone();
+    runtime(
+        &directory,
+        Arc::new(move |request: &Value| {
+            // Nothing happens there, and the wait goes on.
+            if !request["waitMs"].is_null() {
+                return None;
+            }
+            if request["unread"] == true && *fails.lock().unwrap() {
+                return line(json!("nonsense"));
+            }
+            answer(request, ONE, 1)
+        }),
+    );
+    let (send, mut news) = unbounded_channel();
+    let options = Options {
+        news: Some(Arc::new(move |news| drop(send.send(news)))),
+        wait: Duration::from_secs(60),
+        ..options()
+    };
+    let _app = App::start(vec![local(ONE, &directory)], options);
+    let badge = |text: &str| Some(News::Badge(Some(text.to_owned())));
+    assert_eq!(news.recv().await, badge("?"));
+    *broken.lock().unwrap() = false;
+    let next = timeout(Duration::from_secs(5), news.recv()).await;
+    assert_eq!(next.expect("it is read again"), Some(News::Badge(None)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

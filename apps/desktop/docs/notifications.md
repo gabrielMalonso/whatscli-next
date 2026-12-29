@@ -60,13 +60,13 @@ As with a muted chat, a notification that was there before a silence, or before 
 
 ## How it works
 
-- `crates/bridge/src/news.rs` decides, from what `journal.rs` reads. `telling.rs` reads the messages, and `wording.rs` says them. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
+- `crates/bridge/src/news.rs` decides, from what `journal.rs` reads. `telling.rs` reads the messages, and `wording.rs` says them. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses what each account already [hears of its journal](accounts.md#hearing-of-a-change), and reads more only when the journal moved, when a chat that was put off comes back, or when a read failed.
 - `src-tauri/src/notify.rs` talks to macOS (`UNUserNotificationCenter`). It has all the code that Rust cannot check. Tauri's own plugin cannot replace, group or withdraw a notification there.
 - `muted.rs` keeps the muted chats, and `news.rs` asks it before it reads what arrived, so it holds while the window is hidden.
 - `preferences.rs` keeps what was chosen in the settings, and `news.rs` asks it as it tells each notification.
 - The page only says which chat is on screen (`set_open_chat`) and which one to mute (`set_muted`), and hears which one to open. It has no permission over notifications.
 
-A hidden window reads the journal every 10 seconds, so a notification can take that long.
+With the window hidden, the first message after a quiet time notifies at once. While an account is busy, one can take 10 seconds, as any can with a runtime from before `waitMs`.
 
 ## Limits
 

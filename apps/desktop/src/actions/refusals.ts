@@ -9,6 +9,7 @@ const refusals: Record<string, string> = {
   'state-changed': 'a conversa mudou em outro aparelho.',
   superseded: 'outra mudança veio depois.',
   refused: 'o WhatsApp recusou.',
+  expired: 'o WhatsApp não confirmou em 24 horas.',
   'unavailable-incoming':
     'uma mensagem recebida ainda está sem conteúdo. Espere ela chegar.',
   'no-timestamped-message':

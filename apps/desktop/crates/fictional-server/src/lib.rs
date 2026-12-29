@@ -10,20 +10,20 @@ mod pictures;
 mod pinning;
 mod queue;
 mod sending;
+mod serving;
 mod starring;
 mod uploading;
+mod waiting;
 
-use std::io;
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::watch;
 
 pub use sending::Mood;
+pub use serving::{listen, serve};
+pub use waiting::MAX_WAITS;
 
 const NAMES: [&str; 20] = [
     "Astronauta Pipoca",
@@ -87,6 +87,11 @@ pub struct World {
     /// Whether the account shows and sees who read, in direct chats.
     read_receipts: bool,
     online: bool,
+    /// Heard by the requests that wait for an event, and how many do.
+    logged: watch::Sender<()>,
+    waits: usize,
+    stopping: bool,
+    pid: u32,
     /// Its own picture: one of the faces.
     face: Option<usize>,
 }
@@ -159,6 +164,10 @@ impl World {
             queue: true,
             read_receipts: true,
             online: true,
+            logged: watch::Sender::default(),
+            waits: 0,
+            stopping: false,
+            pid: std::process::id(),
             face: (base == 100).then_some(0),
         };
         for (index, person) in NAMES.iter().enumerate() {
@@ -322,6 +331,7 @@ impl World {
             "kind": kind,
             "data": data,
         }));
+        self.logged.send_replace(());
     }
 
     fn log_send(&mut self, key: &str, jid: &str, id: String) {
@@ -759,6 +769,11 @@ impl World {
                 "The linked WhatsApp account is not the expected account; nothing was done",
             );
         }
+        if self.stopping && request["command"] != "status" {
+            let mut answer = refuse("PRECONDITION_FAILED", "Daemon is stopping");
+            answer["details"] = json!({ "reason": "runtime-stopping" });
+            return answer;
+        }
         let text = |field: &str| request[field].as_str().unwrap_or_default();
         let number = |field: &str, or: u64| request[field].as_u64().unwrap_or(or) as usize;
         let chat = |jid: &str| self.chats.iter().find(|chat| chat.jid == jid);
@@ -823,7 +838,7 @@ impl World {
             "ok": true,
             "data": data,
             "running": true,
-            "pid": std::process::id(),
+            "pid": self.pid,
             "connection": if self.online { "open" } else { "close" },
             "recovery": {
                 "state": "open", "reason": null, "code": null, "attempt": 0,
@@ -1031,64 +1046,3 @@ fn message(
 }
 
 pub type Shared = Arc<Mutex<World>>;
-
-/// Creates the private socket of one account and answers on it until dropped.
-pub fn listen(socket: &Path) -> io::Result<UnixListener> {
-    let listener = UnixListener::bind(socket)?;
-    std::fs::set_permissions(socket, PermissionsExt::from_mode(0o600))?;
-    Ok(listener)
-}
-
-pub async fn serve(listener: UnixListener, world: Shared) {
-    while let Ok((stream, _)) = listener.accept().await {
-        let world = world.clone();
-        tokio::spawn(async move {
-            let _ = reply(stream, &world).await;
-        });
-    }
-}
-
-async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
-    let mut line = String::new();
-    BufReader::new((&mut stream).take(128 * 1024))
-        .read_line(&mut line)
-        .await?;
-    let request: Value = serde_json::from_str(&line).unwrap_or_default();
-    if request["command"] == "send-media" {
-        return uploading::receive(&mut stream, &request, world).await;
-    }
-    let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
-    let sends = request["command"] == "send" || request["command"] == "forward";
-    let answer = if sending::is_action(&request) {
-        let mood = lock().mood;
-        // A sent message is listed before its answer; a reaction or mark shows once accepted.
-        // One that is queued is answered at once.
-        let queued = request["queued"] == true && lock().queue;
-        if let Mood::Slow(seconds) = mood
-            && !sends
-            && !queued
-        {
-            tokio::time::sleep(Duration::from_secs(seconds)).await;
-        }
-        let answer = lock().act(&request);
-        sending::follow(world);
-        if queued {
-            queue::follow(world, &request, mood);
-        }
-        if let Mood::Slow(seconds) = mood
-            && sends
-        {
-            tokio::time::sleep(Duration::from_secs(seconds)).await;
-        }
-        answer
-    } else {
-        Some(lock().answer(&line))
-    };
-    let Some(answer) = answer else { return Ok(()) };
-    stream.write_all(format!("{answer}\n").as_bytes()).await?;
-    let file = lock().file(&line);
-    match file {
-        Some(file) if answer["ok"] == true => media::stream(&mut stream, &answer["id"], file).await,
-        _ => Ok(()),
-    }
-}

@@ -100,11 +100,15 @@ scenario(
     // It never had a runtime, and is said to be missing from the start.
     await page.see(`${world.stopped}: Desconectada.`);
     await openHers(page, second.name);
-    second.holdAnswersTo('send');
+    // Nor does the history, which has it as soon as the runtime does.
+    const answer = second.holdAnswersTo(
+      ({ command }) => command === 'send' || command === 'messages',
+    );
     await page.type('Chegou?');
     await page.press('Enter');
     await until('the send', () => second.actions.length === 1);
     await second.down();
+    answer();
     await page.see('Não confirmada. Confira no celular.');
     await page.see(`${second.name}: Desconectada.`);
     await page.see('os números podem estar incompletos');

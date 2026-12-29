@@ -73,6 +73,10 @@ pub enum ReadCommand {
         tail: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<String>,
+        /// Answers only when there is something, or after this long. Refused from the interface,
+        /// whose calls take turns. An older runtime ignores it.
+        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+        wait_ms: Option<u64>,
     },
     Search {
         query: String,
@@ -211,6 +215,8 @@ pub enum Fault {
     NoCode,
     /// The phone confirmed an account that the app already has.
     AlreadyHere,
+    /// Too many requests wait for an event there: this one must not wait.
+    TooManyWaits,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -225,7 +231,7 @@ impl Fault {
             }
             Self::NotRunning | Self::Closed => "NOT_RUNNING",
             Self::Timeout => "TIMEOUT",
-            Self::Unusable => "PRECONDITION_FAILED",
+            Self::Unusable | Self::TooManyWaits => "PRECONDITION_FAILED",
             Self::Protocol => "PROTOCOL",
             Self::WrongAccount => "ACCOUNT_MISMATCH",
             Self::MediaOutdated => "MEDIA_OUTDATED",
@@ -300,7 +306,7 @@ impl Fault {
             Self::NotAPhone => "Use o número com o código do país.",
             Self::NoCode => "O WhatsApp não deu um código para esse número.",
             Self::AlreadyHere => "Esta conta já está no app.",
-            Self::Refused(_) => "O runtime recusou o pedido.",
+            Self::TooManyWaits | Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }
 }
@@ -325,6 +331,8 @@ pub struct Answer {
     pub pid: Option<u64>,
     /// Whether the runtime itself is connected to WhatsApp.
     pub online: bool,
+    /// Whether it understood `waitMs`.
+    pub waited: bool,
     pub data: Box<RawValue>,
 }
 
@@ -339,6 +347,7 @@ struct Request<'a, Command> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Response {
     id: Option<String>,
     pub ok: bool,
@@ -352,6 +361,7 @@ pub struct Response {
     pub code: Option<String>,
     details: Option<Details>,
     connection: Option<String>,
+    waited_ms: Option<u64>,
     pub pid: Option<u64>,
 }
 
@@ -375,9 +385,11 @@ impl Response {
 
     /// Why a read was refused.
     pub fn fault(&self) -> Fault {
-        match self.code.as_deref() {
-            Some("ACCOUNT_MISMATCH") => Fault::WrongAccount,
-            code => Fault::Refused(known_code(code)),
+        match (self.code.as_deref(), self.reason()) {
+            (Some("ACCOUNT_MISMATCH"), _) => Fault::WrongAccount,
+            (_, Some("too-many-event-waits")) => Fault::TooManyWaits,
+            (_, Some("runtime-stopping")) => Fault::NotRunning,
+            (code, _) => Fault::Refused(known_code(code)),
         }
     }
 }
@@ -469,6 +481,7 @@ impl From<Response> for Answer {
         Self {
             pid: response.pid,
             online: response.connection.as_deref() == Some("open"),
+            waited: response.waited_ms.is_some(),
             data: response.data.unwrap_or_else(|| RawValue::NULL.to_owned()),
         }
     }
