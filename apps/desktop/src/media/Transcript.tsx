@@ -25,7 +25,11 @@ export function Transcript({ message }: { message: Message }) {
     const { words } = transcript;
     return (
       <div className="transcript">
-        <p dir="auto">{safeText(words) || 'Nenhuma fala reconhecida.'}</p>
+        <p dir="auto">
+          <span className="selectable">
+            {safeText(words) || 'Nenhuma fala reconhecida.'}
+          </span>
+        </p>
         <span className="size">Transcrição automática, pode ter erros</span>
         {words && (
           <button type="button" onClick={() => copy(words)}>
