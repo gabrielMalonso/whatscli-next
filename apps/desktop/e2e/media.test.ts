@@ -130,7 +130,7 @@ scenario(
     const page = await world.open();
     await openChat(page, chat);
     await page.find('button', 'Tocar o vídeo');
-    // The last one is broken.
+    // The last one is broken, and this one plays also without a decoder of H.264.
     const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
     // What a click does on a Mac: the messages have the keyboard, and it stays with them.
     const toMessages = () =>
@@ -142,16 +142,21 @@ scenario(
     );
     await toMessages();
     await page.clickOn(start);
-    const video = await until('the video', () =>
+    // Looked for each time: the app takes it away when the player refuses it.
+    const video = () =>
+      until('the video', () =>
+        page.run(
+          () => document.querySelector('video') as unknown as Element | null,
+        ),
+      );
+    const now = async () =>
       page.run(
-        () => document.querySelector('video') as unknown as Element | null,
-      ),
-    );
-    const now = () =>
-      page.run((video) => {
-        const { paused, currentTime } = video as HTMLVideoElement;
-        return { paused, currentTime };
-      }, video as unknown);
+        (video) => {
+          const { paused, currentTime } = video as HTMLVideoElement;
+          return { paused, currentTime };
+        },
+        (await video()) as unknown,
+      );
     const paused = (wanted: boolean) =>
       until(wanted ? 'the pause' : 'it playing', async () => {
         const { paused, currentTime } = await now();
@@ -163,7 +168,7 @@ scenario(
     await paused(true);
 
     await toMessages();
-    await page.clickOn(video);
+    await page.clickOn(await video());
     await paused(false);
     await press(' ');
     await paused(true);
@@ -187,7 +192,7 @@ scenario(
     assert.equal((await now()).paused, true);
 
     // Reached with Tab, a control has its own keys: nothing stops them on their way.
-    await page.clickOn(video);
+    await page.clickOn(await video());
     await paused(false);
     await press(' ');
     await paused(true);
@@ -233,30 +238,22 @@ scenario(
           },
         });
       }, times);
-    const plays = (row: Element) =>
-      until('it playing', () =>
-        page.run(
-          (row) =>
-            ((row as HTMLElement).querySelector('video')?.currentTime ?? 0) >
-            0.1,
-          row as unknown,
-        ),
-      );
-
-    await refuse(2);
-    // The last one is broken.
-    const second = await rowOf(page, videos.at(-2)!);
-    await page.clickOn(videos.at(-2)!);
-    await plays(second);
-    assert.equal(await page.sees('O vídeo não abriu', second), false);
-
+    // The last one is broken, and this one plays also without a decoder of H.264.
+    const start = videos.at(-2)!;
+    const row = await rowOf(page, start);
     await refuse(3);
-    const first = await rowOf(page, videos[0]!);
-    await page.clickOn(videos[0]!);
-    await page.see('O vídeo não abriu', first);
-    await page.find('button', 'Salvar', first);
-    await page.click('button', 'Tentar de novo', first);
-    await plays(first);
+    await page.clickOn(start);
+    await page.see('O vídeo não abriu', row);
+    await page.find('button', 'Salvar', row);
+    await refuse(2);
+    await page.click('button', 'Tentar de novo', row);
+    await until('it playing', () =>
+      page.run(
+        (row) =>
+          ((row as HTMLElement).querySelector('video')?.currentTime ?? 0) > 0.1,
+        row as unknown,
+      ),
+    );
 
     const brought = account.commands
       .filter(({ command }) => command === 'download')
