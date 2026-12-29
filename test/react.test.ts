@@ -666,12 +666,17 @@ test("the server's answer accepts a send in any chat, before anyone receives it"
       assert.equal(early.acceptance, 'server-ack');
       assert.equal((await row(jid, early.messageId!))?.status, 2);
     }
-    const { messageId } = await f.send(
-      react({ jid: group, target: { id: 'mine', fromMe: true } }),
-    );
-    assert.deepEqual(await f.emoji(group, 'mine'), []);
-    f.ack(group, messageId!);
-    assert.deepEqual(await f.emoji(group, 'mine'), ['👍']);
+    // A quiet phone sends no receipt for a reaction, so this answer can be its only evidence.
+    for (const jid of [group, lid]) {
+      const key = `react ${jid}`;
+      const { messageId } = await f.send(
+        react({ key, jid, target: { id: 'mine', fromMe: true } }),
+      );
+      assert.deepEqual(await f.emoji(jid, 'mine'), []);
+      f.ack(jid, messageId!);
+      assert.deepEqual(await f.emoji(jid, 'mine'), ['👍']);
+      assert.equal((await f.request(key))?.acceptance, 'server-ack');
+    }
   } finally {
     await f.close();
   }
