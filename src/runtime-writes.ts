@@ -283,15 +283,18 @@ export function chatWrites({
     if (kind === 'pin') return chatModificationToAppPatch({ pin: value }, half);
     const lastMessages = messageRange(store, kind, half);
     const token = owner();
-    if (token && kind === 'mark-read' && value)
+    if (token && kind === 'mark-read' && value) {
+      const covered = store.ranges.readCoverage(half);
       persistAs(token, () =>
         store.cliReads.trackReadRange(key, half, {
-          lastMessageTimestamp: lastMessages.lastMessageTimestamp,
-          ids: (lastMessages.messages ?? []).flatMap(
-            ({ key }) => key?.id ?? [],
-          ),
+          lastMessageTimestamp:
+            covered?.timestamp ?? lastMessages.lastMessageTimestamp,
+          ids:
+            covered?.ids ??
+            (lastMessages.messages ?? []).flatMap(({ key }) => key?.id ?? []),
         }),
       );
+    }
     return chatModificationToAppPatch(
       kind === 'archive'
         ? { archive: value, lastMessages }
@@ -316,7 +319,7 @@ export function chatWrites({
       }
       checkGuard(store, key, operation);
       const half = store.activeHalf(jid);
-      const last = store.chatMutationMessages(half)[0];
+      const last = store.ranges.chatMutationMessages(half)[0];
       if (!last || toNumber(last.messageTimestamp ?? 0) === 0)
         throw new CommandError(
           'PRECONDITION_FAILED',

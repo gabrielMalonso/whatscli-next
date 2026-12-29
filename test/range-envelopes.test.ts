@@ -22,8 +22,8 @@ import type { Seed } from './fixtures/message-range.js';
 import { revocation } from './helpers.js';
 
 // WhatsApp Web has a deleted message under the ID of its deletion, at the time
-// of the original, and an own edit as one more message. A range that leaves
-// one out makes it ignore the change. All chats, IDs and times are fictional.
+// of the original, and an own encrypted edit as one more message. The CLI cites
+// the same ones. All chats, IDs and times are fictional.
 
 test('own deletions and encrypted edits after the last incoming message are listed, so WhatsApp Web applies unread and read', async () => {
   const deleted = [1, 2, 3, 4, 5, 6];
@@ -52,6 +52,7 @@ test('own deletions and encrypted edits after the last incoming message are list
     for (const value of [false, true]) {
       const range = await f.mark('mark-read', value);
       assert.equal(range.last, T);
+      assert.deepEqual(ids(range), ids(web));
       assert.equal(webOutcome(range, web), 'applied');
     }
   } finally {
@@ -60,12 +61,13 @@ test('own deletions and encrypted edits after the last incoming message are list
 });
 
 for (const [kind, envelope] of Object.entries(envelopes)) {
-  // A deletion takes the place of the message, at its time; an edit is one more.
-  const inWeb = (time: number) =>
-    kind === 'deletion'
-      ? [own('envelope', time)]
-      : [own('target', time), own('envelope', time)];
-  test(`an own ${kind} is listed by read, unread and the margin of an archive`, async () => {
+  // A deletion takes the place of the message, at its time, an encrypted edit is
+  // one more, and a plain one changes the message itself.
+  const inWeb = (time: number) => [
+    ...(kind === 'deletion' ? [] : [own('target', time)]),
+    ...(kind === 'plain edit' ? [] : [own('envelope', time)]),
+  ];
+  test(`an own ${kind} is cited as in WhatsApp Web by read, unread and the margin of an archive`, async () => {
     const f = fixture(jid, [
       text('in', false, T),
       text('target', true, T + 1),
@@ -77,7 +79,7 @@ for (const [kind, envelope] of Object.entries(envelopes)) {
       for (const value of [true, false]) {
         const range = await f.mark('mark-read', value);
         assert.equal(range.last, T);
-        assert.deepEqual(ids(range), ['envelope', 'in', 'last', 'target']);
+        assert.deepEqual(ids(range), ids(webRange(web)));
         assert.equal(webOutcome(range, webRange(web)), 'applied');
       }
     } finally {
@@ -92,8 +94,8 @@ for (const [kind, envelope] of Object.entries(envelopes)) {
     try {
       const range = await archived.mark('archive', true);
       assert.equal(range.last, T);
-      assert.deepEqual(ids(range), ['envelope', 'last', 'target']);
       const web = webRange([...inWeb(T), own('last', T)]);
+      assert.deepEqual(ids(range), ids(web));
       assert.equal(webOutcome(range, web), 'applied');
     } finally {
       await archived.close();
@@ -147,7 +149,11 @@ for (const [name, chat, by] of [
       for (const value of [false, true]) {
         const range = await f.mark('mark-read', value);
         assert.equal(range.last, T);
-        assert.deepEqual(ids(range), ['deleted', 'deletion', 'reply']);
+        assert.deepEqual(ids(range), ids(web));
+        assert.equal(
+          range.messages.find(({ id }) => id === 'deletion')?.timestamp,
+          T,
+        );
         assert.equal(
           range.messages.find(({ id }) => id === 'deletion')?.participant,
           by,
@@ -187,7 +193,7 @@ for (const [name, chat, participant] of [
       assert.equal(range?.lastMessageTimestamp, T);
       assert.deepEqual(
         range?.messages?.map(({ key }) => key?.id),
-        ['revoke-deleted', 'deleted'],
+        ['revoke-deleted'],
       );
     } finally {
       store.close();
@@ -202,8 +208,8 @@ test('a message deleted in the same second is listed by the archive too', async 
   ]);
   try {
     const range = await f.mark('archive', true);
-    assert.deepEqual(ids(range), ['deleted', 'deletion']);
     const web = webRange([incoming('older', T - 60), incoming('deletion', T)]);
+    assert.deepEqual(ids(range), ids(web));
     assert.equal(webOutcome(range, web), 'applied');
   } finally {
     await f.close();

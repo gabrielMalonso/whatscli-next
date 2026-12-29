@@ -23,7 +23,7 @@ export type Entry = {
   timestamp: number;
   participant?: string;
 };
-export type Range = { last: number; messages: Entry[] };
+export type Range = { last: number; system?: number; messages: Entry[] };
 
 /**
  * WhatsApp Web's comparison: X encloses Y when every message Y lists that X
@@ -80,6 +80,14 @@ export const text = (
 });
 
 const { REVOKE, MESSAGE_EDIT } = proto.Message.ProtocolMessage.Type;
+/** Deletes stored messages only for the account, as a record of another device. */
+export const removeForAccount =
+  (chat: string, ...keys: Omit<WAMessage['key'], 'remoteJid'>[]) =>
+  (store: Store): void =>
+    store.deleteMessages({
+      keys: keys.map((key) => ({ remoteJid: chat, ...key })),
+    });
+
 /** Own envelopes that act on another message of the chat. */
 export const envelopes = {
   deletion: (id: string, time: number, target: string) =>
@@ -115,7 +123,11 @@ export const envelopes = {
     }),
 };
 
-export function fixture(chat: string, messages: Seed[]) {
+export function fixture(
+  chat: string,
+  messages: Seed[],
+  prepare?: (store: Store) => void,
+) {
   const directory = mkdtempSync(join(tmpdir(), 'read-range-'));
   const seed = new Store(directory);
   seed.observeChat({ id: chat, unreadCount: 3, archived: false });
@@ -124,6 +136,7 @@ export function fixture(chat: string, messages: Seed[]) {
       ...message,
       key: { remoteJid: chat, ...message.key },
     } as WAMessage);
+  prepare?.(seed);
   seed.close();
   const ev = makeEventBuffer(logger);
   const sent: { kind: string; range: Range }[] = [];
@@ -151,6 +164,9 @@ export function fixture(chat: string, messages: Seed[]) {
             kind: intent.command === 'archive' ? 'archive' : 'markRead',
             range: {
               last: toNumber(range.lastMessageTimestamp!),
+              ...(range.lastSystemMessageTimestamp
+                ? { system: toNumber(range.lastSystemMessageTimestamp) }
+                : {}),
               messages: range.messages!.map(({ key, timestamp }) => ({
                 id: key!.id!,
                 fromMe: key!.fromMe!,
@@ -180,6 +196,12 @@ export function fixture(chat: string, messages: Seed[]) {
       return sent.at(-1)!.range;
     },
     runtime,
+    /** A message that arrives, or is written again. */
+    receive: (message: Seed) =>
+      ev.emit('messages.upsert', {
+        type: 'append',
+        messages: [{ ...message, key: { remoteJid: chat, ...message.key } }],
+      }),
     close: async () => {
       await runtime.close();
       ev.destroy();

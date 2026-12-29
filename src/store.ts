@@ -183,10 +183,11 @@ export class Store {
     isEdited: (key) => this.stored.isEdited(key),
     storesId: (jid, id) => this.stored.storesId(jid, id),
   });
-  private readonly ranges = new MessageRanges({
+  readonly ranges = new MessageRanges({
     ...this.records,
     visibleMessage: (message) => this.stored.visibleMessage(message),
     deletion: (key) => this.stored.deletion(key),
+    halves: (jid) => this.contacts.halves(jid),
   });
   private readonly evidence = new ReadEvidence({
     ...this.records,
@@ -2252,10 +2253,6 @@ export class Store {
   }
 
   // Answered by store-ranges.ts.
-
-  chatMutationMessages(jid: string): WAMessage[] {
-    return this.ranges.chatMutationMessages(jid);
-  }
 
   chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
     return this.ranges.chatArchiveRange(jid);

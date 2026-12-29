@@ -21,7 +21,7 @@ import {
 } from './fixtures/message-range.js';
 import type { Entry, Range } from './fixtures/message-range.js';
 
-// read/unread cite the range WhatsApp Web builds (constructMessageRange), and
+// read/unread cite the range WhatsApp Web sends (constructMessageRange), and
 // archive one that encloses it, or WhatsApp Web discards the change. All chats,
 // IDs and times are fictional.
 
@@ -230,7 +230,8 @@ test('without incoming messages the newest own message sets the boundary', async
     text('own-old', true, T - 60),
     text('own-1', true, T - 1),
     text('own-2', true, T),
-    // Not listed: WhatsApp Web has no row for it. The next two are, but do not move the boundary.
+    // WhatsApp Web has no row for a reaction, and has this deletion at the time
+    // of its older original. The edit is listed, but does not move the boundary.
     text('own-reaction', true, T + 60, {
       message: {
         reactionMessage: {
@@ -245,12 +246,7 @@ test('without incoming messages the newest own message sets the boundary', async
   try {
     const range = await f.mark('mark-read', false);
     assert.equal(range.last, T);
-    assert.deepEqual(ids(range), [
-      'own-1',
-      'own-2',
-      'own-deletion',
-      'own-edit',
-    ]);
+    assert.deepEqual(ids(range), ['own-1', 'own-2', 'own-edit']);
   } finally {
     await f.close();
   }
@@ -368,7 +364,6 @@ test('reactions and system stubs stay out; own deletions and undecryptable messa
       'own-ciphertext',
       'own-deleted',
       'own-revoke',
-      'reply',
     ]);
   } finally {
     await f.close();
@@ -510,7 +505,6 @@ test('only own messages of the chat enter an archive through the margin, and non
       'g-last',
       'g-own',
       'g-own-ciphertext',
-      'g-own-failed',
     ]);
   } finally {
     await f.close();

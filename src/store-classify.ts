@@ -228,9 +228,9 @@ export function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
 }
 
 /**
- * An own message that can set the boundary of a read range, and that keeps a
- * `read` pending when its range left it out: any but system stubs and
- * reaction, protocol or edit envelopes. A range lists more (`isOwnListed`).
+ * An own message that keeps a `read` pending when it did not cover it: any but
+ * system stubs and reaction, protocol or edit envelopes. What the patch cites
+ * is `isChatRow`.
  */
 export function isOwnRangeMessage(message: WAMessage): boolean {
   if (message.key.fromMe !== true) return false;
@@ -240,19 +240,35 @@ export function isOwnRangeMessage(message: WAMessage): boolean {
 }
 
 /**
- * An own row that a message range lists. WhatsApp Web has own deletions and
- * encrypted edits as rows of their own, and a missing one can stop it from
- * accepting the range, while an extra one never does. So only two kinds stay
- * out, which it never misses: system notices, not in its comparison, and
- * reactions, which have no row there.
+ * A message as WhatsApp Web lists it in the range that it sends: chat content
+ * or one that cannot be decrypted, and an own encrypted edit. Not a system
+ * notice (a pin, a call, a stub), a reaction, a vote or other add-on, a plain
+ * edit, an own send that failed, or a row with keys only. The range handles
+ * deletions itself.
  */
-export function isOwnListed(message: WAMessage): boolean {
-  if (message.key.fromMe !== true) return false;
-  const { CIPHERTEXT, REVOKE } = proto.WebMessageInfo.StubType;
+export function isChatRow(message: WAMessage): boolean {
+  const isAddon = contentKeys(message).some((key) => addonKeys.has(key));
+  if (message.key.fromMe !== true) {
+    const weight = unreadWeight(message);
+    return (
+      weight === 'placeholder' ||
+      (weight === 'message' && hasPersonContent(message) && !isAddon)
+    );
+  }
+  if (message.status === proto.WebMessageInfo.Status.ERROR) return false;
   if (hasStubType(message))
-    return [CIPHERTEXT, REVOKE].includes(message.messageStubType!);
-  const content = normalizeMessageContent(message.message);
-  return !content?.reactionMessage && !content?.encReactionMessage;
+    return message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
+  if (isEnvelope(message))
+    return !!normalizeMessageContent(message.message)?.secretEncryptedMessage;
+  return !message.message || (hasPersonContent(message) && !isAddon);
+}
+
+/** A system notice of the chat: a pin that took effect, or a stub that stands for no message. */
+export function isSystemNotice(message: WAMessage): boolean {
+  const { CIPHERTEXT, REVOKE } = proto.WebMessageInfo.StubType;
+  return hasStubType(message)
+    ? ![CIPHERTEXT, REVOKE].includes(message.messageStubType!)
+    : isPin(message) && isLastMessage(message);
 }
 
 /**
@@ -269,8 +285,8 @@ export function unreadWeight(
 }
 
 /**
- * An incoming message of a read range. A pin is in it, though never unread and
- * a system notice in WhatsApp Web: one too many does not stop the mark.
+ * An incoming message that a `read` covers here. A pin is in it, though never
+ * unread. What the patch cites is `isChatRow`.
  */
 export const inReadRange = (message: WAMessage): boolean =>
   unreadWeight(message) !== null || isPin(message);
