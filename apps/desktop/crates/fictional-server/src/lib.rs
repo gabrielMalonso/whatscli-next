@@ -14,6 +14,7 @@ mod queue;
 mod sending;
 mod serving;
 mod starring;
+mod stickers;
 mod uploading;
 mod waiting;
 
@@ -98,6 +99,7 @@ pub struct World {
     face: Option<usize>,
     /// The numbers that WhatsApp confirmed, which take a first message.
     confirmed: Vec<String>,
+    stickers: stickers::Kept,
 }
 
 struct Chat {
@@ -176,6 +178,7 @@ impl World {
             pid: std::process::id(),
             face: (base == 100).then_some(0),
             confirmed: Vec::new(),
+            stickers: stickers::Kept::of(base == 100),
         };
         for (index, person) in NAMES.iter().enumerate() {
             let jid = pn(base + 1 + index as u32);
@@ -793,6 +796,7 @@ impl World {
             }
             "pinned-messages" => self.pinned_messages(text("jid")),
             "profile-pictures" if self.mood != Mood::Older => self.pictures(&request["jids"]),
+            "stickers" if self.mood != Mood::Older => self.stickers(&request),
             "search" | "starred" => page(self.found(&request)),
             "group" => match self.group(text("jid"), request["members"] == true) {
                 Some(group) => group,

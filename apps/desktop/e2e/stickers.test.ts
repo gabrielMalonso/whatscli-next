@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import {
+  chooseAccount,
+  draft,
+  openChat,
+  seesLast,
+  wordsOf,
+} from './support/conversation.ts';
+import type { Element, Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+const cenoura = '12025550103@s.whatsapp.net';
+const title = 'Figurinhas';
+
+async function openPanel(page: Page) {
+  await page.click('button', title);
+  return page.find('dialog', title);
+}
+/** A sticker of the panel, once its picture is there: until then a click on it sends nothing. */
+async function sticker(page: Page, name: string, panel: Element) {
+  const cell = await page.find('button', `Enviar figurinha: ${name}`, panel);
+  await until(`the picture of ${name}`, () =>
+    page.run(
+      (cell) => (cell as unknown as HTMLElement).ariaDisabled !== 'true',
+      cell,
+    ),
+  );
+  return cell;
+}
+/** Whether the text box has the keyboard. */
+const writing = (page: Page) =>
+  until('the keyboard in the text', () =>
+    page.run(() => document.activeElement?.ariaLabel === 'Mensagem'),
+  );
+
+scenario(
+  'a double click sends one sticker, as the answer, and what is written stays',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Conseguiu?');
+    await seesLast(page, 'Conseguiu?');
+    await page.type('Já volto');
+    await page.rightClick(await wordsOf(page, 'Conseguiu?'));
+    await page.click('menuitem', 'Responder');
+
+    // To look sends nothing, nor does Esc.
+    let panel = await openPanel(page);
+    await page.find('button', 'Enviar figurinha: Boa!', panel);
+    await page.press('Escape');
+    await page.gone('dialog', title);
+    await writing(page);
+    assert.equal(account.actions.length, 0);
+
+    panel = await openPanel(page);
+    const cell = await sticker(page, 'Boa!', panel);
+    await page.hover(cell);
+    const [x, y] = await page.run((cell) => {
+      const { left, top, width, height } = (
+        cell as unknown as HTMLElement
+      ).getBoundingClientRect();
+      return [left + width / 2, top + height / 2] as const;
+    }, cell);
+    await page.clickAt(x, y, 2);
+    await page.gone('dialog', title);
+    await writing(page);
+    await until('the sticker', () => account.actions.length > 0);
+    await until('its message', () =>
+      page.run(
+        () =>
+          !!document.querySelector(
+            '.entry:last-child .sticker-in .sticker img',
+          ),
+      ),
+    );
+    assert.equal(await draft(page), 'Já volto');
+    // The second click was for nothing: no message is being answered.
+    assert.deepEqual(await page.all('button', 'Cancelar resposta'), []);
+    assert.equal(account.actions.length, 1);
+    const [sent] = account.actions;
+    assert.deepEqual(
+      [sent!.command, sent!.jid, (sent!.quote as { fromMe: boolean }).fromMe],
+      ['send-sticker', cenoura, false],
+    );
+    assert.match(String(sent!.sticker), /^[0-9a-f]{64}$/);
+    // What is written goes by itself, and no longer answers.
+    await page.press('Enter');
+    await until('the text', () => account.actions.length > 1);
+    assert.deepEqual(
+      [account.actions[1]!.text, account.actions[1]!.quote],
+      ['Já volto', undefined],
+    );
+  },
+  { actions: ['send-sticker', 'send'] },
+);
+
+scenario(
+  'the keyboard chooses a sticker, and each account has its own',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await page.type('Um rascunho');
+    await page.press('Tab');
+    await until('the button', () =>
+      page.run(() => document.activeElement?.ariaLabel === 'Figurinhas'),
+    );
+    // Held, the key that opens it sends nothing, nor what is written.
+    const letGo = await page.hold('Enter');
+    const panel = await page.find('dialog', title);
+    await page.find('button', 'Enviar figurinha: Boa!', panel);
+    await letGo();
+    assert.equal(account.actions.length, 0);
+
+    const at = (name: string) =>
+      until(name, () =>
+        page.run((name) => document.activeElement?.ariaLabel === name, name),
+      );
+    await page.press('ArrowDown');
+    await at('Enviar figurinha: Coração sorrindo');
+    await page.press('ArrowUp');
+    await at('Favoritas');
+    await page.press('ArrowRight');
+    await at('Recentes');
+    await page.press('ArrowDown');
+    await at('Enviar figurinha: Foguete');
+    await page.press('ArrowRight');
+    await at('Enviar figurinha: Boa!');
+    await sticker(page, 'Boa!', panel);
+    await page.press('Enter');
+    await page.gone('dialog', title);
+    await writing(page);
+    await until('the sticker', () => account.actions.length > 0);
+    assert.equal(account.actions[0]!.command, 'send-sticker');
+    assert.equal(await draft(page), 'Um rascunho');
+
+    // The other account did not read its favorites yet, and does not say that there are none.
+    await chooseAccount(page, other.name);
+    await openChat(page, 'Capitão Cenoura');
+    const second = await openPanel(page);
+    await page.see('As que você enviar ficam aqui', second);
+    await page.click('tab', 'Favoritas', second);
+    await until('the places of the ones to come', () =>
+      page.run(() => !!document.querySelector('.stickers .waiting')),
+    );
+    await other.order('stickers none');
+    await page.see('Nenhuma favorita', second);
+    await page.press('Escape');
+
+    // An older runtime says what to do, and sends nothing.
+    await other.order('older');
+    await page.see(
+      'Atualize o runtime desta conta para usar figurinhas',
+      await openPanel(page),
+    );
+    assert.equal(other.actions.length, 0);
+  },
+  { actions: ['send-sticker'] },
+);
+
+scenario(
+  'without proof that it left, a sticker stays there and never goes again',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.order('uncertain');
+    const panel = await openPanel(page);
+    await page.clickOn(await sticker(page, 'Peixe', panel));
+    await page.see('Não confirmada.');
+    assert.equal(account.actions.length, 1);
+    await account.order('refuse');
+    await page.clickOn(await sticker(page, 'Peixe', await openPanel(page)));
+    await page.see('Não enviada:');
+    await account.order('normal');
+    await page.click('button', 'Tentar de novo');
+    await until('another one', () => account.actions.length === 3);
+    assert.equal(
+      new Set(account.actions.map(({ key }) => key)).size,
+      account.actions.length,
+    );
+  },
+  { actions: ['send-sticker'] },
+);
+
+scenario(
+  'a sticker goes on from the panel, and never blinks, once the runtime lists it',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, 'Capitão Cenoura');
+    const cell = await sticker(page, 'Boa!', await openPanel(page));
+    await page.run((cell) => {
+      const { dataset, style } = document.documentElement;
+      // So slow that it is listed on the way.
+      style.setProperty('--time-photo', '60s');
+      (cell as unknown as HTMLElement).click();
+      const look = () => {
+        const last = document.querySelector<HTMLElement>('.entry:last-child')!;
+        const seen = [
+          ...last.querySelectorAll<HTMLImageElement>('.sticker img'),
+        ].filter((img) => img.complete && img.getClientRects().length);
+        const [move] = seen[0]?.getAnimations() ?? [];
+        if (seen.length !== 1 || move?.playState !== 'running')
+          dataset.blinked = last.innerHTML;
+        // Its own picture, once the one of the panel left.
+        if (
+          !last.dataset.key!.startsWith('whatscli-desktop-') &&
+          last.querySelectorAll('.sticker img').length === 1 &&
+          (dataset.frames = `${Number(dataset.frames ?? 0) + 1}`) === '30'
+        )
+          return;
+        requestAnimationFrame(look);
+      };
+      // After the frame that starts it.
+      requestAnimationFrame(() => requestAnimationFrame(look));
+    }, cell);
+    await until('the listed one on its way', () =>
+      page.run(() => document.documentElement.dataset.frames === '30'),
+    );
+    assert.equal(
+      await page.run(() => document.documentElement.dataset.blinked ?? null),
+      null,
+    );
+  },
+  { actions: ['send-sticker'] },
+);

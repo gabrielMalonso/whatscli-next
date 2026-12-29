@@ -1,6 +1,6 @@
 import { newKey } from '../actions/key.ts';
 import { explain, refusalOf } from '../actions/refusals.ts';
-import type { BridgeEvent, Call, SendMedia } from '../bridge.ts';
+import type { Act, BridgeEvent, Call, SendMedia } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import type { Selector } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
@@ -15,7 +15,7 @@ import type { KeyOf, Outgoing } from '../conversation/writing.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 import type { Voice } from '../recording/recordings.ts';
-import { attach, describe, spoken, takesText } from './attached.ts';
+import { attach, describe, spoken, stuck, takesText } from './attached.ts';
 import type { Attached, Camera } from './attached.ts';
 import type { SentSound } from './sent.ts';
 
@@ -45,6 +45,9 @@ export type Shipment = Outgoing & {
   /** Why it was not sent, when that is proven. */
   readonly refusal: string | null;
 };
+
+/** Keeps a sticker that was sent for its message, which would bring it again. */
+type Stuck = { keep: (messageId: string, blob: Blob) => void };
 
 /** What is answered, and how to name it to the runtime. Null when it cannot be answered. */
 type Answered = { message: Message; selector: Selector | null } | null;
@@ -81,11 +84,13 @@ const reasonOf = (error: unknown): string | null => {
 /** The files of one account: one goes at a time, and texts do not wait for them. */
 export class Shipping {
   private readonly ship: SendMedia;
+  private readonly act: Act;
   private readonly stop: (ticket: string) => void;
   private readonly call: Call;
   private readonly camera: Camera;
   private readonly giveBack: (account: string, item: Outgoing) => void;
   private readonly sound: SentSound | undefined;
+  private readonly stuck: Stuck | undefined;
   private readonly account: string;
   private readonly now: () => number;
   private readonly listeners = new Set<() => void>();
@@ -98,23 +103,28 @@ export class Shipping {
   constructor(
     ports: {
       ship: SendMedia;
+      /** For a sticker, whose file the runtime has. */
+      act: Act;
       stop: (ticket: string) => void;
       call: Call;
       camera: Camera;
       /** Takes the text of a file that was given up. */
       giveBack: (account: string, item: Outgoing) => void;
       sound?: SentSound;
+      stuck?: Stuck;
     },
     account: string,
     now: () => number = Date.now,
   ) {
     ({
       ship: this.ship,
+      act: this.act,
       stop: this.stop,
       call: this.call,
       camera: this.camera,
       giveBack: this.giveBack,
       sound: this.sound,
+      stuck: this.stuck,
     } = ports);
     this.account = account;
     this.now = now;
@@ -290,6 +300,18 @@ export class Shipping {
     this.queue(jid, joined, [spoken(voice)], quote, '');
   }
 
+  /** Sends a sticker, and returns the key it has in its chat. The text and the files stay. */
+  stick(
+    jid: string,
+    joined: boolean,
+    { sha256, blob }: { sha256: string; blob: Blob },
+    quote: Answered,
+  ): string {
+    const sticker = stuck(sha256, blob, (blob) => this.camera.toUrl(blob));
+    this.queue(jid, joined, [sticker], quote, '');
+    return this.shipments.at(-1)!.key;
+  }
+
   private queue(
     jid: string,
     joined: boolean,
@@ -339,31 +361,9 @@ export class Shipping {
 
   /** Asks once. Only a failure that proves that nothing was sent can be tried again. */
   private async deliver(item: Shipment): Promise<void> {
-    const { key, jid, file, text, quote, selector } = item;
-    this.update(key, { step: 'sending' });
+    const { key, quote, selector } = item;
     try {
-      const request = {
-        key,
-        jid,
-        ...describe(file, text),
-        ...(selector ? { quote: selector } : {}),
-      };
-      const answer = await this.ship(
-        this.account,
-        key,
-        request,
-        file.blob,
-        (progress) => {
-          // It comes apart from the answer, so also after it.
-          if (this.find(key)?.step === 'done') return;
-          this.update(
-            key,
-            typeof progress === 'number'
-              ? { left: progress }
-              : { step: 'whole' },
-          );
-        },
-      );
+      const answer = await this.ask(item);
       this.update(key, { step: 'done' });
       this.learn(key, fields(answer));
     } catch (error) {
@@ -390,6 +390,34 @@ export class Shipping {
     }
   }
 
+  private ask({ key, jid, file, text, selector }: Shipment): Promise<unknown> {
+    const to = { key, jid, ...(selector ? { quote: selector } : {}) };
+    if (file.kind === 'sticker') {
+      // Nothing of it leaves from here, so it can no longer be cancelled.
+      this.update(key, { step: 'whole' });
+      return this.act(this.account, {
+        command: 'send-sticker',
+        sticker: file.sha256,
+        ...to,
+      });
+    }
+    this.update(key, { step: 'sending' });
+    return this.ship(
+      this.account,
+      key,
+      { ...to, ...describe(file, text) },
+      file.blob,
+      (progress) => {
+        // It comes apart from the answer, so also after it.
+        if (this.find(key)?.step === 'done') return;
+        this.update(
+          key,
+          typeof progress === 'number' ? { left: progress } : { step: 'whole' },
+        );
+      },
+    );
+  }
+
   private update(key: string, change: Partial<Shipment>): void {
     this.shipments = this.shipments.map((item) =>
       item.key === key ? { ...item, ...change } : item,
@@ -409,6 +437,8 @@ export class Shipping {
     const before = this.find(key);
     if (!before) return;
     const messageId = string(record?.messageId) ?? before.messageId;
+    if (before.file.kind === 'sticker' && messageId !== null)
+      this.stuck?.keep(messageId, before.file.blob);
     if (state !== before.state || messageId !== before.messageId)
       this.update(key, { state, messageId });
   }

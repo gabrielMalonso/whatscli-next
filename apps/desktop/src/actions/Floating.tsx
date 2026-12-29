@@ -10,8 +10,8 @@ export type MenuPlace = {
   y: number;
   /**
    * What must stay in sight: the box opens above it, or below when there is more room there, and
-   * is no higher than that room. `left` or `right` is where it has that side. Without them, `x`
-   * is its middle.
+   * is no higher than that room. It begins at `left` or ends at `right`; without them, `x` is its
+   * middle.
    */
   beside?: { left?: number; right?: number; top: number; bottom: number };
   /** The button that opened it, which also closes it. The right button of the mouse has none. */
@@ -80,10 +80,11 @@ function settle(
     const below = innerHeight - beside.bottom - 2 * gap;
     const up = above >= Math.min(below, element.offsetHeight);
     style.maxHeight = `${up ? above : below}px`;
-    const { right } = beside;
-    const wanted =
-      beside.left ?? (right === undefined ? x - width / 2 : right - width);
-    left = Math.max(gap, Math.min(wanted, innerWidth - width - gap));
+    const end = beside.right ?? x + width / 2;
+    left = Math.max(
+      gap,
+      Math.min(beside.left ?? end - width, innerWidth - width - gap),
+    );
     top = up ? above - element.offsetHeight : beside.bottom;
   } else if (opener && top < y) {
     // Without room below its button it goes above, or else beside: never over what closes it.

@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
-use crate::World;
+use crate::{World, stickers};
 
 const TALL: &[u8] = include_bytes!("../media/tall.jpg");
 const WIDE: &[u8] = include_bytes!("../media/wide.jpg");
@@ -366,6 +366,9 @@ impl World {
 
     /// The first line of a streamed answer, or the `code` and `details.reason` of a refusal.
     pub fn download(&self, request: &Value) -> Result<Value, (&'static str, &'static str)> {
+        if let Some(hash) = request["sticker"].as_str() {
+            return self.brought(hash);
+        }
         let none = ("PRECONDITION_FAILED", "no-media");
         let message = self.wanted(request).ok_or(none)?;
         if message["media"]["viewOnce"] == true {
@@ -386,6 +389,13 @@ impl World {
     /// The file that a request line asks for, if it is a download.
     pub fn file(&self, line: &str) -> Option<File> {
         let request: Value = serde_json::from_str(line).ok()?;
+        if let Some(hash) = request["sticker"].as_str() {
+            let bytes = stickers::by_hash(hash)?.bytes;
+            return (request["command"] == "download").then_some(File {
+                bytes,
+                trouble: None,
+            });
+        }
         let message = self.wanted(&request)?;
         (request["command"] == "download").then_some(File {
             bytes: self.bytes(message)?,

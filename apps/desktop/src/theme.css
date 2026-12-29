@@ -364,6 +364,9 @@
   --emojis-height-small: 332px;
   --emoji-cell: 44px;
   --emoji-heading: 32px;
+  /* The panel with the stickers. */
+  --stickers-width: 386px;
+  --stickers-height: 452px;
   /* How long a color takes to become another. */
   --passing: 160ms;
   --menu-shadow: 0 12px 16px -4px

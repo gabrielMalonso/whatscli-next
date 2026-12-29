@@ -12,6 +12,8 @@ import { Add } from '../sending/Add.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
 import { takesText } from '../sending/attached.ts';
 import { Files } from '../sending/Files.tsx';
+import { StickerButton } from '../stickers/StickerButton.tsx';
+import type { OnSticker } from '../stickers/StickerButton.tsx';
 import type { Shipping, Tray } from '../sending/shipping.ts';
 import { Answering } from './Answering.tsx';
 import type { Message } from './message.ts';
@@ -22,8 +24,9 @@ import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
 
-/** The text box of one chat, or its voice message. Only its key or the button sends, once a press. */
+/** The text box of one chat, or its voice message. Only its key, the button or a sticker sends, once a press. */
 export function Composer({
+  account: id,
   whose,
   writing,
   jid,
@@ -35,10 +38,13 @@ export function Composer({
   recording,
   onRecord,
   onSendVoice,
+  onSticker,
   tray,
   shipping,
   holder,
 }: {
+  /** The one of the chat. */
+  account: string;
   /** The account that answers, when it has to be said. It is that of the chat, always. */
   whose: Named | null;
   writing: Writing;
@@ -56,6 +62,8 @@ export function Composer({
   /** Null until the chat is read. */
   onRecord: (() => void) | null;
   onSendVoice: () => void;
+  /** Null until the chat is read. */
+  onSticker: OnSticker | null;
   /** The files that wait here, and the address they were chosen under. */
   tray: Tray | null;
   shipping: Shipping;
@@ -218,6 +226,7 @@ export function Composer({
             </div>
             {suggestions.strip}
             {account}
+            <StickerButton account={id} box={box} onSticker={onSticker} />
             {waits || text.trim() ? (
               // Two buttons: with one, the key that sends could go on and record.
               <Tool

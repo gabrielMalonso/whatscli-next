@@ -95,6 +95,11 @@ pub enum ReadCommand {
         limit: u32,
         offset: u64,
     },
+    /// The stickers that the account can send. An older runtime refuses it as wrong.
+    Stickers {
+        list: StickerList,
+        limit: u32,
+    },
     /// The small pictures of people and groups. An older runtime refuses it as wrong.
     #[serde(rename = "profile-pictures")]
     ProfilePictures {
@@ -133,6 +138,13 @@ pub enum Carried {
     Media,
     Documents,
     Links,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StickerList {
+    Favorites,
+    Recent,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -191,6 +203,8 @@ pub enum Fault {
     VoiceOutdated,
     /// The runtime is from before messages could be forwarded.
     ForwardOutdated,
+    /// The runtime is from before stickers could be sent.
+    StickersOutdated,
     /// Empty, or more than the runtime takes.
     SendSize,
     /// Not what it was sent as.
@@ -247,6 +261,7 @@ impl Fault {
             Self::SendOutdated => "SEND_OUTDATED",
             Self::VoiceOutdated => "SEND_VOICE_OUTDATED",
             Self::ForwardOutdated => "FORWARD_OUTDATED",
+            Self::StickersOutdated => "STICKERS_OUTDATED",
             Self::SendSize => "SEND_SIZE",
             Self::SendType => "SEND_TYPE",
             Self::NotUploaded => "SEND_NOT_UPLOADED",
@@ -293,6 +308,7 @@ impl Fault {
             Self::SendOutdated => "Atualize o runtime desta conta para enviar arquivos.",
             Self::VoiceOutdated => "Atualize o runtime desta conta para enviar mensagens de voz.",
             Self::ForwardOutdated => "Atualize o runtime desta conta para encaminhar.",
+            Self::StickersOutdated => "Atualize o runtime desta conta para enviar figurinhas.",
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",

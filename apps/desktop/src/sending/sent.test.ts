@@ -40,6 +40,7 @@ function setUp({
   const shipping = new Shipping(
     {
       ship,
+      act,
       stop: () => {},
       call,
       camera: {} as Camera,

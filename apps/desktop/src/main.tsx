@@ -33,6 +33,7 @@ import { chooseMicrophone, hearSpeakers } from './recording/microphone.ts';
 import { choosePhotoQuality, film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
 import { chime, SentSound } from './sending/sent.ts';
+import { sentStickers, stickerFiles } from './stickers/files.ts';
 import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
 import { pictures } from './list/Avatar.tsx';
@@ -84,10 +85,12 @@ const shippings = new Shippings(
       const jid = everyone.of(account).placeOf(request.jid);
       return sendMedia(account, ticket, { ...request, jid }, ...rest);
     },
+    act: everyone.reached(act),
     stop: cancelMedia,
     call,
     giveBack: (account, item) => writings.of(account).takeBack([item]),
     sound: sentSound,
+    stuck: sentStickers,
     camera: {
       remake,
       film,
@@ -160,6 +163,7 @@ subscribe(
     sentSound.receive(event);
     mutes.receive(event);
     openFiles.receive(event);
+    stickerFiles.receive(event);
     pictures.receive(event);
   },
   sayWaiting,

@@ -46,6 +46,14 @@ pub enum ActionCommand {
         jid: String,
         source: Source,
     },
+    /// Sends one of the stickers that the account has, by the SHA-256 of its file.
+    SendSticker {
+        key: String,
+        jid: String,
+        sticker: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<Selector>,
+    },
     /// At the top of the list of the account, or no longer there.
     Pin {
         key: String,
@@ -190,6 +198,16 @@ impl ActionCommand {
                     },
             ),
             Self::Forward { key, jid, source } => (key, jid, source.valid()),
+            Self::SendSticker {
+                key,
+                jid,
+                sticker,
+                quote,
+            } => (
+                key,
+                jid,
+                valid_hash(sticker) && quote.as_ref().is_none_or(Selector::valid),
+            ),
             Self::Pin {
                 key, jid, queued, ..
             } => (key, jid, *queued),
@@ -286,6 +304,14 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_ID
 }
 
+/// A SHA-256 as the CLI writes it.
+pub(crate) fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The prefix and a UUID, so that no two actions share a key.
 pub(crate) fn valid_key(key: &str) -> bool {
     key.strip_prefix(KEY).is_some_and(|id| {
@@ -372,7 +398,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 41] = [
+const REASONS: [&str; 42] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -391,6 +417,7 @@ const REASONS: [&str; 41] = [
     "upload-mismatch",
     "unsupported-media-type",
     "not-forwardable",
+    "sticker-not-kept",
     "view-once",
     "source-changed",
     "media-not-brought",

@@ -22,11 +22,12 @@ const files = new Set([
   'videoMessage',
   'audioMessage',
   'documentMessage',
+  'stickerMessage',
 ]);
 
 /**
  * How the runtime finds this message to send it again, or null when it would refuse: it takes
- * text, photos, videos, audio and documents, and nothing that can be seen only once.
+ * text, photos, videos, audio, documents and stickers that are not in Lottie, and nothing that can be seen only once.
  */
 export function forwardable(message: Message): Source | null {
   const { jid, id, fromMe, participant, status, contentType } = message;

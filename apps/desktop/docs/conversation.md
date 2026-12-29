@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. `resolve` asks WhatsApp about a number, only when the person begins [a new chat](#a-new-chat). Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, `send-sticker`, when they click [a sticker](#stickers), and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. `resolve` asks WhatsApp about a number, only when the person begins [a new chat](#a-new-chat). Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What opening a chat reads
 
@@ -118,7 +118,7 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 ### A sound when it is sent
 
-Off at first ([option](settings.md#writing-and-sending); owner, 2026-12-29, who has not reviewed this text yet). Two short soft notes, made in `src/sending/sent.ts` without a file, when WhatsApp accepts what was sent from the text box: a text, a file or a voice message. An agent, another device, a reaction, an edit and a forward make none.
+Off at first ([option](settings.md#writing-and-sending); owner, 2026-12-29, who has not reviewed this text yet). Two short soft notes, made in `src/sending/sent.ts` without a file, when WhatsApp accepts what was sent from the text box: a text, a file, a voice message or a sticker. An agent, another device, a reaction, an edit and a forward make none.
 
 - **One for all that leaves in one press**, such as ten photos, at the first that is accepted, and one for what is accepted within a second.
 - **Only an acceptance**, which can come after the answer of the runtime: then the app asks for it by its key (`request`, which only reads) at each change of the account, for up to a minute. One that comes later, is refused or is not confirmed has no sound.
@@ -148,6 +148,19 @@ What was used of late, the row of the person and the skins are in the [preferenc
 - **An undo** brings back what was typed, and it stays so, also when it is sent. On Linux the app itself does Ctrl+Z, and Ctrl+Shift+Z, in the boxes that a message is written in: WebKitGTK does nothing with them. The web view has one history of changes for the whole page: with a window open over a draft, one undo more than what was typed there also undoes the draft behind it, and a redo brings it back.
 - It never meets the search with `:cora`, which begins with two letters after the `:`. It does not count as an emoji used of late.
 
+## Stickers
+
+The icon beside the microphone opens a panel with only stickers (owner, 2026-12-29; the owner has not reviewed this text yet). As an audio, a sticker is a whole message, so it stands there and not beside the emoji. `src/stickers` has it.
+
+- **Two lists**, the favorites of WhatsApp and those the account sent of late, also from the phone, asked of the runtime with `stickers` each time that the panel opens. It opens at the one last gone to, and at first at the favorites, unless only the other has something.
+- **A click, or Enter, sends it at once, and the panel closes.** So a double click never sends two, and its second click does nothing to what was under the panel. A held key sends nothing. Looking, the arrows, Esc and a click elsewhere send nothing either.
+- **It goes alone**, as the answer if a message is being answered. What is written, and the files that wait, stay in the box.
+- **By its name.** The runtime has the file, so only its SHA-256 leaves the app, with `send-sticker`. It waits its turn among the files, because the runtime sends one at a time, and has their three ends: sent; refused, with the reason, "Tentar de novo" and "Descartar"; or not confirmed, which is never sent again.
+- **Only what is seen is sent.** One whose file did not come has a click to try again, and one that cannot be had takes none.
+- **Still, until the mouse or the keyboard is on it**: only then an animated one moves. The app draws its first picture apart, because the web view plays every one that it shows.
+- **What is not known is said so.** The runtime reads the favorites from WhatsApp the first time that they are asked for. Until then there are empty places, never "Nenhuma favorita", and those that come later go after the ones on screen, or a click could send another one. An older runtime knows no stickers: the panel says to update it.
+- **To make one a favorite** is not here yet: it waits for a measurement with a real account.
+
 ## Forwarding
 
 "Encaminhar", in the menu of a message, chooses it and shows a box beside each of the others, as WhatsApp does. A bar in place of the text box counts them; its arrow opens a window to choose up to five chats and optionally write a text. The chosen ones stand over the text, each with its picture and name, and a click on one takes it out. Both boxes are one piece, `src/select/Check.tsx`, in the colors of the app, because the system draws white ones. Escape or the cross ends the choice, and the draft is still in the text box. `src/forward` holds it; the bridge asks the runtime for [`forward`](../../../docs/internals/overview.md), which sends the stored content again with a new message ID.
@@ -156,7 +169,7 @@ What was used of late, the row of the person and the skins are in the [preferenc
 - **Nothing leaves before the send button**, or [the key that sends](#writing) in the text. Closing the window forgets what was chosen.
 - **Each message to each chat is an action of its own**, with its own key, one after another. The messages go in the order of the conversation, not in that of the clicks, and one deleted meanwhile does not go. The text goes as a normal message, after them and only when all of them were sent.
 - **Three ends, as for a text**: forwarded; not forwarded, with the reason; or not confirmed. The last is asked about by its key when the account changes, and never sent again. One that fails does not stop the others, and the notice says how many of them it was. After one that is not confirmed the next still go, so that one can arrive later than they do. A text that did not go is quoted in the notice, so it is not lost.
-- **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. They can be chosen beside others, and then the arrow is off and the bar says why. An older runtime does not know the command: the notice says to update it, and nothing was sent.
+- **Not offered** for stickers in Lottie, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. They can be chosen beside others, and then the arrow is off and the bar says why. An older runtime does not know the command: the notice says to update it, and nothing was sent.
 - A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app is held once while something waits its turn; closing again leaves the chats not yet asked for without the message, and nothing says so later.
 
 ## Photos, videos, audio and documents
