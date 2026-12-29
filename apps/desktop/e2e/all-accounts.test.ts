@@ -85,9 +85,12 @@ scenario(
     await openHers(page, second.name);
     await choose(page, 'Escolher documentos', ['conserto.txt']);
     await page.find('button', 'Enviar 1');
-    // It says who receives it and from which account.
-    await page.see(`Enviar para ${vera} Por`);
-    await page.see(`${second.name} +1 202 555-0150`);
+    // It says who receives it and from which account; the text box behind it says the account too.
+    const said = await page.run(
+      () => document.querySelector('.tray header')!.textContent,
+    );
+    for (const part of [`Enviar para ${vera}`, second.name, '+1 202 555-0150'])
+      assert.ok(said.includes(part), `${part} is not in: ${said}`);
     await fits(page);
 
     // The same person in the other account has no file waiting.
