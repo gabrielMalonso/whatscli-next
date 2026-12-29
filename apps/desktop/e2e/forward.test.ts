@@ -15,7 +15,7 @@ import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
-const title = 'Encaminhar mensagem para';
+const title = 'Encaminhar';
 const capitao = '12025550103@s.whatsapp.net';
 const marmota = '12025550104@s.whatsapp.net';
 
@@ -76,7 +76,8 @@ scenario(
     await page.press('Control', 'a');
     await page.type('capitao');
     await page.click('checkbox', /^Capitão Cenoura/, dialog);
-    await page.see('Dona Marmota, Capitão Cenoura', dialog);
+    await page.find('button', 'Tirar Dona Marmota', dialog);
+    await page.find('button', 'Tirar Capitão Cenoura', dialog);
     await page.click('textbox', 'Adicione uma mensagem', dialog);
     await page.type('veja isto');
     assert.deepEqual(account.actions, []);
@@ -195,7 +196,7 @@ scenario(
     await seesLast(page, 'Terceira');
     assert.ok(await page.sees('2 selecionadas'));
     await page.click('button', 'Encaminhar');
-    const dialog = await page.find('dialog', 'Encaminhar mensagens para');
+    const dialog = await page.find('dialog', title);
     await page.click('checkbox', /^Dona Marmota/, dialog);
     await page.click('button', 'Enviar', dialog);
     await page.see('2 encaminhadas para Dona Marmota');

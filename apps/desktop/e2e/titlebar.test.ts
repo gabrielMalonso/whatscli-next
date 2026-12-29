@@ -257,7 +257,7 @@ scenario(
     await chooseAccount(page, 'Todas as contas');
     await clear('all the accounts');
     await chooseAccount(page, world.stopped);
-    await page.see('Estado');
+    await page.see('neste computador');
     await clear('an account without a runtime');
 
     await chooseAccount(page, account.name);
@@ -272,10 +272,10 @@ scenario(
     await page.rightClick(await wordsOf(page, 'Que horas a loja fecha hoje?'));
     await page.click('menuitem', 'Encaminhar');
     await page.click('button', 'Encaminhar');
-    await page.find('dialog', 'Encaminhar mensagem para');
+    await page.find('dialog', 'Encaminhar');
     await clear('a window over it');
     await page.press('Escape');
-    await page.gone('dialog', 'Encaminhar mensagem para');
+    await page.gone('dialog', 'Encaminhar');
     await page.press('Escape');
 
     const answer = account.holdAnswersTo('send');
@@ -418,12 +418,12 @@ scenario(
     await page.click('menuitemradio', /^Tudo/);
     await chooseAccount(page, 'Todas as contas');
     await check(page, 'all the accounts', ['list']);
-    await page.click('button', 'Mais opções');
-    await page.click('menuitem', 'Mensagens favoritas');
-    await page.see('Mensagens favoritas');
+    await page.click('button', /^Filtro/);
+    await page.click('menuitem', 'Favoritas');
+    await page.see('Favoritas');
     await check(page, 'the starred messages', ['list']);
     await chooseAccount(page, world.stopped);
-    await page.see('Estado');
+    await page.see('neste computador');
     await check(page, 'an account without a runtime', []);
   },
 );

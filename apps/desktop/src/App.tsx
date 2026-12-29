@@ -9,6 +9,7 @@ import {
 import { flushSync } from 'react-dom';
 import { describe, partOf } from './account.tsx';
 import type { Part } from './account.tsx';
+import { AccountPicture } from './AccountPicture.tsx';
 import { allInWords, isOn, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Agents } from './agents/agents.ts';
@@ -42,6 +43,7 @@ import { Welcome } from './list/Welcome.tsx';
 import { AllChats } from './list/all.ts';
 import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
+import { formatPhone } from './list/text.ts';
 import { wayTo } from './list/way.ts';
 import type { Way } from './list/way.ts';
 import type { PanelKind } from './panel/Panel.tsx';
@@ -115,35 +117,63 @@ function Robot({
   );
 }
 
-function Details({ account }: { account: AccountView }) {
-  const { reason } = account;
-  const [state, tone] = describe(account);
+/** For the person to run: the app only copies it. */
+function Command({ text }: { text: string }) {
+  const code = useRef<HTMLElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const over = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(over);
+  }, [copied]);
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => setCopied(true),
+      // Chosen, for the keyboard to copy it.
+      () => getSelection()?.selectAllChildren(code.current!),
+    );
   return (
-    <main className="details">
+    <div className="command">
+      <code ref={code}>{text}</code>
+      <button
+        type="button"
+        className="only-icon"
+        aria-label="Copiar o comando"
+        title="Copiar"
+        onClick={() => void copy()}
+      >
+        <Icon name={copied ? 'sent' : 'copy'} />
+      </button>
+      <span className="told" role="status">
+        {copied && 'Copiado'}
+      </span>
+    </div>
+  );
+}
+
+/** In place of the chats of an account that is not connected: which one, why, and what to do. */
+function Details({ part: { account, color } }: { part: Part }) {
+  const [state, tone, sign] = describe(account);
+  return (
+    <main className="details stopped">
+      <span {...tinted(color, 'tile')} aria-hidden="true">
+        <AccountPicture account={account} />
+        <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
+      </span>
       <h1>{account.name}</h1>
-      {reason && (
-        <p className="reason" role="status">
-          {reason}
-        </p>
-      )}
+      <p className="which">
+        {/* Another number is there. */}
+        {account.status === 'wrong-account' && 'Esperado: '}
+        {formatPhone(`+${account.account}`)},{' '}
+        {account.host ? `em ${account.host}` : 'neste computador'}
+      </p>
+      <p className="reason" role="status">
+        {account.reason ?? state}
+      </p>
       {account.command && (
-        <pre className="command">
-          <code>{account.command}</code>
-        </pre>
+        <Command key={account.command} text={account.command} />
       )}
       <Fix account={account} />
-      <dl>
-        <dt>Estado</dt>
-        <dd>
-          <span className={`state ${tone}`}>{state}</span>
-        </dd>
-        <dt>Número esperado</dt>
-        <dd>+{account.account}</dd>
-        <dt>Runtime</dt>
-        <dd>{account.host ?? 'Neste computador'}</dd>
-        <dt>Conversas não lidas</dt>
-        <dd>{account.unread ? unreadText(account.unread) : 'Não se sabe'}</dd>
-      </dl>
     </main>
   );
 }
@@ -679,7 +709,7 @@ export function App({
           />
         ) : (
           <>
-            <Details account={current} />
+            <Details part={parts[0]!} />
             {/* Its account has nothing to show, but there are the others. */}
             <Finder
               parts={parts}

@@ -4,6 +4,7 @@ import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { oneLine } from '../list/text.ts';
+import { Check } from './Check.tsx';
 import './select.css';
 
 /** One that the runtime can name. What each action takes is for its button to say. */
@@ -26,8 +27,7 @@ export function Choice({
     'mensagem';
   return (
     <label className="choice">
-      <input
-        type="checkbox"
+      <Check
         aria-label={`Selecionar: ${words}`}
         checked={chosen}
         disabled={!selectable(message)}

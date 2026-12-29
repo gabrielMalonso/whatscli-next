@@ -105,7 +105,7 @@ scenario(
     await inConversation(page, unread);
     await page.find('button', new RegExp(`^${first.name}`));
     await chooseAccount(page, world.stopped);
-    await page.see('Número esperado');
+    await page.see('neste computador');
     await page.press('Control', 'Tab');
     await inConversation(page, unread);
 

@@ -8,8 +8,10 @@ import { useTextBox } from '../conversation/box.ts';
 import { composing } from '../conversation/typing.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
+import { Nothing } from '../list/Nothing.tsx';
 import { underName } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
+import { Check } from '../select/Check.tsx';
 import { mostChats } from './forwarding.ts';
 import type { Forwarding, Source } from './forwarding.ts';
 import { Recipients } from './recipients.ts';
@@ -51,6 +53,7 @@ export function Forward({
   }, []);
   const { rows, more } = recipients.found;
   const { query, problem, reading } = recipients;
+  const wanted = query.trim();
   const online = account.status === 'connected' && !!account.online;
   const full = chosen.length >= mostChats;
   const toggle = (row: ChatRow) =>
@@ -97,11 +100,7 @@ export function Forward({
         >
           <Icon name="close" />
         </button>
-        <h2 id="forward-title">
-          {sources.length > 1
-            ? 'Encaminhar mensagens para'
-            : 'Encaminhar mensagem para'}
-        </h2>
+        <h2 id="forward-title">Encaminhar</h2>
         {whose && <Whose part={whose} />}
       </header>
       <div className="search" onKeyDown={onArrow}>
@@ -118,18 +117,11 @@ export function Forward({
         />
       </div>
       <div className="recipients" onKeyDown={onArrow}>
-        <h3>{query.trim() ? 'Conversas' : 'Conversas recentes'}</h3>
         {rows.map((row) => {
           const checked = chosen.some((item) => same(item, row));
           const under = underName(row);
           return (
             <label key={row.jid} className="recipient">
-              <input
-                type="checkbox"
-                checked={checked}
-                disabled={full && !checked}
-                onChange={() => toggle(row)}
-              />
               <Avatar
                 account={id}
                 jid={row.jid}
@@ -141,20 +133,37 @@ export function Forward({
                 </bdi>{' '}
                 {under && <span className="under">{under}</span>}
               </span>
+              <Check
+                checked={checked}
+                disabled={full && !checked}
+                onChange={({ currentTarget }) => {
+                  toggle(row);
+                  // The first one brings what is below, which can cover it.
+                  requestAnimationFrame(() =>
+                    currentTarget
+                      .closest('label')
+                      ?.scrollIntoView({ block: 'nearest' }),
+                  );
+                }}
+              />
             </label>
           );
         })}
-        <p className="none" role="status">
-          {problem
-            ? `Não deu para ler as conversas. ${problem}`
-            : reading
-              ? 'Carregando conversas…'
-              : !rows.length
-                ? 'Nenhuma conversa com esse nome ou número.'
-                : more && query.trim()
-                  ? 'Há outras. Escreva mais do nome para achar.'
-                  : ''}
-        </p>
+        <div className="told-here" role="status">
+          {problem ? (
+            `Não deu para ler as conversas. ${problem}`
+          ) : reading ? (
+            'Carregando conversas…'
+          ) : !rows.length ? (
+            wanted ? (
+              <Nothing icon="search" text={`Nada para “${wanted}”`} />
+            ) : (
+              <Nothing icon="chat" text="Nenhuma conversa" />
+            )
+          ) : more && wanted ? (
+            'Há outras. Escreva mais do nome para achar.'
+          ) : null}
+        </div>
         {problem && (
           <button type="button" onClick={recipients.retry}>
             Tentar de novo
@@ -163,11 +172,36 @@ export function Forward({
       </div>
       {chosen.length > 0 && (
         <footer>
-          <p>
-            <bdi>{chosen.map(({ title }) => title).join(', ')}</bdi>
-            {full && <span> Até {mostChats} conversas por vez.</span>}
-            {!online && <span role="status"> Sem conexão com o WhatsApp.</span>}
-          </p>
+          <ul aria-label="Escolhidas">
+            {chosen.map((row) => (
+              <li key={row.jid}>
+                <button
+                  type="button"
+                  aria-label={`Tirar ${row.title}`}
+                  title={`Tirar ${row.title}`}
+                  // With the mouse, the keyboard stays where it was.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={({ detail }) => {
+                    toggle(row);
+                    // Otherwise it goes away with what had it.
+                    if (!detail || chosen.length === 1) search.current!.focus();
+                  }}
+                >
+                  <span className="face">
+                    <Avatar
+                      account={id}
+                      jid={row.jid}
+                      name={row.named ? row.title : null}
+                    />
+                    <Icon name="close" />
+                  </span>
+                  <bdi>{row.title}</bdi>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {full && <p>Até {mostChats} conversas por vez.</p>}
+          {!online && <p role="status">Sem conexão com o WhatsApp.</p>}
           <textarea
             ref={box}
             rows={2}

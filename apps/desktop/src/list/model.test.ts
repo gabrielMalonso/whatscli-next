@@ -602,7 +602,7 @@ test('a change reads the starred messages again, and nobody loses their place', 
   state.starred = 0;
   model.change();
   await rest();
-  assert.deepEqual(texts(model), ['Nenhuma mensagem favorita.']);
+  assert.deepEqual(texts(model), ['Nenhuma favorita']);
 });
 
 test('a full last page is no unfinished list, and changes do not hold the next page', async () => {

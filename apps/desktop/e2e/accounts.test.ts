@@ -34,6 +34,7 @@ scenario(
     // Nobody ever made an account there, so the app does not start one.
     await page.see('Não há conta do CLI nesse caminho.');
     await page.see('node dist/src/cli.js --data-dir');
+    await page.see('+1 202 555-0199, neste computador');
 
     // While its reason is on screen, the others hear what is new.
     await page.find(

@@ -93,7 +93,7 @@ The app asks each runtime to answer when [something changes](../../../docs/inter
 
 ## When an account does not connect
 
-The app tells these cases apart, and shows a command for you to run, which it never runs, or a button for what it does itself.
+The app tells these cases apart, and shows a command for you to copy and run, which it never runs, or a button for what it does itself.
 
 | Case                                        | How it knows                                                                                      |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------- |

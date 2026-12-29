@@ -30,7 +30,8 @@
 }
 
 .choosing {
-  padding-left: calc(var(--count) + 2 * var(--space));
+  /* The box, and the room before and after it. */
+  padding-left: calc(var(--space) * 4.5);
 }
 
 /* Its menu waits until the choice ends. */
@@ -52,14 +53,7 @@
     background: var(--hover);
   }
 
-  input {
-    width: var(--count);
-    height: var(--count);
-    margin: 0 0 0 calc(var(--space) / 2);
-    accent-color: var(--main);
-  }
-
-  input:disabled {
-    opacity: 0.35;
+  .check {
+    margin-left: calc(var(--space) / 2);
   }
 }

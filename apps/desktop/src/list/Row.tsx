@@ -11,7 +11,6 @@ import { Found, Spans } from './Found.tsx';
 import { Files, Sign } from './Signs.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
-import type { ListModel } from './model.ts';
 import type { Opened } from './opened.ts';
 import type { Found as FoundRow } from './results.ts';
 import { isOpen } from './opened.ts';
@@ -212,15 +211,16 @@ export function Chat({
 
 export function FoundMessage({
   found,
-  model,
+  part: { account, model },
 }: {
   found: FoundRow;
-  model: ListModel;
+  part: Part;
 }) {
   const { jid, brief, text, query } = found;
   const { title, named, archived } = model.chatOf(jid);
   return (
     <>
+      <Avatar account={account.account} jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time>{listTime(brief.timestamp, model.now)}</time>
       <Found

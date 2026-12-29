@@ -21,6 +21,7 @@ import { Muting } from '../muting/Muting.tsx';
 import { recordings } from '../recording/all.ts';
 import { AwayChats } from '../snoozing/AwayChats.tsx';
 import './numbers.css';
+import './starred.css';
 import { awayName, blocksOf } from './blocks.ts';
 import { chatItems, snoozeItems } from './chatItems.ts';
 import { Icon } from './icons.tsx';
@@ -28,6 +29,7 @@ import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
 import type { Filter, Item, ListModel } from './model.ts';
 import { Moves } from './moves.ts';
+import { Nothing } from './Nothing.tsx';
 import { firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
@@ -49,6 +51,7 @@ const filters: [Filter, string, IconName][] = [
   ['archived', 'Arquivadas', 'archive'],
 ];
 const filterName = 'Filtro';
+const starredName = 'Favoritas';
 /** What a filter says beside its name. */
 const countIn = (filter: Filter, unread: Unread): string | undefined =>
   filter === 'unread' && unread.count ? unreadText(unread) : undefined;
@@ -98,6 +101,7 @@ const classOf = (item: Item, active: boolean, tall: boolean): string =>
     active && 'active',
     item.type === 'chat' && tall && 'tall',
     item.type === 'chat' && item.chat.unread === true && 'fresh',
+    item.type === 'found' && 'starred',
   ]
     .filter(Boolean)
     .join(' ');
@@ -171,12 +175,15 @@ export function List({
   const listed = away < 0 ? items.length : away;
   const heightOf = useCallback(
     (item: Item): number =>
-      item.type === 'chat' &&
-      // As low as the others, they have one line.
-      heights.tall > heights.chat &&
-      widths.two(item, room)
-        ? heights.tall
-        : heights[item.type],
+      item.type === 'note' && item.icon
+        ? // It stands below, in what is left of the list.
+          0
+        : item.type === 'chat' &&
+            // As low as the others, they have one line.
+            heights.tall > heights.chat &&
+            widths.two(item, room)
+          ? heights.tall
+          : heights[item.type],
     [heights, widths, room],
   );
   const [layout, awayLayout] = useMemo(() => {
@@ -187,6 +194,7 @@ export function List({
     return [layOut(sized.slice(0, listed)), layOut(sized.slice(listed + 1))];
   }, [items, listed, heightOf]);
   const blocks = useMemo(() => blocksOf(items), [items]);
+  const bare = items.find((item) => item.type === 'note' && item.icon);
   const count = blocks.reduce((sum, { from, end }) => sum + end - from, 0);
 
   useEffect(() => model.show(), [model]);
@@ -445,7 +453,7 @@ export function List({
           />
         ) : (
           <>
-            <FoundMessage found={item.found} model={part.model} />
+            <FoundMessage found={item.found} part={part} />
             {several && <Whose part={part} />}
           </>
         )}
@@ -470,27 +478,22 @@ export function List({
         onFilter={(at) =>
           setMenu({
             label: filterName,
-            items: filters.map(([filter, label, icon]) => ({
-              icon,
-              label,
-              detail: countIn(filter, unread),
-              checked: filter === model.filter,
-              run: () => {
-                model.choose(filter);
-                box.current?.focus();
-              },
-            })),
-            at,
-          })
-        }
-        onSearch={onSearch}
-        onOptions={(at) =>
-          setMenu({
-            label: 'Mais opções',
             items: [
+              ...filters.map(([filter, label, icon]) => ({
+                icon,
+                label,
+                detail: countIn(filter, unread),
+                checked: filter === model.filter,
+                run: () => {
+                  model.choose(filter);
+                  box.current?.focus();
+                },
+              })),
+              // Messages, and not some of the chats: a page of its own.
               {
                 icon: 'star',
-                label: 'Mensagens favoritas',
+                label: starredName,
+                apart: true,
                 run: () => {
                   model.showStarred();
                   box.current?.focus();
@@ -500,6 +503,7 @@ export function List({
             at,
           })
         }
+        onSearch={onSearch}
       />
       <Missing parts={parts} />
       {problems.length > 0 && (
@@ -513,9 +517,9 @@ export function List({
       <div
         ref={box}
         id="chats"
-        className="rows"
+        className={bare ? 'rows bare' : 'rows'}
         role="listbox"
-        aria-label={model.starred ? 'Mensagens favoritas' : 'Conversas'}
+        aria-label={model.starred ? starredName : 'Conversas'}
         aria-activedescendant={activeId}
         tabIndex={0}
         onMouseDownCapture={() => {
@@ -533,7 +537,8 @@ export function List({
         <BeforeChange moves={moves} layout={layout} place={place} />
         <div className="all" style={{ height: layout.tops.at(-1) }}>
           {items.slice(first, end).map((item, offset) =>
-            item.type === 'heading' || item.type === 'note' ? (
+            item !== bare &&
+            (item.type === 'heading' || item.type === 'note') ? (
               <div
                 key={item.key}
                 data-key={item.key}
@@ -583,6 +588,9 @@ export function List({
               );
             })}
         </div>
+        {bare?.type === 'note' && bare.icon && (
+          <Nothing icon={bare.icon} text={bare.text} />
+        )}
         {items[away]?.type === 'away' && (
           <AwayChats open={items[away].open}>
             <button
@@ -635,7 +643,7 @@ export function List({
 
 type ChatItem = Extract<Item, { type: 'chat' }>;
 
-/** Whose list this is, what it shows of it, and what else it can show. */
+/** Whose list this is, and what it shows of it. */
 function Heading({
   parts,
   filter,
@@ -644,7 +652,6 @@ function Heading({
   onBack,
   onFilter,
   onSearch,
-  onOptions,
 }: {
   parts: readonly Part[];
   filter: Filter;
@@ -653,7 +660,6 @@ function Heading({
   onBack: () => void;
   onFilter: (at: MenuPlace) => void;
   onSearch: () => void;
-  onOptions: (at: MenuPlace) => void;
 }) {
   // The search window would stop it.
   const recording = useSyncExternalStore(recordings.subscribe, () =>
@@ -681,7 +687,7 @@ function Heading({
       <div>
         {starred ? (
           <>
-            <h1>Mensagens favoritas</h1>
+            <h1>{starredName}</h1>
             <p>{name}</p>
           </>
         ) : (
@@ -722,18 +728,6 @@ function Heading({
       >
         <Icon name="search" />
       </button>
-      {!starred && (
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Mais opções"
-          title="Mais opções"
-          {...opens('menu')}
-          onClick={(event) => onOptions(below(event.currentTarget))}
-        >
-          <Icon name="options" />
-        </button>
-      )}
     </header>
   );
 }
