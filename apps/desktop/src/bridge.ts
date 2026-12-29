@@ -235,12 +235,18 @@ export function saveMedia(
   return invoke('save_media', { account, ticket, request, name, arrived });
 }
 
+/** `parts` say the same as `text`, each from its second of the audio on. It can be empty. */
+export type Said = {
+  text: string;
+  parts: readonly { text: string; start: number }[];
+};
+
 /** The words of one audio, from Groq. The Rust side brings the audio and sends it. */
 export const transcribe = (
   account: string,
   ticket: string,
   request: MediaRequest,
-): Promise<string> => invoke('transcribe', { account, ticket, request });
+): Promise<Said> => invoke('transcribe', { account, ticket, request });
 
 /** Keeps the key of Groq, or forgets it with null. There is no way to read it. */
 export const setGroqKey = (key: string | null): Promise<void> =>
