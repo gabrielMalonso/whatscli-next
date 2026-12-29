@@ -54,6 +54,8 @@ function describe(
             ? `Reagiu com ${operation.emoji}`
             : 'Removeu a reação',
       ];
+    case 'delete':
+      return [icon.deleted, 'Apagou uma mensagem para todos'];
     case 'archive': {
       const undo = operation?.kind === 'archive' && !operation.value;
       return [

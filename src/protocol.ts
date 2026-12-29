@@ -125,6 +125,14 @@ export type Command =
     } & ReactionChoice &
       AckWaitOption)
   | ({
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'delete';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+      for: 'everyone';
+    } & AckWaitOption)
+  | ({
       command: 'download';
       jid: string;
       messageId: string;
@@ -412,6 +420,17 @@ export function parseCommand(value: Record<string, unknown>): Command {
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
         ...reactionChoice(value),
+        ...ackWait(value),
+      };
+    case 'delete':
+      if (value.for !== 'everyone')
+        throw new CommandError('INVALID_ARGUMENT', 'for must be "everyone"');
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        for: value.for,
         ...ackWait(value),
       };
     case 'send-file':

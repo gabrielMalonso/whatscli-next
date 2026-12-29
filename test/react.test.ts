@@ -1,47 +1,28 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import {
-  generateWAMessage,
-  initAuthCreds,
-  makeEventBuffer,
-  proto,
-} from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
+import { initAuthCreds, proto } from 'baileys';
+import type { WAMessage } from 'baileys';
 import { CommandError } from '../src/errors.js';
 import { parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
-import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import type { RequestRecord } from '../src/store.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
+import {
+  base,
+  bob,
+  fixture,
+  group,
+  lid,
+  me,
+  pn,
+  refusal,
+  text,
+} from './fixtures/send-runtime.js';
 
 process.umask(0o077);
-// Fictional identities only.
-const me = '12025550199:7@s.whatsapp.net';
-const pn = '12025550101@s.whatsapp.net';
-const lid = '900000000000201@lid';
-const group = '120363000000000077@g.us';
-const bob = '900000000000202@lid';
-const base = 1700000000;
 const { ERROR, SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
 
-const text = (
-  jid: string,
-  id: string,
-  key: Partial<WAMessage['key']> = {},
-  extra: Partial<WAMessage> = {},
-): WAMessage => ({
-  key: { remoteJid: jid, id, fromMe: false, ...key },
-  messageTimestamp: base,
-  message: { conversation: `Fictional ${id}` },
-  ...extra,
-});
 const react = (
   overrides: Partial<Extract<Command, { command: 'react' }>> = {},
 ): Command =>
@@ -53,141 +34,6 @@ const react = (
     emoji: '👍',
     ...overrides,
   }) as Command;
-const refusal = (reason?: string) => (error: unknown) => {
-  assert.ok(error instanceof CommandError);
-  assert.equal(error.code, 'PRECONDITION_FAILED');
-  if (reason)
-    assert.equal((error.details as { reason?: string }).reason, reason);
-  return true;
-};
-
-function fixture(
-  options: {
-    directory?: string;
-    seed?: (store: Store) => void;
-    /** The LID the server answers for the PN. */
-    route?: string;
-    allowedJid?: string;
-    connect?: boolean;
-    group?: { isCommunityAnnounce?: boolean } | null;
-    send?: (messageId: string) => Promise<void> | void;
-    onRoute?: () => void;
-  } = {},
-) {
-  const directory =
-    options.directory ?? mkdtempSync(join(tmpdir(), 'whatscli-react-'));
-  if (!options.directory) {
-    const seed = new Store(directory);
-    const creds = initAuthCreds();
-    creds.me = { id: me, lid: '900000000000299:7@lid' };
-    creds.accountSettings.unarchiveChats = true;
-    seed.set('auth', 'creds', creds);
-    for (const id of [pn, lid, group])
-      seed.observeChat({
-        id,
-        unreadCount: 0,
-        archived: true,
-        conversationTimestamp: base,
-      });
-    for (const message of [
-      text(pn, 'theirs'),
-      text(lid, 'theirs'),
-      text(lid, 'mine', { fromMe: true }),
-      text(group, 'theirs', { participant: bob }),
-      text(group, 'mine', { fromMe: true }),
-    ])
-      seed.observeMessage(message, false);
-    options.seed?.(seed);
-    seed.close();
-  }
-  const ev = makeEventBuffer(pino({ level: 'silent' }));
-  const ws = Object.assign(new EventEmitter(), { isClosed: true });
-  const sends: Parameters<WASocket['sendMessage']>[] = [];
-  let groupQueries = 0;
-  const runtime = createRuntime(
-    {
-      dataDir: directory,
-      connect: options.connect ?? true,
-      ...(options.allowedJid ? { allowedJid: options.allowedJid } : {}),
-    },
-    () =>
-      ({
-        ev,
-        ws,
-        executeUSyncQuery: async () => {
-          options.onRoute?.();
-          return {
-            list: options.route ? [{ id: pn, lid: options.route }] : [],
-            sideList: [],
-          };
-        },
-        groupMetadata: async (id: string) => {
-          groupQueries++;
-          if (options.group === null) throw new Error('PRIVATE_SDK_ERROR');
-          return { id, participants: [], ...options.group };
-        },
-        sendMessage: async (...args: Parameters<WASocket['sendMessage']>) => {
-          sends.push(args);
-          await options.send?.(args[2]!.messageId!);
-          return generateWAMessage(args[0], args[1], {
-            userJid: me,
-            ...args[2],
-            upload: async () => assert.fail('No uploads'),
-          });
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      }) as unknown as WASocket,
-  );
-  runtime.start();
-  if (options.connect !== false)
-    ev.emit('connection.update', { connection: 'open' });
-  const request = async (key = 'react-1') =>
-    (await runtime.execute({
-      command: 'request',
-      key,
-    })) as RequestRecord | null;
-  const rows = async (jid: string) =>
-    (await runtime.execute({
-      command: 'messages',
-      jid,
-      limit: 100,
-      offset: 0,
-    })) as {
-      id: string;
-      status: number | null;
-      receipts?: { delivered: number; read: number };
-      reactions: { emoji: string | null; fromMe: boolean | null }[];
-    }[];
-  return {
-    directory,
-    runtime,
-    ev,
-    sends,
-    request,
-    rows,
-    groupQueries: () => groupQueries,
-    send: async (command: Command) =>
-      (await runtime.execute(command)) as RequestRecord,
-    emoji: async (jid = lid, id = 'theirs') =>
-      (await rows(jid))
-        .find((row) => row.id === id)
-        ?.reactions.map(({ emoji }) => emoji),
-    status(jid: string, id: string, status: number) {
-      ev.emit('messages.update', [
-        { key: { remoteJid: jid, id, fromMe: true }, update: { status } },
-      ]);
-    },
-    /** The server's own answer to a message, as the SDK's socket announces it. */
-    ack(from: string, id: string, extra: object = {}, content?: object[]) {
-      const attrs = { class: 'message', from, id, ...extra };
-      ws.emit('CB:ack,class:message', { tag: 'ack', attrs, content });
-    },
-    async close() {
-      await runtime.close();
-      ev.destroy();
-    },
-  };
-}
 
 test('exactly one emoji is accepted; text, several emoji and implicit removal are refused', () => {
   const emoji = (value: unknown) =>
