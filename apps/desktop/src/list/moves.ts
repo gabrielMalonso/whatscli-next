@@ -170,18 +170,13 @@ export class Moves {
         const start = top - spot.top + way.by;
         return start < -1 || start + height > Math.max(old, spot.height) + 1;
       });
-      if (outside) {
-        set(element, 'zIndex', '1');
-        // Its new size would hide at once what is still under it.
-        const none = 'transparent';
-        move(element, [{ backgroundColor: none, borderColor: none }, {}]);
-      } else {
-        const round = getComputedStyle(element).borderRadius;
+      if (outside) set(element, 'zIndex', '1');
+      // So that no row shows behind the heading below, which goes with the end of the block.
+      else
         move(element, [
-          { clipPath: `inset(0 0 ${spot.height - old}px round ${round})` },
-          { clipPath: `inset(0 round ${round})` },
+          { clipPath: `inset(0 0 ${spot.height - old}px)` },
+          { clipPath: 'inset(0)' },
         ]);
-      }
     }
     for (const [key, one] of gone) this.fade(key, one, drawn, options);
   }

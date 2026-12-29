@@ -34,7 +34,7 @@ import { RowActions } from './RowActions.tsx';
 import { Widths } from './widths.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
-import { Tint, tinted } from '../tint.tsx';
+import { Tint } from '../tint.tsx';
 import { unreadIn, unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
@@ -397,28 +397,21 @@ export function List({
     if (item.type !== 'chat' && item.type !== 'found') return null;
     const part = partOf(parts, item);
     if (!part) return null;
-    const called = classOf(
-      item,
-      index === active,
-      heightOf(item) > heights.chat,
-    );
-    const open = isOpened(item) ? tinted(part.color, called) : null;
     return (
       <div
         key={item.key}
         data-key={item.key}
         id={`item-${index}`}
-        className={open?.className ?? called}
+        className={classOf(
+          item,
+          index === active,
+          heightOf(item) > heights.chat,
+        )}
         role="option"
-        aria-selected={!!open}
+        aria-selected={isOpened(item)}
         aria-setsize={count}
         aria-posinset={index + 1 + others}
-        style={{
-          // The open one has the color of the account that answers.
-          ...open?.style,
-          top,
-          height: heightOf(item),
-        }}
+        style={{ top, height: heightOf(item) }}
         onClick={() => pick(item)}
         onContextMenu={(event) => {
           event.preventDefault();

@@ -100,7 +100,7 @@
 }
 
 /* An emoji has colors of its own. */
-.menu [aria-checked='true']:has(> .icon) {
+.menu [aria-checked='true']:has(> .icon):not(:hover, :focus) {
   color: var(--main-text);
 }
 

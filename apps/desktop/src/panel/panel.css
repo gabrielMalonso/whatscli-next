@@ -14,7 +14,9 @@
   flex-direction: column;
   width: var(--panel-width);
   min-height: 0;
-  background: var(--pane);
+  background: var(--background);
+  /* What waits for its picture, and the card of a file, stand over nothing darker. */
+  --shade: var(--light);
   border-left: var(--separator) solid var(--line);
   overflow: hidden;
 

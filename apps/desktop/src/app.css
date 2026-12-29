@@ -201,7 +201,7 @@ textarea + scroll-bar > i {
   border-radius: var(--radius-full);
   /* The initials stand a little lower, so that the number does not cover an accent. */
   padding-top: calc(var(--space) / 2);
-  background: var(--sign);
+  background: var(--chosen);
   color: var(--main-text);
   font-weight: var(--font-weight-strong);
 }
@@ -354,7 +354,7 @@ textarea + scroll-bar > i {
   margin: var(--window-edge) var(--window-edge) var(--window-edge) 0;
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-pane);
-  background: var(--pane);
+  background: var(--background);
 }
 
 .reading-pane {
@@ -419,15 +419,15 @@ textarea + scroll-bar > i {
     width: 100%;
     padding: var(--space) calc(var(--space) * 1.5) var(--space) var(--space);
     border: 0;
-    border-radius: var(--radius-medium);
-    background: var(--incoming);
+    border-radius: var(--radius-row);
+    background: none;
     color: var(--text);
     font: inherit;
     text-align: left;
   }
 
   li button:hover {
-    background: linear-gradient(var(--hover), var(--hover)) var(--incoming);
+    background: var(--pointed);
   }
 
   li .avatar {
@@ -528,8 +528,8 @@ dialog:modal:not(.viewer, .finder) {
   max-width: var(--reading-width);
   margin-bottom: var(--space-large);
   padding: calc(var(--space) * 1.5) var(--space-large);
+  border: var(--separator) solid var(--line);
   border-radius: var(--radius-small);
-  background: var(--surface);
   font: var(--font-size-small) / var(--line-height) var(--font-code);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
