@@ -15,7 +15,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **Drafts live in memory only.** WhatsApp keeps them between runs; writing messages to disk here would be another decision.
 - **Notifications follow WhatsApp**: people and groups, with the text, which macOS then keeps on the disk; an account can hide it.
 - **Audio transcription is built in**, from the [WhatsApp Audio Transcriber](https://github.com/gabrielMalonso/whatsapp-audio-transcriber) (MIT). It sends audio to Groq, so it runs on a click, for voice messages only; the text lives in memory, and the key in a private file ([details](media.md#voice-messages-in-words)); automatic transcription, if added, is off by default and chosen per account.
-- **The look is steered by use**, so the theme stays in one place: `src/theme.css`. It starts from the measures and colors of WhatsApp Web in its dark theme, with squircle corners and rounder bubbles. Ours stay: the accounts side by side, their connection state, and the blue bubbles of agents.
+- **The look is steered by use**, so the theme stays in one place: `src/theme.css`. It starts from the measures and colors of WhatsApp Web in its dark theme, with squircle corners and rounder bubbles. Ours stay: the accounts in a bar like WhatsApp Web's own, with their connection state, and the blue bubbles of agents.
 
 ## Shape
 
