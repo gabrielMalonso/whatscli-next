@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import type { Part } from '../account.tsx';
 import { tickOf } from '../conversation/people.ts';
 import { recordings } from '../recording/all.ts';
@@ -71,11 +72,16 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 export function Chat({
   chat,
   part: { account, model, writing, shipping, mutes, snoozes },
+  actions,
+  reached,
   opened,
   waiting,
 }: {
   chat: ChatRow;
   part: Part;
+  /** In place of the time, under the mouse or when the arrows reach the row. */
+  actions: ReactNode;
+  reached: boolean;
   /** The chat on screen, when it is of the same account. */
   opened: Opened | null;
   /** The person waits for an answer. */
@@ -109,12 +115,17 @@ export function Chat({
   return (
     <>
       <Avatar account={account.account} jid={jid} name={named ? title : null} />
-      <Title jid={jid} title={title} named={named} />
-      <time>
-        {until === null
-          ? listTime(chat.shownAt, model.now)
-          : backAt(new Date(until), model.now)}
-      </time>
+      <span className="first-line">
+        <Title jid={jid} title={title} named={named} />
+        <span className={reached ? 'when reached' : 'when'}>
+          {actions}
+          <time>
+            {until === null
+              ? listTime(chat.shownAt, model.now)
+              : backAt(new Date(until), model.now)}
+          </time>
+        </span>
+      </span>
       {(recorded || refused) && !open ? (
         <span className="preview">
           <span className={refused ? 'draft bad' : 'draft'}>
@@ -150,7 +161,9 @@ export function Chat({
         chat.pinnedAt !== null) && (
         <span className="marks">
           {waiting && <Wait since={chat.saidAt!} />}
-          {until !== null && <Icon name="clock" label="Adiada" />}
+          {until !== null && (
+            <Icon name="clock" label="Adiada" tone="snoozed" />
+          )}
           {back && <Icon name="clock" label="De volta" tone="returned" />}
           {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}

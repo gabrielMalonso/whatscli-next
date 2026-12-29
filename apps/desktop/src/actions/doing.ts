@@ -358,6 +358,9 @@ export class Doing {
       this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
     else {
       for (const item of jids) this.marking.add(item);
+      // What it could take back may no longer be the last change.
+      this.said = null;
+      this.changed();
       return true;
     }
     return false;
@@ -632,13 +635,16 @@ export class Doing {
 
   /**
    * Archives a chat, marks it read, or the reverse, only if nothing arrived after what the
-   * row showed when its menu opened.
+   * row showed when its menu opened, or its button was clicked. It can be undone for a moment,
+   * under the same condition. `ended` hears when something may have changed.
    */
   async mark(
     chat: ChatRow,
     command: Mark,
     value: boolean,
     online: boolean,
+    ended: () => void = () => {},
+    undoes = false,
   ): Promise<void> {
     const { jid, jids, title, latestIncoming } = chat;
     if (latestIncoming === undefined) return;
@@ -664,12 +670,21 @@ export class Doing {
       unconfirmed,
     );
     for (const item of jids) this.marking.delete(item);
-    if (!answer) return;
+    if (!answer) return ended();
     if (fields(answer.request)?.attempt !== 'sdk-returned')
       this.warn(unconfirmed);
     else if (fields(answer.feedback)?.latestIncomingChanged === true)
       this.warn(`Conversa ${named} ${done}, mas chegou mensagem nova depois.`);
-    else this.confirm(`Conversa ${done}`);
+    // Nobody said whether the chat was read, so there is nothing to go back to.
+    else if (undoes || (command === 'mark-read' && chat.unread !== value))
+      this.confirm(`Conversa ${done}`);
+    else
+      this.confirm(
+        `Conversa ${done}`,
+        // The bridge knows whether there is a connection by then.
+        () => void this.mark(chat, command, !value, true, ended, true),
+      );
+    ended();
   }
 }
 

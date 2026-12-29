@@ -23,6 +23,7 @@ import { Icon } from './icons.tsx';
 import type { AllChats } from './all.ts';
 import type { Filter, Item, ListModel } from './model.ts';
 import { Chat, FoundMessage } from './Row.tsx';
+import { RowActions } from './RowActions.tsx';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
 import { unreadIn, unreadText } from '../unread.ts';
@@ -248,8 +249,12 @@ export function List({
     };
     const steps = moves[event.key];
     const filter = inBox && filters[Number(event.key) - 1];
-    if (steps !== undefined) reveal(model.move(steps));
-    else if (
+    if (steps !== undefined) {
+      // The buttons of the row go when the arrows leave it.
+      if (event.target instanceof Element && event.target.closest('.row'))
+        box.current!.focus();
+      reveal(model.move(steps));
+    } else if (
       event.key === 'Enter' &&
       // Held since a menu, it is still for the menu.
       !event.repeat &&
@@ -265,6 +270,11 @@ export function List({
     else return;
     event.preventDefault();
   };
+
+  /** As `keyboard.ts` says: whether the person goes through the window with the keyboard. */
+  const [byKeys, setByKeys] = useState(false);
+  const noteKeys = () =>
+    setByKeys('keyboard' in document.documentElement.dataset);
 
   const [first, end] = between(layout, top - step, top + height + 2 * step);
   const { active, opened } = model;
@@ -322,6 +332,15 @@ export function List({
             <Chat
               chat={item.chat}
               part={part}
+              actions={
+                <RowActions
+                  chat={item.chat}
+                  part={part}
+                  reached={byKeys && index === active}
+                  box={box}
+                />
+              }
+              reached={byKeys && index === active}
               opened={item.account === opened?.account ? opened : null}
               waiting={item.waiting === true}
             />
@@ -353,7 +372,14 @@ export function List({
     );
   };
   return (
-    <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
+    <section
+      className="list"
+      aria-label="Conversas"
+      onKeyDownCapture={noteKeys}
+      onFocus={noteKeys}
+      onPointerDown={noteKeys}
+      onKeyDown={onKeyDown}
+    >
       <Heading
         parts={parts}
         starred={model.starred}

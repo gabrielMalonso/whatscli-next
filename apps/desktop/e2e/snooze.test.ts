@@ -1,7 +1,42 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { chooseAccount, openChat, search } from './support/conversation.ts';
+import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** The buttons of a row under the mouse, which leave its clock in sight. */
+async function hasButtons(
+  page: Page,
+  name: RegExp,
+  clock: string,
+): Promise<void> {
+  await page.hover(await page.find('option', name));
+  await until('the buttons beside the clock', async () =>
+    page.run(
+      (row, clock) => {
+        const element = row as unknown as HTMLElement;
+        const mark = element.querySelector(`[aria-label="${clock}"]`);
+        const buttons = [...element.querySelectorAll('.acts button')];
+        if (!mark?.checkVisibility() || buttons.length !== 2) return false;
+        const { top, left, right, height } = mark.getBoundingClientRect();
+        // Nothing lies over any part of it, such as the arrow of the menu.
+        for (const x of [left + 1, right - 1])
+          if (
+            !document.elementFromPoint(x, top + height / 2)?.closest('.marks')
+          )
+            return false;
+        return buttons.every(
+          (button) =>
+            button.checkVisibility() &&
+            button.getBoundingClientRect().bottom <= top + 1,
+        );
+      },
+      await page.find('option', name),
+      clock,
+    ),
+  );
+}
 
 scenario(
   'a chat is put off in this app alone, comes back when asked or when the person writes, and is found meanwhile',
@@ -44,6 +79,7 @@ scenario(
       /^Dona Marmota .*Adiada/,
       await page.find('group', 'Adiadas'),
     );
+    await hasButtons(page, /^Dona Marmota/, 'Adiada');
     // The word stands over the row until it goes.
     await page.gone('button', 'Desfazer');
     await choose('Trazer de volta');
@@ -97,6 +133,7 @@ scenario(
       /^Capitão Cenoura .*De volta/,
       await page.find('group', 'De volta'),
     );
+    await hasButtons(page, old, 'De volta');
     await page.gone('button', /^Adiadas/);
 
     await openChat(page, 'Capitão Cenoura');

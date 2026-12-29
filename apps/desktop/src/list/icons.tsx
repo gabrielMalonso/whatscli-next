@@ -42,10 +42,12 @@ const paths = {
     'M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M11 5a1 1 0 1 0 2 0 1 1 0 1 0-2 0M11 19a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
   add: 'M5 12h14M12 5v14',
   copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-10a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+  // These two are ours, chosen by the owner, and not of Lucide: the mark that the list has for an
+  // unread chat, which `Icon` fills in the color of the app, or a check in its place.
   opened:
-    'M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0zM22 10l-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10',
+    'M9.5 4h5a5.5 5.5 0 0 1 5.5 5.5v5a5.5 5.5 0 0 1-5.5 5.5h-5A5.5 5.5 0 0 1 4 14.5v-5A5.5 5.5 0 0 1 9.5 4zM8.5 12.3l2.5 2.5 4.7-5',
   unopened:
-    'M22 7l-8.991 5.727a2 2 0 0 1-2.009 0L2 7M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-16a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z',
+    'M9.5 4h5a5.5 5.5 0 0 1 5.5 5.5v5a5.5 5.5 0 0 1-5.5 5.5h-5A5.5 5.5 0 0 1 4 14.5v-5A5.5 5.5 0 0 1 9.5 4z',
   unarchive:
     'M12 13v8M20 8v11a2 2 0 0 1-2 2h-2M4 8v11a2 2 0 0 0 2 2h2M9 16l3-3 3 3M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-18a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z',
   trash:
@@ -102,6 +104,16 @@ export function Icon({
         : { 'aria-hidden': true })}
     >
       <path d={paths[name]} />
+      {name === 'unopened' && (
+        <rect
+          className="dot"
+          x="8.3"
+          y="8.3"
+          width="7.4"
+          height="7.4"
+          rx="2.4"
+        />
+      )}
     </svg>
   );
 }

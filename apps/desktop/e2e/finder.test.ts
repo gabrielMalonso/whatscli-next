@@ -230,10 +230,11 @@ scenario(
     assert.equal(await bar('.finder'), 0);
     await page.press('Escape');
     await page.gone('dialog', name);
-    // By the end of the row, so that the menu goes past the bar.
+    // By the end of the row, so that the menu goes past the bar, but not on its buttons: the
+    // driver sends a click of the left button with that of the right one, which no mouse does.
     await page.rightClick(
       await page.run(
-        () => document.querySelector('.row time') as unknown as Element,
+        () => document.querySelector('.row .wait') as unknown as Element,
       ),
     );
     await page.find('menuitem', 'Arquivar');

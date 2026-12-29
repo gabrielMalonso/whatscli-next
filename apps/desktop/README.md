@@ -62,6 +62,7 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | `/`                     | Search in the list, when no text box has the keyboard      |
 | Esc                     | Leave the search or the starred messages, back to the list |
 | `1` to `4`              | Choose a filter, in the list                               |
+| Tab                     | From the chosen chat to the buttons of its row             |
 | Ctrl+, or Cmd+,         | Open [the settings](docs/settings.md)                      |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                       |
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
