@@ -259,6 +259,20 @@ test('receipts from one device of the person count for a send to the exact JID',
       // Another person, and a device address the SDK does not accept.
       update(member, READ);
       update(to.replace('@', ':99@'), READ);
+      // The other direction: not a receipt of an own message.
+      store.updateMessage({
+        key: {
+          remoteJid: to.replace('@', ':29@'),
+          id: `seed-${index}`,
+          fromMe: false,
+        },
+        update: { status: READ },
+      });
+      assert.equal(
+        store.messages(to).find(({ key }) => key.id === `seed-${index}`)
+          ?.status,
+        undefined,
+      );
       assert.deepEqual(store.request(`key-${at}`), before);
 
       update(to.replace('@', ':29@'), DELIVERY_ACK);
@@ -297,6 +311,17 @@ test('deleting a message for everyone does not move its chat', () =>
       };
       store.observeMessage(revocation, true, 'notify');
       store.observeChat({ id: jid, messages: [{ message: revocation }] });
+      // The SDK derives this from the first incoming message of a history chunk.
+      store.observeChat(
+        { id: jid, lastMessageRecvTimestamp: base + 50 },
+        'history',
+        undefined,
+        store
+          .settledTimes([
+            { ...revocation, key: { ...revocation.key, fromMe: false } },
+          ])
+          .get(jid),
+      );
       assert.equal(
         store.deletion({ remoteJid: jid, id, fromMe })?.source,
         'revoke',

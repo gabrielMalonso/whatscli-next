@@ -74,14 +74,12 @@ export function prepareQuote(
   const lid = me?.lid ? receiptUserJid(me.lid) : undefined;
   let author: string;
   if (ref.fromMe) {
-    // As WhatsApp does: the account's LID in a LID chat or group, else its number.
-    const byLid = isLid(jid) || (group && groupByLid);
+    // As WhatsApp does: the account's LID in a group that names people so, else its number.
+    const byLid = group && groupByLid;
     const self = byLid ? lid : pn;
-    // In a group the message can be stored with the other identity.
+    // The message can be stored with either identity.
     const own = (author: string | null | undefined) =>
-      author == null ||
-      author === self ||
-      (group && [pn, lid].includes(author));
+      author == null || author === pn || author === lid;
     if (
       !self ||
       !(byLid ? isLid(self) : isPn(self)) ||
@@ -90,7 +88,7 @@ export function prepareQuote(
     ) {
       throw new CommandError(
         'PRECONDITION_FAILED',
-        "Own-message quote requires the account's own identity in this conversation, matching the stored author",
+        "Own-message quote requires the account's own identity, matching the stored author",
       );
     }
     author = self;

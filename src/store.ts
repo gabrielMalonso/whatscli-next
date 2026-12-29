@@ -1027,7 +1027,7 @@ export class Store {
     chat: ChatUpdate,
     source: 'history' | 'snapshot' | 'update' | 'buffered' = 'snapshot',
     pendingKeys?: Partial<Record<keyof PendingChatState, string | null>>,
-    failedReplayTimes?: ReadonlySet<number>,
+    settledTimes?: ReadonlySet<number>,
     peerPendingKeys?: PeerPendingKeys | null,
   ): void {
     const jid = chat.id;
@@ -1153,8 +1153,7 @@ export class Store {
       ON CONFLICT(jid) DO UPDATE SET json=excluded.json,observed_at=excluded.observed_at`,
     ).run(jid, encode(merged), Date.now());
     // Consolidated callbacks cannot reapply activity already accepted at capture.
-    if (source !== 'buffered')
-      this.observeChatActivity(chat, failedReplayTimes);
+    if (source !== 'buffered') this.observeChatActivity(chat, settledTimes);
   }
 
   /**
@@ -1616,7 +1615,8 @@ export class Store {
     return Number(changes) > 0;
   }
 
-  failedReplayTimes(
+  /** When incoming messages came that do not move their chat, by chat. */
+  settledTimes(
     messages: readonly proto.IWebMessageInfo[],
   ): Map<string, Set<number>> {
     const times = new Map<string, Set<number>>();
@@ -1627,7 +1627,7 @@ export class Store {
         !jid ||
         message.key?.fromMe !== false ||
         timestamp === null ||
-        !this.stored.isFailedReplay(message)
+        !(this.stored.isFailedReplay(message) || isRevocation(message))
       )
         continue;
       const chatTimes = times.get(jid) ?? new Set<number>();
@@ -1639,24 +1639,23 @@ export class Store {
 
   private observeChatActivity(
     chat: ChatUpdate,
-    failedReplayTimes?: ReadonlySet<number>,
+    settledTimes?: ReadonlySet<number>,
   ): void {
     if (!chat.id) return;
     const messages = (chat.messages ?? []).flatMap(({ message }) =>
       message ? [message] : [],
     );
-    const replayTimes =
-      failedReplayTimes ?? this.failedReplayTimes(messages).get(chat.id);
+    const settled = settledTimes ?? this.settledTimes(messages).get(chat.id);
     for (const field of [
       'conversationTimestamp',
       'lastMsgTimestamp',
       'lastMessageRecvTimestamp',
     ] as const) {
-      // processHistoryMessage can derive this field from a failed replay, even
+      // processHistoryMessage can derive this field from such a message, even
       // when that incoming message is not the chat's one embedded message.
       if (
         field === 'lastMessageRecvTimestamp' &&
-        replayTimes?.has(activityTimestamp(chat[field]) ?? 0)
+        settled?.has(activityTimestamp(chat[field]) ?? 0)
       )
         continue;
       this.observeActivity(chat.id, chat[field], `chat.${field}`);
@@ -2126,8 +2125,7 @@ export class Store {
     );
   }
 
-  receipt(named: WAMessageKey, status: number): void {
-    const key = receiptChat(named);
+  receipt(key: WAMessageKey, status: number): void {
     if (key.fromMe !== true || !key.id || !key.remoteJid) return;
     if (
       !Number.isInteger(status) ||

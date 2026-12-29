@@ -955,7 +955,7 @@ export class Model {
     ) => void this.react(jid, message, target, emoji),
     reply: (message: Message) => {
       // The two JIDs can have separated since the menu opened.
-      if (!quoteSelector(message, this.current, this.phone)) return;
+      if (!quoteSelector(message, this.current)) return;
       this.quote = message;
       this.startDraft();
       this.focus = 'composer';
@@ -966,7 +966,7 @@ export class Model {
   /** Opens the menu for what was drawn there, with the state drawn there. */
   openMenu(target: MenuTarget, at: Point, selected = -1): void {
     const items = target.message
-      ? messageItems(target.message, this.current, this.phone, this.doing)
+      ? messageItems(target.message, this.current, this.doing)
       : chatItems(target.chat, this.doing);
     if (!items.length) return;
     this.menu = { ...target, at, items, selected };
@@ -1174,7 +1174,7 @@ export class Model {
       return;
     }
     const { quote } = this;
-    const selector = quote && quoteSelector(quote, this.current, this.phone);
+    const selector = quote && quoteSelector(quote, this.current);
     if (quote && !selector) {
       this.warn('Esta mensagem não pode mais ser citada. Cancele a resposta.');
       this.changed();
