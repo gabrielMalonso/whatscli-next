@@ -35,11 +35,12 @@ export function Welcome({
     .slice(0, offered);
   return (
     <div className="welcome pattern">
-      <img src={icon} alt="" />
+      <img
+        src={icon}
+        alt="Nenhuma conversa aberta"
+        title="Nenhuma conversa aberta"
+      />
       {unread.count > 0 && <h2>{unreadInWords(unread)}</h2>}
-      <p>
-        {chats.length ? 'Escolha uma para abrir.' : 'Escolha uma conversa.'}
-      </p>
       {chats.length > 0 && (
         <ul>
           {chats.map(({ key, chat, part }) => {

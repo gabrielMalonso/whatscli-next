@@ -294,13 +294,13 @@ strong {
     margin-bottom: var(--space-large);
   }
 
+  > img:only-child {
+    justify-self: center;
+  }
+
   h2 {
     font-size: var(--font-size-title);
     font-weight: var(--font-weight-strong);
-  }
-
-  > p {
-    color: var(--text-soft);
   }
 
   ul {
