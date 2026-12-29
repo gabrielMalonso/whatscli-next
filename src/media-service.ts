@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { WAMessage, WASocket } from 'baileys';
 import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
 import { dirname } from 'node:path';
 import { CommandError } from './errors.js';
+import { checkUnchanged, forwardedMessage, textContent } from './forward.js';
 import { MediaKeeper } from './media-keeper.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaLibrary } from './media-library.js';
@@ -16,7 +18,7 @@ import {
 } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
 import type { Command } from './protocol.js';
-import { MediaSender } from './send-media.js';
+import { fileContent, MediaSender } from './send-media.js';
 import type { MediaSending, SendMediaCommand } from './send-media.js';
 import type { RequestRecord, Store } from './store.js';
 
@@ -168,16 +170,100 @@ export class MediaService {
   }
 
   /** Sends the file a client brings, and keeps it as the received ones are. */
-  async send(
-    command: SendMediaCommand,
+  send(command: SendMediaCommand, perform: MediaSending['perform']) {
+    return this.keeping(this.sender.send(command, this.sending(perform)));
+  }
+
+  /**
+   * Sends the content of a stored message again. Its file goes up anew: WhatsApp's old link
+   * may no longer work for whoever gets it.
+   */
+  forward(
+    { jid, source }: Extract<Command, { command: 'forward' }>,
     perform: MediaSending['perform'],
+  ) {
+    const select = () => forwardedMessage(this.store, source);
+    let selected: ReturnType<typeof select> | undefined;
+    const operation = { kind: 'forward' as const, jid, source };
+    return this.keeping(
+      this.sender.run(
+        {
+          operation: { ...operation, text: '', score: 0 },
+          // It may be deleted or edited while its file or the route comes.
+          check: () => {
+            const now = select();
+            if (selected) checkUnchanged(selected, now);
+          },
+          prepare: async (hold) => {
+            const { message, text, score, mentions, media } = (selected =
+              select());
+            const taken = { text, score, ...(mentions ? { mentions } : {}) };
+            if (!media)
+              return {
+                operation: { ...operation, ...taken },
+                content: textContent(taken),
+              };
+            hold();
+            const file = await this.bytes(message);
+            return {
+              operation: {
+                ...operation,
+                ...taken,
+                media: media.media,
+                bytes: file.length,
+                sha256: createHash('sha256').update(file).digest('hex'),
+              },
+              content: fileContent({ ...media, ...taken, caption: text }, file),
+              file,
+            };
+          },
+        },
+        this.sending(perform),
+      ),
+    );
+  }
+
+  private sending(perform: MediaSending['perform']): MediaSending {
+    return { connected: () => this.source.connected(), perform };
+  }
+
+  private async keeping(
+    sent: ReturnType<MediaSender['send']>,
   ): Promise<RequestRecord> {
-    const { record, file } = await this.sender.send(command, {
-      connected: () => this.source.connected(),
-      perform,
-    });
+    const { record, file } = await sent;
     if (file) this.own = this.own.then(() => this.keepSent(record, file));
     return record;
+  }
+
+  /** The whole file of a message: the kept one, or else from WhatsApp or the phone. */
+  private async bytes(message: WAMessage): Promise<Buffer> {
+    const media = mediaContent(message);
+    const source = { message, media, declared: byteCount(media.fileLength) };
+    let stored: StoredFile | undefined;
+    try {
+      if (source.declared !== null && source.declared > MAX_FILE_BYTES)
+        throw new CommandError('PRECONDITION_FAILED', 'Too large', {
+          details: { reason: 'media-too-large' },
+        });
+      stored = await this.stored(source);
+      const stream = await this.open(source, stored, {
+        reupload: true,
+        cancel: this.ending.signal,
+      });
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream.chunks()) chunks.push(chunk);
+      return Buffer.concat(chunks);
+    } catch (cause) {
+      const known =
+        cause instanceof CommandError ? cause.details?.reason : null;
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'The file of that message could not be brought, so nothing was sent',
+        { cause, details: { reason: known ?? 'media-not-brought' } },
+      );
+    } finally {
+      stored?.source.destroy();
+    }
   }
 
   /** The file is here already; without this it would be downloaded back, as any other. */

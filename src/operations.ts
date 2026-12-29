@@ -47,6 +47,13 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.gif === operation.gif &&
         sameSelector(prior.quote, operation.quote)
       );
+    // What is taken from the source is read once, when the key is new.
+    case 'forward':
+      return (
+        operation.kind === 'forward' &&
+        prior.source.jid === operation.source.jid &&
+        sameSelector(prior.source, operation.source)
+      );
     case 'send-contact':
       return (
         operation.kind === 'send-contact' &&
