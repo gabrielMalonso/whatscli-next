@@ -151,6 +151,16 @@ export class World {
     return join(this.root, 'groq.key');
   }
 
+  /** The person changes the whole desktop to dark or light, also with the app open. */
+  desktop(scheme: 'prefer-dark' | 'prefer-light'): void {
+    const folder = join(this.root, 'config/glib-2.0/settings');
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(folder, 'keyfile'),
+      `[org/gnome/desktop/interface]\ncolor-scheme='${scheme}'\n`,
+    );
+  }
+
   get hasGroqKey(): boolean {
     return existsSync(this.groqKey);
   }
@@ -212,6 +222,8 @@ export class World {
         XDG_RUNTIME_DIR: root,
         DISPLAY: `:${display}`,
         GDK_BACKEND: 'x11',
+        // What the desktop is set to, in a file of the test: see desktop().
+        GSETTINGS_BACKEND: 'keyfile',
         // Without a desktop session, asking for its services takes 25 seconds to fail.
         DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
         GST_PLUGIN_FEATURE_RANK: unused.map((name) => `${name}:NONE`).join(),

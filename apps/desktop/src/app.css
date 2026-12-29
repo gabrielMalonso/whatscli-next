@@ -422,7 +422,8 @@ textarea + scroll-bar > i {
 
 /* Behind messages. The person can choose none of it. */
 .pattern {
-  background: var(--drawing) 0 0 / var(--drawing-size);
+  background: var(--background) var(--drawing) 0 0 / var(--drawing-size);
+  background-blend-mode: var(--drawing-mix);
 }
 
 /* No chat is open: the unread ones to begin with. */

@@ -68,6 +68,7 @@ export const colorOf = (
 
 /** What of it is only of the look: the style sheets do the rest. */
 export function dress({
+  theme,
   background,
   pattern,
   compact,
@@ -76,6 +77,7 @@ export function dress({
   const { classList, dataset } = document.documentElement;
   classList.toggle('plain', !pattern);
   classList.toggle('compact', compact);
+  dataset.theme = theme;
   dataset.background = background;
   dataset.pace = pace;
 }

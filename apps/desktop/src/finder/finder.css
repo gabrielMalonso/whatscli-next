@@ -24,7 +24,7 @@
     z-index: 1;
     margin: 0;
     max-height: none;
-    box-shadow: 0 0 0 100vmax var(--shade);
+    box-shadow: 0 0 0 100vmax var(--veil);
     pointer-events: none;
     animation: motion-gone var(--time-gone) ease-out forwards;
   }
@@ -36,7 +36,7 @@
   }
 
   &::backdrop {
-    background: var(--shade);
+    background: var(--veil);
     animation: motion-show var(--time-finder) ease-out;
   }
 

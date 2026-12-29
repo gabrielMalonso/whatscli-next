@@ -55,60 +55,62 @@
  * What is behind everything, to choose in the settings: the window, which has it from the Rust side
  * too, in `Background` of preferences.rs; the box where a message is written, just over it; what
  * floats, as menus, windows and notices; and a message received. All the other colors that need one
- * come from these. The first is for who did not choose. One leaves the app when it leaves these
+ * come from these. The first is for who did not choose. Each one is of both themes, the light value
+ * first, as in all of this file: `color-scheme` says which of them counts. One leaves the app when it leaves these
  * rules and the lists that `test/guards.test.ts` compares with them.
  */
 :root,
 [data-background='black'] {
-  --background: #000000;
-  --raised: #0d0d0d;
-  --surface: #1a1a1a;
-  --incoming: #1a1a1a;
+  --background: light-dark(#fdfdfd, #000000);
+  --raised: light-dark(#ffffff, #0d0d0d);
+  --surface: light-dark(#ffffff, #1a1a1a);
+  --incoming: light-dark(#efeff1, #1a1a1a);
 }
 
 [data-background='coal'] {
-  --background: #0e100f;
-  --raised: #171a19;
-  --surface: #202423;
-  --incoming: #262a29;
+  --background: light-dark(#f4f4f5, #0e100f);
+  --raised: light-dark(#ffffff, #171a19);
+  --surface: light-dark(#ffffff, #202423);
+  --incoming: light-dark(#e6e6e9, #262a29);
 }
 
 [data-background='plum'] {
-  --background: #171018;
-  --raised: #1f1a24;
-  --surface: #2b2530;
-  --incoming: #322a38;
+  --background: light-dark(#fbf3f5, #171018);
+  --raised: light-dark(#ffffff, #1f1a24);
+  --surface: light-dark(#ffffff, #2b2530);
+  --incoming: light-dark(#f2e4e8, #322a38);
 }
 
 [data-background='ocean'] {
-  --background: #080f16;
-  --raised: #0f1a24;
-  --surface: #1a2632;
-  --incoming: #202d3a;
+  --background: light-dark(#f1f6fb, #080f16);
+  --raised: light-dark(#ffffff, #0f1a24);
+  --surface: light-dark(#ffffff, #1a2632);
+  --incoming: light-dark(#e1ebf5, #202d3a);
 }
 
 [data-background='forest'] {
-  --background: #08110c;
-  --raised: #0f1c16;
-  --surface: #1a2821;
-  --incoming: #203028;
+  --background: light-dark(#f0f8f3, #08110c);
+  --raised: light-dark(#ffffff, #0f1c16);
+  --surface: light-dark(#ffffff, #1a2821);
+  --incoming: light-dark(#dfeee5, #203028);
 }
 
 [data-background='ember'] {
-  --background: #140c09;
-  --raised: #211611;
-  --surface: #2e211c;
-  --incoming: #362822;
+  --background: light-dark(#faf7f0, #140c09);
+  --raised: light-dark(#ffffff, #211611);
+  --surface: light-dark(#ffffff, #2e211c);
+  --incoming: light-dark(#f0eada, #362822);
 }
 
 [data-background='iris'] {
-  --background: #0f0c19;
-  --raised: #1a1528;
-  --surface: #252136;
-  --incoming: #2d283f;
+  --background: light-dark(#f6f3fb, #0f0c19);
+  --raised: light-dark(#ffffff, #1a1528);
+  --surface: light-dark(#ffffff, #252136);
+  --incoming: light-dark(#e9e3f5, #2d283f);
 }
 
 :root {
+  /* The theme: [data-theme], below, or a part of the page that is always dark, says another. */
   color-scheme: dark;
 
   /*
@@ -118,29 +120,37 @@
   --main: #12d46a;
 
   /* Other colors. */
-  --selected: rgb(255 255 255 / 10%);
+  --selected: light-dark(rgb(24 24 27 / 8%), rgb(255 255 255 / 10%));
   /* The mark of a switch, on any color, and what sets it apart from a white one. */
   --knob: #ffffff;
   --knob-shadow: 0 1px 3px rgb(0 0 0 / 45%);
-  --hover: rgb(255 255 255 / 6%);
+  /* The day in the settings, where the hours of silence are. A white one would not be seen. */
+  --band: light-dark(var(--incoming), var(--surface));
+  --hover: light-dark(rgb(24 24 27 / 5%), rgb(255 255 255 / 6%));
   /* A row of a list under the mouse, and the open one; what is being answered, in the text box.
      They hide what is below them. */
-  --pointed: color-mix(in srgb, #ffffff 4%, var(--background));
-  --opened: color-mix(in srgb, #ffffff 8%, var(--background));
+  --pointed: light-dark(
+    color-mix(in srgb, #18181b 4%, var(--background)),
+    color-mix(in srgb, #ffffff 4%, var(--background))
+  );
+  --opened: light-dark(
+    color-mix(in srgb, #18181b 7%, var(--background)),
+    color-mix(in srgb, #ffffff 8%, var(--background))
+  );
   /* What stands apart, and does not float, has this around it or below it, and no color behind. */
-  --line: rgb(255 255 255 / 9%);
+  --line: light-dark(rgb(24 24 27 / 11%), rgb(255 255 255 / 9%));
   /* Around the text box while it has the keyboard. */
-  --line-strong: rgb(255 255 255 / 20%);
-  --text: #fafafa;
+  --line-strong: light-dark(rgb(24 24 27 / 24%), rgb(255 255 255 / 20%));
+  --text: light-dark(#18181b, #fafafa);
   /* A name already read, and the words of an unread message. */
-  --text-calm: rgb(255 255 255 / 86%);
-  --text-soft: rgb(255 255 255 / 60%);
+  --text-calm: light-dark(rgb(24 24 27 / 86%), rgb(255 255 255 / 86%));
+  --text-soft: light-dark(#606068, rgb(255 255 255 / 60%));
   /* The state of an account, which keeps its colors. */
-  --good: #21c063;
-  --waiting: #d9b566;
-  --bad: #f0928a;
-  --read: #85ccf5;
-  --focus: #a9c9ea;
+  --good: light-dark(#1fa855, #21c063);
+  --waiting: light-dark(#7c5100, #d9b566);
+  --bad: light-dark(#b52f26, #f0928a);
+  --read: light-dark(#09609e, #85ccf5);
+  --focus: light-dark(#3b7fc4, #a9c9ea);
   /* The colors of the app to choose from, in the settings: each takes the place of --main. */
   --choice-green: #12d46a;
   --choice-lime: #a2e81c;
@@ -155,20 +165,22 @@
   --choice-sky: #2ba6ff;
   --choice-cyan: #0fcbf2;
   --choice-turquoise: #08d1b5;
-  --choice-white: #ffffff;
+  --choice-white: light-dark(#18181b, #ffffff);
 
   /* Messages: what is less than their words. */
-  --message-soft: rgb(255 255 255 / 70%);
+  --message-soft: light-dark(rgb(24 24 27 / 70%), rgb(255 255 255 / 70%));
   /* The part of an audio that was not played yet. */
-  --wave: rgb(255 255 255 / 42%);
-  --found: #6d6136;
+  --wave: light-dark(rgb(24 24 27 / 50%), rgb(255 255 255 / 42%));
+  --found: light-dark(#ffe08a, #6d6136);
   /* A box inside a message, such as a quote; and in one without a color of its own. */
-  --shade: rgb(0 0 0 / 32%);
-  --light: rgb(255 255 255 / 8%);
+  --shade: light-dark(rgb(24 24 27 / 6%), rgb(0 0 0 / 32%));
+  --light: light-dark(rgb(24 24 27 / 5%), rgb(255 255 255 / 8%));
+  /* Behind the search window. */
+  --veil: light-dark(rgb(24 24 27 / 16%), rgb(0 0 0 / 32%));
   /* Behind words over a photo. */
-  --over-photo: rgb(22 23 23 / 80%);
+  --over-photo: light-dark(rgb(255 255 255 / 88%), rgb(22 23 23 / 80%));
   /* A file as a small page: its paper, what is drawn on it, and the band with its type. */
-  --paper: #f4f4f1;
+  --paper: light-dark(#ffffff, #f4f4f1);
   --paper-line: #c4c7c1;
   --kind-pdf: #c73e36;
   --kind-text: #2f6bc4;
@@ -179,24 +191,24 @@
   --kind-other: #56636f;
   --on-kind: #ffffff;
   /* Behind and on the initials of a chat, until its picture comes. */
-  --person-0: #123d2b;
-  --person-0-text: #5fd69a;
-  --person-1: #3d2b12;
-  --person-1-text: #f0b660;
-  --person-2: #3f1d2b;
-  --person-2-text: #f58fb0;
-  --person-3: #1b2f4d;
-  --person-3-text: #8ab8f5;
-  --person-4: #33234d;
-  --person-4-text: #bfa0f7;
-  --person-5: #12393d;
-  --person-5-text: #62cfd9;
-  --person-6: #43241a;
-  --person-6-text: #f79a78;
+  --person-0: light-dark(#d3f0e0, #123d2b);
+  --person-0-text: light-dark(#10603c, #5fd69a);
+  --person-1: light-dark(#f9e6c8, #3d2b12);
+  --person-1-text: light-dark(#784907, #f0b660);
+  --person-2: light-dark(#fadbe5, #3f1d2b);
+  --person-2-text: light-dark(#9a2651, #f58fb0);
+  --person-3: light-dark(#d8e6fa, #1b2f4d);
+  --person-3-text: light-dark(#1f5299, #8ab8f5);
+  --person-4: light-dark(#e6dcfa, #33234d);
+  --person-4-text: light-dark(#643bab, #bfa0f7);
+  --person-5: light-dark(#cfeff2, #12393d);
+  --person-5-text: light-dark(#0b5f67, #62cfd9);
+  --person-6: light-dark(#fbdfd3, #43241a);
+  --person-6-text: light-dark(#923815, #f79a78);
 
   /* The part of a scroll bar that moves, over whatever scrolls; and with the mouse on it. */
-  --scroll: rgb(255 255 255 / 22%);
-  --scroll-over: rgb(255 255 255 / 42%);
+  --scroll: light-dark(rgb(24 24 27 / 22%), rgb(255 255 255 / 22%));
+  --scroll-over: light-dark(rgb(24 24 27 / 42%), rgb(255 255 255 / 42%));
 
   /* Letters. Other alphabets come from the system. */
   --font:
@@ -349,11 +361,14 @@
   --emoji-heading: 32px;
   /* How long a color takes to become another. */
   --passing: 160ms;
-  --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);
+  --menu-shadow: 0 12px 16px -4px
+    light-dark(rgb(24 24 27 / 14%), rgb(0 0 0 / 10%));
 
   /* The drawing behind the messages, and the side of the square that repeats. */
   --drawing: url('./drawing.svg');
   --drawing-size: 240px;
+  /* Its lines are white, and as strong in both themes. */
+  --drawing-mix: normal;
 
   /*
    * Movement: the natural pace, with the others below. What shows under the mouse, a menu that opens,
@@ -438,25 +453,78 @@
   --row-ease: ease-out;
 }
 
+/* The theme that the person chose. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --drawing-mix: difference;
+}
+
+:root[data-theme='auto'] {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='auto'] {
+    --drawing-mix: difference;
+  }
+}
+
 /*
  * What comes from --main. A value is worked out where it is declared, so an element with a --main
  * of its own needs `.tint` too: `src/tint.tsx` gives both.
  */
 :root,
 .tint {
-  /* Words in that color, never too dark to read, and what is written over it. */
-  --main-text: oklch(from var(--main) max(l, 0.7) c h);
-  --on-main: color-mix(in oklab, var(--main) 18%, #000000);
+  /* Words in that color, never too dark to read, or too light, and what is written over it. In the
+     light theme the lightest ones, yellow and lime, get more of their color than the others, or they
+     would look brown. */
+  --main-text: light-dark(
+    oklch(
+      from var(--main) min(l, 0.46 + max(0, l - 0.83) * 0.4)
+        calc(c * max(0.75, (l - 0.7) * 6)) h
+    ),
+    oklch(from var(--main) max(l, 0.7) c h)
+  );
+  /* What is drawn in that color, and is not a text: an audio not heard yet, beside a quote. */
+  --main-mark: light-dark(
+    oklch(from var(--main) min(l, 0.78) c h),
+    oklch(from var(--main) max(l, 0.7) c h)
+  );
+  --on-main: light-dark(
+    oklch(from var(--main) clamp(0.12, (0.5 - l) * 100, 1) calc(c * 0.3) h),
+    color-mix(in oklab, var(--main) 18%, #000000)
+  );
   /* The filter in use in its menu, the reaction already given; behind the initials of an account.
      What is in it is in --main-text. */
-  --chosen: oklch(from var(--main) 0.27 calc(c * 0.4) h);
+  --chosen: light-dark(
+    oklch(
+      from var(--main) max(0.94, l + 0.09) calc(c * max(0.26, (l - 0.7) * 3)) h
+    ),
+    oklch(from var(--main) 0.27 calc(c * 0.4) h)
+  );
   /* What is full of that color, under the mouse. */
   --main-over: color-mix(in oklab, var(--main) 80%, #ffffff);
   /* What the owner sent: as dark in every color. */
-  --own: oklch(from var(--main) 0.37 calc(c * 0.52) h);
+  --own: light-dark(
+    oklch(
+      from var(--main) max(0.93, l + 0.09) calc(c * max(0.36, (l - 0.7) * 3)) h
+    ),
+    oklch(from var(--main) 0.37 calc(c * 0.52) h)
+  );
   /* What an agent sent has no color of its own: a line around it, and its hour. */
-  --agent-line: oklch(from var(--main) 0.5 calc(c * 0.7) h);
-  --agent-text: oklch(from var(--main) max(l, 0.72) calc(c * 0.8) h);
+  --agent-line: light-dark(
+    oklch(
+      from var(--main) max(0.68, l - 0.1) calc(c * max(0.75, (l - 0.7) * 6)) h
+    ),
+    oklch(from var(--main) 0.5 calc(c * 0.7) h)
+  );
+  --agent-text: light-dark(
+    oklch(
+      from var(--main) min(l, 0.46 + max(0, l - 0.83) * 0.4)
+        calc(c * max(0.75, (l - 0.7) * 6)) h
+    ),
+    oklch(from var(--main) max(l, 0.72) calc(c * 0.8) h)
+  );
 }
 
 /*

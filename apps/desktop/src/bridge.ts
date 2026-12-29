@@ -389,7 +389,9 @@ export type PreferenceValues = {
   color: Color;
   /** Of an account, by its number. It can have accounts that the app no longer has. */
   colors: Readonly<Record<string, Color>>;
-  /** What is behind everything. The Rust side gives it to the window too. */
+  /** `auto` is as the system. The Rust side gives it to the window too. */
+  theme: 'dark' | 'light' | 'auto';
+  /** What is behind everything, in both themes. The Rust side gives it to the window too. */
   background: Background;
   /** The drawing behind the messages. */
   pattern: boolean;

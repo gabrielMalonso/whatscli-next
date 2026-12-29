@@ -6,6 +6,7 @@ import { colorOf, Preferences } from './preferences.ts';
 
 const usual: PreferenceValues = {
   color: 'green',
+  theme: 'dark',
   background: 'black',
   colors: {},
   pattern: true,

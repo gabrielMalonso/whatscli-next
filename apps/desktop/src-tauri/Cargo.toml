@@ -23,8 +23,9 @@ objc2 = "=0.6.5"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSError", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
-# The checker of spelling, which Tauri brings but does not turn on.
+# The dark or light desktop, and the checker of spelling, which Tauri brings but does not turn on.
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.19.0"
 webkit2gtk = { version = "=3.1.0", default-features = false }
 
 [lints]
