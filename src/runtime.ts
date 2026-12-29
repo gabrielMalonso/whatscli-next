@@ -26,6 +26,7 @@ import {
   sameBrazilMobile,
 } from './identity.js';
 import type { RecipientCheck } from './identity.js';
+import { ReadReceiptsSetting } from './read-receipts-setting.js';
 import { appStateEvidence } from './runtime-app-state.js';
 import { recordChatEvents } from './runtime-chat-events.js';
 import { chatWrites } from './runtime-writes.js';
@@ -154,6 +155,7 @@ export function createRuntime(
     keep: Boolean(options.keepMedia),
     io: typeof options.keepMedia === 'object' ? options.keepMedia : undefined,
   });
+  const readReceipts = new ReadReceiptsSetting();
   let started = false;
   let owner: object | undefined;
   let cancelTimer: (() => void) | undefined;
@@ -640,6 +642,7 @@ export function createRuntime(
         }
         armOfflineWatch();
       });
+      readReceipts.follow(current, () => owner === token);
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
         if (owner !== token) return;
         const ackClass = demandedAckClass(node);
@@ -713,6 +716,7 @@ export function createRuntime(
           attempts = 0;
           versionRetried = false;
           armOfflineWatch();
+          void readReceipts.ask(current);
           enterRecovery({
             state: 'open',
             reason: null,
@@ -787,6 +791,7 @@ export function createRuntime(
           accountJid: auth.state.creds.me?.id ?? null,
           accountLid: auth.state.creds.me?.lid ?? null,
           allowedJid: allowedJid ?? null,
+          readReceipts: readReceipts.value,
           media: media.summary(),
           networkEnabled: options.connect,
           qrAvailable: qr !== undefined,
