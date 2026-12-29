@@ -112,6 +112,11 @@ scenario(
       ]),
       [['send-media', jid, 'conserto.txt', '12025550150']],
     );
+    // The send moves her chat to the top, and a click in that moment lands on the wrong row.
+    await page.find(
+      'option',
+      new RegExp(`^${vera} .*conserto\\.txt.*${second.name}$`),
+    );
     await openHers(page, first.name);
     assert.equal(await page.sees('conserto.txt', await hers()), false);
     assert.deepEqual(first.actions, []);

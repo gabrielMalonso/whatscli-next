@@ -11,7 +11,7 @@ use support::{App, Directory, local, options};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
 use whatscli_bridge::settings::Detail;
-use whatscli_bridge::{News, Notice, Options};
+use whatscli_bridge::{Lasts, News, Notice, Options};
 
 const ONE: &str = "12025550100";
 /// Read, and with nobody's name but the saved one.
@@ -212,6 +212,31 @@ async fn an_account_can_hide_the_text_or_say_nothing() {
     assert!(matches!(desktop.next().await, News::Badge(Some(_))));
     let more = timeout(Duration::from_millis(300), desktop.news.recv()).await;
     assert!(more.is_err(), "{more:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muted_chat_is_counted_and_does_not_notify() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    // Muted by the number of a person whose chats the runtime joins under the LID.
+    let (number, lid) = ("12025550101@s.whatsapp.net", "9000100002@lid");
+    let mute = |desktop: &Desktop, jid: &str, lasts| {
+        let kept = desktop.app.bridge.mute(ONE, vec![jid.to_owned()], lasts);
+        kept.unwrap().len()
+    };
+    desktop.act(|world| world.read(PERSON));
+    assert_eq!(mute(&desktop, number, Some(Lasts::Hours)), 1);
+    assert_eq!(mute(&desktop, PERSON, Some(Lasts::Always)), 2);
+    desktop.act(|world| {
+        world.bring(lid, json!({ "text": "Oi" }), "notify");
+        world.bring(PERSON, json!({ "text": "Oi" }), "notify");
+    });
+    desktop.nothing_before("muted").await;
+    desktop.nothing_before("the end").await;
+    assert_eq!(mute(&desktop, PERSON, None), 1);
+    desktop.act(|world| world.bring(PERSON, json!({ "text": "De volta" }), "notify"));
+    assert_eq!(desktop.shown().await.body, "De volta");
+    let elsewhere = desktop.app.bridge.mute("12025550199", vec![], None);
+    assert_eq!(elsewhere.unwrap_err().code(), "UNKNOWN_ACCOUNT");
 }
 
 #[tokio::test(flavor = "multi_thread")]

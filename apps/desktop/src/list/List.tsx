@@ -17,6 +17,7 @@ import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import { tickOf } from '../conversation/people.ts';
+import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
@@ -163,11 +164,15 @@ export function List({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
+    null,
+  );
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
-    const items = chatItems(item.chat, part);
+    const { chat } = item;
+    const items = chatItems(chat, part, () => setMuting({ chat, part }));
     if (items.length) setMenu({ label: 'Conversa', items, at });
   };
   /** Out of a search or the starred messages. */
@@ -425,6 +430,15 @@ export function List({
           onClose={closeMenu}
         />
       )}
+      {muting && (
+        <Muting
+          onMute={(lasts) => {
+            const { account, mutes, doing } = muting.part;
+            void mutes.set(account.account, muting.chat.jids, lasts, doing);
+          }}
+          onClose={() => setMuting(null)}
+        />
+      )}
     </section>
   );
 }
@@ -503,7 +517,12 @@ function Missing({ parts }: { parts: readonly Part[] }) {
   );
 }
 
-function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
+function chatItems(
+  chat: ChatRow,
+  { account, model, doing, mutes }: Part,
+  /** Asks for how long. */
+  onMute: () => void,
+): MenuItem[] {
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
@@ -523,6 +542,21 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
           },
         ]
       : [];
+  const muted = mutes.has(account.account, chat.jids);
+  // Of this app alone, so it needs no connection.
+  const sounds: MenuItem[] = writable(chat.jid)
+    ? [
+        {
+          icon: muted ? 'bell' : 'muted',
+          label: muted
+            ? 'Reativar som das notificações'
+            : 'Silenciar notificações',
+          run: muted
+            ? () => void mutes.set(account.account, chat.jids, null, doing)
+            : onMute,
+        },
+      ]
+    : [];
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -534,13 +568,14 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
         run: mark('archive', archive),
       },
       ...pins,
+      ...sounds,
       {
         icon: read ? 'opened' : 'unopened',
         label: read ? 'Marcar como lida' : 'Marcar como não lida',
         run: mark('mark-read', read),
       },
     );
-  } else items.push(...pins);
+  } else items.push(...pins, ...sounds);
   if (phone && !chat.conflict)
     items.push({
       icon: 'copy',
@@ -605,7 +640,7 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 
 function Chat({
   chat,
-  part: { account, model, writing },
+  part: { account, model, writing, mutes },
   opened,
 }: {
   chat: ChatRow;
@@ -617,6 +652,9 @@ function Chat({
   const line = model.previewOf(chat);
   const left = useSyncExternalStore(writing.subscribe, () =>
     writing.left(chat.jids),
+  );
+  const muted = useSyncExternalStore(mutes.subscribe, () =>
+    mutes.has(account.account, chat.jids),
   );
   // The open chat shows its own text box.
   const draft = opened && chat.jids.includes(opened.jid) ? null : left;
@@ -647,8 +685,9 @@ function Chat({
           </bdi>
         </span>
       )}
-      {(unread || chat.pinnedAt !== null) && (
+      {(unread || muted || chat.pinnedAt !== null) && (
         <span className="marks">
+          {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
           {unread && <UnreadMark messages={chat.unreadMessages} />}
         </span>
