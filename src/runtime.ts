@@ -42,7 +42,7 @@ import { CommandError, errorResponse } from './errors.js';
 import { createBackup } from './backup.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaService } from './media-service.js';
-import { savePairingQr } from './pairing.js';
+import { showPairingQr, unlinkDevice } from './pairing.js';
 import { decode, encode, Store } from './store.js';
 import { FOLLOWS_PLAYS } from './voice-plays.js';
 import { formatVersion, sameVersion } from './wa-version.js';
@@ -487,6 +487,22 @@ export function createRuntime(
       );
       logConnection(CLIENT_VERSION_REJECTED);
     });
+  }
+  /**
+   * Refuse a request meant for another account before any read, persist or
+   * SDK call. Compares only the PN user part of the linked account's own JID.
+   */
+  function checkAccount(expected: string): void {
+    if (!hasLinkedCredentials(auth.state.creds))
+      throw new CommandError(
+        'ACCOUNT_MISMATCH',
+        'No WhatsApp account is linked in this data directory; nothing was done',
+      );
+    if (accountUser(auth.state.creds.me?.id) !== expected)
+      throw new CommandError(
+        'ACCOUNT_MISMATCH',
+        'The linked WhatsApp account is not the expected account; nothing was done',
+      );
   }
   function connected(): WASocket {
     if (stopped || !socket || connection !== 'open')
@@ -968,21 +984,13 @@ export function createRuntime(
         return store.events(command.after, command);
       case 'request':
         return store.request(command.key) ?? null;
-      case 'pair-qr': {
-        if (!socket || !qr || hasLinkedCredentials(auth.state.creds))
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Wait for qrAvailable on an unpaired connection',
-          );
-        const payload = qr;
-        const imagePath = await savePairingQr(payload, store.directory);
-        if (qr !== payload || hasLinkedCredentials(auth.state.creds))
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'QR changed during rendering; request a fresh pair-qr',
-          );
-        return { imagePath, sensitive: true, generatedAt: Date.now() };
-      }
+      case 'pair-qr':
+        return showPairingQr(
+          () =>
+            socket && !hasLinkedCredentials(auth.state.creds) ? qr : undefined,
+          store.directory,
+          command.inline === true,
+        );
       case 'pair-code':
         if (!socket || !qr || hasLinkedCredentials(auth.state.creds))
           throw new CommandError(
@@ -993,6 +1001,14 @@ export function createRuntime(
           code: await socket.requestPairingCode(command.phone),
           sensitive: true,
         };
+      case 'unlink': {
+        checkAccount(command.phone);
+        const isOut = () => recovery.reason === 'logged-out';
+        if (isOut()) return { unlinked: true, alreadyUnlinked: true };
+        const jid = auth.state.creds.me!.id;
+        await unlinkDevice(connected(), jid, socketClosed!, isOut);
+        return { unlinked: true };
+      }
       case 'resync':
         await connected().resyncAppState([...ALL_WA_PATCH_NAMES], false);
         store.event('resync-call-returned', { verification: 'unknown' });
@@ -1232,22 +1248,7 @@ export function createRuntime(
         activeIssues: [...issues].filter(issueActive).map(issueDetail),
       };
     },
-    /**
-     * Refuse a request meant for another account before any read, persist or
-     * SDK call. Compares only the PN user part of the linked account's own JID.
-     */
-    checkAccount(expected: string): void {
-      if (!hasLinkedCredentials(auth.state.creds))
-        throw new CommandError(
-          'ACCOUNT_MISMATCH',
-          'No WhatsApp account is linked in this data directory; nothing was done',
-        );
-      if (accountUser(auth.state.creds.me?.id) !== expected)
-        throw new CommandError(
-          'ACCOUNT_MISMATCH',
-          'The linked WhatsApp account is not the expected account; nothing was done',
-        );
-    },
+    checkAccount,
     stop: shutdown,
     close() {
       closing ??= (async () => {

@@ -40,6 +40,7 @@ const ACTIONS = new Set([
   'pair',
   'pair-qr',
   'pair-code',
+  'unlink',
   'chats',
   'chat',
   'resolve',

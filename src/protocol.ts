@@ -11,6 +11,8 @@ import { CommandError } from './errors.js';
 import type { ForwardSource } from './forward.js';
 import { mediaFile } from './media-request.js';
 import type { MediaRequest } from './media-request.js';
+import { pairingCommand } from './pairing-request.js';
+import type { PairingCommand } from './pairing-request.js';
 import { exactMessage, integer, record, string } from './request-fields.js';
 import type { MessageSelector } from './request-fields.js';
 
@@ -77,7 +79,6 @@ export type Command =
         | 'resync'
         | 'reconnect'
         | 'drop-connection'
-        | 'pair-qr'
         | 'stop'
         | 'observability';
     }
@@ -125,7 +126,7 @@ export type Command =
   | { command: 'backup'; path: string; withMedia?: boolean }
   | { command: 'media'; action: 'status' | 'on' | 'off' }
   | { command: 'media'; action: 'delete-all'; confirmFiles: number }
-  | { command: 'pair-code'; phone: string }
+  | PairingCommand
   | ({
       command: 'send';
       key: string;
@@ -359,7 +360,6 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'resync':
     case 'reconnect':
     case 'drop-connection':
-    case 'pair-qr':
     case 'stop':
     case 'observability':
       return { command: value.command };
@@ -520,15 +520,10 @@ export function parseCommand(value: Record<string, unknown>): Command {
         path: string(value.path, 'path'),
         ...(value.withMedia ? { withMedia: true } : {}),
       };
-    case 'pair-code': {
-      const phone = string(value.phone, 'phone');
-      if (!/^[1-9]\d{7,14}$/.test(phone))
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'phone must contain country code and digits only',
-        );
-      return { command: value.command, phone };
-    }
+    case 'pair-qr':
+    case 'pair-code':
+    case 'unlink':
+      return pairingCommand(value.command, value);
     case 'send': {
       return {
         command: value.command,

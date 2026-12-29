@@ -58,6 +58,15 @@ export async function dispatchRequest(
         'INVALID_ARGUMENT',
         'A streamed download needs the runtime socket',
       );
+    // Elsewhere the answer goes to stdout, and the image is a secret.
+    if (
+      ('inline' in request.command || request.command.command === 'unlink') &&
+      !options.streamUntil
+    )
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        'An inline QR and unlink need the runtime socket',
+      );
     if (request.command.command === 'send-media' && options.transfer)
       request.command.transfer = options.transfer(id, request.command);
     const envelope: Record<string, unknown> = {};
