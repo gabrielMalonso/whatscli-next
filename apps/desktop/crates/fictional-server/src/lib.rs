@@ -5,6 +5,7 @@ mod listing;
 mod media;
 mod phone;
 mod sending;
+mod uploading;
 
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -71,6 +72,8 @@ pub struct World {
     received: usize,
     /// Every recorded send, by key.
     requests: Vec<Value>,
+    /// The files that were sent, by the ID of their message.
+    sent: Vec<(String, &'static [u8])>,
     mood: Mood,
     online: bool,
 }
@@ -131,6 +134,7 @@ impl World {
             journal: Vec::new(),
             received: 0,
             requests: Vec::new(),
+            sent: Vec::new(),
             mood: Mood::Normal,
             online: true,
         };
@@ -1024,6 +1028,9 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         .read_line(&mut line)
         .await?;
     let request: Value = serde_json::from_str(&line).unwrap_or_default();
+    if request["command"] == "send-media" {
+        return uploading::receive(&mut stream, &request, world).await;
+    }
     let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
     let acts = ["send", "react", "archive", "mark-read"];
     let answer = if acts.iter().any(|name| request["command"] == *name) {
@@ -1035,14 +1042,7 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
         }
         let answer = lock().act(&request);
-        let world = world.clone();
-        tokio::spawn(async move {
-            for status in [2, 3] {
-                tokio::time::sleep(Duration::from_millis(1500)).await;
-                let mut world = world.lock().unwrap_or_else(PoisonError::into_inner);
-                world.progress(status);
-            }
-        });
+        sending::follow(world);
         if let Mood::Slow(seconds) = mood
             && request["command"] == "send"
         {

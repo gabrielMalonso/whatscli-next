@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
 import type { ChatUpdate, WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
+import { isLid } from '../src/identity.js';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
@@ -97,10 +98,10 @@ function connect(directory: string) {
     ev,
     upsert,
     /** An unread count for this message, as the SDK's processMessage emits it. */
-    count: (msg: WAMessage) =>
+    count: (msg: WAMessage, chatJid = jid) =>
       ev.emit('chats.update', [
         {
-          id: jid,
+          id: chatJid,
           unreadCount: 1,
           messages: [{ message: msg }],
         },
@@ -646,6 +647,118 @@ test('an unread observed on the linked LID during a PN read wins over its accept
   } finally {
     await f.close();
   }
+});
+
+/** A person with two JIDs; a read names `half`, which has the newest message. */
+function person(half: string) {
+  const f = fixture();
+  f.ev.emit('lid-mapping.update', { pn: jid, lid: peerLid });
+  if (half === peerLid) {
+    f.ev.emit('chats.upsert', [{ id: peerLid, unreadCount: 1 }]);
+    f.upsert(
+      message('newest', base + 1, {
+        key: { remoteJid: peerLid, id: 'newest', fromMe: false },
+      }),
+    );
+  }
+  return f;
+}
+
+for (const [read, arrival] of [
+  [jid, peerLid],
+  [peerLid, jid],
+] as const)
+  for (const [name, arrive] of [
+    [
+      'a message only history sync stored',
+      (f: Live, late: WAMessage) => f.history([late]),
+    ],
+    [
+      "a message still in the SDK's buffer",
+      (f: Live, late: WAMessage) => {
+        f.ev.buffer();
+        f.upsert(late);
+      },
+    ],
+  ] as const)
+    for (const when of ['before the response', 'after it'] as const)
+      test(`${name}, under the ${isLid(arrival) ? 'LID' : 'PN'}, ends a read of the ${isLid(read) ? 'LID' : 'PN'}, ${when}`, async () => {
+        const f = person(read);
+        const event = () =>
+          arrive(
+            f,
+            message('other-half', base + 10, {
+              key: { remoteJid: arrival, id: 'other-half', fromMe: false },
+            }),
+          );
+        try {
+          const { request } = await f.mark(
+            true,
+            'fictional-read',
+            when === 'after it' ? {} : { during: event },
+          );
+          assert.equal(object(request).patchJid ?? jid, read);
+          if (when === 'after it') {
+            assert.equal((await f.chat()).unread, false);
+            event();
+          }
+          for (const named of [jid, peerLid]) {
+            const chat = await f.chat(named);
+            assert.notEqual(chat.unread, false);
+            assert.equal(chat.unreadBasis, undefined);
+          }
+        } finally {
+          // A buffered message is lost here, as on a stop.
+          await f.close();
+        }
+      });
+
+for (const half of [jid, peerLid])
+  test(`the number of unread messages starts again after an accepted read of the ${isLid(half) ? 'LID' : 'PN'}`, async () => {
+    const f = person(half);
+    const arrive = (id: string, timestamp: number, to: string) => {
+      const live = message(id, timestamp, {
+        key: { remoteJid: to, id, fromMe: false },
+      });
+      f.count(live, to);
+      f.upsert(live);
+    };
+    try {
+      arrive('first', base + 10, half);
+      arrive('second', base + 20, half);
+      const { request } = await f.mark(true, 'fictional-read');
+      assert.equal(object(request).patchJid ?? jid, half);
+      assert.equal((await f.chat()).unread, false);
+      // Under either JID, only what came after the read counts.
+      arrive('third', base + 30, half === jid ? peerLid : jid);
+      assert.deepEqual((await f.chat()).unreadMessages, { count: 1 });
+      arrive('fourth', base + 40, half);
+      assert.deepEqual((await f.chat()).unreadMessages, { count: 2 });
+    } finally {
+      await f.close();
+    }
+  });
+
+test('an accepted read, and its end, leave no empty state behind', async () => {
+  const f = fixture(0);
+  const left = (category: string) =>
+    stored(f.directory, (store) => store.ids(category));
+  try {
+    await f.mark(true, 'fictional-read');
+    assert.equal((await f.chat()).unread, false);
+  } finally {
+    await f.close();
+  }
+  assert.deepEqual(left('pending-chat'), []);
+  assert.deepEqual(left('sdk-chat-state'), [jid]);
+  const later = connect(f.directory);
+  try {
+    later.upsert(placeholder('new', base + 10));
+    assert.equal((await later.chat()).unread, null);
+  } finally {
+    await later.close();
+  }
+  assert.deepEqual(left('sdk-chat-state'), []);
 });
 
 // Startup repair of reads the server accepted before they counted as read.
