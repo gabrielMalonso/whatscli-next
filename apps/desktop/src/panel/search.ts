@@ -10,6 +10,12 @@ const page = 50;
 const searchMinimum = 2;
 const typingPause = 200;
 
+/** What the bridge or the runtime said, and not an error of this page. */
+export function reasonOf(error: unknown): string {
+  const said = string(record(error)?.code) && record(error)?.message;
+  return string(said) ?? strange;
+}
+
 type Hit = { key: string; brief: Brief; text: string };
 export type SearchView = {
   /** As written. */
@@ -105,8 +111,7 @@ export class ChatSearch {
       });
     } catch (error) {
       if (lookup !== this.lookup) return;
-      const said = string(record(error)?.code) && record(error)?.message;
-      this.show({ state: 'failed', problem: string(said) ?? strange });
+      this.show({ state: 'failed', problem: reasonOf(error) });
     }
   }
 }

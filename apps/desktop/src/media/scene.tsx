@@ -36,6 +36,8 @@ export type Scene = {
   /** Asks for the key of Groq, or offers to change the one there is. */
   askKey: (known: 'missing' | 'kept') => void;
   copy: (text: string) => void;
+  /** Goes to a message of the chat, from a list apart from it. */
+  go?: (messageId: string) => void;
 };
 export const SceneContext = createContext<Scene | null>(null);
 export const useScene = (): Scene => useContext(SceneContext)!;

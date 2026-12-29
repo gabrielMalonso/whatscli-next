@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 
 use crate::notices::pins;
-use crate::{Chat, World, pn};
+use crate::sending::Mood;
+use crate::{Chat, World, media, pn};
 
 impl World {
     /// One page of the chats that the request's filters keep, newest first,
@@ -48,6 +49,51 @@ impl World {
                 row
             })
             .collect()
+    }
+
+    /// One page of a conversation, newest first: a list, or an object when it is asked by what
+    /// the messages have.
+    pub(crate) fn messages(&self, request: &Value, named: Option<&Chat>) -> Value {
+        let number = |field: &str, or: u64| request[field].as_u64().unwrap_or(or) as usize;
+        let halves = named
+            .into_iter()
+            .chain(named.and_then(|chat| self.other(chat)));
+        let mut messages: Vec<&Value> = halves.flat_map(|chat| &chat.messages).collect();
+        messages.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
+        // An older runtime does not know the filter, and gives everything.
+        let has = request["has"].as_str().filter(|_| self.mood != Mood::Older);
+        if let Some(has) = has {
+            messages.retain(|message| carries(message, has));
+        }
+        let before = request["beforeId"]
+            .as_str()
+            .and_then(|next| next.strip_prefix('@'));
+        let after = before
+            .and_then(|id| messages.iter().position(|message| message["id"] == id))
+            .map_or(0, |at| at + 1);
+        let mut rest = messages.into_iter().skip(after + number("offset", 0));
+        let preview = !request["include"].is_null();
+        let page: Vec<Value> = rest
+            .by_ref()
+            .take(number("limit", 20))
+            .cloned()
+            .map(|mut message| {
+                if preview {
+                    media::preview(&mut message);
+                }
+                message
+            })
+            .collect();
+        if has.is_none() {
+            return page.into();
+        }
+        let truncated = rest.next().is_some();
+        let last = page.last().and_then(|message| message["id"].as_str());
+        let next = last.filter(|_| truncated).map(|id| format!("@{id}"));
+        json!({
+            "jid": request["jid"], "messages": page, "truncated": truncated, "next": next,
+            "coverage": "local",
+        })
     }
 
     /// The messages with this text, or with a star, newest first, in every chat or in one
@@ -172,6 +218,20 @@ impl Chat {
         }
         (count > 0).then_some(unread)
     }
+}
+
+/// Whether a message has a photo or a video, a document, or an address of the web.
+fn carries(message: &Value, has: &str) -> bool {
+    let kind = message["contentType"].as_str().unwrap_or_default();
+    message["deletion"]["source"].is_null()
+        && message["media"]["viewOnce"] != true
+        && match has {
+            "media" => ["imageMessage", "videoMessage", "ptvMessage"].contains(&kind),
+            "documents" => kind == "documentMessage",
+            _ => message["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("http://") || text.contains("https://")),
+        }
 }
 
 /// The CLI's state filters: a value, `unknown`, or `not-true`, which keeps unknown.

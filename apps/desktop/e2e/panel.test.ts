@@ -203,3 +203,101 @@ scenario(
     assert.deepEqual(account.actions, []);
   },
 );
+
+scenario(
+  'what was sent in a chat is listed by kind, opens there, and leads to its message',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await page.resize(1500, 900);
+    const chat = 'Mostruário de Mensagens';
+    await openChat(page, chat);
+    await page.click('button', chat);
+    await page.click('button', 'Mídia, links e docs');
+    const panel = await page.find('region', 'Mídia, links e docs');
+    await page.click('button', /^Vídeo de/, panel);
+    await page.find('dialog', 'Vídeo');
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    // Its last photo is far above what the conversation shows.
+    await page.click('button', /^Foto de/, panel);
+    const viewer = await page.find('dialog', 'Foto');
+    await page.click('button', 'Ver na conversa', viewer);
+    await page.gone('dialog', 'Foto');
+
+    await page.click('tab', 'Documentos', panel);
+    await page.see('PDF', panel);
+    await page.find('button', 'Salvar', panel);
+
+    await page.click('tab', 'Links', panel);
+    await page.see('https://exemplo.invalid/caminho', panel);
+    await account.receive(chat, 'Olhe https://example.com/balao');
+    await page.see('https://example.com/balao', panel);
+    await page.click('link', 'https://example.com/balao', panel);
+    await until('the browser', () => world.opened.length > 0);
+    assert.deepEqual(world.opened, ['https://example.com/balao']);
+
+    await account.receive(chat, 'Olhe https://example.com/barco');
+    await page.see('https://example.com/barco', panel);
+
+    // It would give every message as if it had a link.
+    await account.order('older');
+    await page.click('tab', 'Mídia', panel);
+    await page.see('Atualize o runtime desta conta', panel);
+    await account.order('normal');
+    await page.click('button', 'Tentar de novo', panel);
+    await page.find('button', /^Foto de/, panel);
+    await page.click('button', 'Voltar', panel);
+    await page.find('region', 'Dados do contato');
+    assert.deepEqual(account.actions, []);
+  },
+);
+
+scenario(
+  'a video of the list plays with the click that opens it, and has the keys',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    const chat = 'Mostruário de Mensagens';
+    await openChat(page, chat);
+    await page.click('button', chat);
+    await page.click('button', 'Mídia, links e docs');
+    const panel = await page.find('region', 'Mídia, links e docs');
+    await page.find('button', /^Recado de vídeo de/, panel);
+    // As in the conversation: WebKit starts alone only a player that was there at the click.
+    await page.run(() =>
+      addEventListener('click', () =>
+        Object.assign(window, { atClick: document.querySelector('video') }),
+      ),
+    );
+    // The WebM one, which plays without a decoder of H.264. It comes long after the click.
+    const answer = account.holdAnswersTo('download');
+    await page.click('button', /^Recado de vídeo de/, panel);
+    const viewer = await page.find('dialog', 'Vídeo');
+    await page.see('Carregando…', viewer);
+    await until('the request', () => account.pending.length === 1);
+    answer();
+    const plays = (paused: boolean) =>
+      page.run((paused) => {
+        const { atClick } = window as unknown as { atClick: object | null };
+        const video = document.querySelector('video');
+        return (
+          video !== null &&
+          video === atClick &&
+          video.paused === paused &&
+          // Stopped at its very start, WebKit can say that it is at 0 again.
+          (paused || video.currentTime > 0.5)
+        );
+      }, paused);
+    await until('the video to play', () => plays(false));
+    await page.type(' ');
+    await until('the video to stop', () => plays(true));
+    // Its own controls have the arrows, also when Tab went to them.
+    await page.press('Tab');
+    await page.press('ArrowRight');
+    await page.drawn();
+    assert.ok(await plays(true));
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+  },
+);

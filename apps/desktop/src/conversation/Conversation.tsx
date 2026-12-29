@@ -750,6 +750,8 @@ function Open({
           doing={doing}
           jid={jid}
           title={title}
+          history={history}
+          shown={shown}
           onKind={onPanel}
           onClose={closePanel}
           onOpen={(messageId) => {
