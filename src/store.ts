@@ -100,6 +100,7 @@ import type {
 import { MessagePins } from './store-message-pins.js';
 import { Stars, withoutStar } from './store-stars.js';
 import { UnreadNumber } from './store-unread.js';
+import { VoicePlays } from './voice-plays.js';
 
 export { decode, encode } from './store-codec.js';
 export { isSendOperation } from './store-types.js';
@@ -149,6 +150,11 @@ export class Store {
     statement: (sql) => this.statement(sql),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
   });
+  readonly voicePlays = new VoicePlays({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    message: (key) => this.stored.message(key),
+  });
   readonly stars = new Stars({
     ...this.records,
     halves: (jid) => this.contacts.halves(jid),
@@ -167,6 +173,7 @@ export class Store {
     pinNotice: (message) => this.messagePins.notice(message),
     isStarred: (message, key) => this.stars.isStarred(message, key),
     messageReceipts: (key) => this.messageReceipts.of(key),
+    heard: (message) => this.voicePlays.heard(message),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     orphanEditRows: (jid, id) => this.stored.orphanEditRows(jid, id),
@@ -211,7 +218,7 @@ export class Store {
     contactSummary: (jid) => this.contacts.contactSummary(jid),
     unreadNumber: this.unreadNumber,
     latestIncoming: (jid) => this.history.latestIncoming(jid),
-    lastMessage: (jid) => this.history.lastMessage(jid),
+    lastMessage: (jid, options) => this.history.lastMessage(jid, options),
     chatPins: this.chatPins,
   });
   readonly cliReads = new CliReads({
@@ -2256,8 +2263,8 @@ export class Store {
 
   // Answered by store-history.ts.
 
-  lastMessage(jid: string) {
-    return this.history.lastMessage(jid);
+  lastMessage(...args: Parameters<MessageHistory['lastMessage']>) {
+    return this.history.lastMessage(...args);
   }
 
   latestIncoming(jid: string): LatestIncoming | null {

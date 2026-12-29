@@ -251,6 +251,32 @@ export function messageText(content: proto.IMessage | undefined) {
   );
 }
 
+/** Code points of the last message's text in a row of `chats`. */
+const TEXT_START = 160;
+const characters = new Intl.Segmenter();
+
+/** How a text begins, cut between whole characters: an emoji of several code points stays or goes. */
+export function textStart(text: string | null): {
+  text: string | null;
+  textTruncated?: true;
+} {
+  // No code point has more than two units.
+  const start = [...(text ?? '').slice(0, 2 * TEXT_START + 2)];
+  if (text === null || start.length <= TEXT_START) return { text };
+  let end = 0;
+  let count = 0;
+  for (const { segment } of characters.segment(start.join(''))) {
+    count += [...segment].length;
+    if (count > TEXT_START) break;
+    end += segment.length;
+  }
+  return {
+    // One endless character is cut anyway.
+    text: end ? text.slice(0, end) : start.slice(0, TEXT_START).join(''),
+    textTruncated: true,
+  };
+}
+
 /** Parse only shared display fields. vCard parameters (including waid) confer no identity authority. */
 function contactCard(card: proto.Message.IContactMessage) {
   const phones: string[] = [];
@@ -394,6 +420,8 @@ export function messageOutput(
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
+    /** Whether the account played this received voice message, when known. */
+    heard?: boolean | undefined;
     /** An edit envelope whose original is not stored: project its content. */
     edit?: { content: proto.IMessage; target: QuoteReference };
     /** An edit was applied to the stored message. */
@@ -452,6 +480,7 @@ export function messageOutput(
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,
+    ...(options.heard === undefined ? {} : { heard: options.heard }),
     quote: quoteOutput(
       content,
       message.key.remoteJid ?? null,

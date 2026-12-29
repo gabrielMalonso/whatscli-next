@@ -469,14 +469,14 @@ test('an open chat stays the same one when the runtime joins it under its other 
 test('at midnight the chats go under the headings of the new day', async () => {
   let now = new Date(2026, 11, 28, 23, 50);
   const at = now.getTime() / 1000 - 60;
-  const { model } = setup([{ jid: '1@lid', at }], () => now.getTime());
+  const { model } = setup([{ jid: '1@g.us', at }], () => now.getTime());
   model.show();
   await rest();
   assert.deepEqual(texts(model), ['Hoje']);
   now = new Date(2026, 11, 29, 0, 10);
   model.refreshDay();
   assert.deepEqual(texts(model), ['Ontem']);
-  assert.deepEqual(jids(model), ['1@lid']);
+  assert.deepEqual(jids(model), ['1@g.us']);
 });
 
 test('an old chat that comes to the end of exactly one full page shows', async () => {

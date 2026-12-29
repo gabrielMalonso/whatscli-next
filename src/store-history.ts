@@ -4,9 +4,11 @@ import { CommandError } from './errors.js';
 import type { MessageReceipts } from './message-receipts.js';
 import { isMessageEdit } from './message-edits.js';
 import {
+  isViewOnce,
   latestReactions,
   messageOutput,
   messageParticipant,
+  textStart,
 } from './output.js';
 import type { QuoteReference } from './output.js';
 import {
@@ -26,6 +28,7 @@ import type {
   LatestIncoming,
   StoreRecords,
 } from './store-types.js';
+import type { VoicePlays } from './voice-plays.js';
 
 /** What it needs from the store. */
 type Source = Pick<
@@ -44,6 +47,7 @@ type Source = Pick<
     | 'storesId'
   > & {
     messageReceipts: MessageReceipts['of'];
+    heard: VoicePlays['heard'];
     isStarred: Stars['isStarred'];
     messagePins: MessagePins['of'];
     pinNotice: MessagePins['notice'];
@@ -57,9 +61,10 @@ export class MessageHistory {
    * The newest stored message a person wrote, or the notice of a pin, in
    * `messages` order, reduced to its key and type. Reactions, unpins,
    * protocol and edit envelopes and system stubs are skipped; a deleted message
-   * is classified by its original content.
+   * is classified by its original content. With `text`, also how its text
+   * begins, or what says why there is none, as in `messages`.
    */
-  lastMessage(jid: string) {
+  lastMessage(jid: string, options: { text?: boolean } = {}) {
     for (const row of this.store
       .statement(
         `${eitherHalf(
@@ -75,11 +80,21 @@ export class MessageHistory {
       const original = decodeMessage(origJson);
       if (!isLastMessage(original)) continue;
       const decoded = origJson === rawJson ? original : decodeMessage(rawJson);
-      const { id, fromMe, timestamp, contentType } = this.messageView(
-        this.store.visibleMessage(decoded),
-        { reactions: false },
-      );
-      return { id, fromMe, timestamp, contentType };
+      const visible = this.store.visibleMessage(decoded);
+      const view = this.messageView(visible, { reactions: false });
+      const { id, fromMe, timestamp, contentType } = view;
+      const last = { id, fromMe, timestamp, contentType };
+      if (!options.text) return last;
+      const { mentions, deletion, media } = view;
+      // A caption to be seen once belongs on the phone, like its media.
+      const once = isViewOnce(visible.message);
+      return {
+        ...last,
+        ...textStart(once ? null : view.text || null),
+        ...(mentions && !once ? { mentions } : {}),
+        deletion,
+        media,
+      };
     }
     return null;
   }
@@ -512,6 +527,7 @@ export class MessageHistory {
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
+      heard: deletion ? undefined : this.store.heard(message),
       receipts: deletion ? undefined : this.store.messageReceipts(message.key),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });

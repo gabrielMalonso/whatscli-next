@@ -38,11 +38,13 @@ With more than one account, the first of the bar is **Todas**: the chats of ever
 
 ## The chat list
 
-It has the chats of WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
+It has the chats of WhatsApp Web's main list, with the filters Tudo, Não lidas, Do agente and Arquivadas. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
-The chats stand in blocks, each with a heading: Fixadas, Hoje, Ontem, Últimos 7 dias, Mais antigas and, at the end, Sem data. The day is that of the activity that orders the chats, and an empty block does not show. Não lidas has the same blocks, and so does Todas, with the chats of every account in each one. Arquivadas has no Fixadas. A search has two blocks, Conversas and Mensagens, and the starred messages are one without a heading.
+The chats stand in blocks, each with a heading: Fixadas, Esperando você, Hoje, Ontem, Últimos 7 dias, Mais antigas and, at the end, Sem data. The day is that of the activity that orders the chats, and an empty block does not show. Esperando você is only in Tudo. The other filters have the same blocks, and so does Todas, with the chats of every account in each one. Do agente and Arquivadas have no Fixadas. A search has two blocks, Conversas and Mensagens, and the starred messages are one without a heading.
 
 - Pinned chats stand at the top of Tudo and Não lidas, with a pin on their row, the last one pinned first: a new message does not move them. The app asks the runtime for them apart, so also one from long ago is there at once. WhatsApp keeps three for each account. In Todas, those of every account stand together, by when they were pinned. A pinned chat without messages also takes one of the three places, and is hidden as any other without them. An older runtime does not say which are pinned.
+- **Esperando você** has the people whose last message has no answer yet, also when it was read, the newest message first. Any message of theirs counts, also a thank you, a voice message, a sticker or one deleted since: the app does not guess from what it says. Any message of the account answers it, sent by you or by an agent, from here or from the phone. A reaction, the notice of a pin and a system notice neither ask nor answer. Only the last 7 days are there, counted as in the other headings: after that the chat goes back to its day. Groups and archived chats never are, and a pinned chat stays in Fixadas. A clock says how long ago that last message came, in yellow from 4 hours on. The number beside the heading is how many there are, `3+` while there can be more.
+- **Do agente** has the chats where the last message of the account was sent by an agent, newest first, also when the person wrote again after it, and also groups. What was sent before the runtime wrote down who sends is not known as an agent's. "Pode faltar conversa." says that the app could not find out for some, such as a group with more than 400 messages since.
 - When someone pins a message, the row says so, "Você fixou uma mensagem.", with the time of the pin, until there is a newer message. The chat keeps its place and gets nothing unread.
 - A crossed bell marks a chat [muted in this app](docs/notifications.md#muting-a-chat), which still counts as unread.
 - A number in the color of the app is how many messages of a chat are unread, `3+` when it is at least that many. When the runtime does not know how many, as after a chat is marked unread by hand or in an older runtime, there is only a mark. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
@@ -57,7 +59,7 @@ The chats stand in blocks, each with a heading: Fixadas, Hoje, Ontem, Últimos 7
 | Enter                   | Open what is chosen; from the search box, the first result |
 | Ctrl+K, Cmd+K or `/`    | Search                                                     |
 | Esc                     | Leave the search or the starred messages, back to the list |
-| `1` to `3`              | Choose a filter, in the list                               |
+| `1` to `4`              | Choose a filter, in the list                               |
 | Ctrl+, or Cmd+,         | Open [the settings](docs/settings.md)                      |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                       |
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
@@ -72,7 +74,8 @@ In a narrow window the list and the conversation take turns on screen.
 Known limits, both from the order the runtime gives:
 
 - A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.
-- Searching, opening "Mensagens favoritas", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
+- An answer that WhatsApp refused still counts as one in "Esperando você": a row of the list does not say that it failed, only the mark on it.
+- Searching, opening "Mensagens favoritas", choosing "Do agente", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
 
 ## Develop
 

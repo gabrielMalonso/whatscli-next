@@ -1,4 +1,4 @@
-import { Component, createRef } from 'react';
+import { Component, createContext, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { Place, Target } from './history.ts';
@@ -40,6 +40,25 @@ type State = Window & {
 };
 type Anchor = Pick<Place, 'key' | 'bottom'>;
 
+/** What a click keeps in its place while its row changes of height. */
+type Held = {
+  element: Element;
+  top: number;
+  /** Whether what opens under it is brought to the screen. */
+  reveal: boolean;
+  /** Where the scroll and the sizes of the area were left. Any other scroll is of the person. */
+  scroll: number;
+  area: string;
+};
+
+/**
+ * Said by a click that changes the height of its row, before it does: the element stays where it
+ * is on screen, also at the end of the conversation, until the person scrolls or messages change.
+ */
+export const HoldContext = createContext<
+  (element: Element, reveal?: boolean) => void
+>(() => {});
+
 /** Closer than this to the end is at the end. */
 const nearEnd = 8;
 
@@ -64,12 +83,15 @@ export class Scroller extends Component<Props, State> {
    */
   private readonly check = (): void => {
     if (this.sizesNow() !== this.arranged) this.restore(this.anchor);
+    else if (this.held && this.held.scroll !== this.area.current!.scrollTop)
+      this.held = null;
     this.settle();
   };
   private readonly sizes = new ResizeObserver(this.check);
   /** Where the person is, or null at the end. */
   private anchor: Anchor | null = this.props.place;
   private arranged = '';
+  private held: Held | null = null;
 
   static getDerivedStateFromProps(
     { items, target }: Props,
@@ -114,11 +136,13 @@ export class Scroller extends Component<Props, State> {
   }
 
   override componentDidUpdate(
-    _props: Props,
+    props: Props,
     before: State,
     anchor: Anchor | null,
   ): void {
     const { target } = this.state;
+    if (props.items !== this.props.items || target !== before.target)
+      this.held = null;
     this.arrange(anchor, target !== null && target !== before.target);
   }
 
@@ -166,7 +190,45 @@ export class Scroller extends Component<Props, State> {
     return { key: rows[from]!.dataset.key!, bottom: bottom(from) };
   }
 
+  readonly hold = (element: Element, reveal = false): void => {
+    const area = this.area.current!;
+    this.held = {
+      element,
+      top: element.getBoundingClientRect().top,
+      reveal,
+      scroll: area.scrollTop,
+      area: areaSize(area),
+    };
+  };
+
+  /** Puts what is held back in its place. False when nothing is. */
+  private keepHeld(): boolean {
+    const area = this.area.current!;
+    const { held } = this;
+    if (!held?.element.isConnected || held.area !== areaSize(area)) {
+      this.held = null;
+      return false;
+    }
+    const topNow = () => held.element.getBoundingClientRect().top;
+    area.scrollTop += topNow() - held.top;
+    const row = held.element.closest('[data-key]');
+    if (held.reveal && row) {
+      const box = area.getBoundingClientRect();
+      const { top, bottom } = row.getBoundingClientRect();
+      // After the last one, the space at the end too, or it would not be the end.
+      const under = row.nextElementSibling
+        ? bottom - box.bottom
+        : area.scrollHeight - area.scrollTop - area.clientHeight;
+      if (under > 0)
+        area.scrollTop += Math.min(under, Math.max(0, top - box.top));
+      held.top = topNow();
+    }
+    held.scroll = area.scrollTop;
+    return true;
+  }
+
   private restore(anchor: Anchor | null): void {
+    if (this.keepHeld()) return;
     const area = this.area.current!;
     if (this.state.leftAt === null) {
       area.scrollTop = area.scrollHeight;
@@ -216,6 +278,7 @@ export class Scroller extends Component<Props, State> {
   };
 
   readonly toEnd = (): void => {
+    this.held = null;
     this.setState({ first: null, last: null, leftAt: null });
   };
 
@@ -242,7 +305,9 @@ export class Scroller extends Component<Props, State> {
         >
           {start === 0 && top}
           <ol ref={this.list} className="entries">
-            {items.slice(start, end).map(row)}
+            <HoldContext value={this.hold}>
+              {items.slice(start, end).map(row)}
+            </HoldContext>
           </ol>
         </div>
         {leftAt !== null && (
@@ -255,6 +320,9 @@ export class Scroller extends Component<Props, State> {
     );
   }
 }
+
+const areaSize = ({ clientWidth, clientHeight }: HTMLElement): string =>
+  `${clientWidth},${clientHeight}`;
 
 /** Whether the person has text selected here. Removing its rows would lose it. */
 function selecting(area: HTMLElement): boolean {

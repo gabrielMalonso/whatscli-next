@@ -98,6 +98,8 @@ type Props = {
   /** What is open beside it. */
   panel: PanelKind | null;
   onPanel: (panel: PanelKind | null) => void;
+  /** Goes to where the key of Groq is kept. */
+  onKey: () => void;
   /** Goes to another chat of the account. */
   onChat: (jid: string) => void;
 };
@@ -133,6 +135,7 @@ function Open({
   shown,
   panel,
   onPanel,
+  onKey,
   onChat,
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
@@ -387,7 +390,7 @@ function Open({
             connected={connected}
             shown={shown}
             onCopy={onCopy}
-            onKey={acts.askKey}
+            onKey={onKey}
           >
             <ShippingContext value={shipping}>
               <Scroller

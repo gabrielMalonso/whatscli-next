@@ -28,7 +28,7 @@ import {
   useScene,
 } from './scene.tsx';
 import { Track } from './Track.tsx';
-import { Transcript } from './Transcript.tsx';
+import { ToWords, Transcript } from './Transcript.tsx';
 import type { Scene } from './scene.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
@@ -269,21 +269,24 @@ function Sound({ message }: { message: Message }) {
           : playing || length
             ? duration(playing ? time : length)
             : ''}
+        {voice &&
+          (playing ? (
+            <button
+              type="button"
+              className="rate"
+              aria-label={`Velocidade ${playing.rate}×`}
+              onClick={() => player.faster()}
+            >
+              {String(playing.rate).replace('.', ',')}×
+            </button>
+          ) : (
+            <Icon name="audio" label="Mensagem de voz" />
+          ))}
       </span>
-      {playing && voice ? (
-        <button
-          type="button"
-          className="rate"
-          aria-label={`Velocidade ${playing.rate}×`}
-          onClick={() => player.faster()}
-        >
-          {String(playing.rate).replace('.', ',')}×
-        </button>
+      {voice ? (
+        <ToWords message={message} audio={file} />
       ) : (
-        <Icon
-          name={voice ? 'audio' : 'song'}
-          label={voice ? 'Mensagem de voz' : 'Áudio'}
-        />
+        <Icon name="song" label="Áudio" />
       )}
     </div>
   );

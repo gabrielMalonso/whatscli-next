@@ -227,6 +227,21 @@ export function listTime(timestamp: number | null, now: Date): string {
   return date.toLocaleDateString('pt-BR');
 }
 
+/** How long someone waits, short and in words. */
+export function waited(seconds: number): [short: string, words: string] {
+  const minutes = Math.max(1, Math.floor(seconds / 60));
+  const [count, short, one, many] =
+    minutes < 60
+      ? ([minutes, 'min', 'minuto', 'minutos'] as const)
+      : minutes < 24 * 60
+        ? ([Math.floor(minutes / 60), 'h', 'hora', 'horas'] as const)
+        : ([Math.floor(minutes / 1440), 'd', 'dia', 'dias'] as const);
+  return [
+    `${count} ${short}`,
+    `Esperando há ${count} ${count > 1 ? many : one}`,
+  ];
+}
+
 export type Span = { text: string; style?: 'bold' | 'italic' | 'strike' };
 
 /** *bold*, _italic_ and ~strike~, as WhatsApp shows them. */

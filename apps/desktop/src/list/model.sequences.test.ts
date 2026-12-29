@@ -25,6 +25,15 @@ const step = fc.oneof(
     weight: 5,
     arbitrary: fc.record({ do: fc.constant('receive' as const), at: fc.nat() }),
   },
+  // The owner or an agent writes there, which also takes it to the top.
+  {
+    weight: 5,
+    arbitrary: fc.record({
+      do: fc.constant('write' as const),
+      at: fc.nat(),
+      by: fc.constantFrom('owner' as const, 'agent' as const),
+    }),
+  },
   {
     weight: 2,
     arbitrary: fc.record({
@@ -47,7 +56,7 @@ const step = fc.oneof(
     weight: 2,
     arbitrary: fc.record({
       do: fc.constant('filter' as const),
-      filter: fc.constantFrom<Filter>('all', 'unread', 'archived'),
+      filter: fc.constantFrom<Filter>('all', 'unread', 'agent', 'archived'),
     }),
   },
   {
@@ -83,11 +92,17 @@ const step = fc.oneof(
 );
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never;
 
+/** An own message has an ID that no other chat has, because the journal goes by it. */
+const idOf = ({ name, by }: Pick<Chat, 'name' | 'by'>, index: number) =>
+  by[index] === 'person' ? `m${index}` : `${by[index]} ${name} ${index}`;
+
 type Chat = {
   jids: string[];
   name: string;
   at: number;
   message: number;
+  /** Who wrote each message, the first one first. */
+  by: ('person' | 'owner' | 'agent')[];
   archived: boolean;
   unread: boolean;
 };
@@ -100,6 +115,8 @@ async function play(
   steps: readonly Step[],
   size: number,
   fails: boolean,
+  /** Whether the chats are of the last days, and so can wait for an answer. */
+  recent: boolean,
 ) {
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -110,9 +127,18 @@ async function play(
     name: `Pessoa ${index}`,
     at: ++clock,
     message: 0,
+    by: [index % 4 ? 'person' : 'agent'],
     archived: index % 5 === 0,
     unread: index % 3 === 0,
   }));
+  /** What agents and the owner sent from here. */
+  const journal = chats
+    .filter(({ by }) => by[0] === 'agent')
+    .map((chat) => ({
+      jid: chat.jids[0]!,
+      key: 'agente',
+      messageId: idOf(chat, 0),
+    }));
   /** Every message, newest first. A search reads these, and they stay. */
   let history = chats
     .map(({ jids, name, at }) => ({ jid: jids[0]!, id: 'm0', name, at }))
@@ -135,6 +161,18 @@ async function play(
             (filter !== 'unread' || unread)),
       )
       .toSorted((a, b) => b.at - a.at);
+  const waits = ({ by }: Chat) => recent && by.at(-1) === 'person';
+  /** What the list shows with a filter, in its order. */
+  const expectedIn = (filter: Filter) => {
+    const rows = listed(filter);
+    if (filter === 'agent')
+      return rows.filter(
+        ({ by }) => by.findLast((who) => who !== 'person') === 'agent',
+      );
+    return filter === 'all'
+      ? [...rows.filter(waits), ...rows.filter((chat) => !waits(chat))]
+      : rows;
+  };
   const matching = (query: string, rows: Chat[]) =>
     rows.filter(({ name }) => name.toLowerCase().includes(query));
   const textOf = ({ name, message }: Chat) => `${name} disse ${message}`;
@@ -153,7 +191,7 @@ async function play(
               : 'all',
       )
         .slice(command.offset, command.offset + command.limit)
-        .map(({ jids, name, at, message, archived, unread }) => ({
+        .map(({ jids, name, at, message, by, archived, unread }) => ({
           jid: jids[0],
           name,
           ...(jids.length > 1 && { joined: { jid: jids[0], jids } }),
@@ -163,23 +201,28 @@ async function play(
           pending: {},
           activity: { timestamp: at },
           lastMessage: {
-            id: `m${message}`,
-            fromMe: false,
+            id: idOf({ name, by }, message),
+            fromMe: by.at(-1) !== 'person',
             contentType: 'conversation',
           },
         }));
-    const row = (chat: Chat) => ({
-      jid: chat.jids[0],
-      id: `m${chat.message}`,
-      fromMe: false,
-      participant: null,
-      timestamp: chat.at,
-      status: null,
-      text: textOf(chat),
-      contentType: 'conversation',
-    });
     if (command.command === 'messages')
-      return chats.filter(({ jids }) => jids.includes(command.jid)).map(row);
+      return chats
+        .filter(({ jids }) => jids.includes(command.jid))
+        .flatMap((chat) =>
+          chat.by.map((who, message) => ({
+            jid: chat.jids[0],
+            id: idOf(chat, message),
+            fromMe: who !== 'person',
+            participant: null,
+            timestamp: chat.at,
+            status: null,
+            text: textOf({ ...chat, message }),
+            contentType: 'conversation',
+          })),
+        )
+        .toReversed()
+        .slice(command.offset, command.offset + command.limit);
     if (command.command === 'search' || command.command === 'starred')
       return (command.command === 'search' ? found(command.query) : starred())
         .slice(command.offset, command.offset + command.limit)
@@ -192,7 +235,13 @@ async function play(
           text: `${name} disse algo`,
           contentType: 'conversation',
         }));
-    return command.command === 'events' ? [] : null;
+    if (command.command === 'events')
+      return journal
+        .map((data, index) => ({ sequence: index + 1, data }))
+        .filter(({ sequence }) => sequence > command.after)
+        .slice(command.tail ? -command.tail : 0)
+        .slice(0, 100);
+    return null;
   };
   const owed: { reply: () => void; fail: () => void }[] = [];
   let shown = false;
@@ -206,10 +255,12 @@ async function play(
       }),
     );
   };
-  const model = new ListModel(
-    call,
-    new People((_account, command) => call(command), '1'),
-  );
+  const people = new People((_account, command) => call(command), '1');
+  const model = new ListModel(call, people, () => (recent ? 5000 : 1e9) * 1000);
+  const change = () => {
+    people.change();
+    model.change();
+  };
   const answer = async (count: number) => {
     for (let index = 0; index < count && owed.length; index++) {
       owed.shift()!.reply();
@@ -249,18 +300,26 @@ async function play(
   for (const action of steps) {
     const at = 'at' in action ? action.at % Math.max(1, chats.length) : 0;
     const chat = chats[at];
-    if (action.do === 'receive') {
+    if (action.do === 'receive' || action.do === 'write') {
       if (chat) {
+        const by = action.do === 'write' ? action.by : 'person';
         chats = chats.with(at, {
           ...chat,
           at: ++clock,
           message: chat.message + 1,
+          by: [...chat.by, by],
           unread: true,
         });
+        if (by === 'agent')
+          journal.push({
+            jid: chat.jids[0]!,
+            key: 'agente',
+            messageId: idOf(chats[at]!, chat.message + 1),
+          });
         history = [
           {
             jid: chat.jids[0]!,
-            id: `m${chat.message + 1}`,
+            id: idOf(chats[at]!, chat.message + 1),
             name: chat.name,
             at: clock,
           },
@@ -280,7 +339,12 @@ async function play(
       if (chat && chat.jids.length > 1)
         chats = [
           ...chats.with(at, { ...chat, jids: [chat.jids[0]!] }),
-          { ...chat, jids: [chat.jids[1]!], at: ++clock },
+          {
+            ...chat,
+            jids: [chat.jids[1]!],
+            at: ++clock,
+            by: chat.by.map(() => 'person'),
+          },
         ];
       else if (chat && other?.jids.length === 1)
         chats = chats
@@ -291,8 +355,8 @@ async function play(
     } else if (action.do === 'star') {
       const { jid } = history.at(-1 - (action.at % 200)) ?? {};
       if (jid && !stars.delete(jid)) stars.add(jid);
-      model.change();
-    } else if (action.do === 'change') model.change();
+      change();
+    } else if (action.do === 'change') change();
     else if (action.do === 'filter') model.choose(action.filter);
     else if (action.do === 'search') {
       if (action.text !== model.searchText)
@@ -312,10 +376,19 @@ async function play(
     check();
   }
 
+  /** As on screen: what is there is looked at again when the rows change. */
+  let place: [first: number, end: number] = [0, 0];
+  let seen = model.items;
+  const look = (...to: typeof place) => {
+    place = to;
+    seen = model.items;
+    model.look(...to);
+  };
   const quiet = async () => {
     await turn();
-    for (let count = 0; owed.length; count++) {
-      assert.ok(count < 2000, 'it never stops reading');
+    for (let count = 0; owed.length || model.items !== seen; count++) {
+      assert.ok(count < 4000, 'it never stops reading');
+      if (model.items !== seen) look(...place);
       await answer(1);
     }
     check();
@@ -336,7 +409,7 @@ async function play(
     }
     const expected = query
       ? matching(query, listed(null))
-      : listed(model.filter);
+      : expectedIn(model.filter);
     assert.deepEqual(
       model.items.flatMap((item) =>
         item.type === 'chat'
@@ -344,7 +417,8 @@ async function play(
           : [],
       ),
       expected.map(
-        ({ jids, archived, message }) => `${jids[0]} ${archived} m${message}`,
+        (chat) =>
+          `${chat.jids[0]} ${chat.archived} ${idOf(chat, chat.message)}`,
       ),
       when,
     );
@@ -364,14 +438,14 @@ async function play(
   const screen = 40;
   show();
   model.retry();
-  model.change();
+  change();
   t.mock.timers.tick(searchDelayMs);
   for (let pass = 0; pass < 2; pass++)
     for (let first = 0; first <= model.items.length; first += screen) {
-      model.look(first, first + screen);
+      look(first, first + screen);
       await quiet();
     }
-  model.look(0, screen);
+  look(0, screen);
   await quiet();
   compare('after reading everything');
   if (model.searchText.length >= searchMinimum) {
@@ -392,20 +466,21 @@ async function play(
 
   // The oldest chat comes to the top while the person is at the end of the list.
   const atEnd = async () => {
-    model.look(Math.max(0, model.items.length - screen), model.items.length);
+    look(Math.max(0, model.items.length - screen), model.items.length);
     await quiet();
   };
   await atEnd();
-  const oldest = (model.searchText ? listed(null) : listed(model.filter)).at(
-    -1,
-  );
+  const oldest = (
+    model.searchText ? listed(null) : expectedIn(model.filter)
+  ).at(-1);
   if (oldest) {
     chats = chats.with(chats.indexOf(oldest), {
       ...oldest,
       at: ++clock,
       message: oldest.message + 1,
+      by: [...oldest.by, 'person'],
     });
-    model.change();
+    change();
     await turn();
     if (fails) {
       for (const item of owed.splice(0)) item.fail();
@@ -414,16 +489,16 @@ async function play(
     }
     await quiet();
     await atEnd();
-    model.look(0, screen);
+    look(0, screen);
     await quiet();
     compare('after a chat came to the top');
     if (model.searchText) {
       model.search('');
       for (let first = 0; first <= model.items.length; first += screen) {
-        model.look(first, first + screen);
+        look(first, first + screen);
         await quiet();
       }
-      model.look(0, screen);
+      look(0, screen);
       await quiet();
       compare('after a search');
     }
@@ -438,7 +513,8 @@ test('no order of events repeats, loses or leaves behind a chat of the list', as
       // 125 and 251 leave exactly one and two pages in the main list.
       fc.constantFrom(0, 1, 40, 125, 126, 251, 260),
       fc.boolean(),
-      (steps, size, fails) => play(t, steps, size, fails),
+      fc.boolean(),
+      (steps, size, fails, recent) => play(t, steps, size, fails, recent),
     ),
     options,
   );

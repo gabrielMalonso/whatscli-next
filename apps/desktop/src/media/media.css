@@ -282,7 +282,10 @@
 
   .audio {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) calc(var(--icon) * 2.5);
+    grid-template-columns: auto minmax(0, 1fr) minmax(
+        calc(var(--icon) * 2.5),
+        auto
+      );
     gap: 0 var(--space);
     align-items: center;
     justify-items: center;
@@ -306,13 +309,14 @@
     fill: currentcolor;
   }
 
-  .audio .play:disabled,
-  .transcript button:disabled {
+  .audio .play:disabled {
     color: var(--message-soft);
   }
 
+  /* Easier to hit than its line is high, which stays the same. */
   .audio .rate {
-    padding: 0 calc(var(--space) / 2);
+    margin: calc(-0.5 * var(--space)) 0;
+    padding: calc(var(--space) / 4) var(--space);
     border-radius: var(--radius-small);
     font-size: var(--font-size-small);
   }
@@ -371,7 +375,10 @@
   }
 
   .audio .length {
+    display: flex;
     grid-area: 2 / 2;
+    gap: calc(var(--space) * 0.75);
+    align-items: center;
     justify-self: start;
     color: var(--message-soft);
     font-size: var(--font-size-small);
@@ -379,75 +386,167 @@
     line-height: var(--icon);
   }
 
-  .transcript {
+  /* In a column, so the words come after the line with the length and the hour. */
+  .bubble.audio-in {
     display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--space) / 2) var(--space);
-    align-items: center;
-    max-width: var(--audio-width);
+    flex-direction: column;
   }
 
-  .transcript p {
-    width: 100%;
-    margin: 0;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-    user-select: text;
-  }
-
-  .transcript button {
-    font-size: var(--font-size-small);
-  }
-
-  .groq {
-    margin: auto;
-    max-width: var(--reading-width);
-    padding: var(--space-large);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-large);
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .groq :is(form, label) {
-    display: grid;
-    gap: var(--space);
-  }
-
-  .groq :is(h2, p) {
-    margin: 0;
-  }
-
-  .groq input {
-    padding: var(--space) calc(var(--space) * 1.5);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-medium);
-    background: var(--background);
-    color: inherit;
-    font: inherit;
-  }
-
-  .groq input:focus-visible {
-    outline: var(--ring) solid var(--focus);
-  }
-
-  .groq footer {
-    max-width: none;
-    justify-content: flex-end;
-  }
-
-  .groq [role='alert'] {
-    color: var(--bad);
-  }
-
-  /* On the line of the length, when nothing stands between them. */
-  .audio + .meta {
+  /* On the line of the length. */
+  .audio + .meta,
+  .transcript + .meta {
+    align-self: flex-end;
     margin-top: calc(-1 * var(--icon));
   }
 
-  /* Beside the button, when it is alone. */
-  .transcript:not(:has(p, .size)) + .meta {
-    margin-top: calc(-1 * var(--icon) - var(--space) / 2);
+  .to-words {
+    display: flex;
+    justify-self: end;
+    padding: var(--space);
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: var(--message-soft);
+  }
+
+  .to-words[aria-expanded='true'] {
+    background: var(--shade);
+    color: var(--text);
+  }
+
+  .to-words:disabled {
+    opacity: 0.5;
+  }
+
+  :is(.to-words, .transcript button):not(:disabled):hover {
+    background: var(--selected);
+    color: var(--text);
+  }
+
+  .transcript {
+    order: 1;
+    /* As wide as the audio, whatever it says. */
+    width: 0;
+    min-width: 100%;
+    margin-top: var(--space);
+    padding: calc(var(--space) * 1.25) calc(var(--space) * 1.5)
+      calc(var(--space) / 2);
+    border-radius: var(--radius-small);
+    background: var(--shade);
+  }
+
+  .words-in {
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .words-in p {
+    margin: 0;
+  }
+
+  .words-in p + p {
+    margin-top: var(--space);
+  }
+
+  .words-in .none {
+    color: var(--message-soft);
+  }
+
+  .words-in.cut {
+    max-height: 6lh;
+    overflow: clip;
+  }
+
+  .words-in.long {
+    mask: linear-gradient(var(--text) 60%, transparent);
+  }
+
+  .transcript button {
+    display: flex;
+    align-items: center;
+    padding: calc(var(--space) * 0.75) var(--space);
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: inherit;
+    font-size: var(--font-size-small);
+  }
+
+  /* The words, with their copy beside the first line and the rest under them. */
+  .transcript.said {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 calc(var(--space) / 2);
+    align-items: start;
+    padding-right: calc(var(--space) / 2);
+    padding-bottom: calc(var(--space) * 1.25);
+  }
+
+  .transcript.said:has(.whole) {
+    padding-bottom: calc(var(--space) / 2);
+  }
+
+  .transcript.said > button {
+    margin-top: calc(-0.5 * var(--space));
+    color: var(--message-soft);
+  }
+
+  .transcript.said > .whole {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin: calc(var(--space) / 4) 0 0 calc(-1 * var(--space));
+    font-weight: var(--font-weight-strong);
+  }
+
+  .transcript.failed {
+    display: flex;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    min-height: var(--control);
+    padding: calc(var(--space) / 2) calc(var(--space) / 2)
+      calc(var(--space) / 2) calc(var(--space) * 1.5);
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+    user-select: none;
+  }
+
+  .transcript.failed > span {
+    flex: 1;
+  }
+
+  .transcript.failed button {
+    flex: none;
+    color: var(--text);
+    font-weight: var(--font-weight-strong);
+  }
+
+  /* The shape of the words, until they come. */
+  .transcript.coming {
+    display: grid;
+    gap: var(--space);
+    padding-bottom: calc(var(--space) * 1.25);
+    animation: media-coming 0.8s ease-in-out infinite alternate;
+  }
+
+  .transcript.coming span {
+    height: calc(var(--space) * 1.5);
+    border-radius: var(--radius-mark);
+    background: var(--selected);
+  }
+
+  .transcript.coming span:nth-child(2) {
+    width: 88%;
+  }
+
+  .transcript.coming span:last-child {
+    width: 58%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .transcript.coming {
+      animation: none;
+    }
   }
 
   .viewer {
@@ -540,6 +639,12 @@
 
   .viewer:not(.reading) button:disabled {
     visibility: hidden;
+  }
+}
+
+@keyframes media-coming {
+  from {
+    opacity: 0.45;
   }
 }
 

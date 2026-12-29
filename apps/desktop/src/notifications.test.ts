@@ -40,6 +40,7 @@ test('a click opens its account and chat, also one the list did not read', () =>
     clicks: 1,
     clicked: true,
     settings: false,
+    section: null,
   });
   assert.equal(lists.of(two).opened?.jid, jid);
   assert.equal(lists.of(two).opened?.messageId, null);

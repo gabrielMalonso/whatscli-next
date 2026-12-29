@@ -44,6 +44,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 - `archived` is the archive answer. With `archivedBasis`, it is in effect from your accepted `archive`/`unarchive` or your acknowledged send; no observation will follow, so do not re-check or repeat it. `archived: null` with `pending.archived` is an unresolved intent: inspect `request --key`, do not repeat ([archive answer](chat-state.md#archive-answer)).
 - `unread` is the read answer. With `unreadBasis`, `unread: false` is in effect from your accepted `read`; a later message ends it, so do not re-check or repeat it. `unread: null` with `pending.unread` is an unresolved intent: do not repeat it ([read answer](chat-state.md#read-answer)).
 - `unreadMessages: {count, atLeast?}` says how many messages are unread; with `atLeast: true` there may be more, and without the field the number is unknown, not zero ([details](chat-state.md#how-many-unread-messages)). To read them, use `messages` or `incoming`; do not use the number as a guard.
+- To see how the last message of each chat begins, use `--include last-message-text` in place of `last-message`. It is at most 160 characters and marks nothing read: with `textTruncated: true`, or before you answer, read the chat with `messages`.
 - Add `--observed-only` to `chats` to exclude pending intents, accepted reads and accepted or derived archive state.
 
 ## 4. Send safely
@@ -63,6 +64,7 @@ node dist/src/cli.js request --key 'example-msg-001'
 - With `readReceipts: false` in `status`, the account turned its read receipts off, and WhatsApp itself shows no reads in direct chats. The CLI still gives what it observed: do not tell the person that a contact read a message without saying so.
 - `group --members` gives names and numbers of everyone in a group: use it only when the task needs to know who is there. A member without `contact.phone` and `pn` has no known number.
 - In a group, `receipts` on your own message counts only the people who were seen. Say "2 people read it", never that everyone did. Ask who they are (`--include receipt-people`) only when the task needs it: someone who is absent was only not seen, `read: false` means that the reading was not seen, and the names come from `contact`. In a direct chat it has times in milliseconds (`deliveredAt`, `readAt`, `playedAt`): a missing one is unknown, so never say that the person did not read it.
+- `heard` on a received voice message says whether the account played it. When it is absent, say that you do not know, never that it was not heard.
 - **A reaction is visible to the other person** and may notify them. Use `react` only when you would also be allowed to send that person a message, never as a private marker or to test. It names one exact message (`--id`, `--from-me`), takes one `--emoji` or `--remove`, and shows in `reactions` once accepted ([reactions](sending.md#reactions-react)).
 - When a PN send returns `route.status: "proven"`, your message is stored under `route.jid`. After `acceptance: "server-ack"`, read and mark the conversation once, with either JID ([chat state](chat-state.md#after-a-proven-route-send)).
 
