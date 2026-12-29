@@ -51,7 +51,7 @@ As with a muted chat, a notification that was there before a silence, or before 
 
 ## Muting a chat
 
-"Silenciar notificações", in the menu of a chat, asks for how long: 8 hours, 1 week or always. "Reativar som das notificações" ends it. **It is of this app alone, on this computer**: WhatsApp, the phone and the runtime never hear of it, and a chat muted on the phone still notifies here.
+"Silenciar notificações", in the menu of a chat, or "Silenciar" in [its details](conversation.md#the-panel), asks for how long: 8 hours, 1 week or always. "Reativar som das notificações" ends it. **It is of this app alone, on this computer**: WhatsApp, the phone and the runtime never hear of it, and a chat muted on the phone still notifies here.
 
 - What arrives in a muted chat does not notify, and its row has a crossed bell. A notification that was already there stays until the chat is read, and follows an edit without a sound. It still counts as unread, in the list and on the icon.
 - It is for the whole chat: both addresses of a person, in that account only.

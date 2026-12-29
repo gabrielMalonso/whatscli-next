@@ -5,6 +5,7 @@ import type { Named } from '../account.tsx';
 import type { People } from '../conversation/people.ts';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
+import { Nothing } from '../list/Nothing.tsx';
 import { listTime } from '../list/text.ts';
 import { arrive } from './moves.ts';
 
@@ -69,8 +70,7 @@ export const Hint = ({
   children: ReactNode;
 }) => (
   <div className={icon ? 'hint alone' : 'hint'} role="status">
-    {icon && <Icon name={icon} />}
-    {children}
+    {icon ? <Nothing icon={icon} text={children} /> : children}
   </div>
 );
 

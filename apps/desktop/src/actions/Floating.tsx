@@ -10,9 +10,10 @@ export type MenuPlace = {
   y: number;
   /**
    * What must stay in sight: the box opens above it, or below when there is more room there, and
-   * is no higher than that room. Without `left`, `x` is its middle.
+   * is no higher than that room. `left` or `right` is where it has that side. Without them, `x`
+   * is its middle.
    */
-  beside?: { left?: number; top: number; bottom: number };
+  beside?: { left?: number; right?: number; top: number; bottom: number };
   /** The button that opened it, which also closes it. The right button of the mouse has none. */
   opener?: HTMLElement | undefined;
 };
@@ -40,6 +41,26 @@ export const around = (
   return { x: left + width / 2, y: top + height / 2, beside, opener };
 };
 
+const step = 48;
+
+/** The keys that scroll `list`, in a box where they choose nothing. */
+export function scrollWith(
+  event: KeyboardEvent<HTMLDivElement>,
+  list: Element,
+): void {
+  const by = {
+    ArrowDown: step,
+    ArrowUp: -step,
+    PageDown: list.clientHeight,
+    PageUp: -list.clientHeight,
+    End: list.scrollHeight,
+    Home: -list.scrollHeight,
+  }[event.key];
+  if (by === undefined) return;
+  event.preventDefault();
+  list.scrollBy({ top: by });
+}
+
 /** Gives the box the place and, beside something, the greatest height that `at` asks for. */
 function settle(
   element: HTMLElement,
@@ -53,15 +74,16 @@ function settle(
   let left = Math.max(0, Math.min(x, innerWidth - width));
   let top = Math.max(0, Math.min(y, innerHeight - element.offsetHeight));
   if (beside) {
+    style.maxHeight = '';
     gap = parseFloat(getComputedStyle(element).marginTop);
     const above = beside.top - 2 * gap;
     const below = innerHeight - beside.bottom - 2 * gap;
     const up = above >= Math.min(below, element.offsetHeight);
     style.maxHeight = `${up ? above : below}px`;
-    left = Math.max(
-      gap,
-      Math.min(beside.left ?? x - width / 2, innerWidth - width - gap),
-    );
+    const { right } = beside;
+    const wanted =
+      beside.left ?? (right === undefined ? x - width / 2 : right - width);
+    left = Math.max(gap, Math.min(wanted, innerWidth - width - gap));
     top = up ? above - element.offsetHeight : beside.bottom;
   } else if (opener && top < y) {
     // Without room below its button it goes above, or else beside: never over what closes it.
@@ -124,6 +146,14 @@ export function Floating({
       )
         before.focus({ preventScroll: true });
     };
+  }, [at]);
+  // What is in it can come later. It grows away from what must stay in sight, or changes sides.
+  useLayoutEffect(() => {
+    if (!at.beside) return;
+    const element = box.current!;
+    const sizes = new ResizeObserver(() => settle(element, at));
+    sizes.observe(element);
+    return () => sizes.disconnect();
   }, [at]);
   const { opener } = at;
   useLayoutEffect(() => {

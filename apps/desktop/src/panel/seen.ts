@@ -58,7 +58,7 @@ export async function seenBy(
   });
 }
 
-/** The same, kept current while the panel is open. What was known stays until there is more. */
+/** The same, kept current while the card is open. What was known stays until there is more. */
 export class Receivers {
   private view: readonly Seen[] = [];
   private readonly listeners = new Set<() => void>();

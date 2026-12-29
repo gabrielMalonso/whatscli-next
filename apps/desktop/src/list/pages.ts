@@ -35,7 +35,7 @@ export class Pages {
   private reading = false;
   private asks = 0;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
-  private readonly query: Query;
+  readonly query: Query;
   /** Whether anyone still looks at this list. */
   private readonly wanted: () => boolean;
   private readonly changed: () => void;

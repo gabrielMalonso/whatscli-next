@@ -212,122 +212,19 @@
     stroke-width: 1.5;
   }
 
-  .acts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space);
-    justify-content: center;
-    padding: 0 var(--space-large) var(--space-large);
-  }
-
-  .about {
-    padding: var(--space-large);
-    border-top: var(--separator) solid var(--line);
-    user-select: text;
-  }
-
-  h4 {
-    color: var(--text-soft);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight);
-  }
-
-  .about p {
-    white-space: pre-line;
-  }
-
-  /* The message that the panel is about, with its bold, lists and the like. */
-  .message {
-    padding: var(--space-large);
-    user-select: text;
-  }
-
-  .description p,
-  .message .whole {
-    max-height: 40vh;
-    overflow-y: auto;
-  }
-
-  .message .text {
-    unicode-bidi: plaintext;
-    white-space: pre-wrap;
-  }
-
-  .message :is(ul, ol) {
-    margin: calc(var(--space) / 2) 0;
-    padding-left: calc(var(--space) * 3);
-    list-style: revert;
-  }
-
-  .message blockquote {
-    margin: calc(var(--space) / 2) 0;
-    padding-left: var(--space);
-    border-left: var(--stripe) solid var(--text-soft);
-    color: var(--text-soft);
-  }
-
-  :is(.message, .description) :is(code, pre) {
-    background: var(--shade);
-    font: var(--font-size-small) / var(--line-height) var(--font-code);
-    white-space: pre-wrap;
-  }
-
-  .message pre {
-    margin: calc(var(--space) / 2) 0;
-    padding: var(--space);
-    border-radius: var(--radius-small);
-  }
-
-  .message .mention {
-    color: var(--read);
-  }
-
-  .message time {
-    display: block;
-    margin-top: calc(var(--space) / 2);
-    color: var(--text-soft);
-    font-size: var(--font-size-small);
-  }
-
-  .about ul {
-    display: grid;
-    gap: var(--space);
-    padding: 0;
+  .members {
+    padding: 0 var(--space);
     list-style: none;
-  }
-
-  .about li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space);
-    align-items: center;
-  }
-
-  .members h4 {
-    margin-bottom: var(--space);
-  }
-
-  .seen h4 {
-    display: flex;
-    gap: var(--space);
-    align-items: center;
-  }
-
-  .seen :is(ul, button) + h4 {
-    margin-top: var(--space-large);
-  }
-
-  .members .search {
-    margin: 0 0 var(--space);
-  }
-
-  .members ul {
-    gap: 0;
-    margin: 0 calc(-1 * var(--space));
   }
 
   .members .hit {
     padding: calc(var(--space) / 2) var(--space);
+  }
+
+  .admin {
+    padding: 0 var(--space);
+    border-radius: var(--radius-small);
+    background: var(--opened);
   }
 
   small {
@@ -351,13 +248,6 @@
   }
 
   .who .unnamed {
-    color: var(--text-soft);
-  }
-
-  .about li time {
-    width: 100%;
-    margin-top: calc(-1 * var(--space));
-    padding-left: calc(var(--icon) + var(--space));
     color: var(--text-soft);
   }
 
@@ -572,18 +462,11 @@
   .hint.alone {
     position: absolute;
     inset: 0;
-    display: grid;
-    gap: calc(var(--space) * 1.5);
-    align-content: center;
-    justify-items: center;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
     font-size: inherit;
     animation: motion-show var(--time-row) ease-out;
-  }
-
-  .hint.alone > .icon {
-    width: var(--to-end);
-    height: var(--to-end);
-    stroke-width: 1.5;
   }
 
   .again {

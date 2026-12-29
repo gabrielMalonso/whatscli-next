@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { KeyboardEvent } from 'react';
-import { below, Floating, opens } from '../actions/Floating.tsx';
+import { below, Floating, opens, scrollWith } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
@@ -74,8 +74,6 @@ export function Reactions({
   );
 }
 
-const step = 48;
-
 function Reactors({
   message,
   at,
@@ -99,17 +97,7 @@ function Reactors({
     const button = list.querySelector('button');
     if (event.key === 'ArrowDown' && button !== document.activeElement)
       button?.focus();
-    const by = {
-      ArrowDown: step,
-      ArrowUp: -step,
-      PageDown: list.clientHeight,
-      PageUp: -list.clientHeight,
-      End: list.scrollHeight,
-      Home: -list.scrollHeight,
-    }[event.key];
-    if (by === undefined) return;
-    event.preventDefault();
-    list.scrollBy({ top: by });
+    scrollWith(event, list);
   };
   const count = who.length;
   return (

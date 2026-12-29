@@ -69,7 +69,7 @@ scenario(
     await choose(page, 'Clube do Balão', 'Fixar conversa');
     await stands(page, ['Clube do Balão', 'Capitão Cenoura', 'Dona Marmota']);
     await choose(page, 'Astronauta Pipoca', 'Fixar conversa');
-    await page.see('Você pode fixar até 3 conversas.');
+    await page.see('Você pode fixar até 3 conversas');
     await page.press('Escape');
     await page.gone('dialog', /./);
     await stands(page, ['Clube do Balão', 'Capitão Cenoura', 'Dona Marmota']);

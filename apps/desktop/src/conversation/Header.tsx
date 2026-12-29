@@ -5,7 +5,7 @@ import type { AccountView } from '../accounts.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { unnamed } from '../list/text.ts';
-import { detailsName } from '../panel/Panel.tsx';
+import { detailsName } from '../panel/Details.tsx';
 import type { History, HistoryView } from './history.ts';
 import { isPerson } from './people.ts';
 import type { People } from './people.ts';

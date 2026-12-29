@@ -1,0 +1,244 @@
+/* Who a chat is with: what can be done to it, and the small cards of what is known. */
+.panel {
+  /* It hangs beside the number, which stays in the middle. */
+  .card :is(p, h3) > .only-icon {
+    margin: calc(var(--space) / -2) calc(-1 * var(--chip))
+      calc(var(--space) / -2) 0;
+    padding: var(--space);
+    border: 0;
+    vertical-align: middle;
+  }
+
+  /* Over the conversation the panel can be wide, and these stay together. */
+  :is(.acts, .boxes) {
+    max-width: calc(var(--panel-width) * 1.25);
+    margin-inline: auto;
+  }
+
+  /* What can be done to the chat: a drawing over its word. */
+  .acts {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    padding: 0 var(--space-large);
+  }
+
+  .acts > button {
+    display: grid;
+    gap: calc(var(--space) * 0.75);
+    align-content: start;
+    justify-content: center;
+    justify-items: center;
+    padding: var(--space) calc(var(--space) / 4);
+    border: 0;
+    border-radius: var(--radius-medium);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    line-height: 1.2;
+    text-align: center;
+    text-wrap: balance;
+    transition: color var(--time-over);
+
+    &:is(:hover, [aria-expanded='true']) {
+      background: none;
+      color: var(--text);
+    }
+
+    &[aria-pressed='true'] {
+      color: var(--main-text);
+    }
+
+    > .icon {
+      width: var(--icon-menu);
+      height: var(--icon-menu);
+    }
+  }
+
+  /* What is known of the chat, in small cards that are only a line. */
+  .boxes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space);
+    padding: calc(var(--space) * 1.5) var(--space-large) var(--space-large);
+  }
+
+  .box {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    grid-column: 1 / -1;
+    gap: calc(var(--space) * 1.25);
+    align-items: stretch;
+    min-width: 0;
+    padding: calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-row);
+    text-align: left;
+    transition: border-color var(--time-over);
+  }
+
+  :is(button.box, .media):hover {
+    border-color: var(--line-strong);
+    background: none;
+  }
+
+  .half {
+    grid-column: auto;
+  }
+
+  /* The photos stand beside the two others; and the last one alone in its line takes all of it. */
+  .media:nth-last-child(3) {
+    grid-row: span 2;
+  }
+
+  .half:last-child:not(.half + .half),
+  .half.media:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  button.foot:hover {
+    background: none;
+    color: var(--text);
+  }
+
+  /* All of the card is its button, but the photos. */
+  .media > .foot::after {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-row);
+    content: '';
+  }
+
+  .media > .stills {
+    position: relative;
+    z-index: 1;
+  }
+
+  .stills.four {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .stills.one {
+    grid-template-columns: 1fr;
+  }
+
+  /* With nothing beside them. */
+  .media:last-child {
+    .four {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .one > .still {
+      aspect-ratio: 16 / 9;
+    }
+  }
+
+  .said-here {
+    gap: calc(var(--space) / 2);
+    user-select: text;
+
+    > p {
+      white-space: pre-line;
+    }
+
+    > .short {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+    }
+
+    > .foot {
+      align-self: start;
+    }
+  }
+
+  .said-here :is(code, pre) {
+    background: var(--shade);
+    font: var(--font-size-small) / var(--line-height) var(--font-code);
+    white-space: pre-wrap;
+  }
+
+  .faces {
+    display: flex;
+
+    > .avatar {
+      width: var(--avatar-message);
+      height: var(--avatar-message);
+      margin-right: calc(-0.75 * var(--space));
+      box-shadow: 0 0 0 var(--ring) var(--background);
+      font-size: var(--font-size-small);
+    }
+
+    /* How many the others are. */
+    > .avatar:not([class*='tone-']) {
+      background: var(--opened);
+      color: var(--text);
+    }
+  }
+
+  /* The newest documents, one over the other, with a thin shade to tell them apart. */
+  .papers {
+    display: grid;
+    justify-items: center;
+    margin-block: auto;
+    padding: calc(var(--space) / 2) 0;
+
+    > span {
+      grid-area: 1 / 1;
+      filter: drop-shadow(0 0 var(--separator) var(--scroll-over));
+    }
+
+    .paper {
+      width: calc(var(--paper-width) * 1.2);
+    }
+
+    > :nth-last-child(2) {
+      transform: translateX(-65%) rotate(-10deg);
+    }
+
+    > :nth-last-child(3) {
+      transform: translateX(65%) rotate(9deg);
+    }
+  }
+
+  .site {
+    overflow: hidden;
+    color: var(--read);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* What is known of a chat comes as it is found. */
+  &:not(.leaving) .box {
+    animation:
+      panel-rise var(--time-panel) var(--ease),
+      motion-show var(--time-panel) ease-out;
+  }
+
+  &:not(.leaving) .papers > :not(:last-child) {
+    animation: panel-fan calc(var(--time-panel) * 1.5) var(--ease-pop);
+  }
+}
+
+/* Only for who did not ask the system for less motion: the others see what these go with. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes panel-fan {
+    from {
+      transform: none;
+    }
+  }
+}

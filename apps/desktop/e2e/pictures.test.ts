@@ -72,13 +72,14 @@ scenario(
       async () => (await drawn(page, '.conversation > header')).count === 1,
     );
     await page.click('button', 'Clube do Balão');
-    await page.see('Grupo · 12 membros');
-    await until('in the panel, and its members', async () => {
-      const [card, members] = [
-        await drawn(page, '.panel .card'),
-        await drawn(page, '.panel .members'),
-      ];
-      return card.count === 1 && members.count > 0 && members.whole;
+    await until(
+      'in the panel',
+      async () => (await drawn(page, '.panel .card')).count === 1,
+    );
+    await page.click('button', '12 membros');
+    await until('of its members', async () => {
+      const { count, whole } = await drawn(page, '.panel .members');
+      return count > 0 && whole;
     });
 
     await page.press('Control', 'k');

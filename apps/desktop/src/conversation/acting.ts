@@ -57,6 +57,30 @@ function besideOf({ target, clientY }: MouseEvent): string | null {
   return (!(day && clientY < day.bottom) && row?.dataset.key) || null;
 }
 
+/** For the card of an own message: over its bubble, from the ticks, which close it too. */
+function overBubble(section: HTMLElement, key: string): MenuPlace | null {
+  const row = section.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  const bubble = row?.querySelector('.bubble')?.getBoundingClientRect();
+  const ticks = row?.querySelector<HTMLElement>('.ticks') ?? undefined;
+  const from = (ticks ?? row?.querySelector('.meta'))?.getBoundingClientRect();
+  if (!bubble || !from) return null;
+  const { innerHeight } = window;
+  // A long message leaves room only over itself.
+  const room = Math.max(bubble.top, innerHeight - bubble.bottom);
+  const { top, bottom } = room > innerHeight * 0.3 ? bubble : from;
+  return {
+    x: from.left + from.width / 2,
+    y: from.top + from.height / 2,
+    beside: {
+      right: bubble.right,
+      // It can go on past the window.
+      top: Math.min(top, innerHeight),
+      bottom: Math.max(bottom, 0),
+    },
+    opener: ticks,
+  };
+}
+
 export type Acts = ReturnType<typeof useActing>;
 
 /**
@@ -72,7 +96,6 @@ export function useActing({
   view: { messages, loaded, pinned: pinnedMessages },
   people,
   section,
-  onInfo,
   onReply,
 }: {
   chat: ChatAddress;
@@ -83,7 +106,6 @@ export function useActing({
   people: People;
   /** The conversation, whose text box gets the keyboard back. */
   section: RefObject<HTMLElement | null>;
-  onInfo: (message: Message) => void;
   onReply: (message: Message) => void;
 }) {
   const { jids } = chat;
@@ -98,6 +120,19 @@ export function useActing({
     at: MenuPlace;
   } | null>(null);
   const endReacting = useCallback(() => setReacting(null), []);
+  /** The own message whose card is open. */
+  const [about, setAbout] = useState<{
+    message: Message;
+    at: MenuPlace;
+  } | null>(null);
+  const closeAbout = useCallback(() => setAbout(null), []);
+  const openAbout = useCallback(
+    (message: Message) => {
+      const at = overBubble(section.current!, message.key);
+      if (at) setAbout({ message, at });
+    },
+    [section],
+  );
   /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
   const onChoose = useCallback(
@@ -163,7 +198,7 @@ export function useActing({
         (picked?.key === message.key && picked.text) ||
         (message.text &&
           saidWithNames(message.text, message.mentions, people.mentioned)),
-      onInfo: () => onInfo(message),
+      onInfo: () => openAbout(message),
       onReact: (target, at) => setReacting({ message, target, at }),
       onReply: () => onReply(message),
       onForward: () => setChosen(new Set([message.key])),
@@ -194,6 +229,9 @@ export function useActing({
     acting,
     menu,
     openMenu,
+    about,
+    openAbout,
+    closeAbout,
     unreactOf,
     openPinnedMenu: (message: Message, at: MenuPlace) =>
       setMenu({ items: pinnedMenu(message, acting, history.go), at }),

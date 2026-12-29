@@ -9,8 +9,27 @@ import {
   seesLast,
   seesMessage,
 } from './support/conversation.ts';
+import type { Element, Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
+
+/** The card of the newest own message is over its bubble, by its end, and covers nothing of it. */
+const isOverBubble = (page: Page, card: Element) =>
+  until('the card over the bubble', async () =>
+    page.run(
+      (box, bubble) => {
+        const over = (box as HTMLElement).getBoundingClientRect();
+        const under = (bubble as HTMLElement).getBoundingClientRect();
+        return (
+          over.top >= 0 &&
+          over.bottom <= under.top &&
+          Math.abs(over.right - under.right) < 1
+        );
+      },
+      card as unknown,
+      (await newestOwn(page)) as unknown,
+    ),
+  );
 
 scenario(
   'the bar of a chat opens who it is, and a group says who is in it only with a connection',
@@ -32,24 +51,20 @@ scenario(
     await openChat(page, 'Clube do Balão');
     await page.click('button', 'Clube do Balão');
     const group = await page.find('region', 'Dados do grupo');
-    await page.see('Grupo · 12 membros', group);
+    await page.see('12 membros', group);
     await page.see('Encontros aos sábados', group);
-    // A class of another piece once put it beside its heading, and once out of the panel.
-    assert.ok(
-      await page.run(() => {
-        const [heading, text, panel] = ['h4', 'p', null].map((part) => {
-          const found = document.querySelector(
-            part ? `.panel .description ${part}` : '.panel',
-          )!;
-          return found.getBoundingClientRect();
-        });
-        return (
-          text!.top >= heading!.bottom &&
-          text!.left >= panel!.left &&
-          text!.right <= panel!.right
-        );
-      }),
-    );
+    // A long description opens with a click.
+    const rules = () =>
+      page.run(() => {
+        const text = document.querySelector('.panel .said-here > p')!;
+        return text.clientHeight >= text.scrollHeight - 1;
+      });
+    assert.equal(await rules(), false);
+    await page.click('button', 'Mais', group);
+    await until('all of the description', rules);
+    await page.click('button', 'Menos', group);
+    await page.click('button', '12 membros', group);
+    await page.find('region', '12 membros');
     // The account, the administrators, the names, a number, and nobody known.
     const members = await page.run(() =>
       [
@@ -64,8 +79,8 @@ scenario(
     );
     assert.deepEqual(members, [
       'Você',
-      'Baronesa Abacate | Admin do grupo',
-      'General Jujuba | Admin do grupo',
+      'Baronesa Abacate | Admin',
+      'General Jujuba | Admin',
       'Astronauta Pipoca',
       'Capitão Cenoura',
       'Engenheiro Girassol',
@@ -84,7 +99,11 @@ scenario(
         'Voltar',
         await page.find('region', 'Dados do contato'),
       );
-    await page.click('button', /^Baronesa Abacate/, group);
+    await page.click(
+      'button',
+      /^Baronesa Abacate/,
+      await page.find('region', '12 membros'),
+    );
     await page.see('Só respondo depois do chá');
     await page.find('button', 'Copiar número');
     await page.find('button', 'Conversar');
@@ -132,20 +151,20 @@ scenario(
     await account.order('offline');
     await page.see('sem conexão com o WhatsApp');
     await page.click('button', 'Clube do Balão');
-    await page.see('não se sabe quantos membros tem');
+    await page.see('não se sabe quem está nele');
 
     // Back online, it asks again. What it knew before a failure may no longer be so.
     await account.order('online');
-    await page.see('Grupo · 12 membros');
+    await page.find('button', '12 membros');
     await account.order('offline');
     await page.see('sem conexão com o WhatsApp');
     await account.order('refuse');
     await account.order('online');
-    await page.see('Não foi possível saber quantos membros tem');
-    assert.equal(await page.sees('Admin do grupo'), false);
+    await page.see('Não deu para saber quem está nele');
+    await page.gone('button', '12 membros');
     await account.order('normal');
     await page.click('button', 'Tentar de novo');
-    await page.see('Grupo · 12 membros');
+    await page.find('button', '12 membros');
   },
 );
 
@@ -165,7 +184,11 @@ scenario(
     // Also over the other panel: what is typed is a search, never a message.
     await page.click('button', 'Capitão Cenoura');
     await page.find('region', 'Dados do contato');
-    await page.click('button', 'Buscar na conversa');
+    await page.click(
+      'button',
+      'Buscar',
+      await page.find('region', 'Dados do contato'),
+    );
     const panel = await page.find('region', 'Buscar na conversa');
     await page.type('FAROL azul');
     await page.click('button', /O farol azul apagou/, panel);
@@ -251,31 +274,28 @@ scenario(
     await openChat(page, 'Clube do Balão');
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
-    let panel = await page.find('region', 'Dados da mensagem');
-    await page.see('Chegou sim, pode buscar quando quiser', panel);
-    const names = async (list: string) => {
-      await page.see(list, panel);
-      return page.run(
+    let card = await page.find('dialog', 'Dados da mensagem');
+    const names = (list: string) =>
+      page.run(
         (found, label) =>
           [
             ...(found as HTMLElement).querySelectorAll(
               `[aria-label="${label as string}"] bdi`,
             ),
           ].map((name) => name.textContent),
-        panel as unknown,
+        card as unknown,
         list,
       );
-    };
     for (const name of ['Irmãs', 'Baronesa', '+1 202 555-0121'])
-      await page.see(name, panel);
+      await page.see(name, card);
     assert.deepEqual(await names('Lida por 1'), ['Irmãs Tangerina']);
     // Who read it is not named again.
-    assert.deepEqual(await names('Entregue a mais 2'), [
+    assert.deepEqual(await names('Só entregue a 2'), [
       'Baronesa Abacate',
       '+1 202 555-0121',
     ]);
     await account.order('seen');
-    await page.see('Lida por 11', panel);
+    await page.see('Lida 11', card);
     assert.equal((await names('Lida por 11')).length, 11);
     // The group knows who some of them are, and says it as in its own page.
     await until('the names that only the group gives', async () => {
@@ -284,36 +304,44 @@ scenario(
         (name) => found.filter((one) => one === name).length === 1,
       );
     });
-    // The panel has the keyboard, also when it was open already.
-    await page.resize(1300, 640);
+    // The card has the keyboard. The ticks open it too, and close it.
+    await page.resize(1300, 480);
+    await page.gone('dialog', 'Dados da mensagem');
     await page.click('textbox', 'Mensagem');
-    await page.rightClick(await newestOwn(page));
-    await page.click('menuitem', 'Dados da mensagem');
+    const ticks = await page.find(
+      'button',
+      /^(Enviada|Entregue)$/,
+      await newestOwn(page),
+    );
+    await page.clickOn(ticks);
+    card = await page.find('dialog', 'Dados da mensagem');
+    await page.clickOn(ticks);
+    await page.gone('dialog', 'Dados da mensagem');
+    await page.clickOn(ticks);
+    card = await page.find('dialog', 'Dados da mensagem');
+    await page.see('Contato sem nome', card);
+    await isOverBubble(page, card);
     await page.press('End');
     await until('the end of the names', () =>
       page.run(
-        (found) => (found as HTMLElement).querySelector('.body')!.scrollTop > 0,
-        panel as unknown,
+        (found) =>
+          (found as HTMLElement).querySelector('.lines')!.scrollTop > 0,
+        card as unknown,
       ),
     );
-    assert.equal(await page.sees('Entregue', panel), false);
+    assert.equal(await page.sees('ntregue', card), false);
     // An older runtime does not say who.
     await page.press('Escape');
     await account.order('older');
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
-    panel = await page.find('region', 'Dados da mensagem');
-    await page.see('Entregue a 11', panel);
+    card = await page.find('dialog', 'Dados da mensagem');
+    await page.see('Entregue 11', card);
     assert.deepEqual(await names('Lida por 11'), []);
     await account.order('normal');
     // It is no longer known, which is not the same as nobody.
     await account.order('unsend');
-    await page.see('Mensagem apagada', panel);
-    assert.equal(await page.sees('receber', panel), false);
-    await page.press('Escape');
-    await page.gone('region', 'Dados da mensagem');
-    await page.type('k');
-    assert.equal(await draft(page), 'k');
+    await page.gone('dialog', 'Dados da mensagem');
     assert.deepEqual(account.actions, []);
   },
 );
@@ -336,41 +364,49 @@ scenario(
         )
         .then((labels) => labels.includes(label));
     await until('the blue ticks', () => ticks('Lida'));
-    await page.rightClick(await newestOwn(page));
-    await page.click('menuitem', 'Dados da mensagem');
-    const panel = await page.find('region', 'Dados da mensagem');
-    // As it is in the conversation, and not with the signs around "três".
-    await page.see('Vou levar três e devolver', panel);
+    // The ticks have it, with the keyboard as with the mouse. They take nothing from what is
+    // written.
+    await page.type('oi');
+    const tick = await page.find('button', 'Lida', await newestOwn(page));
+    await page.run((button) => {
+      (button as unknown as HTMLElement).focus();
+    }, tick);
+    await page.press('Enter');
+    await page.find('dialog', 'Dados da mensagem');
+    await page.press('Escape');
+    await page.gone('dialog', 'Dados da mensagem');
+    await page.type('!');
+    assert.equal(await draft(page), 'oi!');
+    await page.clickOn(tick);
+    const card = await page.find('dialog', 'Dados da mensagem');
+    await isOverBubble(page, card);
     const says = (words: RegExp) =>
       until(String(words), async () =>
         words.test(
           await page.run(
             () =>
-              document.querySelector<HTMLElement>('.panel')?.innerText ?? '',
+              document.querySelector<HTMLElement>('.menu.fate')?.innerText ??
+              '',
           ),
         ),
       );
     await says(
-      /Lida\s+(Hoje|Ontem) às \d\d:\d\d\s+Entregue\s+(Hoje|Ontem) às \d\d:\d\d/,
+      /Lida\s[^]*\d\d:\d\d\s+Entregue\s[^]*\d\d:\d\d\s+Enviada\s[^]*\d\d:\d\d/,
     );
     await account.order('reads-off');
-    await says(/Lida\s+-\s+Entregue\s+(Hoje|Ontem) às \d\d:\d\d/);
-    await page.see(
-      'confirmações de leitura desta conta estão desligadas',
-      panel,
-    );
+    await says(/Lida\s+\?\s+Entregue\s[^]*\d\d:\d\d/);
     await until('the gray ticks', () => ticks('Entregue'));
     await account.order('reads-on');
-    await says(/Lida\s+(Hoje|Ontem) às/);
+    await says(/Lida\s+[^?]*\d\d:\d\d\s+Entregue/);
     await until('the blue ticks again', () => ticks('Lida'));
     // The setting is not about a voice message that was played.
     await account.order('reads-off');
-    await says(/Lida\s+-/);
-    await page.click('button', 'Fechar painel');
+    await says(/Lida\s+\?/);
+    await page.press('Escape');
     await searchChat(page, 'Fada Panqueca');
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
-    await says(/Reproduzida\s+(Hoje|Ontem) às \d\d:\d\d\s+Lida\s+-/);
+    await says(/Ouvida\s[^]*\d\d:\d\d\s+Lida\s+\?/);
     assert.deepEqual(account.actions, []);
   },
 );
@@ -384,7 +420,11 @@ scenario(
     const chat = 'Mostruário de Mensagens';
     await openChat(page, chat);
     await page.click('button', chat);
-    await page.click('button', 'Mídia, links e docs');
+    await page.click(
+      'button',
+      'Mídia',
+      await page.find('region', 'Dados do contato'),
+    );
     const panel = await page.find('region', 'Mídia, links e docs');
     await page.click('button', /^Vídeo de/, panel);
     await page.find('dialog', 'Vídeo');
@@ -418,8 +458,27 @@ scenario(
     await account.order('normal');
     await page.click('button', 'Tentar de novo', panel);
     await page.find('button', /^Foto de/, panel);
-    await page.click('button', 'Voltar', panel);
-    await page.find('region', 'Dados do contato');
+    // Each card of the details leads to its own.
+    const details = async () => {
+      await page.click('button', 'Voltar', panel);
+      return page.find('region', 'Dados do contato');
+    };
+    await page.click('button', /Documentos$/, await details());
+    await page.see('PDF', await page.find('region', 'Mídia, links e docs'));
+    await page.click(
+      'button',
+      'Voltar',
+      await page.find('region', 'Mídia, links e docs'),
+    );
+    // And a photo of the card opens there.
+    await page.click(
+      'button',
+      /^Vídeo de/,
+      await page.find('region', 'Dados do contato'),
+    );
+    await page.find('dialog', 'Vídeo');
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
     assert.deepEqual(account.actions, []);
   },
 );
@@ -432,7 +491,11 @@ scenario(
     const chat = 'Mostruário de Mensagens';
     await openChat(page, chat);
     await page.click('button', chat);
-    await page.click('button', 'Mídia, links e docs');
+    await page.click(
+      'button',
+      'Mídia',
+      await page.find('region', 'Dados do contato'),
+    );
     const panel = await page.find('region', 'Mídia, links e docs');
     await page.find('button', /^Recado de vídeo de/, panel);
     // As in the conversation: WebKit starts alone only a player that was there at the click.
@@ -471,4 +534,56 @@ scenario(
     await page.press('Escape');
     await page.gone('dialog', 'Vídeo');
   },
+);
+
+scenario(
+  'the details of a chat mute it, put it off and archive it, and take each one back',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await page.resize(1400, 820);
+    await openChat(page, 'Capitão Cenoura');
+    await page.click('button', 'Capitão Cenoura');
+    const panel = await page.find('region', 'Dados do contato');
+
+    await page.click('button', 'Silenciar', panel);
+    await page.click(
+      'button',
+      'Silenciar',
+      await page.find('dialog', 'Silenciar notificações'),
+    );
+    await page.click('button', 'Mudo', panel);
+    await page.find('button', 'Silenciar', panel);
+
+    await page.click('button', 'Adiar', panel);
+    // Esc closes the menu, and not the panel under it.
+    await page.find('menuitem', /^Amanhã/);
+    await page.press('Escape');
+    await page.gone('menuitem', /^Amanhã/);
+    await page.click('button', 'Adiar', panel);
+    await page.click('menuitem', /^Amanhã/);
+    await page.click('button', 'Até amanhã, 9:00', panel);
+    await page.find('button', 'Adiar', panel);
+    assert.deepEqual(account.actions, []);
+
+    await page.click('button', 'Arquivar', panel);
+    // An archived chat is not in the list, so there is nothing to put off.
+    await page.find('button', 'Arquivada', panel);
+    assert.deepEqual(await page.all('button', 'Adiar', panel), []);
+    assert.equal(
+      await page.run(() => document.activeElement?.textContent),
+      'Arquivada',
+    );
+    await page.click('button', 'Arquivada', panel);
+    await page.find('button', 'Arquivar', panel);
+    await until('both to be asked', () => account.actions.length === 2);
+    assert.deepEqual(
+      account.actions.map(({ command, value }) => [command, value]),
+      [
+        ['archive', true],
+        ['archive', false],
+      ],
+    );
+  },
+  { actions: ['archive'] },
 );

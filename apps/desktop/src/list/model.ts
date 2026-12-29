@@ -710,7 +710,9 @@ export class ListModel {
 
   /** Reads as far as it takes to find a chat, as an archived one, among all or those of `query`. */
   seek(jid: string, query: ConstructorParameters<typeof Pages>[1] = {}): void {
-    if (this.pool || this.sought || !this.viewers || this.rowOf(jid)) return;
+    if (this.pool || !this.viewers || this.rowOf(jid)) return;
+    // Among the unread ones, a chat is no longer found once it is read.
+    if (this.sought && (query.unread || !this.sought.query.unread)) return;
     const sought: Pages = new Pages(
       this.call,
       query,

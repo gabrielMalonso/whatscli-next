@@ -539,6 +539,24 @@ test('an old chat that comes to the end of exactly one full page shows', async (
 const found = (model: ListModel) =>
   model.items.flatMap((item) => (item.type === 'found' ? [item.found] : []));
 
+test('a chat found among the unread ones is still found once it is read', async () => {
+  const { model, state, look } = setup(many(300));
+  const [far, jid] = [state.rows[250]!, '250@lid'];
+  far.unread = true;
+  model.show();
+  await look(0, 10);
+  model.seek(jid, { unread: true });
+  await rest();
+  assert.equal(model.rowOf(jid)?.unread, true);
+  far.unread = false;
+  model.change();
+  await rest();
+  assert.equal(model.rowOf(jid), undefined);
+  model.seek(jid);
+  await rest();
+  assert.equal(model.rowOf(jid)?.unread, false);
+});
+
 test('the starred messages take the place of the chats, and open their own', async () => {
   const { model, state, take, look } = setup(many(5));
   state.rows[3]!.name = 'Capitão Farol';

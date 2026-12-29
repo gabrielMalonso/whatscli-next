@@ -17,7 +17,7 @@ const rowsFrom = (newest: number, count: number) =>
   Array.from({ length: count }, (_, at) => row(newest - at));
 type Asked = Extract<ReadCommand, { command: 'messages' }>;
 
-function setup() {
+function setup(enough?: number) {
   const asked: { command: Asked; answer: (data: unknown) => void }[] = [];
   const shared = new SharedMessages(
     (_account, command) =>
@@ -31,6 +31,7 @@ function setup() {
     '12025550100',
     jid,
     'media',
+    enough,
   );
   const answer = async (data: unknown) => {
     asked.at(-1)!.answer(data);
@@ -65,6 +66,15 @@ test('it goes on by itself over short and empty pages, and then only when asked'
   assert.deepEqual([count(), state()], [68, 'done']);
   shared.more();
   assert.equal(asked.length, 4);
+});
+
+test('a card looks only for the few that it shows', async () => {
+  const { asked, shared, answer, count, state } = setup(4);
+  shared.refresh();
+  await answer({ messages: rowsFrom(200, 3), next: 'a' });
+  assert.deepEqual([count(), state(), asked.length], [3, 'reading', 2]);
+  await answer({ messages: rowsFrom(197, 2), next: 'b' });
+  assert.deepEqual([count(), state(), asked.length], [5, 'more', 2]);
 });
 
 test('it reads again as far as it had come, and keeps what is on screen until then', async () => {

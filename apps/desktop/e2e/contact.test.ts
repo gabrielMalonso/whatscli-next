@@ -208,6 +208,7 @@ scenario(
 
     await openChat(page, group);
     await page.click('button', group);
+    await page.click('button', '12 membros');
     await page.click('button', '+1 202 555-0124');
     await page.click('button', 'Conversar');
     await page.find('region', '+1 202 555-0124');
@@ -275,6 +276,7 @@ scenario(
     await inConversation(page, group);
     // The member's panel starts one in the same way.
     await page.click('button', group);
+    await page.click('button', '12 membros');
     await page.click('button', '+1 202 555-0124');
     await page.click('button', 'Conversar');
     await page.find('region', '+1 202 555-0124');

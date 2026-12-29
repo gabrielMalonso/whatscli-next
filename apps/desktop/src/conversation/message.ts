@@ -48,7 +48,7 @@ export type Quote = {
   mentions: readonly string[];
   contentType: string | null;
 };
-export type Times = Record<'delivered' | 'read' | 'played', number | null>;
+type Times = Record<'delivered' | 'read' | 'played', number | null>;
 /** What the runtime tells about a message, reduced to what the interface uses. */
 export type Message = {
   /** One per message, in every chat of the account. */
