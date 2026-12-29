@@ -140,6 +140,25 @@ export async function perform(
       route = await preparation.route(operation.jid);
       validate();
       if (
+        route.status === 'proven' &&
+        store.hasMappingConflict(operation.jid, route.jid)
+      ) {
+        route = unprovenRoute(
+          operation.jid,
+          route.observedAt,
+          'conflicting-identities',
+        );
+      }
+      // Before the checks below: another LID can also separate the two chats, and the
+      // message would then only seem to be missing.
+      const cited = quote?.reference.jid ?? target?.jid ?? operation.jid;
+      if (cited !== operation.jid && cited !== route.jid)
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'The message is stored under the LID of this person, and WhatsApp did not confirm that the number leads to it; nothing was sent',
+          { details: { storedIn: cited } },
+        );
+      if (
         quote &&
         JSON.stringify(preparation.quote?.()) !== JSON.stringify(quote)
       ) {
@@ -156,25 +175,17 @@ export async function perform(
           'PRECONDITION_FAILED',
           'Reaction target changed during route preparation; no send was attempted',
         );
-      if (
-        route.status === 'proven' &&
-        store.hasMappingConflict(operation.jid, route.jid)
-      ) {
-        route = unprovenRoute(
-          operation.jid,
-          route.observedAt,
-          'conflicting-identities',
-        );
-      }
     }
-    if (quote && route && route.jid !== operation.jid) {
+    const destination = route?.jid ?? operation.jid;
+    const cited = quote?.reference.jid ?? target?.jid ?? destination;
+    if (quote && cited !== destination) {
       // The SDK would emit the original peer JID as a cross-chat context.remoteJid.
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Quote transport route differs from the exact stored conversation; cross-domain quotes are unsupported',
       );
     }
-    if (target && route && route.jid !== operation.jid)
+    if (target && cited !== destination)
       // Receiving devices look for the target only in the chat the reaction
       // arrives in (sdk-shapes `own-reaction`): under the LID, not the PN.
       throw new CommandError(

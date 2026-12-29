@@ -57,7 +57,7 @@ WhatsApp can hold one person under two JIDs: the phone number (PN) and the LID. 
 
 - `chats` and `contacts` list the person once, under `jid`: the LID once that half has a chat and a stored message (or is the only half with a chat), otherwise the PN. A LID chat known only from your own acknowledged send does not take the name yet, because it is not a send target.
 - `joined: {jid, jids: [LID, PN]}` says that both halves are included. It is on `chats`, `chat` and `contacts` rows and beside `data` on `messages` and `incoming`, and is absent when the other half has no chat and no messages. `joined.jid` is the name used in `chats`.
-- A message keeps the JID it is stored under: a row's `jid` is shown when it differs from the one you named. `send --quote-id` and `react` need that exact JID; otherwise they are refused with `details.storedIn` when the other half has the message.
+- A message keeps the JID it is stored under: a row's `jid` is shown when it differs from the one you named. `send --quote-id` and `react` accept that JID, or the person's number for a message stored under the LID, sent only when the route is `proven` to that LID. Otherwise they are refused, with `details.storedIn` when the other half has the message.
 - Only `known` joins. `unknown` and `conflict` stay two conversations, and a pair that becomes `conflict` later separates again with nothing lost.
 - Joining never authorizes sending: `send` still goes by the exact JID you name.
 

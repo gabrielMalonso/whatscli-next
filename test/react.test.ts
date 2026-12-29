@@ -476,6 +476,71 @@ test('a phone-number chat reacts only while the send stays on that number', asyn
   }
 });
 
+test('the number reaches a message stored under its LID, only on the proven route to that LID', async () => {
+  const known = (store: Store) =>
+    store.observeMapping(pn, lid, 'lid-mapping.update');
+  const target = { id: 'mine', fromMe: true };
+  const quote = {
+    command: 'send',
+    key: 'react-1',
+    jid: pn,
+    text: 'Fictional answer',
+    quote: target,
+  } as Command;
+  for (const command of [react({ jid: pn, target }), quote]) {
+    const proven = fixture({ route: lid, seed: known, allowedJid: pn });
+    try {
+      const record = await proven.send(command);
+      assert.equal(record.operation.jid, pn);
+      const [to, content, options] = proven.sends[0]!;
+      assert.equal(to, lid);
+      assert.equal((record.target ?? record.quote?.reference)?.jid, lid);
+      assert.deepEqual(options?.additionalAttributes, {
+        peer_recipient_pn: pn,
+      });
+      if ('react' in content)
+        assert.deepEqual(content.react.key, { remoteJid: lid, ...target });
+      else assert.equal(options?.quoted?.key.remoteJid, lid);
+      // The allowlist still checks the JID named.
+      await assert.rejects(
+        proven.send({ ...command, jid: lid, key: 'react-2' } as Command),
+        refusal('recipient-not-allowed'),
+      );
+    } finally {
+      await proven.close();
+    }
+    let later: ReturnType<typeof fixture>;
+    for (const options of [
+      { seed: known },
+      { route: lid },
+      // Another LID now, from the server's answer or meanwhile: the chats separate.
+      { seed: known, route: bob },
+      {
+        seed: known,
+        route: lid,
+        onRoute: () => later.ev.emit('lid-mapping.update', { pn, lid: bob }),
+      },
+    ]) {
+      const f = (later = fixture(options));
+      try {
+        // No answer about the route, or no proof that both are one person.
+        await assert.rejects(f.send(command), (error: unknown) => {
+          assert.ok(refusal()(error));
+          assert.deepEqual(
+            (error as CommandError).details,
+            'seed' in options ? { storedIn: lid } : undefined,
+          );
+          return true;
+        });
+        assert.equal(f.sends.length, 0);
+        assert.equal(await f.request(), null);
+      } finally {
+        await f.close();
+      }
+    }
+  }
+});
+
 test('the allowlist, first contact and connection checks are those of any send', async () => {
   const stranger = '900000000000209@lid';
   const closed = fixture({ connect: false });
