@@ -756,7 +756,10 @@ test('a crash inside the only invocation retains the pinned route and uncertain 
   }
   const reopened = new Store(directory);
   try {
-    reopened.receipt({ remoteJid: lid, fromMe: true, id: prior.messageId }, 4);
+    reopened.recordReceipt(
+      { remoteJid: lid, fromMe: true, id: prior.messageId },
+      4,
+    );
     assert.equal(reopened.request('k')?.read, 'read');
     assert.deepEqual(reopened.request('k')?.route, prior.route);
     assert.equal(
