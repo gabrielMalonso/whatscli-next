@@ -58,7 +58,12 @@ export type ReadCommand =
   /** The newest message first. An older runtime refuses it as wrong. */
   | { command: 'starred'; limit: number; offset: number }
   | { command: 'events'; after: number; tail?: number; kind: string }
+  /** The newest message first. An older runtime refuses it as wrong. */
+  | { command: 'pinned-messages'; jid: string }
   | { command: 'request'; key: string };
+
+/** How long a message stays pinned. */
+export type PinDuration = '24h' | '7d' | 'forever';
 
 /** What the owner does here. The Rust side has its own closed list and checks each one. */
 export type ActionCommand = { key: string; jid: string } & (
@@ -84,6 +89,14 @@ export type ActionCommand = { key: string; jid: string } & (
   | { command: 'edit'; target: Selector; text: string; waitAckMs: number }
   /** Only for the account. */
   | { command: 'star'; target: Selector; value: boolean }
+  /** For everyone in the chat. Only a pin has a duration. */
+  | {
+      command: 'pin-message';
+      target: Selector;
+      value: boolean;
+      duration?: PinDuration;
+      waitAckMs: number;
+    }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;

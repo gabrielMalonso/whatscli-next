@@ -2,7 +2,7 @@
   display: flex;
   gap: var(--space);
   align-items: center;
-  grid-row: 5;
+  grid-row: writing;
   height: var(--bar);
   padding: 0 var(--space-large);
   border-top: var(--separator) solid var(--line);

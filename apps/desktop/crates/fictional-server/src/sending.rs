@@ -43,6 +43,7 @@ pub(crate) fn is_action(request: &Value) -> bool {
         "edit",
         "star",
         "pin",
+        "pin-message",
         "archive",
         "mark-read",
     ];
@@ -85,6 +86,7 @@ impl World {
             Some("react") => self.react(request),
             Some("forward") => self.forward(request),
             Some("pin") => self.pin(request),
+            Some("pin-message") => self.pin_message(request),
             Some("delete") => self.delete_asked(request),
             Some("edit") => self.edit_asked(request),
             Some("star") => self.star(request),

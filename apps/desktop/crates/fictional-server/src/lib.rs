@@ -734,6 +734,7 @@ impl World {
                 joined = named.and_then(|chat| self.joined(chat));
                 self.messages(&request, named)
             }
+            "pinned-messages" => self.pinned_messages(text("jid")),
             "search" | "starred" => page(self.found(&request)),
             "group" => match self.group(text("jid")) {
                 Some(group) => group,

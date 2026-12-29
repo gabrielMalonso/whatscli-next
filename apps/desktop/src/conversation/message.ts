@@ -84,6 +84,12 @@ export type Message = {
   pins: boolean | null;
 };
 
+/**
+ * Names a message inside its chat. It can be stored twice, under two addresses of a person or of
+ * its author, and the runtime lists one of them as pinned.
+ */
+export const pinKey = ({ id, fromMe }: Message): string => `${fromMe} ${id}`;
+
 /** A list from the runtime, or an error when the answer is something else. */
 export function rows(answer: unknown): Fields[] {
   const result = list(answer)

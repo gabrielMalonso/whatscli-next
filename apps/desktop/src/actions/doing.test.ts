@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Act, ActionCommand } from '../bridge.ts';
-import { readMessages } from '../conversation/message.ts';
+import { pinKey, readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { readPage } from '../list/rows.ts';
 import {
@@ -571,4 +571,140 @@ test('messages are starred one at a time, and only what the server has counts', 
   // Without its author by LID, the runtime would refuse it.
   const byNumber = message({ jid: group, participant: pn });
   assert.equal(starrable(byNumber, { ...chat, jids: [group] }), null);
+});
+
+test('a message is pinned for a time, and after the one that gives it its place', async () => {
+  const { doing, asked, answers } = setup();
+  const named = (id: string) => {
+    const one = message({ id });
+    return { message: one, target: reactable(one, chat)! };
+  };
+  const again = async () => {};
+  const ok = { acceptance: 'server-ack' };
+  const first = doing.pinMessage(named('a'), '7d', true, again);
+  assert.deepEqual([...doing.changing().values()], ['Fixando…']);
+  answers[0]!.ok(ok);
+  await first;
+  assert.deepEqual(
+    { ...asked[0], key: '' },
+    {
+      command: 'pin-message',
+      key: '',
+      jid: pn,
+      target: { id: 'a', fromMe: false },
+      value: true,
+      duration: '7d',
+      waitAckMs: 5000,
+    },
+  );
+  // Everyone would see it again, so it has no "Desfazer".
+  assert.deepEqual([doing.word(), doing.undo()], ['Mensagem fixada', null]);
+
+  const second = doing.pinMessage(
+    named('b'),
+    'forever',
+    true,
+    again,
+    named('a'),
+  );
+  assert.equal(asked.length, 2);
+  // Nothing else is done to the new one meanwhile.
+  void doing.star([named('b')], true, true, again);
+  assert.equal(asked.length, 2);
+  assert.deepEqual(
+    { ...asked[1], key: '' },
+    {
+      command: 'pin-message',
+      key: '',
+      jid: pn,
+      target: { id: 'a', fromMe: false },
+      value: false,
+      waitAckMs: 5000,
+    },
+  );
+  answers[1]!.ok(ok);
+  while (asked.length < 3) await new Promise(setImmediate);
+  assert.deepEqual(
+    { ...asked[2], key: '' },
+    {
+      command: 'pin-message',
+      key: '',
+      jid: pn,
+      target: { id: 'b', fromMe: false },
+      value: true,
+      duration: 'forever',
+      waitAckMs: 5000,
+    },
+  );
+  answers[2]!.ok(ok);
+  await second;
+  assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
+
+  // Without room, or when nobody knows whether there is, the other is not asked for.
+  const third = doing.pinMessage(named('c'), '24h', true, again, named('b'));
+  answers[3]!.ok({ acceptance: 'unknown' });
+  await third;
+  assert.equal(asked.length, 4);
+  assert.match(doing.problems()[0]!, /^Sem confirmação ao desafixar/);
+  doing.dismiss();
+  const full = doing.pinMessage(named('c'), '24h', true, again);
+  answers[4]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'too-many-pinned-messages',
+  });
+  await full;
+  assert.match(doing.problems()[0]!, /já tem 4 mensagens fixadas/);
+  doing.dismiss();
+
+  // The one that left is not a secret when the other was refused.
+  const lost = doing.pinMessage(named('c'), '24h', true, again, named('d'));
+  // Meanwhile the one that leaves can give its place to no other.
+  await doing.pinMessage(named('e'), '24h', true, again, named('d'));
+  assert.match(doing.problems()[0]!, /ainda está a caminho/);
+  doing.dismiss();
+  assert.equal(asked.length, 6);
+  answers[5]!.ok(ok);
+  while (asked.length < 7) await new Promise(setImmediate);
+  answers[6]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'not-pinnable',
+  });
+  await lost;
+  assert.match(doing.problems()[0]!, /não pode ser fixada/);
+  assert.match(doing.problems()[1]!, /mais antiga já foi desafixada/);
+});
+
+test('a pin that nobody confirmed is not offered again until the runtime tells', async () => {
+  const { doing, answers } = setup();
+  const one = message({ id: 'a' });
+  const named = { message: one, target: reactable(one, chat)! };
+  const again = async () => {};
+  const unsure = () =>
+    [true, false].map((value) => doing.isUnsurePin(one, value));
+  const lost = doing.pinMessage(named, '7d', true, again);
+  answers[0]!.fail({ sent: 'unknown', code: 'NOT_RUNNING' });
+  await lost;
+  assert.deepEqual(unsure(), [true, false]);
+  const seen = new Set([pinKey(one)]);
+  doing.pinsSeen([group], seen);
+  doing.pinsSeen([pn], new Set());
+  assert.deepEqual(unsure(), [true, false]);
+  doing.pinsSeen([pn], seen);
+  assert.deepEqual(unsure(), [false, false]);
+  // It ended since.
+  doing.pinsSeen([pn], new Set());
+  assert.deepEqual(unsure(), [false, false]);
+
+  const unpin = doing.pinMessage(named, null, true, again);
+  answers[1]!.ok({ acceptance: 'unknown' });
+  await unpin;
+  assert.deepEqual(unsure(), [false, true]);
+  doing.pinsSeen([pn], new Set());
+  // What was refused was surely not done.
+  const refused = doing.pinMessage(named, '7d', true, again);
+  answers[2]!.fail({ sent: 'no', code: 'TIMEOUT' });
+  await refused;
+  assert.deepEqual(unsure(), [false, false]);
 });
