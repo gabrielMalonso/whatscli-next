@@ -16,13 +16,7 @@ import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { hue, noticeText, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
-import {
-  deletable,
-  editable,
-  quickEmoji,
-  reactable,
-  sameEmoji,
-} from '../actions/doing.ts';
+import { deletable, sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
@@ -36,11 +30,11 @@ import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
 import { Composer } from './Composer.tsx';
-import { inPlace } from '../media/look.ts';
 import { MediaScene } from '../media/Media.tsx';
 import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
+import { menuOf, starring } from './menu.ts';
 import { itemsOf, kindOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
@@ -236,7 +230,7 @@ function Open({
     at: MenuPlace;
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
+  const closeMenu = useCallback(() => setMenu(null), [setMenu]);
   const section = useRef<HTMLElement>(null);
   /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
@@ -271,110 +265,35 @@ function Open({
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
+  const acting = { chat, online, doing, changing, reread: history.refresh };
   const itemsFor = (message: Message): MenuItem[] => {
-    const target = reactable(message, chat);
-    const reactions = target
-      ? quickEmoji.map((emoji) => {
-          const mine = sameEmoji(emoji, message.reaction);
-          return {
-            label: mine ? `Remover ${emoji}` : `Reagir com ${emoji}`,
-            emoji,
-            mine,
-            // What was drawn is what is done, also if the reaction changed since.
-            run: () =>
-              void doing.react(
-                message,
-                target,
-                mine ? null : emoji,
-                online,
-                history.refresh,
-              ),
-          };
-        })
-      : [];
     const picked = selected.current;
-    const text =
-      (picked?.key === message.key && picked.text) ||
-      (message.text &&
-        saidWithNames(message.text, message.mentions, people.mentioned));
-    return [
-      ...reactions,
-      // In the order of WhatsApp Web.
-      ...(group && message.fromMe && message.id && !message.deletion
-        ? [
-            {
-              label: 'Dados da mensagem',
-              icon: 'info' as const,
-              run: () => onPanel(message),
-            },
-          ]
-        : []),
-      ...(quotable(message, chat)
-        ? [
-            {
-              label: 'Responder',
-              icon: 'reply' as const,
-              run: () => onReply(message),
-            },
-          ]
-        : []),
-      ...(text
-        ? [
-            {
-              label: 'Copiar',
-              icon: 'copy' as const,
-              run: () => void copyText(text, doing),
-            },
-          ]
-        : []),
-      ...(forwardable(message)
-        ? [
-            {
-              label: 'Encaminhar',
-              icon: 'share' as const,
-              run: () => setChosen(new Set([message.key])),
-            },
-          ]
-        : []),
-      ...(inPlace(message) === 'audio' && message.media!.voice
-        ? [
-            {
-              label: 'Chave do Groq',
-              icon: 'key' as const,
-              run: () => askKey('kept'),
-            },
-          ]
-        : []),
-      ...(editable(message, chat) && !changing.has(message.key)
-        ? [
-            {
-              label: 'Editar',
-              icon: 'edit' as const,
-              run: () => setEdited(message),
-            },
-          ]
-        : []),
-      ...(deletable(message, chat) && !changing.has(message.key)
-        ? [
-            {
-              label: 'Apagar',
-              icon: 'trash' as const,
-              apart: true as const,
-              run: () => setUnwanted([message]),
-            },
-          ]
-        : []),
-    ];
+    return menuOf(message, acting, {
+      copied:
+        (picked?.key === message.key && picked.text) ||
+        (message.text &&
+          saidWithNames(message.text, message.mentions, people.mentioned)),
+      onInfo: () => onPanel(message),
+      onReply: () => onReply(message),
+      onForward: () => setChosen(new Set([message.key])),
+      onKey: () => askKey('kept'),
+      onEdit: () => setEdited(message),
+      onDelete: () => setUnwanted([message]),
+    });
   };
+  const starAll = picks && starring(picks, acting);
   // The rows are drawn again only for what they show, so they get one function for ever.
   const latestItems = useRef(itemsFor);
   useLayoutEffect(() => {
     latestItems.current = itemsFor;
   });
-  const openMenu = useCallback((message: Message, at: MenuPlace) => {
-    const items = latestItems.current(message);
-    if (items.length) setMenu({ items, at });
-  }, []);
+  const openMenu = useCallback(
+    (message: Message, at: MenuPlace) => {
+      const items = latestItems.current(message);
+      if (items.length) setMenu({ items, at });
+    },
+    [setMenu],
+  );
   const reacting = useSyncExternalStore(doing.subscribe, doing.reacting);
   const reactingIn = ({ key, reaction }: Message): string | null => {
     const emoji = reacting.get(key);
@@ -668,6 +587,18 @@ function Open({
           <SelectBar
             count={picks.length}
             actions={[
+              {
+                label: 'Favoritar',
+                icon: 'star',
+                // What takes no star is not deleted either, and that button says so.
+                problem: starAll ? null : '',
+                ...starAll,
+                run: () => {
+                  starAll?.run();
+                  // Without a connection they stay chosen.
+                  if (online) endChoice();
+                },
+              },
               {
                 label: 'Encaminhar',
                 icon: 'share',

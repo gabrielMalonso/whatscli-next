@@ -8,6 +8,7 @@ mod notices;
 mod phone;
 mod pinning;
 mod sending;
+mod starring;
 mod uploading;
 
 use std::io;
