@@ -18,6 +18,8 @@ The microphone is chosen by its name, because WebKit numbers them again each tim
 
 "Reduzir ruído" takes the [noise out](media.md#voice-messages-without-the-noise) of what is recorded, from the next recording on. It starts off, and the level shows the microphone without it.
 
+"Uso caixas de som" asks the system to take out of the recording what the speakers play, from the next one on. It starts off, because on macOS the recording [can take almost a second longer to begin](conversation.md#voice-messages), and the music stops; with it off, music in the speakers is recorded too.
+
 ## A color for each account
 
 Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not yet reviewed by them. With more than one account, each one has "Cor" in **Contas**. Without a choice it has the color of the app, which is in **Aparência** and is also that of "Todas"; the first of its choices, "Igual a Todas", goes back to that. With one account there is only the color of the app.

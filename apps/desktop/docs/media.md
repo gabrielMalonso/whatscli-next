@@ -106,7 +106,7 @@ To see on a Mac, where it was never measured:
 
 1. With the setting on, record, and look at the console of a development build: `Refused to create a WebAssembly object` means that the policy stopped it, and the voice was recorded with its noise.
 2. Play the same noise near the microphone, such as a fan, and record the same sentence with the setting off and on. In each file, `ffmpeg -ss 0 -t 1 -i FILE -af volumedetect -f null -` says how loud a second without voice is.
-3. macOS already filters the microphone, because the window asks for it with `echoCancellation`, which is on by itself. If the two numbers of step 2 are close, Apple's filter was enough there.
+3. macOS filters the microphone too when "Uso caixas de som" is on, so do this with it off.
 
 ## Voice messages in words
 

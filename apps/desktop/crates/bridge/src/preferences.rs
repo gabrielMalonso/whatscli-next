@@ -251,6 +251,8 @@ pub struct Preferences {
     pub microphone: Microphone,
     /// Takes the noise out of what is recorded.
     pub reduce_noise: bool,
+    /// The person hears the others from speakers, which the microphone hears too.
+    pub speakers: bool,
     pub voice_rate: VoiceRate,
     /// In texts, and in reactions.
     pub emoji_used: Emoji,
@@ -283,6 +285,7 @@ impl Default for Preferences {
             quiet_to: Hour(7),
             microphone: Microphone::default(),
             reduce_noise: false,
+            speakers: false,
             voice_rate: VoiceRate::Usual,
             emoji_used: Emoji::default(),
             emoji_reacted: Emoji::default(),
@@ -403,6 +406,7 @@ mod tests {
             quiet_from: Hour(22),
             microphone: Microphone("Microfone Exemplo".to_owned()),
             reduce_noise: true,
+            speakers: true,
             voice_rate: VoiceRate::Faster,
             emoji_used: Emoji(vec!["🎉".to_owned(), "👍🏽".to_owned()]),
             emoji_reacted: Emoji(vec!["🔥".to_owned()]),

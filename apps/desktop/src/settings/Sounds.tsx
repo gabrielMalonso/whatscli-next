@@ -135,6 +135,13 @@ export function Sounds(use: Use) {
           label="Reduzir ruído"
           full="Reduzir o ruído ao gravar"
         />
+        <Switch
+          {...use}
+          name="speakers"
+          icon="sound"
+          label="Uso caixas de som"
+          full="Tirar o som das caixas ao gravar"
+        />
       </div>
       <div className="box">
         <Either

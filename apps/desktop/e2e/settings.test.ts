@@ -130,6 +130,8 @@ scenario(
     await page.click('button', 'Áudio');
     await page.click('switch', 'Reduzir o ruído ao gravar');
     await keeps('reduceNoise', true);
+    await page.click('switch', 'Tirar o som das caixas ao gravar');
+    await keeps('speakers', true);
 
     await page.press('Escape');
     await findChat(page, /^Clube do Balão/);
@@ -153,6 +155,7 @@ scenario(
       quietTo: 7,
       microphone: '',
       reduceNoise: true,
+      speakers: true,
       voiceRate: '1',
       emojiUsed: [],
       emojiReacted: [],
@@ -316,7 +319,8 @@ scenario(
         () =>
           JSON.stringify(
             (window as unknown as { asked: unknown[] }).asked.at(-1),
-          ) === '{"deviceId":{"exact":"id de Fone Exemplo"}}',
+          ) ===
+          '{"echoCancellation":false,"deviceId":{"exact":"id de Fone Exemplo"}}',
       ),
     );
     await page.click('radio', '1,5×');
@@ -362,7 +366,7 @@ scenario(
         ),
       );
     const before = await places();
-    assert.equal(before.length, 4);
+    assert.equal(before.length, 5);
     await page.run(() => {
       MediaDevices.prototype.getUserMedia = () =>
         Promise.reject(new DOMException('', 'NotFoundError'));

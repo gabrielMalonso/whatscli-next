@@ -187,8 +187,10 @@ scenario(
     // A microphone in an empty and noisy room, which the system gives a second before it listens.
     await page.run(() => {
       const given: MediaStreamTrack[] = [];
-      Object.assign(window, { given });
-      MediaDevices.prototype.getUserMedia = () => {
+      const echo: unknown[] = [];
+      Object.assign(window, { given, echo });
+      MediaDevices.prototype.getUserMedia = (asked) => {
+        echo.push((asked!.audio as MediaTrackConstraints).echoCancellation);
         const context = new AudioContext();
         const end = context.createMediaStreamDestination();
         given.push(...end.stream.getTracks());
@@ -229,16 +231,57 @@ scenario(
       const bars = Buffer.from(String(waveform), 'base64');
       return [bars[0]!, Math.max(...bars.subarray(32))];
     };
+    const turnOn = async (name: string) => {
+      await page.press('Control', ',');
+      await page.click('button', 'Áudio');
+      await page.click('switch', name);
+      await page.press('Escape');
+      await page.gone('dialog', 'Configurações');
+    };
+    // Only who has speakers asks the system to take out what they play, and loses nothing either.
+    await turnOn('Tirar o som das caixas ao gravar');
     const [start, asItIs] = await loudness();
     assert.ok(start > 40 && asItIs > 40, `${start} and ${asItIs}`);
-    await page.press('Control', ',');
-    await page.click('button', 'Áudio');
-    await page.click('switch', 'Reduzir o ruído ao gravar');
-    await page.press('Escape');
+    const echo = await page.run(
+      () => (window as unknown as { echo: unknown[] }).echo,
+    );
+    assert.deepEqual([echo[0], echo.at(-1)], [false, true]);
+    await turnOn('Reduzir o ruído ao gravar');
     const [, without] = await loudness();
     assert.ok(without < asItIs / 4, `${without} of ${asItIs}`);
+
+    // A filter that never loads takes nothing from a short one, at its start or at its end.
+    await page.run(() => {
+      const { addModule } = AudioWorklet.prototype;
+      AudioWorklet.prototype.addModule = function (url) {
+        return String(url).includes('tap')
+          ? addModule.call(this, url)
+          : new Promise(() => {});
+      };
+    });
+    const now = () => page.run(() => performance.now());
+    await page.click('button', 'Gravar áudio');
+    await says(page, 'Gravando');
+    const from = await now();
+    await until('a short sentence', async () => (await now()) > from + 500);
+    const spoken = (await now()) - from;
+    await page.click('button', 'Pausar');
+    await page.click('button', 'Ouvir');
+    const length = await until('its length', () =>
+      page.run(
+        () =>
+          document.querySelector<HTMLAudioElement>('.recording audio')!
+            .duration || null,
+      ),
+    );
+    assert.ok(length * 1000 >= spoken, `${length} s of ${spoken} ms`);
+    await page.click('button', 'Enviar');
+    await until('it to leave', () => account.actions.length > 2);
+    const { waveform } = account.actions.at(-1)!;
+    const bars = Buffer.from(String(waveform), 'base64');
+    assert.ok(Math.min(...bars) > 40, `${[...bars]}`);
   },
-  { actions: ['send-media', 'send-media'] },
+  { actions: ['send-media', 'send-media', 'send-media'] },
 );
 
 scenario(
