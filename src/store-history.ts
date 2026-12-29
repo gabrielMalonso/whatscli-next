@@ -25,6 +25,7 @@ import { decodeMessage } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
 import type { StoredMessages } from './store-messages.js';
 import { REACTION_TARGET } from './store-schema.js';
+import type { Stars } from './store-stars.js';
 import { deletionJoin, eitherHalf, notResolvedEdit } from './store-sql.js';
 import type {
   IncomingRow,
@@ -70,7 +71,10 @@ type Source = Pick<
     | 'orphanEdit'
     | 'isEdited'
     | 'storesId'
-  > & { groupReceipts: GroupReceipts['of'] };
+  > & {
+    groupReceipts: GroupReceipts['of'];
+    isStarred: Stars['isStarred'];
+  };
 
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
 export class MessageHistory {
@@ -616,6 +620,7 @@ export class MessageHistory {
           }
         : {}),
       edited: this.store.isEdited(message.key),
+      starred: !deletion && this.store.isStarred(message, orphan?.target),
       // Reactions and receipts follow the body: deletion evidence withholds them too.
       ...(options.reactions === false || deletion
         ? {}
