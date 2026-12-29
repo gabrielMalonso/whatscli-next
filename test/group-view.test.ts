@@ -172,7 +172,11 @@ test('members leave no trace but a username that the SDK reports', async () => {
   assert.ok(files.some((file) => file.includes('/observability/')));
   for (const file of files) {
     const content = readFileSync(file, 'latin1');
-    for (const part of ['900000000000288', '12025550188', 'secret rules'])
+    const parts = ['900000000000288', '12025550188', 'secret rules'];
+    // The username is in the database, and nowhere else.
+    if (file.includes('/observability/'))
+      parts.push('900000000000289', 'fictional.user');
+    for (const part of parts)
       assert.equal(content.includes(part), false, `${part} in ${file}`);
   }
 });
@@ -257,7 +261,7 @@ test('--members reaches the runtime only when given', async (t) => {
   );
 });
 
-test('a number that contradicts what was proven is told as a conflict, and changes nothing', async () => {
+test('a number that contradicts what was proven is told as a conflict, and a missing address as null', async () => {
   const f = fixture({
     seed: (store) => {
       store.observeMapping(pn, lid, 'lid-mapping.update');
@@ -276,6 +280,7 @@ test('a number that contradicts what was proven is told as a conflict, and chang
         participant(otherLid, strangerPn),
         participant(onlyLid, otherPn),
         participant(lid, pn),
+        participant(''),
       ],
     },
   });
@@ -302,6 +307,8 @@ test('a number that contradicts what was proven is told as a conflict, and chang
       ]),
       // In conflict before the group was read.
       conflict(lid, pn),
+      // WhatsApp did not say who it is.
+      { jid: null, contact: null },
     ];
     assert.deepEqual(await read(), expected);
     assert.deepEqual(await read(), expected);

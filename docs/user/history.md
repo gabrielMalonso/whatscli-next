@@ -22,7 +22,7 @@ Asks WhatsApp each time, so it needs a connection, and records nothing of the an
 - `jid`: as the group names the member, often a LID; `null` if WhatsApp did not say.
 - `pn`: the number that WhatsApp gave beside that LID in this answer. Absent when it gave none. It is not recorded as a mapping, and does not make a [send route](sending.md).
 - `admin`: `"creator"` or `"admin"`; absent for the others. `self: true` is the account itself.
-- `contact`: the [contact summary](identity.md#contact-summary), only from what the account already knew. A `name` label is a saved contact, and `notify` is the name that the person chose, which WhatsApp shows with `~`. The labels of `pn` are included too, with their `jid`. When `pn` contradicts a proven mapping of either address, `mapping` is `"conflict"`, `phone` is `null`, and only the labels of `jid` itself are there.
+- `contact`: the [contact summary](identity.md#contact-summary), only from what the account already knew. A `name` label is a saved contact, and `notify` is the name that the person chose, which WhatsApp shows with `~`. The labels of `pn` are included too, with their `jid`. When `pn` contradicts a proven mapping of either address, `mapping` is `"conflict"`, `phone` is `null`, and only the labels of `jid` itself are there. `null` when `jid` is not a number or a LID.
 
 A member with only a `jid` has no known name or number: never read a number out of a LID.
 
