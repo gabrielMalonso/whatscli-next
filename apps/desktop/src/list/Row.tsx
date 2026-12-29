@@ -1,0 +1,191 @@
+import { useSyncExternalStore } from 'react';
+import type { Part } from '../account.tsx';
+import { tickOf } from '../conversation/people.ts';
+import { recordings } from '../recording/all.ts';
+import { backAt } from '../snoozing/times.ts';
+import { unreadText } from '../unread.ts';
+import type { Unread } from '../unread.ts';
+import { Avatar } from './Avatar.tsx';
+import { Found, Spans } from './Found.tsx';
+import { Icon } from './icons.tsx';
+import type { IconName } from './icons.tsx';
+import type { ListModel, Opened } from './model.ts';
+import type { Found as FoundRow } from './results.ts';
+import type { ChatRow } from './rows.ts';
+import { listTime, oneLine } from './text.ts';
+import { Wait } from './Wait.tsx';
+
+/** Without a name, the identifier is only in the hint: it tells two of them apart. */
+function Title({
+  jid,
+  title,
+  named,
+}: {
+  jid: string;
+  title: string;
+  named: boolean;
+}) {
+  return named ? (
+    <bdi className="title">{title}</bdi>
+  ) : (
+    <bdi className="title unnamed" title={jid}>
+      {title}
+    </bdi>
+  );
+}
+
+/** One is sent, two are delivered, two in color are read. */
+function Tick({ status }: { status: number | null }) {
+  const known: Record<number, [IconName, string, string?]> = {
+    0: ['alert', 'Não enviada', 'bad'],
+    1: ['clock', 'Enviando'],
+    2: ['sent', 'Enviada'],
+    3: ['delivered', 'Entregue'],
+  };
+  if (status === null || status < 0) return null;
+  const [name, label, tone = ''] = known[status] ?? [
+    'delivered',
+    'Lida',
+    'read',
+  ];
+  return <Icon name={name} label={label} tone={tone} />;
+}
+
+/** How many messages are unread, or only that some are. */
+function UnreadMark({ messages }: { messages: Unread | null }) {
+  if (!messages)
+    return <span className="mark" role="img" aria-label="Não lida" />;
+  const { count, more } = messages;
+  const words = count > 1 || more ? 'mensagens não lidas' : 'mensagem não lida';
+  return (
+    <span
+      className="mark counted"
+      role="img"
+      aria-label={`${count}${more ? ' ou mais' : ''} ${words}`}
+    >
+      {unreadText(messages)}
+    </span>
+  );
+}
+
+export function Chat({
+  chat,
+  part: { account, model, writing, shipping, mutes, snoozes },
+  opened,
+  waiting,
+}: {
+  chat: ChatRow;
+  part: Part;
+  /** The chat on screen, when it is of the same account. */
+  opened: Opened | null;
+  /** The person waits for an answer. */
+  waiting: boolean;
+}) {
+  const { jid, title, named } = chat;
+  const line = model.previewOf(chat);
+  const left = useSyncExternalStore(writing.subscribe, () =>
+    writing.left(chat.jids),
+  );
+  const muted = useSyncExternalStore(mutes.subscribe, () =>
+    mutes.has(account.account, chat.jids),
+  );
+  const until = useSyncExternalStore(snoozes.subscribe, () =>
+    snoozes.until(account.account, chat),
+  );
+  const back = useSyncExternalStore(
+    snoozes.subscribe,
+    () => snoozes.back(account.account, chat) !== null,
+  );
+  const recorded = useSyncExternalStore(recordings.subscribe, () =>
+    recordings.waits(account.account, chat.jids),
+  );
+  const refused = useSyncExternalStore(shipping.subscribe, () =>
+    shipping.refusedVoice(chat.jids),
+  );
+  // The open chat shows its own text box.
+  const open = !!opened && chat.jids.includes(opened.jid);
+  const draft = open ? null : left;
+  const unread = chat.unread === true;
+  return (
+    <>
+      <Avatar account={account.account} jid={jid} name={named ? title : null} />
+      <Title jid={jid} title={title} named={named} />
+      <time>
+        {until === null
+          ? listTime(chat.shownAt, model.now)
+          : backAt(new Date(until), model.now)}
+      </time>
+      {(recorded || refused) && !open ? (
+        <span className="preview">
+          <span className={refused ? 'draft bad' : 'draft'}>
+            {refused ? 'Não enviada:' : 'Rascunho:'}
+          </span>
+          <Icon name="audio" />
+          <bdi>Áudio</bdi>
+        </span>
+      ) : draft ? (
+        <span className="preview">
+          <span className={draft.refused ? 'draft bad' : 'draft'}>
+            {draft.refused ? 'Não enviada:' : 'Rascunho:'}
+          </span>
+          <bdi>{oneLine(draft.text)}</bdi>
+        </span>
+      ) : (
+        <span className={line.note ? 'preview note-text' : 'preview'}>
+          {line.agent && (
+            <Icon name="agent" label="Enviada por um agente" tone="agent" />
+          )}
+          <Tick status={tickOf(line.status, jid, account.readReceipts)} />
+          {line.icon && <Icon name={line.icon} />}
+          <bdi>
+            <Spans spans={line.text} />
+          </bdi>
+        </span>
+      )}
+      {(waiting ||
+        unread ||
+        muted ||
+        until !== null ||
+        back ||
+        chat.pinnedAt !== null) && (
+        <span className="marks">
+          {waiting && <Wait since={chat.saidAt!} />}
+          {until !== null && <Icon name="clock" label="Adiada" />}
+          {back && <Icon name="clock" label="De volta" tone="returned" />}
+          {muted && <Icon name="muted" label="Silenciada" />}
+          {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
+          {unread && <UnreadMark messages={chat.unreadMessages} />}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function FoundMessage({
+  found,
+  model,
+}: {
+  found: FoundRow;
+  model: ListModel;
+}) {
+  const { jid, brief, text, query } = found;
+  const { title, named, archived } = model.chatOf(jid);
+  return (
+    <>
+      <Title jid={jid} title={title} named={named} />
+      <time>{listTime(brief.timestamp, model.now)}</time>
+      <Found
+        brief={brief}
+        text={text}
+        query={query}
+        name={model.people.mentioned}
+        author={model.authorOf(found)}
+      />
+      {archived && (
+        <span className="filed">
+          <Icon name="archive" /> arquivada
+        </span>
+      )}
+    </>
+  );
+}

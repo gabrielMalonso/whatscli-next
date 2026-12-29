@@ -83,6 +83,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-set-muted',
         'allow-preferences',
         'allow-set-preferences',
+        'allow-set-snoozed',
         'allow-set-visible',
         'allow-set-waiting',
         'allow-set-open-chat',

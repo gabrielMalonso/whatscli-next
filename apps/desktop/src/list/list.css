@@ -13,6 +13,11 @@
   color: var(--read);
 }
 
+/* Its time to come back came. */
+.icon.returned {
+  color: var(--main-text);
+}
+
 .icon.agent {
   color: var(--agent);
 }

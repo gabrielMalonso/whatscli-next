@@ -14,24 +14,18 @@ import type { Part } from '../account.tsx';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
-import { tickOf } from '../conversation/people.ts';
 import { composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
-import { Avatar } from './Avatar.tsx';
-import { blocksOf } from './blocks.ts';
-import { chatItems } from './chatItems.ts';
-import { Found, Spans } from './Found.tsx';
+import '../snoozing/snoozing.css';
+import { awayName, blocksOf } from './blocks.ts';
+import { chatItems, snoozeItems } from './chatItems.ts';
 import { Icon } from './icons.tsx';
-import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
-import type { Filter, Item, ListModel, Opened } from './model.ts';
-import type { Found as FoundRow } from './results.ts';
+import type { Filter, Item, ListModel } from './model.ts';
+import { Chat, FoundMessage } from './Row.tsx';
 import type { ChatRow } from './rows.ts';
-import { formatPhone, listTime, oneLine } from './text.ts';
-import { Wait } from './Wait.tsx';
-import { recordings } from '../recording/all.ts';
+import { formatPhone } from './text.ts';
 import { unreadIn, unreadText } from '../unread.ts';
-import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
 
@@ -56,6 +50,7 @@ function rowHeights(whose: boolean): Record<Item['type'], number> {
     chat: height('chat') + more,
     found: height('found') + more,
     heading: height('heading'),
+    away: height('heading'),
     note: height('note'),
   };
 }
@@ -108,10 +103,17 @@ export function List({
   const [height, setHeight] = useState(0);
   const [top, setTop] = useState(0);
   const { items, place } = model;
+  // What is away stands after the list, which has no end while there is more to read.
+  const away = items.findIndex(({ type }) => type === 'away');
+  const listed = away < 0 ? items.length : away;
   const layout = useMemo(
     () =>
-      layOut(items.map(({ key, type }) => ({ key, height: heights[type] }))),
-    [items, heights],
+      layOut(
+        items
+          .slice(0, listed)
+          .map(({ key, type }) => ({ key, height: heights[type] })),
+      ),
+    [items, listed, heights],
   );
   const blocks = useMemo(() => blocksOf(items), [items]);
   const count = blocks.reduce((sum, { from, end }) => sum + end - from, 0);
@@ -170,15 +172,20 @@ export function List({
   const reveal = useCallback(
     (index: number) => {
       const element = box.current!;
+      if (index >= listed)
+        return document
+          .getElementById(`item-${index}`)
+          ?.scrollIntoView({ block: 'nearest' });
+      const dock = element.querySelector<HTMLElement>('.away');
+      const room = element.clientHeight - (dock?.offsetHeight ?? 0);
       // The first one of a group shows its heading too.
       const from = items[index - 1]?.type === 'heading' ? index - 1 : index;
       const [start, end] = [layout.tops[from], layout.tops[index + 1]];
       if (start === undefined || end === undefined) return;
       if (start < element.scrollTop) element.scrollTo(0, start);
-      else if (end > element.scrollTop + element.clientHeight)
-        element.scrollTo(0, end - element.clientHeight);
+      else if (end > element.scrollTop + room) element.scrollTo(0, end - room);
     },
-    [box, items, layout],
+    [box, items, layout, listed],
   );
   const pick = (item: Item | undefined) => {
     if (item?.type !== 'chat' && item?.type !== 'found') return;
@@ -199,7 +206,14 @@ export function List({
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
     const { chat } = item;
-    const items = chatItems(chat, part, () => setMuting({ chat, part }));
+    const items = chatItems(chat, part, () => setMuting({ chat, part }), [
+      {
+        icon: 'clock',
+        label: 'Adiar',
+        run: () =>
+          setMenu({ label: 'Adiar', items: snoozeItems(chat, part), at }),
+      },
+    ]);
     if (items.length) setMenu({ label: 'Conversa', items, at });
   };
   /** Out of a search or the starred messages. */
@@ -266,7 +280,9 @@ export function List({
           : [],
   );
   const activeId =
-    active >= first && active < end ? `item-${active}` : undefined;
+    (active >= first && active < end) || active > listed
+      ? `item-${active}`
+      : undefined;
   const isOpened = (item: Item) =>
     item.type === 'chat'
       ? !!opened &&
@@ -277,9 +293,9 @@ export function List({
         item.account === opened?.account &&
         item.found.jid === opened?.jid &&
         item.found.brief.id === opened.messageId;
-  /** `others` corrects its place for the headings above it, and `above` is the top of its block. */
-  const row = (item: Item, index: number, others: number, above: number) => {
-    if (item.type === 'heading' || item.type === 'note') return null;
+  /** `others` corrects its place for the headings above it, and `top` is its place in its block. */
+  const row = (item: Item, index: number, others: number, top: number) => {
+    if (item.type !== 'chat' && item.type !== 'found') return null;
     const part = partOf(parts, item);
     if (!part) return null;
     return (
@@ -292,7 +308,7 @@ export function List({
         aria-setsize={count}
         aria-posinset={index + 1 + others}
         style={{
-          top: layout.tops[index]! - above,
+          top,
           height: heights[item.type],
         }}
         onClick={() => pick(item)}
@@ -475,15 +491,54 @@ export function List({
                   {items
                     .slice(start, Math.min(end, last))
                     .map((item, offset) =>
-                      row(item, start + offset, before - from, top),
+                      row(
+                        item,
+                        start + offset,
+                        before - from,
+                        layout.tops[start + offset]! - top,
+                      ),
                     )}
                 </div>
               );
             })}
         </div>
+        {items[away]?.type === 'away' && (
+          <div className="away" role="presentation">
+            <button
+              type="button"
+              aria-expanded={items[away].open}
+              onClick={() => model.unfold(!model.unfolded)}
+            >
+              <Icon name="clock" />
+              {awayName} <span>{items[away].count}</span>
+              <Icon name={items[away].open ? 'menu' : 'forward'} />
+            </button>
+            {items[away].open && (
+              <div
+                className="block"
+                role="group"
+                aria-label={awayName}
+                style={{ height: (items.length - away - 1) * heights.chat }}
+              >
+                {items
+                  .slice(away + 1)
+                  .map((item, offset) =>
+                    row(
+                      item,
+                      away + 1 + offset,
+                      count - items.length,
+                      offset * heights.chat,
+                    ),
+                  )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {menu && (
         <Menu
+          // One menu can open another, which has not run anything yet.
+          key={menu.label}
           label={menu.label}
           items={menu.items}
           at={menu.at}
@@ -566,156 +621,5 @@ function Missing({ parts }: { parts: readonly Part[] }) {
               : 'Conta desconectada. A conversa aberta mostra o motivo.'
           } As conversas podem estar atrasadas.`}
     </p>
-  );
-}
-
-/** Without a name, the identifier is only in the hint: it tells two of them apart. */
-function Title({
-  jid,
-  title,
-  named,
-}: {
-  jid: string;
-  title: string;
-  named: boolean;
-}) {
-  return named ? (
-    <bdi className="title">{title}</bdi>
-  ) : (
-    <bdi className="title unnamed" title={jid}>
-      {title}
-    </bdi>
-  );
-}
-
-/** One is sent, two are delivered, two in color are read. */
-function Tick({ status }: { status: number | null }) {
-  const known: Record<number, [IconName, string, string?]> = {
-    0: ['alert', 'Não enviada', 'bad'],
-    1: ['clock', 'Enviando'],
-    2: ['sent', 'Enviada'],
-    3: ['delivered', 'Entregue'],
-  };
-  if (status === null || status < 0) return null;
-  const [name, label, tone = ''] = known[status] ?? [
-    'delivered',
-    'Lida',
-    'read',
-  ];
-  return <Icon name={name} label={label} tone={tone} />;
-}
-
-/** How many messages are unread, or only that some are. */
-function UnreadMark({ messages }: { messages: Unread | null }) {
-  if (!messages)
-    return <span className="mark" role="img" aria-label="Não lida" />;
-  const { count, more } = messages;
-  const words = count > 1 || more ? 'mensagens não lidas' : 'mensagem não lida';
-  return (
-    <span
-      className="mark counted"
-      role="img"
-      aria-label={`${count}${more ? ' ou mais' : ''} ${words}`}
-    >
-      {unreadText(messages)}
-    </span>
-  );
-}
-
-function Chat({
-  chat,
-  part: { account, model, writing, shipping, mutes },
-  opened,
-  waiting,
-}: {
-  chat: ChatRow;
-  part: Part;
-  /** The chat on screen, when it is of the same account. */
-  opened: Opened | null;
-  /** The person waits for an answer. */
-  waiting: boolean;
-}) {
-  const { jid, title, named } = chat;
-  const line = model.previewOf(chat);
-  const left = useSyncExternalStore(writing.subscribe, () =>
-    writing.left(chat.jids),
-  );
-  const muted = useSyncExternalStore(mutes.subscribe, () =>
-    mutes.has(account.account, chat.jids),
-  );
-  const recorded = useSyncExternalStore(recordings.subscribe, () =>
-    recordings.waits(account.account, chat.jids),
-  );
-  const refused = useSyncExternalStore(shipping.subscribe, () =>
-    shipping.refusedVoice(chat.jids),
-  );
-  // The open chat shows its own text box.
-  const open = !!opened && chat.jids.includes(opened.jid);
-  const draft = open ? null : left;
-  const unread = chat.unread === true;
-  return (
-    <>
-      <Avatar account={account.account} jid={jid} name={named ? title : null} />
-      <Title jid={jid} title={title} named={named} />
-      <time>{listTime(chat.shownAt, model.now)}</time>
-      {(recorded || refused) && !open ? (
-        <span className="preview">
-          <span className={refused ? 'draft bad' : 'draft'}>
-            {refused ? 'Não enviada:' : 'Rascunho:'}
-          </span>
-          <Icon name="audio" />
-          <bdi>Áudio</bdi>
-        </span>
-      ) : draft ? (
-        <span className="preview">
-          <span className={draft.refused ? 'draft bad' : 'draft'}>
-            {draft.refused ? 'Não enviada:' : 'Rascunho:'}
-          </span>
-          <bdi>{oneLine(draft.text)}</bdi>
-        </span>
-      ) : (
-        <span className={line.note ? 'preview note-text' : 'preview'}>
-          {line.agent && (
-            <Icon name="agent" label="Enviada por um agente" tone="agent" />
-          )}
-          <Tick status={tickOf(line.status, jid, account.readReceipts)} />
-          {line.icon && <Icon name={line.icon} />}
-          <bdi>
-            <Spans spans={line.text} />
-          </bdi>
-        </span>
-      )}
-      {(waiting || unread || muted || chat.pinnedAt !== null) && (
-        <span className="marks">
-          {waiting && <Wait since={chat.saidAt!} />}
-          {muted && <Icon name="muted" label="Silenciada" />}
-          {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
-          {unread && <UnreadMark messages={chat.unreadMessages} />}
-        </span>
-      )}
-    </>
-  );
-}
-
-function FoundMessage({ found, model }: { found: FoundRow; model: ListModel }) {
-  const { jid, brief, text, query } = found;
-  const { title, named, archived } = model.chatOf(jid);
-  return (
-    <>
-      <Title jid={jid} title={title} named={named} />
-      <time>{listTime(brief.timestamp, model.now)}</time>
-      <Found
-        brief={brief}
-        text={text}
-        query={query}
-        name={model.people.mentioned}
-        author={model.authorOf(found)}
-      />
-      {archived && (
-        <span className="filed">
-          <Icon name="archive" /> arquivada
-        </span>
-      )}
-    </>
   );
 }

@@ -3,6 +3,7 @@ import type { Doing } from './actions/doing.ts';
 import type { Writing } from './conversation/writing.ts';
 import type { Forwarding } from './forward/forwarding.ts';
 import type { Mutes } from './muting/mutes.ts';
+import type { Snoozes } from './snoozing/snoozes.ts';
 import type { Shipping } from './sending/shipping.ts';
 import type { IconName } from './list/icons.tsx';
 import type { ListModel } from './list/model.ts';
@@ -22,6 +23,7 @@ export type Part = {
   forwarding: Forwarding;
   /** Of every account: each chat is asked with its own. */
   mutes: Mutes;
+  snoozes: Snoozes;
 };
 
 /** What it takes to say which account it is. */
