@@ -37,10 +37,19 @@ define_class!(
             notification: &UNNotification,
             done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
+            let content = notification.request().content();
+            let sounds = content.sound().is_some();
+            // Without a sound, only the level tells one to be seen from a silent change. Before
+            // macOS 12 there is none, and it goes to the list alone.
+            let shows = sounds
+                || (content.respondsToSelector(sel!(interruptionLevel))
+                    && content.interruptionLevel() != UNNotificationInterruptionLevel::Passive);
             let mut options = UNNotificationPresentationOptions::List;
-            if notification.request().content().sound().is_some() {
-                options |= UNNotificationPresentationOptions::Banner
-                    | UNNotificationPresentationOptions::Sound;
+            if shows {
+                options |= UNNotificationPresentationOptions::Banner;
+            }
+            if sounds {
+                options |= UNNotificationPresentationOptions::Sound;
             }
             done.call((options,));
         }
@@ -117,9 +126,10 @@ impl Notifications {
         }
         content.setBody(&NSString::from_str(&notice.body));
         content.setThreadIdentifier(&NSString::from_str(&notice.account));
-        if notice.alert {
+        if notice.sound {
             content.setSound(Some(&UNNotificationSound::defaultSound()));
-        } else if content.respondsToSelector(sel!(setInterruptionLevel:)) {
+        }
+        if !notice.alert && content.respondsToSelector(sel!(setInterruptionLevel:)) {
             // Since macOS 12. Before, it changes with a banner, without a sound.
             content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
         }

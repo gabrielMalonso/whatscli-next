@@ -7,6 +7,8 @@ import {
   call,
   cancelMedia,
   holdClosing,
+  keepPreferences,
+  readPreferences,
   sendMedia,
   setMuted,
   setVisible,
@@ -25,6 +27,7 @@ import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
 import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
+import { dress, Preferences } from './settings/preferences.ts';
 import './theme.css';
 import './app.css';
 import './list/list.css';
@@ -75,23 +78,26 @@ subscribe(
   },
   closing.show,
   choices.open,
-).then(
-  () =>
-    root.render(
-      <StrictMode>
-        <App
-          accounts={accounts}
-          lists={lists}
-          choices={choices}
-          writings={writings}
-          shippings={shippings}
-          doings={doings}
-          forwardings={forwardings}
-          mutes={mutes}
-          closing={closing}
-        />
-      </StrictMode>,
-    ),
-  (reason: unknown) => root.render(<Problem reason={String(reason)} />),
-);
+)
+  .then(readPreferences)
+  .then(
+    (values) =>
+      root.render(
+        <StrictMode>
+          <App
+            accounts={accounts}
+            lists={lists}
+            choices={choices}
+            writings={writings}
+            shippings={shippings}
+            doings={doings}
+            forwardings={forwardings}
+            mutes={mutes}
+            preferences={new Preferences(values, keepPreferences, dress)}
+            closing={closing}
+          />
+        </StrictMode>,
+      ),
+    (reason: unknown) => root.render(<Problem reason={String(reason)} />),
+  );
 void setVisible(!document.hidden);

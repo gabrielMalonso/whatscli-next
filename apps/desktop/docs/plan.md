@@ -16,6 +16,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **Drafts live in memory only.** WhatsApp keeps them between runs; writing messages to disk here would be another decision.
 - **Notifications follow WhatsApp**: people and groups, with the text, which macOS then keeps on the disk; an account can hide it.
 - **Audio transcription is built in**, from the [WhatsApp Audio Transcriber](https://github.com/gabrielMalonso/whatsapp-audio-transcriber) (MIT). It sends audio to Groq, so it runs on a click, for voice messages only; the text lives in memory, and the key in a private file ([details](media.md#voice-messages-in-words)); automatic transcription, if added, is off by default and chosen per account.
+- **[The settings](settings.md) are of this app, on this computer.** They change how it looks and notifies, and nothing in WhatsApp. Without a choice, the app is as it was before them.
 - **The look is steered by use**, so the theme stays in one place: `src/theme.css`. It started from the measures and colors of WhatsApp Web in its dark theme. **Since 2026-12-29 the look and the motion no longer have to follow WhatsApp**: they follow the owner's taste. What the app does still follows WhatsApp wherever the owner has not decided otherwise. The look the owner approved then: the chats in [blocks with a heading](../README.md#the-chat-list), the conversation loose over a darker window with a light drawing of our own behind it, and one color of the app, `--main`, from which come the open chat, the owner's bubbles, the counts, the filter in use and the send button. Squircle corners, the state of each account and the blue bubbles of agents stay. The icons are those of [Lucide](https://lucide.dev), copied into `src/list/icons.tsx`, only the ones in use and without a dependency (asked by the owner on 2026-12-29; he has not reviewed this text yet).
 
 ## Shape
@@ -32,7 +33,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 3. **Acting**: first text, answers and drafts, then reactions, archive, read and unread, with the same guards and wording as the terminal interface.
 4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click. Then [sending files](conversation.md#photos-videos-audio-and-documents).
 5. **Audio transcription** on a click.
-6. **[Notifications](notifications.md)**, on macOS, and customization: colors, font size, spacing.
+6. **[Notifications](notifications.md)**, on macOS, and [the settings](settings.md): the color of the app, the rows of the list, and what notifies.
 
 Memory with two accounts open is measured at each step.
 
