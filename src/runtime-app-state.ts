@@ -15,7 +15,7 @@ type Source = {
     | 'transaction'
     | 'recordAppStateResponse'
     | 'recordAppStateChatAction'
-    | 'pins'
+    | 'chatPins'
     | 'stars'
   >;
   /** Writes what a socket observed, unless another one already replaced it. */
@@ -115,7 +115,7 @@ export function appStateEvidence({
       store.transaction(() => {
         for (const action of actions) store.recordAppStateChatAction(action);
         for (const { jid, pinned, timestamp } of pins)
-          store.pins.changed(jid, pinned, version, timestamp);
+          store.chatPins.changed(jid, pinned, version, timestamp);
         for (const star of stars)
           store.stars.changed(star, collection, version);
       }),

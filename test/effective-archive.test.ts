@@ -330,7 +330,7 @@ function storeFixture(unarchiveChats = true) {
         : { status }),
     });
   const ack = (messageId: string) =>
-    store.receipt({ remoteJid: group, id: messageId, fromMe: true }, 2);
+    store.recordReceipt({ remoteJid: group, id: messageId, fromMe: true }, 2);
   return { store, request, respond, ack };
 }
 
@@ -417,7 +417,7 @@ test('a CLI send never creates a chat, replaces an observed false, or applies wi
         { kind: 'send', jid: other, text: 'Fictional first' },
         'fictional-out-new',
       );
-      store.receipt(
+      store.recordReceipt(
         { remoteJid: other, id: 'fictional-out-new', fromMe: true },
         2,
       );

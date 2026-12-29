@@ -112,13 +112,13 @@ export function chatWrites({
   let pinning: Promise<unknown> = Promise.resolve();
   /** As WhatsApp Web does, or the chat would come back pinned. Never rejects. */
   async function unpinArchived(key: string, named: string): Promise<void> {
-    if (!store.pins.at(named)) return;
-    const jid = store.pins.recordJid(named);
+    if (!store.chatPins.at(named)) return;
+    const jid = store.chatPins.recordJid(named);
     const token = owner();
     const { status } = await sendChatPatch(
       key,
       chatModificationToAppPatch({ pin: false }, jid),
-      ({ version }) => store.pins.changed(jid, false, version, clock.now()),
+      ({ version }) => store.chatPins.changed(jid, false, version, clock.now()),
     ).catch(() => ({ status: 'unknown' }));
     if (token)
       persistAs(token, () =>
@@ -362,7 +362,7 @@ export function chatWrites({
           {
             ...sendPreparation,
             target: find,
-            patchJid: () => store.pins.recordJid(jid),
+            patchJid: () => store.chatPins.recordJid(jid),
           },
         );
       }
@@ -585,7 +585,7 @@ export function chatWrites({
             },
             {
               ...sendPreparation,
-              patchJid: () => store.pins.recordJid(jid),
+              patchJid: () => store.chatPins.recordJid(jid),
             },
           );
         if (!value || store.request(command.key)) return run();
@@ -678,7 +678,7 @@ export function chatWrites({
             const token = owner();
             if (token && command.command === 'mark-read' && command.value)
               persistAs(token, () =>
-                store.trackReadRange(command.key, half, {
+                store.cliReads.trackReadRange(command.key, half, {
                   lastMessageTimestamp: lastMessages.lastMessageTimestamp,
                   ids: (lastMessages.messages ?? []).flatMap(
                     ({ key }) => key?.id ?? [],

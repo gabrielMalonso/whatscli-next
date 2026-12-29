@@ -303,9 +303,9 @@ test('a receipt is worth more than the proof that nothing was sent', () => {
     notSent: 'upload-failed',
   });
   const key = { remoteJid: jid, id: 'FICTIONAL', fromMe: true };
-  store.receipt(key, proto.WebMessageInfo.Status.ERROR);
+  store.recordReceipt(key, proto.WebMessageInfo.Status.ERROR);
   assert.equal(store.request('photo-1')?.notSent, 'upload-failed');
-  store.receipt(key, proto.WebMessageInfo.Status.SERVER_ACK);
+  store.recordReceipt(key, proto.WebMessageInfo.Status.SERVER_ACK);
   assert.equal(store.request('photo-1')?.notSent, undefined);
   store.close();
 });

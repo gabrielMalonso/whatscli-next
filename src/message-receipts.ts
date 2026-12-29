@@ -1,6 +1,8 @@
 import { isJidGroup, jidNormalizedUser, toNumber } from 'baileys';
-import type { BaileysEventMap, Contact, WAMessageKey } from 'baileys';
+import type { BaileysEventMap, WAMessageKey } from 'baileys';
 import { chatKind, isLid } from './identity.js';
+import { ownJids } from './own-jids.js';
+import type { Account } from './own-jids.js';
 import type { StoreRecords } from './store-types.js';
 
 type Source = Pick<StoreRecords, 'statement'> & {
@@ -40,15 +42,13 @@ export class MessageReceipts {
   observe(
     { remoteJid: jid, id, fromMe }: WAMessageKey,
     receipt: Receipt,
-    me: Pick<Contact, 'id' | 'lid'> | undefined,
+    me: Account,
   ): void {
     if (!jid || !id || !fromMe || !receipt.userJid) return;
     const person = jidNormalizedUser(receipt.userJid);
-    const own = [me?.id, me?.lid].map(
-      (self) => self && jidNormalizedUser(self),
-    );
+    const own = ownJids(me);
     // Without both own JIDs, another device of the account could pass for a member.
-    if (!person || !own.every(Boolean) || own.includes(person)) return;
+    if (!person || own.length < 2 || own.includes(person)) return;
     // A receipt can name one device of the person.
     const chat = jidNormalizedUser(jid);
     if (chatKind(chat) === 'direct') {

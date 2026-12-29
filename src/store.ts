@@ -25,6 +25,7 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import { recordedResponse } from './app-state.js';
+import { ownJids } from './own-jids.js';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
 import { deletedKey } from './delete-message.js';
 import { newText } from './edit-message.js';
@@ -53,7 +54,6 @@ import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
   activityTimestamp,
-  chatUnreadSql,
   fold,
   incomingLevel,
   isIncomingUserMessage,
@@ -64,20 +64,20 @@ import {
   unreadWeight,
   withoutPinArrival,
 } from './store-classify.js';
+import { CliReads } from './store-cli-reads.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import { Contacts } from './store-contacts.js';
 import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
-import { ChatPins } from './store-pins.js';
+import { ChatPins } from './store-chat-pins.js';
 import { createSchema } from './store-schema.js';
 import { actsOnMessage, isSendOperation } from './store-types.js';
 import type {
   ActivitySource,
   ArchiveBasis,
   ChatExistence,
-  CliRead,
   ContactSummary,
   CounterFrontier,
   Joined,
@@ -190,7 +190,7 @@ export class Store {
     unstored: (jid, chat) => this.evidence.unstoredInState(jid, chat),
   });
 
-  readonly pins = new ChatPins({
+  readonly chatPins = new ChatPins({
     ...this.records,
     halves: (jid) => this.contacts.halves(jid),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
@@ -206,7 +206,17 @@ export class Store {
     unreadNumber: this.unreadNumber,
     latestIncoming: (jid) => this.history.latestIncoming(jid),
     lastMessage: (jid) => this.history.lastMessage(jid),
-    pins: this.pins,
+    chatPins: this.chatPins,
+  });
+  readonly cliReads = new CliReads({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    visibleMessage: (message) => this.stored.visibleMessage(message),
+    hasIncoming: (jid, id) => this.history.hasIncoming(jid, id),
+    unreadBasis: (jid) => this.chatViews.unreadBasis(jid),
+    evidence: this.evidence,
+    unreadNumber: this.unreadNumber,
+    setOrClear: (category, id, value) => this.setOrClear(category, id, value),
   });
 
   readonly ownSendActivity = new OwnSendActivity({
@@ -431,7 +441,7 @@ export class Store {
   }
 
   observeChatDeletion(jid: string): void {
-    this.dropCliRead(jid);
+    this.cliReads.dropCliRead(jid);
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     // A late receipt for a message from before the deletion reads nothing.
     // WhatsApp keeps one chat per person, under the LID: deleting it covers what
@@ -443,7 +453,7 @@ export class Store {
     );
     if (through > 0) this.set('chat-deleted-through', jid, through);
     this.unreadNumber.chatDeleted(jid, through);
-    this.pins.deleted(jid);
+    this.chatPins.deleted(jid);
     this.statement(
       `DELETE FROM values_store WHERE category='unstored-arrival' AND id>?1||' ' AND id<?1||'!'`,
     ).run(jid);
@@ -647,7 +657,7 @@ export class Store {
           'messages.delete',
         );
     } else if (request.operation.kind === 'pin')
-      this.pins.changed(
+      this.chatPins.changed(
         jid,
         request.operation.value,
         request.appStateResponse.version,
@@ -656,122 +666,7 @@ export class Store {
     else if (request.operation.kind === 'star') this.stars.accepted(request);
     else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
-    else this.acceptRead(request.key, jid, request.appStateResponse);
-  }
-
-  /**
-   * Remembers the range a `read` is about to send, so its acceptance can count
-   * as read. Not when the CLI knows of a counted incoming message the range
-   * cannot answer for: one counted or announced but not stored, or one without
-   * a timestamp. That read stays pending until an observation.
-   */
-  trackReadRange(
-    key: string,
-    jid: string,
-    range: {
-      lastMessageTimestamp?: Parameters<typeof toNumber>[0];
-      ids: string[];
-    },
-  ): void {
-    const timestamp = toNumber(range.lastMessageTimestamp ?? 0);
-    const unknown =
-      timestamp <= 0 ||
-      this.statement(
-        `SELECT 1 FROM values_store WHERE category='unstored-arrival'
-          AND id>?1||' ' AND id<?1||'!' LIMIT 1`,
-      ).get(jid) !== undefined ||
-      this.evidence.unstoredInState(jid).length > 0 ||
-      this.get<CounterFrontier>('counter-frontier', jid)?.ids.some(
-        (id) => !this.history.hasIncoming(jid, id),
-      ) ||
-      this.statement(
-        'SELECT json FROM messages WHERE jid=? AND from_me=0 AND timestamp<=0',
-      )
-        .all(jid)
-        .some(({ json }) =>
-          unreadWeight(this.stored.visibleMessage(decodeMessage(String(json)))),
-        ) ||
-      this.evidence.unstoredInPeer(jid, timestamp);
-    const arrival = Number(
-      this.statement(
-        'SELECT MAX(sequence) AS sequence FROM message_arrivals',
-      ).get()?.sequence ?? 0,
-    );
-    this.set(
-      'cli-read',
-      jid,
-      unknown
-        ? null
-        : ({ key, timestamp, ids: range.ids, arrival } satisfies CliRead),
-    );
-  }
-
-  /**
-   * As `acceptArchive`, for a `read`: the server stored the patch, and an
-   * observation often never follows. Other devices apply it only to the messages
-   * its range covers, so it counts only while `cli-read` still stands: nothing
-   * unread outside that range was seen since it was sent.
-   */
-  private acceptRead(
-    key: string,
-    jid: string,
-    response: { serverVersion: number; receivedAt: number },
-  ): boolean {
-    const pending = this.get<PendingChatState>('pending-chat', jid);
-    const read = this.get<CliRead>('cli-read', jid);
-    if (
-      !pending?.unread ||
-      pending.unread.superseded ||
-      // A newer intent or an observation has already dropped or replaced it.
-      read?.key !== key
-    )
-      return false;
-    const accepted = {
-      serverVersion: response.serverVersion,
-      at: response.receivedAt,
-    };
-    delete pending.unread;
-    this.setOrClear('pending-chat', jid, pending);
-    this.set('cli-read', jid, { ...read, accepted } satisfies CliRead);
-    this.unreadNumber.accepted(jid, read);
-    this.event('chat-read-effective', {
-      jid,
-      ...this.chatViews.unreadBasis(jid),
-    });
-    return true;
-  }
-
-  /**
-   * Ends this CLI's `read`: something it does not cover may be unread. Before
-   * the server's response, the intent stays pending; after it, the chat returns
-   * to what was observed, except that an older zero is no longer known to hold.
-   */
-  private dropCliRead(jid: string): void {
-    const accepted = this.chatViews.unreadBasis(jid);
-    this.set('cli-read', jid, null);
-    if (!accepted) return;
-    const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
-    delete sdkReported.unread;
-    this.setOrClear('sdk-chat-state', jid, sdkReported);
-    this.forgetObservedZero(jid);
-  }
-
-  private forgetObservedZero(jid: string): void {
-    this.statement(
-      `UPDATE chats SET json=json_set(json,'$.unreadCount',NULL,'$.markedAsUnread',NULL)
-        WHERE jid=? AND ${chatUnreadSql('json')}=0`,
-    ).run(jid);
-  }
-
-  private checkCliRead(message: WAMessage): void {
-    const jid = message.key.remoteJid;
-    if (!jid) return;
-    // A read answers for the whole person, whichever half the message is in.
-    for (const half of this.contacts.halves(jid)) {
-      const read = this.get<CliRead>('cli-read', half);
-      if (read && this.evidence.outsideRead(read, message))
-        this.dropCliRead(half);
-    }
+    else this.cliReads.acceptRead(request.key, jid, request.appStateResponse);
   }
 
   /**
@@ -797,7 +692,7 @@ export class Store {
         );
         if (live) this.unreadNumber.announced(message);
       }
-      this.checkCliRead(message);
+      this.cliReads.checkCliRead(message);
     }
   }
 
@@ -1168,7 +1063,7 @@ export class Store {
       ],
       peerPendingKeys,
     );
-    if (source === 'history') this.pins.history(jid, chat.pinned);
+    if (source === 'history') this.chatPins.history(jid, chat.pinned);
     // SDK event-buffer conditions are functions, not persisted state.
     delete merged.conditional;
     this.statement(
@@ -1211,7 +1106,7 @@ export class Store {
     this.set('read-reconciliation', event.jid, null);
     if (event.action.read) this.set('unread-marker', event.jid, null);
     else {
-      this.dropCliRead(event.jid);
+      this.cliReads.dropCliRead(event.jid);
       this.markUnread(event.jid, {
         source: 'app-state',
         at: timestamp ?? Date.now(),
@@ -1436,7 +1331,7 @@ export class Store {
       })
     )
       return;
-    this.forgetObservedZero(jid);
+    this.cliReads.forgetObservedZero(jid);
     this.set('chat-read-observation', jid, null);
     // Unknown here does not hide an unread state known from the other half.
     if (!this.chatViews.chatView(jid)?.unread)
@@ -1585,40 +1480,6 @@ export class Store {
       }
       if (receipts.size) this.event('own-read-receipts-repaired', counts);
       this.set('store-repair', marker, { at: Date.now(), ...counts });
-    });
-  }
-
-  /**
-   * One-off repair, run once per data directory when the runtime starts: puts
-   * in effect the `read` patches the server accepted while an older build kept
-   * them pending, through `acceptRead`. A chat wrongly shown as read hides a
-   * message, so any doubt leaves the intent pending. One transaction with its
-   * completion marker; sends nothing. The journal gets the counts per reason,
-   * never a chat.
-   */
-  repairAcceptedReads(): void {
-    const marker = 'accepted-reads';
-    if (this.get<unknown>('store-repair', marker) !== undefined) return;
-    this.transaction(() => {
-      const candidates = this.evidence
-        .acceptedIntents('unread')
-        .filter(({ intent }) => !intent.value);
-      const ranges = this.evidence.journaledReadRanges(candidates);
-      const doubts = this.evidence.acceptedReadDoubts(candidates, ranges);
-      const skipped: Record<string, number> = {};
-      let accepted = 0;
-      for (const { jid, intent, response } of candidates) {
-        let doubt = doubts.get(jid);
-        if (!doubt) {
-          this.trackReadRange(intent.key, jid, ranges.get(intent.key)!);
-          if (this.acceptRead(intent.key, jid, response)) accepted++;
-          else doubt = 'unknown-message';
-        }
-        if (doubt) skipped[doubt] = (skipped[doubt] ?? 0) + 1;
-      }
-      const result = { accepted, skipped };
-      if (candidates.length) this.event('accepted-reads-repaired', result);
-      this.set('store-repair', marker, { at: Date.now(), ...result });
     });
   }
 
@@ -1775,7 +1636,7 @@ export class Store {
     if (previous?.message && !message.message)
       merged.message = previous.message;
     // A late receipt, an older copy or the SDK's own return cannot take back an
-    // observed acknowledgment, as in receipt().
+    // observed acknowledgment, as in `recordReceipt`.
     if (
       previous?.status != null &&
       previous.status >= proto.WebMessageInfo.Status.SERVER_ACK &&
@@ -1846,7 +1707,7 @@ export class Store {
       this.history.recordArrival(jid, id, participantSlot, level);
       this.set('unstored-arrival', `${jid} ${id}`, null);
     }
-    this.checkCliRead(merged);
+    this.cliReads.checkCliRead(merged);
     if (previousRow)
       this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
         Number(previousRow.rowid),
@@ -1875,7 +1736,7 @@ export class Store {
       });
     }
     if (message.status !== null && message.status !== undefined)
-      this.receipt(message.key, message.status);
+      this.recordReceipt(message.key, message.status);
     // Its acceptance may have arrived first. After the receipt above, which may
     // establish the chat.
     if (fromMe && !chatObserved && !previousRow)
@@ -1963,7 +1824,7 @@ export class Store {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }
-    // One of this CLI takes effect in `receipt`, from its intent, once accepted.
+    // One of this CLI takes effect in `applyAccepted`, from its intent, once accepted.
     if (this.ownSendActivity.change(envelope.key, 'edit')) {
       this.stored.hideEdit(envelope.key);
       return;
@@ -1988,7 +1849,7 @@ export class Store {
     }
     const me = this.get<Pick<AuthenticationCreds, 'me'>>('auth', 'creds')?.me;
     const jids = envelope.key.fromMe
-      ? [me?.id, me?.lid]
+      ? ownJids(me)
       : isPn(envelope.key.remoteJid ?? '') ||
           isLid(envelope.key.remoteJid ?? '')
         ? [envelope.key.remoteJid, envelope.key.remoteJidAlt]
@@ -2075,7 +1936,7 @@ export class Store {
         this.stored.markDeleted(message.key, 'revoke');
       return;
     }
-    // One of this CLI takes effect in `receipt`, once the server accepts it.
+    // One of this CLI takes effect in `applyAccepted`, once the server accepts it.
     if (
       this.ownSendActivity.change(message.key, 'delete')?.acceptance ===
       'unknown'
@@ -2125,7 +1986,7 @@ export class Store {
           id: key.id ?? null,
           reason: 'unverified-revoke-notification',
         });
-        if (update.status != null) this.receipt(key, update.status);
+        if (update.status != null) this.recordReceipt(key, update.status);
         return;
       }
       this.stored.deleteStored(key, 'revoke', Date.now(), update.key?.id);
@@ -2144,7 +2005,7 @@ export class Store {
       }
       // Also records the status as a receipt.
       this.observeMessage(merged, false);
-    } else if (update.status != null) this.receipt(key, update.status);
+    } else if (update.status != null) this.recordReceipt(key, update.status);
   }
 
   request(key: string): RequestRecord | undefined {
@@ -2161,7 +2022,12 @@ export class Store {
     );
   }
 
-  receipt(named: WAMessageKey, status: number): void {
+  /**
+   * What a receipt proves about the request that sent the message: accepted,
+   * refused, delivered or read. The first acceptance also puts in effect what
+   * was asked (`applyAccepted`).
+   */
+  recordReceipt(named: WAMessageKey, status: number): void {
     const key = receiptChat(named);
     if (key.fromMe !== true || !key.id || !key.remoteJid) return;
     if (
@@ -2195,36 +2061,50 @@ export class Store {
       // Only the first acknowledgment: a later receipt cannot recreate a chat
       // whose deletion was observed after the send.
       if (accepted || request.acceptance !== 'server-ack') continue;
-      if (request.operation.kind === 'delete' && request.target)
-        this.stored.deleteStored(
-          deletedKey(request.target),
-          'revoke',
-          Date.now(),
-          key.id,
-        );
-      if (request.operation.kind === 'edit' && request.target) {
-        const target = deletedKey(request.target);
-        const original = this.stored.message(target);
-        if (original?.message)
-          this.applyMessageEdit(
-            target,
-            original,
-            newText(request.operation),
-            request.operation.at,
-          );
-      }
-      const pin = acceptedPin(request, destination);
-      if (pin && !this.stored.message(pin.key)) this.observeMessage(pin, false);
-      if (request.route?.status === 'proven')
-        this.establishRouteChat(
-          request.key,
-          key.id,
-          request.operation.jid,
-          request.route,
-        );
-      this.unarchiveForOwnSend(request.key, destination, key.id);
-      this.ownSendActivity.accepted(destination, key.id);
+      this.applyAccepted(request, destination, key.id);
     }
+  }
+
+  /**
+   * Puts in effect what the server just accepted, once for each request: the
+   * deletion, the edit or the pin, the chat of a proven route, and what a send
+   * does to its chat. In this order: the
+   * unarchive and the activity need the chat to exist.
+   */
+  private applyAccepted(
+    request: RequestRecord,
+    destination: string,
+    messageId: string,
+  ): void {
+    if (request.operation.kind === 'delete' && request.target)
+      this.stored.deleteStored(
+        deletedKey(request.target),
+        'revoke',
+        Date.now(),
+        messageId,
+      );
+    if (request.operation.kind === 'edit' && request.target) {
+      const target = deletedKey(request.target);
+      const original = this.stored.message(target);
+      if (original?.message)
+        this.applyMessageEdit(
+          target,
+          original,
+          newText(request.operation),
+          request.operation.at,
+        );
+    }
+    const pin = acceptedPin(request, destination);
+    if (pin && !this.stored.message(pin.key)) this.observeMessage(pin, false);
+    if (request.route?.status === 'proven')
+      this.establishRouteChat(
+        request.key,
+        messageId,
+        request.operation.jid,
+        request.route,
+      );
+    this.unarchiveForOwnSend(request.key, destination, messageId);
+    this.ownSendActivity.accepted(destination, messageId);
   }
 
   /** An SDK-observed message establishes the conversation independently. */

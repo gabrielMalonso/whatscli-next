@@ -10,6 +10,7 @@ import { isLid } from '../src/identity.js';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
+import { CliReads } from '../src/store-cli-reads.js';
 import { Store } from '../src/store.js';
 import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
 
@@ -768,7 +769,7 @@ async function before(
   live: (f: Live) => unknown,
   edit: (store: Store) => void = () => undefined,
 ) {
-  const old = Store.prototype as unknown as Record<string, () => unknown>;
+  const old = CliReads.prototype as unknown as Record<string, () => unknown>;
   const { acceptRead } = old;
   old.acceptRead = () => false;
   const f = fixture();

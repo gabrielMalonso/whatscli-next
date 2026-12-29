@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActionCommand } from '../bridge.ts';
 import { Doing } from '../actions/doing.ts';
-import { menuOf, starring } from './menu.ts';
-import { readMessages } from './message.ts';
+import { menuOf, pinnedMenu, starring } from './menu.ts';
+import { pinKey, readMessages } from './message.ts';
 
 const jid = '12025550101@s.whatsapp.net';
 const [plain, starred, waiting] = readMessages(
@@ -32,6 +32,7 @@ function setup() {
     online: true,
     doing,
     changing: doing.changing(),
+    pinned: new Set<string>(),
     reread: async () => {},
   };
   return { asked, acting };
@@ -47,6 +48,7 @@ test('the star of the menu does the reverse of what the message has', () => {
       onReply: nothing,
       onForward: nothing,
       onKey: nothing,
+      onPin: nothing,
       onEdit: nothing,
       onDelete: nothing,
     })
@@ -57,10 +59,11 @@ test('the star of the menu does the reverse of what the message has', () => {
     answer,
     copy,
     forward,
+    'Fixar',
     'Favoritar',
     'Apagar',
   ]);
-  assert.equal(labels(starred)[3], 'Desfavoritar');
+  assert.equal(labels(starred)[4], 'Desfavoritar');
   assert.ok(!labels(waiting).includes('Favoritar'));
 });
 
@@ -82,4 +85,91 @@ test('several are starred, and unstarred only when all of them are', async () =>
   assert.equal(starring([starred, waiting], acting), null);
   // Nothing is chosen yet.
   assert.equal(starring([], acting)!.label, 'Favoritar');
+});
+
+test('a pinned message is unpinned from its menu and from the bar, in a group with its author', async () => {
+  const { asked, acting } = setup();
+  const [group, author] = ['120363000000000001@g.us', '900000001@lid'];
+  const [one] = readMessages(
+    [
+      {
+        id: 'g',
+        jid: group,
+        participant: author,
+        contentType: 'conversation',
+        text: 'Oi',
+        timestamp: 2,
+      },
+    ],
+    group,
+  );
+  const inGroup = {
+    ...acting,
+    chat: { ...acting.chat, jids: [group] },
+    pinned: new Set([pinKey(one!)]),
+  };
+  const nothing = () => {};
+  const menu = menuOf(one!, inGroup, {
+    copied: null,
+    onInfo: nothing,
+    onReply: nothing,
+    onForward: nothing,
+    onKey: nothing,
+    onPin: () => assert.fail('it is pinned already'),
+    onEdit: nothing,
+    onDelete: nothing,
+  });
+  const bar = pinnedMenu(one!, inGroup, nothing);
+  assert.deepEqual(
+    bar.map(({ label }) => label),
+    ['Desafixar', 'Ir para a mensagem'],
+  );
+  for (const items of [menu, bar]) {
+    items.find(({ label }) => label === 'Desafixar')!.run();
+    await new Promise(setImmediate);
+    const { key: _, ...command } = asked.pop()!;
+    assert.deepEqual(command, {
+      command: 'pin-message',
+      jid: group,
+      target: { id: 'g', fromMe: false, participant: author },
+      value: false,
+      waitAckMs: 5000,
+    });
+    // This runtime confirms nothing here, so the next one starts anew.
+    acting.doing.pinsSeen([group], new Set());
+  }
+});
+
+test('a message stored twice is pinned in both, and one of the account is another', () => {
+  const { acting } = setup();
+  const lid = '900000001@lid';
+  const row = {
+    contentType: 'conversation',
+    text: 'Oi',
+    timestamp: 2,
+    id: 'd',
+  };
+  const [copy, own] = readMessages([row, { ...row, fromMe: true }], lid);
+  const [listed] = readMessages([row], jid);
+  const inBoth = {
+    ...acting,
+    chat: { ...acting.chat, jids: [jid, lid] },
+    pinned: new Set([pinKey(listed!)]),
+  };
+  const nothing = () => {};
+  const labels = [copy, own].map((message) =>
+    menuOf(message!, inBoth, {
+      copied: null,
+      onInfo: nothing,
+      onReply: nothing,
+      onForward: nothing,
+      onKey: nothing,
+      onPin: nothing,
+      onEdit: nothing,
+      onDelete: nothing,
+    })
+      .map(({ label }) => label)
+      .filter((label) => /ixar$/.test(label)),
+  );
+  assert.deepEqual(labels, [['Desafixar'], ['Fixar']]);
 });
