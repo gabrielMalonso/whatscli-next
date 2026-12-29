@@ -33,8 +33,8 @@ export type Scene = {
   messages: () => readonly Message[];
   /** Opens a photo or a document over the window. */
   open: (message: Message) => void;
-  /** Asks for the key of Groq, or offers to change the one there is. */
-  askKey: (known: 'missing' | 'kept') => void;
+  /** Goes to the settings of the transcription, for a key of Groq. */
+  askKey: () => void;
   copy: (text: string) => void;
   /** Goes to a message of the chat, from a list apart from it. */
   go?: (messageId: string) => void;

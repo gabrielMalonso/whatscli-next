@@ -79,6 +79,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-open-link',
         'allow-transcribe',
         'allow-set-groq-key',
+        'allow-has-groq-key',
         'allow-set-muted',
         'allow-preferences',
         'allow-set-preferences',

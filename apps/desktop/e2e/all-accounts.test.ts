@@ -7,6 +7,7 @@ import {
   fits,
   lastRow,
   messageWith,
+  search,
 } from './support/conversation.ts';
 import { choose } from './support/files.ts';
 import { scenario } from './support/scenario.ts';
@@ -19,7 +20,14 @@ const all = 'Todas as contas';
 
 /** Opens her chat of that account, and waits for the text box to be of that account too. */
 async function openHers(page: Page, account: string): Promise<void> {
-  await page.click('option', new RegExp(`^${vera} .*${account}$`));
+  // Answered, she is below everyone who waits, in both accounts. The search stays from one opening
+  // to the next, and files that wait keep the keyboard.
+  const row = new RegExp(`^${vera} .*${account}$`);
+  const { shown } = await until('the rows', async () => ({
+    shown: (await page.all('option', row)).length > 0,
+  }));
+  if (!shown) await search(page, vera);
+  await page.click('option', row);
   await until(`the text box of ${account}`, () =>
     page.run(
       (account) =>
@@ -274,7 +282,9 @@ scenario(
     assert.equal(await page.sees('Combinado, livraria!', panel), false);
     await fits(page);
     const searches = (account: typeof first) =>
-      account.commands.filter(({ command }) => command === 'search').length;
+      account.commands.filter(
+        ({ command, query }) => command === 'search' && query === 'combinado,',
+      ).length;
     assert.deepEqual([searches(first), searches(second) > 0], [0, true]);
   },
 );
@@ -286,6 +296,7 @@ scenario(
     await second.receive('Clube', 'Sábado tem balão');
     const page = await world.open();
     await chooseAccount(page, all);
+    await search(page, 'Sábado tem');
     await page.click('option', /Sábado tem balão/);
     await inConversation(page, 'Clube do Balão');
     await page.click('button', 'Clube do Balão');

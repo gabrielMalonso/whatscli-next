@@ -277,6 +277,12 @@ fn set_groq_key(shell: State<'_, Shell>, key: Option<&str>) -> Result<(), Failur
     Ok(())
 }
 
+/// Whether a key of Groq is kept, for the settings: never the key itself.
+#[tauri::command]
+fn has_groq_key(shell: State<'_, Shell>) -> Result<bool, Failure> {
+    Ok(shell.transcriber.has_key()?)
+}
+
 /// Mutes a chat for the notifications of this app alone, or unmutes it. Returns every muted one.
 #[tauri::command]
 fn set_muted(
@@ -666,6 +672,7 @@ fn main() {
             open_link,
             transcribe,
             set_groq_key,
+            has_groq_key,
             set_muted,
             preferences,
             set_preferences,

@@ -246,6 +246,13 @@ export const transcribe = (
 export const setGroqKey = (key: string | null): Promise<void> =>
   invoke('set_groq_key', { key });
 
+/** A page of the web, in the browser. Only on a click; the Rust side checks the address. */
+export const openAddress = (address: string): Promise<void> =>
+  invoke('open_link', { address });
+
+/** Whether a key is kept. It never says which. */
+export const hasGroqKey = (): Promise<boolean> => invoke('has_groq_key');
+
 /** A chat that the owner muted here. Neither WhatsApp nor the runtime knows. */
 export type Mute = {
   account: string;
