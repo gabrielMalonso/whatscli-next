@@ -25,4 +25,8 @@ test('the times offered are all to come, each one once', () => {
     offered(new Date(2027, 0, 4, 0, 10)).at(-1),
     'Segunda: 11/01, 9:00',
   );
+  // The menu says the date only then, at any hour of that Monday.
+  const detail = (now: Date) => timesFrom(now).at(-1)!.detail;
+  assert.equal(detail(new Date(2026, 11, 29, 14, 5)), '9:00');
+  assert.equal(detail(new Date(2027, 0, 4, 23, 0)), '11/01, 9:00');
 });

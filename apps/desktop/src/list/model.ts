@@ -527,8 +527,7 @@ export class ListModel {
       const above = new Set(first.flatMap(({ jids }) => jids));
       const rest = pages.rows.filter(
         (chat) =>
-          !chat.jids.some((jid) => above.has(jid)) &&
-          (this.filter === 'archived' || !this.isAway(chat)),
+          !chat.jids.some((jid) => above.has(jid)) && !this.isAway(chat),
       );
       const snoozed = waits ? [] : this.snoozed;
       const away: Item[] = snoozed.length
@@ -656,7 +655,12 @@ export class ListModel {
     this.visibleFound = seen.flatMap((item) =>
       item.type === 'found' ? [item.found] : [],
     );
-    const jids = new Set(this.visible.map(({ jid }) => jid));
+    // Also folded, their number says how many are still away.
+    const jids = new Set(
+      [...this.visible, ...this.snoozed.map(({ chat }) => chat)].map(
+        ({ jid }) => jid,
+      ),
+    );
     if (this.pool) {
       this.pool.look(jids, Infinity);
       if (end > items.length - ahead) {

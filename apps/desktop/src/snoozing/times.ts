@@ -1,5 +1,5 @@
-/** What is offered: when each one is, in the time of this computer. */
-export type Time = { label: string; at: Date };
+/** What is offered. `detail` is the hour here, and the date too when the label does not tell it. */
+export type Time = { label: string; at: Date; detail: string };
 
 const tonight = 20;
 const morning = 9;
@@ -11,16 +11,22 @@ export function timesFrom(now: Date): Time[] {
     new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour);
   const toMonday = (monday - now.getDay() + 7) % 7 || 7;
   const night = on(0, tonight);
-  return [
+  const times = [
     { label: 'Daqui a 1 hora', at: new Date(now.getTime() + 3_600_000) },
     ...(night > now ? [{ label: 'Hoje à noite', at: night }] : []),
     { label: 'Amanhã', at: on(1, morning) },
     // On a Sunday it is tomorrow.
     ...(toMonday > 1 ? [{ label: 'Segunda', at: on(toMonday, morning) }] : []),
   ];
+  return times.map(({ label, at }) => ({
+    label,
+    at,
+    // On a Monday, it is the one after.
+    detail: day(at) - day(now) === 7 ? backAt(at, now) : hourOf(at),
+  }));
 }
 
-export const hourOf = (at: Date): string =>
+const hourOf = (at: Date): string =>
   `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`;
 
 const day = (at: Date) =>

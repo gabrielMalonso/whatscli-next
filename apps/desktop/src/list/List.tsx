@@ -20,7 +20,7 @@ import { writable } from '../conversation/address.ts';
 import { tickOf } from '../conversation/people.ts';
 import { composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
-import { backAt, hourOf, timesFrom } from '../snoozing/times.ts';
+import { backAt, timesFrom } from '../snoozing/times.ts';
 import '../snoozing/snoozing.css';
 import { Avatar } from './Avatar.tsx';
 import { awayName, blocksOf } from './blocks.ts';
@@ -644,14 +644,10 @@ function snoozeItems(
   chat: ChatRow,
   { account, doing, snoozes }: Part,
 ): MenuItem[] {
-  return timesFrom(new Date()).map(({ label, at }) => ({
+  return timesFrom(new Date()).map(({ label, at, detail }) => ({
     icon: 'clock',
     label,
-    // The days are in the label, but of a Monday that is not this week's.
-    detail:
-      at.getTime() - Date.now() > 6.5 * 86_400_000
-        ? backAt(at, new Date())
-        : hourOf(at),
+    detail,
     hint: chat.jid.endsWith('@g.us')
       ? 'Volta antes se alguém escrever'
       : 'Volta antes se a pessoa escrever',
@@ -702,21 +698,6 @@ function chatItems(
       ]
     : [];
   const away = snoozes.until(account.account, chat) !== null;
-  // Without the newest incoming message, nobody would know that another one came.
-  const later: MenuItem[] =
-    writable(chat.jid) &&
-    chat.archived !== true &&
-    chat.latestIncoming !== undefined
-      ? [
-          {
-            icon: away ? 'back' : 'clock',
-            label: away ? 'Trazer de volta' : 'Adiar',
-            run: away
-              ? () => void snoozes.set(account.account, chat, null, doing)
-              : onSnooze,
-          },
-        ]
-      : [];
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -727,7 +708,18 @@ function chatItems(
         label: archive ? 'Arquivar' : 'Desarquivar',
         run: mark('archive', archive),
       },
-      ...later,
+      // An archived chat is not in the list.
+      ...(archive
+        ? [
+            {
+              icon: away ? ('back' as const) : ('clock' as const),
+              label: away ? 'Trazer de volta' : 'Adiar',
+              run: away
+                ? () => void snoozes.set(account.account, chat, null, doing)
+                : onSnooze,
+            },
+          ]
+        : []),
       ...pins,
       ...sounds,
       {

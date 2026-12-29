@@ -5,6 +5,8 @@
   max-height: 60%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Below its heading. */
+  scroll-padding-top: var(--row-heading);
   padding: 0 var(--space) var(--space);
   background: var(--background);
 
