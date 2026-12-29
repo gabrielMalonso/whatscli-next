@@ -6,6 +6,7 @@ import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { SaveFile } from './Document.tsx';
 import { duration, ratioOf } from './look.ts';
+import type { Size } from './look.ts';
 import {
   Arriving,
   Failure,
@@ -36,6 +37,8 @@ export function Video({
   // `keep`: asked for, and the person went on reading, so it comes but does not start.
   const [asked, ask] = useState<'no' | 'play' | 'keep'>(start ? 'play' : 'no');
   const [broken, setBroken] = useState(false);
+  /** Its size as the player found it, when the message does not say. */
+  const [found, setFound] = useState<Size | null>(null);
   /** Where it was, in seconds, for coming back to it. */
   const timeRef = useRef(0);
   const file = useFile(message, 'video', asked !== 'no');
@@ -50,9 +53,9 @@ export function Video({
   }, [near, files, key]);
 
   const url = near && asked !== 'no' && file?.state === 'ready' && file.url;
+  const said = media.width && media.height;
   const style = {
-    '--ratio':
-      message.contentType === 'ptvMessage' ? 1 : ratioOf(message.media!),
+    '--ratio': ratioOf((!said && found) || media),
   } as CSSProperties;
   const { thumbnail, animated, seconds, bytes } = media;
   // At once, so that the player is made during the click.
@@ -70,6 +73,7 @@ export function Video({
           gif={animated}
           start={asked === 'play'}
           timeRef={timeRef}
+          onSize={setFound}
           onBroken={() => setBroken(true)}
         />
       )}
@@ -145,6 +149,7 @@ function Playing({
   gif,
   start,
   timeRef,
+  onSize,
   onBroken,
 }: {
   /** Null while the file comes. */
@@ -152,6 +157,7 @@ function Playing({
   gif: boolean;
   start: boolean;
   timeRef: { current: number };
+  onSize: (size: Size) => void;
   onBroken: () => void;
 }) {
   /** Tab goes on to the controls, and there the keys are theirs. */
@@ -211,7 +217,9 @@ function Playing({
       disableRemotePlayback
       controlsList="nodownload noremoteplayback"
       onLoadedMetadata={(event) => {
-        event.currentTarget.currentTime = timeRef.current;
+        const video = event.currentTarget;
+        video.currentTime = timeRef.current;
+        onSize({ width: video.videoWidth, height: video.videoHeight });
       }}
       onTimeUpdate={(event) => {
         // Loading it again tells of 0 before anything is there.
