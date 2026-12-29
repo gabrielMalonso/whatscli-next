@@ -29,7 +29,7 @@ const lid = '900000000000201@lid';
 const group = '120363000000000077@g.us';
 const bob = '900000000000202@lid';
 const base = 1700000000;
-const { ERROR, SERVER_ACK, DELIVERY_ACK } = proto.WebMessageInfo.Status;
+const { ERROR, SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
 
 const text = (
   jid: string,
@@ -672,10 +672,12 @@ test("the server's answer accepts a send in any chat, before anyone receives it"
       assert.equal(early.acceptance, 'server-ack');
       assert.equal((await row(jid, early.messageId!))?.status, 2);
     }
-    answer = (id) => f.status(lid, id, DELIVERY_ACK);
-    const received = await f.send(words(lid, 'received'));
-    answer = undefined;
-    assert.equal((await row(lid, received.messageId!))?.status, DELIVERY_ACK);
+    for (const status of [DELIVERY_ACK, READ]) {
+      answer = (id) => f.status(lid, id, status);
+      const { messageId } = await f.send(words(lid, `early ${status}`));
+      answer = undefined;
+      assert.equal((await row(lid, messageId!))?.status, status);
+    }
     // A quiet phone sends no receipt for a reaction, so this answer can be its only evidence.
     for (const jid of [group, lid]) {
       const key = `react ${jid}`;
