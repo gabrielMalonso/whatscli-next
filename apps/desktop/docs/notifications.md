@@ -28,9 +28,24 @@ It counts the unread chats of the main list, in all the accounts. When something
 | `name` | The person or group, and "Nova mensagem"      |
 | `off`  | None. The number still counts the account     |
 
+The person has the same choice, and more, for all the accounts together, in [the settings](settings.md) of the app. An account says the least of the two: with the text hidden in one place, the other does not show it.
+
 **macOS keeps the notifications it shows in a database of its own on the disk, with their text.** `name` avoids that: then only the name is there. The owner accepted this exception to writing nothing of a message to the disk ([decision](../../../docs/decisions.md#scope)). The app itself writes and logs nothing.
 
 System Settings › Notifications decides the rest: whether the app may notify, sounds, and whether the text shows while the screen is locked.
+
+## In the settings
+
+They are of this app, on this computer. Without a choice, it notifies as described above. The number on the icon never changes with them.
+
+- **Notificações**: off, nothing notifies in any account, and what was on show goes.
+- **Texto**: off, only who wrote. The notifications on show, which can have a text, go too.
+- **Som**: off, the banner still shows. Before macOS 12, it does not show while the window has the keyboard.
+- **Grupos**: off, no group notifies, not even a mention of you.
+- **Silêncio**: from one whole hour to another, by the clock of the computer, also past midnight. What arrives then is not notified later.
+- **Conversas silenciadas**: the muted chats of every account and until when, with "Reativar". Their names come from the runtime, because `muted.json` has none: while an account is down, its row says so. With none, they are not there.
+
+As with a muted chat, a notification that was there before a silence, or before groups were turned off, stays until it is read, and follows an edit without a sound.
 
 ## Muting a chat
 
@@ -43,9 +58,10 @@ System Settings › Notifications decides the rest: whether the app may notify, 
 
 ## How it works
 
-- `crates/bridge/src/news.rs` decides, from what `journal.rs` reads, and `wording.rs` says it. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
+- `crates/bridge/src/news.rs` decides, from what `journal.rs` reads. `telling.rs` reads the messages, and `wording.rs` says them. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
 - `src-tauri/src/notify.rs` talks to macOS (`UNUserNotificationCenter`). It has all the code that Rust cannot check. Tauri's own plugin cannot replace, group or withdraw a notification there.
 - `muted.rs` keeps the muted chats, and `news.rs` asks it before it reads what arrived, so it holds while the window is hidden.
+- `preferences.rs` keeps what was chosen in the settings, and `news.rs` asks it as it tells each notification.
 - The page only says which chat is on screen (`set_open_chat`) and which one to mute (`set_muted`), and hears which one to open. It has no permission over notifications.
 
 A hidden window reads the journal every 10 seconds, so a notification can take that long.

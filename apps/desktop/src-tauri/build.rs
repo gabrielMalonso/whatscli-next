@@ -13,6 +13,8 @@ fn main() {
         "transcribe",
         "set_groq_key",
         "set_muted",
+        "preferences",
+        "set_preferences",
         "set_visible",
         "set_waiting",
         "set_open_chat",
