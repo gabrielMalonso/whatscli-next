@@ -1,6 +1,7 @@
 /**
  * Rules that the CLI, the terminal interface and the desktop app share. Each one stops a mistake
- * that the compiler accepts, and its message says what to do instead, for a person or an agent.
+ * that the compiler accepts. The messages written here say what to do instead, for a person or
+ * an agent.
  * A second `no-restricted-syntax` replaces the first one, so each block lists all it needs.
  */
 export const casts = {
@@ -19,25 +20,28 @@ export const leftOut = [
       '`only` does nothing here, or leaves the other tests out. To run one test, use `--test-name-pattern`.',
   },
   {
-    selector: called('skip'),
+    selector: `:matches(${called('skip')}, ${called('todo')})`,
     message:
       'A test that does not run protects nothing. Correct it, or give the condition and the reason: `skip: condition && "why"`.',
   },
 ];
 
-const disables = /^\s*eslint-disable/;
-const complete = /^\s*eslint-disable(-next-line|-line)?\s+[@\w][^]*?\s--\s+\S/;
+/** `eslint-disable RULE`, on a line or a file. ESLint reads `eslint RULE: "off"` only in a block. */
+const exception = ({ type, value }) =>
+  /^\s*eslint-disable/.test(value) ||
+  (type === 'Block' && /^\s*eslint\s/.test(value));
+const complete = /^\s*eslint(-disable\S*)?\s+[@\w][^]*?\s--\s+\S/;
 
 /** An exception names its rule and says why, or the next reader cannot tell if it still holds. */
 const reasons = {
   create: (context) => ({
     Program() {
-      for (const { value, loc } of context.sourceCode.getAllComments())
-        if (disables.test(value) && !complete.test(value))
+      for (const comment of context.sourceCode.getAllComments())
+        if (exception(comment) && !complete.test(comment.value))
           context.report({
             // Before the first line, where the comment itself cannot turn this off.
             loc: { line: 0, column: 0 },
-            message: `Line ${loc.start.line}: name the rule and give the reason: \`eslint-disable-next-line RULE -- why\`.`,
+            message: `Line ${comment.loc.start.line}: name the rule and give the reason: \`eslint-disable-next-line RULE -- why\`.`,
           });
     },
   }),
@@ -69,7 +73,7 @@ export const everywhere = {
     { considerDefaultExhaustiveForUnions: true },
   ],
   // What is left to do is an issue, where it is seen.
-  'no-warning-comments': ['error', { location: 'start' }],
+  'no-warning-comments': ['error', { location: 'anywhere' }],
   // Injected arguments and object-rest omissions are intentional in I/O fixtures.
   '@typescript-eslint/no-unused-vars': [
     'error',
