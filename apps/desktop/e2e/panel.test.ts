@@ -70,6 +70,7 @@ scenario(
     await backToGroup();
     const search = await page.find('searchbox', 'Pesquisar membros');
     await page.run((box) => (box as unknown as HTMLElement).focus(), search);
+    await page.find('button', /^Baronesa Abacate Admin/);
     await page.type('0124');
     await page.gone('button', /^Baronesa Abacate Admin/);
     await page.click('button', '+1 202 555-0124');
@@ -87,7 +88,18 @@ scenario(
       (box) => (box as unknown as HTMLInputElement).select(),
       await page.find('searchbox', 'Pesquisar membros'),
     );
-    await page.type('pipa');
+    // Without the search, the last ones are far down, and so is the place to go back to.
+    await page.run(() => document.execCommand('delete'));
+    const place = () =>
+      page.run(() => document.querySelector('.panel .body')!.scrollTop);
+    await page.run(() => {
+      document.querySelector('.panel .body')!.scrollTop = 120;
+    });
+    const before = await place();
+    assert.ok(before > 0);
+    await page.click('button', /^~Pipa Vermelha/);
+    await backToGroup();
+    assert.equal(await place(), before);
     await page.click('button', /^~Pipa Vermelha/);
     await page.click('button', 'Conversar');
     await inConversation(page, '~Pipa Vermelha');

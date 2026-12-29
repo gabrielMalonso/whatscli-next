@@ -80,7 +80,7 @@ const talks = (message: Message): boolean =>
   ['normal', 'waiting'].includes(kindOf(message)) ||
   missedCalls.has(message.stubType);
 
-/** The address of a chat of this account with a message of a person, never only a notice. */
+/** The address of a chat of this account with a message of a person or a missed call. */
 export async function chatWith(
   call: Call,
   account: string,

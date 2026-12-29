@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { parseInline } from '../conversation/format.ts';
@@ -103,10 +103,22 @@ export function Members({
 }) {
   const heading = membersName(members.length);
   const found = query.trim() ? matching(members, query.trim()) : members;
+  // It stays while someone can be typing in it, whoever left the group.
+  const [searchable, setSearchable] = useState(!!query);
+  if (!searchable && members.length > many) setSearchable(true);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    return () => {
+      // The keyboard stays in the panel: what is typed next is not for the chat.
+      if (element.contains(document.activeElement))
+        element.closest('.panel')!.querySelector('button')!.focus();
+    };
+  }, []);
   return (
-    <div className="about members">
+    <div ref={box} className="about members">
       <h4>{heading}</h4>
-      {(members.length > many || query) && (
+      {searchable && (
         <div className="search">
           <Icon name="search" />
           <input

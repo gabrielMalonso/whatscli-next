@@ -45,7 +45,7 @@ export function Person({
     people.want(addresses);
     chatWith(call, id, addresses).then(
       (jid) => wanted && setChat({ jid }),
-      () => wanted && setChat('failed'),
+      () => wanted && setChat((known) => known ?? 'failed'),
     );
     return () => {
       wanted = false;
