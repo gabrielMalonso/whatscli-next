@@ -30,6 +30,7 @@ type Props = {
   lists: Lists;
   /** The section to start at, when something needs an answer from it. */
   asked: string | null;
+  onAdd: () => void;
   onClose: () => void;
 };
 

@@ -4,6 +4,7 @@
 
 mod account;
 mod action;
+mod adding;
 mod cli;
 pub mod copies;
 mod counts;
@@ -14,6 +15,7 @@ pub mod links;
 mod media;
 mod muted;
 mod news;
+mod pairing;
 mod power;
 mod preferences;
 mod private;
@@ -44,12 +46,14 @@ use tokio::time::{sleep, timeout};
 use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
+use adding::Adding;
 pub use help::Next;
 pub use media::{Media, MediaRequest};
 use muted::Muted;
 pub use muted::{Lasts, Mute};
 use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
+pub use pairing::Step;
 use power::Power;
 pub use preferences::{Color, Hour, Preferences};
 pub use protocol::{Fault, ReadCommand};
@@ -178,8 +182,20 @@ struct Held {
     changing: Mutex<()>,
 }
 
+impl Held {
+    fn new(account: Arc<Account>, work: JoinSet<()>) -> Self {
+        Self {
+            account,
+            work: Mutex::new(work),
+            changing: Mutex::default(),
+        }
+    }
+}
+
 pub struct Bridge {
     accounts: RwLock<Vec<Arc<Held>>>,
+    adding: Lock<Adding>,
+    options: Arc<Options>,
     visible: Arc<AtomicBool>,
     newsroom: Option<Arc<Newsroom>>,
     sink: Sink,
@@ -247,14 +263,12 @@ impl Bridge {
             } else {
                 JoinSet::new()
             };
-            Arc::new(Held {
-                account,
-                work: Mutex::new(work),
-                changing: Mutex::default(),
-            })
+            Arc::new(Held::new(account, work))
         });
-        Self {
+        let bridge = Self {
             accounts: RwLock::new(accounts.collect()),
+            adding: Lock::default(),
+            options: options.clone(),
             visible,
             newsroom,
             sink,
@@ -265,7 +279,12 @@ impl Bridge {
             snoozed,
             media: Lock::default(),
             given_up: Lock::default(),
+        };
+        // Left on by a crash.
+        if let (Some(power), Some((_, directory))) = (bridge.power.clone(), bridge.pending()) {
+            tokio::spawn(async move { power.off_new(&directory).await });
         }
+        bridge
     }
 
     fn accounts(&self) -> Vec<Arc<Held>> {
@@ -581,6 +600,9 @@ impl Bridge {
         })
         .await;
         let mut ends = JoinSet::new();
+        if let (Some(power), Some((_, directory))) = (self.power.clone(), self.pending()) {
+            ends.spawn(async move { power.off_new(&directory).await });
+        }
         for held in self.accounts() {
             let power = self.power.clone();
             ends.spawn(async move {

@@ -1,6 +1,16 @@
 # Accounts
 
-**Configurações > Contas** turns each account on and off, changes its name, says whether it goes on with the app closed, and removes it. A change counts at once.
+**Configurações > Contas** turns each account on and off, changes its name, says whether it goes on with the app closed, removes it, and adds another. A change counts at once.
+
+## Adding one
+
+"+" in the bar, or "Adicionar conta" in the settings, shows the QR for the phone to read, or a code to type in it when the person prefers to give the number. Once the phone confirms, the app shows the number that WhatsApp gave, asks for a name, and the account enters the bar.
+
+- **It is an account of the CLI**, of this computer, with a name of its own: `app-1`, `app-2` and so on, the first that is free. Agents use it with `--account app-1`.
+- **Until it has a name it is in no list.** Given up before the phone confirms, its runtime stops, and the next one to be added takes its directory: nothing is erased. Once the phone has confirmed, only the name is missing, also when the app ended there: "+" then goes straight to it.
+- **The number is the one of WhatsApp**, never the one that was typed.
+- **An account that the app already has** is not added twice: the new link leaves the phone, and the one that was there stays.
+- **The QR and the code link the account to whoever has them.** They come through the private socket, are only on screen, and are in no file, log or diagnostic. An older whatscli-next would write the QR to a private file, once: the app then asks to update it.
 
 ## On and off
 
@@ -12,10 +22,10 @@
 | **Remover**           | It leaves the app, and the phone when the app made it or the person ticks that choice | It leaves the app, never the phone |
 | **The window closes** | On macOS nothing: the Dock brings it back. On Linux that ends the app                 | The same                           |
 
-- **What the app turned on** is in `runtimes.json`, beside the accounts file: the directory and the process. An app that crashed finds there, the next time it opens, what is still its own. A runtime that was already on, of an agent, a terminal or a supervisor, is never turned off: the settings say "Ligada por fora do app".
+- **What the app turned on** is in `runtimes.json`, beside the accounts file: the directory and the process. An app that crashed finds there, the next time it opens, what is still its own. A runtime that was already on, of an agent, a terminal or a supervisor, is never turned off: the settings say "Ligada por fora do app". Only in the directory of an account that is being added, which the app chose and no list has, whatever is on is the app's.
 - **Nothing starts with the computer.** WhatsApp takes out a linked device after [30 days without use](https://faq.whatsapp.com/378279804439436/), and all of them when the phone itself is not used for more than 14 days.
 - **It runs `start` of the CLI, without other options.** An account that needs `--allow-jid` or `--offline` must be turned on outside, before the app opens, or be off in the app.
-- **It never makes an account in a directory that has none**, such as a mistyped one.
+- **It never makes an account in a directory that has none**, such as a mistyped one, but in the one of an account that is being added.
 - **A runtime that stops while the app is open stays off**, because someone can be upgrading it. "Ligar" turns it on.
 - **While something is being sent**, an account is neither turned off nor removed. When the app ends then, that runtime goes on to finish it, and stops the next time the app ends.
 - **Removing deletes no history.** The data directory of the account stays as it is, with its messages, media and old credentials.
@@ -60,7 +70,7 @@ There is no field for a password or key: any unknown field is refused, and then 
 
 - **Another machine**: it runs the system's `ssh` with your own configuration, without prompts, and forwards only that account's control socket into a private temporary directory. With `account`, it first asks the host for its state directory. It reconnects after a drop. The tunnel ends with the app, even if the app crashes or is killed. Any `LocalForward` in your configuration for that host is opened too, so two accounts on such a host conflict: use a `Host` entry without it.
 - **The number**: before anything else, and again after every reconnection, the app asks the runtime which account it holds. If it is not `expectAccount`, it reads nothing from it. Every later request also names the expected account, so the runtime itself refuses a mismatch.
-- **Reads only**: `status`, `chats`, `chat`, `contact`, `group`, `messages`, `events`, `search`, `pinned-messages`, `starred` and `request`. Any other command is refused before a socket is opened.
+- **Reads only**, once it is in the list: `status`, `chats`, `chat`, `contact`, `group`, `messages`, `events`, `search`, `pinned-messages`, `starred` and `request`. Any other command is refused before a socket is opened.
 
 ## When an account does not connect
 

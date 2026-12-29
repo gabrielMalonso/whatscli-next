@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use whatscli_bridge::settings::{AccountSettings, Detail, Place, RemoteDirectory};
 use whatscli_bridge::{Bridge, Event, Failed, Options, Status};
 
@@ -49,6 +49,57 @@ impl Drop for Directory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+pub fn write(path: &Path, text: &str, mode: u32) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+}
+
+/// A folder with what looks like the CLI, and a Node.js that writes down what it was asked and
+/// waits for the runtime, as `start` does.
+pub fn programs(root: &Directory) -> Vec<PathBuf> {
+    let cli = root.0.join("cli");
+    write(
+        &cli.join("package.json"),
+        r#"{ "name": "whatscli-next" }"#,
+        0o644,
+    );
+    write(&cli.join("dist/src/cli.js"), "", 0o755);
+    let bin = root.0.join("bin");
+    let node = r#"#!/bin/sh
+[ "$1" = --version ] && { echo v24.18.0; exit; }
+[ "$2 $4" = "--data-dir start" ] || exit 1
+umask 077
+mkdir -p "$3"
+echo start >> "$3/started"
+while ! [ -S "$3/control.sock" ]; do sleep 0.02; done
+echo '{"ok":true,"pid":1}'
+"#;
+    write(&bin.join("node"), node, 0o755);
+    std::os::unix::fs::symlink(cli.join("dist/src/cli.js"), bin.join("whatscli")).unwrap();
+    vec![bin]
+}
+
+pub fn starts(directory: &Path) -> usize {
+    fs::read_to_string(directory.join("started")).map_or(0, |text| text.lines().count())
+}
+
+pub async fn until(what: &str, done: impl Fn() -> bool) {
+    let wait = async {
+        while !done() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    timeout(Duration::from_secs(10), wait)
+        .await
+        .unwrap_or_else(|_| panic!("never: {what}"));
+}
+
+pub fn count(seen: &Mutex<Vec<String>>, command: &str) -> usize {
+    let seen = seen.lock().unwrap();
+    seen.iter().filter(|one| *one == command).count()
 }
 
 /// How a misbehaving runtime answers a request: the exact bytes, or nothing for silence.

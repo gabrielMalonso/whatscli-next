@@ -56,6 +56,11 @@ impl Roster {
         })
     }
 
+    /// Puts a new account after the others.
+    pub fn add(&self, row: Value) -> Result<(), Fault> {
+        self.edit(|rows| rows.push(row))
+    }
+
     pub fn remove(&self, number: &str) -> Result<(), Fault> {
         self.edit(|rows| rows.retain(|row| !is_of(row, number)))
     }

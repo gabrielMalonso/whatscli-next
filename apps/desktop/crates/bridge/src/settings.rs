@@ -133,7 +133,7 @@ fn known_fields(object: &Map<String, Value>, known: &[&str], owner: &str) -> Res
     }
 }
 
-fn account(value: &Value) -> Result<AccountSettings, String> {
+pub(crate) fn account(value: &Value) -> Result<AccountSettings, String> {
     let object = value.as_object().ok_or("deve ser um objeto.")?;
     known_fields(
         object,
@@ -192,7 +192,7 @@ pub(crate) fn account_label(name: &str) -> Option<&str> {
     fits.then_some(name)
 }
 
-fn phone_digits(value: &str) -> Option<&str> {
+pub(crate) fn phone_digits(value: &str) -> Option<&str> {
     let digits = value.strip_prefix('+').unwrap_or(value);
     ((8..=15).contains(&digits.len())
         && digits.bytes().all(|byte| byte.is_ascii_digit())
@@ -225,14 +225,17 @@ fn absolute(directory: &str) -> Result<PathBuf, String> {
 /// The CLI's own path rules (`src/paths.ts`).
 fn local(account: Option<&str>, directory: Option<&str>) -> Result<Place, String> {
     let directory = match (account, directory) {
-        (Some(account), _) => state_directory()?
-            .join("whatscli-next")
-            .join("accounts")
-            .join(account_name(account)?),
+        (Some(account), _) => directory_of(account)?,
         (None, directory) => absolute(directory.unwrap_or_default())?,
     };
     socket_path(&directory)?;
     Ok(Place::Local(directory))
+}
+
+/// Where the CLI keeps the account with this name.
+pub(crate) fn directory_of(account: &str) -> Result<PathBuf, String> {
+    let accounts = state_directory()?.join("whatscli-next").join("accounts");
+    Ok(accounts.join(account_name(account)?))
 }
 
 fn state_directory() -> Result<PathBuf, String> {

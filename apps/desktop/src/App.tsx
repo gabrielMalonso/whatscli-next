@@ -455,6 +455,7 @@ export function App({
   preferences,
   snoozes,
   closing,
+  onAdd,
 }: {
   accounts: Accounts;
   lists: Lists;
@@ -467,6 +468,7 @@ export function App({
   preferences: Preferences;
   snoozes: Snoozes;
   closing: Closing;
+  onAdd: () => void;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
@@ -498,8 +500,11 @@ export function App({
   );
   if (!current)
     return (
-      <main className="details">
+      <main className="details turned-off">
         <h1>Nenhuma conta</h1>
+        <button type="button" className="go" onClick={onAdd}>
+          Adicionar conta
+        </button>
       </main>
     );
   const everything = all
@@ -568,6 +573,14 @@ export function App({
         ))}
         <button
           type="button"
+          className="account"
+          title="Adicionar conta"
+          onClick={onAdd}
+        >
+          <Icon name="plus" />
+        </button>
+        <button
+          type="button"
           className="account gear"
           title="Configurações"
           aria-current={settings}
@@ -626,6 +639,7 @@ export function App({
           views={views}
           lists={lists}
           asked={choice.section}
+          onAdd={onAdd}
           onClose={onClose}
         />
       )}

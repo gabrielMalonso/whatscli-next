@@ -4,77 +4,28 @@
 mod support;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{App, Directory, answer, line, local, options, remote, runtime};
-use tokio::time::{sleep, timeout};
+use support::{
+    App, Directory, answer, count, line, local, options, programs, remote, runtime, starts, until,
+    write,
+};
+use tokio::time::sleep;
 use whatscli_bridge::settings::AccountSettings;
 use whatscli_bridge::{Change, Event, Fault, Next, Options, Status};
 
 const ONE: &str = "12025550100";
 const TWO: &str = "12025550150";
 
-type Seen = Arc<Mutex<Vec<String>>>;
-
-fn write(path: &Path, text: &str, mode: u32) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
-}
-
-/// A folder with what looks like the CLI, and a Node.js that writes down what it was asked and
-/// waits for the runtime, as `start` does.
-fn programs(root: &Directory) -> Vec<PathBuf> {
-    let cli = root.0.join("cli");
-    write(
-        &cli.join("package.json"),
-        r#"{ "name": "whatscli-next" }"#,
-        0o644,
-    );
-    write(&cli.join("dist/src/cli.js"), "", 0o755);
-    let bin = root.0.join("bin");
-    let node = r#"#!/bin/sh
-[ "$1" = --version ] && { echo v24.18.0; exit; }
-[ "$2 $4" = "--data-dir start" ] || exit 1
-echo start >> "$3/started"
-while ! [ -S "$3/control.sock" ]; do sleep 0.02; done
-echo '{"ok":true,"pid":1}'
-"#;
-    write(&bin.join("node"), node, 0o755);
-    std::os::unix::fs::symlink(cli.join("dist/src/cli.js"), bin.join("whatscli")).unwrap();
-    vec![bin]
-}
-
 /// The directory of an account that was paired once.
 fn paired(root: &Directory, name: &str) -> PathBuf {
     let directory = root.account(name);
     fs::write(directory.join("probe.sqlite"), "").unwrap();
     directory
-}
-
-fn starts(directory: &Path) -> usize {
-    fs::read_to_string(directory.join("started")).map_or(0, |text| text.lines().count())
-}
-
-async fn until(what: &str, done: impl Fn() -> bool) {
-    let wait = async {
-        while !done() {
-            sleep(Duration::from_millis(10)).await;
-        }
-    };
-    timeout(Duration::from_secs(10), wait)
-        .await
-        .unwrap_or_else(|_| panic!("never: {what}"));
-}
-
-fn count(seen: &Seen, command: &str) -> usize {
-    let seen = seen.lock().unwrap();
-    seen.iter().filter(|one| *one == command).count()
 }
 
 fn with_file(root: &Directory, accounts: &[AccountSettings]) -> Options {

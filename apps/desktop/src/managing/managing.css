@@ -97,6 +97,11 @@
   }
 }
 
+.settings .add {
+  display: block;
+  margin: var(--space-large) auto 0;
+}
+
 .settings .managed + .managed {
   border-top: var(--separator) solid var(--line);
 }

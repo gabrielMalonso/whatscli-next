@@ -1,0 +1,158 @@
+//! A new account, from its empty directory to the number that WhatsApp confirmed. Until the person
+//! gives it a name it is in no list, and the directory waits for the next try: nothing is erased.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tokio::time::sleep;
+
+use crate::account::account_number;
+use crate::cli::Trouble;
+use crate::power::{Power, PowerCommand, Told, ask_new};
+use crate::protocol::Fault;
+
+/// Between looks at the runtime. A QR lasts 20 s at least.
+const LOOK: Duration = Duration::from_secs(1);
+/// For a runtime that was on and does not answer.
+const LOST: Duration = Duration::from_secs(20);
+/// For WhatsApp to take the new account, once the phone read the QR.
+const LINKING: Duration = Duration::from_secs(60);
+const ANSWER: Duration = Duration::from_secs(5);
+/// For WhatsApp to give a code.
+const CODE: Duration = Duration::from_secs(30);
+
+/// Where a new account is, for the interface. Whoever has the QR or the code links the account:
+/// they go only to the page, and are kept nowhere.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "step", rename_all = "kebab-case")]
+pub enum Step {
+    /// The runtime is on its way, or WhatsApp has not given a QR yet.
+    Waiting,
+    /// The image, in base64.
+    Qr { png: String },
+    /// The code that was asked for is no longer good.
+    CodeOver,
+    /// The phone read it, and WhatsApp is being reached as the account.
+    Linking,
+    /// The number, digits only, as WhatsApp gave it.
+    Linked { number: String },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Status {
+    #[serde(default)]
+    has_linked_credentials: bool,
+    account_jid: Option<String>,
+    #[serde(default)]
+    qr_available: bool,
+}
+
+#[derive(Deserialize)]
+struct Image {
+    png: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Code {
+    code: String,
+}
+
+/// Turns on the runtime of the new account and tells each step until it is linked. Then it gives
+/// the number, or [`Fault::NotPaired`] when the phone took it out before it had a name.
+pub async fn follow(
+    power: &Arc<Power>,
+    directory: &Path,
+    tell: impl Fn(Step),
+) -> Result<String, Fault> {
+    tell(Step::Waiting);
+    power.on_new(directory).await.map_err(|why| match why {
+        Trouble::NoCli => Fault::NoCli,
+        Trouble::NoNode => Fault::NoNode,
+        Trouble::NoAccount | Trouble::Failed => Fault::NotStarted,
+    })?;
+    let mut shown = Step::Waiting;
+    let mut answered = Instant::now();
+    let mut had_qr = false;
+    let mut linking = None;
+    loop {
+        match look(directory).await {
+            Ok(step) => {
+                answered = Instant::now();
+                // The QR and the code go with the connection that they were for.
+                if step == Some(Step::Waiting) && had_qr {
+                    tell(Step::CodeOver);
+                    had_qr = false;
+                }
+                if let Some(Step::Linked { number }) = step {
+                    return Ok(number);
+                }
+                if step == Some(Step::Linking)
+                    && linking.get_or_insert_with(Instant::now).elapsed() > LINKING
+                {
+                    return Err(Fault::NotStarted);
+                }
+                if let Some(step) = step.filter(|step| *step != shown) {
+                    had_qr |= matches!(step, Step::Qr { .. });
+                    tell(step.clone());
+                    shown = step;
+                }
+            }
+            Err(fault @ (Fault::CliOutdated | Fault::NotPaired | Fault::NotStarted)) => {
+                return Err(fault);
+            }
+            Err(_) if answered.elapsed() > LOST => return Err(Fault::NotStarted),
+            Err(_) => {}
+        }
+        sleep(LOOK).await;
+    }
+}
+
+async fn status(directory: &Path) -> Result<(Told, Status), Fault> {
+    let (told, status) = ask_new(directory, &PowerCommand::Status, ANSWER).await?;
+    Ok((told, status.ok_or(Fault::Protocol)?))
+}
+
+/// `None` when the QR changed as it was asked for: the next look has the new one.
+async fn look(directory: &Path) -> Result<Option<Step>, Fault> {
+    let (told, status) = status(directory).await?;
+    if told.is_out() {
+        return Err(Fault::NotPaired);
+    }
+    if status.has_linked_credentials {
+        // A LID is never read as a number.
+        let number = status.account_jid.as_deref().and_then(account_number);
+        let number = number.filter(|_| told.is_open()).map(str::to_owned);
+        let linked = number.map(|number| Step::Linked { number });
+        return Ok(Some(linked.unwrap_or(Step::Linking)));
+    }
+    if told.is("intervention-required") {
+        return Err(Fault::NotStarted);
+    }
+    if !status.qr_available {
+        return Ok(Some(Step::Waiting));
+    }
+    let ask = PowerCommand::PairQr { inline: true };
+    let (_, image) = ask_new::<Image>(directory, &ask, ANSWER).await?;
+    let Some(Image { png }) = image else {
+        return Ok(None);
+    };
+    let png = png.ok_or(Fault::CliOutdated)?;
+    Ok(Some(Step::Qr { png }))
+}
+
+/// Whether the phone has confirmed, with or without a connection now.
+pub async fn is_linked(directory: &Path) -> bool {
+    status(directory)
+        .await
+        .is_ok_and(|(told, status)| status.has_linked_credentials && !told.is_out())
+}
+
+/// A code to type in the phone with this number, in place of the QR.
+pub async fn code(directory: &Path, phone: &str) -> Result<String, Fault> {
+    let ask = PowerCommand::PairCode { phone };
+    let (_, code) = ask_new::<Code>(directory, &ask, CODE).await?;
+    Ok(code.ok_or(Fault::NoCode)?.code)
+}
