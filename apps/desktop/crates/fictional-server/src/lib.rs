@@ -79,6 +79,8 @@ pub struct World {
     /// The files that were sent, by the ID of their message.
     sent: Vec<(String, &'static [u8])>,
     mood: Mood,
+    /// Whether the account shows and sees who read, in direct chats.
+    read_receipts: bool,
     online: bool,
 }
 
@@ -142,6 +144,7 @@ impl World {
             requests: Vec::new(),
             sent: Vec::new(),
             mood: Mood::Normal,
+            read_receipts: true,
             online: true,
         };
         for (index, person) in NAMES.iter().enumerate() {
@@ -626,6 +629,8 @@ impl World {
                 if !index.is_multiple_of(4) {
                     message["receipts"] = json!({ "delivered": 3, "read": index % 4 - 1 });
                 }
+            } else {
+                phone::see(&mut message, index % 3, at);
             }
         }
         if index % 8 == 2 {
@@ -823,6 +828,7 @@ impl World {
                 "offlinePending": null, "offlineSyncStalled": false,
             },
             "waVersion": null,
+            "readReceipts": self.read_receipts,
             "issueHistory": [],
         })
     }

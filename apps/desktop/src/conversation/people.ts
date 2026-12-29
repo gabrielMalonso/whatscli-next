@@ -37,6 +37,16 @@ type Person = {
 export const isPerson = (jid: string): boolean =>
   jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
 
+/** The status that the ticks show: an account without read receipts sees none in a direct chat. */
+export const tickOf = (
+  status: number | null,
+  jid: string,
+  readReceipts: boolean | null,
+): number | null =>
+  status !== null && status > 3 && readReceipts === false && isPerson(jid)
+    ? 3
+    : status;
+
 /**
  * Who is who in one account: contact names, its own identifiers, and which messages agents
  * sent. It is small, so it stays when a conversation closes.

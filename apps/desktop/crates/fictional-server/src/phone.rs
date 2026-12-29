@@ -24,16 +24,32 @@ impl World {
         }
     }
 
-    /// Everyone in the groups reads the account's messages there.
+    /// Everyone reads the account's messages, and plays the voice ones in direct chats.
     pub fn see_all(&mut self) {
         for chat in &mut self.chats {
             for row in &mut chat.messages {
-                if chat.jid.ends_with("@g.us") && row["fromMe"] == true {
+                if row["fromMe"] != true || !row["deletion"]["source"].is_null() {
+                    continue;
+                }
+                if chat.jid.ends_with("@g.us") {
                     row["receipts"] = json!({ "delivered": 11, "read": 11 });
+                } else {
+                    row["status"] = json!(4);
+                    see(row, 2, now() - 60);
+                    if row["media"]["voice"] == true {
+                        row["status"] = json!(5);
+                        row["receipts"]["playedAt"] = json!(now() * 1000);
+                    }
                 }
             }
         }
         self.log("participant-receipts", json!([]));
+    }
+
+    /// The setting is changed on the phone, which the runtime may tell only with its next event.
+    pub fn show_reads(&mut self, shown: bool) {
+        self.read_receipts = shown;
+        self.log("connection.update", json!({}));
     }
 
     /// The newest message of the account in each group is deleted for everyone.
@@ -148,5 +164,15 @@ impl World {
         let id = message["id"].as_str().unwrap_or_default().to_owned();
         let own = message["fromMe"] == true;
         self.announce(jid, &id, own, kind);
+    }
+}
+
+/// When the person of a direct chat received a message (`seen` 1) and read it too (2).
+pub(crate) fn see(message: &mut Value, seen: usize, at: u64) {
+    if seen > 0 {
+        message["receipts"] = json!({ "deliveredAt": at * 1000 });
+    }
+    if seen > 1 {
+        message["receipts"]["readAt"] = json!((at + 60) * 1000);
     }
 }

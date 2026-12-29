@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
 import { readPage } from '../list/rows.ts';
-import { Everyone, People } from './people.ts';
+import { Everyone, People, tickOf } from './people.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -218,4 +218,19 @@ test('who a text mentions has a name, a telephone or no name, but never the numb
     [named, numbered, lid, pn, '900000000@lid'].map(people.mentioned),
     ['Balão', '+1 202 555-0101', 'Contato sem nome', '+1 202 555-0101', 'Você'],
   );
+});
+
+test('the ticks hide a read only in a direct chat of an account without read receipts', () => {
+  const [person, lid] = ['12025550101@s.whatsapp.net', '90001@lid'];
+  for (const [status, jid, readReceipts, shown] of [
+    [4, person, false, 3],
+    [5, lid, false, 3],
+    [4, '1@g.us', false, 4],
+    [4, person, true, 4],
+    [4, person, null, 4],
+    [2, person, false, 2],
+    [0, person, false, 0],
+    [null, person, false, null],
+  ] as const)
+    assert.equal(tickOf(status, jid, readReceipts), shown);
 });
