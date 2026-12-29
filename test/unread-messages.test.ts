@@ -212,6 +212,20 @@ test('only messages with their own bubble count', () =>
     );
     store.observeChat({ id: pn, archived: true }, 'update');
     assert.deepEqual(count(store), exactly(2));
+    // Older builds kept a pin as a message that arrived.
+    store.db.exec("UPDATE message_arrivals SET excluded=0 WHERE id='extra1'");
+    assert.deepEqual(count(store), exactly(2));
+    assert.equal(store.latestIncoming(pn)?.id, 'extra2');
+    // A mark names it all the same.
+    arrive(
+      store,
+      message(pn, 'pin', base + 30, { message: { pinInChatMessage: { key } } }),
+      false,
+    );
+    assert.deepEqual(
+      store.chatReadRange(pn)?.messages?.map((one) => one.key?.id),
+      ['pin'],
+    );
   }));
 
 test('what may be missing makes the number a lower bound', () => {

@@ -269,34 +269,44 @@ test('a pin or unpin that the server accepted counts, also when the SDK did not 
   }
 });
 
-test('a pin of the account moves the chat once accepted, as in WhatsApp, and an unpin does not', async () => {
+/** The chat of a JID as the list shows it. */
+const listedChat = async (f: Fixture, jid: string) => {
+  const found = (
+    (await f.runtime.execute({
+      command: 'chats',
+      limit: 100,
+      offset: 0,
+      include: ['last-message'],
+    })) as {
+      jid: string;
+      activity: { timestamp: number };
+      unread: boolean;
+      latestIncoming: { id: string } | null;
+      lastMessage: { id: string; timestamp: number; contentType: string };
+    }[]
+  ).find((one) => one.jid === jid)!;
+  const { activity, unread, latestIncoming, lastMessage: last } = found;
+  return {
+    row: [last.id, last.timestamp, last.contentType],
+    rest: { at: activity.timestamp, unread, latest: latestIncoming?.id },
+  };
+};
+/** What the SDK makes of a message that arrives live. */
+const live = (f: Fixture, message: WAMessage) => {
+  f.ev.emit('chats.update', [
+    {
+      id: message.key.remoteJid!,
+      messages: [{ message }],
+      conversationTimestamp: message.messageTimestamp!,
+      ...(message.key.fromMe ? {} : { unreadCount: 1 }),
+    },
+  ]);
+  arrive(f, message);
+};
+
+test('a pin of the account is the last message once accepted, and does not move the chat', async () => {
   const f = fixture();
-  const chat = async () => {
-    const found = (
-      (await f.runtime.execute({
-        command: 'chats',
-        limit: 100,
-        offset: 0,
-        include: ['last-message'],
-      })) as {
-        jid: string;
-        activity: { timestamp: number };
-        lastMessage: { id: string; contentType: string };
-      }[]
-    ).find(({ jid }) => jid === lid)!;
-    return { at: found.activity.timestamp, last: found.lastMessage };
-  };
-  /** What the SDK makes of a message of the phone. */
-  const phone = (message: WAMessage) => {
-    f.ev.emit('chats.update', [
-      {
-        id: lid,
-        messages: [{ message }],
-        conversationTimestamp: message.messageTimestamp!,
-      },
-    ]);
-    arrive(f, message);
-  };
+  const chat = () => listedChat(f, lid);
   const target = { id: 'theirs', fromMe: false };
   try {
     const before = await chat();
@@ -307,28 +317,91 @@ test('a pin of the account moves the chat once accepted, as in WhatsApp, and an 
     const { messageId } = await f.send(pin(lid, 'theirs'));
     assert.deepEqual(await chat(), before);
     f.ack(lid, messageId!);
-    const moved = await chat();
-    assert.ok(moved.at >= now);
-    assert.equal(moved.last.id, messageId);
-    assert.equal(moved.last.contentType, 'pinInChatMessage');
+    const shown = await chat();
+    assert.equal(shown.row[0], messageId);
+    assert.ok(Number(shown.row[1]) >= now);
+    assert.equal(shown.row[2], 'pinInChatMessage');
+    assert.deepEqual(shown.rest, before.rest);
     f.ack(lid, (await f.send(unpin(lid, 'theirs'))).messageId!);
     assert.deepEqual(await listed(f, lid), []);
-    assert.deepEqual(await chat(), moved);
+    assert.deepEqual(await chat(), shown);
     // The same from the phone.
-    phone(pinned(lid, 'p1', { target, fromMe: true, at: now + 50 }));
-    const again = await chat();
-    assert.deepEqual([again.at, again.last.id], [now + 50, 'p1']);
-    phone(
-      pinned(lid, 'p2', {
-        target,
-        fromMe: true,
-        type: UNPIN_FOR_ALL,
-        at: now + 60,
-      }),
-    );
+    const phone = { target, fromMe: true };
+    live(f, pinned(lid, 'p1', { ...phone, at: now + 50 }));
+    const again = {
+      row: ['p1', now + 50, 'pinInChatMessage'],
+      rest: before.rest,
+    };
+    assert.deepEqual(await chat(), again);
+    live(f, pinned(lid, 'p2', { ...phone, type: UNPIN_FOR_ALL, at: now + 60 }));
     assert.deepEqual(await chat(), again);
   } finally {
     await f.close();
+  }
+});
+
+test('a pin of another person is the last message, and is not a message to answer', async () => {
+  for (const jid of [lid, group]) {
+    const f = fixture();
+    const target = { id: 'theirs', fromMe: false };
+    try {
+      arrive(
+        f,
+        text(
+          jid,
+          'question',
+          { fromMe: false, ...(jid === group ? { participant: bob } : {}) },
+          { messageTimestamp: now + 1 },
+        ),
+      );
+      // Read on the phone.
+      f.ev.emit('chats.update', [{ id: jid, unreadCount: 0 }]);
+      const before = await listedChat(f, jid);
+      assert.equal(before.rest.unread, false);
+      assert.equal(before.rest.latest, 'question');
+      live(f, pinned(jid, 'p1', { target, at: now + 50 }));
+      const shown = {
+        row: ['p1', now + 50, 'pinInChatMessage'],
+        rest: before.rest,
+      };
+      assert.deepEqual(await listedChat(f, jid), shown);
+      live(f, pinned(jid, 'p2', { target, type: UNPIN_FOR_ALL, at: now + 60 }));
+      assert.deepEqual(await listedChat(f, jid), shown);
+      // From history, with the times the SDK takes from it.
+      const old = pinned(jid, 'p3', { target, at: now + 70 });
+      f.ev.emit('messaging-history.set', {
+        chats: [
+          {
+            id: jid,
+            messages: [{ message: old }],
+            lastMessageRecvTimestamp: now + 70,
+          },
+        ],
+        contacts: [],
+        messages: [old],
+      });
+      assert.deepEqual(await listedChat(f, jid), {
+        row: ['p3', now + 70, 'pinInChatMessage'],
+        rest: before.rest,
+      });
+      // A message after it does all that.
+      const next = text(
+        jid,
+        'next',
+        { fromMe: false, ...(jid === group ? { participant: bob } : {}) },
+        { messageTimestamp: now + 80 },
+      );
+      live(f, next);
+      const after = await listedChat(f, jid);
+      assert.equal(after.row[0], 'next');
+      assert.deepEqual(after.rest, {
+        at: now + 80,
+        unread: true,
+        latest: 'next',
+      });
+    } finally {
+      await f.close();
+    }
   }
 });
 

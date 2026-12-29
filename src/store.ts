@@ -57,13 +57,12 @@ import {
   fold,
   incomingLevel,
   isIncomingUserMessage,
-  isOwnUnpin,
-  isPersonMessage,
+  isLastMessage,
   isReaction,
-  isRevocation,
   movesNoChat,
   replacesPlaceholder,
   unreadWeight,
+  withoutPinArrival,
 } from './store-classify.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import { Contacts } from './store-contacts.js';
@@ -269,8 +268,8 @@ export class Store {
       this.db.function('chat_kind', { deterministic: true }, (value) =>
         chatKind(String(value)),
       );
-      this.db.function('person_message', { deterministic: true }, (value) =>
-        Number(isPersonMessage(decodeMessage(String(value)))),
+      this.db.function('last_message', { deterministic: true }, (value) =>
+        Number(isLastMessage(decodeMessage(String(value)))),
       );
       // The same exact PN/LID test as contactSummary, so SQL pages agree with it.
       this.db.function('contact_jid', { deterministic: true }, (value) =>
@@ -1065,6 +1064,7 @@ export class Store {
         isMessageEdit(message)
       )
         this.observeMessage({ ...message, key: message.key }, false);
+    if (source === 'update') chat = withoutPinArrival(chat);
     if (source === 'update' && this.evidence.coveredIncrement(chat)) {
       // The own device already read these messages: not a new unread one.
       chat = { ...chat };
@@ -1649,7 +1649,7 @@ export class Store {
         !jid ||
         message.key?.fromMe !== false ||
         timestamp === null ||
-        !(this.stored.isFailedReplay(message) || isRevocation(message))
+        !(this.stored.isFailedReplay(message) || movesNoChat(message))
       )
         continue;
       const chatTimes = times.get(jid) ?? new Set<number>();
@@ -1676,14 +1676,8 @@ export class Store {
       // processHistoryMessage can derive this field from such a message, even
       // when that incoming message is not the chat's one embedded message.
       if (
-        (field === 'lastMessageRecvTimestamp' &&
-          settled?.has(activityTimestamp(chat[field]) ?? 0)) ||
-        // The SDK gives the time of the one live message that it embeds.
-        (field === 'conversationTimestamp' &&
-          messages.length === 1 &&
-          isOwnUnpin(messages[0]!) &&
-          activityTimestamp(messages[0]!.messageTimestamp) ===
-            activityTimestamp(chat[field]))
+        field === 'lastMessageRecvTimestamp' &&
+        settled?.has(activityTimestamp(chat[field]) ?? 0)
       )
         continue;
       this.observeActivity(chat.id, chat[field], `chat.${field}`);

@@ -17,8 +17,9 @@ import type { QuoteReference } from './output.js';
 import {
   contentMissing,
   isIncomingUserMessage,
+  isLastMessage,
   isOwnRangeMessage,
-  isPersonMessage,
+  isPin,
   unreadWeight,
 } from './store-classify.js';
 import { decodeMessage } from './store-codec.js';
@@ -78,14 +79,23 @@ type Source = Pick<
     messagePins: MessagePins['of'];
   };
 
+/**
+ * An incoming message of a read range. A pin is in it, though never unread:
+ * what WhatsApp Web does with one there was not observed, and a missing
+ * message can make it discard the mark.
+ */
+const inReadRange = (message: WAMessage): boolean =>
+  unreadWeight(message) !== null || isPin(message);
+
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
 export class MessageHistory {
   constructor(private readonly store: Source) {}
 
   /**
-   * The newest stored message a person wrote, in `messages` order, reduced to
-   * its key and type. Reactions, protocol and edit envelopes and system stubs
-   * are skipped; a deleted message is classified by its original content.
+   * The newest stored message a person wrote, or the notice of a pin, in
+   * `messages` order, reduced to its key and type. Reactions, unpins,
+   * protocol and edit envelopes and system stubs are skipped; a deleted message
+   * is classified by its original content.
    */
   lastMessage(jid: string) {
     for (const row of this.store
@@ -101,7 +111,7 @@ export class MessageHistory {
       const rawJson = String(row.json);
       const origJson = String(row.original);
       const original = decodeMessage(origJson);
-      if (!isPersonMessage(original)) continue;
+      if (!isLastMessage(original)) continue;
       const decoded = origJson === rawJson ? original : decodeMessage(rawJson);
       const { id, fromMe, timestamp, contentType } = this.messageView(
         this.store.visibleMessage(decoded),
@@ -412,7 +422,7 @@ export class MessageHistory {
       )
       .iterate(jid))
       if (
-        unreadWeight(this.store.visibleMessage(decodeMessage(String(row.json))))
+        inReadRange(this.store.visibleMessage(decodeMessage(String(row.json))))
       ) {
         last = Number(row.timestamp);
         break;
@@ -443,7 +453,7 @@ export class MessageHistory {
         fromMe
           ? !isOwnRangeMessage(stored)
           : timestamp !== last ||
-            !unreadWeight(this.store.visibleMessage(stored))
+            !inReadRange(this.store.visibleMessage(stored))
       )
         continue;
       const participant = rangeAuthor(jid, stored);
