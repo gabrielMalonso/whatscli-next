@@ -45,7 +45,7 @@ impl World {
     fn incoming(&self, jid: &str) -> Value {
         let chat = self.chats.iter().find(|chat| chat.jid == jid);
         chat.map_or(Value::Null, |chat| {
-            self.view(chat)["latestIncoming"]["id"].clone()
+            self.view(chat, &chat.jid)["latestIncoming"]["id"].clone()
         })
     }
 

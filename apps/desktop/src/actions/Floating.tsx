@@ -90,6 +90,7 @@ export function Floating({
   onKey,
   className = '',
   stays = false,
+  hearsTab = false,
   children,
 }: {
   role: 'menu' | 'dialog';
@@ -102,6 +103,8 @@ export function Floating({
   className?: string;
   /** Also when what is under it scrolls. */
   stays?: boolean;
+  /** Tab goes through what is in it, which `onKey` does. Otherwise it closes it. */
+  hearsTab?: boolean;
   children: ReactNode;
 }) {
   const color = useTint();
@@ -202,7 +205,11 @@ export function Floating({
             // The button that has the keyboard can go.
             event.currentTarget.focus();
             onEscape();
-          } else if (event.key === 'Escape' || event.key === 'Tab' || again) {
+          } else if (
+            event.key === 'Escape' ||
+            (event.key === 'Tab' && !hearsTab) ||
+            again
+          ) {
             event.preventDefault();
             onClose();
           } else onKey(event);

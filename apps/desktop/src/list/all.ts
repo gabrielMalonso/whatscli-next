@@ -1,5 +1,6 @@
 import { inBlocks } from './blocks.ts';
-import type { Filter, Item, ListModel, Opened } from './model.ts';
+import type { Filter, Item, ListModel } from './model.ts';
+import type { Opened } from './opened.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
 
 type Row = Extract<Item, { type: 'chat' | 'found' }>;
@@ -88,6 +89,10 @@ export class AllChats {
   readonly openedSnapshot = (): Opened | null => this.opened;
 
   private readonly emit = (): void => {
+    const { opened } = this;
+    const own = opened && this.models.get(opened.account!)?.opened;
+    if (own && own.turn === opened.turn && own.jids !== opened.jids)
+      this.opened = { ...opened, jids: own.jids };
     this.version++;
     for (const listener of this.listeners) listener();
   };

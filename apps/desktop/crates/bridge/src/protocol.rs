@@ -100,6 +100,11 @@ pub enum ReadCommand {
     ProfilePictures {
         jids: Vec<String>,
     },
+    /// Whether WhatsApp confirms a number, for a chat that the person asked to start. It tells
+    /// nobody, but the runtime keeps the answer, and takes a first message only after it.
+    Resolve {
+        phone: String,
+    },
     Request {
         key: String,
     },

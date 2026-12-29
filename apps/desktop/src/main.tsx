@@ -71,14 +71,17 @@ const agents = new Agents(call, everyone, accounts);
 const lists = new Lists(call, everyone, snoozes, pendings);
 const choices = new Choices(accounts, lists);
 const sentSound = new SentSound(call, chime);
-const writings = new Writings(act, call, sentSound);
+const writings = new Writings(everyone.reached(act), call, sentSound);
 refuseStrayFiles();
 followKeyboard();
 beTitleBar();
 drawScrollbars();
 const shippings = new Shippings(
   {
-    ship: sendMedia,
+    ship: (account, ticket, request, ...rest) => {
+      const jid = everyone.of(account).placeOf(request.jid);
+      return sendMedia(account, ticket, { ...request, jid }, ...rest);
+    },
     stop: cancelMedia,
     call,
     giveBack: (account, item) => writings.of(account).takeBack([item]),
@@ -93,7 +96,7 @@ const shippings = new Shippings(
   },
   holdClosing('voice'),
 );
-const doings = new Doings(act, holdClosing('delete'));
+const doings = new Doings(everyone.reached(act), holdClosing('delete'));
 const markings = new Markings(
   {
     act,

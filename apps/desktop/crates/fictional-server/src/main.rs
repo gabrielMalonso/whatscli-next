@@ -88,6 +88,8 @@ async fn main() -> Result<(), Failure> {
     println!("!mention (your newest message of now in each chat mentions someone),");
     println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
     println!("person does), !unpin Name,");
+    println!("!says 125 Text (that number, 1202555 and it, writes in the Clube do Bal\u{e3}o), or");
+    println!("!says lid9 Text (someone whose number nobody knows),");
     println!("!face 0 to 3 (another picture of the account), !face (none),");
     println!("!older (quotes only what has text, knows neither --has nor the texts of chats, and");
     println!("refuses to archive or read a chat with a message without content),");
@@ -154,6 +156,10 @@ fn obey(world: &mut World, order: &str) -> bool {
         "pin" => return world.notice_pin(rest, true, true),
         "pinned" => return world.notice_pin(rest, false, true),
         "unpin" => return world.notice_pin(rest, true, false),
+        "says" => {
+            let (who, text) = rest.split_once(' ').unwrap_or((rest, "Oi"));
+            return world.write_in_group(who, text);
+        }
         "face" => return world.set_face(rest),
         "agents" => world.employ(rest.parse().unwrap_or(60)),
         "idle" => world.employ(0),

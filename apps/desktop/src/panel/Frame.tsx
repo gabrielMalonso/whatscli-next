@@ -17,7 +17,7 @@ export function Frame({
   name: string;
   whose: Named | null;
   /** To the panel that this one was opened from. */
-  onBack?: () => void;
+  onBack?: (() => void) | undefined;
   onClose: () => void;
   children: ReactNode;
 }) {

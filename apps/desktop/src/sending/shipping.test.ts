@@ -458,6 +458,9 @@ test('nothing leaves without a connection, or when the addresses changed', async
   assert.match(shipping.tray(chat)!.problem!, /endereços/);
   assert.equal(asked.length, 0);
   assert.ok(shipping.send(chat, false, true, null), 'the person saw it');
+  // The number got a LID, as when the answer comes to a chat started here: it is who it was.
+  await shipping.add(chat, false, [pdf()], 'document');
+  assert.ok(shipping.send(chat, true, true, null));
 });
 
 test('what is given up while it is prepared leaves nothing behind', async () => {

@@ -11,8 +11,10 @@ import { Found, Spans } from './Found.tsx';
 import { Files, Sign } from './Signs.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
-import type { ListModel, Opened } from './model.ts';
+import type { ListModel } from './model.ts';
+import type { Opened } from './opened.ts';
 import type { Found as FoundRow } from './results.ts';
+import { isOpen } from './opened.ts';
 import type { ChatRow } from './rows.ts';
 import { listTime, oneLine } from './text.ts';
 import { Wait } from './Wait.tsx';
@@ -119,7 +121,7 @@ export function Chat({
     shipping.refusedVoice(chat.jids),
   );
   // The open chat shows its own text box.
-  const open = !!opened && chat.jids.includes(opened.jid);
+  const open = isOpen(chat, opened);
   const draft = open ? null : left;
   const unread = chat.unread === true;
   const marks = (waiting ||

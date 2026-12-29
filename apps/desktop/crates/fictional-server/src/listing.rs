@@ -19,18 +19,32 @@ pub(crate) fn is_newer(request: &Value) -> bool {
 }
 
 impl World {
-    pub(crate) fn joined(&self, chat: &Chat) -> Option<Value> {
+    /// `named` is the address that was asked for: a number can have only the chat of its LID.
+    pub(crate) fn joined(&self, chat: &Chat, named: &str) -> Option<Value> {
+        if chat.jid != named {
+            return Some(json!({ "jid": chat.jid, "jids": [chat.jid, named] }));
+        }
         let mut jids = [&chat.jid, &self.other(chat)?.jid];
         jids.sort_by_key(|jid| !jid.ends_with("@lid"));
         Some(json!({ "jid": jids[0], "jids": jids }))
     }
 
     /// A row of `chats`, and the answer of `chat`, under the JID the list uses.
-    pub(crate) fn view(&self, chat: &Chat) -> Value {
+    pub(crate) fn view(&self, chat: &Chat, named: &str) -> Value {
         let mut row = self.active(chat).view();
-        if let Some(joined) = self.joined(chat) {
+        if let Some(joined) = self.joined(chat, named) {
             row["jid"] = joined["jid"].clone();
             row["joined"] = joined;
+        }
+        // Asked for under the number, the runtime does not say it.
+        if chat.jid == named
+            && let Some(number) = &chat.through
+        {
+            row["existence"] = json!({
+                "source": "send-route-server-ack", "key": "k", "messageId": "FICTICIA",
+                "routeFrom": number, "routeSource": "baileys.executeUSyncQuery/lid",
+                "establishedAt": 1_700_000_000_000_u64,
+            });
         }
         for (kind, field) in [("archive", "archived"), ("mark-read", "unread")] {
             if let Some(change) = self.asked(&chat.jid, kind) {
@@ -79,7 +93,7 @@ impl World {
             .skip(number("offset", 0))
             .take(number("limit", 20))
             .map(|chat| {
-                let mut row = self.view(chat);
+                let mut row = self.view(chat, &chat.jid);
                 if includes("contact") {
                     row["contact"] = chat.contact.clone();
                 }

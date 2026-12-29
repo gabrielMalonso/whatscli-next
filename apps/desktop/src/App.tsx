@@ -21,6 +21,7 @@ import { Full } from './actions/Full.tsx';
 import type { Markings } from './actions/marking.ts';
 import type { Color } from './bridge.ts';
 import type { Closing } from './closing.ts';
+import { isLid } from './conversation/address.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
 import type { Writings } from './conversation/writing.ts';
@@ -301,10 +302,12 @@ function Chats({
   // The open chat stays with the account it is in, and so does all that is done there.
   const part = partOf(parts, opened);
   const [number, jid] = [part?.account.account, opened?.jid];
+  /** What comes to the chat names the LID, once the person has one. */
+  const place = opened?.jids.find(isLid) ?? jid;
   const title = opened?.title ?? '';
   useEffect(
-    () => (shown && number && jid ? watch(number, jid) : undefined),
-    [shown, number, jid],
+    () => (shown && number && place ? watch(number, place) : undefined),
+    [shown, number, place],
   );
   useEffect(
     () =>
