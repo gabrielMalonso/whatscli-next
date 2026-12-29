@@ -1001,6 +1001,7 @@ export function createRuntime(
       case 'react':
       case 'delete':
       case 'edit':
+      case 'pin':
       case 'send-contact':
       case 'send-file':
       case 'send-media':
