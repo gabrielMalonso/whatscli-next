@@ -46,8 +46,10 @@ scenario(
     await account.receive('Clube', 'Vamos?');
     const page = await world.open();
     await page.resize(960, 700);
-    const choose = async (...items: (string | RegExp)[]) => {
-      await page.rightClick(await findChat(page, /^Dona Marmota/));
+    const choose = (...items: (string | RegExp)[]) =>
+      chooseOf(/^Dona Marmota/, ...items);
+    const chooseOf = async (name: RegExp, ...items: (string | RegExp)[]) => {
+      await page.rightClick(await findChat(page, name));
       for (const item of items) await page.click('menuitem', item);
     };
 
@@ -86,6 +88,9 @@ scenario(
     await until('the toast to make room', clear);
     await page.click('button', /^Adiadas 1$/);
     await page.find('group', 'Adiadas');
+    // A new one: the other may have had its time by now.
+    await chooseOf(/^Homem Biscoito/, 'Arquivar');
+    await page.see('Conversa arquivada');
     await until('the toast to make room', clear);
 
     // With one pane, the conversation has nothing beside it.
