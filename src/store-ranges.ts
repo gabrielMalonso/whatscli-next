@@ -235,19 +235,34 @@ export class MessageRanges {
   }
 
   /**
-   * The message range of an `archive` patch. Its boundary is the newest second,
-   * whatever is in it, and it cites every message of that second and the own
-   * ones up to `OWN_CLOCK_MARGIN_SECONDS` before it. WhatsApp Web ignores an
-   * archive that leaves out a message it has in that second, where the server
+   * The message range of an `archive` patch. Its boundary is the newest second
+   * with something other than a system notice, and it cites every message of
+   * that second and the own ones up to `OWN_CLOCK_MARGIN_SECONDS` before it.
+   * WhatsApp Web ignores an archive that leaves out a message it has in that second, where the server
    * may have put an own one that we stored earlier. As in a read range, a
    * message deleted for everyone goes under the ID of its deletion. The SDK
    * sends a ready range unchecked, so an incoming group message without an
    * author is refused here; the caller refuses a chat without a timestamped
-   * message.
+   * message. A chat with only notices cites nothing, at the time of the newest.
    */
   chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
-    const newest = this.chatMutationMessages(jid);
-    const last = newest[0] ? seconds(newest[0]) : null;
+    const newest: WAMessage[] = [];
+    let last: number | null = null;
+    let notice: number | null = null;
+    // What went with a deleted chat only counts when nothing came after it.
+    for (const rows of [this.kept(jid, 1), this.rows(jid, 1)]) {
+      for (const { stored, timestamp } of rows) {
+        if (isSystemNotice(stored)) {
+          notice ??= timestamp;
+          continue;
+        }
+        last ??= timestamp;
+        if (timestamp < last) break;
+        newest.push(this.store.visibleMessage(stored));
+      }
+      last ??= notice;
+      if (last !== null) break;
+    }
     const originals = new Map<string, { id: string; timestamp: number }>();
     for (const { before, id } of this.rows(
       jid,

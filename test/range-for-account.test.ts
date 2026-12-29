@@ -59,7 +59,7 @@ test('incoming messages deleted only for the account after the boundary are cite
           { id: 'reply', fromMe: true, timestamp: T + 5 },
         ],
       });
-    // The archive keeps its boundary at the newest second, whatever is there.
+    // The archive keeps its boundary at the newest second that is not a notice's.
     const archive = await f.mark('archive', true);
     assert.equal(archive.last, T + 20);
     assert.deepEqual(ids(archive), ['gone-2']);
