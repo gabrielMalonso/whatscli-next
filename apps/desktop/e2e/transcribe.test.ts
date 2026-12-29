@@ -223,10 +223,111 @@ scenario(
     const button = (await page.all('button', 'Transcrever')).at(-1)!;
     // The pace of a Mac, which goes a little too far.
     await page.run(() => (document.documentElement.dataset.pace = 'natural'));
-    /** Where the lower edge of the last bubble is in each frame, and how high it is. */
+    /**
+     * What moves waits for the test, which takes it from part to part: a slow machine draws few
+     * frames, or none, of what takes a moment.
+     */
+    const holdMoves = () =>
+      page.run(() => {
+        const held: Animation[] = [];
+        const { animate } = Element.prototype;
+        Object.assign(window, { held, animate });
+        Element.prototype.animate = function (...how) {
+          const move = animate.apply(this, how);
+          if (this.closest('.area')) {
+            move.pause();
+            held.push(move);
+          }
+          return move;
+        };
+      });
+    /** The last bubble at each of these parts of the movement that is held. */
+    const seenAt = async (parts: number[]) => {
+      await until('a movement', () =>
+        page.run(
+          () => (window as unknown as { held: Animation[] }).held.length > 0,
+        ),
+      );
+      return page.run((parts) => {
+        const { held } = window as unknown as { held: Animation[] };
+        const last = [...document.querySelectorAll('.bubble')].at(-1)!;
+        return parts.map((part) => {
+          for (const move of held)
+            move.currentTime =
+              part * Number(move.effect!.getComputedTiming().endTime);
+          const { bottom, height } = last.getBoundingClientRect();
+          return { bottom, height };
+        });
+      }, parts);
+    };
+    /** The movement ends, and the next one is held too. */
+    const letGo = async () => {
+      await page.run(() => {
+        const { held } = window as unknown as { held: Animation[] };
+        for (const move of held.splice(0))
+          if (move.playState !== 'idle') move.finish();
+      });
+      await until('everything in its place', () =>
+        page.run(() => !document.querySelector('.entry[style*="height"]')),
+      );
+    };
+    const last = () =>
+      page.run(() => {
+        const last = [...document.querySelectorAll('.bubble')].at(-1)!;
+        const { bottom, height } = last.getBoundingClientRect();
+        return { bottom, height };
+      });
+    const near = (one: number, other: number) =>
+      assert.ok(Math.abs(one - other) <= 1.5, `${one} is not ${other}`);
+    const closed = await last();
+    await holdMoves();
+
+    await page.clickOn(button);
+    await groq.answer(1, { text: long, parts: [] });
+    const opening = await seenAt([0, 0.2, 0.5, 0.999]);
+    await letGo();
+    const open = await last();
+    // From the height that it had to the new one, a little past it, and all along at the end.
+    near(opening[0]!.height, closed.height);
+    assert.ok(opening[1]!.height > closed.height + 20);
+    assert.ok(opening[1]!.height < open.height - 20);
+    assert.ok(opening[2]!.height > open.height);
+    near(opening[3]!.height, open.height);
+    for (const { bottom } of [...opening, open]) near(bottom, closed.bottom);
+
+    await page.clickOn(button);
+    const closing = await seenAt([0, 0.1, 0.999]);
+    await letGo();
+    near(closing[0]!.height, open.height);
+    assert.ok(closing[1]!.height < open.height - 20);
+    assert.ok(closing[1]!.height > closed.height + 20);
+    near(closing[2]!.height, closed.height);
+    for (const { bottom } of closing) near(bottom, closed.bottom);
+    assert.deepEqual(await last(), closed);
+
+    // Closed again half way, it goes back from there.
+    await page.clickOn(button);
+    const [, half] = await seenAt([0, 0.2]);
+    await page.run(() => {
+      (window as unknown as { held: Animation[] }).held.length = 0;
+    });
+    await page.clickOn(button);
+    const [back] = await seenAt([0]);
+    near(back!.height, half!.height);
+    near(back!.bottom, closed.bottom);
+    await letGo();
+    assert.deepEqual(await last(), closed);
+    assert.deepEqual(await page.all('button', 'Copiar o texto'), []);
+
+    // And as it is drawn, whatever the frames: never away from the end, and no button to it.
+    await page.run(() => {
+      Element.prototype.animate = (
+        window as unknown as { animate: typeof Element.prototype.animate }
+      ).animate;
+    });
     const watch = () =>
       page.run(() => {
-        const seen: [bottom: number, height: number][] = [];
+        const seen: number[] = [];
         Object.assign(window, { seen });
         const look = () => {
           const last = [...document.querySelectorAll('.bubble')].at(-1)!;
@@ -234,75 +335,27 @@ scenario(
           const drawn = new IntersectionObserver(([entry]) => {
             drawn.disconnect();
             const end = document.querySelector('.to-end') ? 999 : 0;
-            const { bottom, height } = entry!.boundingClientRect;
-            seen.push([bottom + end, height]);
+            seen.push(entry!.boundingClientRect.bottom + end);
             if (seen.length < 60) requestAnimationFrame(look);
           });
           drawn.observe(last);
         };
         look();
       });
-    const seen = async () => {
-      const all = await until('the last frame', async () => {
-        const all = await page.run(
-          () => (window as unknown as { seen: [number, number][] }).seen,
+    const stays = async () => {
+      const seen = await until('the last frame', async () => {
+        const seen = await page.run(
+          () => (window as unknown as { seen: number[] }).seen,
         );
-        return all.length === 60 && all;
+        return seen.length === 60 && seen;
       });
-      return {
-        bottoms: all.map(([bottom]) => bottom),
-        heights: all.map(([, height]) => height),
-      };
+      for (const bottom of seen) near(bottom, closed.bottom);
     };
-    /** It goes there in steps, and not at once. */
-    const grows = (heights: number[]) => {
-      const [low, high] = [heights[0]!, heights.at(-1)!].toSorted(
-        (one, other) => one - other,
-      );
-      const between = heights.filter(
-        (height) => height > low! + 2 && height < high! - 2,
-      );
-      assert.ok(new Set(between).size >= 2, heights.join(' '));
-    };
-    await page.clickOn(button);
-    await watch();
-    await groq.answer(1, { text: long, parts: [] });
-    await page.find('button', 'Copiar o texto');
-    const opening = await seen();
-    const start = opening.bottoms[0]!;
-    assert.ok(
-      opening.bottoms.every((bottom) => Math.abs(bottom - start) <= 6),
-      opening.bottoms.join(' '),
-    );
-    grows(opening.heights);
-    await watch();
-    await page.clickOn(button);
-    await page.gone('button', 'Copiar o texto');
-    const closing = await seen();
-    // It ends where it began, never past the end.
-    assert.ok(
-      closing.bottoms.every((bottom) => Math.abs(bottom - start) <= 6),
-      closing.bottoms.join(' '),
-    );
-    grows(closing.heights);
-
-    // Opened, and closed again before that ends.
-    await watch();
-    await page.run((button) => {
-      (button as HTMLElement).click();
-      const look = () =>
-        document.querySelector('[data-unfolds]')
-          ? setTimeout(() => (button as HTMLElement).click(), 60)
-          : requestAnimationFrame(look);
-      look();
-    }, button as unknown);
-    const both = await seen();
-    assert.ok(Math.abs(both.heights.at(-1)! - closing.heights.at(-1)!) <= 1);
-    assert.ok(
-      Math.max(...both.heights) > closing.heights.at(-1)! + 2,
-      both.heights.join(' '),
-    );
-    assert.deepEqual(await page.all('button', 'Copiar o texto'), []);
+    for (let times = 0; times < 2; times++) {
+      await watch();
+      await page.clickOn(button);
+      await stays();
+    }
     assert.equal(
       await page.run(() => document.querySelector('[data-unfolds]')),
       null,
