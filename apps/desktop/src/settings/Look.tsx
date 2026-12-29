@@ -5,6 +5,21 @@ import { Cards, Either, Option, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 import { Zooming } from './Zooming.tsx';
 
+/** The app in a theme, whatever the one around it is: the list, and two messages. */
+const Mini = ({ theme }: { theme: 'dark' | 'light' }) => (
+  <span className="mini" style={{ colorScheme: theme }}>
+    <span>
+      <u />
+      <u />
+      <u />
+    </span>
+    <span>
+      <i />
+      <i />
+    </span>
+  </span>
+);
+
 /** Some rows of the list, each with as many lines of what it says. */
 const Rows = ({ count, lines }: { count: number; lines: number }) => (
   <span className="rows-of">
@@ -52,6 +67,25 @@ export function Look({
 }: Use & { views: readonly AccountView[] }) {
   return (
     <>
+      <h3>Tema</h3>
+      <Cards
+        {...use}
+        name="theme"
+        full="Tema"
+        options={[
+          ['light', 'Claro', <Mini key="mini" theme="light" />, 'sun'],
+          ['dark', 'Escuro', <Mini key="mini" theme="dark" />, 'moon'],
+          [
+            'auto',
+            'Automático',
+            <span key="mini" className="minis">
+              <Mini theme="light" />
+              <Mini theme="dark" />
+            </span>,
+            'computer',
+          ],
+        ]}
+      />
       <h3>Cor</h3>
       <ColorChoice {...use} several={views.length > 1} />
       <h3>Fundo</h3>

@@ -108,11 +108,12 @@ export function Cards<Name extends keyof PreferenceValues>({
   full,
   options,
 }: Choices<Name> & {
-  options: readonly [PreferenceValues[Name], string, ReactNode][];
+  /** The icon goes beside the name. */
+  options: readonly [PreferenceValues[Name], string, ReactNode, IconName?][];
 }) {
   return (
     <div className="cards" role="radiogroup" aria-label={full}>
-      {options.map(([value, called, picture]) => (
+      {options.map(([value, called, picture, icon]) => (
         <label key={called}>
           <input
             type="radio"
@@ -123,7 +124,10 @@ export function Cards<Name extends keyof PreferenceValues>({
           <span className="card" aria-hidden="true">
             {picture}
           </span>
-          {called}
+          <span className="called">
+            {icon && <Icon name={icon} />}
+            {called}
+          </span>
         </label>
       ))}
     </div>

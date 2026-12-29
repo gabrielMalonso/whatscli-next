@@ -123,7 +123,7 @@
   --selected: light-dark(rgb(24 24 27 / 8%), rgb(255 255 255 / 10%));
   /* The mark of a switch, on any color, and what sets it apart from a white one. */
   --knob: #ffffff;
-  --knob-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+  --knob-shadow: 0 0 0 1px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 45%);
   /* The day in the settings, where the hours of silence are. A white one would not be seen. */
   --band: light-dark(var(--incoming), var(--surface));
   --hover: light-dark(rgb(24 24 27 / 5%), rgb(255 255 255 / 6%));
