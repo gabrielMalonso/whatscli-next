@@ -1,7 +1,7 @@
-import makeWASocket, { ALL_WA_PATCH_NAMES, areJidsSameUser } from 'baileys';
+import makeWASocket, { ALL_WA_PATCH_NAMES } from 'baileys';
 import type { AuthenticationCreds, BinaryNode, WASocket } from 'baileys';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
-import { ownJids } from './own-jids.js';
+import { groupView } from './group-view.js';
 import {
   CLIENT_VERSION_REJECTED,
   disconnectReason,
@@ -941,24 +941,8 @@ export function createRuntime(
         );
       case 'pinned-messages':
         return store.messageViews(store.messagePins.list(command.jid));
-      case 'group': {
-        const metadata = await connected().groupMetadata(command.jid);
-        const self = ownJids(auth.state.creds.me);
-        const onlyThisAccount =
-          metadata.participants.length === 0
-            ? null
-            : metadata.participants.every((participant) =>
-                [participant.id, participant.lid, participant.phoneNumber].some(
-                  (id) => id && self.some((own) => areJidsSameUser(id, own)),
-                ),
-              );
-        return {
-          jid: metadata.id,
-          subject: metadata.subject,
-          participantCount: metadata.participants.length,
-          onlyThisAccount,
-        };
-      }
+      case 'group':
+        return groupView(connected(), store, auth.state.creds.me, command);
       case 'events':
         return store.events(command.after, command);
       case 'request':
