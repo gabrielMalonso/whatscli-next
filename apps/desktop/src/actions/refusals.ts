@@ -23,6 +23,7 @@ const refusals: Record<string, string> = {
   'not-deletable': 'esta mensagem não pode ser apagada daqui.',
   'too-old-to-delete':
     'passou de 2 dias, e ela pode não sumir para as outras pessoas.',
+  'not-starrable': 'esta mensagem não pode ser favoritada.',
   'not-editable':
     'só dá para editar um texto, ou a legenda de uma foto ou vídeo.',
   'forwarded-message': 'uma mensagem encaminhada não pode ser editada.',

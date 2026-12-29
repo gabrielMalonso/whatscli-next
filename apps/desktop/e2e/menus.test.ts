@@ -294,3 +294,54 @@ scenario(
   },
   { actions: ['delete'] },
 );
+
+scenario(
+  'a star shows only when the server has it, from the menu and from the bar',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    for (const text of ['Guarde isto', 'E isto também']) {
+      await account.receive('Capitão', text);
+      await seesLast(page, text);
+    }
+    const stars = () =>
+      account.actions
+        .filter(({ command }) => command === 'star')
+        .map(({ value }) => value);
+    const starred = async (text: string) =>
+      page.run(
+        (bubble) =>
+          (bubble as HTMLElement).querySelector('[aria-label="Favorita"]') !==
+          null,
+        (await wordsOf(page, text)) as unknown,
+      );
+
+    await page.rightClick(await wordsOf(page, 'Guarde isto'));
+    await page.click('menuitem', 'Favoritar');
+    await page.see('Mensagem favoritada: 1');
+    assert.ok(await starred('Guarde isto'));
+    assert.ok(!(await starred('E isto também')));
+
+    // From the bar, only the one without a star is asked for.
+    const choose = async () => {
+      await page.rightClick(await wordsOf(page, 'E isto também'));
+      await page.click('menuitem', 'Encaminhar');
+      await page.click('checkbox', /^Selecionar: Guarde/);
+      await page.see('2 selecionadas');
+    };
+    await choose();
+    await page.click('button', 'Favoritar');
+    await page.gone('button', 'Cancelar a seleção');
+    await until('the second star', () => starred('E isto também'));
+    assert.deepEqual(stars(), [true, true]);
+
+    await choose();
+    await page.click('button', 'Desfavoritar');
+    await page.see('Mensagens desfavoritadas: 2');
+    assert.ok(!(await starred('Guarde isto')));
+    assert.deepEqual(stars(), [true, true, false, false]);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['star'] },
+);

@@ -33,6 +33,7 @@ pub(crate) fn is_action(request: &Value) -> bool {
         "forward",
         "delete",
         "edit",
+        "star",
         "archive",
         "mark-read",
     ];
@@ -76,6 +77,7 @@ impl World {
             Some("forward") => self.forward(request),
             Some("delete") => self.delete_asked(request),
             Some("edit") => self.edit_asked(request),
+            Some("star") => self.star(request),
             _ => self.mark(request),
         }
     }

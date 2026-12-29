@@ -65,29 +65,39 @@ export function reactable(
 /** A message that can be deleted here, and whether also for everyone. */
 export type Deletable = { target: Selector; everyone: boolean };
 
+/**
+ * The exact selector of a message for what is recorded only on the account's own devices, else
+ * null. They find it under either address of the person.
+ */
+function recordable(message: Message, chat: ChatAddress): Selector | null {
+  const { jid, fromMe, participant } = message;
+  if (!chat.jids.includes(jid)) return null;
+  // The runtime names the author of another person's group message only by LID.
+  if (jid.endsWith('@g.us') && !fromMe && !isLid(participant ?? ''))
+    return null;
+  return reactable(message, { ...chat, jids: [jid], movedOn: () => false });
+}
+
 export function deletable(
   message: Message,
   chat: ChatAddress,
   now = Date.now(),
 ): Deletable | null {
-  const { jid, fromMe, participant, timestamp } = message;
-  if (!timestamp || !chat.jids.includes(jid)) return null;
-  // The runtime names the author of another person's group message only by LID.
-  if (jid.endsWith('@g.us') && !fromMe && !isLid(participant ?? ''))
-    return null;
-  // The account's own devices find it under either address of the person.
-  const alone = { ...chat, jids: [jid], movedOn: () => false };
-  const target = reactable(message, alone);
+  const { fromMe, timestamp } = message;
+  const target = timestamp ? recordable(message, chat) : null;
   return (
     target && {
       target,
       everyone:
         fromMe &&
-        now - timestamp * 1000 <= deletionMs &&
+        now - timestamp! * 1000 <= deletionMs &&
         reactable(message, chat) !== null,
     }
   );
 }
+
+/** The exact selector of a message that can be starred or unstarred here, else null. */
+export const starrable = recordable;
 
 const written = new Set(['conversation', 'extendedTextMessage']);
 const captioned = new Set(['imageMessage', 'videoMessage']);
@@ -112,13 +122,20 @@ export function editable(
 
 export type Mark = 'archive' | 'mark-read';
 /** What is being done to a message, in the words that show in it. */
-export type Change = 'Apagando…' | 'Editando…';
+export type Change =
+  'Apagando…' | 'Editando…' | 'Favoritando…' | 'Desfavoritando…';
+/** A message and how the runtime names it. */
+export type Named = { message: Message; target: Selector };
 
 /**
  * What was written for a message and did not go, or null, and whether others may see an edit
  * that was not confirmed. The text of that one is not offered again.
  */
 export type Unsaved = { text: string | null; uncertain: boolean };
+
+/** The server has the account's own record of it. */
+const isRecorded = ({ appStateResponse }: Record<string, unknown>): boolean =>
+  fields(appStateResponse)?.status === 'version-matched';
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -217,7 +234,7 @@ export class Doing {
       const refusal = refusalOf(error);
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        (command.command === 'delete' || command.command === 'edit') &&
+        ['delete', 'edit', 'star'].includes(command.command) &&
         refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
@@ -292,59 +309,101 @@ export class Doing {
   }
 
   /**
-   * Deletes the messages one at a time, each asked once. Each stays as it is, with a mark, until
-   * the runtime reports what came of it, which `reread` waits for.
+   * Asks the same for each message, one at a time and once. Each stays as it is, with a mark,
+   * until the runtime reports what came of it, which `reread` waits for. Returns those that it
+   * was done to.
    */
-  async delete(
-    messages: readonly { message: Message; target: Selector }[],
-    whom: 'everyone' | 'me',
-    online: boolean,
+  private async forEach(
+    messages: readonly Named[],
+    { change, verb, online }: { change: Change; verb: string; online: boolean },
     reread: (key: string) => Promise<void>,
-  ): Promise<void> {
-    if (!online)
-      return this.warn('Não deu para apagar: sem conexão com o WhatsApp.');
+    command: (named: Named) => ActionCommand,
+    accepted: (answer: Record<string, unknown>) => boolean,
+  ): Promise<Named[]> {
+    if (!online) {
+      this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
+      return [];
+    }
     const mine = messages.filter(
       ({ message }) => !this.changes.has(message.key),
     );
     this.setChange(
       mine.map(({ message }) => message.key),
-      'Apagando…',
+      change,
     );
-    const unconfirmed = 'Sem confirmação ao apagar. Confira no celular.';
-    let done = 0;
+    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
+    const done: Named[] = [];
     this.waiting++;
     this.onWaiting();
-    for (const { message, target } of mine) {
-      const { key, jid } = message;
-      const answer = await this.ask(
-        {
-          command: 'delete',
-          key: newKey(),
-          jid,
-          target,
-          for: whom,
-          ...(whom === 'everyone' ? { waitAckMs: ackMs } : {}),
-        },
-        'apagar',
-        unconfirmed,
-      );
-      const accepted =
-        whom === 'everyone'
-          ? answer?.acceptance === 'server-ack'
-          : fields(answer?.appStateResponse)?.status === 'version-matched';
-      if (accepted) done++;
+    for (const named of mine) {
+      const { key } = named.message;
+      const answer = await this.ask(command(named), verb, unconfirmed);
+      if (answer && accepted(answer)) done.push(named);
       else if (answer) this.warn(unconfirmed);
       await reread(key);
       this.setChange([key], null);
     }
     this.waiting--;
     this.onWaiting();
+    return done;
+  }
+
+  async delete(
+    messages: readonly Named[],
+    whom: 'everyone' | 'me',
+    online: boolean,
+    reread: (key: string) => Promise<void>,
+  ): Promise<void> {
+    const everyone = whom === 'everyone';
+    const { length } = await this.forEach(
+      messages,
+      { change: 'Apagando…', verb: 'apagar', online },
+      reread,
+      ({ message: { jid }, target }) => ({
+        command: 'delete',
+        key: newKey(),
+        jid,
+        target,
+        for: whom,
+        ...(everyone ? { waitAckMs: ackMs } : {}),
+      }),
+      everyone ? ({ acceptance }) => acceptance === 'server-ack' : isRecorded,
+    );
     // These leave nothing in their place.
-    if (whom === 'me' && done)
+    if (!everyone && length)
       this.confirm(
-        done === 1
+        length === 1
           ? 'Mensagem apagada para mim'
-          : `${done} mensagens apagadas para mim`,
+          : `${length} mensagens apagadas para mim`,
+      );
+  }
+
+  /** Stars the messages, or unstars them. Nobody else knows. */
+  async star(
+    messages: readonly Named[],
+    value: boolean,
+    online: boolean,
+    reread: (key: string) => Promise<void>,
+  ): Promise<void> {
+    const [change, verb, done] = value
+      ? (['Favoritando…', 'favoritar', 'favoritada'] as const)
+      : (['Desfavoritando…', 'desfavoritar', 'desfavoritada'] as const);
+    const { length } = await this.forEach(
+      messages,
+      { change, verb, online },
+      reread,
+      ({ message: { jid }, target }) => ({
+        command: 'star',
+        key: newKey(),
+        jid,
+        target,
+        value,
+      }),
+      isRecorded,
+    );
+    if (length)
+      this.confirm(
+        length === 1 ? `Mensagem ${done}: 1` : `Mensagens ${done}s: ${length}`,
       );
   }
 

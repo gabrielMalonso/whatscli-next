@@ -6,6 +6,7 @@ mod listing;
 mod media;
 mod phone;
 mod sending;
+mod starring;
 mod uploading;
 
 use std::io;
