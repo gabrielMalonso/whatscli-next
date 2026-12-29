@@ -345,7 +345,7 @@ function contextOf(
 }
 
 /** As sent, PN or LID: each is written in the text as `@` and its user part. */
-function mentionsOf(content: proto.IMessage | undefined): {
+export function mentionsOf(content: proto.IMessage | undefined): {
   mentions?: string[];
 } {
   const mentions = [...new Set(contextOf(content)?.mentionedJid ?? [])].filter(

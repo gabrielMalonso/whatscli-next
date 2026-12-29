@@ -58,7 +58,7 @@ async function running(ids: string[], seeds: WAMessage[]) {
   };
 }
 
-test('forwarded words carry the mark and the count, without the quote and the mentions', async () => {
+test('forwarded words carry the mark, the count and the mentions, without the quote', async () => {
   const runtime = await running(
     [],
     [
@@ -70,7 +70,11 @@ test('forwarded words carry the mark and the count, without the quote and the me
           mentionedJid: [other],
         }),
       ),
-      message('mine', { conversation: 'Fictional own text' }, true),
+      message(
+        'mine',
+        text('Fictional own @1', { mentionedJid: [other] }),
+        true,
+      ),
       message(
         'often',
         text('Fictional chain', { forwardingScore: 4, isForwarded: true }),
@@ -90,6 +94,7 @@ test('forwarded words carry the mark and the count, without the quote and the me
           source: from('reply'),
           text: 'Fictional reply @1',
           score: 1,
+          mentions: [other],
         },
       },
     });
@@ -97,13 +102,17 @@ test('forwarded words carry the mark and the count, without the quote and the me
       (await runtime.last(first.data.messageId)).extendedTextMessage,
       {
         text: 'Fictional reply @1',
-        contextInfo: { forwardingScore: 1, isForwarded: true },
+        contextInfo: {
+          forwardingScore: 1,
+          isForwarded: true,
+          mentionedJid: [other],
+        },
       },
     );
     const own = await runtime.forward(from('mine', true), 'f2');
     assert.deepEqual(
       (await runtime.last(own.data.messageId)).extendedTextMessage,
-      { text: 'Fictional own text' },
+      { text: 'Fictional own @1', contextInfo: { mentionedJid: [other] } },
     );
     const often = await runtime.forward(from('often', true), 'f3');
     assert.equal(
@@ -132,6 +141,7 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
         imageMessage: {
           ...image('photo').imageMessage,
           caption: 'Fictional caption',
+          contextInfo: { stanzaId: 'quoted', mentionedJid: [other] },
           width: 4,
           height: 3,
           jpegThumbnail: thumbnail,
@@ -187,7 +197,11 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
         height: 3,
         jpegThumbnail: thumbnail.toString('base64'),
         fileSha256: Buffer.from(sha256, 'hex').toString('base64'),
-        contextInfo: { forwardingScore: 1, isForwarded: true },
+        contextInfo: {
+          forwardingScore: 1,
+          isForwarded: true,
+          mentionedJid: [other],
+        },
       },
     );
     const voice = await runtime.forward(from('voice'), 'f2');

@@ -2,7 +2,7 @@ import { getContentType, normalizeMessageContent, proto } from 'baileys';
 import type { AnyMessageContent, WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import type { MediaKind } from './media-request.js';
-import { isViewOnce } from './output.js';
+import { isViewOnce, mentionsOf } from './output.js';
 import type { MessageSelector } from './request-fields.js';
 import type { FileContent } from './send-media.js';
 import { isReactable } from './store-classify.js';
@@ -17,9 +17,13 @@ type Forwarded = {
   text: string;
   /** How many times it was forwarded, this one included; zero shows no mark. */
   score: number;
+  /** Whom the words mention: without it the text shows bare digits. */
+  mentions?: string[];
   /** Which file it is: the same one keeps its key when its link changes. */
   fileKey?: string;
-  media?: Omit<FileContent, 'caption' | 'score'> & { media: MediaKind };
+  media?: Omit<FileContent, 'caption' | 'score' | 'mentions'> & {
+    media: MediaKind;
+  };
 };
 
 const kinds = {
@@ -60,10 +64,11 @@ export function forwardedMessage(
   // As the SDK counts: an own message not forwarded before gets no mark.
   const score =
     (part?.contextInfo?.forwardingScore ?? 0) + (message.key.fromMe ? 0 : 1);
+  const mentions = mentionsOf(content);
   const text = content.conversation || content.extendedTextMessage?.text;
   if (isReactable(message)) {
     if (type === 'conversation' || type === 'extendedTextMessage') {
-      if (text) return { message, text, score };
+      if (text) return { message, text, score, ...mentions };
     } else if (type && type in kinds) {
       const file: proto.Message.IImageMessage &
         proto.Message.IVideoMessage &
@@ -78,6 +83,7 @@ export function forwardedMessage(
           fileKey: Buffer.from(file.mediaKey).toString('base64'),
           text: file.caption ?? '',
           score,
+          ...mentions,
           media: {
             media: kinds[type as keyof typeof kinds],
             mime: file.mimetype,
@@ -112,16 +118,24 @@ export function checkUnchanged(before: Forwarded, now: Forwarded): void {
 }
 
 /** As WhatsApp marks it: an own message forwarded for the first time has no mark. */
-export const forwardMark = (score: number) =>
-  score > 0
-    ? { contextInfo: { forwardingScore: score, isForwarded: true } }
+export const forwardContext = ({
+  score = 0,
+  mentions,
+}: Partial<Pick<Forwarded, 'score' | 'mentions'>>) =>
+  score > 0 || mentions
+    ? {
+        contextInfo: {
+          ...(score > 0 ? { forwardingScore: score, isForwarded: true } : {}),
+          ...(mentions ? { mentionedJid: mentions } : {}),
+        },
+      }
     : {};
 
-export const textContent = (
-  text: string,
-  score: number,
-): AnyMessageContent => ({
+export const textContent = ({
+  text,
+  ...context
+}: Pick<Forwarded, 'text' | 'score' | 'mentions'>): AnyMessageContent => ({
   text,
   linkPreview: null,
-  ...forwardMark(score),
+  ...forwardContext(context),
 });

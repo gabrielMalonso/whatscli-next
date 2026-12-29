@@ -70,6 +70,7 @@ export type Operation =
       /** What was taken from the source: its text, or its file and caption. */
       text: string;
       score: number;
+      mentions?: string[];
       media?: MediaKind;
       bytes?: number;
       sha256?: string;

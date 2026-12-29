@@ -195,24 +195,25 @@ export class MediaService {
             if (selected) checkUnchanged(selected, now);
           },
           prepare: async (hold) => {
-            const { message, text, score, media } = (selected = select());
+            const { message, text, score, mentions, media } = (selected =
+              select());
+            const taken = { text, score, ...(mentions ? { mentions } : {}) };
             if (!media)
               return {
-                operation: { ...operation, text, score },
-                content: textContent(text, score),
+                operation: { ...operation, ...taken },
+                content: textContent(taken),
               };
             hold();
             const file = await this.bytes(message);
             return {
               operation: {
                 ...operation,
-                text,
-                score,
+                ...taken,
                 media: media.media,
                 bytes: file.length,
                 sha256: createHash('sha256').update(file).digest('hex'),
               },
-              content: fileContent({ ...media, caption: text, score }, file),
+              content: fileContent({ ...media, ...taken, caption: text }, file),
               file,
             };
           },

@@ -1,6 +1,6 @@
 import type { AnyMessageContent, WAMessage, WASocket } from 'baileys';
 import { CommandError } from './errors.js';
-import { forwardMark } from './forward.js';
+import { forwardContext } from './forward.js';
 import type { MediaTransfer } from './media-upload.js';
 import type { Command } from './protocol.js';
 import type { Operation, RequestRecord } from './store-types.js';
@@ -22,6 +22,7 @@ export type FileContent = Pick<
   voice?: { waveform: Uint8Array | null };
   pages?: number;
   score?: number;
+  mentions?: string[];
 };
 
 export type SendMediaCommand = Extract<Command, { command: 'send-media' }>;
@@ -105,7 +106,7 @@ export function fileContent(
   // The SDK takes null for "not known"; its types only know a missing value.
   return {
     ...content,
-    ...forwardMark(command.score ?? 0),
+    ...forwardContext(command),
   } as unknown as AnyMessageContent;
 }
 
