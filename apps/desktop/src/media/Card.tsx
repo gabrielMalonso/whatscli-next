@@ -24,7 +24,7 @@ const drawings: Record<PaperKind, string> = {
  * Its first page, when the message brought one, or a drawn one: the same size, so nothing moves.
  * Only a PDF goes without the band, as in `paperOf`: a picture proves nothing about a file.
  */
-function Paper({ media }: { media: MediaInfo }) {
+export function Paper({ media }: { media: MediaInfo }) {
   const { kind, label, name } = paperOf(media);
   const [broken, setBroken] = useState(false);
   const shown = media.thumbnail && !broken ? media.thumbnail : null;

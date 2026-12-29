@@ -1,5 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from './page.ts';
 import { until } from './until.ts';
+
+const song = readFileSync(
+  join(import.meta.dirname, '../../crates/fictional-server/media/song.mp3'),
+  'base64',
+);
 
 /**
  * The system's dialog cannot be used from here, so the files come as if it had given them. Like a
@@ -19,17 +26,20 @@ export async function choose(
     }, input),
   );
   await page.run(
-    (input, files) => {
+    (input, files, song) => {
       const canvas = document.createElement('canvas');
       Object.assign(canvas, { width: 2000, height: 1000 });
       const photo = atob(canvas.toDataURL('image/png').split(',')[1]!);
-      const bytes = Uint8Array.from(photo, (byte) => byte.charCodeAt(0));
+      const bytes = (text: string) =>
+        Uint8Array.from(text, (byte) => byte.charCodeAt(0));
       const given = new DataTransfer();
       for (const name of files)
         given.items.add(
           name.endsWith('.png')
-            ? new File([bytes], name, { type: 'image/png' })
-            : new File([`de ${name}`], name, { type: 'text/plain' }),
+            ? new File([bytes(photo)], name, { type: 'image/png' })
+            : name.endsWith('.mp3')
+              ? new File([bytes(atob(song))], name, { type: 'audio/mpeg' })
+              : new File([`de ${name}`], name, { type: 'text/plain' }),
         );
       const box = document.querySelector<HTMLInputElement>(
         `input[aria-label="${input}"]`,
@@ -39,5 +49,6 @@ export async function choose(
     },
     input,
     files,
+    song,
   );
 }

@@ -5,12 +5,17 @@ import { isChange } from '../bridge.ts';
 import type { Selector } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
 import { unquotable } from '../conversation/quoted.ts';
-import { isListed, outcomeOf, sentNames } from '../conversation/writing.ts';
+import {
+  isListed,
+  outcomeOf,
+  sentNames,
+  tooLong,
+} from '../conversation/writing.ts';
 import type { KeyOf, Outgoing } from '../conversation/writing.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 import type { Voice } from '../recording/recordings.ts';
-import { attach, describe, spoken } from './attached.ts';
+import { attach, describe, spoken, takesText } from './attached.ts';
 import type { Attached, Camera } from './attached.ts';
 
 /** As many as WhatsApp takes at once. */
@@ -20,7 +25,7 @@ const most = 100;
 export type Tray = {
   /** Another one each time a chat starts to get files. */
   readonly id: string;
-  readonly items: readonly { file: Attached; caption: string }[];
+  readonly items: readonly Attached[];
   /** How many are still being prepared. */
   readonly preparing: number;
   readonly problem: string | null;
@@ -77,6 +82,7 @@ export class Shipping {
   private readonly stop: (ticket: string) => void;
   private readonly call: Call;
   private readonly camera: Camera;
+  private readonly giveBack: (account: string, item: Outgoing) => void;
   private readonly account: string;
   private readonly now: () => number;
   private readonly listeners = new Set<() => void>();
@@ -92,6 +98,8 @@ export class Shipping {
       stop: (ticket: string) => void;
       call: Call;
       camera: Camera;
+      /** Takes the text of a file that was given up. */
+      giveBack: (account: string, item: Outgoing) => void;
     },
     account: string,
     now: () => number = Date.now,
@@ -101,6 +109,7 @@ export class Shipping {
       stop: this.stop,
       call: this.call,
       camera: this.camera,
+      giveBack: this.giveBack,
     } = ports);
     this.account = account;
     this.now = now;
@@ -199,32 +208,27 @@ export class Shipping {
             }
           : {
               preparing,
-              items: [...tray.items, { file: ready, caption: '' }],
+              items: [...tray.items, ready],
             },
       );
     }
   }
 
-  caption(jid: string, id: string, caption: string): void {
-    const items = this.trays.get(jid)?.items ?? [];
-    this.set(jid, {
-      items: items.map((item) =>
-        item.file.id === id ? { ...item, caption } : item,
-      ),
-    });
-  }
-
   remove(jid: string, id: string): void {
     const items = this.trays.get(jid)?.items ?? [];
-    for (const { file } of items) if (file.id === id) this.drop(file);
+    for (const file of items) if (file.id === id) this.drop(file);
     this.set(jid, {
-      items: items.filter(({ file }) => file.id !== id),
+      items: items.filter((file) => file.id !== id),
       problem: null,
     });
   }
 
+  dismiss(jid: string): void {
+    this.set(jid, { problem: null });
+  }
+
   empty(jid: string): void {
-    for (const { file } of this.trays.get(jid)?.items ?? []) this.drop(file);
+    for (const file of this.trays.get(jid)?.items ?? []) this.drop(file);
     this.trays.delete(jid);
     this.changed();
   }
@@ -233,34 +237,52 @@ export class Shipping {
     if (picture) this.camera.dropUrl(picture.url);
   }
 
-  /** Sends what the tray of a chat holds, in order. Returns whether something went out. */
+  /** Whether what the tray of a chat holds can leave now. If not, the tray says why. */
+  ready(
+    jid: string,
+    joined: boolean,
+    online: boolean,
+    quote: Answered,
+    text: string,
+  ): boolean {
+    const tray = this.trays.get(jid);
+    if (!tray?.items.length || tray.preparing) return false;
+    // First, because it is said only once.
+    const problem =
+      whyNotNow(
+        tray.joined !== joined,
+        online,
+        quote,
+        'Os arquivos continuam aqui.',
+      ) ??
+      (tooLong(text)
+        ? 'O texto é longo demais para uma mensagem. Divida o texto.'
+        : null);
+    if (problem) this.set(jid, { problem, joined });
+    return !problem;
+  }
+
+  /**
+   * Sends what the tray of a chat holds, in order, with the text in the first file that takes
+   * one. Returns whether something went out.
+   */
   send(
     jid: string,
     joined: boolean,
     online: boolean,
     quote: Answered,
+    text = '',
   ): boolean {
-    const tray = this.trays.get(jid);
-    if (!tray?.items.length || tray.preparing) return false;
-    // First, because it is said only once.
-    const problem = whyNotNow(
-      tray.joined !== joined,
-      online,
-      quote,
-      'Os arquivos continuam aqui.',
-    );
-    if (problem) {
-      this.set(jid, { problem, joined });
-      return false;
-    }
+    if (!this.ready(jid, joined, online, quote, text)) return false;
+    const { items } = this.trays.get(jid)!;
     this.trays.delete(jid);
-    this.queue(jid, joined, tray.items, quote);
+    this.queue(jid, joined, items, quote, text);
     return true;
   }
 
   /** Sends a voice message, which was already heard to be of this chat. */
   speak(jid: string, joined: boolean, voice: Voice, quote: Answered): void {
-    this.queue(jid, joined, [{ file: spoken(voice), caption: '' }], quote);
+    this.queue(jid, joined, [spoken(voice)], quote, '');
   }
 
   private queue(
@@ -268,11 +290,13 @@ export class Shipping {
     joined: boolean,
     items: Tray['items'],
     quote: Answered,
+    text: string,
   ): void {
+    const captioned = items.findIndex(takesText);
     const at = Math.floor(this.now() / 1000);
     this.shipments = [
       ...this.shipments,
-      ...items.map(({ file, caption }, index): Shipment => {
+      ...items.map((file, index): Shipment => {
         // Only the first one answers.
         const answered = index === 0 ? quote : null;
         return {
@@ -281,8 +305,7 @@ export class Shipping {
           from: jid,
           writtenFor: jid,
           joined,
-          // WhatsApp shows none with an audio.
-          text: file.kind === 'audio' ? '' : caption.trim(),
+          text: index === captioned ? text.trim() : '',
           quote: answered?.message ?? null,
           selector: answered?.selector ?? null,
           at,
@@ -410,9 +433,11 @@ export class Shipping {
     void this.run();
   }
 
-  /** Forgets one that waits, was cancelled, or was refused. */
+  /** Forgets one that waits, was cancelled, or was refused. Its text goes back to the box. */
   discard(key: string): void {
+    const item = this.find(key);
     this.forget((item) => item.key === key);
+    if (item?.text) this.giveBack(this.account, item);
   }
 
   private forget(wanted: (item: Shipment) => boolean): void {

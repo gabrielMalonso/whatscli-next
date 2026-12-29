@@ -145,12 +145,9 @@ function Details({ account }: { account: AccountView }) {
 
 /**
  * Gives the text box the keyboard, to continue a kept draft from its end. The order matters:
- * in some WebKits, moving the caret of a box that has no keyboard takes it. Files that wait in
- * the chat cover the box, and get the keyboard instead.
+ * in some WebKits, moving the caret of a box that has no keyboard takes it.
  */
 function write(box: HTMLTextAreaElement): void {
-  if (box.closest('[inert]'))
-    return giveBack(box.closest<HTMLElement>('.conversation')!);
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
 }

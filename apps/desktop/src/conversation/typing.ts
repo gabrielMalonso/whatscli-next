@@ -92,12 +92,11 @@ export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
     box.focus();
 }
 
-/** What had the keyboard is gone. The files about to be sent cover the text box. */
+/** What had the keyboard is gone. */
 export const giveBack = (conversation: HTMLElement): void =>
-  (
-    conversation.querySelector<HTMLElement>('.tray textarea') ??
-    conversation.querySelector<HTMLElement>('.tray, .composer textarea')
-  )?.focus({ preventScroll: true });
+  conversation
+    .querySelector<HTMLElement>('.composer textarea')
+    ?.focus({ preventScroll: true });
 /**
  * Something covers the conversation: no key may reach what nobody sees in it. A dialog of it
  * stays in sight.

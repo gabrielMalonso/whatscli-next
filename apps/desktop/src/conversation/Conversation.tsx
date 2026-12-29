@@ -44,9 +44,9 @@ import { player } from '../media/scene.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
 import { ShippingContext } from '../sending/Shipment.tsx';
 import { useGiven } from '../sending/given.ts';
-import { TrayView } from '../sending/Tray.tsx';
+import { takesText } from '../sending/attached.ts';
 import { whyNotNow } from '../sending/shipping.ts';
-import type { Shipping } from '../sending/shipping.ts';
+import type { Shipping, Tray } from '../sending/shipping.ts';
 import './conversation.css';
 
 /** The width of each message of the drawing, and whose it is. */
@@ -197,17 +197,21 @@ function Open({
   /** A draft keeps the message it answers, which can have been deleted meanwhile. */
   const latest = (message: Message) =>
     messages.find(({ key }) => key === message.key) ?? message;
-  const onSend = () => {
-    // Until it is read, nobody knows whether the draft is still for this address.
-    if (
-      loaded &&
-      writing.send(jid, online, (message) => quotable(latest(message), chat))
-    )
-      scroller.current?.toEnd();
-  };
+  const sendText = () =>
+    writing.send(jid, online, (message) => quotable(latest(message), chat));
   const joinedNow = jids.length > 1;
-  const onFiles: OnFiles = (files, as, folders) =>
+  const onFiles: OnFiles = (files, as, folders) => {
     void shipping.add(holder, joinedNow, files, as, folders);
+    // The next Enter would send them, so it is not taken from where the person writes, such as
+    // a search.
+    const active = document.activeElement;
+    if (
+      !active ||
+      active === document.body ||
+      section.current!.contains(active)
+    )
+      giveBack(section.current!);
+  };
   const recording = recordings.of(id, jids);
   const speaking = useSyncExternalStore(
     recordings.subscribe,
@@ -245,13 +249,27 @@ function Open({
       scroller.current?.toEnd();
     });
   };
-  const onShip = () => {
-    if (!loaded) return;
+  const ship = ({ items }: Tray): boolean => {
+    const text = writing.draft(jid)?.text.trim() ?? '';
     const quote = answered();
-    if (!shipping.send(holder, joinedNow, online, quote)) return;
-    // The first file took the answer; the text that waits stays.
-    if (quote) writing.quote(jid, null);
-    scroller.current?.toEnd();
+    if (!text || items.some(takesText)) {
+      if (!shipping.send(holder, joinedNow, online, quote, text)) return false;
+      writing.empty(jid);
+      return true;
+    }
+    // No audio takes a text: it goes first, as a message, with the answer. Both can leave, or
+    // neither does.
+    return (
+      shipping.ready(holder, joinedNow, online, quote, text) &&
+      sendText() &&
+      shipping.send(holder, joinedNow, online, null)
+    );
+  };
+  const onSend = () => {
+    // Until it is read, nobody knows whether the draft is still for this address.
+    if (!loaded) return;
+    const waits = tray && (tray.items.length > 0 || tray.preparing > 0);
+    if (waits ? ship(tray) : sendText()) scroller.current?.toEnd();
   };
 
   const uncertain = new Set(
@@ -395,7 +413,6 @@ function Open({
             <ShippingContext value={shipping}>
               <Scroller
                 ref={scroller}
-                behind={tray !== null}
                 items={items}
                 target={view.target}
                 hasOlder={view.hasOlder}
@@ -454,23 +471,12 @@ function Open({
             recording={recording}
             onRecord={loaded ? onRecord : null}
             onSendVoice={onSendVoice}
-            behind={tray !== null}
+            tray={tray}
+            shipping={shipping}
+            holder={holder}
           />
         )}
         {dropping && <p className="dropping">Solte aqui para anexar</p>}
-        {tray && (
-          <TrayView
-            key={holder}
-            tray={tray}
-            shipping={shipping}
-            jid={holder}
-            title={title}
-            whose={whose}
-            onFiles={onFiles}
-            onSend={onShip}
-            back={box}
-          />
-        )}
         <Windows
           acts={acts}
           account={account}

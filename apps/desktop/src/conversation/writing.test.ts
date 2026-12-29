@@ -202,6 +202,16 @@ test('several refused messages come back in the order they were written', async 
   assert.equal(asked.length, 2);
 });
 
+test('the text of a file that was given up comes back before what is written now', () => {
+  const { writing, send } = setup();
+  writing.write(pn, 'A ilha');
+  send();
+  const [gone] = writing.outbox();
+  writing.write(pn, 'E o mapa');
+  writing.takeBack([gone!]);
+  assert.equal(writing.draft(pn)!.text, 'A ilha\nE o mapa');
+});
+
 test('messages of one chat leave in order, and a stuck chat holds no other', async () => {
   const { writing, asked, answers, rest, send } = setup();
   for (const text of ['um', 'dois']) {

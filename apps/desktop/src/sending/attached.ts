@@ -1,4 +1,5 @@
 import type { FileRequest } from '../bridge.ts';
+import type { MediaInfo } from '../conversation/message.ts';
 import { oneLine } from '../list/text.ts';
 import type { Voice } from '../recording/recordings.ts';
 import type { Film, Picture } from './picture.ts';
@@ -27,6 +28,8 @@ export type Attached = {
   readonly voice: string | null;
   /** What the person should know before sending it. */
   readonly note: string | null;
+  /** Whether it can carry the place where it was taken, which the note then says. */
+  readonly place: boolean;
 };
 
 export type Camera = {
@@ -77,6 +80,8 @@ export async function attach(
     picture: null,
     seconds: null,
     voice: null,
+    note: null,
+    place: false,
   };
   const photo = isImage(file);
   const video = file.type.startsWith('video/');
@@ -84,6 +89,7 @@ export async function attach(
     ...whole,
     kind: 'document',
     note,
+    place: photo || video,
   });
   if (!file.size) return `“${name}” está vazio.`;
   // A photo that is drawn again gets smaller, so it is tried first.
@@ -108,7 +114,6 @@ export async function attach(
         mimetype: blob.type,
         blob,
         picture: { url: camera.toUrl(blob), width, height, thumbnail },
-        note: null,
       };
     } catch {
       return (
@@ -138,6 +143,7 @@ export async function attach(
         seconds,
         picture: { url: camera.toUrl(blob), ...picture },
         note: `O vídeo vai como está, ${filmed}`,
+        place: true,
       };
     } catch {
       return other;
@@ -150,7 +156,7 @@ export async function attach(
     if (!audios.test(file.type)) return other;
     try {
       const seconds = await camera.listen(file);
-      return { ...whole, kind: 'audio', seconds, note: null };
+      return { ...whole, kind: 'audio', seconds };
     } catch {
       return other;
     }
@@ -169,7 +175,27 @@ export const spoken = ({ blob, seconds, waveform }: Voice): Attached => ({
   picture: null,
   voice: waveform,
   note: null,
+  place: false,
 });
+
+/** As a message with it has it. */
+export const mediaOf = (file: Attached): MediaInfo => ({
+  mimetype: file.mimetype,
+  fileName: file.name,
+  bytes: file.blob.size,
+  width: file.picture?.width ?? null,
+  height: file.picture?.height ?? null,
+  seconds: file.seconds,
+  pages: null,
+  voice: file.voice !== null,
+  animated: false,
+  viewOnce: false,
+  thumbnail: null,
+  waveform: file.voice,
+});
+
+/** WhatsApp shows no text with an audio. */
+export const takesText = ({ kind }: Attached): boolean => kind !== 'audio';
 
 /** What the Rust side needs to know, which the bytes do not say. */
 export const describe = (
