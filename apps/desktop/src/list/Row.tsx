@@ -135,7 +135,7 @@ export function Chat({
         <span className="marks">
           {waiting && <Wait since={chat.saidAt!} />}
           {until !== null && <Icon name="clock" label="Adiada" />}
-          {back && <Icon name="clock" label="De volta" tone="back" />}
+          {back && <Icon name="clock" label="De volta" tone="returned" />}
           {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
           {unread && <UnreadMark messages={chat.unreadMessages} />}

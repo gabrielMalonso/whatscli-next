@@ -703,7 +703,7 @@ function chatItems(
       ...(archive
         ? [
             {
-              icon: away ? ('back' as const) : ('clock' as const),
+              icon: away ? ('undo' as const) : ('clock' as const),
               label: away ? 'Trazer de volta' : 'Adiar',
               run: away
                 ? () => void snoozes.set(account.account, chat, null, doing)

@@ -91,7 +91,12 @@ scenario(
       snoozed[0]!.until = Date.now() - 60_000;
       writeFileSync(world.snoozed, JSON.stringify({ snoozed }));
     });
-    await page.find('option', old, await page.find('group', 'De volta'));
+    // The name says the clock only when it is on screen.
+    await page.find(
+      'option',
+      /^Capitão Cenoura .*De volta/,
+      await page.find('group', 'De volta'),
+    );
     await page.gone('button', /^Adiadas/);
 
     await openChat(page, 'Capitão Cenoura');
