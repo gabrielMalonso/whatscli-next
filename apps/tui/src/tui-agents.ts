@@ -31,6 +31,13 @@ function describe(
           ? `Arquivo: ${operation.caption}`
           : 'Arquivo',
       ];
+    case 'forward':
+      return [
+        icon.send,
+        operation?.kind === 'forward' && operation.text
+          ? `Encaminhou: ${operation.text}`
+          : 'Encaminhou uma mensagem',
+      ];
     case 'send-contact':
       return [
         icon.contact,
