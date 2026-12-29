@@ -147,6 +147,64 @@ scenario(
 );
 
 scenario(
+  'a video does not go back when WebKit tells late that it is there',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, chat);
+    // The app hears of nothing before: neither that it is there nor how far it is.
+    await page.run(() => {
+      for (const name of ['loadedmetadata', 'timeupdate'])
+        addEventListener(
+          name,
+          (event) => {
+            if (event.isTrusted) event.stopImmediatePropagation();
+          },
+          true,
+        );
+    });
+    const video = await messageWith(page, '0:12 · 200 kB');
+    await page.click('button', /^Tocar o vídeo/, video);
+    await until(
+      'the video to play',
+      async () => (await played(page, video)) > 1,
+    );
+    const [before, after] = await page.run((row) => {
+      const video = (row as HTMLElement).querySelector('video')!;
+      const before = video.currentTime;
+      video.dispatchEvent(new Event('loadedmetadata'));
+      return [before, video.currentTime] as const;
+    }, video as unknown);
+    assert.ok(after >= before, `from ${before} to ${after}`);
+  },
+);
+
+scenario(
+  'a video that went out of sight goes on from where it was',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, chat);
+    const video = await messageWith(page, '0:12 · 200 kB');
+    await page.click('button', /^Tocar o vídeo/, video);
+    await until(
+      'the video to play',
+      async () => (await played(page, video)) > 2,
+    );
+    const region = await page.find('region', 'Mensagens');
+    await until('the video to be let go', async () => {
+      await page.wheel(region, -400);
+      await page.drawn();
+      return page.run(() => document.querySelector('video') === null);
+    });
+    await page.click('button', /^Tocar o vídeo/, video);
+    const from = await until(
+      'the video again',
+      async () => (await played(page, video)) || null,
+    );
+    assert.ok(from > 1.5, `from ${from}`);
+  },
+);
+
+scenario(
   'a file that comes after the person left the chat plays nothing',
   async (world) => {
     const page = await world.open();
