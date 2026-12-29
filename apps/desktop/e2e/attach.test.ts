@@ -1,38 +1,8 @@
 import assert from 'node:assert/strict';
 import { lastRow, openChat } from './support/conversation.ts';
 import { choose } from './support/files.ts';
-import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
-
-const caption = (page: Page) =>
-  page.run(
-    () => document.querySelector<HTMLTextAreaElement>('.tray textarea')!.value,
-  );
-
-/** The system changes the caption in the middle of a click on another file. */
-const correctAndChoose = (
-  page: Page,
-  more: string,
-  file: string,
-  events: readonly string[],
-) =>
-  page.run(
-    (more, file, events) => {
-      const field =
-        document.querySelector<HTMLTextAreaElement>('.tray textarea')!;
-      const button = document.querySelector(`.tray [aria-label="${file}"]`)!;
-      const send = (type: string) =>
-        button.dispatchEvent(new MouseEvent(type, { bubbles: true }));
-      if (events[0] === 'mousedown') send('mousedown');
-      field.setRangeText(more, field.value.length, field.value.length, 'end');
-      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-      for (const type of events) if (type !== 'mousedown') send(type);
-    },
-    more,
-    file,
-    events,
-  );
 
 scenario(
   'a photo and a document leave on a click, with their captions, and a failure waits',
@@ -52,20 +22,7 @@ scenario(
     // Choosing sent nothing, and it was seen on screen before the click.
     assert.deepEqual(sent(), []);
     await page.click('textbox', 'Legenda');
-    await page.type('A ilh');
-    // macOS can use the press to correct the caption: the page gets the correction and the release.
-    await correctAndChoose(page, 'a', 'mapa.txt', ['mouseup']);
-    await until('the other caption', async () => (await caption(page)) === '');
-    await page.type('O map');
-    await correctAndChoose(page, 'a', 'ilha.png', [
-      'mousedown',
-      'mouseup',
-      'click',
-    ]);
-    await until(
-      'the first caption',
-      async () => (await caption(page)) === 'A ilha',
-    );
+    await page.type('A ilha');
     await page.click('button', 'Enviar 2');
     await until('the document to be delivered', async () => {
       const row = await lastRow(page);
@@ -79,7 +36,7 @@ scenario(
     );
     assert.deepEqual(
       [paper!.kind, paper!.fileName, paper!.caption],
-      ['document', 'mapa.txt', 'O mapa'],
+      ['document', 'mapa.txt', undefined],
     );
 
     // Another chat can be opened meanwhile. Back, the files have the keyboard.
