@@ -1,5 +1,7 @@
 import { CommandError, errorResponse } from './errors.js';
 import { MediaStream } from './media.js';
+import type { MediaTransfer } from './media-upload.js';
+import type { SendMediaCommand } from './send-media.js';
 import { obsAction } from './observability.js';
 import type { ObsFields } from './observability.js';
 import { commandFields, wireFields } from './observability-context.js';
@@ -29,6 +31,8 @@ export async function dispatchRequest(
     beforeExecute?: (command: Command) => void;
     /** The caller can send a streamed answer, which this ends when its client leaves. */
     streamUntil?: AbortSignal;
+    /** The caller can read a file that comes after the request. Called at once. */
+    transfer?: (id: string, file: SendMediaCommand) => MediaTransfer;
   } = {},
 ): Promise<DispatchOutcome> {
   let id: string | null = null;
@@ -54,6 +58,8 @@ export async function dispatchRequest(
         'INVALID_ARGUMENT',
         'A streamed download needs the runtime socket',
       );
+    if (request.command.command === 'send-media' && options.transfer)
+      request.command.transfer = options.transfer(id, request.command);
     const envelope: Record<string, unknown> = {};
     const data = await runtime.execute(
       request.command,

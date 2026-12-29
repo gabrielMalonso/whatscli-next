@@ -11,8 +11,8 @@ import {
 } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError, errorResponse } from './errors.js';
+import { MAX_FILE_BYTES } from './media-request.js';
 
-export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 /** Streams at once, so that media never crowds out the other commands. */
 export const MAX_MEDIA_STREAMS = 3;
 /**

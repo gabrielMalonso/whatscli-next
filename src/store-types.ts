@@ -1,5 +1,6 @@
 import type { StatementSync } from 'node:sqlite';
 import type { IdentitySource } from './identity.js';
+import type { MediaKind } from './media-request.js';
 import type { MessageSelector, ReactionChoice } from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
@@ -50,6 +51,18 @@ export type Operation =
       sha256: string;
     }
   | {
+      kind: 'send-media';
+      jid: string;
+      media: MediaKind;
+      mime: string;
+      caption: string;
+      bytes: number;
+      sha256: string;
+      fileName?: string;
+      gif?: true;
+      quote?: MessageSelector;
+    }
+  | {
       kind: 'send-contact';
       jid: string;
       name: string;
@@ -68,11 +81,12 @@ export function isSendOperation(
   operation: Operation,
 ): operation is Extract<
   Operation,
-  { kind: 'send' | 'send-file' | 'send-contact' | 'react' }
+  { kind: 'send' | 'send-file' | 'send-media' | 'send-contact' | 'react' }
 > {
   return (
     operation.kind === 'send' ||
     operation.kind === 'send-file' ||
+    operation.kind === 'send-media' ||
     operation.kind === 'send-contact' ||
     operation.kind === 'react'
   );
@@ -93,6 +107,8 @@ export type RequestRecord = {
   delivery: 'unknown' | 'delivered';
   read: 'unknown' | 'read';
   errorObserved: boolean;
+  /** Present only with proof that the message never left; `attempt` stays `uncertain`. */
+  notSent?: 'upload-failed';
   appStateResponse?: {
     collection: 'regular_low';
     version: number;
