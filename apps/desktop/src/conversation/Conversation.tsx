@@ -389,6 +389,7 @@ function Open({
         data-way={came}
         aria-label={title}
         onMouseDownCapture={acts.onPress}
+        onDoubleClick={acts.onDoubleClick}
         onClick={(event) =>
           clickedAround(box, event.target, () => scroller.current?.toEnd())
         }
