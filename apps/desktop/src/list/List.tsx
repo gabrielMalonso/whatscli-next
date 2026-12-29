@@ -100,9 +100,10 @@ export function List({
     const onKey = (event: globalThis.KeyboardEvent) => {
       const command = event.ctrlKey || event.metaKey;
       if (
-        command
+        document.querySelector('dialog[open]') ||
+        (command
           ? event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey
-          : event.key !== '/' || isTyping(event.target)
+          : event.key !== '/' || isTyping(event.target))
       )
         return;
       event.preventDefault();

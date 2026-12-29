@@ -3,7 +3,7 @@ import { only as onlyOptions, required } from './cli-options.js';
 import type { Values } from './cli-options.js';
 import { CommandError } from './errors.js';
 import { chatKinds } from './identity.js';
-import { chatIncludes, eventKind, MAX_WAIT_ACK_MS } from './protocol.js';
+import { chatIncludes, eventKind, hasOf, MAX_WAIT_ACK_MS } from './protocol.js';
 import type { AckWaitOption, Command } from './protocol.js';
 
 /** What the runtime is asked, from the words and options of the command line. */
@@ -189,6 +189,20 @@ export function commandOf(
           offset: 0,
           afterId:
             values.after === 'none' ? null : required(values.after, 'after'),
+        };
+        break;
+      }
+      if (values.has !== undefined || values.before !== undefined) {
+        only('jid', 'has', 'before', 'limit', 'max-text');
+        command = {
+          command: action,
+          jid: jid(),
+          limit: count('limit', 20),
+          offset: 0,
+          ...(values.has === undefined ? {} : { has: hasOf(values.has) }),
+          ...(values.before === undefined
+            ? {}
+            : { beforeId: required(values.before, 'before') }),
         };
         break;
       }

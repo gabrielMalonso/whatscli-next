@@ -15,7 +15,8 @@ import type { Attached } from '../sending/attached.ts';
 
 /** What the runtime takes in one message, in bytes. */
 const longest = 64 * 1024;
-const bytes = (text: string): number => new TextEncoder().encode(text).length;
+export const tooLong = (text: string): boolean =>
+  new TextEncoder().encode(text).length > longest;
 
 const separated = 'Os dois endereços desta pessoa se separaram.';
 const mayBeForEither = `${separated} Confira o rascunho antes de enviar.`;
@@ -74,10 +75,7 @@ const things = new Set([
 export function quotable(message: Message, chat: ChatAddress): Selector | null {
   const { jid, fromMe, participant, text } = message;
   const type = message.contentType ?? '';
-  if (
-    !(things.has(type) || (words.has(type) && text)) ||
-    bytes(text ?? '') > longest
-  )
+  if (!(things.has(type) || (words.has(type) && text)) || tooLong(text ?? ''))
     return null;
   const group = jid.endsWith('@g.us');
   const own = `${chat.account}@s.whatsapp.net`;
@@ -263,7 +261,7 @@ export class Writing {
     const selector = draft.quote && selectorOf(draft.quote);
     const problem = !online
       ? 'Sem conexão com o WhatsApp. A mensagem continua aqui.'
-      : bytes(text) > longest
+      : tooLong(text)
         ? 'A mensagem é longa demais para uma só. Divida o texto.'
         : draft.quote && !selector
           ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'

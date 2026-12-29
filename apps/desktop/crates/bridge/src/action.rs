@@ -62,6 +62,14 @@ pub enum ActionCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_ack_ms: Option<u32>,
     },
+    /// Changes the text or the caption of an own message, for everyone in the chat.
+    Edit {
+        key: String,
+        jid: String,
+        target: Selector,
+        text: String,
+        wait_ack_ms: u32,
+    },
     Archive {
         key: String,
         jid: String,
@@ -123,9 +131,7 @@ impl ActionCommand {
             } => (
                 key,
                 jid,
-                !text.trim().is_empty()
-                    && text.len() <= MAX_TEXT
-                    && quote.as_ref().is_none_or(Selector::valid),
+                valid_text(text) && quote.as_ref().is_none_or(Selector::valid),
             ),
             Self::React {
                 key,
@@ -163,6 +169,17 @@ impl ActionCommand {
                         _ => false,
                     },
             ),
+            Self::Edit {
+                key,
+                jid,
+                target,
+                text,
+                wait_ack_ms,
+            } => (
+                key,
+                jid,
+                target.valid() && target.from_me && valid_text(text) && *wait_ack_ms <= MAX_WAIT_MS,
+            ),
             Self::Archive {
                 key,
                 jid,
@@ -196,6 +213,10 @@ impl Source {
             && valid_id(&self.id)
             && self.participant.as_deref().is_none_or(valid_chat)
     }
+}
+
+fn valid_text(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= MAX_TEXT
 }
 
 fn valid_id(id: &str) -> bool {
@@ -288,7 +309,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 32] = [
+const REASONS: [&str; 37] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -321,4 +342,9 @@ const REASONS: [&str; 32] = [
     "not-own-message",
     "not-deletable",
     "too-old-to-delete",
+    "not-editable",
+    "forwarded-message",
+    "same-text",
+    "edited-later",
+    "too-old-to-edit",
 ];

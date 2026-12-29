@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{Chat, World};
+use crate::{Chat, World, now};
 
 impl World {
     fn chat_mut(&mut self, jid: &str) -> Option<&mut Chat> {
@@ -49,6 +49,23 @@ impl World {
                 message
                     .as_object_mut()
                     .and_then(|row| row.remove("receipts"));
+            }
+        }
+        self.log("messages.update", json!([]));
+    }
+
+    /// The newest message of the account in each chat, if it was sent now, mentions someone too.
+    pub fn mention(&mut self) {
+        let user = format!("9000{}002", self.base);
+        let recent = now().saturating_sub(60);
+        for chat in &mut self.chats {
+            let mut own = chat.messages.iter_mut().filter(|row| row["fromMe"] == true);
+            if let Some(message) = own.next()
+                && message["timestamp"].as_u64() > Some(recent)
+                && let Some(text) = message["text"].as_str()
+            {
+                message["text"] = json!(format!("{text} @{user}"));
+                message["mentions"] = json!([format!("{user}@lid")]);
             }
         }
         self.log("messages.update", json!([]));
