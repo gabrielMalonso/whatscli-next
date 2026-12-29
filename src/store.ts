@@ -648,8 +648,13 @@ export class Store {
     if (request.appStateResponse.status !== 'version-matched') return;
     if (request.operation.kind === 'delete-for-me') {
       // The SDK never echoes the CLI's own record back as an event.
-      if (request.target)
-        this.stored.deleteStored(deletedKey(request.target), 'messages.delete');
+      // The half the record named can hold its own copy of the same message.
+      const { target } = request;
+      for (const half of target ? new Set([target.jid, jid]) : [])
+        this.stored.deleteStored(
+          deletedKey({ ...target!, jid: half }),
+          'messages.delete',
+        );
     } else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
     else this.acceptRead(request.key, jid, request.appStateResponse);

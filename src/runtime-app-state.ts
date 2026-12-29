@@ -17,7 +17,7 @@ type Source = {
 };
 
 /**
- * Sends the CLI's read and archive patches, and keeps the server's answers to
+ * Sends the CLI's read, archive and deletion patches, and keeps the server's answers to
  * them and every read or archive action that syncs, from any device.
  */
 export function appStateEvidence({
@@ -66,7 +66,7 @@ export function appStateEvidence({
     );
   }
   /**
-   * Sends one read/archive patch. The SDK resolving is not enough: without a
+   * Sends one read, archive or deletion patch. The SDK resolving is not enough: without a
    * usable server reply the outcome is uncertain, so this rejects. Then the
    * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
    */

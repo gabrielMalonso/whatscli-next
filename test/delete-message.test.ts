@@ -401,6 +401,49 @@ test('a deletion for the account alone goes only to its own devices, and shows o
   }
 });
 
+test('a copy of the message under the other JID of the person goes too', async () => {
+  // The fixture stores "theirs" under both.
+  const f = fixture({
+    seed: (store) => {
+      seed(store);
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+    },
+  });
+  try {
+    const target = { id: 'theirs', fromMe: false };
+    const { target: named } = await f.send(
+      remove({ jid: pn, target, for: 'me' }),
+    );
+    assert.equal(named?.jid, pn);
+    assert.equal(f.patches[0]?.index[1], lid);
+    const texts = (await f.rows(lid))
+      .filter(({ id }) => id === 'theirs')
+      .map((row) => (row as unknown as { text: string | null }).text);
+    assert.ok(texts.length);
+    assert.deepEqual([...new Set(texts)], [null]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('an error, or an answer about another collection, deletes nothing for the account', async () => {
+  for (const reply of [
+    patchReply(1, { name: 'regular_high', type: 'error' }),
+    patchReply(1),
+  ]) {
+    const f = fixture({ seed, patched: () => reply });
+    try {
+      const chat = () => f.runtime.execute({ command: 'chat', jid: lid });
+      const before = await chat();
+      await f.send(remove({ for: 'me' }));
+      assert.deepEqual(await shown(f), there);
+      assert.deepEqual(await chat(), before);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test('a deletion names one exact message and says for whom', () => {
   const command = remove() as unknown as Record<string, unknown>;
   assert.deepEqual(parseCommand(command), command);
