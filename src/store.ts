@@ -2339,12 +2339,12 @@ export class Store {
     return this.stored.messages(jid, limit, offset);
   }
 
-  messagesAfter(
-    jid: string,
-    after: string | null,
-    limit: number,
-  ): { messages: WAMessage[]; truncated: boolean; afterStored: boolean } {
-    return this.stored.messagesAfter(jid, after, limit);
+  messagesAfter(...page: Parameters<StoredMessages['messagesAfter']>) {
+    return this.stored.messagesAfter(...page);
+  }
+
+  messagesBefore(...page: Parameters<StoredMessages['messagesBefore']>) {
+    return this.stored.messagesBefore(...page);
   }
 
   deletion(key: WAMessageKey): Deletion | undefined {

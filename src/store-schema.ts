@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { HAS_FILE, HAS_LINK } from './message-has.js';
 
 /**
  * The target message ID of a stored reaction envelope (plain or encrypted).
@@ -56,6 +57,7 @@ export function createSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS message_history ON messages(jid,timestamp);
     CREATE INDEX IF NOT EXISTS message_reaction_target ON messages(jid,${REACTION_TARGET})
       WHERE ${REACTION_TARGET} IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS message_with_file ON messages(jid,timestamp) WHERE ${HAS_FILE('json')};
     CREATE TABLE IF NOT EXISTS message_deletions (
       jid TEXT, id TEXT, from_me INTEGER, participant TEXT, at INTEGER NOT NULL,
       source TEXT NOT NULL, audit_json TEXT,
@@ -81,6 +83,7 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS message_text_order ON message_text(timestamp);
     CREATE INDEX IF NOT EXISTS message_text_jid_order ON message_text(jid,timestamp);
+    CREATE INDEX IF NOT EXISTS message_with_link ON message_text(jid,timestamp) WHERE ${HAS_LINK('text')};
     CREATE TABLE IF NOT EXISTS group_receipts (
       jid TEXT NOT NULL, id TEXT NOT NULL, person TEXT NOT NULL, read INTEGER NOT NULL, PRIMARY KEY(jid,id,person)
     ) WITHOUT ROWID;
