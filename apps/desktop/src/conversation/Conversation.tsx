@@ -237,6 +237,7 @@ function Open({
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}
         onMenu={acts.openMenu}
+        unreactOf={acts.unreactOf}
         chosen={chosen && chosen.has(item.key)}
         onChoose={acts.onChoose}
       />

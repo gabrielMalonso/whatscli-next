@@ -221,19 +221,49 @@ scenario(
 );
 
 scenario(
-  'a message of yours in a group says how many were seen to receive and read it',
+  'a message of yours in a group says who was seen to receive and read it',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
     await openChat(page, 'Clube do Balão');
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
-    const panel = await page.find('region', 'Dados da mensagem');
+    let panel = await page.find('region', 'Dados da mensagem');
     await page.see('Chegou sim, pode buscar quando quiser', panel);
-    await page.see('Entregue a 3', panel);
+    const names = async (list: string) => {
+      await page.see(list, panel);
+      return page.run(
+        (found, label) =>
+          [
+            ...(found as HTMLElement).querySelectorAll(
+              `[aria-label="${label as string}"] bdi`,
+            ),
+          ].map((name) => name.textContent),
+        panel as unknown,
+        list,
+      );
+    };
+    for (const name of ['Irmãs', 'Baronesa', '+1 202 555-0121'])
+      await page.see(name, panel);
+    assert.deepEqual(await names('Lida por 1'), ['Irmãs Tangerina']);
+    // Who read it is not named again.
+    assert.deepEqual(await names('Entregue a mais 2'), [
+      'Baronesa Abacate',
+      '+1 202 555-0121',
+    ]);
     await account.order('seen');
     await page.see('Lida por 11', panel);
+    assert.equal((await names('Lida por 11')).length, 11);
+    assert.equal(await page.sees('Entregue', panel), false);
+    // An older runtime does not say who.
+    await page.press('Escape');
+    await account.order('older');
+    await page.rightClick(await newestOwn(page));
+    await page.click('menuitem', 'Dados da mensagem');
+    panel = await page.find('region', 'Dados da mensagem');
     await page.see('Entregue a 11', panel);
+    assert.deepEqual(await names('Lida por 11'), []);
+    await account.order('normal');
     // It is no longer known, which is not the same as nobody.
     await account.order('unsend');
     await page.see('Mensagem apagada', panel);

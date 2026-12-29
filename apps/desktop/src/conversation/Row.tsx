@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { Change } from '../actions/doing.ts';
-import type { MenuPlace } from '../actions/Menu.tsx';
+import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
@@ -14,6 +14,7 @@ import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { tickOf } from './people.ts';
 import { quotedOf } from './quoted.ts';
+import { Reactions } from './Reactions.tsx';
 import { Text, inline, useNames } from './Text.tsx';
 
 /** Quotes show two lines, so there is no reason to read more. */
@@ -179,6 +180,8 @@ type RowProps = {
   changing: Change | null;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
+  /** Takes the account's reaction off, or null where that cannot be done. */
+  unreactOf: (message: Message) => (() => void) | null;
   /** Whether it is chosen, or null while nothing is being chosen. */
   chosen: boolean | null;
   onChoose: (message: Message) => void;
@@ -281,21 +284,12 @@ export const Row = memo(function Row(props: RowProps) {
           >
             <Icon name="menu" />
           </button>
-          {(message.reactions.length > 0 || props.reacting) && (
-            <div className="reactions" aria-label="Reações">
-              {message.reactions.map(({ emoji, count }) => (
-                <span key={emoji}>
-                  {emoji}
-                  {count > 1 && ` ${count}`}
-                </span>
-              ))}
-              {props.reacting && (
-                <span className="reacting" role="status">
-                  {props.reacting}
-                  <Icon name="clock" label="Reação a caminho" />
-                </span>
-              )}
-            </div>
+          {reacted && (
+            <Reactions
+              message={message}
+              reacting={props.reacting}
+              unreactOf={props.unreactOf}
+            />
           )}
         </div>
       ) : (

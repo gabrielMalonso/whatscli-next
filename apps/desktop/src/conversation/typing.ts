@@ -44,7 +44,7 @@ export function clickedAround(
     !(target instanceof Element) ||
     target.closest('button, input, textarea, video, dialog') ||
     // Letting go of the button that opened a menu can be a click too.
-    document.querySelector('[role=menu]') ||
+    document.querySelector('.menu') ||
     getSelection()?.isCollapsed === false
   )
     return;
@@ -79,7 +79,7 @@ export function clickedAround(
 export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
   // Not `composing`: with no text box in focus no input method takes the key, so it is never 229.
   if (event.defaultPrevented || event.isComposing || !writes(event)) return;
-  if (document.querySelector('dialog[open], [role=menu]')) return;
+  if (document.querySelector('dialog[open], .menu')) return;
   const active = document.activeElement;
   const button = active instanceof HTMLButtonElement;
   if (button && event.key === ' ') return;

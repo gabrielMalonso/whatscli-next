@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+use listing::includes;
 pub use sending::Mood;
 
 const NAMES: [&str; 20] = [
@@ -637,6 +638,14 @@ impl World {
             message["reactions"] = json!([
                 { "emoji": "❤️", "fromMe": !own, "sender": null, "timestamp": at + 60 }
             ]);
+            if jid.ends_with("@g.us") {
+                let by = |sender: String, emoji: &str| json!({ "emoji": emoji, "fromMe": false, "sender": sender, "timestamp": at + 70 });
+                message["reactions"] = json!([
+                    by(pn(self.base + 2), "👍"), by(pn(self.base + 22), "❤️"),
+                    by(format!("9000{}001@lid", self.base), "👍"),
+                    { "emoji": "👍", "fromMe": true, "sender": pn(self.base), "timestamp": at + 60 },
+                ]);
+            }
         }
         message
     }
@@ -733,6 +742,9 @@ impl World {
                 chat(text("jid")).map_or(Value::Null, |chat| self.view(chat))
             }
             "contact" => self.contact(text("jid")),
+            "messages" if self.mood == Mood::Older && includes(&request, "receipt-people") => {
+                return refuse("INVALID_ARGUMENT", "Unknown include");
+            }
             "messages" => {
                 peer = self.linked_peer(text("jid"));
                 let named = chat(text("jid"));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
 import { readPage } from '../list/rows.ts';
-import { Everyone, People, tickOf } from './people.ts';
+import { Everyone, People, reactorsOf, tickOf } from './people.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -233,4 +233,21 @@ test('the ticks hide a read only in a direct chat of an account without read rec
     [null, person, false, null],
   ] as const)
     assert.equal(tickOf(status, jid, readReceipts), shown);
+});
+
+test('the account comes first, and nobody is named when the runtime does not know', () => {
+  const [jid, self] = ['1@lid', '2@lid'];
+  const reactions = [
+    { emoji: '👀', fromMe: null, sender: null },
+    { emoji: '🎉', fromMe: false, sender: null },
+    { emoji: '👍', fromMe: null, sender: self },
+  ];
+  const who = (jid: string) =>
+    reactorsOf({ jid, reactions }, (jid) => jid === self);
+  assert.deepEqual(who(jid), [
+    { emoji: '👍', own: true, sender: self },
+    { emoji: '👀', own: false, sender: null },
+    { emoji: '🎉', own: false, sender: jid },
+  ]);
+  assert.equal(who('3@g.us')[2]!.sender, null);
 });

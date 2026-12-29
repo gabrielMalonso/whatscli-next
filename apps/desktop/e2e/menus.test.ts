@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  draft,
   lastRow,
   openChat,
   seesLast,
@@ -44,6 +45,73 @@ scenario(
       [['react', '12025550103@s.whatsapp.net', '👍']],
     );
     assert.deepEqual(other.actions, []);
+  },
+  { actions: ['react'] },
+);
+
+scenario(
+  'a click on a reaction says who reacted, and takes only the own one off',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Clube do Balão');
+    // The newest message with reactions.
+    const reactions = await page.run(
+      () =>
+        [...document.querySelectorAll('.reactions')].at(
+          -1,
+        ) as unknown as Element,
+    );
+    await page.click('button', /./, reactions);
+    const who = await page.find('dialog', 'Quem reagiu');
+    await page.see('4 reações', who);
+    const lines = () =>
+      page.run(
+        (box) =>
+          [...(box as unknown as HTMLElement).querySelectorAll('li')].map(
+            (line) => line.querySelector('bdi')!.textContent,
+          ),
+        who,
+      );
+    await until(
+      'the names',
+      async () =>
+        (await lines()).join() ===
+        'Você,Baronesa Abacate,~Pipa Vermelha,Contato sem nome',
+    );
+    // Neither a click on another line nor the right button leaves the box.
+    const other = await page.run(
+      (box) =>
+        (box as unknown as HTMLElement).querySelectorAll(
+          'bdi',
+        )[1] as unknown as Element,
+      who,
+    );
+    await page.clickOn(other);
+    await page.rightClick(other);
+    assert.deepEqual(await page.all('menuitem', /./), []);
+    await page.type('oi');
+    await page.press('Escape');
+    await page.gone('dialog', 'Quem reagiu');
+    assert.deepEqual(account.actions, []);
+    assert.equal(await draft(page), '');
+
+    await page.click('button', /./, reactions);
+    await page.click('button', /Clique para remover/);
+    await page.gone('dialog', 'Quem reagiu');
+    await until('one less', () =>
+      page.run(
+        (box) => (box as unknown as HTMLElement).textContent === '👍 2❤️',
+        reactions,
+      ),
+    );
+    await page.click('button', /./, reactions);
+    await page.see('3 reações');
+    await page.gone('button', /Clique para remover/);
+    assert.deepEqual(
+      account.actions.map(({ command, remove }) => [command, remove]),
+      [['react', true]],
+    );
   },
   { actions: ['react'] },
 );

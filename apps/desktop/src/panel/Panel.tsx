@@ -25,6 +25,7 @@ import { Description, GroupLine, Members, useGroup } from './Group.tsx';
 import type { Member } from './group.ts';
 import { Person } from './Person.tsx';
 import { Shared, sharedName } from './Shared.tsx';
+import { Seen } from './Seen.tsx';
 import { ChatSearch } from './search.ts';
 import './panel.css';
 
@@ -65,7 +66,7 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (composing(event)) return;
-      if (document.querySelector('dialog[open], [role=menu]')) return;
+      if (document.querySelector('dialog[open], .menu')) return;
       event.preventDefault();
       onClose();
     };
@@ -76,7 +77,7 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
   if (kind === 'search') return <Search {...props} />;
   if (kind === 'shared')
     return <Shared {...props} onBack={() => props.onKind('details')} />;
-  return <About {...props} message={kind} />;
+  return <About key={kind.key} {...props} message={kind} />;
 }
 
 function Details({
@@ -181,13 +182,15 @@ function About({
   account,
   whose,
   people,
+  history,
   onClose,
 }: Props & { message: Message }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   const { text, mentions, contentType, timestamp, deletion } = message;
   return (
     <Frame name="Dados da mensagem" whose={whose} onClose={onClose}>
-      <div className="body">
+      {/* The keys scroll it. */}
+      <div className="body" role="group" aria-label="Detalhes" tabIndex={0}>
         <div className="about said">
           <p dir="auto">
             {deletion
@@ -208,7 +211,12 @@ function About({
               hidden={account.readReceipts === false}
             />
           ) : (
-            <Counts receipts={message.receipts} />
+            <Seen
+              account={account}
+              history={history}
+              people={people}
+              message={message}
+            />
           ))}
       </div>
     </Frame>
@@ -246,32 +254,6 @@ function Moments({ times, hidden }: { times: Times; hidden: boolean }) {
           ? 'As confirmações de leitura desta conta estão desligadas, e o WhatsApp então não mostra se a mensagem foi lida.'
           : (!read || !delivered) &&
             'O traço quer dizer que esta conta não viu a hora. Mensagens antigas podem não ter esse registro.'}
-      </p>
-    </>
-  );
-}
-
-/** In a group. The ticks would say that everyone did. */
-function Counts({ receipts }: Pick<Message, 'receipts'>) {
-  return (
-    <>
-      <div className="about">
-        {receipts ? (
-          <ul>
-            <li>
-              <Icon name="delivered" tone="read" /> Lida por {receipts.read}
-            </li>
-            <li>
-              <Icon name="delivered" /> Entregue a {receipts.delivered}
-            </li>
-          </ul>
-        ) : (
-          <p>Ainda não se viu ninguém receber.</p>
-        )}
-      </div>
-      <p className="note">
-        Conta só quem esta conta viu receber ou ler. O grupo pode ter mais
-        gente, e mensagens antigas podem não ter esse registro.
       </p>
     </>
   );

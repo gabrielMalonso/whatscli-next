@@ -419,6 +419,16 @@
     user-select: none;
   }
 
+  .reactions button {
+    display: flex;
+    gap: inherit;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+  }
+
   .own .reactions,
   .agent .reactions {
     right: var(--space);

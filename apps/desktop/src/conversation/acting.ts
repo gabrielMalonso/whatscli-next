@@ -10,12 +10,13 @@ import {
 import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Doing } from '../actions/doing.ts';
-import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import type { MenuPlace } from '../actions/Floating.tsx';
+import type { MenuItem } from '../actions/Menu.tsx';
 import type { Source } from '../forward/forwarding.ts';
 import { saidWithNames } from '../list/text.ts';
 import type { ChatAddress } from './address.ts';
 import type { History, HistoryView } from './history.ts';
-import { menuOf, pinnedMenu } from './menu.ts';
+import { menuOf, pinnedMenu, unreact } from './menu.ts';
 import type { Acting } from './menu.ts';
 import { kindOf, pinKey } from './message.ts';
 import type { Message } from './message.ts';
@@ -138,9 +139,15 @@ export function useActing({
   };
   // The rows are drawn again only for what they show, so they get one function for ever.
   const latestItems = useRef(itemsFor);
+  const latestActing = useRef(acting);
   useLayoutEffect(() => {
     latestItems.current = itemsFor;
+    latestActing.current = acting;
   });
+  const unreactOf = useCallback(
+    (message: Message) => unreact(message, latestActing.current),
+    [],
+  );
   const openMenu = useCallback(
     (message: Message, at: MenuPlace) => {
       const items = latestItems.current(message);
@@ -152,6 +159,7 @@ export function useActing({
     acting,
     menu,
     openMenu,
+    unreactOf,
     openPinnedMenu: (message: Message, at: MenuPlace) =>
       setMenu({ items: pinnedMenu(message, acting, history.go), at }),
     closeMenu,

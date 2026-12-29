@@ -12,7 +12,7 @@ import {
 } from '../list/text.ts';
 import type { Label } from '../list/text.ts';
 import { rows } from './message.ts';
-import type { Fields } from './message.ts';
+import type { Fields, Message } from './message.ts';
 
 /** The owner writes here and in the CLI's terminal interface (apps/tui/src/tui-model.ts). */
 const ownerKeys = ['whatscli-desktop-', 'whatscli-tui-'];
@@ -46,6 +46,21 @@ export const tickOf = (
   status !== null && status > 3 && readReceipts === false && isPerson(jid)
     ? 3
     : status;
+
+/** Who reacted, the account first. Null is someone that nobody can name. */
+export function reactorsOf(
+  { jid, reactions }: Pick<Message, 'jid' | 'reactions'>,
+  isSelf: (jid: string) => boolean,
+): { emoji: string; own: boolean; sender: string | null }[] {
+  return reactions
+    .map(({ emoji, fromMe, sender }) => ({
+      emoji,
+      own: fromMe ?? (sender !== null && isSelf(sender)),
+      // In a direct chat the runtime does not always name the other person.
+      sender: sender ?? (fromMe === false && isPerson(jid) ? jid : null),
+    }))
+    .sort((a, b) => Number(b.own) - Number(a.own));
+}
 
 /**
  * Who is who in one account: contact names, its own identifiers, and which messages agents

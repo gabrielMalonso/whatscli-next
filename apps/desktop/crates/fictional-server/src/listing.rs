@@ -8,6 +8,11 @@ use crate::{Chat, World, contact, label, media, pn};
 
 const DESCRIPTION: &str = "Balões, vento e *muito* papel crepom 🎈\n\nEncontros aos sábados, às 10h, no farol de chocolate.\nRegras: https://example.com/clube-do-balao";
 
+pub(crate) fn includes(request: &Value, what: &str) -> bool {
+    let include = request["include"].as_array();
+    include.is_some_and(|include| include.iter().any(|one| one == what))
+}
+
 impl World {
     /// One page of the chats that the request's filters keep, newest first,
     /// or the last one pinned first.
@@ -74,7 +79,8 @@ impl World {
             .and_then(|id| messages.iter().position(|message| message["id"] == id))
             .map_or(0, |at| at + 1);
         let mut rest = messages.into_iter().skip(after + number("offset", 0));
-        let preview = !request["include"].is_null();
+        let preview = includes(request, "media-preview");
+        let people = includes(request, "receipt-people");
         let page: Vec<Value> = rest
             .by_ref()
             .take(number("limit", 20))
@@ -82,6 +88,9 @@ impl World {
             .map(|mut message| {
                 if preview {
                     media::preview(&mut message);
+                }
+                if people {
+                    self.name_receivers(&mut message);
                 }
                 message
             })
@@ -140,6 +149,24 @@ impl World {
             }
             group
         })
+    }
+
+    /// Who the numbers of an own message in a group are.
+    fn name_receivers(&self, message: &mut Value) {
+        let receipts = &message["receipts"];
+        let (Some(delivered), Some(read)) =
+            (receipts["delivered"].as_u64(), receipts["read"].as_u64())
+        else {
+            return;
+        };
+        let members = self.members();
+        let others = members.as_array().into_iter().flatten();
+        let people = others
+            .filter(|member| member["self"] != true)
+            .zip(0..delivered)
+            .map(|(member, at)| json!({ "jid": member["jid"], "read": at < read }))
+            .collect();
+        message["receipts"]["people"] = people;
     }
 
     /// One of each kind that the runtime can describe, and in no order.

@@ -107,6 +107,8 @@ pub enum Include {
 #[serde(rename_all = "kebab-case")]
 pub enum MessageInclude {
     MediaPreview,
+    /// Who received an own message in a group. An older runtime refuses it as wrong.
+    ReceiptPeople,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
