@@ -204,3 +204,18 @@ test('the list and the conversation read an account journal once for each change
     ['events'],
   );
 });
+
+test('who a text mentions has a name, a telephone or no name, but never the number of a LID', async () => {
+  const { state, people } = setup();
+  const [named, numbered] = ['900000002@lid', '900000003@lid'];
+  state.contacts.set(named, contact({ name: 'Balão' }, { jid: named }));
+  state.contacts.set(numbered, contact({}, { jid: numbered }));
+  people.start();
+  assert.equal(people.mentioned(named), 'Contato sem nome');
+  people.want([named, numbered]);
+  await settle();
+  assert.deepEqual(
+    [named, numbered, lid, pn, '900000000@lid'].map(people.mentioned),
+    ['Balão', '+1 202 555-0101', 'Contato sem nome', '+1 202 555-0101', 'Você'],
+  );
+});

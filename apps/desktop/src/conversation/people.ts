@@ -120,6 +120,15 @@ export class People {
     );
   }
 
+  /** Who a text mentions: never the number of a LID, which means nothing to a person. */
+  readonly mentioned = (jid: string): string =>
+    this.isSelf(jid)
+      ? 'Você'
+      : (this.known(jid) ??
+        this.phone(jid) ??
+        addressPhone(jid) ??
+        unnamed(jid));
+
   /** Whether the runtime already said what it knows about a person. */
   answered(jid: string): boolean {
     return !isPerson(jid) || (this.people.get(jid)?.answered ?? false);

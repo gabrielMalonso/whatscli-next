@@ -106,6 +106,9 @@ fn filters_and_refusals_work_as_in_the_cli() {
         ask(json!({ "command": "send" }))["code"],
         "INVALID_ARGUMENT"
     );
+    // Without the chat that holds only a notice, and without status posts.
+    let talked = json!({ "command": "chats", "limit": 100, "withMessages": true });
+    assert_eq!(ask(talked)["data"].as_array().unwrap().len(), all - 2);
     let other = json!({ "command": "status", "expectAccount": "12025550199" });
     assert_eq!(ask(other)["code"], "ACCOUNT_MISMATCH");
 }

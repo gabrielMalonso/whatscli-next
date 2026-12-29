@@ -6,14 +6,7 @@ import { preview, readFound, readLatest } from './previews.ts';
 import type { Brief, Latest, Preview } from './previews.ts';
 import { strange } from './rows.ts';
 import type { ChatRow } from './rows.ts';
-import {
-  addressPhone,
-  excerpt,
-  graphemes,
-  plainSearch,
-  unnamed,
-} from './text.ts';
-import type { Excerpt } from './text.ts';
+import { addressPhone, graphemes, plainSearch, unnamed } from './text.ts';
 
 export type Filter = 'all' | 'unread' | 'archived';
 /** The owner's three, with the terminal interface's rule: unknown stays in the main list. */
@@ -23,8 +16,8 @@ const queries = {
   archived: { archived: true },
 } as const;
 
-/** A message the runtime found, with the matched text apart when it can be located. */
-export type Found = { jid: string; brief: Brief; excerpt: Excerpt | null };
+/** A message the runtime found, with its whole text to locate what matched. */
+export type Found = { jid: string; brief: Brief; text: string; query: string };
 export type Item =
   | { type: 'chat'; key: string; chat: ChatRow }
   | { type: 'found'; key: string; found: Found }
@@ -110,6 +103,7 @@ export class ListModel {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   private visible: readonly ChatRow[] = [];
+  private visibleFound: readonly Found[] = [];
   private readonly previews = new Map<string, Known>();
   private running = 0;
 
@@ -350,9 +344,13 @@ export class ListModel {
   /** What the screen shows of `items`, so that only that is read. */
   look(first: number, end: number): void {
     const { items } = this;
-    this.visible = items
-      .slice(first, end)
-      .flatMap((item) => (item.type === 'chat' ? [item.chat] : []));
+    const seen = items.slice(first, end);
+    this.visible = seen.flatMap((item) =>
+      item.type === 'chat' ? [item.chat] : [],
+    );
+    this.visibleFound = seen.flatMap((item) =>
+      item.type === 'found' ? [item.found] : [],
+    );
     const jids = new Set(this.visible.map(({ jid }) => jid));
     if (this.pool) {
       this.pool.look(jids, Infinity);
@@ -385,7 +383,8 @@ export class ListModel {
           const found = {
             jid: row.jid,
             brief: row.brief,
-            excerpt: excerpt(row.text, query),
+            text: row.text,
+            query,
           };
           // A message that arrived since moves the pages by one.
           const key = foundKey(found);
@@ -481,16 +480,9 @@ export class ListModel {
     return real[to]!;
   }
 
-  /** A name for any address, without guessing a phone number from a LID. */
-  readonly personName = (jid: string): string =>
-    this.people.known(jid) ??
-    this.people.phone(jid) ??
-    addressPhone(jid) ??
-    unnamed(jid);
-
   previewOf(chat: ChatRow): Preview {
     const known = this.previews.get(chat.jid);
-    return preview(chat, known?.latest, this.personName, (id) =>
+    return preview(chat, known?.latest, this.people.mentioned, (id) =>
       this.people.isAgent(id),
     );
   }
@@ -498,8 +490,11 @@ export class ListModel {
   /** Previews come after the rows, a few at a time, and names after what mentions them. */
   private details(): void {
     if (!this.viewers) return;
-    this.people.want(this.authors());
-    if (this.visible.some(({ last }) => last.fromMe)) this.people.start();
+    const { authors, mentions } = this.named();
+    this.people.want([...authors, ...mentions]);
+    // Which numbers are the account's own is known only then.
+    if (mentions.length || this.visible.some(({ last }) => last.fromMe))
+      this.people.start();
     while (this.running < lanes) {
       const job = this.nextPreview();
       if (!job) return;
@@ -552,13 +547,25 @@ export class ListModel {
     return null;
   }
 
-  private authors(): string[] {
-    return this.visible.flatMap(({ jid }) => {
-      const latest = this.previews.get(jid)?.latest;
-      return [latest?.reaction, latest?.message].flatMap((row) =>
-        row && !row.fromMe && row.participant ? [row.participant] : [],
-      );
-    });
+  /** Who the rows on screen name. */
+  private named(): { authors: string[]; mentions: string[] } {
+    const latest = this.visible.flatMap(
+      ({ jid }) => this.previews.get(jid)?.latest ?? [],
+    );
+    return {
+      authors: latest
+        .flatMap(({ reaction, message }) => [reaction, message])
+        .flatMap((row) =>
+          row && !row.fromMe && row.participant ? [row.participant] : [],
+        ),
+      mentions: [
+        ...latest.flatMap(({ reaction, message }) => [
+          ...(reaction?.target?.mentions ?? []),
+          ...(message?.mentions ?? []),
+        ]),
+        ...this.visibleFound.flatMap(({ brief }) => brief.mentions),
+      ],
+    };
   }
 }
 
