@@ -15,12 +15,15 @@ import { goneText, mediaKind, whenLabel } from '../conversation/message.ts';
 import type { Message, Times } from '../conversation/message.ts';
 import { isPerson } from '../conversation/people.ts';
 import type { People } from '../conversation/people.ts';
+import { Text } from '../conversation/Text.tsx';
 import { composing } from '../conversation/typing.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { Found } from '../list/Found.tsx';
 import { Icon } from '../list/icons.tsx';
-import { safeText, saidWithNames, unnamed } from '../list/text.ts';
-import { Author, Frame } from './Frame.tsx';
+import type { Brief } from '../list/previews.ts';
+import { ownJid } from '../list/pictures.ts';
+import { unnamed } from '../list/text.ts';
+import { Author, Frame, Hint } from './Frame.tsx';
 import { Description, GroupLine, Members, useGroup } from './Group.tsx';
 import type { Member } from './group.ts';
 import { Person } from './Person.tsx';
@@ -116,9 +119,10 @@ function Details({
   useLayoutEffect(() => {
     if (open || !body.current) return;
     body.current.scrollTop = place.current;
-    body.current
-      .querySelector<HTMLElement>('[data-last]')
-      ?.focus({ preventScroll: true });
+    // Who was open, or all of it: the keys scroll it, and Tab goes on from there.
+    (
+      body.current.querySelector<HTMLElement>('[data-last]') ?? body.current
+    ).focus({ preventScroll: true });
   }, [open]);
   const about = isPerson(jid) ? people.about(jid) : null;
   if (chosen && open)
@@ -136,7 +140,13 @@ function Details({
     );
   return (
     <Frame name={detailsName(jid)} whose={whose} onClose={onClose}>
-      <div ref={body} className="body">
+      <div
+        ref={body}
+        className="body"
+        role="group"
+        aria-label="Detalhes"
+        tabIndex={0}
+      >
         <div className="card">
           <Avatar
             account={account.account}
@@ -207,16 +217,18 @@ function About({
     <Frame name="Dados da mensagem" whose={whose} onClose={onClose}>
       {/* The conversation gives it the keyboard as it opens, and the keys scroll it. */}
       <div className="body" role="group" aria-label="Detalhes" tabIndex={0}>
-        <div className="about said">
-          <p dir="auto">
-            {deletion
-              ? goneText(deletion)
-              : text
-                ? saidWithNames(safeText(text), mentions, people.mentioned)
-                : (mediaKind(contentType)?.[1] ?? 'Mensagem')}
-          </p>
+        <div className="message">
+          <div className="whole" dir="auto">
+            {deletion ? (
+              goneText(deletion)
+            ) : text ? (
+              <Text text={text} mentions={mentions} />
+            ) : (
+              (mediaKind(contentType)?.[1] ?? 'Mensagem')
+            )}
+          </div>
           {timestamp !== null && (
-            <time>{new Date(timestamp * 1000).toLocaleString('pt-BR')}</time>
+            <time>{whenLabel(timestamp * 1000, new Date())}</time>
           )}
         </div>
         {/* With its content, the runtime also withholds who received it. */}
@@ -265,7 +277,7 @@ function Moments({ times, hidden }: { times: Times; hidden: boolean }) {
           </li>
         </ul>
       </div>
-      <p className="note">
+      <p className="hint">
         {hidden
           ? 'As confirmações de leitura desta conta estão desligadas, e o WhatsApp então não mostra se a mensagem foi lida.'
           : (!read || !delivered) &&
@@ -303,6 +315,12 @@ function Search({
     [people, hits],
   );
   const now = new Date();
+  const pictureOf = ({ fromMe, participant }: Brief) => {
+    if (fromMe) return { jid: ownJid(account.account), name: 'Você' };
+    if (participant)
+      return { jid: participant, name: people.known(participant) };
+    return { jid, name: title === unnamed(jid) ? null : title };
+  };
   return (
     <Frame name="Buscar na conversa" whose={whose} onClose={onClose}>
       <div className="search">
@@ -352,31 +370,34 @@ function Search({
                 className="hit"
                 onClick={() => onOpen(brief.id)}
               >
-                <Author
-                  message={brief}
-                  people={people}
-                  title={title}
-                  now={now}
-                />
-                <Found
-                  brief={brief}
-                  text={text}
-                  query={query}
-                  name={people.mentioned}
-                />
+                <Avatar {...pictureOf(brief)} account={account.account} />
+                <span className="who">
+                  <Author
+                    message={brief}
+                    people={people}
+                    title={title}
+                    now={now}
+                  />
+                  <Found
+                    brief={brief}
+                    text={text}
+                    query={query}
+                    name={people.mentioned}
+                  />
+                </span>
               </button>
             </li>
           ))}
         </ol>
-        <p className="note" role="status">
+        <Hint icon={state === 'done' && !hits.length && 'search'}>
           {!query
-            ? 'Busca nas mensagens guardadas desta conversa. Os acentos contam.'
+            ? 'Os acentos contam'
             : state === 'reading'
               ? 'Buscando…'
               : state === 'failed'
                 ? problem
-                : !hits.length && 'Nenhuma mensagem encontrada.'}
-        </p>
+                : !hits.length && `Nada para “${query}”`}
+        </Hint>
         {state === 'failed' && (
           <button type="button" className="again" onClick={search.more}>
             Tentar de novo

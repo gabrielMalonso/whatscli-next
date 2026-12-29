@@ -46,10 +46,13 @@ export function Paper({ media }: { media: MediaInfo }) {
 /** A file in the conversation. `children` stand at its end, apart from what a click on it does. */
 export function Card({
   media,
+  about,
   act,
   children,
 }: {
   media: MediaInfo;
+  /** What else to say after its size. */
+  about?: string | undefined;
   act?: {
     verb: string;
     run: () => void;
@@ -65,6 +68,7 @@ export function Card({
     [
       pages !== null && `${pages} ${pages === 1 ? page : more}`,
       size(media.bytes),
+      about,
     ].filter(Boolean);
   const inside = (
     <>

@@ -154,6 +154,10 @@
     border: 0;
   }
 
+  > .search {
+    margin: calc(var(--space) * 1.5) var(--space-large) var(--space);
+  }
+
   .body {
     /* What scrolls inside it, and its bar, scroll away together. */
     position: relative;
@@ -188,11 +192,24 @@
   }
 
   .avatar {
+    flex: none;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+  }
+
+  .card .avatar {
     width: var(--avatar-large);
     height: var(--avatar-large);
     margin-bottom: var(--space);
     border-radius: var(--radius-large);
     font-size: var(--font-size-emoji);
+  }
+
+  /* Who has no name to take initials from: the drawing is as much of the picture as they are. */
+  .card .avatar > .icon {
+    width: 40%;
+    height: 40%;
+    stroke-width: 1.5;
   }
 
   .acts {
@@ -219,12 +236,55 @@
     white-space: pre-line;
   }
 
-  .said p {
+  /* The message that the panel is about, with its bold, lists and the like. */
+  .message {
+    padding: var(--space-large);
+    user-select: text;
+  }
+
+  .description p,
+  .message .whole {
     max-height: 40vh;
     overflow-y: auto;
   }
 
-  .said time {
+  .message .text {
+    unicode-bidi: plaintext;
+    white-space: pre-wrap;
+  }
+
+  .message :is(ul, ol) {
+    margin: calc(var(--space) / 2) 0;
+    padding-left: calc(var(--space) * 3);
+    list-style: revert;
+  }
+
+  .message blockquote {
+    margin: calc(var(--space) / 2) 0;
+    padding-left: var(--space);
+    border-left: var(--stripe) solid var(--text-soft);
+    color: var(--text-soft);
+  }
+
+  :is(.message, .description) :is(code, pre) {
+    background: var(--shade);
+    font: var(--font-size-small) / var(--line-height) var(--font-code);
+    white-space: pre-wrap;
+  }
+
+  .message pre {
+    margin: calc(var(--space) / 2) 0;
+    padding: var(--space);
+    border-radius: var(--radius-small);
+  }
+
+  .message .mention {
+    color: var(--read);
+  }
+
+  .message time {
+    display: block;
+    margin-top: calc(var(--space) / 2);
     color: var(--text-soft);
     font-size: var(--font-size-small);
   }
@@ -247,14 +307,6 @@
     margin-bottom: var(--space);
   }
 
-  .members .avatar {
-    width: var(--avatar-small);
-    height: var(--avatar-small);
-    margin: 0;
-    border-radius: var(--radius-full);
-    font-size: inherit;
-  }
-
   .seen h4 {
     display: flex;
     gap: var(--space);
@@ -275,13 +327,10 @@
   }
 
   .members .hit {
-    display: flex;
-    gap: var(--space);
-    align-items: center;
     padding: calc(var(--space) / 2) var(--space);
   }
 
-  .members small {
+  small {
     flex: none;
     color: var(--text-soft);
     font-size: var(--font-size-small);
@@ -289,6 +338,8 @@
 
   .who {
     display: grid;
+    /* A long name is cut, and does not make it wider. */
+    grid-template-columns: minmax(0, 1fr);
     flex: 1;
     min-width: 0;
   }
@@ -316,9 +367,11 @@
   }
 
   .hit {
-    display: block;
+    display: flex;
+    gap: calc(var(--space) * 1.5);
+    align-items: center;
     width: 100%;
-    padding: calc(var(--space) * 1.5);
+    padding: var(--space);
     border: 0;
     border-radius: var(--radius-row);
     text-align: left;
@@ -345,12 +398,25 @@
   .tabs {
     display: flex;
     flex: none;
-    gap: var(--space);
-    padding: 0 var(--space-large) var(--space);
+    gap: calc(var(--space) / 2);
+    padding: var(--space) calc(var(--space) * 1.5);
+    border-bottom: var(--separator) solid var(--line);
+  }
+
+  .tabs button {
+    flex: 1;
+    justify-content: center;
+    padding-block: var(--space);
+    border: 0;
+    color: var(--text-soft);
+  }
+
+  .tabs button:is(:hover, [aria-selected='true']) {
+    color: var(--text);
   }
 
   .tabs [aria-selected='true'] {
-    background: var(--selected);
+    background: var(--opened);
   }
 
   .month {
@@ -404,24 +470,84 @@
   }
 
   .month ul {
+    margin: 0 calc(-1 * var(--space));
     padding: 0;
     list-style: none;
   }
 
+  /* A document or a link: what it is, and under that how large, whose and when. */
   .month li {
-    padding: var(--space) 0;
-    border-bottom: var(--separator) solid var(--line);
+    position: relative;
+    display: flex;
+    gap: calc(var(--space) * 1.5);
+    align-items: center;
+    padding: var(--space);
+    border-radius: var(--radius-row);
+  }
+
+  .month li:hover {
+    background: var(--pointed);
+  }
+
+  .month li:has(> .document) {
+    gap: 0;
+    padding: 0 var(--space) 0 0;
   }
 
   .month .document {
+    flex: 1;
     width: auto;
+    min-width: 0;
+    background: none;
   }
 
-  .month li p {
+  /* Without the card behind it, a white page is lost in the light theme. */
+  .month .paper {
+    background: light-dark(var(--incoming), var(--paper));
+  }
+
+  /* The row says it. */
+  .month .document button.opens:enabled:hover::before {
+    background: none;
+  }
+
+  .month .document :is(.file, .size) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .month .document .end {
+    margin: 0;
+  }
+
+  .month .who > .whole {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
+  }
+
+  .to-message {
+    flex: none;
+    padding: var(--space);
+    border: 0;
+  }
+
+  /* Over the end of the words, which give it that room only then. Those of a link would take
+     another line, so they always do. */
+  .month li:has(> .document) > .to-message {
+    position: absolute;
+    right: calc(var(--chip) + 1.5 * var(--space));
+  }
+
+  .month li:is(:hover, :focus-within) .document .named {
+    padding-right: var(--chip);
+  }
+
+  .month li:not(:hover, :focus-within) > .to-message {
+    opacity: 0;
   }
 
   .link {
@@ -431,24 +557,33 @@
     cursor: pointer;
   }
 
-  .from {
-    display: block;
-    width: 100%;
-    padding: calc(var(--space) / 2) 0;
-    border: 0;
-    border-radius: var(--radius-small);
+  .hint {
+    padding: var(--space-large);
     color: var(--text-soft);
     font-size: var(--font-size-small);
-  }
-
-  .note {
-    position: static;
-    padding: var(--space-large);
     text-align: center;
   }
 
-  .note:empty {
+  .hint:empty {
     display: none;
+  }
+
+  /* There is nothing else in the panel. */
+  .hint.alone {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    gap: calc(var(--space) * 1.5);
+    align-content: center;
+    justify-items: center;
+    font-size: inherit;
+    animation: motion-show var(--time-row) ease-out;
+  }
+
+  .hint.alone > .icon {
+    width: var(--to-end);
+    height: var(--to-end);
+    stroke-width: 1.5;
   }
 
   .again {

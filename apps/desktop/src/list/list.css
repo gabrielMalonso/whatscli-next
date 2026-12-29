@@ -118,13 +118,13 @@
   white-space: nowrap;
 }
 
+/* Around it, whoever has one says how much room there is. */
 .search {
   display: flex;
   align-items: center;
   flex: none;
   gap: calc(var(--space) * 1.5);
   height: var(--control);
-  margin: 0 var(--between-columns) calc(var(--space) * 1.5) 0;
   padding: 0 var(--space) 0 calc(var(--space) * 1.5);
   border-radius: var(--radius-full);
   background: var(--hover);
@@ -670,4 +670,9 @@
 .tone-6 {
   --tone: var(--person-6-text);
   --behind: var(--person-6);
+}
+
+/* Its pictures, not the room around them, stand under its title. */
+.welcome > ul {
+  margin-inline: calc(-1 * var(--space));
 }

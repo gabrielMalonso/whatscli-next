@@ -1,10 +1,32 @@
 import type { Call } from '../bridge.ts';
 import { rows } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
+import type { People } from '../conversation/people.ts';
 import { record } from '../json.ts';
 import { list, text } from '../list/rows.ts';
+import type { Member } from './group.ts';
+import type { Someone } from './someone.ts';
 
 export type Seen = { jid: string; read: boolean };
+
+/**
+ * Who a receiver is, as the page of the group says it: WhatsApp gives a name or a number beside an
+ * address that the account may not know by itself. `members` is null while nobody said.
+ */
+export function receiverOf(
+  people: Pick<People, 'known' | 'name' | 'conflict'>,
+  members: readonly Member[] | null,
+  jid: string,
+): Pick<Someone, 'name' | 'title'> {
+  const name = people.known(jid);
+  const member =
+    name === null && !people.conflict(jid)
+      ? members?.find(({ addresses }) => addresses.includes(jid))
+      : undefined;
+  return member?.name || member?.phone
+    ? member
+    : { name, title: people.name(jid) };
+}
 
 /** Others can arrive or go while it is asked, so its neighbors come too. */
 const around = 3;

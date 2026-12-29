@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadCommand } from '../bridge.ts';
-import { Receivers, seenBy } from './seen.ts';
+import { readGroup } from './group.ts';
+import { Receivers, receiverOf, seenBy } from './seen.ts';
 import type { Seen } from './seen.ts';
 
 const jid = '120363000000000001@g.us';
@@ -39,6 +40,41 @@ test('who saw a message is asked with only the messages around it', async () => 
   );
   assert.deepEqual(await ask(3, [row('b')]), []);
   assert.equal(await ask(3, [row('a', receipts)]), null);
+});
+
+test('who received it has the name or number that the group gives beside the address', () => {
+  const known = '900000000000002@lid';
+  const conflicting = '900000000000003@lid';
+  const people = {
+    known: (jid: string) => (jid === known ? 'Coruja' : null),
+    name: (jid: string) => (jid === known ? 'Coruja' : 'Contato sem nome'),
+    conflict: (jid: string) => jid === conflicting,
+  };
+  const beside = (jid: string, name: string | null) => ({
+    jid,
+    pn: '12025550122@s.whatsapp.net',
+    contact: {
+      labels: name ? [{ field: 'notify', value: name, jid }] : [],
+    },
+  });
+  const [pipa, nobody] = ['900000000000022@lid', '900000000000001@lid'];
+  const membersOf = (...members: object[]) =>
+    readGroup({ participantCount: 9, members }).members;
+  const members = membersOf(
+    beside(pipa, 'Pipa Vermelha'),
+    beside(known, 'Outra'),
+    beside(conflicting, 'Outra'),
+    { jid: nobody, contact: null },
+  );
+  const title = (jid: string, among = members) =>
+    receiverOf(people, among, jid).title;
+  assert.equal(title(pipa), '~Pipa Vermelha');
+  assert.equal(title(pipa, membersOf(beside(pipa, null))), '+1 202 555-0122');
+  assert.equal(title(known), 'Coruja');
+  for (const jid of [nobody, conflicting])
+    assert.equal(title(jid), 'Contato sem nome');
+  // Nobody said who is in it.
+  assert.equal(title(pipa, null), 'Contato sem nome');
 });
 
 /** Requests that the test answers, one by one. */

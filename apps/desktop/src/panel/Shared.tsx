@@ -10,21 +10,32 @@ import type { Message } from '../conversation/message.ts';
 import type { People } from '../conversation/people.ts';
 import { Link } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
-import { listTime } from '../list/text.ts';
+import type { IconName } from '../list/icons.tsx';
+import { firstName, hue, listTime } from '../list/text.ts';
 import { Document } from '../media/Document.tsx';
 import { duration, inPlace } from '../media/look.ts';
 import { SharedScene } from '../media/Media.tsx';
 import { Thumbnail, useScene } from '../media/scene.tsx';
-import { Author, Frame, authorOf } from './Frame.tsx';
+import { Frame, Hint, authorOf } from './Frame.tsx';
 import { SharedMessages, carries, linksOf, touched } from './shared.ts';
 import type { SharedKind } from './shared.ts';
 
 export const sharedName = 'Mídia, links e docs';
 
-const tabs: readonly { kind: SharedKind; name: string; none: string }[] = [
-  { kind: 'media', name: 'Mídia', none: 'Nenhuma foto ou vídeo.' },
-  { kind: 'documents', name: 'Documentos', none: 'Nenhum documento.' },
-  { kind: 'links', name: 'Links', none: 'Nenhum link.' },
+const tabs: readonly {
+  kind: SharedKind;
+  icon: IconName;
+  name: string;
+  none: string;
+}[] = [
+  {
+    kind: 'media',
+    icon: 'image',
+    name: 'Mídia',
+    none: 'Nenhuma foto ou vídeo',
+  },
+  { kind: 'documents', icon: 'file', name: 'Docs', none: 'Nenhum documento' },
+  { kind: 'links', icon: 'out', name: 'Links', none: 'Nenhum link' },
 ];
 type Tab = (typeof tabs)[number];
 
@@ -62,7 +73,7 @@ export function Shared({
             aria-selected={one === tab}
             onClick={() => setTab(one)}
           >
-            {one.name}
+            <Icon name={one.icon} /> {one.name}
           </button>
         ))}
       </div>
@@ -72,7 +83,7 @@ export function Shared({
 }
 
 function Pages({
-  tab: { kind, name, none },
+  tab: { kind, icon, name, none },
   account: { account, status },
   people,
   jid,
@@ -132,15 +143,22 @@ function Pages({
   );
   const found = messages.filter((message) => carries(message, kind));
   const now = new Date();
-  const author = (message: Message) => (
+  const sent = (message: Message) =>
+    [
+      firstName(authorOf(message, people, title)),
+      listTime(message.timestamp, now),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  const go = (message: Message) => (
     <button
       type="button"
-      className="from"
+      className="only-icon to-message"
       aria-label="Ver na conversa"
       title="Ver na conversa"
       onClick={() => onOpen(message.id!)}
     >
-      <Author message={message} people={people} title={title} now={now} />
+      <Icon name="chat" />
     </button>
   );
   return (
@@ -170,16 +188,20 @@ function Pages({
                 {group.map((message) =>
                   kind === 'documents' ? (
                     <li key={message.key}>
-                      <Document message={message} />
-                      {author(message)}
+                      <Document message={message} about={sent(message)} />
+                      {go(message)}
                     </li>
                   ) : (
                     linksOf(message).map((link) => (
                       <li key={`${message.key} ${link}`}>
-                        <p dir="ltr">
-                          <Link text={link} />
-                        </p>
-                        {author(message)}
+                        <Site link={link} />
+                        <span className="who">
+                          <span className="whole" dir="ltr">
+                            <Link text={link} />
+                          </span>
+                          <small>{sent(message)}</small>
+                        </span>
+                        {go(message)}
                       </li>
                     ))
                   ),
@@ -189,15 +211,15 @@ function Pages({
           }
         </Months>
         <div ref={end} />
-        <p className="note" role="status">
+        <Hint icon={connected && state === 'done' && !found.length && icon}>
           {!connected
             ? 'Aguardando a conexão da conta'
             : state === 'reading'
               ? 'Carregando…'
               : state === 'failed'
                 ? problem
-                : !found.length && none}
-        </p>
+                : state === 'done' && !found.length && none}
+        </Hint>
         {connected && state === 'failed' && (
           <button type="button" className="again" onClick={shared.refresh}>
             Tentar de novo
@@ -205,6 +227,17 @@ function Pages({
         )}
       </div>
     </SharedScene>
+  );
+}
+
+/** The first letter of where a link goes. */
+function Site({ link }: { link: string }) {
+  const { hostname } = new URL(link);
+  const site = hostname.replace(/^www\./, '');
+  return (
+    <span className={`avatar tone-${hue(site)}`} aria-hidden="true">
+      {site.charAt(0).toUpperCase()}
+    </span>
   );
 }
 

@@ -7,6 +7,7 @@ import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { matching } from '../list/matching.ts';
 import { unnamed } from '../list/text.ts';
+import { Hint } from './Frame.tsx';
 import { readGroup } from './group.ts';
 import type { Group, Member } from './group.ts';
 
@@ -22,13 +23,17 @@ type Asked = {
 };
 
 /** The runtime asks WhatsApp each time, so without a connection nobody knows. */
-export function useGroup(account: AccountView, jid: string): Asked {
+export function useGroup(
+  account: AccountView,
+  jid: string,
+  needed = true,
+): Asked {
   const id = account.account;
   const online = account.status === 'connected' && !!account.online;
   const [turn, setTurn] = useState(0);
   const [group, setGroup] = useState<Group | null>(null);
   const [failed, setFailed] = useState(false);
-  const asks = online && jid.endsWith('@g.us');
+  const asks = needed && online && jid.endsWith('@g.us');
   useEffect(() => {
     if (!asks) return;
     let wanted = true;
@@ -77,7 +82,7 @@ const plain = (text: string) => [{ text, mention: false }];
 
 export function Description({ text }: { text: string }) {
   return (
-    <div className="about said">
+    <div className="about description">
       <h4>Descrição</h4>
       <p dir="auto">{inline(parseInline(text), plain)}</p>
     </div>
@@ -165,7 +170,7 @@ export function Members({
           );
         })}
       </ul>
-      {!found.length && <p role="status">Nenhum membro encontrado.</p>}
+      <Hint>{!found.length && `Nada para “${query.trim()}”`}</Hint>
     </div>
   );
 }
