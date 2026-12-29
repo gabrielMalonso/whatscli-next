@@ -131,6 +131,8 @@ scenario(
       quiet: true,
       quietFrom: 20,
       quietTo: 7,
+      microphone: '',
+      voiceRate: '1',
     });
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
   },
@@ -153,5 +155,115 @@ scenario(
     await page.find('button', 'Atalhos');
     await page.press('Escape');
     await page.find('option', /./);
+  },
+);
+
+scenario(
+  'the settings of the sound listen only while they are on screen, and keep the microphone by its name',
+  async (world) => {
+    const page = await world.open();
+    await page.run(() => {
+      const given: MediaStreamTrack[] = [];
+      const asked: unknown[] = [];
+      Object.assign(window, { given, asked });
+      const device = (label: string) => ({
+        kind: 'audioinput',
+        label,
+        deviceId: `id de ${label}`,
+      });
+      MediaDevices.prototype.enumerateDevices = () =>
+        Promise.resolve([
+          device('Microfone da Mesa'),
+          device('Fone Exemplo'),
+        ] as MediaDeviceInfo[]);
+      MediaDevices.prototype.getUserMedia = (wanted) => {
+        asked.push(wanted?.audio);
+        const context = new AudioContext();
+        const end = context.createMediaStreamDestination();
+        const tone = new OscillatorNode(context, { frequency: 330 });
+        tone.connect(end);
+        tone.start();
+        given.push(...end.stream.getTracks());
+        return Promise.resolve(end.stream);
+      };
+    });
+    const live = () =>
+      page.run(
+        () =>
+          (window as unknown as { given: MediaStreamTrack[] }).given.filter(
+            ({ readyState }) => readyState === 'live',
+          ).length,
+      );
+    const choose = (name: string) =>
+      page.run((name) => {
+        const list = document.querySelector<HTMLSelectElement>(
+          'select[aria-label="Microfone que grava"]',
+        )!;
+        list.value = name;
+        list.dispatchEvent(new Event('change', { bubbles: true }));
+      }, name);
+    const kept = (name: string, value: unknown) =>
+      until(`${name} to be kept`, () => {
+        try {
+          return (
+            JSON.parse(readFileSync(world.preferences, 'utf8'))[name] === value
+          );
+        } catch {
+          return false;
+        }
+      });
+
+    await page.press('Control', ',');
+    await page.find('dialog', 'Configurações');
+    assert.equal(await live(), 0);
+    await page.click('button', 'Áudio');
+    await until('the level', () =>
+      page.run(() => document.querySelectorAll('.level .lit').length > 9),
+    );
+    assert.equal(await live(), 1);
+    await until('the names', () =>
+      page.run(
+        () => document.querySelectorAll('.option select option').length === 3,
+      ),
+    );
+    await choose('Fone Exemplo');
+    await kept('microphone', 'Fone Exemplo');
+    await until('the chosen one to be asked for', () =>
+      page.run(
+        () =>
+          JSON.stringify(
+            (window as unknown as { asked: unknown[] }).asked.at(-1),
+          ) === '{"deviceId":{"exact":"id de Fone Exemplo"}}',
+      ),
+    );
+    await page.click('radio', '1,5×');
+    await kept('voiceRate', '1.5');
+    await until(
+      'only the chosen one to listen',
+      async () => (await live()) === 1,
+    );
+
+    // Nor in a window that nobody sees.
+    const hide = (hidden: boolean) =>
+      page.run((hidden) => {
+        Object.defineProperty(document, 'hidden', {
+          value: hidden,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    await hide(true);
+    await until('nothing to listen', async () => (await live()) === 0);
+    await hide(false);
+    await until('it to listen again', async () => (await live()) === 1);
+
+    // Another section, or the sections over it in a small window, and nothing listens.
+    await page.click('button', 'Lista');
+    await until('nothing to listen', async () => (await live()) === 0);
+    await page.click('button', 'Áudio');
+    await until('it to listen again', async () => (await live()) === 1);
+    await page.resize(480, 640);
+    await page.click('button', 'Voltar');
+    await until('nothing to listen', async () => (await live()) === 0);
   },
 );

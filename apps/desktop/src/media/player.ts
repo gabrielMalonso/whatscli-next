@@ -37,6 +37,8 @@ export class Player {
   private video: Pick<HTMLVideoElement, 'pause'> | null = null;
   /** Of voice messages. A song always plays at 1×. */
   private rate = 1;
+  /** That of the settings. */
+  private usual = 1;
   /** Where to start, until the file says its length and can be moved in. */
   private from = 0;
   private next: Next = () => null;
@@ -127,6 +129,12 @@ export class Player {
     if (!this.sound.src) return;
     this.sound.currentTime = time;
     this.show();
+  }
+
+  /** What the settings say, from the next voice message on. Another setting changes nothing here. */
+  settle(rate: number): void {
+    if (rate === this.usual) return;
+    this.usual = this.rate = rate;
   }
 
   faster(): void {

@@ -17,6 +17,7 @@ import type { Mutes } from '../muting/mutes.ts';
 import { Either, Option, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 import { MutedChats } from './Muted.tsx';
+import { Sounds } from './Sounds.tsx';
 import type { Preferences } from './preferences.ts';
 import { Transcribing, transcribing } from './Transcribing.tsx';
 import './settings.css';
@@ -40,6 +41,7 @@ const sections: readonly {
   { name: 'Aparência', icon: 'look', Content: Look },
   { name: 'Lista', icon: 'rows', Content: Rows },
   { name: 'Notificações', icon: 'bell', Content: Notifying },
+  { name: 'Áudio', icon: 'audio', Content: Sounds },
   { name: transcribing, icon: 'text', Content: Transcribing },
   { name: 'Atalhos', icon: 'keys', Content: Shortcuts },
 ];

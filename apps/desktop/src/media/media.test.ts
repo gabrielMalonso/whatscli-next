@@ -609,3 +609,21 @@ test('a voice message plays from the part that was clicked, also before its file
   from(0);
   assert.partialDeepStrictEqual(player.of(one.key), { time: 0, playing: true });
 });
+
+test('voice messages begin at the speed of the settings, until another is chosen', () => {
+  const { files } = start();
+  const player = new Player(silence().sound as unknown as Sound);
+  const play = (id: string) => {
+    const one = voice(id);
+    player.toggle(files, one, () => null);
+    return player.of(one.key)?.rate;
+  };
+  player.settle(1.5);
+  assert.equal(play('a'), 1.5);
+  player.faster();
+  // Another setting changed, and not this one.
+  player.settle(1.5);
+  assert.equal(play('b'), 2);
+  player.settle(1);
+  assert.equal(play('c'), 1);
+});

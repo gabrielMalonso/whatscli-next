@@ -15,6 +15,7 @@ import {
   setVisible,
   subscribe,
 } from './bridge.ts';
+import type { PreferenceValues } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
@@ -22,7 +23,8 @@ import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
 import { Mutes } from './muting/mutes.ts';
 import { Snoozes } from './snoozing/snoozes.ts';
-import { openFiles } from './media/scene.tsx';
+import { openFiles, player } from './media/scene.tsx';
+import { chooseMicrophone } from './recording/microphone.ts';
 import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
 import { Shippings } from './sending/shipping.ts';
@@ -66,6 +68,12 @@ const doings = new Doings(act, holdClosing('delete'));
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const mutes = new Mutes(setMuted);
 const closing = new Closing();
+/** Puts in use what the person chose in the settings. */
+const prefer = (values: PreferenceValues): void => {
+  dress(values);
+  player.settle(Number(values.voiceRate));
+  chooseMicrophone(values.microphone);
+};
 
 // The menu of the web view offers to reload, which would lose what was written.
 document.addEventListener('contextmenu', (event) => {
@@ -108,7 +116,7 @@ subscribe(
             forwardings={forwardings}
             mutes={mutes}
             snoozes={snoozes}
-            preferences={new Preferences(values, keepPreferences, dress)}
+            preferences={new Preferences(values, keepPreferences, prefer)}
             closing={closing}
           />
         </StrictMode>,

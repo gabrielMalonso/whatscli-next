@@ -37,7 +37,8 @@ const nothing: RecordingView = {
   joined: false,
 };
 
-function whyNot(error: unknown): string {
+/** In words, why there is no microphone. */
+export function whyNot(error: unknown): string {
   switch (error instanceof Error ? error.name : '') {
     case 'NotAllowedError':
     case 'SecurityError':

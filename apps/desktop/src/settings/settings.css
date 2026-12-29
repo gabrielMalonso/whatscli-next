@@ -192,6 +192,13 @@
     color: var(--bad);
   }
 
+  /* In line with the words of the boxes below it. */
+  .body > .problem {
+    margin-right: auto;
+    margin-left: auto;
+    padding: 0 var(--space-large);
+  }
+
   /* The same as the switch of a phone: the mark goes to the side that is on. */
   [role='switch'] {
     display: flex;
@@ -248,6 +255,28 @@
     box-shadow:
       0 0 0 var(--ring) var(--incoming),
       0 0 0 calc(2 * var(--ring)) currentcolor;
+  }
+
+  /* A long name of a microphone does not make the page wider. */
+  .option select {
+    max-width: 60%;
+  }
+
+  .level {
+    display: flex;
+    flex: 2;
+    gap: calc(var(--ring) * 1.5);
+    height: var(--icon);
+  }
+
+  .level span {
+    flex: 1;
+    border-radius: var(--radius-mark);
+    background: var(--selected);
+  }
+
+  .level .lit {
+    background: var(--main);
   }
 
   .either {
@@ -390,7 +419,11 @@
     }
   }
 
-  .settings:not(.reading) .options,
+  /* Not only out of sight: the level of the microphone stops listening by it. */
+  .settings:not(.reading) .options {
+    display: none;
+  }
+
   .settings.reading .sections {
     visibility: hidden;
   }

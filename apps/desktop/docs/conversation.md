@@ -112,7 +112,7 @@ With nothing written, the button that sends is a microphone (owner, 2026-12-29; 
 
 - **Only the send button sends it.** The bin throws it away at once, without a question.
 - **It belongs to its chat and its account.** Opening another, choosing messages, the settings, a photo, the list over the conversation, or playing an audio there pauses it. It waits in its chat, and the list says "Rascunho: Áudio".
-- **The microphone is open only while it records.** Pause, send, the bin, another chat and any failure free it, and going on asks for it again. If it goes away, what was recorded stays.
+- **The microphone is open only while it records**, and while [the settings](settings.md) show its level. Pause, send, the bin, another chat and any failure free it, and going on asks for it again. If it goes away, what was recorded stays.
 - **It is in memory only**, and ends with the app: the first request to close is held, and says so, also for one that was refused. It has at most 15 minutes. At the limit it pauses, and still needs the click to go.
 - **On its way** it is as [a file](#photos-videos-audio-and-documents), with the same ends. A runtime from before voice messages would send it as a sound file: the app sees that before the first byte, sends nothing, and says to update it. "Tentar de novo" sends the same recording.
 - **Permission.** The web view gives the page the microphone and nothing else, and macOS asks the person the first time. Refused, or without a microphone, the app says so in one line.
