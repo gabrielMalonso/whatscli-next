@@ -59,6 +59,8 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | Page Up/Down, Home, End | Go further, in the list                                    |
 | Enter                   | Open what is chosen; from the search box, the first result |
 | Ctrl+K, Cmd+K           | Open or close the [search window](#the-search-window)      |
+| Cmd+1 to Cmd+9          | Open one of the first nine chats of the list               |
+| Ctrl+Tab                | Back to the chat before, also of another account           |
 | `/`                     | Search in the list, when no text box has the keyboard      |
 | Esc                     | Leave the search or the starred messages, back to the list |
 | `1` to `4`              | Choose a filter, in the list                               |
@@ -69,6 +71,8 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | Esc                     | In the text box: cancel the answer                         |
 
 The settings of the app list these keys too.
+
+Outside a Mac, Ctrl+1 to Ctrl+9 open the first nine chats. They count from the top of the list as it is, with its filter or search, also when it is scrolled. Held for a moment, Cmd or Ctrl shows the number of each one in place of its time, until it is let go; with another key, as in Cmd+C, no number shows. Ctrl+Tab is the same key on a Mac. Twice, it comes back to where it was, and with no chat on screen it opens the last one seen. Neither does anything while a window, a menu or the settings are open.
 
 An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
 

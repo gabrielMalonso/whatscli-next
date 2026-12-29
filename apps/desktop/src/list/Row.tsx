@@ -74,6 +74,7 @@ export function Chat({
   part: { account, model, writing, shipping, mutes, snoozes },
   actions,
   reached,
+  number,
   opened,
   waiting,
 }: {
@@ -82,6 +83,8 @@ export function Chat({
   /** In place of the time, under the mouse or when the arrows reach the row. */
   actions: ReactNode;
   reached: boolean;
+  /** What opens it, in place of the time, while its key is held. */
+  number: string | null;
   /** The chat on screen, when it is of the same account. */
   opened: Opened | null;
   /** The person waits for an answer. */
@@ -117,7 +120,12 @@ export function Chat({
       <Avatar account={account.account} jid={jid} name={named ? title : null} />
       <span className="first-line">
         <Title jid={jid} title={title} named={named} />
-        <span className={reached ? 'when reached' : 'when'}>
+        <span
+          className={['when', reached && 'reached', number && 'numbered']
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {number && <kbd aria-hidden="true">{number}</kbd>}
           {actions}
           <time>
             {until === null

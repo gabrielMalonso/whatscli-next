@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView } from '../accounts.ts';
 import type { PreferenceValues } from '../bridge.ts';
-import { mac } from '../conversation/typing.ts';
+import { command, mac } from '../conversation/typing.ts';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import type { Lists } from '../list/lists.ts';
@@ -316,13 +316,14 @@ function Notifying({ mutes, views, lists, ...use }: Use & Props) {
   );
 }
 
-const command = mac ? '⌘' : 'Ctrl+';
 /** Only keys that the app has. Whoever changes one changes it here. */
 const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
   [
     'Em qualquer lugar',
     [
       ['Buscar', `${command}K`],
+      ['Conversas 1 a 9', `${command}1 – ${command}9`],
+      ['Conversa anterior', mac ? '⌃Tab' : 'Ctrl+Tab'],
       ['Configurações', `${command},`],
       ['Fechar', 'Esc'],
     ],

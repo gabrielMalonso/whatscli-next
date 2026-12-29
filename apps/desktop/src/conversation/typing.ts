@@ -2,6 +2,8 @@ import type { RefObject } from 'react';
 
 // eslint-disable-next-line @typescript-eslint/no-deprecated -- WebKit has no `userAgentData`, which took its place.
 export const mac = navigator.platform.startsWith('Mac');
+/** Before the name of a key that is pressed with it. */
+export const command = mac ? '⌘' : 'Ctrl+';
 
 /** Whether a key belongs to an accent or another input method still being typed. */
 export const composing = (event: KeyboardEvent): boolean =>
