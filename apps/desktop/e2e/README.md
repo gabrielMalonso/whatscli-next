@@ -29,7 +29,7 @@ Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-
 - **The mouse waits, the keys do not.** What the pointer goes to must be on screen, uncovered and still for two frames, as for a person. After the wheel or another size of the window, the page hears of it only with the next frame, so these wait for it. A key waits for nothing: the app must be ready for a Tab right after an arrow, and a wait would hide that it is not. Before you add a wait to a test, ask whether the app should have been ready.
 - **The list draws only the rows near the screen.** `findChat` scrolls to a chat, and `openChat` uses it. A chat that was answered goes below those that wait, so look for it again with `findChat`, not with `page.find`.
 - **By role and name**, as a screen reader finds things. An element that cannot be found so needs a name in the app.
-- **An unstable test shows.** A failure is tried once more from the start. If it then passes, the run says "Instável", in CI also in its summary. The screen and the log of each failure are in `.tmp/e2e`, and in the `desktop-e2e` artifact of CI.
+- **An unstable test shows.** A failure is tried once more from the start. If it then passes, the run says "Instável", in CI also in its summary. The screen and the log of each failure are in `.tmp/e2e`, and in the `desktop-e2e-1` or `desktop-e2e-2` artifact of CI, which runs half of the files on each of two machines.
 
 ## Add one
 
