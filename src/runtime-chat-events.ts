@@ -1,5 +1,7 @@
+import { getBinaryNodeChild, proto } from 'baileys';
 import type {
   BaileysEventMap,
+  BinaryNode,
   ChatUpdate,
   Contact,
   WAMessageKey,
@@ -25,7 +27,7 @@ type Source = {
 
 /** Stores what one socket says about chats, messages, contacts and receipts. */
 export function recordChatEvents(
-  current: Pick<WASocket, 'ev'>,
+  current: Pick<WASocket, 'ev' | 'ws'>,
   { store, persist, issue, isOwner, me, observability }: Source,
 ): void {
   const persistAll = (action: () => void): void =>
@@ -185,7 +187,7 @@ export function recordChatEvents(
       // A receipt absorbed into A cannot cover an untracked B later in this batch.
       for (const message of event.messages) {
         for (const receipt of message.userReceipt ?? [])
-          observeOwnRead(message.key, receipt);
+          observePerson(message.key, receipt);
       }
       store.event('messages.upsert', {
         type: event.type,
@@ -232,18 +234,35 @@ export function recordChatEvents(
     persistAll(() => {
       store.event('participant-receipts', receipts);
       for (const { key, receipt } of receipts) {
-        observeOwnRead(key, receipt);
+        observePerson(key, receipt);
         store.ownSendActivity.groupReceipt(key);
         observeMessageKey(key);
       }
     }),
   );
-  function observeOwnRead(
+  // The SDK reports only an acknowledgment with an error; the plain one says that the server
+  // took the message, and is the only such evidence while nobody received it.
+  if (typeof current.ws?.on === 'function')
+    current.ws.on('CB:ack,class:message', (node: BinaryNode) => {
+      const { from, id, error } = node.attrs;
+      // The SDK knows a refusal in both forms.
+      const refused = error || getBinaryNodeChild(node, 'error');
+      if (!isOwner() || refused || !from || !id) return;
+      const key = { remoteJid: from, id, fromMe: true };
+      const status = proto.WebMessageInfo.Status.SERVER_ACK;
+      persist(() => {
+        store.updateMessage({ key, update: { status } });
+        store.event('server-ack', { key });
+      });
+      observeMessageKey(key, status);
+    });
+  function observePerson(
     key: WAMessageKey,
     receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
   ): void {
     const read = ownRead(me(), { key, receipt });
     if (read) store.observeOwnReadReceipt(read.key, read.readAt);
+    store.groupReceipts.observe(key, receipt, me());
   }
   current.ev.on('messages.delete', (event) =>
     persist(() => store.deleteMessages(event)),

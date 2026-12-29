@@ -216,7 +216,7 @@ function Chats({
         <button
           ref={back}
           type="button"
-          className="back"
+          className={opened && panel ? 'back with-panel' : 'back'}
           aria-label="Voltar"
           onClick={() => {
             showList();

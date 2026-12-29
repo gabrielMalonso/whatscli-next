@@ -1,5 +1,6 @@
 import {
   accessSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -103,6 +104,14 @@ export class World {
     }
   }
 
+  /** The addresses that the app gave to the browser. */
+  get opened(): string[] {
+    const file = join(this.root, 'opened');
+    return existsSync(file)
+      ? readFileSync(file, 'utf8').split('\n').filter(Boolean)
+      : [];
+  }
+
   /** Opens the app and waits for the chats of the first account. */
   async open(): Promise<Page> {
     const { root, processes } = this;
@@ -121,9 +130,17 @@ export class World {
       () => /^(\d+)\n/.exec(screen.output())?.[1],
     );
     this.display = display;
+    // Nothing that a test clicks reaches the browser of who runs it.
+    const tools = join(root, 'bin');
+    mkdirSync(tools);
+    writeFileSync(
+      join(tools, 'xdg-open'),
+      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${root}/opened'\n`,
+      { mode: 0o755 },
+    );
     const port = await freePort();
     processes.start(driver, [`--port=${port}`, '--host=127.0.0.1'], {
-      PATH: process.env.PATH,
+      PATH: `${tools}:${process.env.PATH}`,
       LANG: 'C.UTF-8',
       HOME: root,
       TMPDIR: root,

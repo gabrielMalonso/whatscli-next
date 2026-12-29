@@ -8,7 +8,7 @@
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Mentions** show a name in blue, in place of the number or LID the text carries, also in quotes, in the list, in a search and in what "Copiar" copies. Who is mentioned comes from the message's `mentions`; other numbers stay as written. Without a name it is the phone number, when one is known, or "@Contato sem nome", and the account itself is "@Você". An older runtime does not say who is mentioned: there, 14 digits or more after an `@`, longer than a phone number, count as a LID.
-- **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
+- **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. A click on a link (`http` or `https`) opens it in the system's browser, and pointing at it shows the whole address. The app asks that address for nothing, so there are no previews, and the Rust side checks it again (`crates/bridge/src/links.rs`). In a quote a link is text, because the quote can cut it short.
 - **Media**: photos, stickers, audio, videos and documents ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
 

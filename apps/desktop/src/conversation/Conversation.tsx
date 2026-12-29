@@ -33,7 +33,7 @@ import { isPerson } from './people.ts';
 import type { People } from './people.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
-import { PeopleContext } from './Text.tsx';
+import { LinkContext, PeopleContext } from './Text.tsx';
 import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
 import { quotable, withOutgoing } from './writing.ts';
@@ -69,7 +69,9 @@ export function Conversation({ jid, ...props }: Props) {
   const history = histories.of(props.people, id, jid);
   return (
     <PeopleContext value={props.people}>
-      <Open key={`${id} ${history.jid}`} {...props} history={history} />
+      <LinkContext value={props.doing}>
+        <Open key={`${id} ${history.jid}`} {...props} history={history} />
+      </LinkContext>
     </PeopleContext>
   );
 }
@@ -392,7 +394,7 @@ function Open({
     <div className="split">
       <section
         ref={section}
-        className="conversation"
+        className={panel ? 'conversation with-panel' : 'conversation'}
         aria-label={title}
         onMouseDownCapture={() => {
           selected.current = readSelected();
@@ -503,7 +505,15 @@ function Open({
           authorOf={authorOf}
           onSend={onSend}
         />
-        {key && <GroqKey known={key} onClose={() => askKey(null)} />}
+        {key && (
+          <GroqKey
+            known={key}
+            onClose={() => {
+              askKey(null);
+              giveBack(box);
+            }}
+          />
+        )}
         {menu && (
           <Menu
             label="Mensagem"
