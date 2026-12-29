@@ -110,6 +110,17 @@ test('style sheets take every color from the theme', () => {
   assert.deepEqual(found, []);
 });
 
+test('nothing is hidden by `:has()`, which WebKit on a Mac can go on matching', () => {
+  const found = sheets.flatMap(({ path, text }) =>
+    [
+      ...text.matchAll(
+        /:has\([^{};]*\{[^{}]*(?:visibility: hidden|display: none|opacity: 0;)/g,
+      ),
+    ].map(({ index }) => `${path}:${lineOf(text, index)}`),
+  );
+  assert.deepEqual(found, []);
+});
+
 test('the Rust side knows one address outside the runtimes, and one file talks to it', () => {
   const sources = globSync('{crates/bridge,src-tauri}/src/**/*.rs')
     .sort()

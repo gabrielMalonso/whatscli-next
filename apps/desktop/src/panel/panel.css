@@ -160,7 +160,9 @@
   }
 }
 
-/* No room for both. What is under it takes no keys, so nobody writes in a box they cannot see. */
+/* No room for both. What is under it takes no keys, so nobody writes in a box they cannot see.
+   The page says that there is a panel: on a Mac, WebKit can go on matching `:has(+ .panel)`
+   after the panel is gone, and the conversation stayed hidden. */
 @container (max-width: 720px) {
   .panel {
     position: absolute;
@@ -169,7 +171,7 @@
     border: 0;
   }
 
-  .conversation:has(+ .panel) {
+  .conversation.with-panel {
     visibility: hidden;
   }
 
@@ -179,6 +181,6 @@
   }
 }
 
-.reading-pane:has(.panel) > .back {
+.back.with-panel {
   visibility: hidden;
 }
