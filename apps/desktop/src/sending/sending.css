@@ -71,6 +71,12 @@
     min-width: 0;
   }
 
+  .tray .from {
+    display: flex;
+    gap: calc(var(--space) * 0.75);
+    align-items: center;
+  }
+
   .tray > .choices,
   .tray .problem {
     grid-row: 2;

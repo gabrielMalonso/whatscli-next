@@ -7,14 +7,38 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ReactNode } from 'react';
+import type { Doing } from '../actions/doing.ts';
 import { safeText, withNames } from '../list/text.ts';
 import type { Named } from '../list/text.ts';
 import { parseText } from './format.ts';
+import { addressOf, openLink } from './link.ts';
 import type { Inline } from './format.ts';
 import type { People } from './people.ts';
 
 /** Who is who in the account on screen. */
 export const PeopleContext = createContext<People | null>(null);
+
+/** Where a link that cannot be opened is told. */
+export const LinkContext = createContext<Doing | null>(null);
+
+function Link({ text }: { text: string }) {
+  const doing = useContext(LinkContext)!;
+  const address = addressOf(text);
+  if (address === null) return text;
+  return (
+    <span
+      className="link"
+      role="link"
+      title={address}
+      onClick={() => {
+        // The end of a selection is no click.
+        if (getSelection()?.isCollapsed !== false) openLink(address, doing);
+      }}
+    >
+      {text}
+    </span>
+  );
+}
 
 /** Puts names in a text for who it mentions. Drawn again only when one of them changes. */
 export function useNames(
@@ -46,26 +70,25 @@ const drawn = (parts: readonly Named[]): ReactNode[] =>
 export const inline = (
   nodes: readonly Inline[],
   named: (text: string) => Named[],
+  /** Not in a quote, which can cut an address short. */
+  links = true,
 ): ReactNode[] =>
   nodes.map((node, index) => {
     if (typeof node === 'string')
       return <Fragment key={index}>{drawn(named(node))}</Fragment>;
     switch (node.type) {
       case 'bold':
-        return <strong key={index}>{inline(node.children, named)}</strong>;
+        return (
+          <strong key={index}>{inline(node.children, named, links)}</strong>
+        );
       case 'italic':
-        return <em key={index}>{inline(node.children, named)}</em>;
+        return <em key={index}>{inline(node.children, named, links)}</em>;
       case 'strike':
-        return <s key={index}>{inline(node.children, named)}</s>;
+        return <s key={index}>{inline(node.children, named, links)}</s>;
       case 'code':
         return <code key={index}>{drawn(named(node.text))}</code>;
       case 'link':
-        // Text, not a link: nothing here leaves the window.
-        return (
-          <span key={index} className="link">
-            {node.text}
-          </span>
-        );
+        return links ? <Link key={index} text={node.text} /> : node.text;
     }
   });
 

@@ -88,7 +88,7 @@ export function QuoteBox({
         <bdi>{author.name}</bdi>
       </div>
       <div className="quoted" dir="auto">
-        {inline(short, named)}
+        {inline(short, named, false)}
       </div>
     </div>
   );

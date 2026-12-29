@@ -1,4 +1,4 @@
-//! The window. It gives the interface twelve commands, and nothing else.
+//! The window. It gives the interface thirteen commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -21,7 +21,7 @@ use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuild
 use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Progress, Sent, copies,
-    saved, settings,
+    links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -273,6 +273,21 @@ fn open_document(shell: State<'_, Shell>, url: Option<String>) {
         .document
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = url;
+}
+
+/// Opens a link of a message in the system's browser, because the person clicked on it. The app
+/// itself asks the address for nothing.
+#[tauri::command]
+async fn open_link(address: String) -> Result<(), Failure> {
+    let failure = || Failure {
+        code: "LINK_FAILED",
+        message: "Não foi possível abrir o link.",
+    };
+    let address = links::checked(&address).ok_or_else(failure)?;
+    match tauri::async_runtime::spawn_blocking(move || links::open(&address)).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(failure()),
+    }
 }
 
 #[derive(Serialize)]
@@ -582,6 +597,7 @@ fn main() {
             cancel_media,
             save_media,
             open_document,
+            open_link,
             transcribe,
             set_groq_key,
             set_visible,

@@ -8,21 +8,28 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
-import type { AccountView } from '../accounts.ts';
+import { describe, partOf, Whose } from '../account.tsx';
+import type { Part } from '../account.tsx';
 import { copyText } from '../actions/copy.ts';
-import type { Doing, Mark } from '../actions/doing.ts';
+import type { Mark } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
-import type { Writing } from '../conversation/writing.ts';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
-import type { Filter, Found as FoundRow, Item, ListModel } from './model.ts';
+import type { AllChats } from './all.ts';
+import type {
+  Filter,
+  Found as FoundRow,
+  Item,
+  ListModel,
+  Opened,
+} from './model.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone, listTime, oneLine } from './text.ts';
-import { unreadText } from '../unread.ts';
+import { unreadIn, unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
@@ -38,13 +45,14 @@ const step = 120;
 const floor = (value: number) => Math.floor(value / step) * step;
 
 /** Heights come from the theme, which is the only place with sizes. */
-function rowHeights(): Record<Item['type'], number> {
+function rowHeights(whose: boolean): Record<Item['type'], number> {
   const style = getComputedStyle(document.documentElement);
   const height = (name: string) =>
     parseFloat(style.getPropertyValue(`--row-${name}`)) || 60;
+  const more = whose ? height('whose') : 0;
   return {
-    chat: height('chat'),
-    found: height('found'),
+    chat: height('chat') + more,
+    found: height('found') + more,
     heading: height('heading'),
     note: height('note'),
   };
@@ -55,18 +63,15 @@ const isTyping = (target: EventTarget | null) =>
   (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
 
 export function List({
-  account,
+  parts,
   model,
-  writing,
-  doing,
   box,
   onOpen,
   onSearch,
 }: {
-  account: AccountView;
-  model: ListModel;
-  writing: Writing;
-  doing: Doing;
+  /** One account, or all of them for the list of all, whose rows then say which is theirs. */
+  parts: readonly Part[];
+  model: ListModel | AllChats;
   /** The rows, for whoever gives them the keyboard back. */
   box: RefObject<HTMLDivElement | null>;
   onOpen: () => void;
@@ -75,7 +80,8 @@ export function List({
 }) {
   useSyncExternalStore(model.subscribe, model.snapshot);
   const search = useRef<HTMLInputElement>(null);
-  const [heights] = useState(rowHeights);
+  const several = parts.length > 1;
+  const [heights] = useState(() => rowHeights(several));
   const [height, setHeight] = useState(0);
   const [top, setTop] = useState(0);
   const { items, place } = model;
@@ -156,11 +162,11 @@ export function List({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const online = account.status === 'connected' && !!account.online;
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
-    if (item?.type !== 'chat') return;
-    const items = chatItems(item.chat, model, doing, online);
+    const part = item?.type === 'chat' && partOf(parts, item);
+    if (!part) return;
+    const items = chatItems(item.chat, part);
     if (items.length) setMenu({ items, at });
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -210,25 +216,33 @@ export function List({
   };
 
   const [first, end] = between(layout, top - step, top + height + 2 * step);
-  const { active, opened, problem } = model;
+  const { active, opened } = model;
+  const unread = unreadIn(parts.map(({ account }) => account));
+  const problems = parts.flatMap(({ account, called, model: { problem } }) =>
+    !problem
+      ? []
+      : !several
+        ? [problem]
+        : // Otherwise it is among the missing ones.
+          account.status === 'connected'
+          ? [`${called}: ${problem}`]
+          : [],
+  );
   const activeId =
     active >= first && active < end ? `item-${active}` : undefined;
   const isOpened = (item: Item) =>
     item.type === 'chat'
       ? !!opened &&
+        item.account === opened.account &&
         item.chat.jids.includes(opened.jid) &&
         !(model.searchText && opened.messageId)
       : item.type === 'found' &&
+        item.account === opened?.account &&
         item.found.jid === opened?.jid &&
         item.found.brief.id === opened.messageId;
   return (
     <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
-      <header>
-        <h1>{account.name}</h1>
-        <p title={account.host ?? undefined}>
-          {formatPhone(`+${account.account}`)}
-        </p>
-      </header>
+      <Heading parts={parts} />
       <div className="search">
         <Icon name="search" />
         <input
@@ -268,23 +282,16 @@ export function List({
             onClick={() => model.choose(filter)}
           >
             {name}
-            {filter === 'unread' && !!account.unread?.count && (
-              <span className="number">{unreadText(account.unread)}</span>
+            {filter === 'unread' && unread.count > 0 && (
+              <span className="number">{unreadText(unread)}</span>
             )}
           </button>
         ))}
       </div>
-      {!account.online && (
-        <p className="notice" role="status">
-          {account.status === 'connected'
-            ? 'Este runtime está sem conexão com o WhatsApp.'
-            : 'Conta desconectada. A conversa aberta mostra o motivo.'}{' '}
-          As conversas podem estar atrasadas.
-        </p>
-      )}
-      {problem && (
+      <Missing parts={parts} />
+      {problems.length > 0 && (
         <p className="notice" role="alert">
-          {problem}{' '}
+          {problems.join(' ')}{' '}
           <button type="button" onClick={() => model.retry()}>
             Tentar de novo
           </button>
@@ -321,6 +328,8 @@ export function List({
                   {item.text}
                 </div>
               );
+            const part = partOf(parts, item);
+            if (!part) return null;
             return (
               <div
                 key={item.key}
@@ -339,7 +348,12 @@ export function List({
               >
                 {item.type === 'chat' ? (
                   <>
-                    <Chat chat={item.chat} model={model} writing={writing} />
+                    <Chat
+                      chat={item.chat}
+                      part={part}
+                      opened={item.account === opened?.account ? opened : null}
+                    />
+                    {several && <Whose part={part} />}
                     {/* Only for the mouse: its name would join the name of the row. */}
                     <button
                       type="button"
@@ -358,7 +372,10 @@ export function List({
                     </button>
                   </>
                 ) : (
-                  <FoundMessage found={item.found} model={model} />
+                  <>
+                    <FoundMessage found={item.found} model={part.model} />
+                    {several && <Whose part={part} />}
+                  </>
                 )}
               </div>
             );
@@ -377,12 +394,48 @@ export function List({
   );
 }
 
-function chatItems(
-  chat: ChatRow,
-  model: ListModel,
-  doing: Doing,
-  online: boolean,
-): MenuItem[] {
+/** Whose list this is. */
+function Heading({ parts }: { parts: readonly Part[] }) {
+  const [{ account }] = parts as [Part];
+  return parts.length > 1 ? (
+    <header>
+      <h1>Todas</h1>
+      <p>{parts.length} contas</p>
+    </header>
+  ) : (
+    <header>
+      <h1>{account.name}</h1>
+      <p title={account.host ?? undefined}>
+        {formatPhone(`+${account.account}`)}
+      </p>
+    </header>
+  );
+}
+
+/** Which accounts can be late or not here at all. The others go on. */
+function Missing({ parts }: { parts: readonly Part[] }) {
+  const missing = parts.filter(({ account }) => !account.online);
+  if (!missing.length) return null;
+  const [{ account }] = missing as [Part];
+  return (
+    <p className="notice" role="status">
+      {parts.length > 1
+        ? `${missing
+            .map(({ account, called }) => `${called}: ${describe(account)[0]}.`)
+            .join(
+              ' ',
+            )} Pode faltar conversa ${missing.length > 1 ? 'dessas contas' : 'dessa conta'}, e os números podem estar incompletos.`
+        : `${
+            account.status === 'connected'
+              ? 'Este runtime está sem conexão com o WhatsApp.'
+              : 'Conta desconectada. A conversa aberta mostra o motivo.'
+          } As conversas podem estar atrasadas.`}
+    </p>
+  );
+}
+
+function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
+  const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
   const mark = (command: Mark, value: boolean) => () =>
@@ -469,12 +522,13 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 
 function Chat({
   chat,
-  model,
-  writing,
+  part: { model, writing },
+  opened,
 }: {
   chat: ChatRow;
-  model: ListModel;
-  writing: Writing;
+  part: Part;
+  /** The chat on screen, when it is of the same account. */
+  opened: Opened | null;
 }) {
   const { jid, title, named } = chat;
   const line = model.previewOf(chat);
@@ -482,8 +536,7 @@ function Chat({
     writing.left(chat.jids),
   );
   // The open chat shows its own text box.
-  const draft =
-    model.opened && chat.jids.includes(model.opened.jid) ? null : left;
+  const draft = opened && chat.jids.includes(opened.jid) ? null : left;
   const unread = chat.unread === true;
   return (
     <>

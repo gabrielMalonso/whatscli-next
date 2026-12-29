@@ -43,12 +43,13 @@ const withoutDevice = (jid: string) => receiptUserJid(jid) ?? jid;
 /** Select current visible content only. Never read deletion audit, nested quotes or identity aliases. */
 export function prepareQuote(
   store: Store,
-  jid: string,
+  named: string,
   ref: MessageSelector,
   me: Pick<Contact, 'id' | 'lid'> | undefined,
   /** The group names its people by LID. */
   groupByLid = false,
 ): QuoteSnapshot {
+  const jid = store.citedChat(named, ref.id);
   const group = jid.endsWith('@g.us');
   if (group && !ref.fromMe && !ref.participant)
     throw new CommandError(

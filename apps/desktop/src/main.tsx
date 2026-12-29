@@ -17,7 +17,7 @@ import { Writings } from './conversation/writing.ts';
 import { openFiles } from './media/scene.tsx';
 import { remake } from './sending/picture.ts';
 import { Shippings } from './sending/shipping.ts';
-import { Lists } from './list/model.ts';
+import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
 import './theme.css';
 import './app.css';

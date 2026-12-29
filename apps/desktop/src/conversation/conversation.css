@@ -287,6 +287,7 @@
   .link {
     text-decoration: underline;
     text-decoration-thickness: var(--separator);
+    cursor: pointer;
   }
 
   .aside {

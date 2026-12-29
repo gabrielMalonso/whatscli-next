@@ -9,6 +9,7 @@ fn main() {
         "cancel_media",
         "save_media",
         "open_document",
+        "open_link",
         "transcribe",
         "set_groq_key",
         "set_visible",

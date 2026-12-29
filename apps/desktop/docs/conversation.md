@@ -8,7 +8,7 @@
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Mentions** show a name in blue, in place of the number or LID the text carries, also in quotes, in the list, in a search and in what "Copiar" copies. Who is mentioned comes from the message's `mentions`; other numbers stay as written. Without a name it is the phone number, when one is known, or "@Contato sem nome", and the account itself is "@Você". An older runtime does not say who is mentioned: there, 14 digits or more after an `@`, longer than a phone number, count as a LID.
-- **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
+- **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. A click on a link (`http` or `https`) opens it in the system's browser, and pointing at it shows the whole address. The app asks that address for nothing, so there are no previews, and the Rust side checks it again (`crates/bridge/src/links.rs`). In a quote a link is text, because the quote can cut it short.
 - **Media**: photos, stickers, audio, videos and documents ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
 
@@ -58,7 +58,7 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 "+" beside the text box asks for photos or for a document, and `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
 
-- **Nothing leaves when a file is chosen.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
+- **Nothing leaves when a file is chosen.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
 - **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.

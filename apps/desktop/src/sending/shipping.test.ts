@@ -7,8 +7,8 @@ import { bare } from './jpeg.ts';
 import { fit } from './picture.ts';
 import { Shipping } from './shipping.ts';
 
-const chat = '5511900000001@s.whatsapp.net';
-const other = '5511900000002@s.whatsapp.net';
+const chat = '12025550101@s.whatsapp.net';
+const other = '12025550102@s.whatsapp.net';
 
 type Asked = {
   request: FileRequest;
@@ -56,7 +56,7 @@ function start() {
         dropUrl: (url) => assert.ok(urls.delete(url)),
       },
     },
-    '5511900000000',
+    '12025550100',
     () => 1_000_000,
   );
   return { shipping, asked, stopped, consulted, urls, records };

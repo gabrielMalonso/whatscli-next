@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { Whose } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { Add } from './Add.tsx';
@@ -24,6 +26,7 @@ export function TrayView({
   shipping,
   jid,
   title,
+  whose,
   onFiles,
   onSend,
   back,
@@ -33,6 +36,8 @@ export function TrayView({
   jid: string;
   /** The name of the chat it goes to. */
   title: string;
+  /** The account it goes from, when others are in the same list. */
+  whose: Named | null;
   onFiles: OnFiles;
   onSend: () => void;
   /** What gets the keyboard once this closes. */
@@ -85,7 +90,7 @@ export function TrayView({
       className="tray"
       tabIndex={-1}
       role="dialog"
-      aria-label={`Enviar para ${title}`}
+      aria-label={`Enviar para ${title}${whose ? ` por ${whose.called}` : ''}`}
       onKeyDown={onKeyDown}
     >
       <header>
@@ -96,6 +101,11 @@ export function TrayView({
           <strong>
             Enviar para <bdi>{title}</bdi>
           </strong>
+          {whose && (
+            <span className="size from">
+              Por <Whose part={whose} number />
+            </span>
+          )}
           <span className="size">
             {preparing ? 'Preparando…' : summary(tray)}
           </span>
