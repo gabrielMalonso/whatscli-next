@@ -37,6 +37,8 @@ export class Player {
   private video: Pick<HTMLVideoElement, 'pause'> | null = null;
   /** Of voice messages. A song always plays at 1×. */
   private rate = 1;
+  /** Where to start, until the file says its length and can be moved in. */
+  private from = 0;
   private next: Next = () => null;
   private files: Files | null = null;
   private release: () => void = () => {};
@@ -48,6 +50,11 @@ export class Player {
     const show = () => this.show();
     for (const event of ['timeupdate', 'play', 'pause', 'durationchange'])
       sound.addEventListener(event, show);
+    sound.addEventListener('loadedmetadata', () => {
+      if (this.from) sound.currentTime = this.from;
+      this.from = 0;
+      this.show();
+    });
     sound.addEventListener('error', () => {
       if (!this.view || !sound.src) return;
       this.broken.add(this.view.key);
@@ -78,6 +85,20 @@ export class Player {
     else if (this.sound.src) this.sound.pause();
     // Asked for, and not here yet.
     else this.stop();
+  }
+
+  /** Plays from this second on. */
+  playFrom(files: Files, message: Message, next: Next, time: number): void {
+    if (this.view?.key !== message.key) this.start(files, message, next, time);
+    else if (this.sound.src) {
+      this.from = 0;
+      this.seek(time);
+      this.play();
+    } else {
+      this.from = time;
+      this.view = { ...this.view, time };
+      this.tell();
+    }
   }
 
   /** A video started, in its own row. */
@@ -125,17 +146,18 @@ export class Player {
     this.sound.load();
   }
 
-  private start(files: Files, message: Message, next: Next): void {
+  private start(files: Files, message: Message, next: Next, from = 0): void {
     const { key } = message;
     this.empty();
     this.files = files;
     this.next = next;
+    this.from = from;
     const rate = message.media?.voice ? this.rate : 1;
     this.setRate(rate);
     this.view = {
       key,
       playing: true,
-      time: 0,
+      time: from,
       length: null,
       rate,
     };
@@ -171,7 +193,7 @@ export class Player {
     this.view = {
       ...this.view,
       playing: !paused,
-      time: currentTime,
+      time: this.from || currentTime,
       length: Number.isFinite(duration) ? duration : null,
     };
     this.tell();

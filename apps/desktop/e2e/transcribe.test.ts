@@ -111,7 +111,7 @@ scenario(
       await groq.answer(1, { code: 'GROQ_LATE', message: 'A Groq demorou.' });
       await page.see('A Groq demorou.');
       await page.click('button', 'Tentar de novo');
-      await groq.answer(2, { words: long });
+      await groq.answer(2, { text: long, parts: [] });
       await page.find('button', 'Ver tudo');
     });
     const words = await page.run(
@@ -130,5 +130,51 @@ scenario(
 
     await page.resize(480, 640);
     await fits(page);
+  },
+);
+
+scenario(
+  'the part being said lights up, and a click on one plays from there',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 700);
+    const groq = await Groq.pretend(page);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar');
+    const button = (await page.all('button', 'Transcrever'))[0]!;
+    await scrollTo(page, button, 200);
+    await page.clickOn(button);
+    const parts = [
+      'Oi, Baronesa!',
+      'As estrelas chegaram.',
+      'Pode buscar.',
+    ].map((text, index) => ({ text, start: index * 2.5 }));
+    await groq.answer(1, {
+      text: parts.map(({ text }) => text).join(' '),
+      parts,
+    });
+    const part = (index: number) =>
+      until('the parts', () =>
+        page.run(
+          (index) =>
+            (document.querySelectorAll('.part')[index] ??
+              null) as unknown as Element | null,
+          index,
+        ),
+      );
+    const now = () =>
+      page.run(() => document.querySelector('.part.now')?.textContent ?? null);
+    const says = (index: number) =>
+      until(`part ${index}`, async () => (await now()) === parts[index]!.text);
+    await part(2);
+    assert.equal(await now(), null);
+    await page.clickOn(await part(1));
+    await page.find('button', 'Pausar');
+    await says(1);
+    // It goes on by itself.
+    await says(2);
+    await page.clickOn(await part(0));
+    await says(0);
+    assert.equal(await groq.asked(), 1);
   },
 );
