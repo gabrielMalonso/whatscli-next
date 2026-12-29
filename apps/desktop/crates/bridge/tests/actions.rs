@@ -77,6 +77,9 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         "command": "edit", "key": key(8), "jid": JID, "target": { "id": "M2", "fromMe": true },
         "text": "Corrigido", "waitAckMs": 5000,
     });
+    let star = json!({
+        "command": "star", "key": key(9), "jid": JID, "target": target, "value": true,
+    });
     let good = [
         send("oi"),
         with(send("oi"), "quote", target.clone()),
@@ -94,6 +97,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         everyone.clone(),
         here.clone(),
         edit.clone(),
+        star.clone(),
     ];
     for request in &good {
         assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
@@ -141,6 +145,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         without(everyone.clone(), "for"),
         with(everyone, "for", json!("all")),
         with(here, "waitAckMs", json!(5000)),
+        without(star.clone(), "value"),
+        without(star, "target"),
         // Nor edits it, or leaves it without words.
         with(edit.clone(), "target", target),
         with(edit.clone(), "text", json!(" ")),

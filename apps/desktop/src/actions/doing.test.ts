@@ -11,6 +11,7 @@ import {
   editable,
   reactable,
   sameEmoji,
+  starrable,
 } from './doing.ts';
 
 const pn = '12025550101@s.whatsapp.net';
@@ -518,4 +519,56 @@ test('closing is held while any account has messages to delete', async () => {
   answers[1]!({ acceptance: 'server-ack' });
   await second;
   assert.equal(held.at(-1), false);
+});
+
+test('messages are starred one at a time, and only what the server has counts', async () => {
+  const { doing, asked, answers } = setup();
+  const some = ['a', 'b'].map((id) => {
+    const one = message({ id });
+    return { message: one, target: starrable(one, chat)! };
+  });
+  const again = async () => {};
+  const all = doing.star(some, true, true, again);
+  assert.deepEqual(
+    [...doing.changing().values()],
+    ['Favoritando…', 'Favoritando…'],
+  );
+  assert.deepEqual(
+    { ...asked[0], key: '' },
+    {
+      command: 'star',
+      key: '',
+      jid: pn,
+      target: { id: 'a', fromMe: false },
+      value: true,
+    },
+  );
+  answers[0]!.ok({ appStateResponse: { status: 'version-matched' } });
+  while (asked.length < 2) await new Promise(setImmediate);
+  answers[1]!.ok({ appStateResponse: { status: 'response-received' } });
+  await all;
+  assert.equal(doing.word(), 'Mensagem favoritada: 1');
+  assert.match(doing.problems()[0]!, /^Sem confirmação ao favoritar/);
+  assert.equal(doing.changing().size, 0);
+  doing.dismiss();
+
+  // Undone only where it was done, with a key of its own, and once.
+  doing.undo()!();
+  assert.deepEqual([doing.word(), doing.undo()], [null, null]);
+  assert.deepEqual(
+    asked.slice(2).map((command) => ({ ...command, key: '' })),
+    [{ ...asked[0], key: '', value: false }],
+  );
+  assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
+  answers[2]!.ok({ appStateResponse: { status: 'version-matched' } });
+  while (!doing.word()) await new Promise(setImmediate);
+  assert.equal(doing.word(), 'Mensagem desfavoritada: 1');
+
+  const old = doing.star(some.slice(0, 1), false, true, again);
+  answers[3]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
+  await old;
+  assert.match(doing.problems()[0]!, /desfavoritar: atualize o runtime/);
+  // Without its author by LID, the runtime would refuse it.
+  const byNumber = message({ jid: group, participant: pn });
+  assert.equal(starrable(byNumber, { ...chat, jids: [group] }), null);
 });
