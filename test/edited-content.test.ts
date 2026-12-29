@@ -74,6 +74,23 @@ test('an edit is read in each form it can take, and keeps what guards the messag
     for (const edited of [{ conversation: 'Fictional new' }, photo])
       assert.ok(isViewOnce(apply(once, edited).message), wrapper);
   }
+  // The mark can also be only on one of the two, in either form.
+  const marked = {
+    imageMessage: { ...photo.imageMessage, viewOnce: true },
+  };
+  const wrapped = { viewOnceMessageV2: { message: photo } };
+  const reply = {
+    extendedTextMessage: { text: 'Fictional typo', contextInfo: quote },
+  };
+  for (const [previous, edited] of [
+    [photo, wrapped],
+    [{ ephemeralMessage: { message: photo } }, wrapped],
+    [photo, marked],
+    [marked, photo],
+    [reply, wrapped],
+  ] as const)
+    assert.ok(isViewOnce(apply(previous, edited).message));
+  assert.ok(!isViewOnce(apply(photo, photo).message));
   // An audio has no caption: the words show.
   assert.equal(
     apply({ audioMessage: { mediaKey } }, { conversation: 'Fictional new' })

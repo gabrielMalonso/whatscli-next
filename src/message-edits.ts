@@ -6,6 +6,7 @@ import {
   toNumber,
 } from 'baileys';
 import type { WAMessage, WAMessageUpdate } from 'baileys';
+import { isViewOnce } from './output.js';
 
 const isEncryptedMessageEdit = (
   content: proto.IMessage | null | undefined,
@@ -199,17 +200,23 @@ export function editedContent(
     [type]: { ...part, contextInfo },
     ...(info ? { messageContextInfo: info } : {}),
   });
+  let content: proto.IMessage;
   if (file) {
-    const content = next(before.type, {
+    const merged = next(before.type, {
       ...(now.part.mediaKey ? now.part : before.part),
       caption: words ?? now.part.caption ?? '',
     });
-    return inWrappers(previous, content) ?? content;
-  }
-  return next(
-    now.type === 'conversation' ? 'extendedTextMessage' : now.type,
-    now.part,
-  );
+    content = inWrappers(previous, merged) ?? merged;
+  } else
+    content = next(
+      now.type === 'conversation' ? 'extendedTextMessage' : now.type,
+      now.part,
+    );
+  // The merge can leave out the mark of either one, and neither may be handed out.
+  return (isViewOnce(edited) || (file && isViewOnce(previous))) &&
+    !isViewOnce(content)
+    ? { viewOnceMessageV2: { message: content } }
+    : content;
 }
 
 export function retainMessageSecret(
