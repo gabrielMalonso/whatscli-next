@@ -358,6 +358,15 @@ test('without incoming messages the newest own message sets the boundary', async
     text('own-old', true, T - 60),
     text('own-1', true, T - 1),
     text('own-2', true, T),
+    // No message of the chat there, so no boundary either.
+    text('own-reaction', true, T + 60, {
+      message: {
+        reactionMessage: {
+          text: '👍',
+          key: { remoteJid: jid, id: 'own-2', fromMe: true },
+        },
+      },
+    }),
   ]);
   try {
     const range = await f.mark('mark-read', false);
@@ -365,6 +374,46 @@ test('without incoming messages the newest own message sets the boundary', async
     assert.deepEqual(ids(range), ['own-1', 'own-2']);
   } finally {
     await f.close();
+  }
+});
+
+test('a range lists the newest first, and what a read leaves out past 1000 is the oldest of our own', () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'whatscli-range-')));
+  const listed = (
+    range: proto.SyncActionValue.ISyncActionMessageRange | null,
+  ) => (range?.messages ?? []).map(({ key }) => key?.id);
+  try {
+    store.transaction(() => {
+      for (const one of [
+        text('in-1', false, T),
+        ...Array.from({ length: 1000 }, (_, n) =>
+          text(`own-${n}`, true, T + n),
+        ),
+        text('in-2', false, T),
+      ])
+        store.observeMessage(
+          { ...one, key: { ...one.key, remoteJid: jid } },
+          false,
+        );
+    });
+    assert.deepEqual(listed(store.chatReadRange(jid)), [
+      'in-2',
+      'in-1',
+      ...Array.from({ length: 998 }, (_, n) => `own-${999 - n}`),
+    ]);
+    store.observeMessage(
+      {
+        ...text('own-last', true, T + 999),
+        key: { id: 'own-last', fromMe: true, remoteJid: jid },
+      },
+      false,
+    );
+    assert.deepEqual(listed(store.chatArchiveRange(jid)), [
+      'own-last',
+      'own-999',
+    ]);
+  } finally {
+    store.close();
   }
 });
 
@@ -454,12 +503,15 @@ test('archive names a history-sync author too, and refuses an unusable one befor
         participant: '200000000000399:7@lid',
       },
     },
+    // An own one goes as it is stored, without an author that only the message has.
+    { ...text('g-own-history', true, T), participant: '200000000000399@lid' },
   ]);
   try {
     for (const value of [true, false])
       assert.deepEqual(await named.mark('archive', value), {
         last: T,
         messages: [
+          { id: 'g-own-history', fromMe: true, timestamp: T },
           {
             id: 'g-own',
             fromMe: true,

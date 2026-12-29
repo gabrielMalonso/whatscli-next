@@ -7,13 +7,6 @@ import {
 } from 'baileys';
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
 import { contactCard } from './contact-card.js';
-import {
-  deletedKey,
-  deletionTarget,
-  ownDevicesPatch,
-  ownDevicesTarget,
-} from './delete-message.js';
-import { editContent, editTarget } from './edit-message.js';
 import { CommandError } from './errors.js';
 import type { AppStatePatchResponse } from './app-state.js';
 import type { RecoveryClock } from './health.js';
@@ -21,43 +14,32 @@ import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
 import type { MediaService } from './media-service.js';
 import { perform as performOperation } from './operations.js';
-import { pinContent, pinningOf } from './pin-message.js';
 import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
-import {
-  checkReactionGroup,
-  reactionKey,
-  reactionTarget,
-  readGroup,
-} from './reaction.js';
+import { readGroup } from './reaction.js';
+import { messageWrites } from './runtime-message-writes.js';
+import type { Execution, MessageCommand } from './runtime-message-writes.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
-import { starPatch, starTarget } from './star-message.js';
 import type { MediaSending } from './send-media.js';
 import type { Operation, RequestRecord, Store } from './store.js';
 
-/** What became of one execution, for its observability record. */
-type Execution = { invoked: boolean; replay: boolean };
-
-type WriteCommand = Extract<
-  Command,
-  {
-    command:
-      | 'send'
-      | 'react'
-      | 'delete'
-      | 'edit'
-      | 'pin'
-      | 'star'
-      | 'pin-message'
-      | 'send-contact'
-      | 'send-file'
-      | 'send-media'
-      | 'forward'
-      | 'archive'
-      | 'mark-read';
-  }
->;
+type WriteCommand =
+  | MessageCommand
+  | Extract<
+      Command,
+      {
+        command:
+          | 'send'
+          | 'pin'
+          | 'send-contact'
+          | 'send-file'
+          | 'send-media'
+          | 'forward'
+          | 'archive'
+          | 'mark-read';
+      }
+    >;
 
 type Source = {
   store: Store;
@@ -259,6 +241,17 @@ export function chatWrites({
     }
     connected();
   }
+  const writeToMessage = messageWrites({
+    store,
+    clock,
+    me,
+    connected,
+    sendChatPatch,
+    perform,
+    peerRecipient,
+    sendPreparation,
+    validateTarget,
+  });
   return async function write(
     command: WriteCommand,
     state: Execution,
@@ -300,169 +293,12 @@ export function chatWrites({
             : sendPreparation,
         );
       }
-      case 'react': {
-        const { jid } = command;
-        const operation = {
-          kind: 'react' as const,
-          jid,
-          target: command.target,
-          ...('emoji' in command
-            ? { emoji: command.emoji }
-            : { remove: command.remove }),
-        };
-        const target = () => reactionTarget(store, jid, command.target);
-        return perform(
-          state,
-          store,
-          command.key,
-          operation,
-          () => validateTarget(jid, true),
-          async (messageId, destination, record) => {
-            if (!messageId) throw new Error('Missing persisted message ID');
-            if (!record.target) throw new Error('Missing persisted target');
-            return connected().sendMessage(
-              destination,
-              {
-                react: {
-                  // WhatsApp's removal is an empty text.
-                  text: 'emoji' in command ? command.emoji : '',
-                  key: reactionKey(record.target),
-                },
-              },
-              { messageId, ...peerRecipient(record) },
-            );
-          },
-          {
-            ...sendPreparation,
-            target,
-            ...(jid.endsWith('@g.us')
-              ? {
-                  prepare: async () => {
-                    target();
-                    await checkReactionGroup(connected(), jid);
-                    return operation;
-                  },
-                }
-              : {}),
-          },
-        );
-      }
-      case 'star': {
-        const { jid, target, value } = command;
-        const find = () => starTarget(store, jid, target);
-        return perform(
-          state,
-          store,
-          command.key,
-          { kind: 'star', jid, target, value },
-          () => validateTarget(jid),
-          async (_messageId, half) => {
-            await sendChatPatch(command.key, starPatch(find(), half, value));
-          },
-          {
-            ...sendPreparation,
-            target: find,
-            patchJid: () => store.chatPins.recordJid(jid),
-          },
-        );
-      }
-      case 'pin-message': {
-        const pin = pinningOf(store, command, () => clock.now());
-        return perform(
-          state,
-          store,
-          command.key,
-          pin.operation,
-          () => {
-            validateTarget(command.jid, true);
-            pin.target();
-          },
-          async (messageId, destination, record) =>
-            connected().sendMessage(
-              destination,
-              pinContent(record.operation, deletedKey(record.target!), me()),
-              { messageId: messageId!, ...peerRecipient(record) },
-            ),
-          {
-            ...sendPreparation,
-            target: pin.target,
-            prepare: () => pin.prepare(connected, me()),
-            finish: pin.finish,
-          },
-        );
-      }
-      case 'delete': {
-        const { jid, target } = command;
-        if (command.for === 'me') {
-          const find = () => ownDevicesTarget(store, jid, target);
-          return perform(
-            state,
-            store,
-            command.key,
-            { kind: 'delete-for-me', jid, target },
-            () => validateTarget(jid),
-            async (_messageId, half) => {
-              await sendChatPatch(command.key, ownDevicesPatch(find(), half));
-            },
-            {
-              ...sendPreparation,
-              target: () => find().target,
-              patchJid: () => store.activeHalf(jid),
-            },
-          );
-        }
-        return perform(
-          state,
-          store,
-          command.key,
-          { kind: 'delete', jid, target, for: command.for },
-          () => validateTarget(jid, true),
-          async (messageId, destination, record) => {
-            if (!messageId) throw new Error('Missing persisted message ID');
-            if (!record.target) throw new Error('Missing persisted target');
-            return connected().sendMessage(
-              destination,
-              { delete: deletedKey(record.target) },
-              { messageId, ...peerRecipient(record) },
-            );
-          },
-          {
-            ...sendPreparation,
-            target: () => deletionTarget(store, jid, target, clock.now()),
-          },
-        );
-      }
-      case 'edit': {
-        const { jid, target, text } = command;
-        const find = () => editTarget(store, jid, target, text, clock.now());
-        const operation = { kind: 'edit' as const, jid, target, text, at: 0 };
-        return perform(
-          state,
-          store,
-          command.key,
-          operation,
-          () => {
-            validateTarget(jid, true);
-            // Nobody should wait for the route only to hear a refusal.
-            find();
-          },
-          async (messageId, destination, record) =>
-            connected().sendMessage(
-              destination,
-              editContent(record.operation, deletedKey(record.target!)),
-              { messageId: messageId!, ...peerRecipient(record) },
-            ),
-          {
-            ...sendPreparation,
-            target: () => find().target,
-            // Its time is the one other devices see: after the route.
-            finish: () => {
-              const { target: _, ...taken } = find();
-              return { ...operation, ...taken };
-            },
-          },
-        );
-      }
+      case 'react':
+      case 'star':
+      case 'pin-message':
+      case 'delete':
+      case 'edit':
+        return writeToMessage(command, state);
       case 'send-contact': {
         const card = contactCard(command.name, command.phone);
         return perform(
