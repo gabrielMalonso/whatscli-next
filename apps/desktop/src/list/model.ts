@@ -55,7 +55,7 @@ type Known = {
 };
 /** Of every list, because two of them can open the same chat. */
 let turns = 0;
-const nothing: Latest = { message: null, reaction: null };
+const nothing: Latest = { last: null, message: null, reaction: null };
 /** The type goes when the message is deleted, and comes when its content does. */
 const previewKey = ({ last, timestamp }: ChatRow) =>
   `${last.id} ${last.contentType} ${timestamp}`;

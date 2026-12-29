@@ -152,6 +152,8 @@ type RowProps = {
   unconfirmed: boolean;
   /** The emoji on its way, or one being removed, until the runtime reports it. */
   reacting: string | null;
+  /** Asked for, and still here until the runtime reports it. */
+  deleting: boolean;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
 };
@@ -207,6 +209,11 @@ export const Row = memo(function Row(props: RowProps) {
               {clock(message.timestamp)}
             </time>
             {message.fromMe && <Tick status={message.status} />}
+            {props.deleting && (
+              <span role="status">
+                <Icon name="clock" /> Apagando…
+              </span>
+            )}
             {props.unconfirmed && (
               <span className="unconfirmed">
                 <Icon name="alert" /> Não confirmada. Confira no celular.

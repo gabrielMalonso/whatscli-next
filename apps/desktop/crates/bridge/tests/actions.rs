@@ -63,6 +63,13 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         "command": "mark-read", "key": key(4), "jid": "900000001@lid", "value": false,
         "ifLatestIncoming": null,
     });
+    let everyone = json!({
+        "command": "delete", "key": key(5), "jid": JID, "for": "everyone", "waitAckMs": 5000,
+        "target": { "id": "M2", "fromMe": true },
+    });
+    let here = json!({
+        "command": "delete", "key": key(6), "jid": JID, "target": target, "for": "me",
+    });
     let good = [
         send("oi"),
         with(send("oi"), "quote", target.clone()),
@@ -70,6 +77,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(without(react.clone(), "emoji"), "remove", json!(true)),
         archive.clone(),
         mark.clone(),
+        everyone.clone(),
+        here.clone(),
     ];
     for request in &good {
         assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
@@ -100,6 +109,11 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         // Without the guard, a message nobody saw could be archived or marked.
         without(archive, "ifLatestIncoming"),
         without(mark, "ifLatestIncoming"),
+        // Nobody deletes for others what another person wrote, or without saying for whom.
+        with(everyone.clone(), "target", target),
+        without(everyone.clone(), "for"),
+        with(everyone, "for", json!("all")),
+        with(here, "waitAckMs", json!(5000)),
     ] {
         let failed = app.act(ONE, request.clone()).await.unwrap_err();
         assert_eq!(failed.fault.code(), "NOT_ALLOWED", "{request}");

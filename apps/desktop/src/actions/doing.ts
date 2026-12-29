@@ -11,8 +11,10 @@ import { explain, refusalOf } from './refusals.ts';
 
 /** The emoji WhatsApp offers first, in the form phones send. */
 export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
-/** How long the runtime waits for WhatsApp to accept a reaction before it answers. */
-const reactionAckMs = 5000;
+/** How long the runtime waits for WhatsApp to accept a reaction or a deletion before it answers. */
+const ackMs = 5000;
+/** Later, the devices of the others can ignore it, so the runtime refuses. */
+const deletionMs = 2 * 24 * 60 * 60 * 1000;
 const confirmedMs = 2500;
 
 /** Content that acts on another message, or that nobody reads as one. */
@@ -57,6 +59,30 @@ export function reactable(
   return selectorIn(message, chat, group && !fromMe && person);
 }
 
+/** A message that can be deleted here, and whether also for everyone. */
+export type Deletable = { target: Selector; everyone: boolean };
+
+export function deletable(
+  message: Message,
+  chat: ChatAddress,
+  now = Date.now(),
+): Deletable | null {
+  const { jid, fromMe, timestamp } = message;
+  if (!timestamp || !chat.jids.includes(jid)) return null;
+  // The account's own devices find it under either address of the person.
+  const alone = { ...chat, jids: [jid], movedOn: () => false };
+  const target = reactable(message, alone);
+  return (
+    target && {
+      target,
+      everyone:
+        fromMe &&
+        now - timestamp * 1000 <= deletionMs &&
+        reactable(message, chat) !== null,
+    }
+  );
+}
+
 export type Mark = 'archive' | 'mark-read';
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
@@ -66,6 +92,8 @@ export class Doing {
   private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
+  /** The messages being deleted, by their key. */
+  private deletions: ReadonlySet<string> = new Set();
   private readonly marking = new Set<string>();
   private said: { readonly text: string } | null = null;
   private troubles: readonly string[] = [];
@@ -85,6 +113,7 @@ export class Doing {
 
   /** The same map until something changes. */
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
+  readonly deleting = (): ReadonlySet<string> => this.deletions;
   /** What was just done. It passes by itself. */
   readonly word = (): string | null => this.said?.text ?? null;
   /** What was refused or not confirmed. Each stays until the owner closes them. */
@@ -165,7 +194,7 @@ export class Doing {
         jid,
         target,
         ...(emoji === null ? { remove: true } : { emoji }),
-        waitAckMs: reactionAckMs,
+        waitAckMs: ackMs,
       },
       verb,
       unconfirmed,
@@ -174,6 +203,54 @@ export class Doing {
     // The accepted reaction and the end of the pending one show together.
     await reread();
     this.setReaction(key, undefined);
+  }
+
+  /**
+   * Deletes the messages one at a time, each asked once. Each stays as it is, with a mark, until
+   * the runtime reports what came of it, which `reread` waits for.
+   */
+  async delete(
+    messages: readonly { message: Message; target: Selector }[],
+    whom: 'everyone' | 'me',
+    online: boolean,
+    reread: () => Promise<void>,
+  ): Promise<void> {
+    if (!online)
+      return this.warn('Não deu para apagar: sem conexão com o WhatsApp.');
+    const mine = messages.filter(
+      ({ message }) => !this.deletions.has(message.key),
+    );
+    this.deletions = new Set([
+      ...this.deletions,
+      ...mine.map(({ message }) => message.key),
+    ]);
+    this.changed();
+    const unconfirmed = 'Sem confirmação ao apagar. Confira no celular.';
+    for (const { message, target } of mine) {
+      const { key, jid } = message;
+      const answer = await this.ask(
+        {
+          command: 'delete',
+          key: newKey(),
+          jid,
+          target,
+          for: whom,
+          ...(whom === 'everyone' ? { waitAckMs: ackMs } : {}),
+        },
+        'apagar',
+        unconfirmed,
+      );
+      const accepted =
+        whom === 'everyone'
+          ? answer?.acceptance === 'server-ack'
+          : fields(answer?.appStateResponse)?.status === 'version-matched';
+      if (answer && !accepted) this.warn(unconfirmed);
+      await reread();
+      this.deletions = new Set(
+        [...this.deletions].filter((one) => one !== key),
+      );
+      this.changed();
+    }
   }
 
   /**

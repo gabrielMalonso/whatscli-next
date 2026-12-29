@@ -1040,7 +1040,7 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         return uploading::receive(&mut stream, &request, world).await;
     }
     let lock = || world.lock().unwrap_or_else(PoisonError::into_inner);
-    let acts = ["send", "react", "archive", "mark-read"];
+    let acts = ["send", "react", "delete", "archive", "mark-read"];
     let answer = if acts.iter().any(|name| request["command"] == *name) {
         let mood = lock().mood;
         // A sent message is listed before its answer; a reaction or mark shows once accepted.

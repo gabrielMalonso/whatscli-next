@@ -16,10 +16,16 @@ import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { hue, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
-import { quickEmoji, reactable, sameEmoji } from '../actions/doing.ts';
+import {
+  deletable,
+  quickEmoji,
+  reactable,
+  sameEmoji,
+} from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import { Deleting } from '../deleting/Deleting.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
@@ -220,6 +226,8 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [unwanted, setUnwanted] = useState<Message | null>(null);
+  const deleting = useSyncExternalStore(doing.subscribe, doing.deleting);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const itemsFor = (message: Message): MenuItem[] => {
@@ -274,6 +282,15 @@ function Open({
               label: 'Chave do Groq',
               icon: 'key' as const,
               run: () => askKey('kept'),
+            },
+          ]
+        : []),
+      ...(deletable(message, chat) && !deleting.has(message.key)
+        ? [
+            {
+              label: 'Apagar',
+              icon: 'trash' as const,
+              run: () => setUnwanted(message),
             },
           ]
         : []),
@@ -363,6 +380,7 @@ function Open({
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
+        deleting={message !== null && deleting.has(message.key)}
         onMenu={openMenu}
       />
     );
@@ -567,6 +585,19 @@ function Open({
             known={key}
             onClose={() => {
               askKey(null);
+              giveBack(section.current!);
+            }}
+          />
+        )}
+        {unwanted && (
+          <Deleting
+            messages={[unwanted]}
+            chat={chat}
+            online={online}
+            doing={doing}
+            reread={history.refresh}
+            onClose={() => {
+              setUnwanted(null);
               giveBack(section.current!);
             }}
           />

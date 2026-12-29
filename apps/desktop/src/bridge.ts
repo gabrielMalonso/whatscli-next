@@ -62,6 +62,13 @@ export type ActionCommand = { key: string; jid: string } & (
       remove?: true;
       waitAckMs: number;
     }
+  /** For everyone, only an own message, and it waits for WhatsApp to accept it. */
+  | {
+      command: 'delete';
+      target: Selector;
+      for: 'everyone' | 'me';
+      waitAckMs?: number;
+    }
   | {
       command: 'archive' | 'mark-read';
       value: boolean;

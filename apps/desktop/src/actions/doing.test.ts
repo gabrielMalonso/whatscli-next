@@ -4,7 +4,7 @@ import type { Act, ActionCommand } from '../bridge.ts';
 import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { readPage } from '../list/rows.ts';
-import { Doing, reactable, sameEmoji } from './doing.ts';
+import { Doing, deletable, reactable, sameEmoji } from './doing.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -223,4 +223,99 @@ test('a mark names the newest message its row showed, and is asked once', async 
   assert.equal(row({ latestIncoming: undefined }).latestIncoming, undefined);
   await setup().doing.mark(row({ latestIncoming: {} }), 'archive', true, true);
   assert.equal(asked.length, before);
+});
+
+test('only a recent own message is offered for everyone, and any with a bubble for the account', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const ago = (hours: number) => ({ timestamp: now / 1000 - hours * 3600 });
+  const own = { fromMe: true, status: 3 };
+  const can = (change: Record<string, unknown>, where = chat) =>
+    deletable(message({ ...ago(1), ...change }), where, now);
+  assert.deepEqual(can(own), {
+    target: { id: 'm1', fromMe: true },
+    everyone: true,
+  });
+  assert.equal(can({ ...own, ...ago(48) })?.everyone, true);
+  assert.equal(can({ ...own, ...ago(49) })?.everyone, false);
+  assert.equal(can({})?.everyone, false);
+  // Nobody else would find it under the number of a chat that went on to a LID.
+  const moved = { ...chat, jids: [lid, pn], movedOn: () => true };
+  assert.deepEqual(can(own, moved), {
+    target: { id: 'm1', fromMe: true },
+    everyone: false,
+  });
+  assert.deepEqual(
+    can({ jid: group, participant: lid }, { ...chat, jids: [group] })?.target,
+    { id: 'm1', fromMe: false, participant: lid },
+  );
+  for (const change of [
+    { timestamp: null },
+    { id: null },
+    { stubType: 2 },
+    { deletion: { source: 'revoke' } },
+    { jid: lid },
+    { contentType: 'reactionMessage' },
+  ])
+    assert.equal(can(change), null, JSON.stringify(change));
+});
+
+test('messages are deleted one at a time, each asked once, and marked until the end', async () => {
+  const { doing, asked, answers } = setup();
+  const some = ['a', 'b', 'c'].map((id) => {
+    const one = message({ id, fromMe: true, status: 3, timestamp: 1 });
+    return { message: one, target: { id, fromMe: true } };
+  });
+  let read = 0;
+  const again = async () => {
+    read++;
+  };
+  await doing.delete(some, 'everyone', false, again);
+  assert.match(doing.problems()[0]!, /sem conexão/);
+  assert.equal(asked.length, 0);
+  doing.dismiss();
+
+  const all = doing.delete(some, 'everyone', true, again);
+  assert.equal(doing.deleting().size, 3);
+  // Asked for again meanwhile, it does not go twice.
+  await doing.delete(some.slice(0, 1), 'me', true, again);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(
+    { ...asked[0], key: '' },
+    {
+      command: 'delete',
+      key: '',
+      jid: pn,
+      target: { id: 'a', fromMe: true },
+      for: 'everyone',
+      waitAckMs: 5000,
+    },
+  );
+  const next = async (count: number) => {
+    while (asked.length < count) await new Promise(setImmediate);
+  };
+  answers[0]!.ok({ acceptance: 'server-ack' });
+  await next(2);
+  assert.deepEqual([doing.deleting().size, doing.problems()], [2, []]);
+  // A failure does not stop the others, and is not tried again.
+  answers[1]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'too-old-to-delete',
+  });
+  await next(3);
+  assert.match(doing.problems()[0]!, /^Não deu para apagar: passou de 2 dias/);
+  answers[2]!.ok({ attempt: 'sdk-returned', acceptance: 'unknown' });
+  await all;
+  assert.match(doing.problems()[1]!, /^Sem confirmação ao apagar/);
+  assert.deepEqual([doing.deleting().size, asked.length, read], [0, 3, 3]);
+  doing.dismiss();
+
+  // For the account alone it is the account's own devices that answer.
+  for (const status of ['version-matched', 'response-received']) {
+    const done = doing.delete(some.slice(0, 1), 'me', true, again);
+    answers.at(-1)!.ok({ appStateResponse: { status } });
+    await done;
+    assert.ok(!('waitAckMs' in asked.at(-1)!));
+    assert.equal(doing.problems().length, status === 'version-matched' ? 0 : 1);
+  }
 });

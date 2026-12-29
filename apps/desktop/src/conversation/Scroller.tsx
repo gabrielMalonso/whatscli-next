@@ -208,6 +208,8 @@ export class Scroller extends Component<Props, State> {
     const { items, row, top } = this.props;
     const { leftAt } = this.state;
     const [start, end] = rangeOf(items, this.state);
+    // It can be gone, and then nothing says that others came.
+    const left = items.findIndex(({ key }) => key === leftAt);
     return (
       <div className="history" inert={this.props.behind}>
         <div
@@ -227,7 +229,9 @@ export class Scroller extends Component<Props, State> {
         {leftAt !== null && (
           <button type="button" className="to-end" onClick={this.toEnd}>
             <Icon name="down" />
-            {items.at(-1)?.key === leftAt ? 'Mais recentes' : 'Novas mensagens'}
+            {left >= 0 && left < items.length - 1
+              ? 'Novas mensagens'
+              : 'Mais recentes'}
           </button>
         )}
       </div>

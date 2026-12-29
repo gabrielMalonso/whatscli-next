@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { openChat, seesLast } from './support/conversation.ts';
+import {
+  lastRow,
+  messageWith,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
 import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -70,4 +75,61 @@ scenario(
     assert.notEqual(first!.key, second!.key);
   },
   { actions: ['mark-read'] },
+);
+
+scenario(
+  'a message is deleted only after the question, for everyone or for the account',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Não era para você');
+    await seesLast(page, 'Não era para você');
+    await page.click('textbox', 'Mensagem');
+    await page.type('Mandei errado');
+    await page.press('Enter');
+    await seesLast(page, 'Mandei errado');
+    await until('the message to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.tick === 'Entregue';
+    });
+    const ask = async (text: string) => {
+      await page.rightClick(await messageWith(page, text));
+      await page.click('menuitem', 'Apagar');
+      await page.see('Deseja apagar a mensagem?');
+    };
+    const deletions = () =>
+      account.actions
+        .filter(({ command }) => command === 'delete')
+        .map((command) => [command.jid, command.for]);
+
+    // Enter answers the question, and its answer is to do nothing.
+    await ask('Mandei errado');
+    await page.press('Enter');
+    await page.gone('button', 'Cancelar');
+    const release = account.holdAnswersTo('delete');
+    await ask('Mandei errado');
+    await page.click('button', 'Apagar para todos');
+    await page.see('Apagando…');
+    release();
+    await seesLast(page, 'Mensagem apagada');
+    const chat = '12025550103@s.whatsapp.net';
+    assert.deepEqual(deletions(), [[chat, 'everyone']]);
+
+    // What another person wrote goes only from here, and leaves no trace.
+    await ask('Não era para você');
+    assert.deepEqual(await page.all('button', 'Apagar para todos'), []);
+    await page.click('button', 'Apagar para mim');
+    const hers = await page.find('region', 'Mensagens');
+    await until(
+      'the message to go',
+      async () => !(await page.sees('Não era para você', hers)),
+    );
+    assert.deepEqual(deletions(), [
+      [chat, 'everyone'],
+      [chat, 'me'],
+    ]);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['send', 'delete'] },
 );

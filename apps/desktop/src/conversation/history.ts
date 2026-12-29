@@ -13,6 +13,7 @@ import type { Message } from './message.ts';
 import type { People } from './people.ts';
 import type { Window } from './window.ts';
 
+const gone = 'A mensagem não aparece mais nesta conversa.';
 /** How far a page goes over what is known, since messages can arrive while reading. */
 const overlap = 10;
 /** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
@@ -284,6 +285,7 @@ export class History {
     };
     if (found) {
       const kind = kindOf(found);
+      if (found.deletion && kind === 'hidden') return finish({ notice: gone });
       return finish(
         kind === 'hidden' || kind === 'system'
           ? {
@@ -292,10 +294,7 @@ export class History {
           : { target: { key: found.key } },
       );
     }
-    if (!this.view.hasOlder)
-      return finish({
-        notice: 'A mensagem não aparece mais nesta conversa.',
-      });
+    if (!this.view.hasOlder) return finish({ notice: gone });
     if (sought.pages >= pageLimit)
       return finish({
         notice:
