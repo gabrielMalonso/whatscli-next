@@ -51,7 +51,7 @@
   border-bottom: var(--separator) solid var(--line);
 }
 
-.menu .apart:not(:first-child) {
+.menu button + .apart {
   position: relative;
   margin-top: calc(var(--space) + var(--separator));
 
