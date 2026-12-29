@@ -254,7 +254,11 @@ scenario(
     await account.order('seen');
     await page.see('Lida por 11', panel);
     assert.equal((await names('Lida por 11')).length, 11);
-    // The panel has the keyboard as it opens.
+    // The panel has the keyboard, also when it was open already.
+    await page.resize(1300, 640);
+    await page.click('textbox', 'Mensagem');
+    await page.rightClick(await newestOwn(page));
+    await page.click('menuitem', 'Dados da mensagem');
     await page.press('End');
     await until('the end of the names', () =>
       page.run(

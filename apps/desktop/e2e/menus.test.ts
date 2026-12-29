@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   draft,
   lastRow,
+  newestOwn,
   openChat,
   seesLast,
   wordsOf,
@@ -434,13 +435,30 @@ scenario(
     // Its star goes with a message that is deleted for everyone.
     await account.order('normal');
     await openChat(page, 'Clube do Balão');
-    const text = 'Chegou sim, pode buscar';
-    await page.rightClick(await wordsOf(page, text));
+    const own = await newestOwn(page);
+    // It is another bubble once deleted, in the row of the same key.
+    const key = await page.run(
+      (bubble) =>
+        (bubble as HTMLElement).closest<HTMLElement>('[data-key]')!.dataset
+          .key!,
+      own as unknown,
+    );
+    const shown = async () =>
+      page.run((key) => {
+        const row = document.querySelector<HTMLElement>(
+          `[data-key="${CSS.escape(key)}"]`,
+        );
+        return {
+          deleted: !!row?.innerText.includes('Mensagem apagada'),
+          star: !!row?.querySelector('[aria-label="Favorita"]'),
+        };
+      }, key);
+    await page.rightClick(own);
     await page.click('menuitem', 'Favoritar');
-    await until('the star of the own one', () => starred(text));
+    await until('the star of the own one', async () => (await shown()).star);
     await account.order('unsend');
-    await page.see('Mensagem apagada');
-    assert.ok(!(await starred('Mensagem apagada')));
+    await until('its deletion', async () => (await shown()).deleted);
+    assert.equal((await shown()).star, false);
     assert.deepEqual(other.actions, []);
   },
   { actions: ['star'] },

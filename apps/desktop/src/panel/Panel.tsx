@@ -187,18 +187,10 @@ function About({
 }: Props & { message: Message }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   const { text, mentions, contentType, timestamp, deletion } = message;
-  const body = useRef<HTMLDivElement>(null);
-  // The keys scroll it as it opens. Closing gives the keyboard back to the conversation.
-  useLayoutEffect(() => body.current!.focus(), []);
   return (
     <Frame name="Dados da mensagem" whose={whose} onClose={onClose}>
-      <div
-        ref={body}
-        className="body"
-        role="group"
-        aria-label="Detalhes"
-        tabIndex={0}
-      >
+      {/* The conversation gives it the keyboard as it opens, and the keys scroll it. */}
+      <div className="body" role="group" aria-label="Detalhes" tabIndex={0}>
         <div className="about said">
           <p dir="auto">
             {deletion

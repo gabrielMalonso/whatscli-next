@@ -123,6 +123,7 @@ impl World {
             message["deletion"]["source"] = json!("revoke");
             message["text"] = Value::Null;
             message["contentType"] = Value::Null;
+            unmark(message);
         });
     }
 
@@ -135,6 +136,7 @@ impl World {
             return;
         };
         message["deletion"]["source"] = json!("messages.delete");
+        unmark(message);
         let key = json!({ "remoteJid": jid, "id": message["id"], "fromMe": false });
         self.log("messages.delete", json!({ "keys": [key] }));
     }
