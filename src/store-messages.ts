@@ -5,7 +5,9 @@ import {
   proto,
 } from 'baileys';
 import type { AuthenticationCreds, WAMessage, WAMessageKey } from 'baileys';
+import { CommandError } from './errors.js';
 import { isLid, isPn } from './identity.js';
+import { HAS_FILE, HAS_LINK, hasContent } from './message-has.js';
 import {
   isMessageEdit,
   messageEditTarget,
@@ -13,6 +15,7 @@ import {
 } from './message-edits.js';
 import { messageParticipant, messageText } from './output.js';
 import type { Deletion } from './output.js';
+import type { MessageHas } from './protocol.js';
 import { decodeMessage, encode } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
 import { deletionJoin, eitherHalf, notResolvedEdit } from './store-sql.js';
@@ -21,6 +24,9 @@ import type { StoreRecords } from './store-types.js';
 /** What it needs from the store. */
 type Source = Pick<StoreRecords, 'statement' | 'get' | 'set' | 'event'> &
   Pick<Contacts, 'knownPeer' | 'halves'>;
+
+/** The most stored messages that one page reads to find those it was asked for. */
+const PAGE_READS = 1000;
 
 /** Stored messages: the pages of a chat, what is visible, deleted or edited, and which message another one points to. */
 export class StoredMessages {
@@ -167,6 +173,92 @@ export class StoredMessages {
       truncated: rows.length > limit,
       afterStored: anchor !== undefined,
     };
+  }
+
+  /**
+   * The conversation before a message (from the newest when it is null),
+   * newest first in the order of messages(), and with `has` only the messages
+   * that have it. `next` is where the next page starts, null at the end: a
+   * place in that order, not an ID, because an ID can be of several rows and a
+   * row can get another timestamp between two pages. A page reads at most
+   * PAGE_READS messages, so with `has` it can hold less than `limit`, even
+   * nothing, and not be the last.
+   */
+  messagesBefore(
+    jid: string,
+    before: string | null,
+    limit: number,
+    has?: MessageHas,
+  ): { messages: WAMessage[]; next: string | null } {
+    const peer = this.store.knownPeer(jid);
+    const from =
+      before === null
+        ? { timestamp: Number.MAX_SAFE_INTEGER, position: 0 }
+        : this.placeOf(jid, peer, before);
+    const [source, filter] =
+      has === undefined
+        ? ['messages m', '']
+        : has === 'links'
+          ? [
+              'message_text t JOIN messages m ON m.rowid=t.message_rowid',
+              `AND ${HAS_LINK('t.text')}`,
+            ]
+          : ['messages m', `AND ${HAS_FILE('m.json')}`];
+    const [table, rowid] =
+      has === 'links' ? ['t', 't.message_rowid'] : ['m', 'm.rowid'];
+    const rows = this.store
+      .statement(
+        `${eitherHalf(
+          (half) => `SELECT m.json,d.id IS NOT NULL AS deleted,
+      ${table}.timestamp AS timestamp,${rowid} AS position
+      FROM ${source} ${deletionJoin}
+      WHERE ${table}.jid=${half} AND (${table}.timestamp,${rowid})<(?3,?4) ${filter}
+      AND ${notResolvedEdit}`,
+        )} ORDER BY timestamp DESC,position DESC`,
+      )
+      .iterate(jid, peer, from.timestamp, from.position);
+    const messages: WAMessage[] = [];
+    let next = '';
+    let read = 0;
+    for (const row of rows) {
+      if (read === PAGE_READS) return { messages, next };
+      const message = decodeMessage(String(row.json));
+      const deleted = Number(row.deleted) === 1;
+      if (has === undefined || (!deleted && this.has(message, has))) {
+        if (messages.length === limit) return { messages, next };
+        messages.push(this.redactDeleted(message, deleted));
+      }
+      read++;
+      next = `@${Number(row.timestamp)}.${Number(row.position)}`;
+    }
+    return { messages, next: null };
+  }
+
+  /** The place that a `next` names, or that of the newest message with an ID. */
+  private placeOf(jid: string, peer: string | null, before: string) {
+    const place = /^@(\d{1,16})\.(\d{1,16})$/.exec(before);
+    if (place)
+      return { timestamp: Number(place[1]), position: Number(place[2]) };
+    const row = this.store
+      .statement(
+        'SELECT timestamp,rowid FROM messages WHERE jid IN (?,?) AND id=? ORDER BY timestamp DESC,rowid DESC LIMIT 1',
+      )
+      .get(jid, peer, before);
+    if (!row)
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'The message to list before is not stored in this conversation',
+      );
+    return { timestamp: Number(row.timestamp), position: Number(row.rowid) };
+  }
+
+  /** An edit whose original is not stored has what it carries, until that original is deleted. */
+  private has(message: WAMessage, has: MessageHas): boolean {
+    const orphan = this.orphanEdit(message);
+    return (
+      !(orphan && this.deletion(orphan.target)) &&
+      hasContent(orphan?.content ?? message.message, has)
+    );
   }
 
   /** The person's other JID, when a message with this ID is stored only there. */

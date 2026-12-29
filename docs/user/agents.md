@@ -29,6 +29,7 @@ Require `running: true` and `connection: "open"` before network actions. On `ACC
 node dist/src/cli.js chats --unread true --archived not-true --kind direct --include contact,last-message --limit 20
 node dist/src/cli.js contacts --query 'Example'
 node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20
+node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --has links --limit 20
 node dist/src/cli.js incoming --jid '12025550101@s.whatsapp.net' --after 'FICTIONAL-IN-001' --limit 20
 node dist/src/cli.js resolve --phone '+12025550101'
 node dist/src/cli.js contact --jid '123450001@lid'

@@ -886,6 +886,21 @@ export function createRuntime(
       case 'messages': {
         linkPeer(command.jid, state);
         const preview = { mediaPreview: command.include !== undefined };
+        if (command.has !== undefined || command.beforeId !== undefined) {
+          const { messages, next } = store.messagesBefore(
+            command.jid,
+            command.beforeId ?? null,
+            command.limit,
+            command.has,
+          );
+          return {
+            jid: command.jid,
+            messages: store.messageViews(messages, preview),
+            truncated: next !== null,
+            next,
+            coverage: 'local',
+          };
+        }
         if (command.afterId === undefined)
           return store.messageViews(
             store.messages(command.jid, command.limit, command.offset),

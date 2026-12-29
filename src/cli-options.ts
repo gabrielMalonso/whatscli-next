@@ -48,6 +48,8 @@ const optionSpec = {
   limit: { type: 'string' },
   offset: { type: 'string' },
   after: { type: 'string' },
+  before: { type: 'string' },
+  has: { type: 'string' },
   tail: { type: 'string' },
   kind: { type: 'string' },
   phone: { type: 'string' },

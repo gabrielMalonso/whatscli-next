@@ -7,6 +7,7 @@ node dist/src/cli.js chats --unread true --archived not-true --kind direct --inc
 node dist/src/cli.js chat --jid '12025550101@s.whatsapp.net'
 node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20 --max-text 400
 node dist/src/cli.js messages --jid '120363000000000001@g.us' --after 'FICTIONAL-MSG-001' --limit 20
+node dist/src/cli.js messages --jid '120363000000000001@g.us' --has documents --limit 20
 node dist/src/cli.js search --query 'example text' --jid '12025550101@s.whatsapp.net' --max-text 400
 node dist/src/cli.js group --jid '120363000000000001@g.us'
 ```
@@ -24,11 +25,17 @@ node dist/src/cli.js group --jid '120363000000000001@g.us'
   - `last-message`: adds `lastMessage: {id, fromMe, timestamp, contentType}` (no text) for the newest stored person message in `messages` order, skipping reactions, protocol/edit envelopes, and system stubs. Use `latestIncoming` (always present on every row) — not `lastMessage` alone — to decide if a chat needs attention.
 - **Ordering and pagination**: sorted by `activityAt` descending, then exact JID ascending. A message you send with the CLI counts as activity once the server accepts it (in a group, a participant's receipt also proves it); a reaction does not. Lists return at most 100 items. Keep filters fixed across `--offset` pages and deduplicate by exact JID.
 
-A person proven to have both a PN and a LID is [one row and one history](identity.md#one-person-one-conversation), under either JID, with `joined` naming both. Filters, pages, `--after`, `search --jid` and `lastMessage` cover both halves. `unknown` and `conflict` mappings stay two chats. Edits, deletions and reactions that arrive under one JID show on the message stored under the other; an edit or deletion stays there even if the mapping later becomes `conflict`. Clearing a chat on the phone clears only the JID WhatsApp names.
+A person proven to have both a PN and a LID is [one row and one history](identity.md#one-person-one-conversation), under either JID, with `joined` naming both. Filters, pages, `--before`, `--after`, `search --jid` and `lastMessage` cover both halves. `unknown` and `conflict` mappings stay two chats. Edits, deletions and reactions that arrive under one JID show on the message stored under the other; an edit or deletion stays there even if the mapping later becomes `conflict`. Clearing a chat on the phone clears only the JID WhatsApp names.
 
 ## Reading messages (`messages`, `search`)
 
 - `messages --jid JID [--limit 20] [--offset 0]`: newest first by sender timestamp.
+- `messages --jid JID --before MESSAGE_ID|NEXT [--limit 20]`: the messages before that one, in the same order, newest first. When several messages have that ID, from the newest of them. A message that is not stored in the conversation is refused with `PRECONDITION_FAILED`.
+- `messages --jid JID --has media|documents|links [--before MESSAGE_ID|NEXT] [--limit 20]`: only the messages that have it, newest first, without deleted ones.
+  - `media`: photos, videos, GIFs and video notes, but not stickers, audio or what is to be seen once.
+  - `documents`: files sent as documents, with or without a caption.
+  - `links`: a text or caption with an `http://` or `https://` address. `example.com` alone does not count.
+- **Pages of `--before` and `--has`**: while `truncated: true`, ask again with `--before <next>`. `next` is a place in the conversation, to use only like this. A page can have fewer messages than `--limit`, even none, and not be the last: one call reads at most 1,000 messages to find those asked for. They do not take `--offset` or `--after`.
 - `messages --jid JID --after MESSAGE_ID|none [--limit 20]`: oldest first by sender timestamp after the anchor, including own messages (`--offset` not allowed). Page with `--after <last-id>` while `truncated: true`. For incoming messages in **storage arrival order**, use [`incoming --after`](chat-state.md#read-what-arrived-after-a-message).
 - `search --query TEXT [--jid JID]`: literal Unicode case-folded substring match on current message text and captions (`%` and `_` are literal). Excludes quotes, contact cards, deleted bodies, and private audit data.
 - `--max-text N` (or `WHATSCLI_MAX_TEXT=N`): truncates `text` and `quote.text` to `N` Unicode code points with `textTruncated: true` on `messages`, `incoming`, and `search`; `chats` accepts it, but its rows carry no message text.
