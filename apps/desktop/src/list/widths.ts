@@ -55,7 +55,7 @@ export class Widths {
               count,
               space + this.measure(unreadText(chat.unreadMessages), true),
             )
-          : icon,
+          : count,
       );
     return marks.reduce((sum, width) => sum + width + space * 1.25, 0);
   }
