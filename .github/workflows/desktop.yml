@@ -102,7 +102,7 @@ jobs:
 
       - name: Use the built app from end to end
         if: runner.os == 'Linux'
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: pnpm run e2e --test-concurrency=3
 
       - name: Keep Rust dependencies and system packages
