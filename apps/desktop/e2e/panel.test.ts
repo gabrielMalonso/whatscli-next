@@ -208,21 +208,26 @@ scenario(
   'a video of the list plays with the click that opens it, and has the keys',
   async (world) => {
     const page = await world.open();
+    const [account] = world.accounts;
     const chat = 'Mostruário de Mensagens';
     await openChat(page, chat);
     await page.click('button', chat);
     await page.click('button', 'Mídia, links e docs');
     const panel = await page.find('region', 'Mídia, links e docs');
-    await page.find('button', /^Vídeo de/, panel);
+    await page.find('button', /^Recado de vídeo de/, panel);
     // As in the conversation: WebKit starts alone only a player that was there at the click.
     await page.run(() =>
       addEventListener('click', () =>
         Object.assign(window, { atClick: document.querySelector('video') }),
       ),
     );
-    // The first ones do not open, or repeat in silence.
-    const videos = await page.all('button', /^Vídeo de/, panel);
-    await page.clickOn(videos.at(-1)!);
+    // The WebM one, which plays without a decoder of H.264. It comes long after the click.
+    const answer = account.holdAnswersTo('download');
+    await page.click('button', /^Recado de vídeo de/, panel);
+    const viewer = await page.find('dialog', 'Vídeo');
+    await page.see('Carregando…', viewer);
+    await until('the request', () => account.pending.length === 1);
+    answer();
     const plays = (paused: boolean) =>
       page.run((paused) => {
         const { atClick } = window as unknown as { atClick: object | null };
@@ -230,8 +235,9 @@ scenario(
         return (
           video !== null &&
           video === atClick &&
-          video.currentTime > 0 &&
-          video.paused === paused
+          video.paused === paused &&
+          // Stopped at its very start, WebKit can say that it is at 0 again.
+          (paused || video.currentTime > 0.5)
         );
       }, paused);
     await until('the video to play', () => plays(false));
