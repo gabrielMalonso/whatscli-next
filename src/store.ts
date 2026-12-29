@@ -69,6 +69,7 @@ import { decode, decodeMessage, encode } from './store-codec.js';
 import { Contacts } from './store-contacts.js';
 import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
+import { MessageRanges } from './store-ranges.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
 import { ChatPins } from './store-chat-pins.js';
@@ -173,6 +174,10 @@ export class Store {
     orphanEdit: (message) => this.stored.orphanEdit(message),
     isEdited: (key) => this.stored.isEdited(key),
     storesId: (jid, id) => this.stored.storesId(jid, id),
+  });
+  private readonly ranges = new MessageRanges({
+    ...this.records,
+    visibleMessage: (message) => this.stored.visibleMessage(message),
   });
   private readonly evidence = new ReadEvidence({
     ...this.records,
@@ -2228,6 +2233,22 @@ export class Store {
     return this.stored.deletion(key);
   }
 
+  // Answered by store-ranges.ts.
+
+  chatMutationMessages(jid: string): WAMessage[] {
+    return this.ranges.chatMutationMessages(jid);
+  }
+
+  chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
+    return this.ranges.chatArchiveRange(jid);
+  }
+
+  chatReadRange(
+    jid: string,
+  ): proto.SyncActionValue.ISyncActionMessageRange | null {
+    return this.ranges.chatReadRange(jid);
+  }
+
   // Answered by store-history.ts.
 
   lastMessage(jid: string) {
@@ -2259,20 +2280,6 @@ export class Store {
 
   incomingView(jid: string, after: string | null, limit: number) {
     return this.history.incomingView(jid, after, limit);
-  }
-
-  chatMutationMessages(jid: string): WAMessage[] {
-    return this.history.chatMutationMessages(jid);
-  }
-
-  chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
-    return this.history.chatArchiveRange(jid);
-  }
-
-  chatReadRange(
-    jid: string,
-  ): proto.SyncActionValue.ISyncActionMessageRange | null {
-    return this.history.chatReadRange(jid);
   }
 
   search(
