@@ -36,6 +36,24 @@ export function glide(area: HTMLElement, by: number): void {
   rise(area, by);
 }
 
+const bottomOf = (area: Element): number =>
+  area.querySelector('.entries')!.getBoundingClientRect().bottom;
+
+/** Where the last message is on screen, also on its way. Null for who reads further up. */
+export const endOf = (area: Element): number | null =>
+  area.parentElement!.querySelector('.to-end') ? null : bottomOf(area);
+
+/**
+ * The text box got another height at once, and the end of the conversation goes there from `from`.
+ * In a chat with room left under its messages, they stay.
+ */
+export function follow(area: HTMLElement, from: number): void {
+  area.style.animation = 'none';
+  // As Scroller.tsx does, but only once it hears of the new size.
+  area.scrollTop = area.scrollHeight;
+  glide(area, from - bottomOf(area));
+}
+
 function rise({ style, dataset }: HTMLElement, by: number): void {
   const near = Math.max(-farthest, Math.min(by, farthest));
   style.setProperty('--by', `${near}px`);

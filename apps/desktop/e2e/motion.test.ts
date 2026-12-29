@@ -115,6 +115,105 @@ scenario(
 );
 
 scenario(
+  'an answer is drawn in a box that already has its size, and takes the keyboard and a click at once',
+  async (world) => {
+    writeFileSync(world.preferences, '{ "pace": "loose" }', { mode: 0o600 });
+    const page = await world.open();
+    await page.resize(1000, 700);
+    const [account] = world.accounts;
+    await account.receive('Capitão', 'Primeira');
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Segunda');
+    await seesLast(page, 'Segunda');
+    await still(page);
+    // What began to move, and how high the box was then.
+    await page.run(() => {
+      const { dataset } = document.body;
+      dataset.moved = '';
+      document.addEventListener('animationstart', ({ animationName }) => {
+        const { height } = document
+          .querySelector('.composer .box')!
+          .getBoundingClientRect();
+        if (animationName.startsWith('composer-'))
+          dataset.moved += `${animationName} ${height} `;
+      });
+    });
+    const moved = () =>
+      page.run(() => {
+        const { dataset } = document.body;
+        const names = dataset.moved!.split(' ').filter(Boolean);
+        dataset.moved = '';
+        return names;
+      });
+    const height = () =>
+      page.run(
+        () =>
+          document.querySelector('.composer .box')!.getBoundingClientRect()
+            .height,
+      );
+    const empty = await height();
+    const answer = async (words: string) => {
+      await page.rightClick(await wordsOf(page, words));
+      await page.click('menuitem', 'Responder');
+      await page.find('group', /^Respondendo a/);
+    };
+    await answer('Segunda');
+    await page.type('ja');
+    await still(page);
+    const full = await height();
+    assert.ok(full > empty + 30);
+    const came = await moved();
+    assert.ok(came.includes('composer-stripe'), came.join());
+    for (const at of came.filter((name) => !name.startsWith('composer-')))
+      assert.equal(Number(at), full);
+
+    // Only the words of another one move.
+    await answer('Primeira');
+    await still(page);
+    const turned = new Set(await moved());
+    assert.deepEqual([...turned], ['composer-slides', String(full)]);
+
+    // One that is left there comes with its chat.
+    await openChat(page, 'Clube do Balão');
+    await openChat(page, 'Capitão Cenoura');
+    await page.find('group', /^Respondendo a/);
+    await still(page);
+    assert.deepEqual(await moved(), []);
+
+    await page.click('button', 'Cancelar a resposta');
+    await page.gone('group', /^Respondendo a/);
+    assert.equal(await height(), empty);
+    await still(page);
+    assert.deepEqual(await moved(), ['composer-drops', String(empty)]);
+    assert.equal(
+      await page.run(() => document.querySelectorAll('.answering').length),
+      0,
+    );
+    await page.type(' vou');
+    assert.equal(
+      await page.run(() => document.querySelector('textarea')!.value),
+      'ja vou',
+    );
+
+    // With room under them, the messages stay.
+    await page.resize(1000, 900);
+    await openChat(page, '~Pipa Vermelha');
+    await account.receive('Pipa', 'Terceira');
+    await seesLast(page, 'Terceira');
+    await still(page);
+    await answer('Terceira');
+    assert.equal(
+      await page.run(() =>
+        document
+          .querySelector<HTMLElement>('.conversation .area')!
+          .style.getPropertyValue('--by'),
+      ),
+      '0px',
+    );
+  },
+);
+
+scenario(
   'a photo out of sight leaves no mark on a conversation that moves',
   async (world) => {
     const page = await world.open();
