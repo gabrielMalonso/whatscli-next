@@ -16,10 +16,16 @@ import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { hue, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
-import { quickEmoji, reactable, sameEmoji } from '../actions/doing.ts';
+import {
+  deletable,
+  quickEmoji,
+  reactable,
+  sameEmoji,
+} from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import { Deleting } from '../deleting/Deleting.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
@@ -33,7 +39,7 @@ import { MediaScene } from '../media/Media.tsx';
 import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
-import { itemsOf } from './message.ts';
+import { itemsOf, kindOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
 import type { People } from './people.ts';
@@ -243,7 +249,11 @@ function Open({
   );
   // As they are now, oldest first: one can be deleted while others are being chosen.
   const picks =
-    chosen && messages.filter(({ key }) => chosen.has(key)).reverse();
+    chosen &&
+    messages
+      // One deleted for the account is not drawn, so nobody could take it out.
+      .filter((one) => chosen.has(one.key) && kindOf(one) !== 'hidden')
+      .reverse();
   const sources = picks?.flatMap((message) => forwardable(message) ?? []);
   const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
   const endChoice = useCallback(() => {
@@ -251,6 +261,8 @@ function Open({
     flushSync(() => setChosen(null));
     giveBack(section.current!);
   }, []);
+  const [unwanted, setUnwanted] = useState<readonly Message[] | null>(null);
+  const deleting = useSyncExternalStore(doing.subscribe, doing.deleting);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
@@ -325,6 +337,16 @@ function Open({
               label: 'Chave do Groq',
               icon: 'key' as const,
               run: () => askKey('kept'),
+            },
+          ]
+        : []),
+      ...(deletable(message, chat) && !deleting.has(message.key)
+        ? [
+            {
+              label: 'Apagar',
+              icon: 'trash' as const,
+              apart: true as const,
+              run: () => setUnwanted([message]),
             },
           ]
         : []),
@@ -428,6 +450,7 @@ function Open({
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
+        deleting={message !== null && deleting.has(message.key)}
         onMenu={openMenu}
         chosen={chosen && chosen.has(item.key)}
         onChoose={onChoose}
@@ -619,6 +642,16 @@ function Open({
                     : null,
                 run: () => setForwarded(sources),
               },
+              {
+                label: 'Apagar',
+                icon: 'trash',
+                problem: picks.every(
+                  (one) => deletable(one, chat) && !deleting.has(one.key),
+                )
+                  ? null
+                  : 'Nem todas podem ser apagadas.',
+                run: () => setUnwanted(picks),
+              },
             ]}
             onCancel={endChoice}
           />
@@ -667,6 +700,20 @@ function Open({
             onClose={(sent) => {
               setForwarded(null);
               if (sent) endChoice();
+            }}
+          />
+        )}
+        {unwanted && (
+          <Deleting
+            messages={unwanted}
+            chat={chat}
+            online={online}
+            doing={doing}
+            reread={history.refresh}
+            onClose={(done) => {
+              setUnwanted(null);
+              if (done) endChoice();
+              else giveBack(section.current!);
             }}
           />
         )}

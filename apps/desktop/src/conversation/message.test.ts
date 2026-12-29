@@ -97,6 +97,7 @@ test('kinds follow the terminal interface', () => {
     { id: 'd', stubType: 39 },
     { id: 'e', contentType: 'reactionMessage' },
     { id: 'f', contentType: null, deletion: { source: 'revoke' } },
+    { id: 'g', contentType: null, deletion: { source: 'messages.delete' } },
   ).map(kindOf);
   assert.deepEqual(kinds, [
     'normal',
@@ -105,6 +106,7 @@ test('kinds follow the terminal interface', () => {
     'system',
     'hidden',
     'normal',
+    'hidden',
   ]);
 });
 

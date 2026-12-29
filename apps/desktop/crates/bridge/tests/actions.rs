@@ -65,7 +65,14 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     });
     let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
     let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
-    let pin = json!({ "command": "pin", "key": key(6), "jid": JID, "value": true });
+    let pin = json!({ "command": "pin", "key": key(8), "jid": JID, "value": true });
+    let everyone = json!({
+        "command": "delete", "key": key(6), "jid": JID, "for": "everyone", "waitAckMs": 5000,
+        "target": { "id": "M2", "fromMe": true },
+    });
+    let here = json!({
+        "command": "delete", "key": key(7), "jid": JID, "target": target, "for": "me",
+    });
     let good = [
         send("oi"),
         with(send("oi"), "quote", target.clone()),
@@ -80,6 +87,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
             "source",
             with(source.clone(), "participant", json!(JID)),
         ),
+        everyone.clone(),
+        here.clone(),
     ];
     for request in &good {
         assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
@@ -122,6 +131,11 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(forward, "jid", json!("status@broadcast")),
         without(pin.clone(), "value"),
         with(pin, "jid", json!("status@broadcast")),
+        // Nobody deletes for others what another person wrote, or without saying for whom.
+        with(everyone.clone(), "target", target),
+        without(everyone.clone(), "for"),
+        with(everyone, "for", json!("all")),
+        with(here, "waitAckMs", json!(5000)),
     ] {
         let failed = app.act(ONE, request.clone()).await.unwrap_err();
         assert_eq!(failed.fault.code(), "NOT_ALLOWED", "{request}");

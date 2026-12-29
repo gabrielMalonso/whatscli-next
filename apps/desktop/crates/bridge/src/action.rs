@@ -52,6 +52,16 @@ pub enum ActionCommand {
         jid: String,
         value: bool,
     },
+    /// Deletes a stored message, for everyone in the chat or only on the account's devices.
+    Delete {
+        key: String,
+        jid: String,
+        target: Selector,
+        r#for: Whom,
+        /// Only for everyone, which is a message as any other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_ack_ms: Option<u32>,
+    },
     Archive {
         key: String,
         jid: String,
@@ -66,6 +76,13 @@ pub enum ActionCommand {
         #[serde(deserialize_with = "required")]
         if_latest_incoming: Option<String>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Whom {
+    Everyone,
+    Me,
 }
 
 /// One exact message of the chat.
@@ -130,6 +147,22 @@ impl ActionCommand {
             ),
             Self::Forward { key, jid, source } => (key, jid, source.valid()),
             Self::Pin { key, jid, .. } => (key, jid, true),
+            Self::Delete {
+                key,
+                jid,
+                target,
+                r#for,
+                wait_ack_ms,
+            } => (
+                key,
+                jid,
+                target.valid()
+                    && match (r#for, wait_ack_ms) {
+                        (Whom::Everyone, Some(wait)) => target.from_me && *wait <= MAX_WAIT_MS,
+                        (Whom::Me, None) => true,
+                        _ => false,
+                    },
+            ),
             Self::Archive {
                 key,
                 jid,
@@ -255,7 +288,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 29] = [
+const REASONS: [&str; 32] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -285,4 +318,7 @@ const REASONS: [&str; 29] = [
     "runtime-stopping",
     "too-many-pinned",
     "archived-chat",
+    "not-own-message",
+    "not-deletable",
+    "too-old-to-delete",
 ];

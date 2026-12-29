@@ -18,7 +18,11 @@ const refusals: Record<string, string> = {
     'falta o autor de uma mensagem do grupo. Faça no celular.',
   'target-not-reactable': 'esta mensagem não aceita reação.',
   'cross-domain-route':
-    'a conversa mudou de endereço no WhatsApp, e ninguém veria uma reação a esta mensagem antiga. Faça no celular.',
+    'a conversa mudou de endereço no WhatsApp, e isso não chegaria a esta mensagem antiga. Faça no celular.',
+  'not-own-message': 'só dá para apagar para todos o que você enviou.',
+  'not-deletable': 'esta mensagem não pode ser apagada daqui.',
+  'too-old-to-delete':
+    'passou de 2 dias, e ela pode não sumir para as outras pessoas.',
   'community-announcement-group':
     'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
   'group-not-verified':
