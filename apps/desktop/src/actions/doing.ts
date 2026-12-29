@@ -6,15 +6,18 @@ import { record as fields } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { newKey } from './key.ts';
 import { explain, refusalOf } from './refusals.ts';
+import type { Refusal } from './refusals.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
 
 /** The emoji WhatsApp offers first, in the form phones send. */
 export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
-/** How long the runtime waits for WhatsApp to accept a reaction or a deletion before it answers. */
+/** How long the runtime waits for WhatsApp to accept a change to a message before it answers. */
 const ackMs = 5000;
 /** Later, the devices of the others can ignore it, so the runtime refuses. */
 const deletionMs = 2 * 24 * 60 * 60 * 1000;
+/** As on every device of WhatsApp, which ignores a later one. */
+const editionMs = 15 * 60 * 1000;
 const confirmedMs = 2500;
 
 /** Content that acts on another message, or that nobody reads as one. */
@@ -86,7 +89,36 @@ export function deletable(
   );
 }
 
+const written = new Set(['conversation', 'extendedTextMessage']);
+const captioned = new Set(['imageMessage', 'videoMessage']);
+
+/** The exact selector of an own text or caption that WhatsApp still lets change, else null. */
+export function editable(
+  message: Message,
+  chat: ChatAddress,
+  now = Date.now(),
+): Selector | null {
+  const { fromMe, text, forwarded, timestamp, media } = message;
+  const type = message.contentType ?? '';
+  return fromMe &&
+    text &&
+    !forwarded &&
+    (written.has(type) || (captioned.has(type) && !media?.viewOnce)) &&
+    timestamp &&
+    now - timestamp * 1000 <= editionMs
+    ? reactable(message, chat)
+    : null;
+}
+
 export type Mark = 'archive' | 'mark-read';
+/** What is being done to a message, in the words that show in it. */
+export type Change = 'Apagando…' | 'Editando…';
+
+/**
+ * What was written for a message and did not go, or null, and whether others may see an edit
+ * that was not confirmed. The text of that one is not offered again.
+ */
+export type Unsaved = { text: string | null; uncertain: boolean };
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -98,8 +130,13 @@ export class Doing {
   private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
-  /** The messages being deleted, by their key. */
-  private deletions: ReadonlySet<string> = new Set();
+  /** The messages being deleted or edited, by their key. */
+  private changes: ReadonlyMap<string, Change> = new Map();
+  /** Edits that did not surely go, by message, and the text each was for. */
+  private readonly drafts = new Map<
+    string,
+    Unsaved & { over: string | null }
+  >();
   private readonly marking = new Set<string>();
   private said: { readonly text: string } | null = null;
   private busy: string | null = null;
@@ -121,7 +158,12 @@ export class Doing {
 
   /** The same map until something changes. */
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
-  readonly deleting = (): ReadonlySet<string> => this.deletions;
+  readonly changing = (): ReadonlyMap<string, Change> => this.changes;
+  /** Only while the message still has the text it was for. */
+  unsaved({ key, text }: Message): Unsaved | null {
+    const draft = this.drafts.get(key);
+    return draft?.over === text ? draft! : null;
+  }
   /** What was just done, which passes by itself, or what is being done. */
   readonly word = (): string | null => this.said?.text ?? this.busy;
   /** What was refused or not confirmed. Each stays until the owner closes them. */
@@ -166,6 +208,8 @@ export class Doing {
     command: ActionCommand,
     verb: string,
     unconfirmed: string,
+    /** What else to say when it was refused. */
+    refused: (refusal: Refusal) => string = () => '',
   ): Promise<Record<string, unknown> | null> {
     try {
       return fields(await this.act(this.account, command)) ?? {};
@@ -173,7 +217,8 @@ export class Doing {
       const refusal = refusalOf(error);
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        command.command === 'delete' && refusal?.code === 'INVALID_ARGUMENT';
+        (command.command === 'delete' || command.command === 'edit') &&
+        refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
         explain(
@@ -182,9 +227,20 @@ export class Doing {
             ? 'atualize o runtime desta conta.'
             : 'o runtime recusou o pedido.',
         );
-      this.warn(why ? `Não deu para ${verb}: ${why}` : unconfirmed);
+      this.warn(
+        why ? `Não deu para ${verb}: ${why}${refused(refusal)}` : unconfirmed,
+      );
       return null;
     }
+  }
+
+  private setChange(keys: readonly string[], change: Change | null): void {
+    const changes = new Map(this.changes);
+    for (const key of keys)
+      if (change) changes.set(key, change);
+      else changes.delete(key);
+    this.changes = changes;
+    this.changed();
   }
 
   private setReaction(key: string, emoji: string | null | undefined): void {
@@ -248,13 +304,12 @@ export class Doing {
     if (!online)
       return this.warn('Não deu para apagar: sem conexão com o WhatsApp.');
     const mine = messages.filter(
-      ({ message }) => !this.deletions.has(message.key),
+      ({ message }) => !this.changes.has(message.key),
     );
-    this.deletions = new Set([
-      ...this.deletions,
-      ...mine.map(({ message }) => message.key),
-    ]);
-    this.changed();
+    this.setChange(
+      mine.map(({ message }) => message.key),
+      'Apagando…',
+    );
     const unconfirmed = 'Sem confirmação ao apagar. Confira no celular.';
     let done = 0;
     this.waiting++;
@@ -280,10 +335,7 @@ export class Doing {
       if (accepted) done++;
       else if (answer) this.warn(unconfirmed);
       await reread(key);
-      this.deletions = new Set(
-        [...this.deletions].filter((one) => one !== key),
-      );
-      this.changed();
+      this.setChange([key], null);
     }
     this.waiting--;
     this.onWaiting();
@@ -294,6 +346,56 @@ export class Doing {
           ? 'Mensagem apagada para mim'
           : `${done} mensagens apagadas para mim`,
       );
+  }
+
+  /**
+   * Puts another text in an own message, asked once. The message keeps its old text, with a mark,
+   * until the runtime reports the new one, which `reread` waits for.
+   */
+  async edit(
+    message: Message,
+    target: Selector,
+    /** `typed` has names where `text` has the numbers of who it mentions. */
+    { text, typed }: { text: string; typed: string },
+    online: boolean,
+    reread: (key: string) => Promise<void>,
+  ): Promise<void> {
+    const { key, jid } = message;
+    if (this.changes.has(key)) return;
+    const uncertain = this.unsaved(message)?.uncertain ?? false;
+    const keep = (draft: Unsaved) =>
+      this.drafts.set(key, { ...draft, over: message.text });
+    if (!online) {
+      keep({ text, uncertain });
+      return this.warn('Não deu para editar: sem conexão com o WhatsApp.');
+    }
+    this.setChange([key], 'Editando…');
+    const unconfirmed = 'Sem confirmação ao editar. Confira no celular.';
+    // Until it is refused, it may have gone.
+    keep({ text: null, uncertain: true });
+    const answer = await this.ask(
+      {
+        command: 'edit',
+        key: newKey(),
+        jid,
+        target,
+        text,
+        waitAckMs: ackMs,
+      },
+      'editar',
+      unconfirmed,
+      ({ reason }) => {
+        keep({ text, uncertain });
+        // The menu no longer offers to go on from there.
+        return reason === 'too-old-to-edit'
+          ? ` O que você escreveu: “${typed}”`
+          : '';
+      },
+    );
+    if (answer?.acceptance === 'server-ack') this.drafts.delete(key);
+    else if (answer) this.warn(unconfirmed);
+    await reread(key);
+    this.setChange([key], null);
   }
 
   /**

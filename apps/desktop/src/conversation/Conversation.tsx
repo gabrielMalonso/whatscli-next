@@ -18,6 +18,7 @@ import { hue, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import {
   deletable,
+  editable,
   quickEmoji,
   reactable,
   sameEmoji,
@@ -26,6 +27,7 @@ import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Deleting } from '../deleting/Deleting.tsx';
+import { Editing } from '../editing/Editing.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
@@ -262,7 +264,10 @@ function Open({
     giveBack(section.current!);
   }, []);
   const [unwanted, setUnwanted] = useState<readonly Message[] | null>(null);
-  const deleting = useSyncExternalStore(doing.subscribe, doing.deleting);
+  const [editing, setEdited] = useState<Message | null>(null);
+  const edited =
+    editing && (messages.find(({ key }) => key === editing.key) ?? editing);
+  const changing = useSyncExternalStore(doing.subscribe, doing.changing);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
@@ -340,7 +345,16 @@ function Open({
             },
           ]
         : []),
-      ...(deletable(message, chat) && !deleting.has(message.key)
+      ...(editable(message, chat) && !changing.has(message.key)
+        ? [
+            {
+              label: 'Editar',
+              icon: 'edit' as const,
+              run: () => setEdited(message),
+            },
+          ]
+        : []),
+      ...(deletable(message, chat) && !changing.has(message.key)
         ? [
             {
               label: 'Apagar',
@@ -450,7 +464,7 @@ function Open({
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
-        deleting={message !== null && deleting.has(message.key)}
+        changing={(message && changing.get(message.key)) ?? null}
         onMenu={openMenu}
         chosen={chosen && chosen.has(item.key)}
         onChoose={onChoose}
@@ -622,6 +636,26 @@ function Open({
                 onPlace={history.keep}
                 onRows={onRows}
               />
+              {edited && (
+                <Editing
+                  message={edited}
+                  bubble={row({
+                    key: edited.key,
+                    day: null,
+                    joined: true,
+                    message: edited,
+                  })}
+                  chat={chat}
+                  online={online}
+                  doing={doing}
+                  name={people.mentioned}
+                  reread={history.refresh}
+                  onClose={() => {
+                    setEdited(null);
+                    giveBack(section.current!);
+                  }}
+                />
+              )}
             </ShippingContext>
           </MediaScene>
         ) : (
@@ -646,7 +680,7 @@ function Open({
                 label: 'Apagar',
                 icon: 'trash',
                 problem: picks.every(
-                  (one) => deletable(one, chat) && !deleting.has(one.key),
+                  (one) => deletable(one, chat) && !changing.has(one.key),
                 )
                   ? null
                   : 'Nem todas podem ser apagadas.',
