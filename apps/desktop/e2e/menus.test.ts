@@ -177,8 +177,9 @@ scenario(
         await row(),
       );
     const before = await wide();
-    await page.clickOn(await button('Marcar como lida'));
+    const read = await button('Marcar como lida');
     assert.equal(await wide(), before, 'the second line gets no shorter');
+    await page.clickOn(read);
     await page.see('Conversa marcada como lida');
     assert.deepEqual(await page.all('region', 'Dona Marmota'), []);
     await button('Marcar como não lida');
