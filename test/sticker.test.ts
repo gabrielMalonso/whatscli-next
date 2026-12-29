@@ -93,13 +93,15 @@ test('a sticker of a file goes as one, once, and one already here goes again by 
   try {
     const path = runtime.write('robot.webp', animated);
     const quote = ['--quote-id', 'text', '--quote-from-me', 'false'];
-    const [first, together] = await Promise.all([
+    const both = await Promise.all([
       runtime.sticker('s1', jid, '--file', path, ...quote),
       runtime.sticker('s1', jid, '--file', path, ...quote),
     ]);
-    const { messageId } = first.data;
-    assert.equal(together.data.messageId, messageId);
-    assert.partialDeepStrictEqual(first, {
+    const { messageId } = both[0].data;
+    assert.equal(both[1].data.messageId, messageId);
+    // Either can arrive first and send it. The other can be told of it while it is on its way.
+    const sender = both.find(({ data }) => data.attempt === 'sdk-returned');
+    assert.partialDeepStrictEqual(sender, {
       ok: true,
       data: {
         attempt: 'sdk-returned',
