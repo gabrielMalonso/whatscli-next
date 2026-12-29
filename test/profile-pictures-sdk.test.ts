@@ -60,6 +60,30 @@ test('the pinned SDK tells a refused picture, no answer and an address apart', a
   }
 });
 
+test('the pinned SDK hands over the notice about the own picture, of which it tells nothing', async () => {
+  const sdk = await offlineSdk();
+  try {
+    const seen: BinaryNode[] = [];
+    sdk.sock.ws.on('CB:notification,type:account_sync', (node: BinaryNode) =>
+      seen.push(node),
+    );
+    await sdk.receive({
+      tag: 'notification',
+      attrs: {
+        id: 'one',
+        from: jids.phonePn,
+        type: 'account_sync',
+        t: String(T0),
+      },
+      content: [{ tag: 'picture', attrs: {} }],
+    });
+    assert.equal(seen.length, 1);
+    assert.ok(!sdk.events.some(({ event }) => event === 'contacts.update'));
+  } finally {
+    await sdk.close();
+  }
+});
+
 test('the pinned SDK says whose picture changed or was taken off', async () => {
   const sdk = await offlineSdk();
   try {

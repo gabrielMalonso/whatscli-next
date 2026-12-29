@@ -36,6 +36,9 @@ const limit = 8 * 1024 * 1024;
 const address =
   /^(?:[1-9]\d{7,14}@s\.whatsapp\.net|[1-9]\d*@lid|[1-9]\d*(?:-\d+)?@g\.us)$/;
 
+/** The number of an account is what its runtime says, so its own address is known. */
+export const ownJid = (account: string): string => `${account}@s.whatsapp.net`;
+
 /** A JPEG by its first bytes, or null: what the runtime says about the type is not used. */
 function jpeg(data: string): Blob | null {
   try {
@@ -217,13 +220,19 @@ export class Pictures {
       for (const entry of entries) {
         const row = rows.get(entry.jid);
         const known = row?.state === 'kept' || row?.state === 'none';
+        // A runtime from before the own picture takes the account for a stranger. That is asked again
+        // only when it connects.
+        const stranger =
+          row?.reason === 'not-observed' && entry.jid === ownJid(account);
         entry.next =
           Date.now() +
           (row?.pending === true
             ? pendingWait
             : known
               ? knownWait
-              : unknownWait);
+              : stranger
+                ? Infinity
+                : unknownWait);
         const data = (row?.state === 'kept' && text(row.data)) || '';
         // Nobody holds it any more, and it left.
         if (this.entries.get(`${account} ${entry.jid}`) !== entry) continue;

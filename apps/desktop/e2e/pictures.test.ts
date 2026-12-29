@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { openChat } from './support/conversation.ts';
+import type { Account } from './support/account.ts';
+import { chooseAccount, openChat } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -98,5 +99,95 @@ scenario(
     await page.see('Grupo · 12 membros');
     assert.equal(asked(), 1);
     assert.equal((await drawn(page, 'body')).count, 0);
+  },
+);
+
+/** What the bar draws of an account, by a word of its name. */
+const tile = (page: Page, name: string) =>
+  page.run((name) => {
+    const button = [...document.querySelectorAll('.account')].find((one) =>
+      one.getAttribute('title')?.startsWith(name),
+    )!;
+    const place = button.querySelector('.tile')!.getBoundingClientRect();
+    const image = button.querySelector('img');
+    const drawn = image?.naturalWidth ? image.getBoundingClientRect() : null;
+    /** Whether nothing covers its middle. */
+    const inSight = (which: string) => {
+      const element = button.querySelector(which);
+      if (!element) return false;
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const over = document.elementFromPoint(
+        left + width / 2,
+        top + height / 2,
+      );
+      return element.contains(over);
+    };
+    return {
+      picture: drawn && image!.src,
+      whole:
+        drawn?.width === place.width &&
+        drawn.height === place.height &&
+        drawn.top === place.top &&
+        drawn.left === place.left,
+      letters: button.querySelector('.account-picture')!.textContent,
+      count: inSight('.unread'),
+      state: inSight('.sign'),
+    };
+  }, name);
+
+scenario(
+  'the bar shows the picture of each account, under its count and its state, or its initials',
+  async (world) => {
+    const page = await world.open();
+    const [first, second] = world.accounts;
+    const pictureOf = async (name: string) => (await tile(page, name)).picture;
+    await until('the picture', () => pictureOf(first.name));
+    const { picture, ...rest } = await tile(page, first.name);
+    assert.deepEqual(rest, {
+      whole: true,
+      letters: 'LE',
+      count: true,
+      state: true,
+    });
+    // One without a picture, and one that nothing answers for.
+    for (const [name, letters] of [
+      [second.name, 'OE'],
+      [world.stopped, 'PE'],
+    ] as const) {
+      const other = await tile(page, name);
+      assert.deepEqual([other.picture, other.letters], [null, letters]);
+    }
+
+    // The sign of an account beside each chat keeps the letters.
+    await chooseAccount(page, 'Todas as contas');
+    await until('the signs', () =>
+      page.run(() => document.querySelectorAll('#chats .whose').length > 0),
+    );
+    assert.equal(
+      await page.run(() => document.querySelectorAll('.whose img').length),
+      0,
+    );
+
+    // The last one known stays without the runtime, and another takes its place.
+    const down = async (account: Account) => {
+      await account.down();
+      await page.find('button', new RegExp(`^${account.name}, Desconectada`));
+    };
+    await down(first);
+    assert.equal(await pictureOf(first.name), picture);
+    await first.order('face 2');
+    await second.order('face 1');
+    await down(second);
+    await first.up();
+    await second.up();
+    await until('the other picture', async () => {
+      const now = await pictureOf(first.name);
+      return now && now !== picture;
+    });
+    await until('one where there was none', () => pictureOf(second.name));
+    await first.order('face');
+    await down(first);
+    await first.up();
+    await until('the letters', async () => !(await pictureOf(first.name)));
   },
 );

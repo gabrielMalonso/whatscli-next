@@ -155,6 +155,7 @@ export function createRuntime(
     ready: () =>
       !stopped && connection === 'open' && receivedPendingNotifications,
     connected,
+    me: () => auth.state.creds.me,
     keep: Boolean(options.keepMedia),
     io: typeof options.keepMedia === 'object' ? options.keepMedia : undefined,
   });

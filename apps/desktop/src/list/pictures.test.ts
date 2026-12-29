@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { AccountState, BridgeEvent, ReadCommand } from '../bridge.ts';
-import { Pictures } from './pictures.ts';
+import { ownJid, Pictures } from './pictures.ts';
 
 const one = '12025550100';
 const two = '12025550150';
@@ -198,6 +198,31 @@ test('an older runtime is asked once, until it comes back', async () => {
   f.pictures.receive(state(one));
   await settle();
   assert.ok(f.pictures.url(one, ana));
+});
+
+test('a runtime that does not know the own picture is asked for it once, until it comes back', async () => {
+  const f = start();
+  const own = ownJid(one);
+  const stranger = { state: 'unknown', reason: 'not-observed' };
+  f.set(one, own, stranger);
+  f.set(one, ana, stranger);
+  f.see(one, own);
+  f.see(one, ana);
+  await pass(150);
+  await pass(60_000);
+  // Another person can be seen by the account at any time.
+  assert.deepEqual(
+    f.asked.map(({ jids }) => jids),
+    [[own, ana], [ana]],
+  );
+  f.keep(one, own, 'mine');
+  f.pictures.receive(state(one, 'offline'));
+  f.pictures.receive(state(one));
+  await settle();
+  assert.ok(f.pictures.url(one, own));
+  // The last one known stays without the account.
+  f.pictures.receive(state(one, 'offline'));
+  assert.ok(f.pictures.url(one, own));
 });
 
 test('with the account goes what is not in use, and nothing is asked without it or unseen', async () => {

@@ -15,20 +15,8 @@ const sight = new IntersectionObserver((entries) => {
     watching.get(target)?.(isIntersecting);
 });
 
-/**
- * The profile picture. Until it is here, and when there is none, the initials, or who it is when
- * there is no name to take them from.
- */
-export function Avatar({
-  account,
-  jid,
-  name,
-}: {
-  /** The number of the account that sees them: each one can see another picture. */
-  account: string;
-  jid: string;
-  name: string | null;
-}) {
+/** A picture, asked for while `box` is on screen. It is drawn in the box, over what is there. */
+export function usePicture(account: string, jid: string) {
   const box = useRef<HTMLSpanElement>(null);
   const url = useSyncExternalStore(pictures.subscribe, () =>
     pictures.url(account, jid),
@@ -43,20 +31,39 @@ export function Avatar({
       release();
     };
   }, [account, jid]);
+  // Another picture is another element: one must never show the person before.
+  const image = url && (
+    <img
+      key={url}
+      src={url}
+      alt=""
+      draggable={false}
+      onError={() => pictures.refuse(account, jid)}
+    />
+  );
+  return { box, image };
+}
+
+/**
+ * The profile picture. Until it is here, and when there is none, the initials, or who it is when
+ * there is no name to take them from.
+ */
+export function Avatar({
+  account,
+  jid,
+  name,
+}: {
+  /** The number of the account that sees them: each one can see another picture. */
+  account: string;
+  jid: string;
+  name: string | null;
+}) {
+  const { box, image } = usePicture(account, jid);
   const letters = name === null ? '' : initials(name);
   return (
     <span ref={box} className={`avatar tone-${hue(jid)}`} aria-hidden="true">
       {letters || <Icon name={jid.endsWith('@g.us') ? 'group' : 'person'} />}
-      {/* Another picture is another element: one must never show the person before. */}
-      {url && (
-        <img
-          key={url}
-          src={url}
-          alt=""
-          draggable={false}
-          onError={() => pictures.refuse(account, jid)}
-        />
-      )}
+      {image}
     </span>
   );
 }

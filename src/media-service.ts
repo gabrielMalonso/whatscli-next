@@ -17,6 +17,7 @@ import {
   saveMedia,
 } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
+import type { Account } from './own-jids.js';
 import { ProfilePictures } from './profile-pictures.js';
 import type { Command } from './protocol.js';
 import { fileContent, MediaSender } from './send-media.js';
@@ -41,6 +42,7 @@ type Source = {
   ready(): boolean;
   /** Fails while there is no connection. */
   connected(): WASocket;
+  me(): Account;
   /** Without it, files are served but none is kept by itself. */
   keep: boolean;
   io?: Partial<KeeperIO> | undefined;

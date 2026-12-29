@@ -7,7 +7,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { describe, initialsOf, partOf } from './account.tsx';
+import { describe, partOf } from './account.tsx';
+import { AccountPicture } from './AccountPicture.tsx';
 import type { Part } from './account.tsx';
 import { allInWords, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
@@ -82,7 +83,7 @@ function Everything({
   );
 }
 
-/** One account in the bar: its initials. All the rest is in its name and in the hint. */
+/** One account in the bar: its picture or initials. All the rest is in its name and in the hint. */
 function Account({
   account,
   called,
@@ -109,7 +110,7 @@ function Account({
       onClick={onChoose}
     >
       <span {...tinted(color, 'tile')} aria-hidden="true">
-        {initialsOf(account)}
+        <AccountPicture account={account} />
         {count && <span className="unread">{count[0]}</span>}
         <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
       </span>
