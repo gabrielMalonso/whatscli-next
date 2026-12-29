@@ -88,7 +88,14 @@ export function SaveFile({ message }: { message: Message }) {
 }
 
 /** What it is. A click opens a PDF and saves the rest: nothing comes before it. */
-export function Document({ message }: { message: Message }) {
+export function Document({
+  message,
+  about,
+}: {
+  message: Message;
+  /** What else to say after its size. */
+  about?: string;
+}) {
   const { open } = useScene();
   const { start, able } = useSave(message);
   const media = message.media!;
@@ -96,6 +103,7 @@ export function Document({ message }: { message: Message }) {
   return (
     <Card
       media={media}
+      about={about}
       act={
         opens
           ? { verb: 'Abrir', run: () => open(message) }

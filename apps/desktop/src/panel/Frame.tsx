@@ -4,6 +4,7 @@ import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import type { People } from '../conversation/people.ts';
 import { Icon } from '../list/icons.tsx';
+import type { IconName } from '../list/icons.tsx';
 import { listTime } from '../list/text.ts';
 import { arrive } from './moves.ts';
 
@@ -55,6 +56,23 @@ export function Frame({
     </section>
   );
 }
+
+/**
+ * Below what is listed: what is missing, or how that goes. With an icon it stands in the middle of a
+ * panel that has nothing else.
+ */
+export const Hint = ({
+  icon,
+  children,
+}: {
+  icon?: IconName | false | undefined;
+  children: ReactNode;
+}) => (
+  <div className={icon ? 'hint alone' : 'hint'} role="status">
+    {icon && <Icon name={icon} />}
+    {children}
+  </div>
+);
 
 type Sent = {
   fromMe: boolean;

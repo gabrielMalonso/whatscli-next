@@ -22,6 +22,10 @@ scenario(
     const person = await page.find('region', 'Dados do contato');
     await page.see('+1 202 555-0102', person);
     await page.see('Só respondo depois do chá', person);
+    // The keyboard goes there with it, so the keys scroll it.
+    const inPanel = () =>
+      page.run(() => !!document.activeElement!.closest('.panel .body'));
+    assert.equal(await inPanel(), true);
     await page.press('Escape');
     await page.gone('region', 'Dados do contato');
 
@@ -30,6 +34,22 @@ scenario(
     const group = await page.find('region', 'Dados do grupo');
     await page.see('Grupo · 12 membros', group);
     await page.see('Encontros aos sábados', group);
+    // A class of another piece once put it beside its heading, and once out of the panel.
+    assert.ok(
+      await page.run(() => {
+        const [heading, text, panel] = ['h4', 'p', null].map((part) => {
+          const found = document.querySelector(
+            part ? `.panel .description ${part}` : '.panel',
+          )!;
+          return found.getBoundingClientRect();
+        });
+        return (
+          text!.top >= heading!.bottom &&
+          text!.left >= panel!.left &&
+          text!.right <= panel!.right
+        );
+      }),
+    );
     // The account, the administrators, the names, a number, and nobody known.
     const members = await page.run(() =>
       [
@@ -257,6 +277,13 @@ scenario(
     await account.order('seen');
     await page.see('Lida por 11', panel);
     assert.equal((await names('Lida por 11')).length, 11);
+    // The group knows who some of them are, and says it as in its own page.
+    await until('the names that only the group gives', async () => {
+      const found = await names('Lida por 11');
+      return ['~Pipa Vermelha', '+1 202 555-0124', 'Contato sem nome'].every(
+        (name) => found.filter((one) => one === name).length === 1,
+      );
+    });
     // The panel has the keyboard, also when it was open already.
     await page.resize(1300, 640);
     await page.click('textbox', 'Mensagem');
@@ -312,6 +339,8 @@ scenario(
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
     const panel = await page.find('region', 'Dados da mensagem');
+    // As it is in the conversation, and not with the signs around "três".
+    await page.see('Vou levar três e devolver', panel);
     const says = (words: RegExp) =>
       until(String(words), async () =>
         words.test(
@@ -367,7 +396,7 @@ scenario(
     await page.click('button', 'Ver na conversa', viewer);
     await page.gone('dialog', 'Foto');
 
-    await page.click('tab', 'Documentos', panel);
+    await page.click('tab', 'Docs', panel);
     await page.see('PDF', panel);
     await page.find('button', /^Salvar /, panel);
 

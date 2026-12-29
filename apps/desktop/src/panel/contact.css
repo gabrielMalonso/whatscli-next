@@ -23,6 +23,12 @@
     font-size: var(--font-size-emoji);
   }
 
+  .avatar > .icon {
+    width: 40%;
+    height: 40%;
+    stroke-width: 1.5;
+  }
+
   h3 {
     color: var(--text);
     font-size: var(--font-size-name);
