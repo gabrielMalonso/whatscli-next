@@ -2,10 +2,11 @@ import { GtcrnWorkletNode } from '@sapphi-red/web-noise-suppressor';
 import worklet from '@sapphi-red/web-noise-suppressor/gtcrnWorklet.js?url';
 // As text in this chunk: the content policy lets the page fetch nothing.
 import model from '@sapphi-red/web-noise-suppressor/gtcrn.wasm?url&inline';
+import { played } from './connect.ts';
 import { rate } from './ogg.ts';
 
 /** 1530 samples stay in the filter, 32 ms, and `tap` hands over only whole blocks of 960. */
-const held = 2560 / rate;
+export const held = 2560 / rate;
 
 const pause = () => new Promise((done) => setTimeout(done, 5));
 
@@ -60,7 +61,7 @@ export async function noiseFilter(
     silence.connect(filter);
     silence.start();
     tone.stop();
-    await drained(context);
+    await played(context, held);
     check();
     return filter;
   } catch (error) {
@@ -70,12 +71,4 @@ export async function noiseFilter(
     low.disconnect();
     filter.disconnect(heard);
   }
-}
-
-/** Waits for the end of the voice, which is still inside the filter. */
-export async function drained(context: BaseAudioContext): Promise<void> {
-  const end = context.currentTime + held;
-  // A context that stopped gives nothing more.
-  while (context.state === 'running' && context.currentTime < end)
-    await pause();
 }

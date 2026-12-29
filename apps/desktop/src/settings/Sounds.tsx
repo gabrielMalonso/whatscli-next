@@ -34,6 +34,7 @@ function useListening(microphone: string) {
     let gone = false;
     let lost = false;
     let close: Close | null = null;
+    const givenUp = new AbortController();
     const read = async () => {
       // A list that fails says nothing of the microphone that is open.
       const found = await microphones().catch(() => null);
@@ -47,17 +48,21 @@ function useListening(microphone: string) {
     };
     const start = async () => {
       // As the microphone hears it.
-      const opened = await openMicrophone(false, {
-        packet: () => {},
-        level: (level) => {
-          if (!gone) setLevel(level);
+      const opened = await openMicrophone(
+        false,
+        {
+          packet: () => {},
+          level: (level) => {
+            if (!gone) setLevel(level);
+          },
+          lost: () => {
+            lost = true;
+            failed(null);
+            void close?.();
+          },
         },
-        lost: () => {
-          lost = true;
-          failed(null);
-          void close?.();
-        },
-      });
+        givenUp.signal,
+      );
       if (gone || lost) return void opened();
       close = opened;
       setProblem(null);
@@ -70,6 +75,7 @@ function useListening(microphone: string) {
     devices?.addEventListener('devicechange', onChange);
     return () => {
       gone = true;
+      givenUp.abort();
       devices?.removeEventListener('devicechange', onChange);
       void close?.();
     };
