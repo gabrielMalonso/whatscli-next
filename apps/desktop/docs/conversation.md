@@ -29,6 +29,7 @@ A click on the bar of a chat opens a panel beside it, and the magnifying glass t
 
 - **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
 - **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
+- **A message of yours in a group**, from "Dados da mensagem" in its menu: "Lida por 2" and "Entregue a 3". These are the people that the account saw receive and read it ([`receipts`](../../../docs/user/output.md)), and the panel says so: nobody knows how many there are, so the ticks never say that everyone read it. The numbers change while the panel is open, if the message is among the newest or near what is on screen.
 - **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
 
 What the runtime does not give is not there: photos of people, groups in common, and changing anything.
@@ -54,13 +55,27 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
 
-## Photos and documents
+## Forwarding
 
-"+" beside the text box asks for photos or for a document, and `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
+"Encaminhar", in the menu of a message, opens a window to choose up to five chats, as WhatsApp does, and optionally write a text. `src/forward` holds it; the bridge asks the runtime for [`forward`](../../../docs/internals/overview.md), which sends the stored content again with a new message ID.
 
-- **Nothing leaves when a file is chosen.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. A caption does not ask for automatic corrections: on macOS, one that waits takes the click that chooses another file. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
+- **Only the account of the message.** The window lists its chats and no others, also in "Todas", where it says which account that is. The recent chats come first; a search goes through all of them, by name or number, also the archived ones. Channels and status posts are not there: nobody writes to them from here.
+- **Nothing leaves before the send button**, or Enter in the text. Closing the window forgets what was chosen.
+- **Each chat is an action of its own**, with its own key, one after another. The text goes as a normal message, after the forwarded one and only when that one was sent.
+- **Three ends, as for a text**: forwarded; not forwarded, with the reason; or not confirmed. The last is asked about by its key when the account changes, and never sent again. One chat that fails does not stop the others. A text that did not go is quoted in the notice, so it is not lost.
+- **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. An older runtime does not know the command: the notice says to update it, and nothing was sent.
+- A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app midway leaves the chats not yet asked for without the message, and nothing says so later.
+
+## Photos, videos, audio and documents
+
+"+" beside the text box asks for photos and videos, a document, or audio. Files can also be dropped on the chat, or pasted while it is on screen. `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
+
+- **Nothing leaves when a file is chosen, dropped or pasted.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. A caption does not ask for automatic corrections: on macOS, one that waits takes the click that chooses another file. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
-- **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
+- **A video** goes as it is, not compressed, with a still image of its beginning. It can carry the place where it was filmed, and the preview says so. Only an MP4 that this system plays goes as a video; others, such as the MOV of an iPhone, go as documents, and the preview says why.
+- **An audio** goes as an audio file, never as a voice message, and has no caption. MP3, M4A, AAC, OGG and AMR; others go as documents.
+- **Dropped or pasted**, each file goes as what it is, as from "Fotos e vídeos". A folder does not go. What is copied as words and also as a picture of them is pasted as words. On Linux, WebKitGTK gives the page neither a dropped file nor a pasted picture: there, "+" is the way.
+- **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos e vídeos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.
 - At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.
 
@@ -77,9 +92,9 @@ The files stay in memory only. Those that wait in line end with the app, unsent,
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
 
-- **A message**: six emoji, "Responder", "Copiar", which copies the selected part when there is one, and "Apagar". A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A message**: six emoji, then "Dados da mensagem" ([the panel](#the-panel)), for one of yours in a group, "Responder", "Copiar", which copies the selected part when there is one, ["Encaminhar"](#forwarding), and "Apagar" at the end. A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
-- **"Apagar"** asks first, with "Cancelar" under the keyboard. "Apagar para todos" is there only for the account's own messages of the last 2 days, and "Apagar para mim" for any, except one of another person in a group whose author the runtime knows only by number. The question takes several messages, which go one at a time and are never tried again. Each stays as it is, with "Apagando…", until the runtime reports it: then it shows "Mensagem apagada", or, when it was only for the account, it is gone, also when another device did it. There is no undo.
+- **"Apagar"** asks first, with "Cancelar" under the keyboard. "Apagar para todos" is there only for the account's own messages of the last 2 days, and "Apagar para mim" for any, except one of another person in a group whose author the runtime knows only by number. The question takes several messages, which go one at a time and are never tried again. Each stays as it is, with "Apagando…", until the runtime reports it: then it shows "Mensagem apagada", or, when it was only for the account, it is gone, also when another device did it. There is no undo. Closing the app midway leaves the ones not yet asked for, and nothing says so later.
 - **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
 - **What became of it** shows below the list: a passing word when it was done, and a notice that stays until it is closed when it was refused or not confirmed, also if something else is done meanwhile. Nothing is tried again.
 

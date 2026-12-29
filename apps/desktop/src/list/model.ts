@@ -299,7 +299,7 @@ export class ListModel {
         ),
       ];
     }
-    const matching = this.matching(pool.rows);
+    const found = matching(pool.rows, this.searchText);
     const state = {
       short: `Digite ao menos ${searchMinimum} letras.`,
       waiting: 'Procurando…',
@@ -309,8 +309,8 @@ export class ListModel {
     }[this.searching];
     return [
       { type: 'heading', key: 'heading:chats', text: 'Conversas' },
-      ...chats(matching),
-      ...(matching.length || pool.failed
+      ...chats(found),
+      ...(found.length || pool.failed
         ? []
         : [
             note(
@@ -329,17 +329,6 @@ export class ListModel {
       })),
       ...(state ? [note('found', state, this.searching !== 'done')] : []),
     ];
-  }
-
-  private matching(rows: readonly ChatRow[]): ChatRow[] {
-    const query = plainSearch(this.searchText);
-    const digits = query.replace(/\D/g, '');
-    const number = /^[\d\s+().-]+$/.test(query) || digits.length > 3;
-    return rows.filter(
-      ({ title, phone }) =>
-        plainSearch(title).includes(query) ||
-        (number && !!digits && !!phone?.includes(digits)),
-    );
   }
 
   /** The chat of a found message. Before it is read, nothing is said about its name. */
@@ -556,6 +545,18 @@ export class ListModel {
       ],
     };
   }
+}
+
+/** The chats with this in their name or number, without regard to accents. */
+export function matching(rows: readonly ChatRow[], text: string): ChatRow[] {
+  const query = plainSearch(text);
+  const digits = query.replace(/\D/g, '');
+  const number = /^[\d\s+().-]+$/.test(query) || digits.length > 3;
+  return rows.filter(
+    ({ title, phone }) =>
+      plainSearch(title).includes(query) ||
+      (number && !!digits && !!phone?.includes(digits)),
+  );
 }
 
 type Place = Pick<ListModel, 'items' | 'cursor' | 'opened' | 'searchText'>;

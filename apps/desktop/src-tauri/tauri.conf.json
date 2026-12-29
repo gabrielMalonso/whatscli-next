@@ -20,7 +20,8 @@
         "minHeight": 320,
         "theme": "Dark",
         "backgroundColor": "#161717",
-        "incognito": true
+        "incognito": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

@@ -63,12 +63,14 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         "command": "mark-read", "key": key(4), "jid": "900000001@lid", "value": false,
         "ifLatestIncoming": null,
     });
+    let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
+    let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
     let everyone = json!({
-        "command": "delete", "key": key(5), "jid": JID, "for": "everyone", "waitAckMs": 5000,
+        "command": "delete", "key": key(6), "jid": JID, "for": "everyone", "waitAckMs": 5000,
         "target": { "id": "M2", "fromMe": true },
     });
     let here = json!({
-        "command": "delete", "key": key(6), "jid": JID, "target": target, "for": "me",
+        "command": "delete", "key": key(7), "jid": JID, "target": target, "for": "me",
     });
     let good = [
         send("oi"),
@@ -77,6 +79,12 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(without(react.clone(), "emoji"), "remove", json!(true)),
         archive.clone(),
         mark.clone(),
+        forward.clone(),
+        with(
+            forward.clone(),
+            "source",
+            with(source.clone(), "participant", json!(JID)),
+        ),
         everyone.clone(),
         here.clone(),
     ];
@@ -109,6 +117,16 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         // Without the guard, a message nobody saw could be archived or marked.
         without(archive, "ifLatestIncoming"),
         without(mark, "ifLatestIncoming"),
+        // A message of nowhere, of the status posts, or with words of the app's own.
+        with(forward.clone(), "source", without(source.clone(), "jid")),
+        with(
+            forward.clone(),
+            "source",
+            with(source.clone(), "jid", json!("status@broadcast")),
+        ),
+        with(forward.clone(), "source", with(source, "id", json!(""))),
+        with(forward.clone(), "text", json!("oi")),
+        with(forward, "jid", json!("status@broadcast")),
         // Nobody deletes for others what another person wrote, or without saying for whom.
         with(everyone.clone(), "target", target),
         without(everyone.clone(), "for"),
@@ -300,4 +318,78 @@ async fn a_message_without_an_answer_is_found_in_the_history_later() {
     let request = json!({ "command": "request", "key": key(1) });
     let record = app.call(ONE, request).await.unwrap();
     assert_eq!(record["messageId"], rows[0]["id"]);
+}
+
+fn forward(id: &str) -> Value {
+    json!({
+        "command": "forward", "key": key(9), "jid": JID,
+        "source": { "jid": "120363000000001000@g.us", "id": id, "fromMe": false },
+    })
+}
+
+/// It waits while a file is on its way there, and only the runtime's word says that nothing left.
+#[tokio::test]
+async fn a_forward_waits_its_turn_and_says_what_the_runtime_lacks() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let busy = Arc::new(Mutex::new(2));
+    let left = busy.clone();
+    let seen = runtime(
+        &directory,
+        Arc::new(move |request| {
+            let refuse = |code: &str, details: Value| {
+                line(json!({
+                    "id": request["id"], "ok": false, "code": code, "error": "x", "details": details,
+                }))
+            };
+            match request["source"]["id"].as_str() {
+                Some("OCUPADO") if *left.lock().unwrap() > 0 => {
+                    *left.lock().unwrap() -= 1;
+                    refuse(
+                        "PRECONDITION_FAILED",
+                        json!({ "reason": "too-many-uploads" }),
+                    )
+                }
+                Some("ANTIGO") => refuse("INVALID_ARGUMENT", Value::Null),
+                Some("FIGURINHA") => refuse(
+                    "PRECONDITION_FAILED",
+                    json!({ "reason": "not-forwardable" }),
+                ),
+                Some("NAO-SUBIU") => line(json!({
+                    "id": request["id"], "ok": true, "pid": 1, "connection": "open",
+                    "data": { "attempt": "uncertain", "notSent": "upload-failed" },
+                })),
+                Some("FECHOU") => Some(Vec::new()),
+                _ => answer(request, ONE, 1),
+            }
+        }),
+    );
+    let mut app = App::start(vec![local(ONE, &directory)], options());
+    app.until_status(ONE, Status::Connected).await;
+    assert!(app.act(ONE, forward("OCUPADO")).await.is_ok());
+    let asked = || {
+        let seen = seen.lock().unwrap();
+        seen.iter().filter(|command| *command == "forward").count()
+    };
+    assert_eq!(asked(), 3);
+    for (id, code, sent, reason) in [
+        ("ANTIGO", "FORWARD_OUTDATED", Sent::No, None),
+        (
+            "FIGURINHA",
+            "PRECONDITION_FAILED",
+            Sent::No,
+            Some("not-forwardable"),
+        ),
+        ("NAO-SUBIU", "SEND_NOT_UPLOADED", Sent::No, None),
+        ("FECHOU", "NOT_RUNNING", Sent::Unknown, None),
+    ] {
+        let failed = app.act(ONE, forward(id)).await.unwrap_err();
+        assert_eq!(
+            (failed.fault.code(), failed.sent, failed.reason),
+            (code, sent, reason),
+            "{id}"
+        );
+    }
+    // None of them was asked again.
+    assert_eq!(asked(), 7);
 }

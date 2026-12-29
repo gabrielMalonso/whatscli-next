@@ -56,6 +56,14 @@ test('a message keeps the chat it came from, and is told apart by author', () =>
   assert.equal(new Set([joined!.key, plain!.key, own!.key]).size, 3);
 });
 
+test('who received a message is unknown without receipts, and not nobody', () => {
+  const receipts = { delivered: 3, read: 0 };
+  assert.deepEqual(
+    read({ id: 'a' }, { id: 'b', receipts }).map((message) => message.receipts),
+    [null, receipts],
+  );
+});
+
 test('only an answer with messages is accepted', () => {
   assert.throws(() => readMessages({}, chat));
   assert.throws(() => readMessages([1], chat));

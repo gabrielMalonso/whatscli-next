@@ -99,6 +99,7 @@ export class Doing {
   private deletions: ReadonlySet<string> = new Set();
   private readonly marking = new Set<string>();
   private said: { readonly text: string } | null = null;
+  private busy: string | null = null;
   private troubles: readonly string[] = [];
 
   constructor(act: Act, account: string) {
@@ -117,8 +118,8 @@ export class Doing {
   /** The same map until something changes. */
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
   readonly deleting = (): ReadonlySet<string> => this.deletions;
-  /** What was just done. It passes by itself. */
-  readonly word = (): string | null => this.said?.text ?? null;
+  /** What was just done, which passes by itself, or what is being done. */
+  readonly word = (): string | null => this.said?.text ?? this.busy;
   /** What was refused or not confirmed. Each stays until the owner closes them. */
   readonly problems = (): readonly string[] => this.troubles;
 
@@ -130,6 +131,18 @@ export class Doing {
   readonly warn = (text: string): void => {
     // Last, also when it was there already.
     this.troubles = [...this.troubles.filter((item) => item !== text), text];
+    this.changed();
+  };
+
+  /** It is no longer true. */
+  readonly withdraw = (text: string): void => {
+    this.troubles = this.troubles.filter((item) => item !== text);
+    this.changed();
+  };
+
+  /** Something that takes a while, until null. */
+  readonly during = (text: string | null): void => {
+    this.busy = text;
     this.changed();
   };
 

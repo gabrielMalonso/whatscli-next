@@ -40,6 +40,12 @@ pub enum ActionCommand {
         remove: Option<bool>,
         wait_ack_ms: u32,
     },
+    /// Sends the content of a stored message again, to one chat of the same account.
+    Forward {
+        key: String,
+        jid: String,
+        source: Source,
+    },
     /// Deletes a stored message, for everyone in the chat or only on the account's devices.
     Delete {
         key: String,
@@ -77,6 +83,17 @@ pub enum Whom {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Selector {
+    id: String,
+    from_me: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    participant: Option<String>,
+}
+
+/// One exact message, and the chat that stores it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Source {
+    jid: String,
     id: String,
     from_me: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,6 +139,7 @@ impl ActionCommand {
                         _ => false,
                     },
             ),
+            Self::Forward { key, jid, source } => (key, jid, source.valid()),
             Self::Delete {
                 key,
                 jid,
@@ -162,6 +180,14 @@ impl ActionCommand {
 impl Selector {
     pub(crate) fn valid(&self) -> bool {
         valid_id(&self.id) && self.participant.as_deref().is_none_or(valid_chat)
+    }
+}
+
+impl Source {
+    fn valid(&self) -> bool {
+        valid_chat(&self.jid)
+            && valid_id(&self.id)
+            && self.participant.as_deref().is_none_or(valid_chat)
     }
 }
 
@@ -255,7 +281,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 21] = [
+const REASONS: [&str; 30] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -273,6 +299,15 @@ const REASONS: [&str; 21] = [
     "upload-stalled",
     "upload-mismatch",
     "unsupported-media-type",
+    "not-forwardable",
+    "view-once",
+    "source-changed",
+    "media-not-brought",
+    "media-expired",
+    "media-unavailable",
+    "media-reupload-timeout",
+    "media-stalled",
+    "media-too-large",
     "runtime-stopping",
     "not-own-message",
     "not-deletable",

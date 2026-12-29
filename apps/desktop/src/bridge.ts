@@ -62,6 +62,8 @@ export type ActionCommand = { key: string; jid: string } & (
       remove?: true;
       waitAckMs: number;
     }
+  /** To a chat of the same account, from any chat of it. */
+  | { command: 'forward'; source: Selector & { jid: string } }
   /** For everyone, only an own message, and it waits for WhatsApp to accept it. */
   | {
       command: 'delete';
@@ -88,7 +90,7 @@ export const isChange = (
 export type FileRequest = {
   key: string;
   jid: string;
-  kind: 'image' | 'document';
+  kind: 'image' | 'video' | 'audio' | 'document';
   /** Only of a document. */
   fileName?: string;
   mimetype?: string;
@@ -96,6 +98,8 @@ export type FileRequest = {
   quote?: Selector;
   width?: number;
   height?: number;
+  /** Of a video or an audio, whole. */
+  seconds?: number;
   thumbnail?: string;
 };
 /** How many bytes left, then that all did, then that WhatsApp has them. */

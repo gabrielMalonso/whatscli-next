@@ -57,6 +57,7 @@ impl World {
         match request["command"].as_str() {
             Some("send") => self.send(request),
             Some("react") => self.react(request),
+            Some("forward") => self.forward(request),
             Some("delete") => self.delete_asked(request),
             _ => self.mark(request),
         }

@@ -6,7 +6,7 @@ import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import { parseInline } from './format.ts';
-import { clock, kindOf, mediaKind, size } from './message.ts';
+import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { Text, inline, useNames } from './Text.tsx';
 
@@ -98,10 +98,7 @@ function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
       <span className="aside">
-        <Icon name="blocked" />{' '}
-        {message.deletion === 'chat-delete-boundary'
-          ? 'Conteúdo indisponível'
-          : 'Mensagem apagada'}
+        <Icon name="blocked" /> {goneText(message.deletion)}
       </span>
     );
   if (kindOf(message) === 'waiting')
@@ -123,7 +120,8 @@ function Body({ message }: { message: Message }) {
 /** The bubble around a photo, sticker or audio. */
 function bubbleOf(message: Message): string {
   const kind = onItsWay(message)
-    ? message.contentType === 'imageMessage'
+    ? message.contentType === 'imageMessage' ||
+      message.contentType === 'videoMessage'
       ? 'photo'
       : 'document'
     : inPlace(message);
