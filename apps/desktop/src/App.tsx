@@ -11,7 +11,7 @@ import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
-import { typeInto } from './conversation/typing.ts';
+import { giveBack, typeInto } from './conversation/typing.ts';
 import type { Writing, Writings } from './conversation/writing.ts';
 import type { Shipping, Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
@@ -130,9 +130,12 @@ function Details({ account }: { account: AccountView }) {
 
 /**
  * Gives the text box the keyboard, to continue a kept draft from its end. The order matters:
- * in some WebKits, moving the caret of a box that has no keyboard takes it.
+ * in some WebKits, moving the caret of a box that has no keyboard takes it. Files that wait in
+ * the chat cover the box, and get the keyboard instead.
  */
 function write(box: HTMLTextAreaElement): void {
+  if (box.closest('[inert]'))
+    return giveBack(box.closest<HTMLElement>('.conversation')!);
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
 }

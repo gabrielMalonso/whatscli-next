@@ -91,9 +91,16 @@ export const giveBack = (conversation: HTMLElement): void =>
     conversation.querySelector<HTMLElement>('.tray textarea') ??
     conversation.querySelector<HTMLElement>('.tray, .composer textarea')
   )?.focus({ preventScroll: true });
-/** Something covers the conversation: no key may reach what nobody sees in it. */
+/**
+ * Something covers the conversation: no key may reach what nobody sees in it. A dialog of it
+ * stays in sight.
+ */
 export function takeAway(conversation: HTMLElement): void {
   const active = document.activeElement;
-  if (active instanceof HTMLElement && conversation.contains(active))
+  if (
+    active instanceof HTMLElement &&
+    conversation.contains(active) &&
+    !active.closest('dialog')
+  )
     active.blur();
 }

@@ -64,10 +64,21 @@ scenario(
       ['document', 'mapa.txt', undefined],
     );
 
-    // A file that comes while the person writes elsewhere does not take the keyboard: the next
-    // Enter would send it.
+    // Another chat can be opened meanwhile. Back, the files have the keyboard.
     await choose(page, 'Escolher documentos', ['carta.txt']);
     await page.find('button', 'Enviar 1');
+    await openChat(page, 'Clube do Balão');
+    await page.type('Oi');
+    await openChat(page, 'Capitão Cenoura');
+    await page.type('De ontem');
+    assert.equal(
+      await page.run(() => (document.activeElement as HTMLInputElement).value),
+      'De ontem',
+    );
+    // With room for the panel beside the conversation.
+    await page.resize(1300, 800);
+    // A file that comes while the person writes elsewhere does not take the keyboard: the next
+    // Enter would send it.
     await page.click('button', 'Buscar na conversa');
     await page.type('ma');
     await choose(page, 'Escolher fotos', ['praia.png']);
