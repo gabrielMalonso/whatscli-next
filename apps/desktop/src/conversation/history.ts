@@ -22,7 +22,7 @@ const pageLimit = 20;
 /** A longer one would end at once. */
 const longestTimer = 2 ** 31 - 1;
 
-export type Chat = {
+type Chat = {
   name: string | null;
   archived: boolean;
   /** Both identifiers of a proven person, whose two chats the runtime reads as one. */

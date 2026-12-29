@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   process.stderr.write(encode(errorResponse(error)) + '\n');
   process.exitCode = 1;
 });

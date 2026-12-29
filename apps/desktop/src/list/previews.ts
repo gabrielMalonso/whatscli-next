@@ -34,7 +34,7 @@ export type Brief = {
   pins: boolean;
 };
 /** `target` is null when no loaded message proves what the reaction was for. */
-export type Reaction = {
+type Reaction = {
   fromMe: boolean;
   participant: string | null;
   emoji: string | null;

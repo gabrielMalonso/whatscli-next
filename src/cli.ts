@@ -210,4 +210,4 @@ function finish(result: Record<string, unknown>, error?: unknown): void {
 }
 main()
   .then(finish)
-  .catch((error) => finish(errorResponse(error), error));
+  .catch((error: unknown) => finish(errorResponse(error), error));

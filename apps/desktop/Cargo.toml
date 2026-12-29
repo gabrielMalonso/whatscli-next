@@ -26,6 +26,7 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
+allow_attributes_without_reason = "deny"
 
 [profile.release]
 codegen-units = 1

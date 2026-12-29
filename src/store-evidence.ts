@@ -697,7 +697,7 @@ export class ReadEvidence {
           GROUP BY 1,2`,
         )
         .all(JSON.stringify([...own.keys()])))
-        known.set(`${row.jid} ${row.id}`, Number(row.sequence));
+        known.set(`${String(row.jid)} ${String(row.id)}`, Number(row.sequence));
 
     for (const { jid, attempt, range, response, linked } of reads) {
       if (doubts.has(jid)) continue;

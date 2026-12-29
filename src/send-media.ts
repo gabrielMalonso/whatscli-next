@@ -103,7 +103,7 @@ export function fileContent(
       ...(command.pages ? { pageCount: command.pages } : {}),
     },
   }[media];
-  // The SDK takes null for "not known"; its types only know a missing value.
+  // eslint-disable-next-line no-restricted-syntax -- The SDK takes null for "not known"; its types only know a missing value.
   return {
     ...content,
     ...forwardContext(command),

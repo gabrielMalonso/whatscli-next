@@ -265,7 +265,7 @@ export async function runDaemon(
       }
     })();
     if (reason !== 'startup-failed') settleStopped(reason, stopping);
-    stopping.catch((error) => {
+    stopping.catch((error: unknown) => {
       writeDiagnostic({
         ...errorSummary(error),
         level: 'lifecycle',
@@ -389,7 +389,7 @@ if (
     }
   })()
 )
-  main().catch((error) => {
+  main().catch((error: unknown) => {
     writeDiagnostic(errorSummary(error));
     process.exitCode = 1;
   });
