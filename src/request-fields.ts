@@ -74,6 +74,7 @@ export function exactMessage(value: unknown, label: string): MessageSelector {
   };
 }
 
+/** A message ID, or null for none. */
 export function messageSelector(value: unknown, label: string): string | null {
   if (
     value !== null &&
