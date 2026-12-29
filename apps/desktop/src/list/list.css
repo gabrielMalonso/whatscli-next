@@ -347,27 +347,6 @@
   color: var(--text-soft);
 }
 
-.full {
-  max-width: var(--list-width);
-  margin: auto;
-  padding: var(--space-large);
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-large);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.full button {
-  display: block;
-  margin: var(--space-large) 0 0 auto;
-  padding: var(--space) var(--space-large);
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--good);
-  color: var(--background);
-  font: inherit;
-}
-
 /* Unread: a number as in WhatsApp, or only a mark when the runtime does not know how many. */
 .mark {
   align-self: center;

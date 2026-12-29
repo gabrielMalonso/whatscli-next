@@ -315,12 +315,13 @@ export class ListModel {
     if (!pool) {
       const first = this.first;
       const waits =
-        this.filter !== 'archived' && !pinned.known && !pinned.failed;
+        (this.filter !== 'archived' && !pinned.known && !pinned.failed) ||
+        (!pages.known && !pages.failed);
       const above = new Set(first.flatMap(({ jids }) => jids));
       const rest = pages.rows.filter(
         ({ jids }) => !jids.some((jid) => above.has(jid)),
       );
-      // Until both are read, a pinned chat would jump to the top.
+      // Until both are read, a pinned chat would jump, or look like the only one.
       if (!waits && first.length + rest.length)
         return [...chats(first, true), ...chats(rest)];
       // The problem has its own place.

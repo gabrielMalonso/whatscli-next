@@ -73,6 +73,7 @@ export class Doing {
   private said: { readonly text: string; readonly undo?: () => void } | null =
     null;
   private busy: string | null = null;
+  private noRoom = false;
   private troubles: readonly string[] = [];
 
   constructor(act: Act, account: string) {
@@ -94,6 +95,12 @@ export class Doing {
   readonly word = (): string | null => this.said?.text ?? this.busy;
   /** What takes back what `word` says, when something does. */
   readonly undo = (): (() => void) | null => this.said?.undo ?? null;
+  /** WhatsApp keeps no more pinned chats than there are, until the owner closes that. */
+  readonly full = (): boolean => this.noRoom;
+  readonly closeFull = (): void => {
+    this.noRoom = false;
+    this.changed();
+  };
   /** What was refused or not confirmed. Each stays until the owner closes them. */
   readonly problems = (): readonly string[] => this.troubles;
 
@@ -227,24 +234,28 @@ export class Doing {
 
   /**
    * Pins a chat at the top of the list, or unpins it, which can be undone for a moment. `ended`
-   * hears whether WhatsApp has no room for one more.
+   * hears when something may have changed.
    */
   async pin(
     chat: ChatRow,
     value: boolean,
     online: boolean,
-    ended: (full: boolean) => void,
+    ended: () => void,
   ): Promise<void> {
     const { jid, jids, title } = chat;
     const verb = `${value ? 'fixar' : 'desafixar'} “${title}”`;
     if (!this.begins(chat, verb, online)) return;
-    let full = false;
     const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
     const answer = await this.ask(
       { command: 'pin', key: newKey(), jid, value },
       verb,
       unconfirmed,
-      ({ reason }) => (full = reason === 'too-many-pinned'),
+      ({ reason }) => {
+        if (reason !== 'too-many-pinned') return false;
+        this.noRoom = true;
+        this.changed();
+        return true;
+      },
     );
     for (const item of jids) this.marking.delete(item);
     if (answer) {
@@ -260,7 +271,7 @@ export class Doing {
           void this.pin(chat, true, true, ended);
         });
     }
-    ended(full);
+    ended();
   }
 
   /**

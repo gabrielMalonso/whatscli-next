@@ -227,9 +227,7 @@ test('a mark names the newest message its row showed, and is asked once', async 
 
 test('a chat is pinned once, unpinning can be undone, and a fourth is told apart', async () => {
   const { doing, asked, answers } = setup();
-  const heard: boolean[] = [];
-  const pin = (value: boolean) =>
-    doing.pin(row(), value, true, (full) => heard.push(full));
+  const pin = (value: boolean) => doing.pin(row(), value, true, () => {});
   const matched = { appStateResponse: { status: 'version-matched' } };
   const first = pin(true);
   await pin(true);
@@ -263,7 +261,9 @@ test('a chat is pinned once, unpinning can be undone, and a fourth is told apart
     reason: 'too-many-pinned',
   });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(heard, [false, false, true]);
+  assert.equal(doing.full(), true);
+  doing.closeFull();
+  assert.equal(doing.full(), false);
   assert.deepEqual(doing.problems(), []);
 
   const old = pin(true);

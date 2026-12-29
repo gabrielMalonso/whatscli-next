@@ -17,7 +17,6 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
-import { Full } from './Full.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
@@ -163,12 +162,11 @@ export function List({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [full, setFull] = useState(false);
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
-    const items = chatItems(item.chat, part, () => setFull(true));
+    const items = chatItems(item.chat, part);
     if (items.length) setMenu({ items, at });
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -384,14 +382,6 @@ export function List({
           })}
         </div>
       </div>
-      {full && (
-        <Full
-          onClose={() => {
-            setFull(false);
-            box.current?.focus();
-          }}
-        />
-      )}
       {menu && (
         <Menu
           label="Conversa"
@@ -444,11 +434,7 @@ function Missing({ parts }: { parts: readonly Part[] }) {
   );
 }
 
-function chatItems(
-  chat: ChatRow,
-  { account, model, doing }: Part,
-  onFull: () => void,
-): MenuItem[] {
+function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
@@ -464,10 +450,7 @@ function chatItems(
             icon: pinned ? 'unpin' : 'pin',
             label: pinned ? 'Desafixar conversa' : 'Fixar conversa',
             run: () =>
-              void doing.pin(chat, !pinned, online, (full) => {
-                model.change();
-                if (full) onFull();
-              }),
+              void doing.pin(chat, !pinned, online, () => model.change()),
           },
         ]
       : [];
