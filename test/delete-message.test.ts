@@ -291,6 +291,41 @@ test('the acceptance wait also serves a deletion', async () => {
   }
 });
 
+test('a forward can be deleted, and a deleted message can no longer be forwarded', async () => {
+  const f = fixture({ seed });
+  const forward = (key: string, id: string, fromMe: boolean) =>
+    f.send({
+      command: 'forward',
+      key,
+      jid: lid,
+      source: { jid: lid, id, fromMe },
+    });
+  try {
+    const { messageId } = await forward('forward-1', 'theirs', false);
+    f.ack(lid, messageId!);
+    const sent = messageId!;
+    assert.deepEqual(await shown(f, lid, sent), [
+      'Fictional theirs',
+      'unknown',
+      null,
+    ]);
+    const deletion = await f.send(
+      remove({ target: { id: sent, fromMe: true } }),
+    );
+    // Until the server accepts it, the message is still there to forward.
+    await forward('forward-2', sent, true);
+    f.ack(lid, deletion.messageId!);
+    assert.deepEqual(await shown(f, lid, sent), gone);
+    await assert.rejects(forward('forward-3', sent, true), refusal());
+    assert.equal(await f.request('forward-3'), null);
+    // The source of the forward stays.
+    assert.equal((await shown(f, lid, 'theirs'))[0], 'Fictional theirs');
+    assert.equal(f.sends.length, 3);
+  } finally {
+    await f.close();
+  }
+});
+
 test('a deletion names one exact message and says for whom', () => {
   const command = remove() as unknown as Record<string, unknown>;
   assert.deepEqual(parseCommand(command), command);
