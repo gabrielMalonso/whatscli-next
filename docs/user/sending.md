@@ -30,9 +30,9 @@ A receipt can name one device of the person (WhatsApp Web, for example); it coun
 
 ## Quoted replies (`send --quote-id`)
 
-- Pass `--quote-id ID --quote-from-me true|false` (add `--quote-participant JID` for groups, even for own messages). Text-only replies; same exact stored conversation only.
+- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies; same exact stored conversation only.
 - Target must have nonempty observed text or caption (`<= 64 KiB` UTF-8). Deleted, empty, audio/sticker/card, or cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
-- Your own messages can be quoted too. The quote names the account as WhatsApp does in that conversation: its LID in a LID chat, its number in a chat stored under the number, and in a group the identity the message is stored with.
+- Your own messages can be quoted too, without naming the author. The quote names the account as WhatsApp does: by its LID in a LID chat, by its number in a chat stored under the number. For a group the runtime asks WhatsApp which of the two it uses, and refuses with `group-not-verified` when it gets no answer.
 
 ## Reactions (`react`)
 

@@ -12,12 +12,17 @@ import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
 import { perform as performOperation } from './operations.js';
-import type { Command } from './protocol.js';
+import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
-import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
+import {
+  checkReactionGroup,
+  reactionKey,
+  reactionTarget,
+  readGroup,
+} from './reaction.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
-import type { RequestRecord, Store } from './store.js';
+import type { Operation, RequestRecord, Store } from './store.js';
 
 /** What became of one execution, for its observability record. */
 type Execution = { invoked: boolean; replay: boolean };
@@ -132,6 +137,22 @@ export function chatWrites({
       };
     },
   };
+  /** Selects the quoted message; for an own one in a group, asks how the group names people. */
+  function quotePreparation(
+    jid: string,
+    ref: MessageSelector,
+    operation: Operation,
+  ) {
+    let byLid = false;
+    const quote = () => prepareQuote(store, jid, ref, me(), byLid);
+    if (!ref.fromMe || !jid.endsWith('@g.us')) return { quote };
+    const prepare = async () => {
+      quote();
+      byLid = (await readGroup(connected(), jid)).addressingMode === 'lid';
+      return operation;
+    };
+    return { quote, prepare };
+  }
   function validateTarget(named: string, sending = false): void {
     if ((requireAllowedJid || allowedJid !== undefined) && named !== allowedJid)
       throw new CommandError(
@@ -195,16 +216,17 @@ export function chatWrites({
     switch (command.command) {
       case 'send': {
         const quote = command.quote;
+        const operation = {
+          kind: 'send' as const,
+          jid: command.jid,
+          text: command.text,
+          ...(quote ? { quote } : {}),
+        };
         return perform(
           state,
           store,
           command.key,
-          {
-            kind: 'send',
-            jid: command.jid,
-            text: command.text,
-            ...(quote ? { quote } : {}),
-          },
+          operation,
           () => validateTarget(command.jid, true),
           async (messageId, destination, record) => {
             if (!messageId) throw new Error('Missing persisted message ID');
@@ -223,7 +245,7 @@ export function chatWrites({
           quote
             ? {
                 ...sendPreparation,
-                quote: () => prepareQuote(store, command.jid, quote, me()),
+                ...quotePreparation(command.jid, quote, operation),
               }
             : sendPreparation,
         );

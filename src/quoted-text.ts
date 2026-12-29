@@ -38,38 +38,55 @@ export function sameSelector(
         a.participant === b.participant;
 }
 
+const withoutDevice = (jid: string) => receiptUserJid(jid) ?? jid;
+
 /** Select current visible content only. Never read deletion audit, nested quotes or identity aliases. */
 export function prepareQuote(
   store: Store,
   jid: string,
   ref: MessageSelector,
   me: Pick<Contact, 'id' | 'lid'> | undefined,
+  /** The group names its people by LID. */
+  groupByLid = false,
 ): QuoteSnapshot {
-  if (jid.endsWith('@g.us') && !ref.participant)
+  const group = jid.endsWith('@g.us');
+  if (group && !ref.fromMe && !ref.participant)
     throw new CommandError(
       'PRECONDITION_FAILED',
       'A quote in a group requires the exact stored participant',
     );
-  const target = store.locateMessage({ jid, ...ref });
+  const { id, fromMe } = ref;
+  // An own message needs no author: there is only one.
+  const target = store.locateMessage({
+    jid,
+    id,
+    fromMe,
+    ...(!fromMe && ref.participant ? { participant: ref.participant } : {}),
+  });
   // Group history sync can carry the author only on the message, not its key.
-  const participant = messageParticipant(target);
+  const stored = messageParticipant(target);
+  // The SDK stores our own group sends with this device's suffix.
+  const participant = fromMe && stored ? withoutDevice(stored) : stored;
   // Only direct chats can lack a separate author. Preserve the stored participant as evidence.
   const authorParticipant =
-    (isPn(jid) || isLid(jid)) && participant === '' ? null : participant;
+    participant === '' && (fromMe || !group) ? null : participant;
   const pn = me?.id ? receiptUserJid(me.id) : undefined;
   const lid = me?.lid ? receiptUserJid(me.lid) : undefined;
   let author: string;
   if (ref.fromMe) {
-    // The account's identity in this chat: its LID in a LID chat, else its number. In a group,
-    // the one the message is stored with.
-    const byLid =
-      isLid(jid) ||
-      (jid.endsWith('@g.us') && lid !== undefined && authorParticipant === lid);
+    // As WhatsApp does: the account's LID in a LID chat or group, else its number.
+    const byLid = isLid(jid) || (group && groupByLid);
     const self = byLid ? lid : pn;
+    // In a group the message can be stored with the other identity.
+    const own = (author: string | null | undefined) =>
+      author == null ||
+      author === self ||
+      (group && [pn, lid].includes(author));
     if (
       !self ||
       !(byLid ? isLid(self) : isPn(self)) ||
-      (authorParticipant !== null && authorParticipant !== self)
+      !own(authorParticipant) ||
+      !own(ref.participant)
     ) {
       throw new CommandError(
         'PRECONDITION_FAILED',
