@@ -104,4 +104,6 @@ Refusals carry a stable `details.reason`, and `details.next` when there is a com
 | `media-stalled`                | Code `TIMEOUT`; `download`: WhatsApp stopped sending the file for 60 s; try again with a new `--out`                                                                |
 | `media-unavailable`            | Code `UNKNOWN`; `download`: WhatsApp no longer has the file and the phone could not send it again; no next step                                                     |
 
+`status` shows `data.media` only when [kept media](sending.md#kept-media) stopped arriving by itself: tell the person, who may need to free disk space.
+
 See [chat state](chat-state.md), [history](history.md), [runtime](../operations/runtime.md), and [backup](../operations/backup.md).

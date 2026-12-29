@@ -10,6 +10,7 @@ import {
 import type { RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
+import { Avatar } from '../list/Avatar.tsx';
 import { hue, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import { quickEmoji, reactable, sameEmoji } from '../actions/doing.ts';
@@ -336,16 +337,24 @@ function Open({
       }}
     >
       <header>
-        <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
-          <bdi>{title}</bdi>
-        </h2>
-        {detail && <span className="detail">{detail}</span>}
-        {view.chat?.archived && <span className="detail">arquivada</span>}
-        {view.loaded && !people.agentsKnown && (
-          <span className="detail">
-            ainda não se sabe quais mensagens são de agentes
-          </span>
-        )}
+        <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />
+        <div className="who">
+          <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
+            <bdi>{title}</bdi>
+          </h2>
+          <div className="more-of-it">
+            {detail && <span className="detail">{detail}</span>}
+            {view.chat?.archived && <span className="detail">arquivada</span>}
+            {view.loaded && !people.agentsKnown && (
+              <span
+                className="detail long"
+                title="Ainda não se sabe quais mensagens são de agentes"
+              >
+                ainda não se sabe quais mensagens são de agentes
+              </span>
+            )}
+          </div>
+        </div>
       </header>
       {strip && (
         <div className="strip" role="status">

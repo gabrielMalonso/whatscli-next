@@ -2,16 +2,22 @@
 
 SQLite belongs exclusively to the single runtime. Responsibilities are split across:
 
-- `store.ts`: the database, its transactions and journal, observations, chat state, intents, and prepared-statement caching. Callers outside use only this class.
+- `store.ts`: the database, its transactions and journal, observations, changes of chat state, intents, and prepared-statement caching. Callers outside use only this class.
 - `store-contacts.ts`: PN/LID mappings, contact names, and the two halves of a person.
-- `store-messages.ts`: one stored message: visibility, deletion, redaction, and edit targets.
+- `store-messages.ts`: stored messages: the pages of a chat, visibility, deletion, redaction, and edit targets.
+- `store-history.ts`: what is built from them: message views, search, arrivals, and mutation ranges.
+- `store-evidence.ts`: what the journal and the stored messages prove, or leave in doubt, about what was read and archived. It writes nothing.
+- `store-chats.ts`: what is answered about a chat: the half that answers, its pending or accepted state, and the `chats` list. It writes nothing.
+- `store-unread.ts`, `store-unread-journal.ts`: the number of unread messages, and what an older build's journal says about it.
+- `store-own-send.ts`: the activity of this CLI's own sends.
+- `store-sql.ts`: SQL that the listings share.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
 - `store-classify.ts`: pure message/incoming/person-message classification helpers.
 - `store-codec.ts`: pinned Baileys protobuf JSON serialization and enum recovery.
 - `auth.ts`: Signal/auth key persistence (batched `getMany` reads and transactional `set` writes).
 
-Each part of the store is a class that receives only the functions it needs, never the `Store` itself.
+The classes in these files receive only the functions they need, never the `Store` itself.
 
 ## Tables, indexes, and query performance
 
@@ -31,7 +37,7 @@ Each part of the store is a class that receives only the functions it needs, nev
 
 A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
 
-- **Active half** (`Store.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
+- **Active half** (`ChatViews.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
 - **State**: `state-order/<jid>` holds, per field, the position of the half's last read or archive change in one sequence over all chats (`state-order-last`). The later half answers; without positions (rows from older builds) the active half does, unless its state is unknown and the other half is unread or not archived. An SDK observation on a PN whose conversation moved to the LID gets a position only when a message caused it (`observationCounts`), and one captured before a newer PN intent gets none.
 - **Listings**: `messages`, `messagesAfter`, `incoming` and `search --jid` read both halves with one `UNION ALL` (`eitherHalf`), so order and pages stay correct. Arrival positions are already one sequence over all chats.
 - **Unread number**: `unread-base/<jid>` is kept per half; the one with the newest position starts one count over both ([number of unread messages](read-unread.md#number-of-unread-messages)).
@@ -42,3 +48,12 @@ A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer`
 ## Schema
 
 Schema version is `PRAGMA user_version=1`. `createSchema()` creates all tables and indexes idempotently on open. Do not edit tables directly; unsupported schema versions fail closed without deleting data.
+
+## Kept media
+
+- **Files** (`media-library.ts`): `media/<2 digits>/<SHA-256>`. A file comes in at `media/incoming/<random>` and gets its name only after the SDK checked its MAC, its SHA-256 is the one the message declares, if it declares one, and it is synced. Leftovers in `incoming/` are removed at the start. Reading checks the whole file first; a damaged one is downloaded again.
+- **`media_files`**: hash, size and time. **`media_messages`**: per message `rowid`, its state, hash, link date, attempts and last HTTP status. The disk is the truth: at each start, files that are missing go back to the queue. The message remembers the hash, so a file that comes back is found at the next start or `download`, without WhatsApp.
+- **Queue** (`media-keeper.ts`): the triggers `media_noted_insert` and `media_noted_update` note a message with a `mediaKey`, or one whose key or link changed, in the transaction that stores it. Receiving does nothing else, a crash loses nothing, and an older build that opens the database keeps noting. Messages from before the triggers are noted once, in slices of `rowid`.
+- **Downloads** run only while connected and after the offline messages arrived: two for what arrives, one for what expires first. HTTP 403, 404 and 410 end as `expired`. Other failures wait 1 min, 10 min, 1 h, 6 h and then a day each; content that does not match its message is given up after 3 tries. HTTP 429, or 3 failures in a row, make the whole queue rest: first 1 min, then 10 min, and after HTTP 429 up to 6 h. Files with fewer attempts go first, so bad ones do not hold the others.
+- **Link date**: the `oe` parameter of the link, in hexadecimal seconds. One before the message or more than a year after it is ignored. A link past its date is not tried. The date is no promise: WhatsApp also refuses links that are still good, which `refused` in `media status` counts.
+- **Same file twice**: a message whose hash, encrypted hash and key all equal those of a kept one needs no download. The hash alone is only what the sender says.

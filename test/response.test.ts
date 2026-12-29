@@ -635,3 +635,16 @@ test('compact status summarizes observability and omits the timed issue history'
   };
   assert.deepEqual(formatResponse('status', stopped), stopped);
 });
+
+test('status shows the kept media only when their keeping paused by itself', () => {
+  const media = { keeping: true, files: 2, bytes: 40, queued: 1 };
+  const shown = (paused: string | null) =>
+    object(
+      formatResponse('status', {
+        ok: true,
+        data: { ...status, media: { ...media, paused } },
+      }).data,
+    ).media;
+  assert.equal(shown(null), undefined);
+  assert.deepEqual(shown('low-disk'), { ...media, paused: 'low-disk' });
+});

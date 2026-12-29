@@ -70,6 +70,17 @@ export function commandOf(
           'Use pair qr or pair code --phone INTERNATIONAL_DIGITS',
         );
       break;
+    case 'media': {
+      only();
+      const wanted = positionals[1];
+      if (wanted !== 'status' && wanted !== 'on' && wanted !== 'off')
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'Use media status, media on or media off',
+        );
+      command = { command: action, action: wanted };
+      break;
+    }
     case 'chats': {
       only(
         'limit',

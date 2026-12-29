@@ -218,6 +218,10 @@ export class Page {
 
   /** Clicks the middle of an element with the right button. */
   async rightClick(over: Element): Promise<void> {
+    // Unlike a click, the pointer does not bring what is out of sight.
+    await this.run((element) => {
+      (element as unknown as HTMLElement).scrollIntoView({ block: 'nearest' });
+    }, over);
     await this.act({
       type: 'pointer',
       id: 'mouse',
