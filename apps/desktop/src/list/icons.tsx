@@ -25,7 +25,8 @@ const paths = {
   back: 'M10 3 5 8l5 5',
   send: 'M2.5 3 14 8 2.5 13 4 8zM4 8h5',
   menu: 'M4 6l4 4 4-4',
-  options: 'M8 3.5h.01M8 8h.01M8 12.5h.01',
+  options:
+    'M8 3a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1M8 7.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1M8 12a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1',
   add: 'M8 3v10M3 8h10',
   copy: 'M6 6h7v7H6zM10 6V3H3v7h3',
   opened: 'M2 3h12v8H8l-3 3v-3H2zM5.5 7 7.5 9l3-4',
