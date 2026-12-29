@@ -14,7 +14,7 @@
   flex-direction: column;
   width: var(--panel-width);
   min-height: 0;
-  background: var(--background);
+  background: var(--pane);
   border-left: var(--separator) solid var(--line);
 
   > header {

@@ -16,6 +16,7 @@
     align-items: center;
     height: var(--bar);
     padding: 0 var(--space-large);
+    border-bottom: var(--separator) solid var(--line);
   }
 
   .avatar {
@@ -164,6 +165,37 @@
     padding: var(--space-large);
   }
 
+  /* The shape of messages, until they are read. Not at once: most chats are quicker. */
+  .waiting-messages {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: var(--space-large);
+    overflow: hidden;
+    animation: conversation-late 0.15s step-end;
+  }
+
+  .waiting-messages > span {
+    flex: none;
+    width: var(--part);
+    max-width: var(--bubble-width);
+    height: calc(
+      var(--line-height) * 1em + var(--bubble-top) + var(--bubble-bottom)
+    );
+    margin-top: var(--gap-turn);
+    border-radius: var(--radius-medium);
+    background: var(--incoming);
+  }
+
+  .waiting-messages > .joined {
+    margin-top: var(--gap);
+    padding: 0;
+  }
+
+  .waiting-messages > .mine {
+    align-self: flex-end;
+  }
+
   .entries {
     display: flow-root;
     max-width: var(--conversation-width);
@@ -224,7 +256,7 @@
 
   .author {
     overflow: hidden;
-    color: var(--tone, var(--good));
+    color: var(--tone, var(--main-text));
     font-size: var(--font-size-small);
     font-weight: var(--font-weight-strong);
     text-overflow: ellipsis;
@@ -236,7 +268,7 @@
     margin: 0 calc(var(--bubble-top) - var(--bubble-side))
       calc(var(--space) / 2);
     padding: calc(var(--space) / 2) var(--bubble-side);
-    border-left: var(--stripe) solid var(--tone, var(--good));
+    border-left: var(--stripe) solid var(--tone, var(--main-text));
     border-radius: var(--radius-small);
     background: var(--shade);
   }
@@ -410,7 +442,7 @@
     display: flex;
     gap: calc(var(--space) / 2);
     padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
-    border: var(--separator) solid var(--background);
+    border: var(--separator) solid var(--pane);
     border-radius: var(--radius-small);
     background: var(--incoming);
     font-size: var(--font-size-small);
@@ -440,6 +472,12 @@
     gap: calc(var(--space) / 4);
     align-items: center;
     color: var(--text-soft);
+  }
+}
+
+@keyframes conversation-late {
+  from {
+    opacity: 0;
   }
 }
 

@@ -139,7 +139,7 @@
   .arriving progress {
     width: 100%;
     height: var(--space);
-    accent-color: var(--good);
+    accent-color: var(--main);
   }
 
   /* Before the first bytes, the system's own bar moves. */
@@ -154,7 +154,7 @@
   }
 
   .arriving progress::-webkit-progress-value {
-    background: var(--good);
+    background: var(--main);
   }
 
   .arriving .size {
