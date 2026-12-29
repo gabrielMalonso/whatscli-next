@@ -217,7 +217,7 @@
 .row .more {
   position: absolute;
   right: calc(var(--space) / 2);
-  bottom: calc(var(--space) * 1.25);
+  top: 50%;
   display: flex;
   padding: calc(var(--space) / 2);
   border: 0;
@@ -225,6 +225,12 @@
   background: var(--surface);
   color: var(--text);
   opacity: 0;
+}
+
+/* The words of a row that says its account begin higher. */
+.row:has(> .whose) .more {
+  top: auto;
+  bottom: var(--space);
 }
 
 .row:hover .more {

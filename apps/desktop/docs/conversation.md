@@ -4,7 +4,8 @@
 
 ## What it shows
 
-- **Gray** is received. **Green** is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
+- **Gray** is received. **The color of the app**, green unless another is chosen, is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
+- **While the messages are read**, their shape stands in their place. With no chat open, up to three unread chats of the list are there to click; opening one marks nothing read.
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Mentions** show a name in blue, in place of the number or LID the text carries, also in quotes, in the list, in a search and in what "Copiar" copies. Who is mentioned comes from the message's `mentions`; other numbers stay as written. Without a name it is the phone number, when one is known, or "@Contato sem nome", and the account itself is "@Você". An older runtime does not say who is mentioned: there, 14 digits or more after an `@`, longer than a phone number, count as a LID.

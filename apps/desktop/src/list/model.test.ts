@@ -22,7 +22,7 @@ type Row = {
 const agent = 'agent-message';
 
 /** A runtime with these chats, which writes down what it was asked. */
-function setup(rows: Row[]) {
+function setup(rows: Row[], clock?: () => number) {
   const asked: string[] = [];
   /** `old` is a runtime from before the pins: it ignores what it does not know. */
   const state = {
@@ -145,7 +145,7 @@ function setup(rows: Row[]) {
     ];
   };
   const people = new People((_account, command) => call(command), '1');
-  const model = new ListModel(call, people);
+  const model = new ListModel(call, people, clock);
   const take = () => asked.splice(0);
   /** What the screen would do with room for this many rows. */
   const look = async (first: number, end: number) => {
@@ -322,7 +322,7 @@ test('previews are read for the rows on screen, and again only while they can ch
   const { model, take, look } = setup(rows);
   model.show();
   await rest();
-  await look(0, 3);
+  await look(0, 4);
   assert.deepEqual(take().toSorted(), [
     'chats 0',
     'contact 7@lid',
@@ -334,7 +334,7 @@ test('previews are read for the rows on screen, and again only while they can ch
     'status',
   ]);
   const line = (index: number) => {
-    const item = model.items[index]!;
+    const item = model.items.filter(({ type }) => type === 'chat')[index]!;
     assert.ok(item.type === 'chat');
     return model.previewOf(item.chat);
   };
@@ -351,7 +351,7 @@ test('previews are read for the rows on screen, and again only while they can ch
   rows[2]!.deleted = true;
   model.change();
   await rest();
-  await look(0, 3);
+  await look(0, 4);
   assert.ok(take().includes('messages 2@lid'));
   // The one that shows instead can go too, and the row does not say so.
   rows[2]!.before = 'antes';
@@ -360,7 +360,7 @@ test('previews are read for the rows on screen, and again only while they can ch
     rows[2]!.before = said;
     model.change();
     await rest();
-    await look(0, 3);
+    await look(0, 4);
     assert.equal(line(2).text[0]!.text, said);
   }
 });
@@ -415,11 +415,12 @@ test('the arrows start at the open chat and skip headings', async () => {
   const { model } = setup(rows);
   model.show();
   await rest();
-  assert.equal(model.move(1), 0);
+  assert.deepEqual(texts(model), ['Mais antigas']);
+  assert.equal(model.move(1), 1);
   model.pick('chat:2@lid');
-  assert.equal(model.move(1), 3);
-  assert.equal(model.move(Infinity), 4);
-  assert.equal(model.move(-Infinity), 0);
+  assert.equal(model.move(1), 4);
+  assert.equal(model.move(Infinity), 5);
+  assert.equal(model.move(-Infinity), 1);
   model.search('capitão');
   await rest();
   assert.equal(model.move(1), 1);
@@ -450,7 +451,7 @@ test('an open chat stays the same one when the runtime joins it under its other 
   };
   model.change();
   await rest();
-  assert.equal(model.active, 3);
+  assert.equal(model.active, 4);
   assert.equal(
     model.items.filter(
       (item) => item.type === 'chat' && jids.includes(item.chat.jid),
@@ -463,6 +464,19 @@ test('an open chat stays the same one when the runtime joins it under its other 
   model.search('ol');
   await rest();
   assert.equal(model.chatOf(jids[1]!).title, 'Dona Marmota');
+});
+
+test('at midnight the chats go under the headings of the new day', async () => {
+  let now = new Date(2026, 11, 28, 23, 50);
+  const at = now.getTime() / 1000 - 60;
+  const { model } = setup([{ jid: '1@lid', at }], () => now.getTime());
+  model.show();
+  await rest();
+  assert.deepEqual(texts(model), ['Hoje']);
+  now = new Date(2026, 11, 29, 0, 10);
+  model.refreshDay();
+  assert.deepEqual(texts(model), ['Ontem']);
+  assert.deepEqual(jids(model), ['1@lid']);
 });
 
 test('an old chat that comes to the end of exactly one full page shows', async () => {
@@ -478,7 +492,7 @@ test('an old chat that comes to the end of exactly one full page shows', async (
   state.rows = [...rows, { jid: '5000@lid', at: 1 }];
   model.change();
   await settle();
-  assert.equal(model.items.length, 101);
+  assert.equal(jids(model).length, 101);
 });
 
 const found = (model: ListModel) =>

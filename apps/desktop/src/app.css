@@ -280,8 +280,8 @@ strong {
   overflow: hidden auto;
 
   > img {
-    width: var(--avatar-large);
-    height: var(--avatar-large);
+    width: calc(var(--avatar-small) * 2);
+    height: calc(var(--avatar-small) * 2);
     margin-bottom: var(--space-large);
   }
 
@@ -324,6 +324,10 @@ strong {
   li .avatar {
     width: var(--avatar-small);
     height: var(--avatar-small);
+  }
+
+  li button:has(.whose) .avatar {
+    grid-row: 1 / 4;
   }
 
   li .whose {
