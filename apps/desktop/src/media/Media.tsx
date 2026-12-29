@@ -307,6 +307,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         <button
           ref={close}
           type="button"
+          className="only-icon"
           aria-label="Fechar"
           onClick={(event) => {
             leave();
@@ -318,7 +319,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       </header>
       <button
         type="button"
-        className="before"
+        className="before only-icon"
         aria-label={go ? 'Anterior' : 'Foto anterior'}
         disabled={before === undefined}
         onClick={() => goTo('older')}
@@ -343,7 +344,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
       )}
       <button
         type="button"
-        className="after"
+        className="after only-icon"
         aria-label={go ? 'Próxima' : 'Próxima foto'}
         disabled={after === undefined}
         onClick={() => goTo('newer')}

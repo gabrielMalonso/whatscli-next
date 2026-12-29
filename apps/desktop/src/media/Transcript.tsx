@@ -65,7 +65,7 @@ export function ToWords({
   return (
     <button
       type="button"
-      className="to-words"
+      className="to-words only-icon"
       aria-label={name}
       title={name}
       aria-expanded={ready ? ready.open : undefined}
@@ -261,6 +261,7 @@ function Words({
       {words && (
         <button
           type="button"
+          className="only-icon"
           aria-label="Copiar o texto"
           title="Copiar"
           onClick={() => copy(words)}

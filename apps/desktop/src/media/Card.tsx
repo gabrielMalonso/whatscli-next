@@ -128,6 +128,7 @@ export function End({
       {button && (
         <button
           type="button"
+          className="only-icon"
           aria-label={button.name}
           title={button.title}
           disabled={button.disabled}

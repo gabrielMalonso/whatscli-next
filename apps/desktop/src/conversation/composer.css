@@ -60,8 +60,6 @@
   .cancel {
     display: flex;
     padding: var(--space);
-    border-color: transparent;
-    background: none;
   }
 
   .answers {
@@ -94,24 +92,10 @@
     padding: calc(var(--space) * 0.75) var(--inset);
   }
 
-  :is(.add, .tool) {
-    color: var(--text-soft);
-  }
-
   /* The first ones are at the left, and the others at the right. */
   .face,
   .recording > .tool:first-child {
     margin-right: auto;
-  }
-
-  :is(.add, .tool):hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--text);
-  }
-
-  .face[aria-expanded='true'] {
-    background: var(--selected);
-    color: var(--text);
   }
 
   .send {

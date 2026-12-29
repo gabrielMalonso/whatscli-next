@@ -445,6 +445,7 @@ export function EmojiPanel({
               <button
                 key={icon}
                 type="button"
+                className="only-icon"
                 role="tab"
                 aria-label={title}
                 title={title}
@@ -486,6 +487,7 @@ export function EmojiPanel({
           {query && (
             <button
               type="button"
+              className="only-icon"
               aria-label="Limpar busca"
               tabIndex={-1}
               onClick={() => {

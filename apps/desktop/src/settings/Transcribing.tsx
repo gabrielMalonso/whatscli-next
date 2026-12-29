@@ -128,7 +128,13 @@ function Act({
   onClick: () => void;
 }) {
   return (
-    <button type="button" aria-label={name} title={name} onClick={onClick}>
+    <button
+      type="button"
+      className="only-icon"
+      aria-label={name}
+      title={name}
+      onClick={onClick}
+    >
       <Icon name={icon} />
     </button>
   );

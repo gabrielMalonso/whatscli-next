@@ -22,19 +22,10 @@
   &[role] button {
     padding: var(--space);
     border: 0;
-    background: none;
-  }
-
-  &[role] button:hover:enabled {
-    background: var(--hover);
   }
 
   button .icon {
     display: block;
-  }
-
-  button:disabled {
-    color: var(--text-soft);
   }
 }
 

@@ -104,6 +104,7 @@ export function Settings(props: Props) {
         <header>
           <button
             type="button"
+            className="only-icon"
             aria-label="Voltar às conversas"
             onClick={onClose}
           >
@@ -143,7 +144,7 @@ export function Settings(props: Props) {
         <header>
           <button
             type="button"
-            className="to-sections"
+            className="to-sections only-icon"
             aria-label="Voltar"
             onClick={() => {
               flushSync(() => setReading(false));

@@ -24,7 +24,7 @@ export function EmojiButton({
     <>
       <button
         type="button"
-        className="add face"
+        className="add face only-icon"
         aria-label="Emojis"
         title="Emojis"
         {...opens('dialog')}

@@ -17,6 +17,7 @@ export function Zooming({ values: { zoom }, set }: Use) {
       <button
         key={name}
         type="button"
+        className="only-icon"
         aria-label={name}
         title={`${name} (${command}${key})`}
         // Not `disabled`, which would take the keyboard from it.

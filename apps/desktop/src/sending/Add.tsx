@@ -49,7 +49,7 @@ export function Add({
     <>
       <button
         type="button"
-        className="add"
+        className="add only-icon"
         aria-label={label}
         title={label}
         {...opens('menu')}

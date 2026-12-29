@@ -316,7 +316,7 @@ export const Row = memo(function Row(props: RowProps) {
           </span>
           <button
             type="button"
-            className="more"
+            className="more only-icon"
             tabIndex={-1}
             aria-label="Abrir menu da mensagem"
             {...opens('menu')}

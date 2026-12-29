@@ -97,6 +97,7 @@ export function Editing({
       <header>
         <button
           type="button"
+          className="only-icon"
           aria-label="Fechar"
           onClick={() => dialog.current!.close()}
         >

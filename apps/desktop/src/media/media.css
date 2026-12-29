@@ -278,21 +278,13 @@
   .audio .controls .play {
     width: var(--start);
     height: var(--start);
-    background: var(--selected);
+    --plate: var(--selected);
   }
 
   .audio .play .icon {
     width: var(--icon-menu);
     height: var(--icon-menu);
     fill: currentcolor;
-  }
-
-  .audio .play:disabled {
-    color: var(--message-soft);
-  }
-
-  .audio .play:not(:disabled):hover {
-    background: var(--wave);
   }
 
   /* Not heard yet. */
@@ -443,21 +435,7 @@
     margin-top: var(--space);
   }
 
-  .to-words {
-    background: none;
-    color: var(--message-soft);
-  }
-
-  .to-words[aria-expanded='true'] {
-    background: var(--shade);
-    color: var(--text);
-  }
-
-  .to-words:disabled {
-    opacity: 0.5;
-  }
-
-  :is(.to-words, .transcript button):not(:disabled):hover {
+  .transcript button:enabled:hover {
     background: var(--selected);
     color: var(--text);
   }

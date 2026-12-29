@@ -190,17 +190,6 @@
     padding: 0;
     border: 0;
     border-radius: var(--radius-small);
-    background: none;
-    color: var(--message-soft);
-  }
-
-  .end button:enabled:hover {
-    background: var(--selected);
-    color: var(--text);
-  }
-
-  .end button:disabled {
-    opacity: 0.5;
   }
 
   .ring,

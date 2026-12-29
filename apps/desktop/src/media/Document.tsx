@@ -141,7 +141,12 @@ export function DocumentViewer({
           {name}
         </span>
         <SaveFile message={message} />
-        <button type="button" aria-label="Fechar" onClick={closeOver}>
+        <button
+          type="button"
+          className="only-icon"
+          aria-label="Fechar"
+          onClick={closeOver}
+        >
           <Icon name="close" />
         </button>
       </header>
