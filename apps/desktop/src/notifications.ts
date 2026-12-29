@@ -57,6 +57,11 @@ export class Choices {
   readonly choose = (account: string): void =>
     this.set({ account, clicked: false, settings: false, agents: null });
 
+  /** The account that is on screen without being chosen stays there. Nothing else changes. */
+  readonly stay = (account: string): void => {
+    if (this.choice.account !== account) this.set({ account });
+  };
+
   readonly showSettings = (
     settings: boolean,
     section: string | null = null,

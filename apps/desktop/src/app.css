@@ -175,6 +175,9 @@ textarea + scroll-bar > i {
   margin-top: calc(var(--strip) + var(--separator));
   padding: var(--space) 0 calc(var(--space) * 0.75);
   overflow: hidden auto;
+  /* The gear covers the end of it. */
+  scroll-padding-bottom: calc(var(--control) + 2 * var(--space));
+  isolation: isolate;
 }
 
 /* Without the buttons, the first one is in the strip, and the others begin below it as they do. */
@@ -203,9 +206,40 @@ textarea + scroll-bar > i {
   font: inherit;
 }
 
+/* What is dragged follows the mouse, over the others, which make it room. */
+.account[data-held] {
+  z-index: 1;
+
+  > .tile {
+    transform: scale(var(--lift));
+    box-shadow: var(--menu-shadow);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account > .tile {
+    transition: transform var(--time-over) var(--ease);
+  }
+
+  .accounts[data-arranging] > .account:not([data-held]) {
+    transition: transform var(--time-row) var(--row-ease);
+  }
+}
+
+/* Only for a screen reader. */
+.told {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Always in sight, also when the accounts do not fit. */
 .gear {
   position: sticky;
+  z-index: 3;
   bottom: calc(var(--space) * -0.75);
   margin-top: auto;
   /* Over the accounts that scroll. */

@@ -384,6 +384,25 @@ impl Bridge {
         Ok(())
     }
 
+    /// Puts the accounts in this order, here and in the accounts file. Nothing else of them
+    /// changes: what each one does goes on. It must name all of them, each one once.
+    pub fn arrange(&self, accounts: &[String]) -> Result<(), Fault> {
+        let place = |number: &str| accounts.iter().position(|one| one == number);
+        let held = self.accounts();
+        if held.len() != accounts.len()
+            || held.iter().any(|one| place(one.account.number()).is_none())
+        {
+            return Err(Fault::NotAllowed);
+        }
+        self.roster.arrange(accounts)?;
+        self.accounts
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            // One that was added just now stays the last.
+            .sort_by_key(|one| place(one.account.number()).unwrap_or(accounts.len()));
+        Ok(())
+    }
+
     /// What was asked to be sent is not cut in the middle.
     fn free(&self, held: &Held) -> Result<(), Fault> {
         if held.account.is_acting() {

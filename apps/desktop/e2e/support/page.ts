@@ -42,6 +42,7 @@ const keys = {
   Delete: '\uE017',
   Control: '\uE009',
   Shift: '\uE008',
+  Alt: '\uE00A',
 } as const;
 /** In pixels of the window. */
 type Box = [left: number, top: number, right: number, bottom: number];

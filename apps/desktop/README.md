@@ -71,6 +71,7 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | Esc                     | Leave the starred messages, back to the list          |
 | `1` to `4`              | Choose a filter, in the list                          |
 | Tab                     | From the chosen chat to the buttons of its row        |
+| Alt+Up, Alt+Down        | Move the [account](docs/accounts.md#their-order)      |
 | Ctrl+, or Cmd+,         | Open [the settings](docs/settings.md)                 |
 | Ctrl or Cmd with +, −   | [Zoom](docs/settings.md#zoom) in or out; with 0, back |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                  |

@@ -74,6 +74,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-call',
         'allow-act',
         'allow-manage-account',
+        'allow-arrange-accounts',
         'allow-choose-cli',
         'allow-pair',
         'allow-pairing-code',

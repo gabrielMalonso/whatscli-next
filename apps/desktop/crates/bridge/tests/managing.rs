@@ -272,3 +272,51 @@ async fn an_account_leaves_the_phone_only_when_asked_and_only_when_whatsapp_says
     assert!(first.join("probe.sqlite").is_file());
     assert!(app.bridge.states().is_empty());
 }
+
+#[tokio::test]
+async fn another_order_of_the_accounts_touches_no_runtime_and_stays_in_the_file() {
+    let root = Directory::new();
+    let (first, second) = (paired(&root, "1"), paired(&root, "2"));
+    let one = runtime(&first, Arc::new(|request| answer(request, ONE, 1)));
+    let two = runtime(&second, Arc::new(|request| answer(request, TWO, 2)));
+    let accounts = vec![local(ONE, &first), local(TWO, &second)];
+    let mut app = App::start(accounts.clone(), with_file(&root, &accounts));
+    app.until_status(ONE, Status::Connected).await;
+    while app
+        .bridge
+        .states()
+        .iter()
+        .any(|state| state.status != Status::Connected)
+    {
+        app.until(|_| true).await;
+    }
+    let order = |app: &App| -> Vec<String> {
+        let states = app.bridge.states();
+        states.into_iter().map(|state| state.account).collect()
+    };
+    let asked = || count(&one, "status") + count(&two, "status");
+    let before = asked();
+
+    let wrong = app.bridge.arrange(&[TWO.into()]);
+    assert_eq!(wrong, Err(Fault::NotAllowed));
+    assert_eq!(order(&app), [ONE, TWO]);
+
+    app.bridge.arrange(&[TWO.into(), ONE.into()]).unwrap();
+    assert_eq!(order(&app), [TWO, ONE]);
+    assert_eq!(row(&root, 0)["expectAccount"], TWO);
+    assert_eq!(row(&root, 1)["expectAccount"], ONE);
+    let states = app.bridge.states();
+    assert!(states.iter().all(|state| state.status == Status::Connected));
+    sleep(Duration::from_millis(200)).await;
+    // Neither was connected again, turned on or turned off.
+    assert_eq!(asked(), before);
+    assert_eq!(count(&one, "stop") + count(&two, "stop"), 0);
+    assert_eq!(starts(&first) + starts(&second), 0);
+
+    // The file is no longer as the app knows it, so nothing changes.
+    let text = json!({ "accounts": [row(&root, 0)] }).to_string();
+    write(&root.0.join("accounts.json"), &text, 0o600);
+    let refused = app.bridge.arrange(&[ONE.into(), TWO.into()]);
+    assert_eq!(refused, Err(Fault::NotAllowed));
+    assert_eq!(order(&app), [TWO, ONE]);
+}

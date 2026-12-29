@@ -748,6 +748,7 @@ fn main() {
             call,
             act,
             accounts::manage_account,
+            accounts::arrange_accounts,
             accounts::choose_cli,
             accounts::pair,
             accounts::pairing_code,

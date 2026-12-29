@@ -22,9 +22,11 @@ export function Accounts({
   onAdd,
   ...use
 }: Use & { views: readonly AccountView[]; onAdd: () => void }) {
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(views[0]!.account);
   // The chosen one can have just left the app. Without any, these settings are not there.
   const account = views.find((view) => view.account === chosen) ?? views[0]!;
+  // It stays, also when another one is put before it in the bar.
+  if (account.account !== chosen) setChosen(account.account);
   return (
     <>
       <div className="known" role="group" aria-label="Contas">

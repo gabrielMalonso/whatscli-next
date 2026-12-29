@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "All the interface may do: hear about accounts, read from one, turn one on or off here, name it or remove it, ask the person for the folder of whatscli-next, add an account with the QR or the code that links it, bring a file of a message, show a document, open a link in the browser, save a file where the person chooses, ask Groq for the words of an audio, keep or forget its key and hear whether there is one, mute a chat for the notifications of this app, read and keep what the person chose in the settings of this app, with the zoom of the window, snooze a chat in its list, do one of the owner's actions in it, send a file that the person chose, and say whether it is visible, whether something waits to be sent, and which chat it shows; and move or zoom the window with the mouse.",
+  "description": "All the interface may do: hear about accounts, read from one, turn one on or off here, name it or remove it, put them in another order, ask the person for the folder of whatscli-next, add an account with the QR or the code that links it, bring a file of a message, show a document, open a link in the browser, save a file where the person chooses, ask Groq for the words of an audio, keep or forget its key and hear whether there is one, mute a chat for the notifications of this app, read and keep what the person chose in the settings of this app, with the zoom of the window, snooze a chat in its list, do one of the owner's actions in it, send a file that the person chose, and say whether it is visible, whether something waits to be sent, and which chat it shows; and move or zoom the window with the mouse.",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -9,6 +9,7 @@
     "allow-call",
     "allow-act",
     "allow-manage-account",
+    "allow-arrange-accounts",
     "allow-choose-cli",
     "allow-pair",
     "allow-pairing-code",

@@ -240,6 +240,10 @@ export const manageAccount = (
   change: AccountChange,
 ): Promise<void> => invoke('manage_account', { account, change });
 
+/** Puts all the accounts of this app in this order, by their numbers. */
+export const arrangeAccounts = (accounts: string[]): Promise<void> =>
+  invoke('arrange_accounts', { accounts });
+
 /** The person shows where whatscli-next is. False when they gave up. */
 export const chooseCli = (): Promise<boolean> => invoke('choose_cli');
 

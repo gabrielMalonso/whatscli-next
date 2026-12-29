@@ -132,6 +132,15 @@ export class Accounts {
   readonly remove = (account: string): void =>
     this.show(this.views.filter((view) => view.account !== account));
 
+  /** Puts them in this order. One that it does not name goes after the others. */
+  readonly arrange = (accounts: readonly string[]): void => {
+    const place = ({ account }: AccountView) => {
+      const index = accounts.indexOf(account);
+      return index < 0 ? accounts.length : index;
+    };
+    this.show(this.views.toSorted((one, other) => place(one) - place(other)));
+  };
+
   private find(account: string): AccountView | undefined {
     return this.views.find((view) => view.account === account);
   }

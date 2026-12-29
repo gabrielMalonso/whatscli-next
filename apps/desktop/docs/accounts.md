@@ -31,6 +31,15 @@
 - **Removing deletes no history.** The data directory of the account stays as it is, with its messages, media and old credentials.
 - **Leaving the phone** counts only when WhatsApp confirms it. Without that the account stays, and the person can take it out of the app alone.
 
+## Their order
+
+An account is dragged up or down in the bar, also one that is off (owner, 2026-12-29, who has not reviewed this text yet). "Todas" and what is below the accounts stay where they are. With the keyboard on an account, Alt+↑ and Alt+↓ (⌥ on a Mac) move it, and a screen reader hears its new place.
+
+- **The order is that of the rows of the accounts file**, so it is the same in the bar, in **Contas** and in the search window, and stays after the app closes. The app moves whole rows, and only when its list and the file have the same accounts: after a change by hand, nothing moves until the app opens again, and it says so.
+- **Nothing else changes with it**: no account is turned on, off or connected again, each keeps its color, and what is on screen stays, also when the first account was there only for being the first.
+- **A click stays a click** until the mouse goes 4 px. Esc, or letting go away from the bar, puts the account back.
+- Where the accounts do not fit, the bar scrolls while one is held near its end.
+
 ## Where the CLI is
 
 The app looks for `whatscli` in `PATH` and in the usual places of programs, and for a Node.js 24.18 or later 24 there, in Homebrew, nvm, fnm, mise and Volta. When it does not find the CLI, the account says so, with a button to show the folder of whatscli-next, which must be built. That folder is kept in `runtimes.json`. The app runs `node FOLDER/dist/src/cli.js --data-dir DIRECTORY start`, and nothing else of it.
