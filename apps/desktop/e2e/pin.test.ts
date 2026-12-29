@@ -209,11 +209,14 @@ scenario(
 
     await openChat(page, 'Capitão Cenoura');
     await seesLast(page, 'Você fixou uma mensagem.');
+    const bar = 'Abrir menu da mensagem fixada';
+    await page.find('button', bar);
     // An unpin says nothing; the notice of the pin stays, and the row says it until a newer message.
     await account.order('unpin Capitão');
     await account.receive('Capitão', 'cheguei');
     await seesLast(page, 'cheguei');
     await page.gone('option', captain);
+    await page.gone('button', bar);
     const notices = await page.run(() =>
       [...document.querySelectorAll('.event')].map((line) => line.textContent),
     );
@@ -224,6 +227,8 @@ scenario(
     await page.click('option', club);
     await inConversation(page, 'Clube do Balão');
     await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');
+    // What another person pinned is at the top too.
+    await page.find('button', bar);
     assert.deepEqual([account.actions, other.actions], [[], []]);
   },
 );

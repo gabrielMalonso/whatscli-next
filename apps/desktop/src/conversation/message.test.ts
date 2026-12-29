@@ -81,12 +81,14 @@ test('forwarded and edited are told only when the runtime says so', () => {
     { id: 'b', forwarded: true, edited: true },
     { id: 'c', forwarded: 'true', edited: 1 },
     { id: 'd', editOf: { id: 'x' } },
+    { id: 'e', edited: true, deletion: { source: 'revoke' } },
   ).map(({ forwarded, edited }) => [forwarded, edited]);
   assert.deepEqual(marks, [
     [false, false],
     [true, true],
     [false, false],
     [false, true],
+    [false, false],
   ]);
 });
 

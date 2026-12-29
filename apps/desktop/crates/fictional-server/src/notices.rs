@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use crate::pinning::now_ms;
 use crate::{World, message, now, pn};
 
 /// Whether this pins another message, or unpins one, or is something else.
@@ -12,7 +13,7 @@ pub(crate) fn pins(message: &Value) -> Option<bool> {
 
 impl World {
     /// The account, or another person, pins the newest message of the chat with `name` in its
-    /// name, or unpins it. False when no chat has that name.
+    /// name, or unpins the newest that is pinned. False when no chat has that name.
     pub fn notice_pin(&mut self, name: &str, own: bool, value: bool) -> bool {
         let Some(index) = self.chat_named(name) else {
             return false;
@@ -22,8 +23,14 @@ impl World {
         let person = pn(self.base + if own { 0 } else { 2 });
         let chat = &mut self.chats[index];
         let author = chat.jid.ends_with("@g.us").then_some(person);
-        let newest = chat.messages.iter().find(|row| pins(row).is_none());
-        let target = newest.map(|row| {
+        let mut rows = chat.messages.iter_mut();
+        let named = rows.find(|row| pins(row).is_none() && (value || row["pinned"].is_object()));
+        let target = named.map(|row| {
+            row["pinned"] = if value {
+                json!({ "at": now_ms(), "until": null })
+            } else {
+                Value::Null
+            };
             json!({ "id": row["id"], "fromMe": row["fromMe"], "participant": row["participant"] })
         });
         let content = json!({
