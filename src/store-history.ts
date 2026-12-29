@@ -28,6 +28,7 @@ import type {
   LatestIncoming,
   StoreRecords,
 } from './store-types.js';
+import type { VoicePlays } from './voice-plays.js';
 
 /** What it needs from the store. */
 type Source = Pick<
@@ -46,6 +47,7 @@ type Source = Pick<
     | 'storesId'
   > & {
     messageReceipts: MessageReceipts['of'];
+    heard: VoicePlays['heard'];
     isStarred: Stars['isStarred'];
     messagePins: MessagePins['of'];
     pinNotice: MessagePins['notice'];
@@ -525,6 +527,7 @@ export class MessageHistory {
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
+      heard: deletion ? undefined : this.store.heard(message),
       receipts: deletion ? undefined : this.store.messageReceipts(message.key),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
