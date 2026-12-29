@@ -438,6 +438,10 @@ dialog:modal:not(.viewer) {
   top: var(--buttons-height);
 }
 
+:root.window-buttons dialog:modal:not(.viewer) {
+  max-height: calc(100% - var(--buttons-height) - 2 * var(--space-large));
+}
+
 .details h1 {
   margin-bottom: var(--space-large);
   font-size: var(--font-size-name);

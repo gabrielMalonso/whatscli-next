@@ -139,37 +139,56 @@ scenario(
 );
 
 scenario(
-  'on macOS, a click on the bar of a chat still opens its details, and a drag does not',
+  'on macOS, one click on the bar of a chat opens its details, and neither a drag nor two clicks do',
   async (world) => {
     const page = await world.open();
     await page.resize(960, 640);
     await showButtons(page, true);
     await openChat(page, 'Capitão Cenoura');
     /** Presses beside the search button, and lets go so far to the left. */
-    const press = (far: number) =>
-      page.run((far) => {
-        const bar = document.querySelector('.conversation > header')!;
-        const { right, top } = bar.getBoundingClientRect();
-        const send = (type: string, x: number, buttons: number) =>
-          bar.dispatchEvent(
-            new MouseEvent(type, {
-              bubbles: true,
-              cancelable: true,
-              clientX: x,
-              clientY: top + 20,
-              buttons,
-              detail: 1,
-            }),
-          );
-        const kept = !send('mousedown', right - 80, 1);
-        send('mousemove', right - 80 - far, 1);
-        send('mouseup', right - 80 - far, 0);
-        send('click', right - 80 - far, 0);
-        return kept;
-      }, far);
+    const press = (far: number, clicks = 1) =>
+      page.run(
+        (far, clicks) => {
+          const bar = document.querySelector('.conversation > header')!;
+          const { right, top } = bar.getBoundingClientRect();
+          const send = (type: string, x: number, buttons: number, detail = 1) =>
+            bar.dispatchEvent(
+              new MouseEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                clientX: x,
+                clientY: top + 20,
+                buttons,
+                detail,
+              }),
+            );
+          let kept = false;
+          for (let click = 1; click <= clicks; click++) {
+            kept = !send('mousedown', right - 80, 1, click);
+            send('mousemove', right - 80 - far, 1);
+            send('mouseup', right - 80 - far, 0, click);
+            send('click', right - 80 - far, 0, click);
+          }
+          return kept;
+        },
+        far,
+        clicks,
+      );
+    // Longer than a click waits for a second one, so an opened panel would be there.
+    const nothingOpens = async () => {
+      await page.run(() => {
+        document.body.dataset.waited = 'no';
+        setTimeout(() => (document.body.dataset.waited = 'yes'), 600);
+      });
+      await until('a while', () =>
+        page.run(() => document.body.dataset.waited === 'yes'),
+      );
+      assert.deepEqual(await page.all('region', 'Dados do contato'), []);
+    };
     assert.ok(await press(40), 'the bar takes the mouse');
-    await page.drawn();
-    assert.deepEqual(await page.all('region', 'Dados do contato'), []);
+    await nothingOpens();
+    await press(0, 2);
+    await nothingOpens();
     await press(0);
     await page.find('region', 'Dados do contato');
     await page.click('button', 'Fechar painel');
