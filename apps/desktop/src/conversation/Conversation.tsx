@@ -392,20 +392,20 @@ function Open({
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
     flushSync(() => onPanel(null));
-    giveBack(box);
-  }, [box, onPanel]);
+    giveBack(section.current!);
+  }, [onPanel]);
   const covered = () =>
     getComputedStyle(section.current!).visibility === 'hidden';
   // Nobody writes in a box they cannot see: the panel or the list can be over it. WebKit alone
   // still gives it the keys.
   useLayoutEffect(() => {
     const look = () => {
-      if (covered()) takeAway(box);
+      if (covered()) takeAway(section.current!);
     };
     look();
     window.addEventListener('resize', look);
     return () => window.removeEventListener('resize', look);
-  }, [panel, shown, box]);
+  }, [panel, shown]);
   const onHeader = (event: MouseEvent) => {
     const button =
       event.target instanceof Element && event.target.closest('button');

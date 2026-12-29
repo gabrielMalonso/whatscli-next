@@ -51,7 +51,17 @@ export function TrayView({
   const whole = useRef<HTMLDivElement>(null);
   // Without a caption to write yet, Esc must still be heard.
   useEffect(() => {
-    if (!leaving) (field.current ?? whole.current)?.focus();
+    const tray = whole.current!;
+    const active = document.activeElement;
+    // A file can be ready while the person writes elsewhere, such as in a search, and the
+    // conversation can be covered: then Enter would send what they do not mean or see.
+    const elsewhere =
+      active &&
+      active !== document.body &&
+      !tray.closest('.conversation')!.contains(active);
+    if (leaving || elsewhere || getComputedStyle(tray).visibility === 'hidden')
+      return;
+    (field.current ?? tray).focus();
     // Also when one of the files was taken out, because its button had the keyboard.
   }, [id, leaving, items.length]);
   useEffect(() => {
