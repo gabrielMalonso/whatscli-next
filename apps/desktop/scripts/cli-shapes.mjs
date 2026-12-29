@@ -134,7 +134,7 @@ const source = {
     // Of an own message in a direct chat, each only when it was seen.
     { receipts: { deliveredAt: 0 } },
     { receipts: { readAt: 0, playedAt: 0 } },
-    // Only what the sender declared; the last two only with `include`.
+    // Only what the sender declared; thumbnail and waveform only with `include`.
     {
       media: {
         width: 0,
@@ -147,6 +147,25 @@ const source = {
         thumbnail: '',
         waveform: '',
       },
+    },
+    // src/message-cards.ts, also only with `include`.
+    {
+      linkPreview: { url: '', title: '', description: '', thumbnail: '' },
+      location: {
+        latitude: 0,
+        longitude: 0,
+        name: '',
+        address: '',
+        caption: '',
+        live: true,
+        thumbnail: '',
+      },
+      poll: { question: '', options: [''], multiple: true, truncated: true },
+    },
+    {
+      linkPreview: { url: '' },
+      location: { latitude: 0, longitude: 0 },
+      poll: { question: '', options: [''] },
     },
   ],
   // src/runtime.ts: status.

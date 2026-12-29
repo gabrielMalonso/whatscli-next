@@ -197,8 +197,39 @@ fn is(message: &Value, kind: &str) -> bool {
     message["contentType"] == kind && message["media"]["viewOnce"].is_null()
 }
 
+/// The link preview, the location or the poll of a message, which also comes only with `include`.
+fn card(message: &mut Value) {
+    let page = "https://exemplo.invalid/caminho_com_sublinhado?x=1";
+    if message["text"]
+        .as_str()
+        .is_some_and(|text| text.contains(page))
+    {
+        message["linkPreview"] = json!({
+            "url": page,
+            "title": "Feira de balões inventada",
+            "description": "Três dias de balões, com oficina para crianças e um desfile que nunca houve.",
+            "thumbnail": WIDE_THUMB.trim_end(),
+        });
+    } else if message["contentType"] == "locationMessage" {
+        message["location"] = json!({
+            "latitude": -10.5, "longitude": 20.25,
+            "name": "Praça dos Balões", "address": "Rua dos Exemplos, 100",
+            "thumbnail": TALL_THUMB.trim_end(),
+        });
+    } else if message["contentType"] == "pollCreationMessageV3" {
+        message["poll"] = json!({
+            "question": "De que cor vai ser o balão?",
+            "options": ["Azul", "Verde", "Amarelo com bolinhas"],
+            "multiple": true,
+        });
+    }
+}
+
 /// What `include: ["media-preview"]` adds to a message.
 pub fn preview(message: &mut Value) {
+    if message["deletion"]["source"].is_null() {
+        card(message);
+    }
     // A sent one came with its own, or without.
     if message["media"]["sent"] == true {
         return;
