@@ -122,7 +122,8 @@
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space);
+  /* Close, so that all of them fit on one line. */
+  gap: calc(var(--space) / 2);
   flex: none;
   padding: 0 calc(var(--space) * 1.5) var(--space);
 }
@@ -137,6 +138,10 @@
   color: var(--text-soft);
   font: inherit;
   font-weight: var(--font-weight-strong);
+}
+
+.filters button {
+  padding: 0 var(--space);
 }
 
 .filters button:hover,

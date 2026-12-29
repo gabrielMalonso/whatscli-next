@@ -257,11 +257,15 @@ impl World {
         let chat = world.chats.last_mut().expect("just added");
         chat.unread = Some(false);
         chat.archived = Some(false);
-        // Where the account wrote last.
-        for person in [10, 11, 14, 15] {
-            let jid = pn(base + person);
-            let chat = world.chats.iter_mut().find(|chat| chat.jid == jid);
-            chat.expect("one of the first").messages.remove(0);
+        // Most people have their answer: there the account wrote last. The third one waits.
+        let third = pn(base + 3);
+        for chat in &mut world.chats {
+            let read = chat.unread == Some(false) && chat.archived != Some(true);
+            let person = !chat.jid.ends_with("@g.us") && chat.jid != third;
+            let own = chat.messages.get(1).is_some_and(|row| row["fromMe"] == true);
+            if read && person && own {
+                chat.messages.remove(0);
+            }
         }
         world.log("connection", json!({ "connection": "open" }));
         // Sent by an agent: an old message, and one that is the last of its chat.
