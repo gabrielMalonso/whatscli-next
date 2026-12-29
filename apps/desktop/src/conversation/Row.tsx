@@ -4,6 +4,7 @@ import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
+import { Choice } from '../select/Select.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import { parseInline } from './format.ts';
 import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
@@ -154,6 +155,9 @@ type RowProps = {
   deleting: boolean;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
+  /** Whether it is chosen, or null while nothing is being chosen. */
+  chosen: boolean | null;
+  onChoose: (message: Message) => void;
 };
 
 /** Drawn again only when its own message, names or sender change. */
@@ -162,12 +166,14 @@ export const Row = memo(function Row(props: RowProps) {
     props;
   const reacted =
     message !== null && (message.reactions.length > 0 || props.reacting);
+  const choosing = props.chosen !== null && message !== null;
   const classes = [
     'entry',
     sender,
     joined && 'joined',
     target && 'target',
     reacted && 'reacted',
+    choosing && 'choosing',
   ];
   return (
     <li
@@ -175,6 +181,13 @@ export const Row = memo(function Row(props: RowProps) {
       data-key={props.id}
       onAnimationEnd={target ? props.onLanded : undefined}
     >
+      {choosing && (
+        <Choice
+          message={message}
+          chosen={props.chosen === true}
+          onChoose={props.onChoose}
+        />
+      )}
       {day && <h3 className="day">{day}</h3>}
       {message ? (
         <div

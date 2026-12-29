@@ -129,6 +129,28 @@ scenario(
       [chat, 'everyone'],
       [chat, 'me'],
     ]);
+
+    // Several chosen in the bar go together, after one question.
+    await account.receive('Capitão', 'Primeira das duas');
+    await account.receive('Capitão', 'Segunda das duas');
+    await seesLast(page, 'Segunda das duas');
+    await page.rightClick(await messageWith(page, 'Segunda das duas'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('checkbox', /^Selecionar: Primeira das/);
+    await page.see('2 selecionadas');
+    await page.click('button', 'Apagar');
+    await page.see('Deseja apagar as mensagens?');
+    await page.click('button', 'Cancelar');
+    await page.see('2 selecionadas');
+    assert.equal(deletions().length, 2);
+    await page.click('button', 'Apagar');
+    await page.click('button', 'Apagar para mim');
+    await until('both to go', async () => !(await page.sees('das duas', hers)));
+    await page.gone('group', 'Seleção');
+    assert.deepEqual(deletions().slice(2), [
+      [chat, 'me'],
+      [chat, 'me'],
+    ]);
     assert.deepEqual(other.actions, []);
   },
   { actions: ['send', 'delete'] },
