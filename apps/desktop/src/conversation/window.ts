@@ -32,11 +32,12 @@ export function survivor(
   // Nothing at all is a chat being read again, which can still have it.
   if (key === null || !now.length || positionOf(now, key) >= 0) return key;
   const at = positionOf(before, key);
+  // Long gone: it counts as null, as in `rangeOf`.
+  if (at < 0) return key;
   const kept = new Set(now.map((item) => item.key));
   const isKept = (item: Item) => kept.has(item.key);
   const near =
-    before.slice(0, Math.max(0, at)).findLast(isKept) ??
-    before.slice(at + 1).find(isKept);
+    before.slice(0, at).findLast(isKept) ?? before.slice(at + 1).find(isKept);
   return near?.key ?? key;
 }
 

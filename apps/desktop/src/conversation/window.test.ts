@@ -55,6 +55,12 @@ test('a row that is gone gives its place to the nearest one', () => {
   assert.equal(survivor(all, without(149), '149'), '148');
   assert.equal(survivor(all, [], '7'), '7');
   assert.equal(survivor(all, all, null), null);
+  // A chat that starts over without the row, and then changes again.
+  let last: string | null = '7';
+  const steps = [all, [], items(100, 200), items(100, 201)];
+  for (const [index, now] of steps.entries())
+    last = survivor(steps[index - 1] ?? all, now, last);
+  assert.deepEqual(rangeOf(steps.at(-1)!, { first: null, last }), [0, 101]);
   // Without this, the window would start 120 rows before the end.
   const now = without(0);
   const first = survivor(all, now, '0');
