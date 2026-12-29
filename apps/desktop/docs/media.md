@@ -30,7 +30,7 @@ Photos, stickers and voice messages come by themselves when they are on screen o
 
 Only that click asks the phone, which can take up to a minute. When the runtime is already streaming all it can, the bridge asks again by itself. The last one is a runtime from before [media over the socket](../../../docs/internals/overview.md#media-over-the-socket); the rest of the app works with it.
 
-“Este formato não abre aqui” is for a type that the app does not know. When the type is known and the player refuses the file, a video is tried twice more by itself, with the bytes that are already here: WebKitGTK refuses some good videos of a few MB, and often takes them the next time. “Tentar de novo” does the same again.
+“Este formato não abre aqui” is for a type that the app does not know. When the type is known and the player refuses the file, a video is tried twice more by itself, with the bytes that are already here: WebKitGTK refuses some good videos of a few MB, and often takes them the next time. “Tentar de novo” does the same again. On a Linux without a decoder of H.264 (`gstreamer1.0-libav` on Debian and Ubuntu) no video of WhatsApp plays, and each one ends there: “Salvar” still works.
 
 ## Where the bytes go
 
