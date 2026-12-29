@@ -210,6 +210,18 @@ textarea + scroll-bar > i {
   margin-top: auto;
   /* Over the accounts that scroll. */
   --plate: var(--background);
+
+  .icon {
+    width: var(--control);
+    height: var(--control);
+    padding: calc((var(--control) - var(--icon-gear)) / 2);
+    border-radius: var(--radius-full);
+    stroke-width: 1.8;
+  }
+
+  &[aria-current='true'] .icon {
+    background: var(--opened);
+  }
 }
 
 /* Outside, where the number does not cover it. */

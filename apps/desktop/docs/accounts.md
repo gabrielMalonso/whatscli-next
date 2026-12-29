@@ -17,8 +17,8 @@
 |                       | On this computer                                                                      | On another one (`ssh`)             |
 | --------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
 | **The app opens**     | It turns on the runtime of each active account that is off                            | It only connects                   |
-| **The app ends**      | It turns off what it turned on, but the accounts in "Continua"                        | It only disconnects                |
-| **Desativar**         | The account stays in the bar, faded; its runtime stops if the app turned it on        | It leaves the app; agents go on    |
+| **The app ends**      | It turns off what it turned on, but the accounts with "Continuar com o app fechado"   | It only disconnects                |
+| **"Ligada" off**      | The account stays in the bar, faded; its runtime stops if the app turned it on        | It leaves the app; agents go on    |
 | **Remover**           | It leaves the app, and the phone when the app made it or the person ticks that choice | It leaves the app, never the phone |
 | **The window closes** | On macOS nothing: the Dock brings it back. On Linux that ends the app                 | The same                           |
 
