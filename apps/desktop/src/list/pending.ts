@@ -146,14 +146,6 @@ export class Pending {
     );
   }
 
-  /** The chats that were marked read here, as they are with every change. */
-  get markedRead(): readonly ChatRow[] {
-    return this.changes.flatMap(({ kind, value, chat }) => {
-      const now = this.now(chat, 0);
-      return kind === 'unread' && !value && now.archived !== true ? [now] : [];
-    });
-  }
-
   /** Whether a message could come without any list showing it. */
   get hidesNew(): boolean {
     return this.changes.some(

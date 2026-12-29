@@ -43,6 +43,11 @@ scenario(
     await page.resize(960, 900);
     await chooseAccount(page, 'Todas as contas');
     const hers = new RegExp(`^${vera} .*${first.name}\\b`);
+    const waits = async () => {
+      const block = await page.find('group', 'Esperando você');
+      return (await page.all('option', hers, block)).length > 0;
+    };
+    await until('her place among those that wait', waits);
     await openChat(page, vera, first.name);
     await until('the mark', () => first.seen.length === 1);
     assert.deepEqual(
@@ -51,6 +56,8 @@ scenario(
     );
     assert.match(String(first.seen[0]!.ifLatestIncoming), /nova-1/);
     await until('the row', async () => !(await isFresh(page, hers)));
+    // It goes to its day, and stays open.
+    assert.equal(await waits(), false);
     // Nobody asked for it, so nothing is said.
     assert.deepEqual(await page.all('button', 'Desfazer'), []);
 
@@ -61,6 +68,7 @@ scenario(
     await page.rightClick(await findChat(page, hers));
     await page.click('menuitem', 'Marcar como não lida');
     await until('the click', () => first.actions.length === 1);
+    await until('her place again', waits);
     await first.receive('Clube', 'Depois de tudo');
     await findChat(page, /Depois de tudo/);
     await rest(page);

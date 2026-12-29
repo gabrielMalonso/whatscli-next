@@ -297,9 +297,11 @@ scenario(
 scenario(
   'the buttons of a row stand in place of its time, and do what its menu does',
   async (world) => {
+    const [account] = world.accounts;
+    // The newest: once read, it stays far from the notice at the foot of the list.
+    await account.receive('Dona', 'Chegou?');
     const page = await world.open();
     await page.resize(960, 900);
-    const [account] = world.accounts;
     const row = () => findChat(page, /^Dona Marmota/);
     /** What stands at the end of the first line of the row. */
     const button = async (label: string) => {
@@ -360,12 +362,13 @@ scenario(
     });
     assert.equal(shown, 'visible');
     await until('the arrows on the chat', async () => {
-      await page.press('ArrowDown');
-      return page.run(() =>
+      const isThere = await page.run(() =>
         /^Dona Marmota/.test(
           document.querySelector('.row.active .title')?.textContent ?? '',
         ),
       );
+      if (!isThere) await page.press('ArrowDown');
+      return isThere;
     });
     // After "Adiar" and "Marcar como lida".
     for (let count = 0; count < 3; count++) await page.press('Tab');

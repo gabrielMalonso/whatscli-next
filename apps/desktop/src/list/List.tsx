@@ -31,7 +31,6 @@ import { Moves } from './moves.ts';
 import { firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
-import { onMinute } from './Wait.tsx';
 import { Widths } from './widths.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
@@ -191,12 +190,8 @@ export function List({
 
   useEffect(() => model.show(), [model]);
   useEffect(() => {
-    const stop = onMinute(model.refreshTime);
-    window.addEventListener('focus', model.refreshTime);
-    return () => {
-      stop();
-      window.removeEventListener('focus', model.refreshTime);
-    };
+    window.addEventListener('focus', model.refreshDay);
+    return () => window.removeEventListener('focus', model.refreshDay);
   }, [model]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
