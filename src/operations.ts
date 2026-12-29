@@ -260,10 +260,9 @@ export async function perform(
       // An SDK return is local outgoing evidence, not an independently observed conversation.
       if (outcome.returned && outcome.message)
         store.observeMessage(
-          // A receipt can precede the SDK's return. Reactions show only once
-          // accepted, so the stored one must not wait for a second receipt.
-          operation.kind === 'react' &&
-            store.request(key)?.acceptance === 'server-ack'
+          // The server's answer or a receipt can precede the SDK's return, which
+          // always says pending. In a group nothing else may come to correct it.
+          store.request(key)?.acceptance === 'server-ack'
             ? {
                 ...outcome.message,
                 status: proto.WebMessageInfo.Status.SERVER_ACK,

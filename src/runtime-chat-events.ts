@@ -1,5 +1,7 @@
+import { proto } from 'baileys';
 import type {
   BaileysEventMap,
+  BinaryNode,
   ChatUpdate,
   Contact,
   WAMessageKey,
@@ -25,7 +27,7 @@ type Source = {
 
 /** Stores what one socket says about chats, messages, contacts and receipts. */
 export function recordChatEvents(
-  current: Pick<WASocket, 'ev'>,
+  current: Pick<WASocket, 'ev' | 'ws'>,
   { store, persist, issue, isOwner, me, observability }: Source,
 ): void {
   const persistAll = (action: () => void): void =>
@@ -238,6 +240,20 @@ export function recordChatEvents(
       }
     }),
   );
+  // The SDK reports only an acknowledgment with an error; the plain one says that the server
+  // took the message, and is the only such evidence while nobody received it.
+  if (typeof current.ws?.on === 'function')
+    current.ws.on('CB:ack,class:message', ({ attrs }: BinaryNode) => {
+      const { from, id, error } = attrs;
+      if (!isOwner() || error || !from || !id) return;
+      const key = { remoteJid: from, id, fromMe: true };
+      const status = proto.WebMessageInfo.Status.SERVER_ACK;
+      persist(() => {
+        store.updateMessage({ key, update: { status } });
+        store.event('server-ack', { key });
+      });
+      observeMessageKey(key, status);
+    });
   function observeOwnRead(
     key: WAMessageKey,
     receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],

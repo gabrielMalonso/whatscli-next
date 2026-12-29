@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,6 +101,7 @@ function fixture(
     seed.close();
   }
   const ev = makeEventBuffer(pino({ level: 'silent' }));
+  const ws = Object.assign(new EventEmitter(), { isClosed: true });
   const sends: Parameters<WASocket['sendMessage']>[] = [];
   let groupQueries = 0;
   const runtime = createRuntime(
@@ -111,7 +113,7 @@ function fixture(
     () =>
       ({
         ev,
-        ws: { isClosed: true },
+        ws,
         executeUSyncQuery: async () => {
           options.onRoute?.();
           return {
@@ -152,6 +154,7 @@ function fixture(
       offset: 0,
     })) as {
       id: string;
+      status: number | null;
       reactions: { emoji: string | null; fromMe: boolean | null }[];
     }[];
   return {
@@ -172,6 +175,11 @@ function fixture(
       ev.emit('messages.update', [
         { key: { remoteJid: jid, id, fromMe: true }, update: { status } },
       ]);
+    },
+    /** The server's own answer to a message, as the SDK's socket announces it. */
+    ack(from: string, id: string, extra: object = {}) {
+      const attrs = { class: 'message', from, id, ...extra };
+      ws.emit('CB:ack,class:message', { tag: 'ack', attrs });
     },
     async close() {
       await runtime.close();
@@ -605,7 +613,7 @@ test('a group reaction shows at the first participant receipt, and announcement 
     early = true;
     await f.send(react({ key: 'react-2', jid: group, emoji: '🎉' }));
     assert.deepEqual(await f.emoji(group), ['🎉']);
-    // Other group sends keep reporting no acceptance.
+    // A message waits for the server's own answer.
     const sent = await f.send({
       command: 'send',
       key: 'text-1',
@@ -617,6 +625,52 @@ test('a group reaction shows at the first participant receipt, and announcement 
       'unknown',
       sent.messageId!,
     );
+    receipt(sent.messageId!);
+    assert.equal((await f.request('text-1'))?.acceptance, 'unknown');
+    f.ack(group, sent.messageId!);
+    assert.partialDeepStrictEqual(await f.request('text-1'), {
+      acceptance: 'server-ack',
+      delivery: 'unknown',
+      read: 'unknown',
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+test("the server's answer accepts a send in any chat, before anyone receives it", async () => {
+  let answer: ((id: string) => void) | undefined;
+  const f = fixture({ send: (id) => answer?.(id) });
+  const row = async (jid: string, id: string) =>
+    (await f.rows(jid)).find((message) => message.id === id);
+  const words = (jid: string, key: string): Command =>
+    ({ command: 'send', key, jid, text: 'Fictional text' }) as Command;
+  try {
+    for (const jid of [group, lid]) {
+      const { messageId } = await f.send(words(jid, `late ${jid}`));
+      // An error, another chat or another message is no acceptance.
+      f.ack(jid, messageId!, { error: '479' });
+      f.ack(jid === lid ? pn : lid, messageId!);
+      f.ack(jid, 'other');
+      assert.equal((await f.request(`late ${jid}`))?.acceptance, 'unknown');
+      assert.equal((await row(jid, messageId!))?.status, 1);
+      f.ack(jid, messageId!);
+      assert.equal((await f.request(`late ${jid}`))?.acceptance, 'server-ack');
+      assert.equal((await row(jid, messageId!))?.status, 2);
+
+      // Before the SDK returns, which then says pending.
+      answer = (id) => f.ack(jid, id);
+      const early = await f.send(words(jid, `early ${jid}`));
+      answer = undefined;
+      assert.equal(early.acceptance, 'server-ack');
+      assert.equal((await row(jid, early.messageId!))?.status, 2);
+    }
+    const { messageId } = await f.send(
+      react({ jid: group, target: { id: 'mine', fromMe: true } }),
+    );
+    assert.deepEqual(await f.emoji(group, 'mine'), []);
+    f.ack(group, messageId!);
+    assert.deepEqual(await f.emoji(group, 'mine'), ['👍']);
   } finally {
     await f.close();
   }
