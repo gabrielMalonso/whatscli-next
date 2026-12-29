@@ -3,6 +3,7 @@ import { reactable } from '../actions/doing.ts';
 import type { Change, Doing } from '../actions/doing.ts';
 import type { PinDuration } from '../bridge.ts';
 import type { ChatAddress } from '../conversation/address.ts';
+import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { lineOf } from './PinnedBar.tsx';
 import './pinning.css';
@@ -42,7 +43,7 @@ export function Pinning({
   const cancel = useRef<HTMLButtonElement>(null);
   const done = useRef(false);
   const [duration, setDuration] = useState<PinDuration>('7d');
-  const others = pinned.filter(({ key }) => key !== message.key);
+  const others = pinned.filter((one) => pinKey(one) !== pinKey(message));
   const oldest = others.length < most ? undefined : others.at(-1);
   /** The one that the person was asked about: the pins can change under the click. */
   const [asked, setAsked] = useState(oldest?.key);

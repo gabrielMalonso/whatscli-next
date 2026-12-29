@@ -413,6 +413,7 @@ test('a failed read of the pins holds no message', async () => {
 
 test('a pin ends by itself, also one too long for a timer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const timer = t.mock.method(globalThis, 'setTimeout');
   const { state, history, settled } = runtime(5);
   const [hour, month] = [3_600_000, 30 * 86_400_000];
   state.rows[0]!.pinned = { at: 1, until: 1000 + hour };
@@ -430,6 +431,8 @@ test('a pin ends by itself, also one too long for a timer', async (t) => {
   assert.deepEqual(left(), ['m3', 'm2']);
   t.mock.timers.tick(25 * 86_400_000);
   assert.deepEqual(left(), ['m3', 'm2']);
+  const delays = timer.mock.calls.map((call) => Number(call.arguments[1]));
+  assert.ok(Math.max(...delays) < 2 ** 31);
   // One that ends while the chat is not on screen.
   history.setOpen(false);
   t.mock.timers.tick(month);

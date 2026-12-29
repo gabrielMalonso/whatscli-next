@@ -12,6 +12,7 @@ import type { MenuItem } from '../actions/Menu.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import { inPlace } from '../media/look.ts';
 import type { ChatAddress } from './address.ts';
+import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
 import { quotable } from './writing.ts';
 
@@ -21,7 +22,7 @@ type Acting = {
   online: boolean;
   doing: Doing;
   changing: ReadonlyMap<string, Change>;
-  /** The keys of the pinned messages. */
+  /** The `pinKey` of each pinned message. */
   pinned: ReadonlySet<string>;
   reread: (key: string) => Promise<void>;
 };
@@ -98,7 +99,7 @@ export function menuOf(
   const target = reactable(message, chat);
   const free = !changing.has(message.key);
   const star = starring([message], acting);
-  const pinned = acting.pinned.has(message.key);
+  const pinned = acting.pinned.has(pinKey(message));
   const group = message.jid.endsWith('@g.us');
   const items: (MenuItem | false | null)[] = [
     ...(target

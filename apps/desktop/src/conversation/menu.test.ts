@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ActionCommand } from '../bridge.ts';
 import { Doing } from '../actions/doing.ts';
 import { menuOf, pinnedMenu, starring } from './menu.ts';
-import { readMessages } from './message.ts';
+import { pinKey, readMessages } from './message.ts';
 
 const jid = '12025550101@s.whatsapp.net';
 const [plain, starred, waiting] = readMessages(
@@ -106,7 +106,7 @@ test('a pinned message is unpinned from its menu and from the bar, in a group wi
   const inGroup = {
     ...acting,
     chat: { ...acting.chat, jids: [group] },
-    pinned: new Set([one!.key]),
+    pinned: new Set([pinKey(one!)]),
   };
   const nothing = () => {};
   const menu = menuOf(one!, inGroup, {

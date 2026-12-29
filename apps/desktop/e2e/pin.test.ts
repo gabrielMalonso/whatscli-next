@@ -133,8 +133,7 @@ scenario(
     const order = await top(page, 3);
     await pin('Primeiro');
     await page.find('button', /Primeiro$/);
-    // It has a place of its own, also under two other notices: the page is no higher than the
-    // window.
+    // Its place is over the messages, also under two other notices.
     const fits = await page.run(() => {
       const notices = [1, 2].map(() => document.createElement('div'));
       for (const notice of notices) {
@@ -142,11 +141,15 @@ scenario(
         notice.textContent = 'Aviso';
       }
       document.querySelector('.conversation > header')!.after(...notices);
-      const box = document.querySelector('.composer')!.getBoundingClientRect();
-      const { scrollHeight } = document.documentElement;
+      const edges = ['.pinned', '.history', '.composer'].map((name) =>
+        document.querySelector(name)!.getBoundingClientRect(),
+      );
       for (const notice of notices) notice.remove();
-      return [scrollHeight, box.bottom].every(
-        (height) => height <= window.innerHeight,
+      const [bar, history, box] = edges as [DOMRect, DOMRect, DOMRect];
+      return (
+        bar.bottom <= history.top &&
+        history.bottom <= box.top &&
+        box.bottom <= window.innerHeight
       );
     });
     assert.ok(fits);

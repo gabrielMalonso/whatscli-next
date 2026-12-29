@@ -37,7 +37,7 @@ import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
 import { menuOf, pinnedMenu, starring } from './menu.ts';
-import { itemsOf, kindOf } from './message.ts';
+import { itemsOf, kindOf, pinKey } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
 import type { People } from './people.ts';
@@ -268,13 +268,11 @@ function Open({
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
-  const pinned = useMemo(
-    () => new Set(view.pinned.map(({ key }) => key)),
-    [view.pinned],
-  );
+  const pinned = useMemo(() => new Set(view.pinned.map(pinKey)), [view.pinned]);
   useEffect(() => {
     if (loaded) doing.pinsSeen(jids, pinned);
-  }, [doing, loaded, jids, pinned]);
+    // Also as a change ends: a pin can show before nobody confirms it.
+  }, [doing, loaded, jids, pinned, changing]);
   const acting = {
     chat,
     online,
@@ -397,7 +395,7 @@ function Open({
         original={
           (message?.quote?.id && loadedById.get(message.quote.id)) || null
         }
-        pinned={pinned.has(item.key)}
+        pinned={message !== null && pinned.has(pinKey(message))}
         target={item.key === view.target?.key}
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}

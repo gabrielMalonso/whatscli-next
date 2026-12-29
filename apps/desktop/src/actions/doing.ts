@@ -1,6 +1,7 @@
 import type { Act, ActionCommand, PinDuration } from '../bridge.ts';
 import { isLid, selectorIn, writable } from '../conversation/address.ts';
 import type { ChatAddress, Selector } from '../conversation/address.ts';
+import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
@@ -165,7 +166,7 @@ export class Doing {
     string,
     Unsaved & { over: string | null }
   >();
-  /** Pins and unpins that were not confirmed, by message. */
+  /** Pins and unpins that were not confirmed, by `pinKey`. */
   private readonly unsurePins = new Map<
     string,
     { jid: string; value: boolean }
@@ -515,19 +516,29 @@ export class Doing {
           waitAckMs: ackMs,
         }),
         isAccepted,
-        ({ message: { key, jid } }) =>
-          this.unsurePins.set(key, { jid, value: duration !== null }),
+        ({ message }) =>
+          this.unsurePins.set(pinKey(message), {
+            jid: message.jid,
+            value: duration !== null,
+          }),
       );
     // What was asked stays undone, and the word says why.
-    if (over && !(await set(over, null)).length) return;
+    if (over) {
+      // Nothing else is done to it meanwhile, or the other would leave for nothing.
+      const { key } = named.message;
+      this.setChange([key], 'Fixando…');
+      const { length } = await set(over, null);
+      this.setChange([key], null);
+      if (!length) return;
+    }
     if ((await set(named, duration)).length)
       this.confirm(duration ? 'Mensagem fixada' : 'Mensagem desafixada');
     else if (over) this.warn('A mensagem mais antiga já foi desafixada.');
   }
 
   /** Whether that was asked for the message and nobody knows if it was done: not again, then. */
-  isUnsurePin({ key }: Message, value: boolean): boolean {
-    return this.unsurePins.get(key)?.value === value;
+  isUnsurePin(message: Message, value: boolean): boolean {
+    return this.unsurePins.get(pinKey(message))?.value === value;
   }
 
   /** The runtime said which messages of a chat are pinned, which can prove what was asked. */

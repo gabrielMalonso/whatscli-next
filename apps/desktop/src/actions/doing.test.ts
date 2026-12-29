@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Act, ActionCommand } from '../bridge.ts';
-import { readMessages } from '../conversation/message.ts';
+import { pinKey, readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { readPage } from '../list/rows.ts';
 import {
@@ -608,6 +608,9 @@ test('a message is pinned for a time, and after the one that gives it its place'
     named('a'),
   );
   assert.equal(asked.length, 2);
+  // Nothing else is done to the new one meanwhile.
+  await doing.star([named('b')], true, true, again);
+  assert.equal(asked.length, 2);
   assert.deepEqual(
     { ...asked[1], key: '' },
     {
@@ -684,10 +687,14 @@ test('a pin that nobody confirmed is not offered again until the runtime tells',
   answers[0]!.fail({ sent: 'unknown', code: 'NOT_RUNNING' });
   await lost;
   assert.deepEqual(unsure(), [true, false]);
-  doing.pinsSeen([group], new Set([one.key]));
+  const seen = new Set([pinKey(one)]);
+  doing.pinsSeen([group], seen);
   doing.pinsSeen([pn], new Set());
   assert.deepEqual(unsure(), [true, false]);
-  doing.pinsSeen([pn], new Set([one.key]));
+  doing.pinsSeen([pn], seen);
+  assert.deepEqual(unsure(), [false, false]);
+  // It ended since.
+  doing.pinsSeen([pn], new Set());
   assert.deepEqual(unsure(), [false, false]);
 
   const unpin = doing.pinMessage(named, null, true, again);
