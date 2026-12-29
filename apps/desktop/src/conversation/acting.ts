@@ -71,7 +71,6 @@ export function useActing({
     items: readonly MenuItem[];
     at: MenuPlace;
   } | null>(null);
-  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), [setMenu]);
   /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
@@ -131,7 +130,6 @@ export function useActing({
       onInfo: () => onInfo(message),
       onReply: () => onReply(message),
       onForward: () => setChosen(new Set([message.key])),
-      onKey: () => askKey('kept'),
       onPin: () => setPinning(message),
       onEdit: () => setEdited(message),
       onDelete: () => setUnwanted([message]),
@@ -171,8 +169,6 @@ export function useActing({
     picks,
     onChoose,
     endChoice,
-    key,
-    askKey,
     forwarded,
     setForwarded,
     unwanted,

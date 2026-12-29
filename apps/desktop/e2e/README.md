@@ -13,6 +13,7 @@ Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-
 ## Rules
 
 - **Only invented data.** Each test has its own server, app, screen and home directory, inside a temporary directory. Nothing of the person's is read.
+- **Never the real Groq.** Before a test keeps an invented key, `Groq.pretend` of `support/groq.ts` takes the place of the command that sends an audio.
 - **No action by surprise.** Between the app and the server, `support/account.ts` writes down every command. A command that does not only read fails the test, unless the test announces it.
 - **No fixed waits.** `until` waits for a condition, and `page.find`, `page.see` and `page.click` use it. To prove that something did not happen, wait first for something that comes later.
 - **By role and name**, as a screen reader finds things. An element that cannot be found so needs a name in the app.

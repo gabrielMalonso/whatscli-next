@@ -18,7 +18,8 @@ import {
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
 import { Saves } from './saves.ts';
-import { Transcripts } from './transcripts.ts';
+import { paragraphsOf } from './paragraphs.ts';
+import { Transcripts, told } from './transcripts.ts';
 
 const chat = '12025550101@s.whatsapp.net';
 const message = (id: string, row: object = {}): Message =>
@@ -403,6 +404,10 @@ test('a voice message is transcribed once, on a click, and a failure can be trie
     reason: 'why',
   });
 
+  // It speaks of the last key only.
+  transcripts.keyChanged();
+  assert.equal(transcripts.get('one', one), null);
+
   answer = () => 'Olá';
   const first = transcripts.start('one', one);
   assert.equal(transcripts.get('one', one)?.state, 'waiting');
@@ -413,7 +418,14 @@ test('a voice message is transcribed once, on a click, and a failure can be trie
   assert.deepEqual(transcripts.get('one', one), {
     state: 'ready',
     words: 'Olá',
+    open: true,
+    whole: false,
   });
+  // Closed and opened again without asking.
+  transcripts.turn('one', one, 'open');
+  assert.partialDeepStrictEqual(transcripts.get('one', one), { open: false });
+  transcripts.keyChanged();
+  await transcripts.start('one', one);
   assert.equal(asked.length, 3);
   // Never the phone, and never another kind of file.
   assert.deepEqual(asked.at(-1), {
@@ -422,4 +434,32 @@ test('a voice message is transcribed once, on a click, and a failure can be trie
   });
   // The other account of the same group has its own.
   assert.equal(transcripts.get('two', one), null);
+});
+
+test('a failure to transcribe says one short sentence and the way out that helps', () => {
+  const way = (code: string) =>
+    told({ state: 'failed', code, reason: 'Assim.' });
+  assert.deepEqual(way('GROQ_LATE'), { reason: 'Assim.', way: 'again' });
+  assert.deepEqual(way('GROQ_KEY_REFUSED').way, 'settings');
+  assert.deepEqual(way('GROQ_TOO_LARGE').way, null);
+  // The words of the runtime are not for here.
+  assert.deepEqual(way('NOT_CONNECTED'), {
+    reason: 'Não foi possível transcrever.',
+    way: 'again',
+  });
+});
+
+test('a long transcript has paragraphs between sentences, and no word of it changes', () => {
+  const sentence =
+    'O Sr. Balão passou na loja às 15h. e viu as estrelas de papel no balcão. ';
+  const words = `${sentence.repeat(7)}Obrigada!`;
+  const found = paragraphsOf(words);
+  assert.equal(found.length, 3);
+  assert.equal(found.join(' '), words);
+  // Never at the dot of "Sr.", and a short end is not alone.
+  for (const one of found) assert.match(one, /^O Sr\. Balão/);
+  assert.match(found.at(-1)!, /Obrigada!$/);
+  assert.deepEqual(paragraphsOf('Oi! Tudo bem?'), ['Oi! Tudo bem?']);
+  assert.deepEqual(paragraphsOf('Um\n\nDois'), ['Um', 'Dois']);
+  assert.deepEqual(paragraphsOf(''), []);
 });

@@ -12,6 +12,7 @@ fn main() {
         "open_link",
         "transcribe",
         "set_groq_key",
+        "has_groq_key",
         "set_muted",
         "preferences",
         "set_preferences",
