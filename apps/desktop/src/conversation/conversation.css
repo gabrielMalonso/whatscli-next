@@ -190,6 +190,7 @@
   }
 
   .event {
+    overflow-wrap: anywhere;
     user-select: none;
   }
 

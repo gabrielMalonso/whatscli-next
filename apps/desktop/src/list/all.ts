@@ -29,6 +29,8 @@ const isBefore = (one: Row, other: Row): boolean => {
 export class AllChats {
   filter: Filter = 'all';
   query = '';
+  /** As in the list of each account. */
+  starred = false;
   opened: Opened | null = null;
   cursor: string | null = null;
   scroll = 0;
@@ -76,7 +78,7 @@ export class AllChats {
     const stops = [...this.models.values()].map((model) => model.show());
     this.emit();
     return () => {
-      if (!--this.viewers && this.query) this.search('');
+      if (!--this.viewers && (this.query || this.starred)) this.search('');
       for (const stop of stops) stop();
     };
   };
@@ -95,7 +97,7 @@ export class AllChats {
   }
 
   choose(filter: Filter): void {
-    if (this.query) this.search('');
+    if (this.query || this.starred) this.search('');
     this.filter = filter;
     this.each((model) => model.choose(filter));
     this.go(0);
@@ -105,7 +107,21 @@ export class AllChats {
     return this.query.trim();
   }
 
+  showStarred(): void {
+    if (this.starred) return;
+    if (this.query) this.search('');
+    this.scrollBefore = this.scroll;
+    this.starred = true;
+    this.each((model) => model.showStarred());
+    this.go(0);
+  }
+
   search(query: string): void {
+    if (this.starred) {
+      this.starred = false;
+      this.each((model) => model.search(''));
+      this.go(this.scrollBefore);
+    }
     const before = this.searchText;
     this.query = query;
     const wanted = this.searchText;

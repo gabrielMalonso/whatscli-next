@@ -143,6 +143,38 @@ test('rows have day separators, groups, and one line for system events in a row'
   );
 });
 
+test('a pin of a message is a notice that says whose it is, and an unpin leaves none', () => {
+  const pin = { contentType: 'pinInChatMessage', pin: { value: true } };
+  const own = { ...pin, fromMe: true };
+  const messages = read(
+    { id: 'i', stubType: 39 },
+    // From a runtime that does not say whether it pins or unpins.
+    { id: 'h', contentType: pin.contentType },
+    { id: 'g', ...own, status: 1 },
+    { id: 'f', ...own, status: 0 },
+    { id: 'e', ...pin, pin: { value: false } },
+    { id: 'd', ...own, status: 2 },
+    { id: 'c', ...pin },
+    { id: 'b', stubType: 39 },
+    { id: 'a' },
+  );
+  const items = itemsOf(messages, () => 'other', new Date());
+  assert.deepEqual(
+    items.map(({ key, message, pin }) => [
+      key.at(-1),
+      message !== null,
+      pin?.id ?? null,
+    ]),
+    [
+      ['a', true, null],
+      ['b', false, null],
+      ['c', false, 'c'],
+      ['d', false, 'd'],
+      ['i', false, null],
+    ],
+  );
+});
+
 test('days, sizes and invisible characters', () => {
   const now = new Date(2026, 0, 12, 0, 5);
   const label = (day: number) => dayLabel(new Date(2026, 0, day, 23, 59), now);
