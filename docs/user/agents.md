@@ -49,7 +49,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 
 ## 4. Send safely
 
-Always pick a stable `--key` **before** calling `send`, `send-file`, `send-contact`, or `react`:
+Always pick a stable `--key` **before** calling `send`, `send-file`, `send-sticker`, `send-contact`, or `react`:
 
 ```sh
 node dist/src/cli.js send --jid '12025550101@s.whatsapp.net' --key 'example-msg-001' \
@@ -66,6 +66,7 @@ node dist/src/cli.js request --key 'example-msg-001'
 - In a group, `receipts` on your own message counts only the people who were seen. Say "2 people read it", never that everyone did. Ask who they are (`--include receipt-people`) only when the task needs it: someone who is absent was only not seen, `read: false` means that the reading was not seen, and the names come from `contact`. In a direct chat it has times in milliseconds (`deliveredAt`, `readAt`, `playedAt`): a missing one is unknown, so never say that the person did not read it.
 - `heard` on a received voice message says whether the account played it. When it is absent, say that you do not know, never that it was not heard.
 - **A reaction is visible to the other person** and may notify them. Use `react` only when you would also be allowed to send that person a message, never as a private marker or to test. It names one exact message (`--id`, `--from-me`), takes one `--emoji` or `--remove`, and shows in `reactions` once accepted ([reactions](sending.md#reactions-react)).
+- **A sticker is a message like any other**: `send-sticker` with `--file` (a WebP) or `--sticker` (the `sha256` that `download` answered for one of this account's messages). Send one only when a text would also be allowed ([stickers](sending.md#stickers-send-sticker)).
 - When a PN send returns `route.status: "proven"`, your message is stored under `route.jid`. After `acceptance: "server-ack"`, read and mark the conversation once, with either JID ([chat state](chat-state.md#after-a-proven-route-send)).
 
 ## 5. Mark read or archive safely
@@ -102,9 +103,14 @@ Refusals carry a stable `details.reason`, and `details.next` when there is a com
 | `target-not-reactable`         | `react`: the ID is a notice, reaction, envelope, unreadable message or refused own send; pick a real message                                                                                |
 | `cross-domain-route`           | `react`: the message is stored under a phone number WhatsApp routes to a LID; react only to messages stored in the LID chat                                                                 |
 | `community-announcement-group` | `react`: not supported in a community's announcement group                                                                                                                                  |
-| `group-not-verified`           | `react`, and `send` quoting your own message: the group's metadata could not be read; retry the same key later                                                                              |
-| `file-not-found`               | Code `INVALID_ARGUMENT`; the `send-file` `--file` does not exist: nothing was sent, `--key` unused; fix the path                                                                            |
-| `file-not-readable`            | Code `UNKNOWN`; `send-file` may not read `--file`: nothing was sent, `--key` unused; fix its permissions                                                                                    |
+| `group-not-verified`           | `react`, and `send` or `send-sticker` quoting your own message: the group's metadata could not be read; retry the same key later                                                            |
+| `file-not-found`               | Code `INVALID_ARGUMENT`; the `--file` of `send-file` or `send-sticker` does not exist: nothing was sent, `--key` unused; fix the path                                                       |
+| `file-not-readable`            | Code `UNKNOWN`; `send-file` or `send-sticker` may not read `--file`: nothing was sent, `--key` unused; fix its permissions                                                                  |
+| `unsupported-sticker-format`   | Code `INVALID_ARGUMENT`; `send-sticker`: `--file` is not a whole WebP image: nothing was sent, `--key` unused; choose or convert another file                                               |
+| `unsupported-sticker-size`     | Code `INVALID_ARGUMENT`; `send-sticker`: the image does not have 512 by 512 pixels (`details.width`, `details.height`): nothing was sent, `--key` unused                                    |
+| `sticker-too-large`            | Code `INVALID_ARGUMENT`; `send-sticker`: `--file` has more than 1 MiB: nothing was sent, `--key` unused                                                                                     |
+| `sticker-not-kept`             | `send-sticker`: no message here has a sticker with that `--sticker` that can go again; `download` one again for its `sha256` if `media status` has `keeping: true`, or use `--file`         |
+| `too-many-uploads`             | `send-sticker`: another file is being sent; nothing was sent, retry the same key when it ends                                                                                               |
 | `output-exists`                | Code `PRECONDITION_FAILED`; the `download` `--out` already exists: nothing was downloaded or overwritten; choose a new path                                                                 |
 | `output-directory-missing`     | Code `UNKNOWN`; the directory of the `download` `--out` does not exist: nothing was downloaded; choose an existing directory                                                                |
 | `confirm-files`                | Code `PRECONDITION_FAILED`; `media delete-all`: `details.files` is the current number of kept files; nothing was deleted. Do not repeat it with that number unless the person confirms it   |

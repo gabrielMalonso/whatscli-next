@@ -74,8 +74,9 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.media === operation.media &&
         prior.mime === operation.mime &&
         prior.caption === operation.caption &&
-        prior.sha256 === operation.sha256 &&
-        prior.bytes === operation.bytes &&
+        prior.path === operation.path &&
+        // A path stands for what it had when the key was new, as in send-file. The hash tells the size.
+        (prior.path !== undefined || prior.sha256 === operation.sha256) &&
         prior.fileName === operation.fileName &&
         prior.gif === operation.gif &&
         prior.voice === operation.voice &&

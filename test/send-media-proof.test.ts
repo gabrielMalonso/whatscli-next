@@ -12,6 +12,7 @@ import { MediaSender } from '../src/send-media.js';
 import type { SendMediaCommand } from '../src/send-media.js';
 import { Store } from '../src/store.js';
 import { voice, voiceFile } from './fixtures/media-daemon.js';
+import { animated } from './fixtures/stickers.js';
 import { keyServer } from './sdk-shapes/fixtures.js';
 import { ANA, Device, jids, ME, offlineSdk } from './sdk-shapes/harness.js';
 
@@ -24,6 +25,11 @@ const kinds = {
   audio: { mime: 'audio/mpeg' },
   document: { mime: 'application/pdf', fileName: 'fictional.pdf' },
   voice,
+  sticker: { mime: 'image/webp' },
+};
+const files: Partial<Record<Kind, Buffer>> = {
+  voice: voiceFile(),
+  sticker: animated,
 };
 /** By the clock that the SDK's harness mocks. */
 const delay = (ms: number) =>
@@ -37,7 +43,7 @@ type Setup = {
 
 /** One send through the pinned SDK's own socket; only the transport is played by the test. */
 async function send({ kind, upload, devices }: Setup) {
-  const file = kind === 'voice' ? voiceFile() : plain;
+  const file = files[kind] ?? plain;
   const temporary = mkdtempSync(join(tmpdir(), 'send-media-'));
   const before = process.env.TMPDIR;
   const store = new Store(mkdtempSync(join(tmpdir(), 'send-media-store-')));

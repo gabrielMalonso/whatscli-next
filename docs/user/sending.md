@@ -6,6 +6,7 @@ Every send requires a stable `--key`. Intents and generated `messageId`s commit 
 node dist/src/cli.js send --jid '12025550101@s.whatsapp.net' --key 'msg-001' --text 'Hello' --wait-ack-ms 5000
 node dist/src/cli.js send --jid '123450001@lid' --key 'reply-001' --text 'Reply' --quote-id 'ORIG_ID' --quote-from-me false --wait-ack-ms 5000
 node dist/src/cli.js send-file --jid '12025550101@s.whatsapp.net' --key 'file-001' --file ./doc.pdf --mime application/pdf --caption 'Doc' --wait-ack-ms 5000
+node dist/src/cli.js send-sticker --jid '12025550101@s.whatsapp.net' --key 'sticker-001' --file ./robot.webp --wait-ack-ms 5000
 node dist/src/cli.js send-contact --jid '12025550101@s.whatsapp.net' --key 'card-001' --name 'Example' --phone '+12025550103' --wait-ack-ms 5000
 node dist/src/cli.js react --jid '123450001@lid' --key 'react-001' --id 'MSG_ID' --from-me false --emoji '👍' --wait-ack-ms 5000
 node dist/src/cli.js react --jid '123450001@lid' --key 'react-002' --id 'MSG_ID' --from-me false --remove --wait-ack-ms 5000
@@ -15,13 +16,13 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 
 ## Durable keys, evidence, and retries
 
-| Field                                     | Meaning                                                                                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ok: true`                                | Command processed (not delivery)                                                                                                             |
-| `attempt: "sdk-returned"` / `"uncertain"` | Baileys returned vs unknown completion (`errorObserved` may be `true`)                                                                       |
-| `notSent: "upload-failed"`                | Only for `send-media` and `forward`: proof that the message never left, although `attempt` is `"uncertain"`; the key still never sends again |
-| `acceptance: "server-ack"`                | The server took the message, also in a group                                                                                                 |
-| `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)                                                                          |
+| Field                                     | Meaning                                                                                                                                                      |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ok: true`                                | Command processed (not delivery)                                                                                                                             |
+| `attempt: "sdk-returned"` / `"uncertain"` | Baileys returned vs unknown completion (`errorObserved` may be `true`)                                                                                       |
+| `notSent: "upload-failed"`                | Only for `send-sticker`, `send-media` and `forward`: proof that the message never left, although `attempt` is `"uncertain"`; the key still never sends again |
+| `acceptance: "server-ack"`                | The server took the message, also in a group                                                                                                                 |
+| `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)                                                                                          |
 
 A receipt can name one device of the person (WhatsApp Web, for example); it counts for the conversation, whether the send named the number or the LID.
 
@@ -35,7 +36,9 @@ In a direct chat that row has the times instead: `receipts: {deliveredAt?, readA
 
 ## Quoted replies (`send --quote-id`)
 
-- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). Text-only replies, to a message of the same conversation: `--jid` is the JID that stores it, or the person's number when the LID stores it and the route is `proven` to that LID.
+`send-sticker` takes the same options, and only `send` takes text.
+
+- Pass `--quote-id ID --quote-from-me true|false` (in a group, add `--quote-participant JID`, the author, unless the message is your own). The reply goes to a message of the same conversation: `--jid` is the JID that stores it, or the person's number when the LID stores it and the route is `proven` to that LID.
 - The target can be text (`<= 64 KiB` UTF-8), a photo, video, audio, document, sticker or contact card, with or without a caption. Without text, the quote carries only what its preview shows: the length of an audio or video, a document's name, a contact's name, or that the media is view-once. It never carries the file, its key, a thumbnail or the card itself; the other person's WhatsApp shows the original it already has. Deleted messages, other kinds (a location or a poll, for example), and cross-chat PN→LID routed targets fail with `PRECONDITION_FAILED`. When the message is stored under the person's other JID, `details.storedIn` names it.
 - Your own messages can be quoted too, without naming the author. As in WhatsApp, the quote names the account by its number, or by its LID in a group that uses LIDs. For a group the runtime asks WhatsApp which one it uses, and refuses with `group-not-verified` when it gets no answer.
 
@@ -63,15 +66,26 @@ Naming the number also reaches a message stored in the LID chat, when the route 
 
 **What it does not change.** It is not a message: `unread`, `archived` (also with `unarchiveChats`), `latestIncoming`, `lastMessage`, chat activity and the `--if-latest-incoming` guard stay as they were, and `read`/`unread` do not cite it. As with a reaction made on the phone, `archive` cites it when it is the newest row of the chat.
 
+## Stickers (`send-sticker`)
+
+A sticker is a send like any other: the same `--key`, checks, evidence, `--wait-ack-ms` and [quote options](#quoted-replies-send---quote-id). Use exactly one of:
+
+- **`--file PATH`**: a WebP file, still or animated, of 512 by 512 pixels and at most 1 MiB. The runtime reads the structure of the file, not its name, and converts nothing. What it refuses, with nothing recorded, says why: `unsupported-sticker-format`, `unsupported-sticker-size` or `sticker-too-large`. As with `send-file`, the same key and path return the first record, also when the file changed or is gone.
+- **`--sticker SHA256`**: a sticker of a stored message of this account, received or sent, in any chat. The hash is the `sha256` that `download` answers for it. It goes as it was received, whatever its size, without the "Forwarded" mark. Without the [kept file](#kept-media) it is brought again. `sticker-not-kept` means that no message shows a sticker with that file: it was never kept (as after `media off`, although `download` still answers a hash), every message with it was deleted, or it is of a kind that cannot go again.
+
+Stickers in Lottie (`lottieStickerMessage`) and with sound are not sent: the first are of another format, and the others would arrive without their sound. One file goes at a time per runtime (`too-many-uploads`): the same key works when the other ends.
+
+The record has `operation.kind: "send-media"` with `media: "sticker"`, the size and the SHA-256, and `notSent: "upload-failed"` when the message certainly never left.
+
 ## Files, contact cards, routes, and downloads
 
 - **`send-file`**: sent as WhatsApp document preserving filename; default MIME `application/octet-stream`; limit 64 MiB. Size/SHA-256 manifest committed before send.
-- **Photos, videos, audio and voice messages** are sent by clients of the runtime's socket, such as the desktop app, with [`send-media`](../internals/overview.md#sending-a-file); the CLI has no command for it. Its record has `operation.kind: "send-media"`. They can also [forward](../internals/overview.md#forwarding-a-message) a message (`"forward"`).
+- **Photos, videos, audio and voice messages** are sent by clients of the runtime's socket, such as the desktop app, with [`send-media`](../internals/overview.md#sending-a-file); the CLI has a command only for [stickers](#stickers-send-sticker). Its record has `operation.kind: "send-media"`. They can also [forward](../internals/overview.md#forwarding-a-message) a message (`"forward"`).
 - **Editing** a text of the account is only for clients of the socket too ([`edit`](../internals/overview.md#editing-a-message)). It is a send, with the same evidence, and is never repeated.
 - **Deleting for everyone** is also only for clients of the socket ([`delete`](../internals/overview.md#deleting-a-message)). It is a send: it has the same evidence and is never repeated. Deleting only for the account is not a send, and the other person does not see it.
 - **`send-contact`**: one explicit vCard (`--phone` `+` + 8–15 digits; `--name` nonblank `<= 256` UTF-8 bytes). Never verifies membership or creates identity mappings.
 - **Direct PN routes**: new PN sends query USync for a canonical LID (`route.status: "proven"` routes to LID and records `baileys.executeUSyncQuery/lid` identity evidence; `"unproven"` stays on PN). Authorization and `--allow-jid` always check the original PN. The sent message is stored under `route.jid`, not the PN; reading the PN lists it too ([one conversation](identity.md#one-person-one-conversation)).
-- **Other devices learn the PN**: a `proven` send carries `peer_recipient_pn=<the PN you named>` on the stanza, as WhatsApp Web does, so WhatsApp Web and the phone show the number on the LID conversation instead of "unknown user". Only `send`, `send-file`, `send-media`, `forward`, `send-contact`, `react`, `edit` and `delete` with a `proven` route carry it: an `unproven` route, a direct send to a LID and a group send name no PN. A conversation already shown as unknown gets the number on the next proven send to that PN. Nothing in the output changes ([decision](../decisions.md#identity-and-lid)).
+- **Other devices learn the PN**: a `proven` send carries `peer_recipient_pn=<the PN you named>` on the stanza, as WhatsApp Web does, so WhatsApp Web and the phone show the number on the LID conversation instead of "unknown user". Only `send`, `send-file`, `send-sticker`, `send-media`, `forward`, `send-contact`, `react`, `edit` and `delete` with a `proven` route carry it: an `unproven` route, a direct send to a LID and a group send name no PN. A conversation already shown as unknown gets the number on the next proven send to that PN. Nothing in the output changes ([decision](../decisions.md#identity-and-lid)).
 - **Conversation after a proven route**: the first `server-ack` for that message establishes the `route.jid` conversation locally, so `chat`, `read`, `unread`, `archive`, and `unarchive` accept `--jid <route.jid>`. Its `unread` stays `null`, and so does `archived` unless `unarchiveChats` is enabled, in which case that acknowledged send makes it `false` with `archivedBasis.source: "own-send"` ([archive answer](chat-state.md#archive-answer)); `chat` shows `existence: {source: "send-route-server-ack", key, messageId, routeFrom, routeSource, establishedAt}` until an SDK observation establishes the conversation independently. Nothing is established without the ack, when the PN/LID pair is already in `conflict`, or again after an observed `chats.delete`; marks are refused while existence rests on a pair that later becomes conflicting. Under `--allow-jid PN`, naming the LID stays refused (a mark naming the PN reaches it), and such a conversation is not a direct send target (keep sending to the PN). See [chat state](chat-state.md#after-a-proven-route-send) for what to mark.
 - **`download`**: finds the message under either JID of a proven person. Add `--from-me` / `--participant` if ambiguous. Uses the [kept file](#kept-media) when there is one, also with `--offline`; otherwise asks WhatsApp. Writes `0600` (max 64 MiB), never overwrites (`PRECONDITION_FAILED`, `details.reason: "output-exists"`), preserves partial file on failure. When WhatsApp no longer has the file, it asks the phone to send it again and waits at most 60 s (`TIMEOUT`, `details.reason: "media-reupload-timeout"`): the file may still arrive, so a later attempt, with a new `--out`, can work. A transfer that gets no byte for 60 s ends with `media-stalled`. For orphan edits, pass the envelope ID. Video notes (`ptvMessage`) download only while the server still has the file: unlike other media, the SDK cannot ask the phone to upload an expired one again; animated stickers (`lottieStickerMessage`) show `media` but cannot be downloaded (`PRECONDITION_FAILED`).
 

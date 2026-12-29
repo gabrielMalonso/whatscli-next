@@ -9,8 +9,8 @@ import type { ChatKind } from './identity.js';
 import { contactName } from './contact-card.js';
 import { CommandError } from './errors.js';
 import type { ForwardSource } from './forward.js';
-import { mediaFile } from './media-request.js';
-import type { MediaRequest } from './media-request.js';
+import { mediaFile, stickerRequest } from './media-request.js';
+import type { MediaRequest, StickerRequest } from './media-request.js';
 import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
 import {
@@ -156,6 +156,7 @@ export type Command =
       caption: string;
     } & AckWaitOption)
   | (MediaRequest & AckWaitOption)
+  | (StickerRequest & AckWaitOption)
   | ({
       /** Over the socket only: the CLI has no command for it. */
       command: 'forward';
@@ -608,6 +609,8 @@ export function parseCommand(value: Record<string, unknown>): Command {
       };
     case 'send-media':
       return { ...mediaFile(value), ...ackWait(value) };
+    case 'send-sticker':
+      return { ...stickerRequest(value), ...ackWait(value) };
     case 'forward': {
       const { jid, ...source } = record(value.source) ?? {};
       return {

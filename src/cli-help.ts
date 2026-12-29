@@ -30,6 +30,8 @@ export function help(): Record<string, unknown> {
         send: '--jid JID --key KEY --text TEXT [--quote-id ID --quote-from-me true|false [--quote-participant JID]] [--wait-ack-ms MS]',
         'send-file':
           '--jid JID --key KEY --file PATH [--mime MIME] [--caption TEXT] [--wait-ack-ms MS]',
+        'send-sticker':
+          '--jid JID --key KEY (--file WEBP_PATH | --sticker SHA256) [--quote-id ... as in send] [--wait-ack-ms MS]',
         'send-contact':
           '--jid JID --key KEY --name NAME --phone +INTERNATIONAL_DIGITS [--wait-ack-ms MS]',
         react:

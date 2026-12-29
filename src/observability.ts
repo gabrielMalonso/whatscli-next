@@ -55,6 +55,7 @@ const ACTIONS = new Set([
   'send',
   'send-file',
   'send-media',
+  'send-sticker',
   'forward',
   'send-contact',
   'react',

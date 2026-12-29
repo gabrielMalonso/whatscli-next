@@ -4,9 +4,15 @@ import type { Values } from './cli-options.js';
 import { CommandError } from './errors.js';
 import { chatKinds } from './identity.js';
 import { chatIncludes, eventKind, hasOf } from './protocol.js';
-import type { Command } from './protocol.js';
+import type { Command, MessageSelector } from './protocol.js';
 import { MAX_WAIT_ACK_MS } from './request-fields.js';
 import type { AckWaitOption } from './request-fields.js';
+
+const quoteOptions = [
+  'quote-id',
+  'quote-from-me',
+  'quote-participant',
+] as const;
 
 /** What the runtime is asked, from the words and options of the command line. */
 export function commandOf(
@@ -42,6 +48,24 @@ export function commandOf(
       );
     const waitAckMs = Number(value);
     return waitAckMs === 0 ? {} : { waitAckMs };
+  };
+  const quote = (): { quote?: MessageSelector } => {
+    if (!quoteOptions.some((field) => field in values)) return {};
+    const fromMe = required(values['quote-from-me'], 'quote-from-me');
+    if (!['true', 'false'].includes(fromMe))
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        '--quote-from-me must be true or false',
+      );
+    return {
+      quote: {
+        id: required(values['quote-id'], 'quote-id'),
+        fromMe: fromMe === 'true',
+        ...(values['quote-participant'] === undefined
+          ? {}
+          : { participant: values['quote-participant'] }),
+      },
+    };
   };
   switch (action) {
     case 'backup':
@@ -258,49 +282,17 @@ export function commandOf(
         offset: count('offset', 0),
       };
       break;
-    case 'send': {
-      only(
-        'jid',
-        'key',
-        'text',
-        'quote-id',
-        'quote-from-me',
-        'quote-participant',
-        'wait-ack-ms',
-      );
-      const quoted = ['quote-id', 'quote-from-me', 'quote-participant'].some(
-        (field) => field in values,
-      );
-      if (
-        quoted &&
-        !['true', 'false'].includes(
-          required(values['quote-from-me'], 'quote-from-me'),
-        )
-      )
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          '--quote-from-me must be true or false',
-        );
+    case 'send':
+      only('jid', 'key', 'text', ...quoteOptions, 'wait-ack-ms');
       command = {
         command: action,
         jid: jid(),
         key: key(),
         text: required(values.text, 'text'),
-        ...(quoted
-          ? {
-              quote: {
-                id: required(values['quote-id'], 'quote-id'),
-                fromMe: values['quote-from-me'] === 'true',
-                ...(values['quote-participant'] === undefined
-                  ? {}
-                  : { participant: values['quote-participant'] }),
-              },
-            }
-          : {}),
+        ...quote(),
         ...waitAck(),
       };
       break;
-    }
     case 'react': {
       only(
         'jid',
@@ -361,6 +353,24 @@ export function commandOf(
         path: resolve(required(values.file, 'file')),
         mime: values.mime ?? 'application/octet-stream',
         caption: values.caption ?? '',
+        ...waitAck(),
+      };
+      break;
+    case 'send-sticker':
+      only('jid', 'key', 'file', 'sticker', ...quoteOptions, 'wait-ack-ms');
+      if ((values.file === undefined) === (values.sticker === undefined))
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'Use exactly one of --file or --sticker',
+        );
+      command = {
+        command: action,
+        jid: jid(),
+        key: key(),
+        ...(values.sticker === undefined
+          ? { path: resolve(required(values.file, 'file')) }
+          : { sticker: required(values.sticker, 'sticker') }),
+        ...quote(),
         ...waitAck(),
       };
       break;

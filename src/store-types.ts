@@ -67,6 +67,8 @@ export type Operation =
       caption: string;
       bytes: number;
       sha256: string;
+      /** Only of a sticker sent from a file of the runtime's machine. */
+      path?: string;
       fileName?: string;
       gif?: true;
       voice?: true;

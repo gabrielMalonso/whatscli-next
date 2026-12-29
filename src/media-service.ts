@@ -5,7 +5,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
 import { dirname } from 'node:path';
 import { CommandError } from './errors.js';
-import { checkUnchanged, forwardedMessage, textContent } from './forward.js';
+import {
+  checkUnchanged,
+  forwardedMessage,
+  keptSticker,
+  textContent,
+} from './forward.js';
 import { MediaKeeper } from './media-keeper.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaLibrary } from './media-library.js';
@@ -14,6 +19,7 @@ import {
   MAX_MEDIA_STREAMS,
   mediaContent,
   MediaStream,
+  prepareFile,
   saveMedia,
 } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
@@ -22,7 +28,16 @@ import { ProfilePictures } from './profile-pictures.js';
 import type { Command } from './protocol.js';
 import { fileContent, MediaSender } from './send-media.js';
 import type { MediaSending, SendMediaCommand } from './send-media.js';
+import {
+  MAX_STICKER_BYTES,
+  STICKER_MIME,
+  stickerSize,
+  stickerTooLarge,
+} from './sticker.js';
 import type { RequestRecord, Store } from './store.js';
+
+const sha256Of = (file: Buffer) =>
+  createHash('sha256').update(file).digest('hex');
 
 /** Left free by a backup with media. */
 const SPARE_BYTES = 1024 ** 3;
@@ -188,16 +203,89 @@ export class MediaService {
     }
   }
 
-  /** Sends the file a client brings, and keeps it as the received ones are. */
-  send(command: SendMediaCommand, perform: MediaSending['perform']) {
-    return this.keeping(this.sender.send(command, this.sending(perform)));
+  /** Sends a file, and keeps it as the received ones are. */
+  send(
+    command:
+      | SendMediaCommand
+      | Extract<Command, { command: 'send-sticker' | 'forward' }>,
+    perform: MediaSending['perform'],
+  ): Promise<RequestRecord> {
+    switch (command.command) {
+      case 'forward':
+        return this.forward(command, perform);
+      case 'send-sticker':
+        return this.sticker(command, perform);
+      case 'send-media':
+        return this.keeping(this.sender.send(command, this.sending(perform)));
+    }
+  }
+
+  /**
+   * Sends a sticker. One that the account already has goes as it was; a file of this machine is
+   * checked first.
+   */
+  private sticker(
+    command: Extract<Command, { command: 'send-sticker' }>,
+    perform: MediaSending['perform'],
+  ) {
+    const { jid, quote } = command;
+    const path = 'path' in command ? command.path : undefined;
+    const sticker = 'sticker' in command ? command.sticker : undefined;
+    const select = () =>
+      sticker === undefined ? undefined : keptSticker(this.store, sticker);
+    const operation = {
+      kind: 'send-media' as const,
+      jid,
+      media: 'sticker' as const,
+      mime: STICKER_MIME,
+      caption: '',
+      bytes: 0,
+      sha256: sticker ?? '',
+      ...(path === undefined ? {} : { path }),
+      ...(quote ? { quote } : {}),
+    };
+    return this.keeping(
+      this.sender.run(
+        {
+          operation,
+          // Its message may be deleted while the file or the route comes.
+          check: () => void select(),
+          prepare: async (hold) => {
+            hold();
+            const kept = select();
+            const file = kept
+              ? await this.bytes(kept.message)
+              : (await prepareFile(path!, MAX_STICKER_BYTES, stickerTooLarge))
+                  .buffer;
+            const sha256 = sha256Of(file);
+            if (kept && sha256 !== sticker)
+              throw new CommandError(
+                'PRECONDITION_FAILED',
+                'WhatsApp brought another file for that sticker; nothing was sent',
+                { details: { reason: 'media-not-brought' } },
+              );
+            const look = kept?.media ?? {
+              media: 'sticker' as const,
+              mime: STICKER_MIME,
+              ...stickerSize(file),
+            };
+            return {
+              operation: { ...operation, bytes: file.length, sha256 },
+              content: fileContent({ ...look, caption: '' }, file),
+              file,
+            };
+          },
+        },
+        this.sending(perform),
+      ),
+    );
   }
 
   /**
    * Sends the content of a stored message again. Its file goes up anew: WhatsApp's old link
    * may no longer work for whoever gets it.
    */
-  forward(
+  private forward(
     { jid, source }: Extract<Command, { command: 'forward' }>,
     perform: MediaSending['perform'],
   ) {
@@ -230,7 +318,7 @@ export class MediaService {
                 ...taken,
                 media: media.media,
                 bytes: file.length,
-                sha256: createHash('sha256').update(file).digest('hex'),
+                sha256: sha256Of(file),
               },
               content: fileContent({ ...media, ...taken, caption: text }, file),
               file,

@@ -84,7 +84,11 @@ function openFailure(failures: OpenFailures) {
 }
 
 /** Read one bounded immutable byte snapshot, so persisted hashes describe the actual send. */
-export async function prepareFile(path: string) {
+export async function prepareFile(
+  path: string,
+  maxBytes = MAX_FILE_BYTES,
+  tooLarge?: () => CommandError,
+) {
   if (!isAbsolute(path))
     throw new CommandError('INVALID_ARGUMENT', 'File path must be absolute');
   // Opening a named pipe without O_NONBLOCK waits for a writer, and that wait
@@ -95,16 +99,20 @@ export async function prepareFile(path: string) {
   ).catch(openFailure(inputFailures));
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES)
+    if (tooLarge && stat.isFile() && stat.size > maxBytes) throw tooLarge();
+    if (!stat.isFile() || stat.size > maxBytes)
       throw new CommandError(
         'INVALID_ARGUMENT',
         'Expected a regular file up to 64 MiB',
       );
     const buffer = await file.readFile();
-    if (buffer.length > MAX_FILE_BYTES)
-      throw new CommandError(
-        'PRECONDITION_FAILED',
-        'File grew beyond the 64 MiB limit',
+    if (buffer.length > maxBytes)
+      throw (
+        tooLarge?.() ??
+        new CommandError(
+          'PRECONDITION_FAILED',
+          'File grew beyond the 64 MiB limit',
+        )
       );
     return {
       buffer,

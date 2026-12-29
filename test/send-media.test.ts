@@ -378,6 +378,7 @@ test('the request is checked before any byte', () => {
   const parse = (extra: object) => parseCommand({ ...base, ...extra });
   const jpeg = Buffer.from('ffd8ffe000', 'hex').toString('base64');
   const { kind, ...rest } = base;
+  const sticker = { kind: 'sticker', mime: 'image/webp' };
   assert.deepEqual(
     parse({ thumbnail: jpeg, width: 4, height: 3, waitAckMs: 5 }),
     {
@@ -406,6 +407,16 @@ test('the request is checked before any byte', () => {
     seconds: 3,
     voice: { waveform: Buffer.from(waveform, 'base64') },
   });
+  const { mime } = sticker;
+  assert.deepEqual(parse(sticker), {
+    ...rest,
+    media: 'sticker',
+    mime,
+    caption: '',
+  });
+  assert.throws(() => parse({ ...sticker, bytes: 1024 * 1024 + 1 }), {
+    details: { reason: 'sticker-too-large' },
+  });
   for (const mime of ['audio/mp4', 'audio/ogg', 'audio/ogg; codecs=vorbis'])
     assert.throws(() => parse({ ...voice, mime }), {
       details: { reason: 'unsupported-voice-format' },
@@ -419,7 +430,11 @@ test('the request is checked before any byte', () => {
     { ...voice, waveform: 'not base64' },
     { ...voice, waveform: Buffer.alloc(63).toString('base64') },
     { ...voice, waveform: Buffer.alloc(64, 101).toString('base64') },
+    { kind: 'poll' },
     { kind: 'sticker' },
+    { ...sticker, mime: 'application/was' },
+    { ...sticker, caption: 'x' },
+    { ...sticker, width: 512, height: 512 },
     { bytes: 0 },
     { bytes: 64 * 1024 * 1024 + 1 },
     { sha256: createHash('sha256').digest('base64') },

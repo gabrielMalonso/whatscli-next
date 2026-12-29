@@ -575,10 +575,7 @@ export function createRuntime(
     comesBack: () =>
       ['connecting', 'waiting-retry'].includes(recovery.state) && !stopped,
     fatal,
-    sendMedia: (command, perform) =>
-      command.command === 'forward'
-        ? media.forward(command, perform)
-        : media.send(command, perform),
+    sendMedia: (command, perform) => media.send(command, perform),
   });
   function open(): void {
     if (stopped || socket) return;
@@ -1075,6 +1072,7 @@ export function createRuntime(
       case 'send-contact':
       case 'send-file':
       case 'send-media':
+      case 'send-sticker':
       case 'forward':
       case 'archive':
       case 'mark-read':
