@@ -4,9 +4,9 @@ import type { Unread } from '../unread.ts';
 import type { People } from '../conversation/people.ts';
 import { Answers } from './answers.ts';
 import { inBlocks, isRecent, recentSince } from './blocks.ts';
+import { Lines } from './lines.ts';
 import { Pages, reason } from './pages.ts';
-import { preview, readLatest } from './previews.ts';
-import type { Latest, Preview } from './previews.ts';
+import type { Preview } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
 import type { ChatRow } from './rows.ts';
@@ -70,35 +70,8 @@ export const searchDelayMs = 250;
 const foundPage = 50;
 /** Rows read beyond the screen, so scrolling rarely waits. */
 const ahead = 20;
-/** Reads of previews and names at once. The bridge runs four calls per account. */
-const lanes = 3;
-/** Chats whose preview is kept after they leave the screen. */
-const keptPreviews = 200;
-const hourMs = 3_600_000;
-
-type Known = {
-  /** The last message, its type and the activity it was read for. */
-  key: string;
-  turn: number;
-  failed: boolean;
-  latest: Latest;
-};
 /** Of every list, because two of them can open the same chat. */
 let turns = 0;
-const nothing: Latest = { last: null, message: null, reaction: null };
-/** The type goes when the message is deleted, and comes when its content does. */
-const previewKey = ({ last, timestamp }: ChatRow) =>
-  `${last.id} ${last.contentType} ${timestamp}`;
-
-/** Whether a message can still change without a newer one: a tick, an edit, a deletion. */
-function settled({ last, message }: Latest, now: number): boolean {
-  if (!message) return true;
-  // The last one is not shown, and nothing in the row tells when this one changes.
-  if (message.id !== last) return false;
-  if (message.fromMe && message.status !== null && message.status < 4)
-    return false;
-  return now - (message.timestamp ?? 0) * 1000 > hourMs;
-}
 
 /**
  * The list of one account. It reads only while shown, only what the screen needs, and again
@@ -122,8 +95,6 @@ export class ListModel {
   private version = 0;
   private built: readonly Item[] | null = null;
   private viewers = 0;
-  /** One more for each change of the account. */
-  private turn = 0;
 
   private pages = this.open(queries.all);
   /** They stand first, and most are too old for the first pages. */
@@ -143,13 +114,10 @@ export class ListModel {
   private busy = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  private visible: readonly ChatRow[] = [];
-  private visibleFound: readonly Found[] = [];
-  private readonly previews = new Map<string, Known>();
+  private readonly lines: Lines;
   private readonly answers: Answers;
   /** How many chats the screen needs. */
   private reach = ahead;
-  private running = 0;
 
   /** Names and agents' marks, the same as in the conversation. */
   readonly people: People;
@@ -164,6 +132,13 @@ export class ListModel {
     this.clock = clock;
     this.now = new Date(clock());
     this.answers = new Answers(call, () => this.emit());
+    this.lines = new Lines(
+      call,
+      people,
+      clock,
+      () => ({ shown: this.viewers > 0, starred: this.starred }),
+      () => this.emit(false),
+    );
     // What agents sent also tells which chats are theirs.
     people.subscribe(() => this.emit(this.filter === 'agent'));
   }
@@ -202,13 +177,13 @@ export class ListModel {
 
   /** The account changed. Hidden, it only remembers that. */
   change(): void {
-    this.turn++;
+    this.lines.change();
     this.pool?.touch();
     this.pages.touch();
     this.pinned.touch();
     this.stars?.touch();
     this.answers.change();
-    this.details();
+    this.lines.read();
   }
 
   /** The window has the keyboard again, perhaps on another day. */
@@ -582,13 +557,14 @@ export class ListModel {
   look(first: number, end: number): void {
     const { items } = this;
     const seen = items.slice(first, end);
-    this.visible = seen.flatMap((item) =>
+    const chats = seen.flatMap((item) =>
       item.type === 'chat' ? [item.chat] : [],
     );
-    this.visibleFound = seen.flatMap((item) =>
-      item.type === 'found' ? [item.found] : [],
+    this.lines.look(
+      chats,
+      seen.flatMap((item) => (item.type === 'found' ? [item.found] : [])),
     );
-    const jids = new Set(this.visible.map(({ jid }) => jid));
+    const jids = new Set(chats.map(({ jid }) => jid));
     if (this.pool) {
       this.pool.look(jids, Infinity);
       if (end > items.length - ahead) {
@@ -604,7 +580,7 @@ export class ListModel {
       );
       this.findOut();
     }
-    this.details();
+    this.lines.read();
   }
 
   /** Reads the next page of message results. */
@@ -697,93 +673,7 @@ export class ListModel {
   }
 
   previewOf(chat: ChatRow): Preview {
-    const known = this.previews.get(chat.jid);
-    return preview(chat, known?.latest, this.people.mentioned, (id) =>
-      this.people.isAgent(id),
-    );
-  }
-
-  /** Previews come after the rows, a few at a time, and names after what mentions them. */
-  private details(): void {
-    if (!this.viewers) return;
-    const { authors, mentions } = this.named();
-    this.people.want([...authors, ...mentions]);
-    // Which numbers are the account's own is known only then.
-    if (mentions.length || this.visible.some(({ last }) => last.fromMe))
-      this.people.start();
-    while (this.running < lanes) {
-      const job = this.nextPreview();
-      if (!job) return;
-      this.running++;
-      void job.finally(() => {
-        this.running--;
-        this.emit(false);
-        this.details();
-      });
-    }
-  }
-
-  private nextPreview(): Promise<void> | null {
-    for (const chat of this.visible) {
-      const known = this.previews.get(chat.jid);
-      const key = previewKey(chat);
-      if (
-        known?.key === key &&
-        (known.turn === this.turn ||
-          (!known.failed && settled(known.latest, this.clock())))
-      )
-        continue;
-      const next: Known = {
-        key,
-        turn: this.turn,
-        failed: false,
-        // The text stays while it is read again, but a reaction only with its activity.
-        latest: known?.key === key ? known.latest : nothing,
-      };
-      this.previews.delete(chat.jid);
-      this.previews.set(chat.jid, next);
-      for (const jid of this.previews.keys()) {
-        if (this.previews.size <= keptPreviews) break;
-        this.previews.delete(jid);
-      }
-      return this.call({
-        command: 'messages',
-        jid: chat.jid,
-        limit: 20,
-        offset: 0,
-      })
-        .then((data) => {
-          next.latest = readLatest(data, chat);
-        })
-        .catch(() => {
-          // The row says less until the next change tries again.
-          next.failed = true;
-        });
-    }
-    return null;
-  }
-
-  /** Who the rows on screen name. */
-  private named(): { authors: string[]; mentions: string[] } {
-    const latest = this.visible.flatMap(
-      ({ jid }) => this.previews.get(jid)?.latest ?? [],
-    );
-    return {
-      authors: [
-        ...latest.flatMap(({ reaction, message }) => [reaction, message]),
-        // A result of a search does not say who wrote it.
-        ...(this.starred ? this.visibleFound.map(({ brief }) => brief) : []),
-      ].flatMap((row) =>
-        row && !row.fromMe && row.participant ? [row.participant] : [],
-      ),
-      mentions: [
-        ...latest.flatMap(({ reaction, message }) => [
-          ...(reaction?.target?.mentions ?? []),
-          ...(message?.mentions ?? []),
-        ]),
-        ...this.visibleFound.flatMap(({ brief }) => brief.mentions),
-      ],
-    };
+    return this.lines.of(chat);
   }
 }
 
