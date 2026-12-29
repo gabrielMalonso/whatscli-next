@@ -28,6 +28,8 @@ scenario(
   async (world) => {
     const [first, second] = world.accounts;
     const page = await world.open();
+    // Once it is there, nothing has to scroll the list to find it, and the first chats stay drawn.
+    await page.find('option', /^Dona Marmota/);
     await openChat(page, 'Dona Marmota');
     await page.type('Vou ver');
     const wanted = Array.from({ length: 9 }, (_, at) => `Ctrl+${at + 1}`);
