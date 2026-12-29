@@ -40,7 +40,7 @@ scenario(
       );
     await until('pictures in the list', async () => {
       const { count, whole } = await drawn(page, '#chats');
-      return count > 3 && whole;
+      return count > 2 && whole;
     });
     const first = asked().size;
     assert.ok(first < 16, `${first} asked for`);

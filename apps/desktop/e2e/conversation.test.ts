@@ -331,3 +331,45 @@ scenario(
     assert.deepEqual(painted.outside, []);
   },
 );
+
+scenario(
+  'the list has one edge, and the hour of a message stands on the last line of its words',
+  async (world) => {
+    const page = await world.open();
+    const edges = await page.run(() =>
+      ['h1', '.search', '.filters button', '.heading', '.block'].map(
+        (name) =>
+          document.querySelector(`.list ${name}`)!.getBoundingClientRect().left,
+      ),
+    );
+    assert.equal(new Set(edges).size, 1, `edges at ${edges.join(', ')}`);
+
+    await openChat(page, 'Mostruário de Mensagens');
+    // How much lower than the words each hour is: 0, or whole lines when it does not fit beside.
+    const lower = () =>
+      page.run(() => {
+        const baseline = (element: Element) => {
+          const probe = document.createElement('span');
+          probe.style.display = 'inline-block';
+          element.append(probe);
+          const { bottom } = probe.getBoundingClientRect();
+          probe.remove();
+          return bottom;
+        };
+        return [...document.querySelectorAll('.text + .meta')].map((meta) => ({
+          text: (meta.parentElement as HTMLElement).innerText,
+          by:
+            baseline(meta.querySelector('time')!) -
+            baseline(meta.previousElementSibling!),
+        }));
+      });
+    for (const words of ['Texto corrigido depois', '🎈']) {
+      const places = await until(`the message ${words}`, async () => {
+        const found = await lower();
+        return found.some(({ text }) => text.includes(words)) && found;
+      });
+      const { by } = places.find(({ text }) => text.includes(words))!;
+      assert.ok(Math.abs(by) < 0.5, `${words}: ${by} pixels lower`);
+    }
+  },
+);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { history, openChat } from './support/conversation.ts';
+import { openChat } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -20,6 +20,17 @@ const outlined = (page: Page): Promise<string[]> =>
       })
       .map((element) => element.getAttribute('class') ?? element.tagName),
   );
+
+/** On the history, but on no message: one in its middle can be a file, which opens. */
+async function clickBeside(page: Page): Promise<void> {
+  const { x, y } = await page.run(() => {
+    const { left, top, height } = document
+      .querySelector('.conversation .area')!
+      .getBoundingClientRect();
+    return { x: Math.round(left + 6), y: Math.round(top + height / 2) };
+  });
+  await page.clickAt(x, y);
+}
 
 scenario(
   'the outline of the keyboard shows after Tab and the arrows, and never with the mouse',
@@ -46,7 +57,7 @@ scenario(
     // In the text, it moves only the caret.
     await page.press('ArrowLeft');
     await none('what is typed in the text box');
-    await page.clickOn(await history(page));
+    await clickBeside(page);
     await page.press('PageUp');
     await none('a click on the messages, and scrolling them');
     // The app gives this box the keyboard.
@@ -60,7 +71,7 @@ scenario(
     await none('a click after the keyboard');
     await page.press('ArrowDown');
     await shows('row active');
-    await page.clickOn(await history(page));
+    await clickBeside(page);
     await none('another click');
 
     // To the messages, which show it too.

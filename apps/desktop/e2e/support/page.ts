@@ -380,6 +380,8 @@ export class Page {
         height,
       ),
     );
+    // The page hears of it after it has the size, and then closes what floats.
+    await this.drawn();
   }
 
   /** How many pixels of a part of the screen changed between two screenshots. */

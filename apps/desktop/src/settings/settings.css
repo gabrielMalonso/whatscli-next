@@ -61,7 +61,7 @@
 
   /* Loose over the window, as the conversation. */
   .options {
-    margin: var(--space) var(--space) var(--space) 0;
+    margin: var(--window-edge) var(--window-edge) var(--window-edge) 0;
     overflow: clip;
     border: var(--separator) solid var(--line);
     border-radius: var(--radius-pane);
@@ -82,7 +82,7 @@
   nav {
     flex: none;
     max-height: calc(100% - var(--bar) - var(--space));
-    margin: 0 var(--space);
+    margin: 0 var(--between-columns) 0 var(--column-edge);
     border: var(--separator) solid var(--line);
     border-radius: var(--radius-pane);
     background: var(--pane);

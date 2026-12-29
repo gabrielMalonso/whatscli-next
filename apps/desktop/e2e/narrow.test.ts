@@ -10,6 +10,7 @@ import {
 } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
 
 /** Whether what these selectors find is drawn, whole in the window, and not one over another. */
 const apart = (page: Page, ...selectors: string[]) =>
@@ -45,8 +46,6 @@ scenario(
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
-    // As high as the row of the chat needs, which is below the ones that wait: the list stays at
-    // its top.
     await page.resize(480, 900);
     await fits(page);
     await openChat(page, 'Capitão Cenoura');
@@ -75,12 +74,14 @@ scenario(
     await page.click('button', 'Voltar');
     await page.gone('region', 'Capitão Cenoura');
     await fits(page);
-    assert.ok(
-      await apart(page, '[role=combobox]', '[role=option]'),
-      'the search and a chat are whole and apart',
+    // The list stays where the chat was found, which can be below its top.
+    await page.run(() => {
+      document.querySelector('#chats')!.scrollTop = 0;
+    });
+    await until('the search and a chat, whole and apart', () =>
+      apart(page, '[role=combobox]', '[role=option]'),
     );
     await page.resize(480, 900);
-    await page.find('option', /^Capitão Cenoura/);
     await openChat(page, 'Capitão Cenoura');
     await page.resize(480, 320);
     await staysAt(page, place);

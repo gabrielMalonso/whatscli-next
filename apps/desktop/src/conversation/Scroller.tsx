@@ -290,6 +290,8 @@ export class Scroller extends Component<Props, State> {
     const { items, row, top } = this.props;
     const { leftAt } = this.state;
     const [start, end] = rangeOf(items, this.state);
+    const arrived = items.at(-1)?.key !== leftAt;
+    const toEnd = arrived ? 'Novas mensagens' : 'Mais recentes';
     return (
       <div className="history pattern">
         <div
@@ -309,9 +311,15 @@ export class Scroller extends Component<Props, State> {
           </ol>
         </div>
         {leftAt !== null && (
-          <button type="button" className="to-end" onClick={this.toEnd}>
+          <button
+            type="button"
+            className="to-end"
+            aria-label={toEnd}
+            title={toEnd}
+            onClick={this.toEnd}
+          >
             <Icon name="down" />
-            {items.at(-1)?.key === leftAt ? 'Mais recentes' : 'Novas mensagens'}
+            {arrived && <span className="mark" />}
           </button>
         )}
       </div>

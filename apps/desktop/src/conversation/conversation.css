@@ -15,7 +15,7 @@
     gap: calc(var(--space) * 1.5);
     align-items: center;
     height: var(--bar);
-    padding: 0 var(--space-large);
+    padding: 0 var(--pane-edge);
     border-bottom: var(--separator) solid var(--line);
   }
 
@@ -69,6 +69,8 @@
     place-items: center;
     width: var(--avatar-small);
     height: var(--avatar-small);
+    /* Its drawing, not the room around it, stands at the edge. */
+    margin-right: calc((var(--icon) - var(--avatar-small)) / 2);
     border-radius: var(--radius-full);
   }
 
@@ -135,8 +137,6 @@
   .area {
     /* Nothing in a message goes over the button to the end. */
     isolation: isolate;
-    /* The space beside the messages follows this width, not the window's. */
-    container-type: inline-size;
     height: 100%;
     overflow: hidden auto;
     /* Scroller.tsx keeps the place, the same way in every WebKit. */
@@ -147,11 +147,20 @@
   .to-end {
     user-select: none;
     position: absolute;
-    right: var(--space-large);
+    right: var(--pane-edge);
     bottom: var(--space-large);
-    display: flex;
-    gap: var(--space);
-    align-items: center;
+    display: grid;
+    place-items: center;
+    width: var(--to-end);
+    height: var(--to-end);
+    padding: 0;
+    box-shadow: var(--menu-shadow);
+  }
+
+  .to-end .mark {
+    position: absolute;
+    top: calc(var(--mark) / -4);
+    right: calc(var(--mark) / -4);
   }
 
   .top,
@@ -173,7 +182,7 @@
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    padding: var(--space-large);
+    padding: var(--space-large) var(--pane-edge);
     overflow: hidden;
     animation: conversation-late 0.15s step-end;
   }
@@ -185,13 +194,13 @@
     height: calc(
       var(--line-height) * 1em + var(--bubble-top) + var(--bubble-bottom)
     );
-    margin-top: var(--gap-turn);
+    margin-top: var(--between-people);
     border-radius: var(--radius-medium);
     background: var(--incoming);
   }
 
   .waiting-messages > .joined {
-    margin-top: var(--gap);
+    margin-top: var(--between-same);
     padding: 0;
   }
 
@@ -203,7 +212,7 @@
     display: flow-root;
     max-width: var(--conversation-width);
     margin: 0 auto;
-    padding: 0 var(--space-side) var(--space-large);
+    padding: 0 var(--pane-edge) var(--space-large);
     list-style: none;
   }
 
@@ -229,21 +238,21 @@
 
   .entry {
     /* Padding, not margin: the scroller measures rows. */
-    padding-top: var(--gap-turn);
+    padding-top: var(--between-people);
     user-select: text;
   }
 
   .joined {
-    padding-top: var(--gap);
+    padding-top: var(--between-same);
   }
 
   .day {
     width: fit-content;
-    margin: 0 auto var(--gap-turn);
+    margin: 0 auto var(--between-people);
     padding: 0 calc(var(--space) * 1.5);
     border-radius: var(--radius-small);
     background: var(--incoming);
-    line-height: var(--chip);
+    line-height: var(--label);
     user-select: none;
   }
 
@@ -289,11 +298,19 @@
     white-space: nowrap;
   }
 
+  /* The parts of a message have the same space between them: these margins become one. */
+  .bubble > :is(.author, .forwarded) {
+    margin-bottom: var(--bubble-lines);
+  }
+
+  .bubble > .quote:not(:first-child) {
+    margin-top: var(--bubble-parts);
+  }
+
   .quote {
     /* Closer to the edge than the text. */
-    margin: 0 calc(var(--bubble-top) - var(--bubble-side))
-      calc(var(--space) / 2);
-    padding: calc(var(--space) / 2) var(--bubble-side);
+    margin: 0 calc(var(--bubble-top) - var(--bubble-side)) var(--bubble-parts);
+    padding: calc(var(--space) / 2) var(--space);
     border-left: var(--stripe) solid var(--tone, var(--main-text));
     border-radius: var(--radius-small);
     background: var(--shade);
@@ -401,20 +418,27 @@
     border-radius: var(--radius-small);
   }
 
-  /* After the last line of text when it fits, else below it. */
+  /*
+   * After the last line of text when it fits, else below it. It is a line like those of the
+   * text, with smaller letters in it, so both stand on the same baseline in any font.
+   */
   .meta {
-    display: flex;
+    display: block;
     float: right;
-    flex-wrap: wrap;
-    gap: 0 calc(var(--space) / 2);
-    justify-content: flex-end;
-    align-items: center;
-    margin: calc(var(--space) / 2) 0 0 var(--space-large);
+    margin-left: calc(var(--space) * 1.5);
     color: var(--message-soft);
-    font-size: var(--font-size-small);
     font-variant-numeric: tabular-nums;
-    line-height: var(--icon);
+    text-align: right;
     user-select: none;
+  }
+
+  .meta > * {
+    display: inline-block;
+    font-size: var(--font-size-time);
+  }
+
+  .meta > * + * {
+    margin-left: calc(var(--space) / 2);
   }
 
   time {
@@ -461,14 +485,18 @@
     padding-bottom: calc(var(--space) * 2);
   }
 
+  .reacted .bubble:not(.photo-only, .sticker-in) {
+    --bubble-bottom: calc(var(--space) + var(--bubble-parts));
+  }
+
   .reactions {
     position: absolute;
     bottom: calc(var(--space) * -2);
-    left: var(--space);
+    left: var(--bubble-side);
     display: flex;
     gap: calc(var(--space) / 2);
     padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
-    border: var(--separator) solid var(--pane);
+    border: var(--ring) solid var(--pane);
     border-radius: var(--radius-small);
     background: var(--incoming);
     font-size: var(--font-size-small);
@@ -489,7 +517,7 @@
 
   .own .reactions,
   .agent .reactions {
-    right: var(--space);
+    right: var(--bubble-side);
     left: auto;
   }
 

@@ -24,6 +24,25 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **Little text, more to see** (owner, 2026-12-29): no explanations inside the blocks or the menus. What needs one has it when pointed at, and for screen readers.
 - **On macOS the window has no title bar of its own** (asked for by the owner on 2026-12-29; this text was not yet reviewed by them): all of it looks like one thing. The three buttons of the system stand over the top of the bar of accounts, which is 80 px wide there and begins below them, and in full screen only the place above them goes away. The top of the accounts, of the list, of the chat, of its panel, of the settings and of an open photo drags the window, and two clicks there zoom it, whatever the Mac is set to do with them. On Linux the title bar is the one of the system, as before. The Rust side puts the classes `macos` and, out of full screen, `window-buttons` on the root element, `src/theme.css` has the measures, and `src/titlebar.ts` the mouse.
 
+### Spaces
+
+Asked for by the owner on 2026-12-29, who chose the measures in a mockup; this text is not yet reviewed by the owner. Spaces go in steps of 4 px and live in `src/theme.css`. Use the one named for the place:
+
+| Where                                                                       | Token                                              | px       |
+| --------------------------------------------------------------------------- | -------------------------------------------------- | -------- |
+| Edge of the window to a loose pane                                          | `--window-edge`                                    | 12       |
+| The list to the conversation                                                | `--between-columns`                                | 12       |
+| Where the title, search, filters, headings and blocks of the list begin     | `--column-edge`                                    | 4        |
+| Edge of the conversation to its header and messages                         | `--pane-edge`                                      | 20       |
+| Two messages of the same person                                             | `--between-same`                                   | 4        |
+| When the person, or the day, changes                                        | `--between-people`                                 | 16       |
+| Inside a bubble: above, beside, below its words                             | `--bubble-top`, `--bubble-side`, `--bubble-bottom` | 8, 12, 8 |
+| Edge of a bubble to a photo                                                 | `--bubble-edge`                                    | 4        |
+| Between parts of a message, when one is a box: quote, photo, card, reaction | `--bubble-parts`                                   | 8        |
+| Between two lines of words, such as the name and the text                   | `--bubble-lines`                                   | 4        |
+
+The last two look the same, because a line of words brings some space of its own. A box inside a bubble, such as a quote, stands 8 px from its edge. The hour of a message has letters of `--font-size-time` and stands on the baseline of the last line of the text.
+
 ## Shape
 
 - **Bridge** (`crates/bridge`, Rust, no Tauri dependency): accounts, the system's `ssh` forwarding each control socket, the newline JSON protocol, the allowed commands, media files.
