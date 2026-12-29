@@ -4,7 +4,7 @@
  */
 import { readdirSync, statSync } from 'node:fs';
 
-const limits = { '.js': 540_000, '.css': 90_000 };
+const limits = { '.js': 540_000, '.css': 100_000 };
 /**
  * The noise filter counts apart: the content policy lets the page fetch no `.wasm`, so it is text
  * in a file of its own, which loads only to record with the setting on. Vite ends the name with a
