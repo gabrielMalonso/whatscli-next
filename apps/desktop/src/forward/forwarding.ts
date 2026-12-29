@@ -4,7 +4,7 @@ import type { Doing, Doings } from '../actions/doing.ts';
 import { newKey } from '../actions/key.ts';
 import { explain, refusalOf } from '../actions/refusals.ts';
 import type { Message } from '../conversation/message.ts';
-import { writable } from '../conversation/address.ts';
+import { isLid, isPn, writable } from '../conversation/address.ts';
 import type { Selector } from '../conversation/address.ts';
 import { record as fields } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
@@ -50,7 +50,10 @@ export function forwardable(message: Message): Source | null {
     jid,
     id,
     fromMe,
-    ...(group && !fromMe && participant && writable(participant)
+    ...(group &&
+    !fromMe &&
+    participant &&
+    (isPn(participant) || isLid(participant))
       ? { participant }
       : {}),
   };
@@ -101,7 +104,7 @@ export class Forwarding {
     this.doing.during('Encaminhando…');
     this.line = this.line.then(async () => {
       const done: string[] = [];
-      for (const { jid, title } of chats.slice(0, mostChats))
+      for (const { jid, title } of chats)
         if (await this.one(source, jid, `“${title}”`, text.trim()))
           done.push(title);
       if (!--this.waiting) this.doing.during(null);

@@ -147,14 +147,14 @@ test('each chat gets its own action, in order, and its text only after the messa
   assert.deepEqual(doing.problems(), []);
 });
 
-test('never more than five chats, and two forwards at once keep their order', async () => {
+test('two forwards at once keep their order', async () => {
   const { asked, answer, forwarding } = setup();
-  forwarding.send(source, [1, 2, 3, 4, 5, 6].map(chat), '');
+  forwarding.send(source, [1, 2].map(chat), '');
   forwarding.send({ ...source, id: 'm2' }, [chat(1)], '');
-  for (let count = 0; count < 6; count++) await answer(sent);
+  for (let count = 0; count < 3; count++) await answer(sent);
   assert.deepEqual(
     asked.map((command) => 'source' in command && command.source.id),
-    ['m1', 'm1', 'm1', 'm1', 'm1', 'm2'],
+    ['m1', 'm1', 'm2'],
   );
 });
 

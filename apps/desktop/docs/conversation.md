@@ -63,7 +63,7 @@ A message on its way is not part of the history. It goes away when the runtime l
 - **Each chat is an action of its own**, with its own key, one after another. The text goes as a normal message, after the forwarded one and only when that one was sent.
 - **Three ends, as for a text**: forwarded; not forwarded, with the reason; or not confirmed. The last is asked about by its key when the account changes, and never sent again. One chat that fails does not stop the others. A text that did not go is quoted in the notice, so it is not lost.
 - **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. An older runtime does not know the command: the notice says to update it, and nothing was sent.
-- A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed.
+- A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app midway leaves the chats not yet asked for without the message, and nothing says so later.
 
 ## Menus
 
