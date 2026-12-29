@@ -6,6 +6,7 @@ import type { People } from '../conversation/people.ts';
 import { Contact } from './Contact.tsx';
 import { Frame } from './Frame.tsx';
 import type { Someone } from './someone.ts';
+import { Said } from './Who.tsx';
 
 /** Who someone is: a member of the group, or who wrote a message. */
 export function Person({
@@ -48,9 +49,8 @@ export function Person({
           onChat={onChat}
         />
         {about && (
-          <div className="about">
-            <h4>Recado</h4>
-            <p dir="auto">{about}</p>
+          <div className="boxes">
+            <Said name="Recado">{about}</Said>
           </div>
         )}
       </div>

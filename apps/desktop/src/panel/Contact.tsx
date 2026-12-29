@@ -8,12 +8,11 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import { call } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
 import { record } from '../json.ts';
-import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { text } from '../list/rows.ts';
-import { unnamed } from '../list/text.ts';
 import { chatWith, newChat, numberOf, someoneOf } from './someone.ts';
 import type { Someone } from './someone.ts';
+import { Who } from './Who.tsx';
 import './contact.css';
 
 const offline = 'Sem conexão com o WhatsApp.';
@@ -105,61 +104,54 @@ export function Contact({
   account: AccountView;
   doing: Doing;
   onChat: (jid: string) => void;
-  /** To all that is known of them. Only the card has it, and its other buttons are icons. */
+  /** To all that is known of them. Only the card has it, with its buttons in one line. */
   onMore?: () => void;
 }) {
-  const { jid, name, title, phone, conflict } = someone;
+  const { phone, conflict } = someone;
   const { open, asking, problem } = useChat(someone, account, onChat);
-  const small = onMore && 'only-icon';
   return (
     <>
-      <div className="card">
-        <Avatar account={account.account} jid={jid} name={name} />
-        <h3
-          className={title === unnamed(jid) ? 'unnamed' : undefined}
-          dir="auto"
-        >
-          {title}
-        </h3>
-        {conflict ? (
-          <p>Número em conflito: há provas diferentes sobre quem é.</p>
-        ) : (
-          phone !== title && <p>{phone ?? 'Número desconhecido'}</p>
-        )}
+      <Who
+        someone={someone}
+        account={account.account}
+        copying={!onMore && doing}
+      >
         {problem && <p role="status">{problem}</p>}
-      </div>
-      <div className="acts">
-        {open && (
-          <button
-            type="button"
-            className={onMore && 'go'}
-            aria-busy={asking}
-            onClick={open}
-          >
-            <Icon name="chat" /> Conversar
-          </button>
-        )}
-        {phone && !conflict && (
-          <button
-            type="button"
-            className={small}
-            title={onMore && 'Copiar número'}
-            onClick={() => void copyText(phone, doing)}
-          >
-            <Icon name="copy" /> {!onMore && 'Copiar número'}
-          </button>
-        )}
-        {onMore && (
-          <button
-            type="button"
-            className={small}
-            title="Dados do contato"
-            onClick={onMore}
-          >
-            <Icon name="person" />
-          </button>
-        )}
-      </div>
+      </Who>
+      {(open || onMore) && (
+        <div className="acts">
+          {open && (
+            <button
+              type="button"
+              className={onMore && 'go'}
+              aria-busy={asking}
+              onClick={open}
+            >
+              <Icon name="chat" /> Conversar
+            </button>
+          )}
+          {onMore && phone && !conflict && (
+            <button
+              type="button"
+              className="only-icon"
+              title="Copiar número"
+              onClick={() => void copyText(phone, doing)}
+            >
+              <Icon name="copy" />
+            </button>
+          )}
+          {onMore && (
+            <button
+              type="button"
+              className="only-icon"
+              title="Dados do contato"
+              onClick={onMore}
+            >
+              <Icon name="person" />
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }

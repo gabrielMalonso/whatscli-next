@@ -583,6 +583,28 @@
     display: block;
   }
 
+  /* The ticks open what is known of the message. They take the click from around them too. */
+  .ticks {
+    position: relative;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: inherit;
+    font: inherit;
+    transition: color var(--time-over);
+
+    &:hover {
+      color: var(--text);
+    }
+
+    &::after {
+      position: absolute;
+      inset: calc(var(--space) / -2) calc(var(--space) * -0.75);
+      content: '';
+    }
+  }
+
   .meta > * + * {
     margin-left: calc(var(--space) / 2);
   }

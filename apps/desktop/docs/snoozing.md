@@ -1,6 +1,6 @@
 # Putting off a chat
 
-"Adiar", in the menu of a chat, takes it out of the list until a time: one hour from now, 20:00 today while it is still to come, tomorrow at 9:00, or the next Monday at 9:00. **It is of this app alone, on this computer**: WhatsApp, the phone, the runtime and the agents never hear of it.
+"Adiar", in the menu of a chat and in [its details](conversation.md#the-panel), takes it out of the list until a time: one hour from now, 20:00 today while it is still to come, tomorrow at 9:00, or the next Monday at 9:00. **It is of this app alone, on this computer**: WhatsApp, the phone, the runtime and the agents never hear of it.
 
 - The chat goes to "Adiadas", at the foot of the list in "Tudo", folded until you open it, the first one to come back at the top. The block stays on screen while the list scrolls, and does not show when it is empty.
 - It comes back at its time, or as soon as a message comes there, also in a group. A reaction does not bring it. An answer of yours or of an agent does not either.

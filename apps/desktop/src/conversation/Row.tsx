@@ -14,6 +14,7 @@ import { Choice } from '../select/Select.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import { MessageCard } from './Card.tsx';
 import { parseInline } from './format.ts';
+import { tellsMore } from './menu.ts';
 import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Quote, Sender } from './message.ts';
 import { tickOf } from './people.ts';
@@ -62,6 +63,32 @@ function Tick({ status }: { status: number | null }) {
   if (status === 2) return <Icon name="sent" label="Enviada" />;
   if (status === 3) return <Icon name="delivered" label="Entregue" />;
   return <Icon name="delivered" label="Lida" tone="read" />;
+}
+
+/** The ticks of an own message, which open what is known of it. */
+function Ticks({
+  message,
+  readReceipts,
+  onInfo,
+}: {
+  message: Message;
+  readReceipts: boolean | null;
+  onInfo: (message: Message) => void;
+}) {
+  const status = tickOf(message.status, message.jid, readReceipts);
+  const tick = <Tick status={status} />;
+  if (status === null || !tellsMore(message)) return tick;
+  return (
+    <button
+      type="button"
+      className="ticks"
+      title="Dados da mensagem"
+      {...opens('dialog')}
+      onClick={() => onInfo(message)}
+    >
+      {tick}
+    </button>
+  );
 }
 
 export type Author = { name: string; tone: number | null };
@@ -225,6 +252,8 @@ type RowProps = {
   changing: Change | null;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
+  /** Opens what is known of an own message. */
+  onInfo: (message: Message) => void;
   /** Takes the account's reaction off, or null where that cannot be done. */
   unreactOf: (message: Message) => (() => void) | null;
   /** Whether it is chosen, or null while nothing is being chosen. */
@@ -345,8 +374,10 @@ export const Row = memo(function Row(props: RowProps) {
               {clock(message.timestamp)}
             </time>
             {message.fromMe && (
-              <Tick
-                status={tickOf(message.status, message.jid, props.readReceipts)}
+              <Ticks
+                message={message}
+                readReceipts={props.readReceipts}
+                onInfo={props.onInfo}
               />
             )}
             {props.changing && (

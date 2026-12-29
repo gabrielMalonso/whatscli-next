@@ -21,6 +21,7 @@ export function shut(within: Element): void {
 export function Asking({
   title,
   said,
+  cancel: refusal = 'Cancelar',
   answers,
   careful = false,
   busy = false,
@@ -31,8 +32,10 @@ export function Asking({
 }: {
   title: string;
   said?: string;
-  /** The buttons after "Cancelar": `main` is what Enter does, `bad` what nothing brings back. */
-  answers: ReactNode;
+  /** What the button that only closes it says. */
+  cancel?: string;
+  /** The buttons after that one: `main` is what Enter does, `bad` what nothing brings back. */
+  answers?: ReactNode;
   /** Enter does nothing by itself: "Cancelar" has the keyboard as it opens. */
   careful?: boolean;
   /** It is on its way, and nothing takes it back: the window stays. */
@@ -88,7 +91,7 @@ export function Asking({
             disabled={busy}
             onClick={(event) => shut(event.currentTarget)}
           >
-            Cancelar
+            {refusal}
           </button>
           {answers}
         </footer>

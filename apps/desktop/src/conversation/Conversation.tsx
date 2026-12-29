@@ -9,7 +9,7 @@ import {
 } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import type { Named } from '../account.tsx';
+import type { Named, Part } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { hue, noticeText } from '../list/text.ts';
@@ -85,6 +85,7 @@ const Waiting = () => (
 );
 
 type Props = {
+  part: Part;
   account: AccountView;
   /** Says the account in the header and by the text box, when others are in the same list. */
   whose: Named | null;
@@ -136,6 +137,7 @@ export function Conversation({ jid, ...props }: Props) {
 }
 
 function Open({
+  part,
   account,
   whose,
   list,
@@ -198,7 +200,6 @@ function Open({
     view,
     people,
     section,
-    onInfo: (message) => openPanel(message, '.body'),
     onReply,
   });
   const { acting, chosen, picks, edited } = acts;
@@ -362,6 +363,7 @@ function Open({
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}
         onMenu={acts.openMenu}
+        onInfo={acts.openAbout}
         unreactOf={acts.unreactOf}
         chosen={chosen && chosen.has(item.key)}
         onChoose={acts.onChoose}
@@ -569,17 +571,14 @@ function Open({
           forwarding={forwarding}
           pinned={view.pinned}
           latest={latest}
-          name={people.mentioned}
+          people={people}
+          history={history}
         />
       </section>
       {panel && (
         <Panel
-          kind={
-            typeof panel === 'object' && 'key' in panel
-              ? // As it is now: more people can have read it.
-                (messages.find(({ key }) => key === panel.key) ?? panel)
-              : panel
-          }
+          kind={panel}
+          part={part}
           whose={whose}
           account={account}
           people={people}

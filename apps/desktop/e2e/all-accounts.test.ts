@@ -270,6 +270,7 @@ scenario(
     await page.click('option', /Sábado tem balão/);
     await inConversation(page, 'Clube do Balão');
     await page.click('button', 'Clube do Balão');
+    await page.click('button', '12 membros');
     await page.click('button', vera);
     await page.click('button', 'Conversar');
     await inConversation(page, vera);

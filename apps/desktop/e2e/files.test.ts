@@ -376,7 +376,7 @@ scenario(
     await openChat(page, chat);
     await page.click('button', chat);
     const answer = account.holdAnswersTo('download');
-    await page.click('button', 'Mídia, links e docs');
+    await page.click('button', 'Mídia');
     const panel = await page.find('region', 'Mídia, links e docs');
     await page.find('button', /^Foto de/, panel);
     // The one without words, after four that do not come as the others.

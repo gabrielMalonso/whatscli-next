@@ -89,6 +89,10 @@ export function pinnedMenu(
   return items.filter((item) => !!item);
 }
 
+/** Whether "Dados da mensagem" has something to say: of an own message, to a person or a group. */
+export const tellsMore = ({ jid, fromMe, id, deletion }: Message): boolean =>
+  (jid.endsWith('@g.us') || isPerson(jid)) && fromMe && !!id && !deletion;
+
 /** The menu of a message, in the order of WhatsApp Web: only what the runtime would do. */
 export function menuOf(
   message: Message,
@@ -130,14 +134,11 @@ export function menuOf(
       more: (at) => on.onReact(target, at),
     },
     target && { label: 'Meus emojis', own: reaction(target) },
-    (message.jid.endsWith('@g.us') || isPerson(message.jid)) &&
-      message.fromMe &&
-      !!message.id &&
-      !message.deletion && {
-        label: 'Dados da mensagem',
-        icon: 'info',
-        run: on.onInfo,
-      },
+    tellsMore(message) && {
+      label: 'Dados da mensagem',
+      icon: 'info',
+      run: on.onInfo,
+    },
     !!quotable(message, chat) && {
       label: 'Responder',
       icon: 'reply',

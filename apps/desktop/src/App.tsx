@@ -360,6 +360,7 @@ function Chats({
         {opened && part ? (
           <Tint color={part.color}>
             <Conversation
+              part={part}
               account={part.account}
               whose={signed ? part : null}
               jid={opened.jid}

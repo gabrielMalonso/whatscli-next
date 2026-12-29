@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
-import { call } from '../bridge.ts';
 import type { History } from '../conversation/history.ts';
 import { mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
@@ -17,8 +16,9 @@ import { duration, inPlace } from '../media/look.ts';
 import { SharedScene } from '../media/Media.tsx';
 import { Thumbnail, useScene } from '../media/scene.tsx';
 import { Frame, Hint, authorOf } from './Frame.tsx';
-import { SharedMessages, carries, linksOf, touched } from './shared.ts';
+import { linksOf } from './shared.ts';
 import type { SharedKind } from './shared.ts';
+import { useShared } from './sharing.ts';
 
 export const sharedName = 'Mídia, links e docs';
 
@@ -52,11 +52,19 @@ type Props = {
 
 /** What was sent in a chat, by kind, as in WhatsApp Web. */
 export function Shared({
+  first,
   onBack,
   onClose,
   ...props
-}: Props & { onBack: () => void; onClose: () => void }) {
-  const [tab, setTab] = useState(tabs[0]!);
+}: Props & {
+  /** The tab that it opens at. */
+  first: SharedKind;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState(() =>
+    tabs.find(({ kind }) => kind === first)!,
+  );
   return (
     <Frame
       name={sharedName}
@@ -84,7 +92,7 @@ export function Shared({
 
 function Pages({
   tab: { kind, icon, name, none },
-  account: { account, status },
+  account,
   people,
   jid,
   title,
@@ -93,33 +101,14 @@ function Pages({
   onOpen,
 }: Props & { tab: Tab }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
-  const [shared] = useState(() => new SharedMessages(call, account, jid, kind));
-  const { messages, state, problem } = useSyncExternalStore(
-    shared.subscribe,
-    shared.snapshot,
+  const { shared, messages, found, state, problem, connected } = useShared(
+    account,
+    jid,
+    history,
+    kind,
   );
-  const connected = status === 'connected';
   const body = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!connected) return;
-    shared.refresh();
-    let before = history.snapshot();
-    const unsubscribe = history.subscribe(() => {
-      const after = history.snapshot();
-      const what =
-        before.loaded && before.messages !== after.messages
-          ? touched(before.messages, after.messages, kind)
-          : null;
-      before = after;
-      if (what === 'all') shared.refresh();
-      else if (what === 'top') shared.arrived();
-    });
-    return () => {
-      unsubscribe();
-      shared.stop();
-    };
-  }, [shared, connected, history, kind]);
   // Made again after each page: one that did not fill the panel moves nothing.
   useEffect(() => {
     if (state !== 'more') return;
@@ -141,7 +130,6 @@ function Pages({
       ),
     [people, messages],
   );
-  const found = messages.filter((message) => carries(message, kind));
   const now = new Date();
   const sent = (message: Message) =>
     [
@@ -163,7 +151,7 @@ function Pages({
   );
   return (
     <SharedScene
-      account={account}
+      account={account.account}
       history={history}
       connected={connected}
       shown={shown}
@@ -269,7 +257,7 @@ function Months({
 }
 
 /** Only the few pixels that came with the message. The file comes when it is opened. */
-function Still({ message, from }: { message: Message; from: string }) {
+export function Still({ message, from }: { message: Message; from: string }) {
   const { open } = useScene();
   const video = inPlace(message) === 'video';
   const { thumbnail, seconds, animated } = message.media!;

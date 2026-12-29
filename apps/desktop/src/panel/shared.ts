@@ -34,10 +34,18 @@ export class SharedMessages {
   /** One at a time, so a busy chat never cuts a long reading short. */
   private readonly todo = new Set<'all' | 'top' | 'more'>();
   private before: string | null = null;
-  private wanted = page;
+  private wanted: number;
 
-  constructor(call: Call, account: string, jid: string, has: SharedKind) {
+  constructor(
+    call: Call,
+    account: string,
+    jid: string,
+    has: SharedKind,
+    /** With so many it stops, until more are asked for. */
+    enough = page,
+  ) {
     this.jid = jid;
+    this.wanted = enough;
     this.ask = (before) =>
       call(account, {
         command: 'messages',

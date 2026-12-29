@@ -7,10 +7,12 @@ import { EmojiPanel } from '../emoji/EmojiPanel.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import type { Forwarding } from '../forward/forwarding.ts';
+import { AboutCard } from '../panel/About.tsx';
 import { SelectBar } from '../select/Select.tsx';
 import { Pinning } from '../pinning/Pinning.tsx';
 import type { Acts } from './acting.ts';
-import { starring } from './menu.ts';
+import type { History } from './history.ts';
+import { starring, tellsMore } from './menu.ts';
 import type { Message } from './message.ts';
 import type { People } from './people.ts';
 
@@ -74,7 +76,8 @@ export function Windows({
   forwarding,
   pinned,
   latest,
-  name,
+  people,
+  history,
 }: {
   acts: Acts;
   account: AccountView;
@@ -84,11 +87,15 @@ export function Windows({
   pinned: readonly Message[];
   /** A message as it is now. */
   latest: (message: Message) => Message;
-  /** What a mention is called. */
-  name: People['mentioned'];
+  people: People;
+  history: History;
 }) {
   const { chat, online, doing, changing, reread } = acts.acting;
   const { forwarded, unwanted, pinning, menu, reacting } = acts;
+  /** What a mention is called. */
+  const name = people.mentioned;
+  // As it is now: more people can have read it, or it can be gone.
+  const told = acts.about && latest(acts.about.message);
   return (
     <>
       {forwarded && (
@@ -140,6 +147,16 @@ export function Windows({
           items={menu.items}
           at={menu.at}
           onClose={acts.closeMenu}
+        />
+      )}
+      {told && tellsMore(told) && (
+        <AboutCard
+          message={told}
+          at={acts.about!.at}
+          account={account}
+          people={people}
+          history={history}
+          onClose={acts.closeAbout}
         />
       )}
       {reacting && (

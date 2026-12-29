@@ -49,38 +49,45 @@ function useSeen({ account, history, message }: About): readonly Person[] {
   return receipts ? seen : [];
 }
 
-/** Shown at once, so a large group does not hold the other names of the account. */
-const page = 50;
+/** What this account did not see. It can have happened. */
+export const Unseen = () => (
+  <b role="img" aria-label="não se sabe">
+    ?
+  </b>
+);
 
+/** How many, and who, where that is known. */
 function Names({
+  title,
   label,
+  tone = '',
+  total,
   seen,
   people,
   members,
 }: {
+  title: string;
   label: string;
+  tone?: 'read' | '';
+  total: number;
   seen: readonly Person[];
   people: People;
   members: readonly Member[] | null;
 }) {
-  useSyncExternalStore(people.subscribe, people.snapshot);
-  const [count, setCount] = useState(page);
-  const shown = seen.slice(0, count);
-  const wanted = shown.map(({ jid }) => jid).join(' ');
-  useEffect(() => {
-    if (wanted) people.want(wanted.split(' '));
-  }, [people, wanted]);
-  if (!seen.length) return null;
   return (
     <>
-      <ul aria-label={label}>
-        {shown.map(({ jid }) => {
-          const { name, title } = receiverOf(people, members, jid);
-          return (
-            <li key={jid}>
-              <span className="hit">
+      <h4 className={total ? 'line' : 'line unknown'}>
+        <Icon name="delivered" tone={tone} />
+        <span>{title}</span> {total ? <b>{total}</b> : <Unseen />}
+      </h4>
+      {seen.length > 0 && (
+        <ul className="reactors" aria-label={`${label} ${total}`}>
+          {seen.map(({ jid }) => {
+            const { name, title } = receiverOf(people, members, jid);
+            return (
+              <li key={jid}>
                 <Avatar account={people.account} jid={jid} name={name} />
-                <span className="who">
+                <span>
                   <bdi
                     title={title}
                     className={title === unnamed(jid) ? 'unnamed' : undefined}
@@ -88,22 +95,17 @@ function Names({
                     {title}
                   </bdi>
                 </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {seen.length > count && (
-        <button type="button" onClick={() => setCount(count + page)}>
-          Mostrar mais
-        </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </>
   );
 }
 
 /** In a group: how many saw an own message, and who. The ticks would say that everyone did. */
-export function Seen(about: About) {
+export function Seen({ count, ...about }: About & { count: number }) {
   const seen = useSeen(about);
   const { account, people, message } = about;
   const { receipts } = message;
@@ -117,35 +119,31 @@ export function Seen(about: About) {
   const names = { people, members: group?.members ?? null };
   const readers = seen.filter(({ read }) => read);
   const others = seen.filter(({ read }) => !read);
-  const read = `Lida por ${seen.length ? readers.length : receipts?.read}`;
-  // As in WhatsApp Web, who read it is not named again.
-  const arrived = readers.length
-    ? `Entregue a mais ${others.length}`
-    : `Entregue a ${others.length || receipts?.delivered}`;
+  const shown = [...readers, ...others].slice(0, count);
+  const wanted = shown.map(({ jid }) => jid).join(' ');
+  useEffect(() => {
+    if (wanted) people.want(wanted.split(' '));
+  }, [people, wanted]);
   return (
     <>
-      <div className="about members seen">
-        {receipts ? (
-          <>
-            <h4>
-              <Icon name="delivered" tone="read" /> {read}
-            </h4>
-            <Names label={read} seen={readers} {...names} />
-            {(!seen.length || others.length > 0) && (
-              <h4>
-                <Icon name="delivered" /> {arrived}
-              </h4>
-            )}
-            <Names label={arrived} seen={others} {...names} />
-          </>
-        ) : (
-          <p>Ainda não se viu ninguém receber.</p>
-        )}
-      </div>
-      <p className="hint">
-        Conta só quem esta conta viu receber ou ler. O grupo pode ter mais
-        gente, e mensagens antigas podem não ter esse registro.
-      </p>
+      <Names
+        title="Lida"
+        label="Lida por"
+        tone="read"
+        total={seen.length ? readers.length : (receipts?.read ?? 0)}
+        seen={shown.filter(({ read }) => read)}
+        {...names}
+      />
+      {/* As in WhatsApp Web, who read it is not named again. */}
+      {(!seen.length || others.length > 0) && (
+        <Names
+          title={seen.length ? 'Só entregue' : 'Entregue'}
+          label="Só entregue a"
+          total={seen.length ? others.length : (receipts?.delivered ?? 0)}
+          seen={shown.filter(({ read }) => !read)}
+          {...names}
+        />
+      )}
     </>
   );
 }
