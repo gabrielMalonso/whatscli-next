@@ -7,14 +7,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { MouseEvent, RefObject } from 'react';
+import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
-import { Avatar } from '../list/Avatar.tsx';
-import { hue, noticeText, saidWithNames, unnamed } from '../list/text.ts';
+import { hue, noticeText, saidWithNames } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import { deletable, sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
@@ -22,24 +20,23 @@ import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Deleting } from '../deleting/Deleting.tsx';
 import { Editing } from '../editing/Editing.tsx';
-import { Icon } from '../list/icons.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import { SelectBar } from '../select/Select.tsx';
 import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { PinnedBar } from '../pinning/PinnedBar.tsx';
 import { Pinning } from '../pinning/Pinning.tsx';
-import { Panel, detailsName } from '../panel/Panel.tsx';
+import { Panel } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
 import { Composer } from './Composer.tsx';
 import { MediaScene } from '../media/Media.tsx';
 import { GroqKey } from '../media/Transcript.tsx';
+import { Header, Strips } from './Header.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
 import { menuOf, pinnedMenu, starring } from './menu.ts';
 import { itemsOf, kindOf, pinKey } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
-import { isPerson } from './people.ts';
 import type { People } from './people.ts';
 import { originals } from './quoted.ts';
 import { Row } from './Row.tsx';
@@ -109,14 +106,6 @@ function readSelected(): Selected | null {
   return row instanceof HTMLElement && row.contains(selection!.focusNode)
     ? { key: row.dataset.key, text: selection!.toString() }
     : null;
-}
-
-function late({ status, online, reason }: AccountView): string | null {
-  if (status !== 'connected')
-    return `As mensagens podem estar atrasadas.\n${reason ?? 'Conta desconectada.'}`;
-  return online
-    ? null
-    : 'O runtime está sem conexão com o WhatsApp. As mensagens podem estar atrasadas.';
 }
 
 function Open({
@@ -430,12 +419,6 @@ function Open({
     view.loaded && people.answered(jid)
       ? people.name(jid, view.chat?.name)
       : listed;
-  const phone = isPerson(jid) ? people.phone(jid) : null;
-  const detail = people.conflict(jid)
-    ? 'número em conflito'
-    : phone !== title
-      ? phone
-      : null;
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
     flushSync(() => onPanel(null));
@@ -453,20 +436,6 @@ function Open({
     window.addEventListener('resize', look);
     return () => window.removeEventListener('resize', look);
   }, [panel, shown]);
-  const onHeader = (event: MouseEvent) => {
-    const button =
-      event.target instanceof Element && event.target.closest('button');
-    // Its own, or a number being selected.
-    if (button && !button.matches('.about')) return;
-    if (!button && getSelection()?.isCollapsed === false) return;
-    onPanel('details');
-  };
-  const delay = late(account);
-  const strip =
-    delay ??
-    (view.reading === 'message'
-      ? 'Procurando a mensagem na conversa…'
-      : view.notice);
   return (
     <div className="split">
       <section
@@ -481,65 +450,24 @@ function Open({
           clickedAround(box, event.target, () => scroller.current?.toEnd())
         }
       >
-        <header onClick={onHeader}>
-          <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />
-          <div className="who">
-            <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
-              <button type="button" className="about" title={detailsName(jid)}>
-                <bdi>{title}</bdi>
-              </button>
-            </h2>
-            <div className="more-of-it">
-              {whose && <Whose part={whose} />}
-              {detail && <span className="detail">{detail}</span>}
-              {view.chat?.archived && <span className="detail">arquivada</span>}
-              {view.loaded && !people.agentsKnown && (
-                <span
-                  className="detail long"
-                  title="Ainda não se sabe quais mensagens são de agentes"
-                >
-                  ainda não se sabe quais mensagens são de agentes
-                </span>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="find"
-            aria-label="Buscar na conversa"
-            title="Buscar na conversa"
-            onClick={() => {
-              flushSync(() => onPanel('search'));
-              // Also when it was open already.
-              section
-                .current!.parentElement!.querySelector<HTMLElement>(
-                  '.panel input',
-                )
-                ?.focus();
-            }}
-          >
-            <Icon name="search" />
-          </button>
-        </header>
-        {strip && (
-          <div className="strip" role="status">
-            <span>{strip}</span>
-            {delay && account.command && <code>{account.command}</code>}
-            {strip === view.notice && (
-              <button type="button" onClick={history.dismiss}>
-                Fechar
-              </button>
-            )}
-          </div>
-        )}
-        {connected && view.problem && (
-          <div className="strip" role="alert">
-            <span>{view.problem}</span>
-            <button type="button" onClick={() => void history.refresh()}>
-              Tentar de novo
-            </button>
-          </div>
-        )}
+        <Header
+          jid={jid}
+          title={title}
+          whose={whose}
+          people={people}
+          view={view}
+          onDetails={() => onPanel('details')}
+          onSearch={() => {
+            flushSync(() => onPanel('search'));
+            // Also when it was open already.
+            section
+              .current!.parentElement!.querySelector<HTMLElement>(
+                '.panel input',
+              )
+              ?.focus();
+          }}
+        />
+        <Strips account={account} view={view} history={history} />
         {view.pinned.length > 0 && (
           <PinnedBar
             messages={view.pinned}
