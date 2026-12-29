@@ -109,6 +109,7 @@ export class Pages {
       limit: pageSize,
       offset: index * pageSize,
       include: ['contact', 'last-message'],
+      withMessages: true,
       ...this.query,
     })
       .then((data) => {

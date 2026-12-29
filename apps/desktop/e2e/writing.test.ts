@@ -3,8 +3,11 @@ import {
   chooseAccount,
   draft,
   inConversation,
+  messageWith,
   openChat,
   search,
+  seesMessage,
+  wordsOf,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -77,4 +80,56 @@ scenario(
     assert.equal(account.actions.length, 1);
   },
   { actions: ['send'] },
+);
+
+scenario(
+  'what is typed after a click on the messages enters the box, but not with a menu or photo open',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, 'Mostruário de Mensagens');
+    await page.type('Guarde');
+    const holds = (whole: string) =>
+      until(`"${whole}"`, async () => (await draft(page)) === whole);
+    // The keys are the menu's while it is open.
+    await page.rightClick(await messageWith(page, 'Invertida'));
+    await page.find('menuitem', 'Responder');
+    await page.type('x');
+    await page.press('Escape');
+    await page.gone('menuitem', 'Responder');
+    assert.equal(await draft(page), 'Guarde');
+
+    await page.clickOn(await wordsOf(page, 'Invertida'));
+    // Already, not with the first key: that is too late for an accent.
+    assert.equal(
+      await page.run(() => document.activeElement?.tagName),
+      'TEXTAREA',
+    );
+    // The keys that scroll are still for the messages.
+    const top = () =>
+      page.run(
+        () => document.querySelector('[aria-label="Mensagens"]')!.scrollTop,
+      );
+    const before = await top();
+    await page.press('PageUp');
+    await until('older messages', async () => (await top()) < before - 100);
+    // Without accents: the driver loses them once the box had lost the keyboard.
+    await page.type(' isto');
+    await holds('Guarde isto');
+
+    // And the photo's.
+    const photo = 'Uma foto com';
+    await search(page, photo);
+    await page.click('option', new RegExp(photo));
+    const row = await messageWith(page, photo);
+    await seesMessage(page, photo);
+    await page.click('button', 'Abrir a foto', row);
+    await page.find('dialog', 'Foto');
+    await page.type('x');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+    assert.equal(await draft(page), 'Guarde isto');
+    // Its button has the keyboard again.
+    await page.type('k');
+    await holds('Guarde istok');
+  },
 );
