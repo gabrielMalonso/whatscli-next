@@ -53,6 +53,7 @@ const ACTIONS = new Set([
   'send-contact',
   'react',
   'download',
+  'media',
   'archive',
   'unarchive',
   'read',

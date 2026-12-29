@@ -93,5 +93,5 @@ export class Saves {
 }
 
 /** Two accounts can have the same message, of a group they are both in. */
-const keyOf = (account: string, { key }: Message): string =>
+export const keyOf = (account: string, { key }: Message): string =>
   `${account} ${key}`;

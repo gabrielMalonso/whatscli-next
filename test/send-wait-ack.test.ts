@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { generateWAMessage, generateWAMessageFromContent } from 'baileys';
 import type { BaileysEventMap, WASocket } from 'baileys';
 import { createRuntime } from '../src/runtime.js';
-import type { AckWait } from '../src/runtime.js';
+import type { AckWait } from '../src/runtime-ack-waits.js';
 import { parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
 import type { RecoveryClock } from '../src/health.js';

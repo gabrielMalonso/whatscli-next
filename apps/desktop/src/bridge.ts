@@ -128,6 +128,17 @@ export function saveMedia(
   return invoke('save_media', { account, ticket, request, name, arrived });
 }
 
+/** The words of one audio, from Groq. The Rust side brings the audio and sends it. */
+export const transcribe = (
+  account: string,
+  ticket: string,
+  request: MediaRequest,
+): Promise<string> => invoke('transcribe', { account, ticket, request });
+
+/** Keeps the key of Groq, or forgets it with null. There is no way to read it. */
+export const setGroqKey = (key: string | null): Promise<void> =>
+  invoke('set_groq_key', { key });
+
 /** Must be done before a frame goes to that address, each time; and with null once it is closed. */
 export const openDocument = (url: string | null): Promise<void> =>
   invoke('open_document', { url });

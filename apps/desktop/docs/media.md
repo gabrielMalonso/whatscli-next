@@ -7,6 +7,7 @@
 - **Photos** take their place from the size the sender declared, before the file comes, so nothing moves while reading. Meanwhile the tiny preview that came with the message is there, blurred. A click opens the photo over the window; the arrows go through the photos of the messages already loaded, and Esc closes it.
 - **Stickers** have no bubble and do not open. Animated stickers of the newer kind (`lottieStickerMessage`) stay a line of words: the runtime cannot download them.
 - **Audio**: play, pause, a waveform to click on, and, for a voice message, the speeds 1×, 1.5× and 2×. One plays at a time, and it stops on leaving the conversation.
+- **A voice message in words**: "Transcrever" sends that audio to Groq, and the words stay under it. See [below](#voice-messages-in-words).
 - **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
 - **Documents** show their name, type, pages and size. "Abrir", for a PDF, shows it over the window. "Salvar" asks for a place with the system's dialog. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Abra no celular para ver", and their file is never asked for.
@@ -52,6 +53,16 @@ After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no l
 3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
 
 The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
+
+## Voice messages in words
+
+"Transcrever", under each voice message, asks [Groq](https://groq.com), a service in the United States, for its words. Nothing is transcribed without that click, and it does not mark the message as listened. The words can be wrong, and the app says so beside them. They are kept in memory until the app closes, in one place (`src/media/transcripts.ts`).
+
+What leaves the computer is the audio, under the fixed name `audio.ogg`, with the model (`whisper-large-v3-turbo`) and the language (Portuguese): no name, number, chat or identifier. The page only says which message it is. The Rust side (`crates/bridge/src/transcription.rs`) brings the audio by the same way as to play it, and sends it. It knows one address, `https://api.groq.com/openai/v1/audio/transcriptions`, follows no redirect, ignores proxies of the environment such as `HTTPS_PROXY`, takes no more than 25 MB of audio and 1 MB of answer, and gives up after two minutes. On a network that only has a way out through a proxy it therefore does not work. The connection uses the system's TLS and the certificates the system trusts, through [`ureq`](https://github.com/algesten/ureq).
+
+The first click asks for a key, made at console.groq.com. **Turn on "Zero Data Retention" there** (Settings, Data Controls): without it Groq can keep the audio for up to 30 days. The key goes into `groq.key`, beside the [accounts file](accounts.md), readable only by this user and not encrypted. The page sends it once and cannot read it back; no message or error repeats it. "Chave do Groq", beside any transcribed text, replaces or deletes it.
+
+It says what went wrong and offers "Tentar de novo": a refused key, too many requests, no connection, no answer in time, an audio that is too large. What Groq itself writes in an error is not shown.
 
 ## Not confirmed in WhatsApp
 

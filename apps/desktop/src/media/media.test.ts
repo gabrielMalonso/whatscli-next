@@ -18,6 +18,7 @@ import {
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
 import { Saves } from './saves.ts';
+import { Transcripts } from './transcripts.ts';
 
 const chat = '12025550101@s.whatsapp.net';
 const message = (id: string, row: object = {}): Message =>
@@ -373,4 +374,52 @@ test('what the sender declared is only a hint', () => {
   assert.deepEqual(levelsOf('not base64!', 2), [0, 0]);
   assert.deepEqual(levelsOf(null, 2), [0, 0]);
   assert.equal(duration(68.9), '1:08');
+});
+
+test('a voice message is transcribed once, on a click, and a failure can be tried again', async () => {
+  const asked: { account: string; request: MediaRequest }[] = [];
+  let answer: (() => string) | undefined;
+  const transcripts = new Transcripts(async (account, _ticket, request) => {
+    asked.push({ account, request });
+    await settle();
+    return answer!();
+  });
+  const fail = (code: string) => () => {
+    throw { code, message: 'why' };
+  };
+  const one = voice('a');
+  assert.equal(transcripts.get('one', one), null);
+
+  // Without a key nothing left, and it is as if it was never asked.
+  answer = fail('GROQ_KEY_MISSING');
+  assert.equal(await transcripts.start('one', one), false);
+  assert.equal(transcripts.get('one', one), null);
+
+  answer = fail('GROQ_KEY_REFUSED');
+  assert.equal(await transcripts.start('one', one), true);
+  assert.deepEqual(transcripts.get('one', one), {
+    state: 'failed',
+    code: 'GROQ_KEY_REFUSED',
+    reason: 'why',
+  });
+
+  answer = () => 'Olá';
+  const first = transcripts.start('one', one);
+  assert.equal(transcripts.get('one', one)?.state, 'waiting');
+  // A second click asks nothing, neither now nor once the words are here.
+  await transcripts.start('one', one);
+  await first;
+  await transcripts.start('one', one);
+  assert.deepEqual(transcripts.get('one', one), {
+    state: 'ready',
+    words: 'Olá',
+  });
+  assert.equal(asked.length, 3);
+  // Never the phone, and never another kind of file.
+  assert.deepEqual(asked.at(-1), {
+    account: 'one',
+    request: { jid: chat, messageId: 'a', fromMe: false, show: 'audio' },
+  });
+  // The other account of the same group has its own.
+  assert.equal(transcripts.get('two', one), null);
 });

@@ -7,6 +7,30 @@ import type { DatabaseSync } from 'node:sqlite';
  */
 export const REACTION_TARGET = `(CASE WHEN json_valid(json) THEN COALESCE(json_extract(json,'$.message.reactionMessage.key.id'),json_extract(json,'$.message.encReactionMessage.targetMessageKey.id')) END)`;
 
+/**
+ * Notes a message with media, or whose media or link changed, in the transaction that stores it (`media-keeper.ts` takes it from
+ * there). In the database, it also works while an older build runs.
+ */
+const noteNew = `INSERT INTO media_messages(message_rowid,state) SELECT new.rowid,'new'
+          WHERE NOT EXISTS (SELECT 1 FROM media_messages WHERE message_rowid=new.rowid);`;
+/** The key, whichever way its bytes are written, and the link alone: a receipt changes neither. */
+const mediaIdentity = (row: 'old' | 'new'): string => {
+  const link = `substr(${row}.json,instr(${row}.json,'"directPath":"')+14,1000)`;
+  return `CASE WHEN instr(${row}.json,'"mediaKey"') THEN substr(${row}.json,instr(${row}.json,'"mediaKey"'),57) END
+          || CASE WHEN instr(${row}.json,'"directPath":"') THEN substr(${link},1,instr(${link},'"')-1) ELSE '' END`;
+};
+const NOTE_MEDIA = `
+    CREATE TRIGGER IF NOT EXISTS media_noted_insert
+      AFTER INSERT ON messages WHEN instr(new.json,'"mediaKey"')
+      BEGIN ${noteNew} END;
+    CREATE TRIGGER IF NOT EXISTS media_noted_update
+      AFTER UPDATE OF json ON messages WHEN instr(new.json,'"mediaKey"') AND
+        ${mediaIdentity('new')} IS NOT ${mediaIdentity('old')}
+      BEGIN
+        ${noteNew}
+        UPDATE media_messages SET state='new',next_at=0,attempts=0,bad_content=0 WHERE message_rowid=new.rowid;
+      END;`;
+
 /** Schema v1: SDK bodies and private audit stay outside the narrow search table. */
 export function createSchema(db: DatabaseSync): void {
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
@@ -55,6 +79,16 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS message_text_order ON message_text(timestamp);
     CREATE INDEX IF NOT EXISTS message_text_jid_order ON message_text(jid,timestamp);
+    CREATE TABLE IF NOT EXISTS media_files (
+      sha256 TEXT PRIMARY KEY, bytes INTEGER NOT NULL, stored_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS media_messages (
+      message_rowid INTEGER PRIMARY KEY, state TEXT NOT NULL, sha256 TEXT, expires_at INTEGER,
+      next_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, bad_content INTEGER NOT NULL DEFAULT 0, http_status INTEGER, changed_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS media_message_state ON media_messages(state,next_at);
+    CREATE INDEX IF NOT EXISTS media_message_file ON media_messages(sha256) WHERE sha256 IS NOT NULL;
+    ${NOTE_MEDIA}
     PRAGMA user_version=1;
   `);
 }

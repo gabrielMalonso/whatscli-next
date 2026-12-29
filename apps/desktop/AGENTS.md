@@ -18,11 +18,12 @@ The [root rules](../../AGENTS.md) apply here too. Read the [plan](docs/plan.md) 
 
 - Develop and test only against the fictional server. Never connect a test to a real runtime, socket or data directory, and never put real names, numbers, messages, screenshots or account settings in code, tests, commits, PRs or logs.
 - Files of messages stay in memory only, with a ceiling, and leave with the chat, the account's connection or the app ([media](docs/media.md)). Nothing of a message is written to disk unless the person asks: with "Salvar", in the place they choose, or on macOS with "Open with Preview" in Apple's PDF viewer, which leaves a copy in the system's temporary folder until the app ends ([decision](../../docs/decisions.md)). The app itself never opens a saved file. What macOS keeps of a [notification](docs/notifications.md), with its text, is the other exception the owner chose.
+- Nothing leaves for the internet except one voice message at a time, to Groq, on a click ([media](docs/media.md#voice-messages-in-words)). Only `crates/bridge/src/transcription.rs` talks to it. Tests use a fictional Groq; never ask for, read or test with a real key.
 
 ## Checks and style
 
 - `pnpm verify` runs every check but the [end-to-end tests](e2e/README.md), which CI runs on Linux. Run them when a change touches scrolling, layout, focus, the connection or sending. It is separate from the CLI's, and so are the dependencies: nothing here is installed or checked from the repository root. `test/guards.test.ts` lists exactly what the window may load and call: a change that opens more updates the list in the same PR.
 - Interface text in Brazilian Portuguese; code, docs and commits in simple English.
 - Behave like WhatsApp Web wherever the owner has not decided otherwise: when in doubt, do what it does. A decision of the owner always wins, even against WhatsApp; the ones made are in the invariants above, the [plan](docs/plan.md) and the root [decisions](../../docs/decisions.md).
-- The look follows WhatsApp Web too. Measures and colors come from `src/theme.css`, never from literals in components.
+- The look follows WhatsApp Web too. Colors, letters, corners and measures come from `src/theme.css`, never from literals in components; `test/guards.test.ts` refuses the first three, and text too faint to read. Every corner is a squircle, with common corners that look like one where the web view draws none (WebKitGTK); only what turns is a circle, and nothing is a pill. No logo, icon, font or file of WhatsApp.
 - Lightness is a feature: justify each dependency, and measure memory and idle CPU when a change can affect them.

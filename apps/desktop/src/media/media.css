@@ -7,7 +7,7 @@
     width: min-content;
   }
 
-  :is(.photo-in, .video-in) :is(.author, .quoted) {
+  :is(.photo-in, .video-in, .sticker-in) :is(.author, .quoted) {
     /* A long name must not make it wider. */
     width: 0;
     min-width: 100%;
@@ -16,13 +16,22 @@
   .photo {
     position: relative;
     display: grid;
+    /* Not wider than itself, whatever stands in it. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
+    /* Closer to the edge of the bubble than words are. */
+    --beside: calc(var(--bubble-side) - var(--bubble-edge));
     width: calc(var(--photo-size) * min(1, var(--ratio)));
-    max-width: 100%;
+    max-width: calc(100% + 2 * var(--beside));
+    margin: 0 calc(-1 * var(--beside));
     aspect-ratio: var(--ratio);
     overflow: hidden;
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-inside);
     background: var(--shade);
+  }
+
+  .photo:first-child {
+    margin-top: calc(var(--bubble-edge) - var(--bubble-top));
   }
 
   .photo:has(+ *:not(.meta)) {
@@ -35,8 +44,16 @@
     height: 100%;
     padding: 0;
     border: 0;
+    border-radius: var(--radius-inside);
+    outline: none;
     background: none;
     cursor: pointer;
+  }
+
+  /* On the edge of the bubble: over the photo it could be lost. */
+  .photo:has(> button:focus-visible > img),
+  .photo:has(> .start:focus-visible) {
+    outline: var(--ring) solid var(--focus);
   }
 
   .photo :is(img, video) {
@@ -62,6 +79,8 @@
     height: 100%;
     padding: 0;
     border: 0;
+    border-radius: var(--radius-inside);
+    outline: none;
     background: none;
     cursor: pointer;
   }
@@ -71,14 +90,14 @@
     width: calc(var(--icon) * 1.5);
     height: calc(var(--icon) * 1.5);
     padding: var(--space-large);
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: var(--over-photo);
     fill: currentcolor;
   }
 
   .video .start .size {
     padding: 0 var(--space);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-small);
     background: var(--over-photo);
     color: var(--text);
   }
@@ -92,7 +111,7 @@
     width: var(--progress-width);
     max-width: 100%;
     padding: var(--space);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-inside);
     background: var(--over-photo);
     color: var(--text);
     user-select: none;
@@ -100,7 +119,23 @@
 
   .arriving progress {
     width: 100%;
-    accent-color: var(--read);
+    height: var(--space);
+    accent-color: var(--good);
+  }
+
+  /* Before the first bytes, the system's own bar moves. */
+  .arriving progress:not(:indeterminate) {
+    appearance: none;
+  }
+
+  .arriving progress::-webkit-progress-bar {
+    overflow: hidden;
+    border-radius: var(--radius-mark);
+    background: var(--line);
+  }
+
+  .arriving progress::-webkit-progress-value {
+    background: var(--good);
   }
 
   .arriving .size {
@@ -181,18 +216,20 @@
     width: fit-content;
     margin: 0;
     padding: 0 calc(var(--space) * 0.75);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-small);
     background: var(--over-photo);
     color: var(--text);
   }
 
   .photo-only .meta {
     position: relative;
-    margin: calc(-1 * var(--icon) - var(--space)) var(--space) var(--space) auto;
+    margin: calc(-1 * var(--icon) - var(--space)) 0
+      calc(var(--space) + var(--bubble-edge) - var(--bubble-bottom)) auto;
   }
 
   .sticker-in .meta {
     margin-left: auto;
+    background: var(--incoming);
   }
 
   .loading {
@@ -201,7 +238,8 @@
     height: calc(var(--icon) * 2);
     border: calc(2 * var(--separator)) solid var(--message-soft);
     border-top-color: transparent;
-    border-radius: 50%;
+    border-radius: var(--radius-turning);
+    corner-shape: var(--corner-turning);
     animation: media-loading 1s linear infinite;
   }
 
@@ -211,7 +249,7 @@
     gap: calc(var(--space) / 2);
     justify-items: center;
     padding: var(--space);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-inside);
     background: var(--over-photo);
     color: var(--text);
     font-size: var(--font-size-small);
@@ -236,7 +274,7 @@
     place-items: center;
     padding: var(--space);
     border: 0;
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: none;
   }
 
@@ -246,13 +284,14 @@
     fill: currentcolor;
   }
 
-  .audio .play:disabled {
+  .audio .play:disabled,
+  .transcript button:disabled {
     color: var(--message-soft);
   }
 
   .audio .rate {
     padding: 0 calc(var(--space) / 2);
-    border-radius: var(--bubble-radius);
+    border-radius: var(--radius-small);
     font-size: var(--font-size-small);
   }
 
@@ -269,7 +308,7 @@
     touch-action: none;
     width: 100%;
     height: calc(var(--icon) * 1.75);
-    border-radius: var(--detail-radius);
+    border-radius: var(--radius-small);
   }
 
   .track:has(:focus-visible) {
@@ -318,9 +357,75 @@
     line-height: var(--icon);
   }
 
-  /* On the line of the length. */
-  .audio-in .meta {
+  .transcript {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2) var(--space);
+    align-items: center;
+    max-width: var(--audio-width);
+  }
+
+  .transcript p {
+    width: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+  }
+
+  .transcript button {
+    font-size: var(--font-size-small);
+  }
+
+  .groq {
+    margin: auto;
+    max-width: var(--reading-width);
+    padding: var(--space-large);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-large);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .groq :is(form, label) {
+    display: grid;
+    gap: var(--space);
+  }
+
+  .groq :is(h2, p) {
+    margin: 0;
+  }
+
+  .groq input {
+    padding: var(--space) calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+  }
+
+  .groq input:focus-visible {
+    outline: var(--ring) solid var(--focus);
+  }
+
+  .groq footer {
+    max-width: none;
+    justify-content: flex-end;
+  }
+
+  .groq [role='alert'] {
+    color: var(--bad);
+  }
+
+  /* On the line of the length, when nothing stands between them. */
+  .audio + .meta {
     margin-top: calc(-1 * var(--icon));
+  }
+
+  /* Beside the button, when it is alone. */
+  .transcript:not(:has(p, .size)) + .meta {
+    margin-top: calc(-1 * var(--icon) - var(--space) / 2);
   }
 
   .viewer {
@@ -397,6 +502,11 @@
     width: 100%;
     height: 100%;
     border: 0;
+    border-radius: var(--radius-medium);
+  }
+
+  .viewer button > .icon {
+    display: block;
   }
 
   .viewer:not(.reading) button:disabled {

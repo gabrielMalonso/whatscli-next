@@ -5,12 +5,15 @@ import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
 import type { SendRoute } from './send-route.js';
 
-/** What the parts of the store share: its rows and its journal. */
+/** What the parts of the store share: its rows, its journal and its transaction. */
 export type StoreRecords = {
+  transaction<T>(action: () => T): T;
   statement(sql: string): StatementSync;
   get<T>(category: string, id: string): T | undefined;
+  ids(category: string): string[];
   set(category: string, id: string, value: unknown): void;
   event(kind: string, value: unknown, at?: number): void;
+  request(key: string): RequestRecord | undefined;
 };
 
 /**

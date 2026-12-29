@@ -1,10 +1,7 @@
-import { Writable } from 'node:stream';
 import makeWASocket, {
   ALL_WA_PATCH_NAMES,
   areJidsSameUser,
-  assertMediaContent,
   chatModificationToAppPatch,
-  normalizeMessageContent,
   toNumber,
   USyncQuery,
   USyncUser,
@@ -19,26 +16,20 @@ import type {
   WAPatchCreate,
   WASocket,
 } from 'baileys';
-import { pino } from 'pino';
 import { chatAppStateAction, patchResponse } from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import {
   CLIENT_VERSION_REJECTED,
-  diagnosticIssue,
-  diagnosticScope,
   disconnectReason,
   HANDSHAKE_TIMEOUT_MS,
   issueOrigin,
-  MESSAGE_SCOPED_ISSUES,
-  RECENT_ISSUE_WINDOW_MS,
   reconnectDelay,
   retryDelay,
 } from './health.js';
-import { sdkDiagnostic, writeDiagnostic } from './diagnostics.js';
+import { writeDiagnostic } from './diagnostics.js';
 import type { LogValue } from './diagnostics.js';
 import type {
-  DiagnosticScope,
   IssueOrigin,
   ReceiveInterruption,
   Recovery,
@@ -54,6 +45,9 @@ import {
   sameBrazilMobile,
 } from './identity.js';
 import type { RecipientCheck } from './identity.js';
+import { ackWaits } from './runtime-ack-waits.js';
+import { issueHistory } from './runtime-issues.js';
+import { sdkLogger } from './runtime-sdk-log.js';
 import { perform as performOperation } from './operations.js';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
@@ -66,22 +60,18 @@ import type { SendRoute } from './send-route.js';
 import { contactCard } from './contact-card.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
 import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
-import {
-  MAX_FILE_BYTES,
-  MAX_MEDIA_STREAMS,
-  MediaStream,
-  prepareFile,
-  saveMedia,
-} from './media.js';
+import { prepareFile } from './media.js';
+import type { KeeperIO } from './media-keeper.js';
+import { MediaService } from './media-service.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
 import type { PendingChatState, RequestRecord } from './store.js';
-import { byteCount, isUnreadCount, isViewOnce } from './output.js';
+import { isUnreadCount } from './output.js';
 import { ownRead } from './own-read.js';
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
-import { frameCensus, protocolTag } from './frame-census.js';
+import { protocolTag } from './frame-census.js';
 import {
   awaitedReply,
   demandedAckClass,
@@ -98,13 +88,6 @@ import type { Command } from './protocol.js';
 // Plain tsc/source execution stays unknown; status does no disk or Git inspection.
 const buildFingerprint: string | null = /* @build-fingerprint */ null;
 
-export type AckWait = {
-  requestedMs: number;
-  waitedMs: number;
-  /** What ended the wait. Only `accepted` and `error` reflect request evidence. */
-  outcome: 'accepted' | 'error' | 'timeout' | 'interrupted';
-};
-
 export type RuntimeOptions = {
   dataDir: string;
   connect: boolean;
@@ -119,6 +102,8 @@ export type RuntimeOptions = {
   resolveVersion?: VersionResolver;
   /** Temporary stanza-envelope census for diagnosing stalled sessions; off unless given. */
   frameCensus?: FrameSink;
+  /** Downloads and keeps the account's media by itself. The daemon does; embedders and tests ask. */
+  keepMedia?: boolean | Partial<KeeperIO>;
 };
 
 /** The one Baileys connection and the one database writer shared by both transports. */
@@ -198,9 +183,14 @@ export function createRuntime(
   let receivedPendingNotifications = false;
   let attempts = 0;
   let stopped = false;
-  /** Ends media transfers, which would otherwise hold the shutdown. */
-  const mediaStop = new AbortController();
-  let mediaStreams = 0;
+  const media = new MediaService(store, {
+    network: options.connect,
+    ready: () =>
+      !stopped && connection === 'open' && receivedPendingNotifications,
+    reupload: async (message) => connected().updateMediaMessage(message),
+    keep: Boolean(options.keepMedia),
+    io: typeof options.keepMedia === 'object' ? options.keepMedia : undefined,
+  });
   let started = false;
   let owner: object | undefined;
   /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
@@ -365,229 +355,28 @@ export function createRuntime(
     })();
     return versionLookup;
   }
-  // Response-only waits for locally observed acceptance of an already persisted send.
-  // Each settles from committed store state after observed events, never by polling or resending.
-  const ackWaiters = new Set<(interrupted: boolean) => void>();
-  function settleAckWaits(): void {
-    if (ackWaiters.size === 0 || store.db.isTransaction) return;
-    const interrupted = stopped || connection !== 'open';
-    for (const settle of [...ackWaiters]) settle(interrupted);
-  }
-  function waitForAck(key: string, requestedMs: number): Promise<unknown> {
-    const startedAt = clock.now();
-    return new Promise((resolve, reject) => {
-      let cancel = () => {};
-      const settle = (ended: false | 'timeout' | 'interrupted'): void => {
-        // The same projection request --key returns at this moment. perform()
-        // persisted it before this wait, and requests are never deleted.
-        let latest: RequestRecord;
-        try {
-          latest = store.request(key)!;
-        } catch (cause) {
-          // Never throw into SDK event delivery or a timer; the committed intent stays authoritative.
-          ackWaiters.delete(waiter);
-          cancel();
-          reject(
-            new CommandError(
-              'LOCAL_STATE',
-              'Request state could not be read during the acceptance wait; inspect the original idempotency key',
-              { cause },
-            ),
-          );
-          return;
-        }
-        const outcome =
-          latest.acceptance === 'server-ack'
-            ? 'accepted'
-            : latest.errorObserved
-              ? 'error'
-              : ended;
-        if (!outcome) return;
-        ackWaiters.delete(waiter);
-        cancel();
-        const wait: AckWait = {
-          requestedMs,
-          waitedMs: Math.max(0, clock.now() - startedAt),
-          outcome,
-        };
-        resolve({ ...latest, wait });
-      };
-      const waiter = (interrupted: boolean): void => {
-        settle(interrupted ? 'interrupted' : false);
-      };
-      ackWaiters.add(waiter);
-      cancel = clock.schedule(() => settle('timeout'), requestedMs);
-      waiter(stopped || connection !== 'open');
-    });
-  }
-  // `issues` keeps every code ever recorded; `issue-log` adds timing from its build onward.
-  const issues = new Set(store.get<string[]>('probe', 'issues') ?? []);
-  const issueLog = readIssueLog(store.get<unknown>('probe', 'issue-log'));
-  // The `diagnostic` journal holds every occurrence since the first build: it supplies
-  // the first time and total of codes recorded before the issue log kept timing, and
-  // the occurrences inside the recent window.
-  const journal = store.diagnosticJournal(clock.now() - RECENT_ISSUE_WINDOW_MS);
-  for (const code of issues) {
-    const logged = issueLog.get(code);
-    const total = journal.totals.get(code);
-    if (!total || (logged && logged.firstAt !== null)) continue;
-    const lastAt = Math.max(total.lastAt, logged?.lastAt ?? 0);
-    issueLog.set(code, {
-      count: Math.max(total.count, logged?.count ?? 0),
-      firstAt: Math.min(total.firstAt, lastAt),
-      lastAt,
-    });
-  }
-  const recentIssues = journal.recent;
-  // Codes observed by this runtime process; nothing here is ever cleared by elapsed time.
-  const sessionIssues = new Set<string>();
-  /**
-   * `bestEffort` is for diagnostic-only observations: a persistence failure must not end the
-   * runtime. `scope` is a fixed label for where a message-level diagnostic happened.
-   */
-  const issue = (
-    name: string,
-    bestEffort = false,
-    scope?: DiagnosticScope,
-  ): void => {
-    const now = clock.now();
-    const previous = issueLog.get(name);
-    issueLog.set(
-      name,
-      previous
-        ? { ...previous, count: previous.count + 1, lastAt: now }
-        : // Without a journal entry, a code recorded before timing has an unknown first time and total.
-          { count: 1, firstAt: issues.has(name) ? null : now, lastAt: now },
-    );
-    issues.add(name);
-    sessionIssues.add(name);
-    recentIssues.push({ code: name, at: now, scope: scope ?? null });
-    try {
-      store.transaction(() => {
-        store.set('probe', 'issues', [...issues]);
-        store.set('probe', 'issue-log', Object.fromEntries(issueLog));
-        store.event(
-          'diagnostic',
-          { issue: name, ...(scope ? { scope } : {}) },
-          now,
-        );
-      });
-    } catch {
-      if (!bestEffort) fatal();
-    }
-  };
-  /**
-   * Occurrences in the last 24 hours. Message-scoped codes split them by where they happened;
-   * `unknown` counts occurrences recorded without a scope (before scopes were kept, or with no chat).
-   */
-  const recentIssue = (code: string) => {
-    const since = clock.now() - RECENT_ISSUE_WINDOW_MS;
-    while (recentIssues.length > 0 && recentIssues[0]!.at < since)
-      recentIssues.shift();
-    const window = recentIssues.filter(
-      (entry) => entry.code === code && entry.at >= since,
-    );
-    if (!MESSAGE_SCOPED_ISSUES.has(code)) return { count: window.length };
-    const scoped = (scope: string | null) =>
-      window.filter((entry) => entry.scope === scope).length;
-    const conversations = scoped('conversation');
-    const status = scoped('status');
-    const other = scoped('other');
-    return {
-      count: window.length,
-      conversations,
-      status,
-      other,
-      unknown: window.length - conversations - status - other,
-    };
-  };
-  /** Conservative: active means current state or an observation by this process, never inferred recovery. */
-  const issueActive = (code: string): boolean =>
-    code === 'connection-stopped-review-required'
-      ? recovery.state === 'intervention-required'
-      : code === 'offline-sync-stalled'
-        ? offlineSyncStalled
-        : sessionIssues.has(code);
-  const issueDetail = (code: string) => {
-    const logged = issueLog.get(code);
-    return {
-      code,
-      // The review-required stop takes the origin of what stopped the connection.
-      origin:
-        code === 'connection-stopped-review-required'
-          ? interventionOrigin
-          : code === 'offline-sync-stalled'
-            ? stallOrigin
-            : issueOrigin(code),
-      count: logged?.count ?? null,
-      firstAt: logged?.firstAt ?? null,
-      lastAt: logged?.lastAt ?? null,
-      last24h: recentIssue(code),
-    };
-  };
-  const diagnostics = new Writable({
-    write(chunk: Buffer, _encoding, next) {
-      try {
-        const record = object(decode<unknown>(chunk.toString()));
-        const message =
-          typeof record.msg === 'string' ? record.msg : 'SDK diagnostic';
-        const problem = diagnosticIssue(message);
-        if (problem && !stopped)
-          issue(
-            problem,
-            false,
-            MESSAGE_SCOPED_ISSUES.has(problem)
-              ? diagnosticScope(
-                  record.key !== null && typeof record.key === 'object'
-                    ? (record.key as Record<string, unknown>).remoteJid
-                    : undefined,
-                )
-              : undefined,
-          );
-        // msg can itself interpolate identifiers/errors; fields and arbitrary text stay private.
-        const level =
-          typeof record.level === 'number' ? record.level : undefined;
-        observability.record('diagnostic', {
-          label: 'sdk',
-          ...(problem ? { issue: problem } : {}),
-        });
-        writeDiagnostic({ level, message: sdkDiagnostic(message, problem) });
-        next();
-      } catch (error) {
-        next(
-          error instanceof Error ? error : new Error('Diagnostic write failed'),
-        );
-      }
-    },
+  const { settleAckWaits, waitForAck } = ackWaits({
+    store,
+    clock,
+    interrupted: () => stopped || connection !== 'open',
   });
-  // Once its budget is spent, the census returns the SDK logger to `warn`, which also
-  // stops the SDK from serializing every stanza for its trace.
-  const census =
-    options.frameCensus &&
-    frameCensus(options.frameCensus, undefined, () => {
-      logger.level = 'warn';
-    });
-  const logger = census
-    ? pino(
-        {
-          // The census reads the SDK's `xml send` trace; every other sub-warn record is dropped.
-          level: 'trace',
-          hooks: {
-            logMethod(args, method, level) {
-              if (level >= 40) return method.apply(this, args);
-              const first: unknown = args[0];
-              if (
-                first &&
-                typeof first === 'object' &&
-                (first as { msg?: unknown }).msg === 'xml send'
-              )
-                census.outbound((first as { xml?: unknown }).xml);
-            },
-          },
-        },
-        diagnostics,
-      )
-    : pino({ level: 'warn' }, diagnostics);
+  const { issues, issue, issueActive, issueDetail } = issueHistory({
+    store,
+    clock,
+    fatal,
+    connection: () => ({
+      recovery,
+      interventionOrigin,
+      offlineSyncStalled,
+      stallOrigin,
+    }),
+  });
+  const { logger, census } = sdkLogger({
+    issue,
+    observability,
+    stopped: () => stopped,
+    frames: options.frameCensus,
+  });
   // From the persisted intent: the operator's PN and the route pinned before invocation.
   const peerRecipient = (record: RequestRecord) =>
     peerRecipientAttributes(record.operation.jid, record.route);
@@ -881,6 +670,7 @@ export function createRuntime(
       fatal();
     }
     settleAckWaits();
+    media.wake();
   }
   /**
    * The SDK's app-state notices, before the chat events of the same actions.
@@ -1417,6 +1207,7 @@ export function createRuntime(
           accountJid: auth.state.creds.me?.id ?? null,
           accountLid: auth.state.creds.me?.lid ?? null,
           allowedJid: allowedJid ?? null,
+          media: media.summary(),
           networkEnabled: options.connect,
           qrAvailable: qr !== undefined,
           protocol: {
@@ -1774,77 +1565,10 @@ export function createRuntime(
           },
         );
       }
-      case 'download': {
-        if (!options.connect)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Media download requires network access; restart without --offline',
-          );
-        const message = store.mediaMessage({
-          ...command,
-          id: command.messageId,
-        });
-        let media: ReturnType<typeof assertMediaContent>;
-        try {
-          const content = normalizeMessageContent(message.message);
-          // downloadMediaMessage takes a video note; the SDK's check omits it.
-          media = content?.ptvMessage ?? assertMediaContent(content);
-        } catch {
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Message has no downloadable media',
-          );
-        }
-        const bytes = byteCount(media.fileLength);
-        if (bytes !== null && bytes > MAX_FILE_BYTES)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Media exceeds the 64 MiB limit',
-          );
-        const open = (
-          reupload: boolean,
-          cancel: AbortSignal,
-          onEnd?: () => void,
-        ) =>
-          MediaStream.open(message, {
-            data: {
-              mimetype: media.mimetype ?? null,
-              bytes,
-            },
-            cancel,
-            ...(reupload
-              ? {
-                  reupload: async (item) =>
-                    connected().updateMediaMessage(item),
-                }
-              : {}),
-            ...(onEnd ? { onEnd } : {}),
-          });
-        if (!('stream' in command))
-          return saveMedia(command.path, async () =>
-            (await open(true, mediaStop.signal)).chunks(),
-          );
-        if (isViewOnce(message.message))
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'This message can be seen once, on the phone only',
-            { details: { reason: 'view-once' } },
-          );
-        if (mediaStreams >= MAX_MEDIA_STREAMS)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            `Already streaming ${MAX_MEDIA_STREAMS} files; try again when one ends`,
-            { details: { reason: 'too-many-media-streams' } },
-          );
-        mediaStreams++;
-        return open(
-          command.reupload === true,
-          state.cancel
-            ? AbortSignal.any([state.cancel, mediaStop.signal])
-            : mediaStop.signal,
-          () => mediaStreams--,
-        );
-      }
+      case 'download':
+        return media.download(command, state.cancel);
+      case 'media':
+        return media.command(command.action);
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;
@@ -2075,9 +1799,7 @@ export function createRuntime(
   function shutdown(): Promise<void> {
     if (ending) return ending;
     stopped = true;
-    mediaStop.abort(
-      new CommandError('PRECONDITION_FAILED', 'Daemon is stopping'),
-    );
+    media.stop();
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({
@@ -2167,6 +1889,7 @@ export function createRuntime(
     start() {
       if (started || stopped) return;
       started = true;
+      media.start();
       observability.record('lifecycle', {
         label: 'startup',
         build: buildFingerprint,
@@ -2229,6 +1952,7 @@ export function createRuntime(
         // SQLite's native backup is asynchronous and still owns the source handle.
         // A disconnected/timed-out client never cancels it or releases ownership early.
         await backupWork?.catch(() => {});
+        await media.close();
         auth.save({});
         observability.record('lifecycle', {
           label: 'shutdown',
@@ -2255,30 +1979,6 @@ function shellArg(value: string): string {
 function mutationAction(kind: 'archive' | 'mark-read', value: boolean): string {
   if (kind === 'archive') return value ? 'archive' : 'unarchive';
   return value ? 'read' : 'unread';
-}
-
-type IssueRecord = { count: number; firstAt: number | null; lastAt: number };
-
-/** Malformed or unfamiliar entries are treated as untimed history rather than guessed. */
-function readIssueLog(value: unknown): Map<string, IssueRecord> {
-  const log = new Map<string, IssueRecord>();
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    return log;
-  const time = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-  for (const [code, entry] of Object.entries(value)) {
-    if (entry === null || typeof entry !== 'object') continue;
-    const { count, firstAt, lastAt } = entry as Record<string, unknown>;
-    if (
-      typeof count === 'number' &&
-      Number.isSafeInteger(count) &&
-      count > 0 &&
-      time(lastAt) &&
-      (firstAt === null || (time(firstAt) && firstAt <= lastAt))
-    )
-      log.set(code, { count, firstAt, lastAt });
-  }
-  return log;
 }
 
 function transportClosed(ws: WASocket['ws']): Promise<void> {

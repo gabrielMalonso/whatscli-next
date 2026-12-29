@@ -15,7 +15,7 @@ This app is a companion of the CLI, not a product by itself. For each account yo
 
 The app does not include the CLI, pair accounts, or start, stop or upgrade a runtime. When an account cannot connect, it says why and shows a command you can run.
 
-To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK (`libwebkit2gtk-4.1-dev` on Debian and Ubuntu); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
+To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK and the headers of OpenSSL (`libwebkit2gtk-4.1-dev` and `libssl-dev` on Debian and Ubuntu); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ## Install and use
 
@@ -34,7 +34,7 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats with only system notices and status posts are hidden. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
-- A green square is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
+- A green mark is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
 - One tick is sent, two are delivered, two in blue are read. The small robot marks what an agent sent.
 - The search box finds chats by name or number, without regard to accents, in every filter. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
 
