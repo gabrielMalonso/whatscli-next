@@ -199,9 +199,11 @@ test('encrypted edits replace current text/search, preserve send time and secret
   try {
     store.observeChat({ id: peer, unreadCount: 0, archived: true });
     store.observeMessage(message, false);
+    assert.equal('edited' in store.messageView(message), false);
     const chat = store.chatView(peer);
     store.observeMessage(edit(message), true, 'notify');
     assert.equal(text(store, message.key), 'Fictional correction');
+    assert.equal(store.messageView(store.message(message.key)!).edited, true);
     assert.equal(store.search('typo', 10, 0).length, 0);
     assert.equal(store.search('correction', 10, 0)[0]?.key.id, message.key.id);
     assert.equal(store.message(message.key)?.messageTimestamp, base);
@@ -365,6 +367,8 @@ test('deleting a message stays authoritative over earlier and later edits and ac
       store.observeMessage(edit(message, 25));
       store.observeMessage(message);
       assert.equal(text(store, message.key), null);
+      const view = store.messageView(store.message(message.key)!);
+      assert.equal('edited' in view, false);
       assert.equal(store.search('correction', 10, 0).length, 0);
     } finally {
       store.close();
@@ -704,6 +708,7 @@ test('a plain edit whose original is not stored stands in for it until the origi
       fileName: 'fictional.pdf',
       bytes: 397,
     });
+    assert.equal(view.edited, true);
     assert.deepEqual(view.editOf, {
       jid: group,
       id: 'fictional-missing',

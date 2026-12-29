@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { countUnread } from './unread.ts';
+import { countUnread, unreadIn } from './unread.ts';
 
 const row = (jid: string, listed = true) => ({
   jid,
@@ -23,4 +23,17 @@ test('a full page has more, and anything else is unknown', () => {
   assert.deepEqual(countUnread(rows), { count: 100, more: true });
   for (const data of [null, {}, 'x', [1], [{ jid: 1 }]])
     assert.equal(countUnread(data), null);
+});
+
+test('the count of several accounts is not whole without one of them', () => {
+  const [some, full] = [
+    { unread: { count: 2, more: false } },
+    { unread: { count: 100, more: true } },
+  ];
+  assert.deepEqual(unreadIn([some, some]), { count: 4, more: false });
+  assert.deepEqual(unreadIn([some, full]), { count: 102, more: true });
+  assert.deepEqual(unreadIn([some, { unread: null }]), {
+    count: 2,
+    more: true,
+  });
 });

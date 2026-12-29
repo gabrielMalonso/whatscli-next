@@ -142,6 +142,10 @@ test('conversations, bubbles and agent-sent messages are shown, and reading send
   // Formatting marks are applied in the list and in quotes, not shown.
   assert.match(text, /na cor carvalho claro,/);
   assert.match(text, /▌ Tem 2,40 m de ponta/);
+  // The marks that WhatsApp shows, each on its own message only.
+  assert.match(text, /Encaminhada.*\n.*Consegui medir a parede/);
+  assert.match(text, /saio às 13h.*Editada {2}\d\d:\d\d/);
+  assert.equal(text.match(/Encaminhada|Editada/g)?.length, 2);
   // The same account wrote this one on a phone.
   assert.match(text, /portaria avisada\./);
   assert.doesNotMatch(text, /agente {2}16:30/);
@@ -773,7 +777,23 @@ test('a reply is offered only where the runtime can quote', async () => {
     [marina, {}, true],
     [marina, { deletion: deleted } as Partial<Message>, false],
     [marina, { stubType: 2, contentType: null, text: null }, false],
-    [marina, { contentType: 'audioMessage', text: null }, false],
+    ...[
+      'imageMessage',
+      'videoMessage',
+      'ptvMessage',
+      'audioMessage',
+      'documentMessage',
+      'stickerMessage',
+      'lottieStickerMessage',
+      'contactMessage',
+      'contactsArrayMessage',
+    ].map((contentType): [string, Partial<Message>, boolean] => [
+      marina,
+      { contentType, text: null } as Partial<Message>,
+      true,
+    ]),
+    [marina, { contentType: 'conversation', text: null }, false],
+    [marina, { contentType: 'locationMessage', text: null }, false],
     [marina, { editOf: { jid: marina, id: 'x', participant: null } }, false],
     // Stored under the number of a joined person: sends go to the LID.
     [helenaLid, { jid: helenaPn }, false],
@@ -1878,7 +1898,7 @@ test('Up and Down pass the emoji as one row, Left and Right move in it', async (
     [0, 1, 2, 6, 6, 7, 0, 5, 7, 6, 0, 1],
   );
   model.closeMenu();
-  // Only emoji: a photo without a caption has nothing to copy or quote.
+  // Only emoji: a message without text has nothing to copy or quote.
   const message = {
     ...model.messages.find(({ text }) => text === thanks)!,
     text: null,

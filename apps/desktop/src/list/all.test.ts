@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import type { Call } from '../bridge.ts';
+import { Everyone } from '../conversation/people.ts';
+import { Lists } from './lists.ts';
+import { searchDelayMs } from './model.ts';
+
+const [one, two] = ['12025550100', '12025550150'];
+const vera = '12025550190@s.whatsapp.net';
+type Row = {
+  jid: string;
+  at: number;
+  unread?: boolean;
+  archived?: boolean;
+  name?: string;
+};
+
+/** Two runtimes with these chats, and what each was asked. */
+function setup(chats: Record<string, Row[]>) {
+  const asked: string[] = [];
+  const down = new Set<string>();
+  const call: Call = async (account, command) => {
+    if (down.has(account)) throw new Error('Esta conta não está conectada.');
+    if (command.command === 'chats') {
+      asked.push(`${account} ${command.offset}`);
+      return chats[account]!.filter(
+        (row) =>
+          (command.unread !== true || row.unread) &&
+          (command.archived === undefined ||
+            !!row.archived === (command.archived === true)),
+      )
+        .toSorted((a, b) => b.at - a.at)
+        .slice(command.offset, command.offset + command.limit)
+        .map(({ jid, at, name, unread = false, archived = false }) => ({
+          jid,
+          name: name ?? null,
+          contact: null,
+          unread,
+          archived,
+          pending: {},
+          activity: { timestamp: at },
+          lastMessage: { id: 'last', fromMe: false, contentType: 'x' },
+        }));
+    }
+    if (command.command === 'search' && command.offset === 0)
+      return chats[account]!.map(({ jid, at }) => ({
+        id: `${account} ${at}`,
+        jid,
+        fromMe: false,
+        timestamp: at,
+        text: `${command.query} ${account}`,
+        contentType: 'conversation',
+      }));
+    return [];
+  };
+  const lists = new Lists(call, new Everyone(call));
+  return { lists, list: lists.all([one, two]), asked, down };
+}
+
+/** Whose each row is, and when it was, in the order on screen. */
+const shown = (list: ReturnType<typeof setup>['list']) =>
+  list.items.map((item) =>
+    item.type === 'chat'
+      ? `${item.account === one ? 1 : 2} ${item.chat.timestamp}`
+      : item.type === 'found'
+        ? `${item.account === one ? 1 : 2} found ${item.found.brief.timestamp}`
+        : item.text,
+  );
+
+const many = (account: string, count: number, from: number): Row[] =>
+  Array.from({ length: count }, (_, index) => ({
+    jid: `${account.slice(-3)}${index}@g.us`,
+    at: from - index * 10,
+  }));
+
+test('chats of every account stand by time, and one person in two stays two chats', async () => {
+  const { list } = setup({
+    [one]: [
+      { jid: vera, at: 50, name: 'Vera' },
+      { jid: '1@g.us', at: 30 },
+    ],
+    [two]: [
+      { jid: '2@g.us', at: 40 },
+      { jid: vera, at: 20, name: 'Vera' },
+    ],
+  });
+  const hide = list.show();
+  await settle();
+  assert.deepEqual(shown(list), ['1 50', '2 40', '1 30', '2 20']);
+  const keys = list.items.map(({ key }) => key);
+  assert.equal(new Set(keys).size, 4);
+
+  // Opening one opens only that one, in its account.
+  list.pick(keys[3]!);
+  assert.deepEqual(
+    [list.opened?.account, list.opened?.jid, list.active],
+    [two, vera, 3],
+  );
+  const opened = list.openedSnapshot();
+  list.pick(keys[3]!);
+  assert.equal(list.openedSnapshot(), opened);
+  list.pick(keys[0]!);
+  assert.deepEqual([list.opened?.account, list.active], [one, 0]);
+  assert.equal(list.move(1), 1);
+  hide();
+});
+
+test('each account is read as far as the screen needs, and no further', async () => {
+  const { list, asked } = setup({
+    [one]: many(one, 250, 10_000),
+    // All of them older than the first hundred of the other account.
+    [two]: many(two, 250, 8_500),
+  });
+  const hide = list.show();
+  await settle();
+  list.look(0, 10);
+  await settle();
+  assert.deepEqual(asked, [`${one} 0`, `${two} 0`]);
+  // The end of what is read of the first account, where chats of both alternate.
+  list.look(90, 100);
+  await settle();
+  assert.deepEqual(asked.slice(2), [`${one} 100`]);
+  for (let turn = 0; turn < 12; turn++) {
+    list.look(list.items.length - 10, list.items.length);
+    await settle();
+  }
+  const times = list.items.map((item) =>
+    item.type === 'chat' ? item.chat.timestamp! : 0,
+  );
+  assert.equal(times.length, 500);
+  assert.deepEqual(
+    times,
+    times.toSorted((a, b) => b - a),
+  );
+  hide();
+});
+
+test('an account that is down hides nothing of the others, and comes back', async () => {
+  const { lists, list, down } = setup({
+    [one]: [{ jid: '1@g.us', at: 30 }],
+    [two]: [{ jid: '2@g.us', at: 40 }],
+  });
+  down.add(two);
+  const hide = list.show();
+  await settle();
+  assert.deepEqual(shown(list), ['1 30']);
+  assert.equal(list.of(one)!.problem, null);
+  assert.match(list.of(two)!.problem!, /não está conectada/);
+  down.clear();
+  lists.receive({ type: 'changed', account: two });
+  await settle();
+  assert.deepEqual(shown(list), ['2 40', '1 30']);
+  // What was read stays when it goes away.
+  down.add(two);
+  lists.receive({ type: 'changed', account: two });
+  await settle();
+  assert.deepEqual(shown(list), ['2 40', '1 30']);
+  hide();
+});
+
+test('filters are of every account, and leave the list of each one alone', async () => {
+  const { lists, list } = setup({
+    [one]: [
+      { jid: '1@g.us', at: 30, unread: true },
+      { jid: '3@g.us', at: 10, archived: true },
+    ],
+    [two]: [{ jid: '2@g.us', at: 40 }],
+  });
+  const hide = list.show();
+  list.choose('unread');
+  await settle();
+  // The other account has none, which is not said while there is one here.
+  assert.deepEqual(shown(list), ['1 30']);
+  list.choose('archived');
+  await settle();
+  assert.deepEqual(shown(list), ['1 10']);
+  assert.equal(lists.of(one).filter, 'all');
+  assert.equal(lists.of(two).filter, 'all');
+  hide();
+});
+
+test('a search finds chats and messages of every account', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { lists, list } = setup({
+    [one]: [
+      { jid: vera, at: 50, name: 'Vera' },
+      { jid: '1@g.us', at: 30 },
+    ],
+    [two]: [{ jid: vera, at: 40, name: 'Vera' }],
+  });
+  const hide = list.show();
+  await settle();
+  list.scrolled(70);
+  list.search('vera');
+  assert.equal(list.scroll, 0);
+  t.mock.timers.tick(searchDelayMs);
+  await settle();
+  assert.deepEqual(shown(list), [
+    'Conversas',
+    '1 50',
+    '2 40',
+    'Mensagens',
+    '1 found 50',
+    '2 found 40',
+    '1 found 30',
+  ]);
+  list.pick(list.items[5]!.key);
+  assert.deepEqual(
+    [list.opened?.account, list.opened?.messageId],
+    [two, `${two} 40`],
+  );
+  assert.equal(lists.of(two).opened, null);
+  list.search('');
+  assert.equal(list.scroll, 70);
+  assert.deepEqual(shown(list), ['1 50', '2 40', '1 30']);
+  hide();
+});
+
+test('the same chat opened by two lists is asked for twice', async () => {
+  const { lists, list } = setup({
+    [one]: [{ jid: vera, at: 50 }],
+    [two]: [],
+  });
+  // The conversation goes to a message once for each turn.
+  lists.of(one).openChat(vera);
+  list.openChat(one, vera);
+  assert.notEqual(list.opened?.turn, lists.of(one).opened?.turn);
+});

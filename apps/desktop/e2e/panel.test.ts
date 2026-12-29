@@ -92,3 +92,33 @@ scenario(
     assert.equal(await draft(page), 'Rascunho novosk');
   },
 );
+
+scenario(
+  'closing a panel that covers the conversation brings it back, and its box',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, 'Clube do Balão');
+    const box = 'Mensagem';
+    let written = '';
+    // The second is the smallest window.
+    for (const [width, height] of [
+      [960, 640],
+      [480, 320],
+    ] as const) {
+      await page.resize(width, height);
+      for (const close of ['Escape', 'the button']) {
+        await page.click('button', 'Buscar na conversa');
+        await page.type('hoje');
+        await page.gone('textbox', box);
+        if (close === 'Escape') await page.press('Escape');
+        else await page.click('button', 'Fechar painel');
+        await page.gone('region', 'Buscar na conversa');
+        await page.find('textbox', box);
+        await page.find('region', 'Clube do Balão');
+        await page.type('k');
+        written += 'k';
+        assert.equal(await draft(page), written);
+      }
+    }
+  },
+);

@@ -239,6 +239,14 @@ impl World {
                 chat.archived = chat.archived.map(|_| false);
             }
         }
+        // The same person writes to both accounts: two chats that are never one. Old, at the end.
+        let both = pn(190);
+        let labels = vec![label("name", "Vera dos Dois Balcões", &both)];
+        let person = contact(Some(&both), "unknown", labels);
+        world.add(&both, None, person, 6, 4000);
+        let chat = world.chats.last_mut().expect("just added");
+        chat.unread = Some(false);
+        chat.archived = Some(false);
         world.log("connection", json!({ "connection": "open" }));
         // Sent by an agent: an old message, and one that is the last of its chat.
         for (person, index) in [(2, 1), (3, 4)] {
