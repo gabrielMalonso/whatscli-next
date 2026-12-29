@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import type { Page } from './support/page.ts';
-import { chooseAccount, draft, fits } from './support/conversation.ts';
+import {
+  chooseAccount,
+  draft,
+  fits,
+  lastRow,
+  messageWith,
+} from './support/conversation.ts';
 import { choose } from './support/files.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -165,6 +171,82 @@ scenario(
     assert.equal(first.actions.length, 0);
   },
   { actions: ['send'] },
+);
+
+scenario(
+  'a file that hangs in one account holds only its own queue, and nothing leaves twice when that account goes away',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Oi, livraria!');
+    await second.receive('Vera', 'Oi, oficina!');
+    const page = await world.open();
+    await page.resize(1200, 900);
+    const names = (account: typeof first) =>
+      account.actions.map(({ command, fileName }) => [command, fileName]);
+    const hung = [['send-media', 'conserto.txt']];
+    await chooseAccount(page, all);
+    await openHers(page, second.name);
+    // The runtime does not know its end either, and the app hears only that the file may come.
+    await second.order('uncertain');
+    second.holdAnswersTo('send-media', 1);
+    await choose(page, 'Escolher: Documento', ['conserto.txt', 'recibo.txt']);
+    await page.click('button', 'Enviar 2');
+    const repair = await messageWith(page, 'conserto.txt');
+    const receipt = await messageWith(page, 'recibo.txt');
+    await page.see('Enviando ao WhatsApp…', repair);
+    await page.see('Na fila', receipt);
+
+    await openHers(page, first.name);
+    await choose(page, 'Escolher: Documento', ['livro.txt']);
+    await page.click('button', 'Enviar 1');
+    await until('the file of the other account to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.text.includes('livro.txt') && row.tick === 'Entregue';
+    });
+    // Meanwhile the first one still hangs, and the one behind it still waits.
+    assert.deepEqual(names(second), hung);
+
+    await openHers(page, second.name);
+    await page.see('Na fila', await messageWith(page, 'recibo.txt'));
+    await second.down();
+    await page.see(
+      'Não confirmada. Confira no celular.',
+      await messageWith(page, 'conserto.txt'),
+    );
+    // Nothing of this one left, so it can go again, but only on a click.
+    const waiting = await messageWith(page, 'recibo.txt');
+    await page.see('Não enviada:', waiting);
+    await page.find('button', 'Tentar de novo', waiting);
+
+    await page.see(`${second.name}: Desconectada.`);
+    const before = second.commands.length;
+    await second.up();
+    await until('the app to ask about the lost file', () =>
+      second.commands
+        .slice(before)
+        .some(
+          ({ command, key }) =>
+            command === 'request' && key === second.actions[0]!.key,
+        ),
+    );
+    // A second send would leave before the app shows what comes next.
+    await second.receive('Vera', 'E o conserto?');
+    await page.see('E o conserto?', await page.find('region', vera));
+    await page.see(
+      'Não confirmada. Confira no celular.',
+      await messageWith(page, 'conserto.txt'),
+    );
+    await page.see('Não enviada:', await messageWith(page, 'recibo.txt'));
+    assert.deepEqual(names(second), hung);
+    assert.deepEqual(names(first), [['send-media', 'livro.txt']]);
+    await openHers(page, first.name);
+    for (const name of ['conserto.txt', 'recibo.txt'])
+      assert.equal(
+        await page.sees(name, await page.find('region', vera)),
+        false,
+      );
+  },
+  { actions: ['send-media'] },
 );
 
 scenario(

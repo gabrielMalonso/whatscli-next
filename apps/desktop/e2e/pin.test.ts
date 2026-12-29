@@ -121,24 +121,24 @@ scenario(
       await account.receive('Capitão', text);
       await seesLast(page, text);
     }
-    const notices = () =>
+    const lines = () =>
       page.run(
         () =>
           document
-            .querySelector('.history')!
-            .textContent.split('Você fixou uma mensagem.').length,
+            .querySelector<HTMLElement>('[aria-label="Mensagens"]')!
+            .innerText.split('Você fixou uma mensagem.').length,
       );
     const pin = async (text: string, button = 'Fixar') => {
-      const before = await notices();
+      const before = await lines();
       await page.rightClick(await wordsOf(page, text));
       await page.click('menuitem', 'Fixar');
       await page.click('button', button, await page.find('dialog', /./));
       await page.gone('dialog', /./);
       await page.see('Mensagem fixada');
-      // It moves the messages up, away from the next click.
-      await until('the notice of the pin', async () => {
-        return (await notices()) > before;
-      });
+      // That can be of the pin before. The line of this one moves the messages, and a click that
+      // comes with it would be on the next one.
+      await until('the line of the pin', async () => (await lines()) > before);
+      await page.drawn();
     };
     // A pin does not move the chat.
     await account.receive('Clube', 'Reunião hoje');
