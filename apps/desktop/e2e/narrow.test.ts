@@ -95,7 +95,7 @@ scenario(
 
     // The way to the search does nothing behind a window, which would then close over the list.
     await page.rightClick(await wordsOf(page, 'Vamos?'));
-    await page.click('menuitem', 'Encaminhar');
+    await page.click('menuitem', 'Apagar');
     await page.find('dialog', /./);
     await page.press('Control', 'k');
     await page.press('Escape');
