@@ -11,6 +11,7 @@ import type { Message } from './message.ts';
 import { unquotable } from './quoted.ts';
 import { mediaOf } from '../sending/attached.ts';
 import type { Attached } from '../sending/attached.ts';
+import type { SentSound } from '../sending/sent.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
 
@@ -95,6 +96,7 @@ export class Writing {
   private readonly call: Call;
   private readonly account: string;
   private readonly now: () => number;
+  private readonly sound: SentSound | undefined;
   private readonly listeners = new Set<() => void>();
 
   /** By the address each was written for. */
@@ -119,11 +121,13 @@ export class Writing {
     call: Call,
     account: string,
     now: () => number = Date.now,
+    sound?: SentSound,
   ) {
     this.act = act;
     this.call = call;
     this.account = account;
     this.now = now;
+    this.sound = sound;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -292,6 +296,7 @@ export class Writing {
       messageId: null,
     };
     this.outgoing = [...this.outgoing, item];
+    this.sound?.leaves(item.key);
     this.empty(jid);
     const line = this.lines.get(jid);
     if (line) line.push({ item, quote: selector });
@@ -353,10 +358,13 @@ export class Writing {
 
   /** What the runtime recorded for a key. Without a record, nothing more is known. */
   private learn(key: string, record: Record<string, unknown> | null): void {
+    const state = outcomeOf(record);
+    // First: the list can have it already, and then it is no longer here.
+    this.sound?.learned(this.account, key, state);
     const before = this.outgoing.find((item) => item.key === key);
     if (!before) return;
     const change = {
-      state: outcomeOf(record),
+      state,
       messageId: string(record?.messageId) ?? before.messageId,
     } as const;
     if (change.state !== before.state || change.messageId !== before.messageId)
@@ -455,16 +463,24 @@ export class Writings {
   private readonly accounts = new Map<string, Writing>();
   private readonly act: Act;
   private readonly call: Call;
+  private readonly sound: SentSound | undefined;
 
-  constructor(act: Act, call: Call) {
+  constructor(act: Act, call: Call, sound?: SentSound) {
     this.act = act;
     this.call = call;
+    this.sound = sound;
   }
 
   of(account: string): Writing {
     const known = this.accounts.get(account);
     if (known) return known;
-    const writing = new Writing(this.act, this.call, account);
+    const writing = new Writing(
+      this.act,
+      this.call,
+      account,
+      Date.now,
+      this.sound,
+    );
     this.accounts.set(account, writing);
     return writing;
   }

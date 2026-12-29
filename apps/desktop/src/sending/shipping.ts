@@ -17,6 +17,7 @@ import { text as string } from '../list/rows.ts';
 import type { Voice } from '../recording/recordings.ts';
 import { attach, describe, spoken, takesText } from './attached.ts';
 import type { Attached, Camera } from './attached.ts';
+import type { SentSound } from './sent.ts';
 
 /** As many as WhatsApp takes at once. */
 const most = 100;
@@ -83,6 +84,7 @@ export class Shipping {
   private readonly call: Call;
   private readonly camera: Camera;
   private readonly giveBack: (account: string, item: Outgoing) => void;
+  private readonly sound: SentSound | undefined;
   private readonly account: string;
   private readonly now: () => number;
   private readonly listeners = new Set<() => void>();
@@ -100,6 +102,7 @@ export class Shipping {
       camera: Camera;
       /** Takes the text of a file that was given up. */
       giveBack: (account: string, item: Outgoing) => void;
+      sound?: SentSound;
     },
     account: string,
     now: () => number = Date.now,
@@ -110,6 +113,7 @@ export class Shipping {
       call: this.call,
       camera: this.camera,
       giveBack: this.giveBack,
+      sound: this.sound,
     } = ports);
     this.account = account;
     this.now = now;
@@ -318,6 +322,8 @@ export class Shipping {
         };
       }),
     ];
+    for (const { key } of this.shipments.slice(-items.length))
+      this.sound?.leaves(key);
     this.changed();
     void this.run();
   }
@@ -397,9 +403,10 @@ export class Shipping {
   private learn(key: string, record: Record<string, unknown> | null): void {
     if (record?.notSent === 'upload-failed')
       return this.refuse(key, 'o arquivo não subiu para o WhatsApp.');
+    const state = outcomeOf(record);
+    this.sound?.learned(this.account, key, state);
     const before = this.find(key);
     if (!before) return;
-    const state = outcomeOf(record);
     const messageId = string(record?.messageId) ?? before.messageId;
     if (state !== before.state || messageId !== before.messageId)
       this.update(key, { state, messageId });
@@ -416,11 +423,13 @@ export class Shipping {
   retry(key: string): void {
     const item = this.find(key);
     if (item?.state !== 'refused') return;
+    const again = newKey();
+    this.sound?.leaves(again);
     this.shipments = [
       ...this.shipments.filter((other) => other !== item),
       {
         ...item,
-        key: newKey(),
+        key: again,
         at: Math.floor(this.now() / 1000),
         state: 'sending',
         step: 'queued',
