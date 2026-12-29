@@ -914,6 +914,10 @@ export function createRuntime(
             command.jid,
           ),
         );
+      case 'starred':
+        return store.messageViews(
+          store.stars.list(command.limit, command.offset, command.jid),
+        );
       case 'group': {
         const metadata = await connected().groupMetadata(command.jid);
         const self = [auth.state.creds.me?.id, auth.state.creds.me?.lid].filter(
@@ -1002,6 +1006,7 @@ export function createRuntime(
       case 'delete':
       case 'edit':
       case 'pin':
+      case 'star':
       case 'send-contact':
       case 'send-file':
       case 'send-media':

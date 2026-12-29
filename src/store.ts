@@ -24,6 +24,7 @@ import type {
   WAMessageKey,
   WAMessageUpdate,
 } from 'baileys';
+import { recordedResponse } from './app-state.js';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
 import { deletedKey } from './delete-message.js';
 import { newText } from './edit-message.js';
@@ -92,6 +93,7 @@ import type {
   StoreRecords,
   UnreadMarker,
 } from './store-types.js';
+import { Stars, withoutStar } from './store-stars.js';
 import { UnreadNumber } from './store-unread.js';
 
 export { decode, encode } from './store-codec.js';
@@ -142,8 +144,15 @@ export class Store {
     statement: (sql) => this.statement(sql),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
   });
+  readonly stars = new Stars({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    visibleMessage: (message) => this.stored.visibleMessage(message),
+    deletion: (key) => this.stored.deletion(key),
+  });
   private readonly history = new MessageHistory({
     ...this.records,
+    isStarred: (message, key) => this.stars.isStarred(message, key),
     groupReceipts: (key) => this.groupReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
@@ -511,7 +520,8 @@ export class Store {
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
-    if (operation.kind === 'delete-for-me' || operation.kind === 'pin') return;
+    // Records that change neither the archive nor the reading of the chat.
+    if (operation.kind !== 'archive' && operation.kind !== 'mark-read') return;
     const pending = this.get<PendingChatState>('pending-chat', half) ?? {};
     if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
@@ -587,46 +597,18 @@ export class Store {
   }
 
   recordAppStateResponse(event: AppStatePatchResponse): void {
-    const { collection, version } = event;
-    if (!event.requestId) return;
-    const request = this.request(event.requestId);
+    const request = event.requestId && this.request(event.requestId);
+    const response = recordedResponse(event);
     if (
       !request ||
-      (collection !== 'regular_low' && collection !== 'regular_high') ||
-      (collection === 'regular_high') !==
+      !response ||
+      (response.collection === 'regular_high') !==
         (request.operation.kind === 'delete-for-me') ||
       isSendOperation(request.operation) ||
       request.appStateResponse
     )
       return;
-    if (
-      !Number.isSafeInteger(event.version) ||
-      event.version < 1 ||
-      (event.serverVersion !== undefined &&
-        (!Number.isSafeInteger(event.serverVersion) || event.serverVersion < 0))
-    )
-      return;
-    if (
-      event.status !== 'response-received' &&
-      (event.status !== 'version-matched' ||
-        event.serverVersion !== event.version)
-    )
-      return;
-    const common = { collection, version, receivedAt: Date.now() };
-    request.appStateResponse =
-      event.status === 'version-matched'
-        ? {
-            ...common,
-            status: event.status,
-            serverVersion: event.serverVersion,
-          }
-        : {
-            ...common,
-            status: event.status,
-            ...(event.serverVersion !== undefined
-              ? { serverVersion: event.serverVersion }
-              : {}),
-          };
+    request.appStateResponse = response;
     this.saveRequest(request);
     this.event('app-state.response', {
       key: request.key,
@@ -660,6 +642,7 @@ export class Store {
         request.appStateResponse.version,
         request.appStateResponse.receivedAt,
       );
+    else if (request.operation.kind === 'star') this.stars.accepted(request);
     else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
     else this.acceptRead(request.key, jid, request.appStateResponse);
@@ -2098,7 +2081,7 @@ export class Store {
 
   updateMessage(change: WAMessageUpdate): void {
     this.transaction(() =>
-      this.writeMessageUpdate(withoutDerivedMessageEdit(change)),
+      this.writeMessageUpdate(withoutStar(withoutDerivedMessageEdit(change))),
     );
   }
 

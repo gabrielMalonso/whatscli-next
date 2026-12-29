@@ -24,7 +24,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`messages`, `search`**: omit `jid` on rows when filtered by `--jid` (or `messages --after`), except on rows stored under the person's other JID; apply message defaults below.
   - `mentions: ["<jid>", …]` (also on `incoming`) is present only when the message mentions someone, and is kept unchanged ([message fields](history.md#message-fields)). `quote.mentions` is the same for the quoted message: only what its embedded copy carries, never those of a quote inside it, and absent when the quote is hidden. The sender's app can leave them out of that copy, and a quote sent by this CLI never has them.
   - `receipts: {delivered, read}` is present only on your own messages in a group, once someone was seen to receive them ([evidence](sending.md#durable-keys-evidence-and-retries)). Absent is not zero: messages from before this field have none, or only what came later.
-  - `forwarded: true` and `edited: true` (also on `incoming`) are present only when seen ([message fields](history.md#message-fields)).
+  - `forwarded: true` and `edited: true` (also on `incoming`) are present only when seen ([message fields](history.md#message-fields)). So is `starred: true`, for a message that the account [starred](../internals/overview.md#starred-messages).
 - **`incoming`**: listing object; omit `jid` (hoisted, except on rows stored under the person's other JID), `fromMe: false`, and `available: true` on rows; apply message defaults below.
 - **`contact`, `resolve.contact`**: omit top-level `source` if equal to envelope; metadata omits `source`/`observedAt` when equal to enclosing entry.
 - **`contacts`**: `contact.labels` omit `observedAt`, `source`, and own `jid`.
@@ -36,6 +36,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`request`** of a message forwarded by a client of the socket: `operation: {kind: "forward", jid, source, text, score}`, with `mentions` when the text has any, and `media`, `bytes` and `sha256` for a file. `source` names the message, and `score` is how many times it was forwarded.
 - **`request`** of a message edited by a client of the socket: `operation: {kind: "edit", jid, target, text, at}`, with `media` for a caption, `mentions` when the text keeps any, and `target`, as in `react`. `at` orders it among other edits.
 - **`request`** of a message deleted for everyone by a client of the socket: `operation: {kind: "delete", jid, target, for: "everyone"}` and `target`, as in `react`. One deleted only for the account has `operation: {kind: "delete-for-me", jid, target}`, `messageId: null`, and `appStateResponse` and `patchJid` as a mark has.
+- **`request`** of a message starred by a client of the socket: `operation: {kind: "star", jid, target, value}`, `messageId: null`, `target`, as in `react`, and `appStateResponse` and `patchJid` as a mark has.
 - **`request`** of a file sent by a client of the socket: `operation: {kind: "send-media", jid, media, mime, caption, bytes, sha256}` with `fileName`, `gif` and `quote` when given; `notSent: "upload-failed"` only when the message [certainly never left](sending.md#durable-keys-evidence-and-retries).
 - **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 

@@ -82,6 +82,8 @@ export type Command =
       limit: number;
       offset: number;
     }
+  /** Over the socket only: the starred messages, of every chat or of one. */
+  | { command: 'starred'; jid?: string; limit: number; offset: number }
   | { command: 'group'; jid: string }
   | { command: 'events'; after: number; tail?: number; kind?: string }
   | { command: 'request'; key: string }
@@ -150,6 +152,14 @@ export type Command =
       target: MessageSelector;
       text: string;
     } & AckWaitOption)
+  | {
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'star';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+      value: boolean;
+    }
   | ({
       command: 'download';
       jid: string;
@@ -371,6 +381,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
       };
+    case 'starred':
+      return {
+        command: value.command,
+        ...(value.jid === undefined
+          ? {}
+          : { jid: recipientJid(string(value.jid, 'jid')) }),
+        limit: integer(value.limit ?? 20, 1, 100),
+        offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
+      };
     case 'group': {
       const jid = recipientJid(string(value.jid, 'jid'));
       if (!jid.endsWith('@g.us'))
@@ -457,6 +476,16 @@ export function parseCommand(value: Record<string, unknown>): Command {
         target: exactMessage(value.target, 'target'),
         text: messageText(value.text),
         ...ackWait(value),
+      };
+    case 'star':
+      if (typeof value.value !== 'boolean')
+        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        value: value.value,
       };
     case 'delete':
       if (value.for !== 'everyone' && value.for !== 'me')

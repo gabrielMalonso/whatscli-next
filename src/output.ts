@@ -403,6 +403,8 @@ export function messageOutput(
     edit?: { content: proto.IMessage; target: QuoteReference };
     /** An edit was applied to the stored message. */
     edited?: boolean;
+    /** The account starred it. */
+    starred?: boolean;
     /** Also the thumbnail and the waveform, which only a screen needs. */
     mediaPreview?: boolean;
   } = {},
@@ -444,6 +446,7 @@ export function messageOutput(
     ...(content && (options.edited || options.edit)
       ? { edited: true as const }
       : {}),
+    ...(options.starred ? { starred: true as const } : {}),
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,
