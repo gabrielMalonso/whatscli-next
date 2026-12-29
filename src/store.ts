@@ -25,6 +25,7 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import { recordedResponse } from './app-state.js';
+import { ownJids } from './own-jids.js';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
 import { deletedKey } from './delete-message.js';
 import { newText } from './edit-message.js';
@@ -1848,7 +1849,7 @@ export class Store {
     }
     const me = this.get<Pick<AuthenticationCreds, 'me'>>('auth', 'creds')?.me;
     const jids = envelope.key.fromMe
-      ? [me?.id, me?.lid]
+      ? ownJids(me)
       : isPn(envelope.key.remoteJid ?? '') ||
           isLid(envelope.key.remoteJid ?? '')
         ? [envelope.key.remoteJid, envelope.key.remoteJidAlt]

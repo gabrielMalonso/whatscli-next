@@ -1,6 +1,7 @@
 import makeWASocket, { ALL_WA_PATCH_NAMES, areJidsSameUser } from 'baileys';
 import type { AuthenticationCreds, BinaryNode, WASocket } from 'baileys';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
+import { ownJids } from './own-jids.js';
 import {
   CLIENT_VERSION_REJECTED,
   disconnectReason,
@@ -942,9 +943,7 @@ export function createRuntime(
         return store.messageViews(store.messagePins.list(command.jid));
       case 'group': {
         const metadata = await connected().groupMetadata(command.jid);
-        const self = [auth.state.creds.me?.id, auth.state.creds.me?.lid].filter(
-          (id) => id !== undefined,
-        );
+        const self = ownJids(auth.state.creds.me);
         const onlyThisAccount =
           metadata.participants.length === 0
             ? null

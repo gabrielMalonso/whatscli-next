@@ -8,6 +8,7 @@ import type {
 } from 'baileys';
 import { bubble, deletedKey } from './delete-message.js';
 import { CommandError } from './errors.js';
+import { ownJids } from './own-jids.js';
 import type { MessageSelector, PinDuration } from './protocol.js';
 import { readGroup } from './reaction.js';
 import type { ReactionTarget } from './reaction.js';
@@ -73,9 +74,7 @@ async function checkPinGroup(
   me: Contact | undefined,
 ): Promise<void> {
   const { restrict, participants } = await readGroup(socket, jid);
-  const own = [me?.id, me?.lid].flatMap((id) =>
-    id ? jidNormalizedUser(id) : [],
-  );
+  const own = ownJids(me);
   const admin = participants.some(
     ({ id, lid, phoneNumber, admin }) =>
       admin &&
