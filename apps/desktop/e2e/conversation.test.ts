@@ -147,5 +147,26 @@ scenario(
     await until('the browser', () => world.opened.length > 0);
     assert.deepEqual(world.opened, [address]);
     await seesLast(page, 'Veja https://');
+
+    // Without http, as in WhatsApp Web: the whole address shows before the click.
+    await account.receive(
+      'Capitão',
+      'Ou example.com/a, fulano@example.com e arquivo.pdf',
+    );
+    await seesLast(page, 'Ou example.com');
+    for (const [shown, opens] of [
+      ['example.com/a', 'https://example.com/a'],
+      ['fulano@example.com', 'mailto:fulano@example.com'],
+    ] as const) {
+      const bare = await page.find('link', shown);
+      assert.equal(
+        await page.run((link) => (link as HTMLElement).title, bare as unknown),
+        opens,
+      );
+      await page.clickOn(bare);
+      await until(opens, () => world.opened.at(-1) === opens);
+    }
+    assert.equal(world.opened.length, 3);
+    assert.equal((await page.all('link', /arquivo/)).length, 0);
   },
 );
