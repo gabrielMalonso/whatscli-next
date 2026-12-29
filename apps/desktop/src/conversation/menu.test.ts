@@ -53,7 +53,7 @@ test('the star of the menu does the reverse of what the message has', () => {
       onDelete: nothing,
     })
       .map(({ label }) => label)
-      .slice(7);
+      .slice(8);
   const [answer, copy, forward] = ['Responder', 'Copiar', 'Encaminhar'];
   assert.deepEqual(labels(plain), [
     answer,
@@ -65,6 +65,55 @@ test('the star of the menu does the reverse of what the message has', () => {
   ]);
   assert.equal(labels(starred)[4], 'Desfavoritar');
   assert.ok(!labels(waiting).includes('Favoritar'));
+});
+
+test('an emoji of the person reacts as the first six do, and the one that is there comes off', async () => {
+  const { asked, acting } = setup();
+  const nothing = () => {};
+  const [message] = readMessages(
+    [
+      {
+        id: 'a',
+        contentType: 'conversation',
+        text: 'Oi',
+        timestamp: 2,
+        reactions: [{ emoji: '✅', fromMe: true, sender: null, timestamp: 3 }],
+      },
+    ],
+    jid,
+  );
+  const items = menuOf(message!, acting, {
+    copied: null,
+    onInfo: nothing,
+    onReact: nothing,
+    onReply: nothing,
+    onForward: nothing,
+    onPin: nothing,
+    onEdit: nothing,
+    onDelete: nothing,
+  });
+  const { own } = items.find((item) => 'own' in item)!;
+  for (const [emoji, mine] of [
+    ['✅', true],
+    ['❌', false],
+  ] as const) {
+    const item = own(emoji);
+    assert.ok('mine' in item);
+    assert.equal(item.mine, mine);
+    item.run();
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(
+    asked.map((command) => ({ ...command, key: '', target: '' })),
+    [{ remove: true }, { emoji: '❌' }].map((what) => ({
+      command: 'react',
+      key: '',
+      jid,
+      target: '',
+      ...what,
+      waitAckMs: 5000,
+    })),
+  );
 });
 
 test('several are starred, and unstarred only when all of them are', async () => {

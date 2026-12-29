@@ -415,6 +415,8 @@ export type PreferenceValues = {
   /** The emoji of late in texts, and in reactions of the panel: the last one first. */
   emojiUsed: readonly string[];
   emojiReacted: readonly string[];
+  /** Those that the person put in the menu of a message, in their order. */
+  emojiOwn: readonly string[];
   /** The skins last chosen for an emoji, by the one without them: `1` to `5`, one or two. */
   emojiTones: Readonly<Record<string, string>>;
 };

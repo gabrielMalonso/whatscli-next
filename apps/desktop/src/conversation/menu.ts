@@ -112,30 +112,24 @@ export function menuOf(
   const free = !changing.has(message.key);
   const star = starring([message], acting);
   const pinned = acting.pinned.has(pinKey(message));
+  const reaction = (target: Selector) => (emoji: string) => {
+    const mine = sameEmoji(emoji, message.reaction);
+    return {
+      label: mine ? `Remover ${emoji}` : `Reagir com ${emoji}`,
+      emoji,
+      mine,
+      // What was drawn is what is done, also if the reaction changed since.
+      run: () =>
+        void doing.react(message, target, mine ? null : emoji, online, reread),
+    };
+  };
   const items: (MenuItem | false | null)[] = [
-    ...(target
-      ? quickEmoji.map((emoji) => {
-          const mine = sameEmoji(emoji, message.reaction);
-          return {
-            label: mine ? `Remover ${emoji}` : `Reagir com ${emoji}`,
-            emoji,
-            mine,
-            // What was drawn is what is done, also if the reaction changed since.
-            run: () =>
-              void doing.react(
-                message,
-                target,
-                mine ? null : emoji,
-                online,
-                reread,
-              ),
-          };
-        })
-      : []),
+    ...(target ? quickEmoji.map(reaction(target)) : []),
     target && {
       label: 'Outros emojis',
       more: (at) => on.onReact(target, at),
     },
+    target && { label: 'Meus emojis', own: reaction(target) },
     (message.jid.endsWith('@g.us') || isPerson(message.jid)) &&
       message.fromMe &&
       !!message.id &&

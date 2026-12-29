@@ -30,6 +30,16 @@ export const below = (opener: HTMLElement): MenuPlace => {
   return { x: left, y: bottom, opener };
 };
 
+/** Where a box opens around its button, which stays in sight. `opener` is what closes it. */
+export const around = (
+  button: HTMLElement,
+  opener: HTMLElement | undefined,
+): MenuPlace => {
+  const beside = button.getBoundingClientRect();
+  const { left, top, width, height } = beside;
+  return { x: left + width / 2, y: top + height / 2, beside, opener };
+};
+
 /** Gives the box the place and, beside something, the greatest height that `at` asks for. */
 function settle(
   element: HTMLElement,
@@ -76,6 +86,7 @@ export function Floating({
   label,
   at,
   onClose,
+  onEscape,
   onKey,
   className = '',
   stays = false,
@@ -85,6 +96,8 @@ export function Floating({
   label: string;
   at: MenuPlace;
   onClose: () => void;
+  /** In place of `onClose`, for a box that Esc takes back to what it was. */
+  onEscape?: (() => void) | undefined;
   onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
   className?: string;
   /** Also when what is under it scrolls. */
@@ -123,8 +136,16 @@ export function Floating({
   }, [className]);
   useEffect(() => {
     const outside = (event: Event) => {
-      const target = event.target as Node;
+      const target = event.target as Element;
       if (box.current!.contains(target)) return;
+      // A box that was opened from this one comes after it, and is over it.
+      const other = target.closest('.menu');
+      if (
+        other &&
+        box.current!.compareDocumentPosition(other) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      )
+        return;
       // That waits for its click, or the click would open it again.
       if (event.type === 'pointerdown' && opener?.contains(target)) return;
       onClose();
@@ -176,7 +197,12 @@ export function Floating({
             !!opener &&
             !event.repeat &&
             event.target === event.currentTarget;
-          if (event.key === 'Escape' || event.key === 'Tab' || again) {
+          if (event.key === 'Escape' && onEscape) {
+            event.preventDefault();
+            // The button that has the keyboard can go.
+            event.currentTarget.focus();
+            onEscape();
+          } else if (event.key === 'Escape' || event.key === 'Tab' || again) {
             event.preventDefault();
             onClose();
           } else onKey(event);
