@@ -99,7 +99,7 @@ See [Getting started](docs/user/getting-started.md) for data directories, pairin
 | **Identity**      | Resolve international phone numbers, inspect contact identity evidence, and see each proven PN/LID pair as one conversation.                                                                                                           |
 | **Send & media**  | Send text, quoted replies, documents (up to 64 MiB), and contact cards with durable `--key` idempotency; received and sent files are kept on your disk from the moment they arrive ([on by default](docs/user/sending.md#kept-media)). |
 | **Chat state**    | Manage read/unread and archive/unarchive state with `--if-latest-incoming` precondition guards and `incoming --after` catch-up loops.                                                                                                  |
-| **Operations**    | Inspect connection and recovery diagnostics, run under `systemd --user`, take online SQLite backups, and enable opt-in local JSONL observability.                                                                                      |
+| **Operations**    | Inspect connection and recovery diagnostics, run under `systemd --user`, take online backups, with or without the kept media, and enable opt-in local JSONL observability.                                                             |
 
 ## Important notes & limitations
 

@@ -25,6 +25,7 @@ import {
   useNear,
   useScene,
 } from './scene.tsx';
+import { GroqKey, Transcript } from './Transcript.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
 
@@ -34,16 +35,20 @@ export function MediaScene({
   history,
   connected,
   shown,
+  onCopy,
   children,
 }: {
   account: string;
   history: History;
   connected: boolean;
   shown: boolean;
+  /** Always the same function. */
+  onCopy: (text: string) => void;
   children: ReactNode;
 }) {
   const files = openFiles.of(account, history);
   const [opened, open] = useState<Message | null>(null);
+  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   useEffect(() => (shown ? () => player.stop() : undefined), [files, shown]);
   const scene = useMemo(
     () => ({
@@ -53,8 +58,10 @@ export function MediaScene({
       shown,
       messages: () => history.snapshot().messages,
       open,
+      askKey,
+      copy: onCopy,
     }),
-    [account, files, connected, shown, history],
+    [account, files, connected, shown, history, onCopy],
   );
   return (
     <SceneContext value={scene}>
@@ -65,6 +72,7 @@ export function MediaScene({
         ) : (
           <Viewer first={opened.key} onClose={() => open(null)} />
         ))}
+      {key && <GroqKey known={key} onClose={() => askKey(null)} />}
     </SceneContext>
   );
 }
@@ -256,7 +264,12 @@ export function Media({ message }: { message: Message }) {
     case 'sticker':
       return <Sticker message={message} />;
     case 'audio':
-      return <Sound message={message} />;
+      return (
+        <>
+          <Sound message={message} />
+          {message.media!.voice && <Transcript message={message} />}
+        </>
+      );
     case 'video':
       return <Video message={message} />;
     case 'document':

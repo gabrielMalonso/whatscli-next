@@ -1191,7 +1191,7 @@ export function createRuntime(
             'PRECONDITION_FAILED',
             'Runtime is stopping or another backup is in progress',
           );
-        backupWork = backupDatabase(store.db, command.path);
+        backupWork = media.backup(command, backupDatabase);
         try {
           return await backupWork;
         } finally {
@@ -1568,7 +1568,7 @@ export function createRuntime(
       case 'download':
         return media.download(command, state.cancel);
       case 'media':
-        return media.command(command.action);
+        return media.command(command);
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;
