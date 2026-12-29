@@ -9,6 +9,7 @@ import {
   openChat,
   seesLast,
   wordsOf,
+  filter,
 } from './support/conversation.ts';
 import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
@@ -240,7 +241,7 @@ scenario(
     await page.see('Conversa marcada como não lida');
 
     // The same with the keyboard, which stays in the list when the chat leaves it.
-    await page.click('button', 'Tudo');
+    await filter(page, 'Tudo');
     // They are there for a Tab that comes before the first frame.
     const shown = await page.run(() => {
       const chats = document.querySelector<HTMLElement>('#chats')!;
@@ -270,12 +271,12 @@ scenario(
     await page.see('Conversa arquivada');
     await page.gone('option', /^Dona Marmota/);
     assert.equal(await page.run(() => document.activeElement!.id), 'chats');
-    await page.click('button', 'Arquivadas');
+    await filter(page, 'Arquivadas');
     await page.clickOn(await button('Desarquivar'));
     await page.see('Conversa desarquivada');
 
     // The last row, which was not drawn yet, comes whole to the screen.
-    await page.click('button', 'Tudo');
+    await filter(page, 'Tudo');
     await findChat(page, /^Dona Marmota/);
     await page.run(() =>
       document.querySelector<HTMLElement>('#chats')!.focus(),

@@ -13,7 +13,7 @@
 - **Notifications**: a message that comes brings the chat back and notifies, unless the chat is [muted](notifications.md#muting-a-chat). A notification that was already there stays.
 - **Pinned**: it leaves "Fixadas", and goes back there, with the clock until you open it. In WhatsApp it is pinned all along, and takes one of the three places.
 - **Archived**: an archived chat is only in "Arquivadas", also when it was put off before.
-- **Search** finds it as always, with a clock on its row.
+- **Search** finds it as always, and says "Adiada" there.
 - It is for the whole chat: both addresses of a person, in that account only. It works while the account is down.
 - The time is a moment, not an hour of the clock: in another time zone, the row says the hour there. After the computer slept, or its clock changed, the app sees within a minute that the time came. One that came while the app was closed is in "De volta" when it opens.
 

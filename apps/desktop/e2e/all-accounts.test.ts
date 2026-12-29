@@ -20,8 +20,7 @@ const all = 'Todas as contas';
 
 /** Opens her chat of that account, and waits for the text box to be of that account too. */
 async function openHers(page: Page, account: string): Promise<void> {
-  // Answered, she is below everyone who waits, in both accounts. The search stays from one opening
-  // to the next, and files that wait keep the keyboard.
+  // Answered, she is below everyone who waits, in both accounts.
   const row = new RegExp(`^${vera} .*${account}\\b`);
   const { shown } = await until('the rows', async () => ({
     shown: (await page.all('option', row)).length > 0,

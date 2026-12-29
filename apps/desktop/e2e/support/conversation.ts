@@ -66,11 +66,20 @@ export async function chooseAccount(page: Page, name: string): Promise<void> {
   await page.click('button', new RegExp(`^${name}`));
 }
 
-/** In the list, in place of what was searched for before. */
-export async function search(page: Page, text: string): Promise<void> {
-  await page.click('combobox', 'Pesquisar conversas e mensagens');
-  await page.press('Control', 'a');
+/** Shows only some of the chats of the list. */
+export async function filter(page: Page, name: string): Promise<void> {
+  await page.click('button', /^Filtro: /);
+  await page.click('menuitemradio', new RegExp(`^${name}`));
+}
+
+export const finder = 'Buscar conversas, mensagens e ações';
+
+/** In the search window, in place of what was searched for before. */
+export async function search(page: Page, text: string): Promise<Element> {
+  await page.press('Control', 'k');
+  const window = await page.find('dialog', finder);
   await page.type(text);
+  return window;
 }
 
 /** Opens a chat that can be far down the list, where the list draws nothing yet. */

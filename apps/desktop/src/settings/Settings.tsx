@@ -329,7 +329,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
   [
     'Em qualquer lugar',
     [
-      ['Buscar', `${command}K`],
+      ['Buscar', `${command}K`, '/'],
       ['Conversas 1 a 9', `${command}1 – ${command}9`],
       ['Conversa anterior', mac ? '⌃Tab' : 'Ctrl+Tab'],
       ['Configurações', `${command},`],
@@ -339,7 +339,6 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
   [
     'Lista',
     [
-      ['Pesquisar', '/'],
       ['Escolher', '↑', '↓'],
       ['Saltar', 'Page Up', 'Page Down', 'Home', 'End'],
       ['Abrir', 'Enter'],

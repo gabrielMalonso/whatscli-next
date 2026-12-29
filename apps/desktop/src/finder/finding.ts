@@ -3,14 +3,19 @@ import type { Item } from '../list/model.ts';
 import { searchMinimum } from '../list/model.ts';
 import { graphemes, plainSearch } from '../list/text.ts';
 
+/** What has a limit, and how many of it show before the person asks for more. */
+type Kind = 'chats' | 'found';
+export type Most = Readonly<Record<Kind, number>>;
 /** Fewer than one page of the runtime's search, so what is left out is known to exist. */
-export const mostMessages = 20;
-export const mostChats = 8;
+export const fewest: Most = { chats: 8, found: 20 };
+const many = 50;
 
 export type Hit = Extract<Item, { type: 'chat' | 'found' }>;
 export type Action = Extract<MenuItem, { icon: unknown }>;
 export type Row =
   | { key: string; hit: Hit }
+  /** Shows more of its kind. `next` is the first one it would add. */
+  | { key: string; hit?: never; more: Kind; next: string }
   /** `asked` when the text is of its own label: not empty, nor only the name of its chat. */
   | { key: string; hit?: never; action: Action; asked: boolean };
 /** Things to do. Those of a chat are found by its name too. */
@@ -31,8 +36,6 @@ type Section = {
 };
 export type Finding = {
   sections: readonly Section[];
-  /** There are more chats or messages than these. */
-  more: boolean;
   /** The part of the list with the messages shown, to read the names in them. */
   messages: [first: number, end: number];
   /** An answer is still to come. */
@@ -44,6 +47,7 @@ export function findingOf(
   items: readonly Item[],
   query: string,
   groups: readonly Group[],
+  most: Most = fewest,
 ): Finding {
   const wanted = plainSearch(query.trim());
   const only = <Type extends Hit['type']>(type: Type) =>
@@ -65,28 +69,33 @@ export function findingOf(
         (other.timestamp ?? 0) - (one.timestamp ?? 0),
     );
   const section = (
-    key: string,
+    key: Kind,
     name: string,
     hits: readonly Hit[],
-    most: number,
+    next = hits[most[key]],
   ): Section => ({
     key,
     name,
-    rows: hits.slice(0, most).map((hit) => ({ key: hit.key, hit })),
-    note:
-      hits.length > most
-        ? null
-        : key === 'found' && short
-          ? `${searchMinimum} letras ou mais`
-          : waiting.has(`note:${key}`)
-            ? 'Procurando…'
-            : null,
+    rows: [
+      ...hits.slice(0, most[key]).map((hit) => ({ key: hit.key, hit })),
+      // Without a text there are only those of late.
+      ...(wanted && next
+        ? [{ key: `more:${key}`, more: key, next: next.key }]
+        : []),
+    ],
+    note: next
+      ? null
+      : key === 'found' && short
+        ? `${searchMinimum} letras ou mais`
+        : waiting.has(`note:${key}`)
+          ? 'Procurando…'
+          : null,
   });
   const first = items.findIndex(({ type }) => type === 'found');
   return {
     sections: [
-      section('chats', wanted ? 'Conversas' : 'Recentes', chats, mostChats),
-      section('found', 'Mensagens', messages, mostMessages),
+      section('chats', wanted ? 'Conversas' : 'Recentes', chats),
+      section('found', 'Mensagens', messages),
       ...groups.map(({ key, name, chat = '', actions, waiting = false }) => {
         const matches = (text: string) => plainSearch(text).includes(wanted);
         return {
@@ -103,12 +112,21 @@ export function findingOf(
         };
       }),
     ].filter(({ rows, note }) => rows.length || note),
-    more:
-      !!wanted && (chats.length > mostChats || messages.length > mostMessages),
-    messages: first < 0 ? [0, 0] : [first, first + mostMessages],
+    messages:
+      first >= 0
+        ? [first, first + most.found]
+        : // What the first pages had is hidden, and the next ones can have more.
+          waiting.has('note:found')
+          ? [items.length, items.length]
+          : [0, 0],
     waiting: waiting.size > 0,
   };
 }
+
+export const withMore = (most: Most, kind: Kind): Most => ({
+  ...most,
+  [kind]: most[kind] + many,
+});
 
 /**
  * What Enter chooses: where the arrows are, else the first chat or message. An action only once
@@ -123,7 +141,7 @@ export function chosenIn(
   return (
     rows.find(({ key }) => key === cursor) ??
     rows.find(({ hit }) => hit) ??
-    (waiting ? undefined : rows.find((row) => !row.hit && row.asked))
+    (waiting ? undefined : rows.find((row) => 'action' in row && row.asked))
   );
 }
 

@@ -26,7 +26,7 @@
   color: var(--bad);
 }
 
-/* Its title, search, filters, headings and blocks begin at the same place, and end at another. */
+/* Its title, filter, headings and blocks begin at the same place, and end at another. */
 .list {
   display: flex;
   flex-direction: column;
@@ -51,6 +51,7 @@
 
   button {
     display: flex;
+    flex: none;
     padding: var(--space);
     border: 0;
     border-radius: var(--radius-small);
@@ -58,17 +59,42 @@
     color: var(--text-soft);
   }
 
-  button:hover {
+  button:enabled:hover {
+    background: var(--hover);
     color: var(--text);
   }
 
+  button:disabled {
+    opacity: 0.5;
+  }
+
   /* Their drawings, not the room around them, stand at the edges. */
-  button:first-child {
+  > button:first-child {
     margin-left: calc(-1 * var(--space));
   }
 
-  button:last-child {
+  > button:last-child {
     margin-right: calc(-1 * var(--space));
+  }
+
+  /* Its words begin where the name does. */
+  .filter {
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    margin-left: calc(var(--space) / -2);
+    padding: calc(var(--space) / 8) calc(var(--space) / 2);
+    font: inherit;
+    font-size: var(--font-size-small);
+  }
+
+  /* Only some of the chats are there. */
+  button.filter.on {
+    color: var(--main-text);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .number {
+    margin: 0;
   }
 }
 
@@ -136,41 +162,21 @@
   color: var(--text);
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  /* Close, so that all of them fit on one line. */
-  gap: calc(var(--space) / 2);
-  flex: none;
-  margin: 0 var(--between-columns) calc(var(--space) / 2) 0;
-}
-
-.filters button,
 .notice button {
-  height: var(--label);
+  height: auto;
   padding: 0 calc(var(--space) * 1.5);
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-full);
   background: none;
   color: var(--text-soft);
   font: inherit;
+  font-size: var(--font-size-small);
   font-weight: var(--font-weight-strong);
 }
 
-.filters button {
-  padding: 0 var(--space);
-}
-
-.filters button:hover,
 .notice button:hover {
   background: var(--hover);
   color: var(--text);
-}
-
-.filters button[aria-pressed='true'] {
-  border-color: transparent;
-  background: var(--chosen);
-  color: var(--main-text);
 }
 
 /* The chosen row already shows where the keyboard is. */
@@ -190,11 +196,6 @@
   border-radius: var(--radius-medium);
   background: var(--surface);
   color: var(--waiting);
-  font-size: var(--font-size-small);
-}
-
-.notice button {
-  height: auto;
   font-size: var(--font-size-small);
 }
 

@@ -39,13 +39,15 @@ scenario(
     assert.equal(await focused(page), 'TEXTAREA');
     await staysAt(page, place);
 
-    // By the mouse, from the search, which is on screen too.
-    await page.click('combobox', 'Pesquisar conversas e mensagens');
+    // By the mouse, from the list, which is on screen too.
+    await page.run(() =>
+      document.querySelector<HTMLElement>('#chats')!.focus(),
+    );
     await page.click('button', 'Configurações');
     await page.find('dialog', 'Configurações');
     await page.click('button', 'Configurações');
     await page.gone('dialog', 'Configurações');
-    assert.equal(await focused(page), 'INPUT');
+    assert.equal(await focused(page), 'DIV');
     assert.equal(await draft(page), 'um rascunho');
     await staysAt(page, place);
 

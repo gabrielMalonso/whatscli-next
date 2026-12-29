@@ -250,6 +250,7 @@ function Chats({
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const openFinder = useRef<() => void>(null);
   // Coming back to an account whose conversation stayed open is like opening it.
   useLayoutEffect(() => {
     // With one pane, the list is on screen, and a hidden box must not take the keyboard.
@@ -280,8 +281,6 @@ function Chats({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [shown]);
-  // Drawn at once, because a pane that is not on screen cannot take the keyboard.
-  const showList = useCallback(() => flushSync(() => setReading(false)), []);
   const showChat = () => {
     // The chosen chat is drawn before it gets the keyboard, so what is typed from now
     // on is for it, and nothing typed before is.
@@ -294,7 +293,8 @@ function Chats({
     else back.current?.focus();
   };
   const toList = () => {
-    showList();
+    // Drawn at once, because a pane that is not on screen cannot take the keyboard.
+    flushSync(() => setReading(false));
     rows.current?.focus();
   };
   const goTo = (
@@ -312,7 +312,7 @@ function Chats({
         model={model}
         box={rows}
         onOpen={showChat}
-        onSearch={showList}
+        onSearch={() => openFinder.current?.()}
       />
       <main className="reading-pane">
         <button
@@ -352,6 +352,7 @@ function Chats({
         )}
       </main>
       <Finder
+        opener={openFinder}
         parts={parts}
         model={model}
         finder={finder}

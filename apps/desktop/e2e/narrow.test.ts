@@ -78,8 +78,19 @@ scenario(
     await page.run(() => {
       document.querySelector('#chats')!.scrollTop = 0;
     });
-    await until('the search and a chat, whole and apart', () =>
-      apart(page, '[role=combobox]', '[role=option]'),
+    // However long the name is.
+    await page.run(() => {
+      document.querySelector('.list h1')!.textContent = 'Livraria '.repeat(20);
+    });
+    await until('the top of the list and a chat, whole and apart', () =>
+      apart(
+        page,
+        '.list h1',
+        '.filter',
+        '.list > header > button:nth-of-type(1)',
+        '.list > header > button:nth-of-type(2)',
+        '[role=option]',
+      ),
     );
     await page.resize(480, 900);
     await openChat(page, 'Capitão Cenoura');

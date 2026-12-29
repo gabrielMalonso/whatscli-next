@@ -2,13 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Item } from '../list/model.ts';
 import type { ChatRow } from '../list/rows.ts';
-import {
-  besides,
-  chosenIn,
-  findingOf,
-  mostChats,
-  mostMessages,
-} from './finding.ts';
+import { besides, chosenIn, fewest, findingOf, withMore } from './finding.ts';
 import type { Group } from './finding.ts';
 
 const chat = (key: string, timestamp: number, pinned?: true): Item => ({
@@ -33,7 +27,6 @@ const note = (key: string, waiting: boolean): Item => ({
   text: waiting ? 'Procurando…' : 'Nada.',
   waiting,
 });
-const heading: Item = { type: 'heading', key: 'heading:x', text: 'x' };
 const many = (count: number, item: (key: string) => Item) =>
   Array.from({ length: count }, (_, index) => item(`${index}`));
 
@@ -68,7 +61,13 @@ test('without a text, the chats of late come first, also before an old pinned on
     ['places', 'places:Oficina'],
   ]);
   assert.equal(chosenIn(finding, null)?.key, 'new');
-  assert.equal(finding.more, false);
+  // Only those of late: what is not there is found by its name.
+  const more = findingOf(
+    many(fewest.chats + 1, (key) => chat(key, 1)),
+    '',
+    [],
+  );
+  assert.equal(more.sections[0]!.rows.length, fewest.chats);
 });
 
 test('actions are found without accents, and those of the open chat by its name', () => {
@@ -82,28 +81,31 @@ test('actions are found without accents, and those of the open chat by its name'
   assert.deepEqual(actions('xyz'), []);
 });
 
-test('what does not fit is known, and the names read are only of the messages shown', () => {
+test('what does not fit is a row away, and the names read are only of the messages shown', () => {
   const items = [
-    heading,
-    ...many(mostChats, (key) => chat(`c${key}`, 1)),
-    heading,
-    ...many(mostMessages + 1, found),
+    ...many(fewest.chats, (key) => chat(`c${key}`, 1)),
+    ...many(fewest.found + 1, (key) => found(`f${key}`)),
     note('found', true),
   ];
-  const finding = findingOf(items, 'x', []);
-  assert.deepEqual(
-    finding.sections.map(({ rows, note }) => [rows.length, note]),
-    [
-      [mostChats, null],
-      [mostMessages, null],
-    ],
-  );
-  assert.equal(finding.more, true);
-  const [first, end] = finding.messages;
-  assert.deepEqual(
-    items.slice(first, end).map(({ type }) => type),
-    Array.from({ length: mostMessages }, () => 'found'),
-  );
+  const shown = (most = fewest) => {
+    const finding = findingOf(items, 'xy', [], most);
+    const [first, end] = finding.messages;
+    assert.deepEqual([first, end], [fewest.chats, fewest.chats + most.found]);
+    return finding.sections.map(({ rows, note }) => [
+      rows.length,
+      rows.at(-1)!.key,
+      note,
+    ]);
+  };
+  const chats = [fewest.chats, `c${fewest.chats - 1}`, null];
+  assert.deepEqual(shown(), [chats, [fewest.found + 1, 'more:found', null]]);
+  const last = findingOf(items, 'xy', []).sections[1]!.rows.at(-1)!;
+  assert.equal('more' in last && last.next, `f${fewest.found}`);
+  // All that was read, and the rest is on its way.
+  assert.deepEqual(shown(withMore(fewest, 'found')), [
+    chats,
+    [fewest.found + 1, `f${fewest.found}`, 'Procurando…'],
+  ]);
 });
 
 test('what is still missing is said in a word or two, and nothing found takes no room', () => {

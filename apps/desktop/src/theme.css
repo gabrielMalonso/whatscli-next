@@ -112,7 +112,7 @@
   --radius-inside: 13px;
   --radius-paper: 5px;
   /* A row of a list; what is loose over the window; the text box; and as much as fits: photos
-     of people, buttons, filters. */
+     of people, buttons. */
   --radius-row: 18px;
   --radius-pane: 20px;
   --radius-large: 26px;
@@ -158,7 +158,7 @@
   --bar: 64px;
   --control: 40px;
   --chip: 32px;
-  /* A filter, and the day over its messages. */
+  /* The day over its messages. */
   --label: 28px;
   --to-end: 36px;
   /* A button of the text box, and the room around everything in it. */
@@ -260,7 +260,7 @@
   /* Words in that color, and what is written over it. */
   --main-text: color-mix(in oklab, var(--main) 72%, #ffffff);
   --on-main: color-mix(in oklab, var(--main) 18%, #000000);
-  /* The open chat, the filter in use, the reaction already given. */
+  /* The open chat, the filter in use in its menu, the reaction already given. */
   --chosen: color-mix(in oklab, var(--main) 22%, #181b1a);
   /* What the owner sent. */
   --own: color-mix(in oklab, var(--main) 34%, #101413);

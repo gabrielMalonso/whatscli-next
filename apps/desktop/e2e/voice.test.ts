@@ -78,6 +78,13 @@ scenario(
     await page.press('Control', 'k');
     await reaches(page, 2);
     assert.deepEqual(await page.all('dialog', search), []);
+    assert.ok(
+      await page.run(() =>
+        document
+          .querySelector('.list [aria-label=Buscar]')!
+          .matches(':disabled'),
+      ),
+    );
     assert.deepEqual(await microphones(page), [true]);
 
     // Nothing is recorded under the settings.

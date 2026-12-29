@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
-import { chooseAccount, findChat } from './support/conversation.ts';
+import { chooseAccount, filter, findChat } from './support/conversation.ts';
 import type { Element, Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -88,7 +88,7 @@ scenario(
     assert.deepEqual(await orderOf(page), ['left']);
     assert.deepEqual(await problems(page), []);
 
-    await page.click('button', 'Arquivadas');
+    await filter(page, 'Arquivadas');
     await press(page, dona, 'Desarquivar');
     await page.gone('option', new RegExp(`^${dona}`));
     // At once, over the first one.
@@ -97,7 +97,7 @@ scenario(
     await until('all three', () => account.actions.length === 3);
     await heard(account, 7);
     await account.receive('Clube', 'E mais tarde');
-    await page.click('button', 'Tudo');
+    await filter(page, 'Tudo');
     await page.see('E mais tarde');
     assert.deepEqual(await page.all('option', new RegExp(`^${dona}`)), []);
     assert.deepEqual(await problems(page), []);
