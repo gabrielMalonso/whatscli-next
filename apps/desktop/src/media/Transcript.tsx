@@ -32,9 +32,6 @@ export function Transcript({ message }: { message: Message }) {
             Copiar
           </button>
         )}
-        <button type="button" onClick={() => askKey('kept')}>
-          Chave do Groq
-        </button>
       </div>
     );
   }
@@ -111,7 +108,7 @@ export function GroqKey({
           Settings, Data Controls.
         </p>
         <label>
-          {known === 'kept' ? 'Nova chave do Groq' : 'Chave do Groq'}
+          Chave do Groq
           <input
             ref={field}
             type="password"
