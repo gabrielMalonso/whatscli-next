@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Part } from '../account.tsx';
 import type { Lasts } from '../bridge.ts';
+import type { ChatRow } from '../list/rows.ts';
 import './muting.css';
 
 const choices: readonly [Lasts, string][] = [
@@ -8,12 +10,14 @@ const choices: readonly [Lasts, string][] = [
   ['always', 'Sempre'],
 ];
 
-/** Asks for how long a chat is muted. */
+/** Asks for how long a chat is muted, and mutes it. */
 export function Muting({
-  onMute,
+  chat,
+  part: { account, mutes, doing },
   onClose,
 }: {
-  onMute: (lasts: Lasts) => void;
+  chat: ChatRow;
+  part: Part;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -36,7 +40,7 @@ export function Muting({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onMute(lasts);
+          void mutes.set(account.account, chat.jids, lasts, doing);
           dialog.current!.close();
         }}
       >

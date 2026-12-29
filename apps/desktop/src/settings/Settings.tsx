@@ -320,7 +320,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
   [
     'Em qualquer lugar',
     [
-      ['Pesquisar', `${command}K`, '/'],
+      ['Buscar', `${command}K`],
       ['Configurações', `${command},`],
       ['Fechar', 'Esc'],
     ],
@@ -328,6 +328,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
   [
     'Lista',
     [
+      ['Pesquisar', '/'],
       ['Escolher', '↑', '↓'],
       ['Saltar', 'Page Up', 'Page Down', 'Home', 'End'],
       ['Abrir', 'Enter'],

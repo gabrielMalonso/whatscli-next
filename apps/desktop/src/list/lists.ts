@@ -9,6 +9,8 @@ export class Lists {
   private readonly models = new Map<string, ListModel>();
   /** The one list of all of them, for the accounts there are. */
   private mixed: { accounts: string; list: AllChats } | null = null;
+  /** What the search window reads from, by its accounts. */
+  private readonly finders = new Map<string, AllChats>();
   private readonly call: Call;
   private readonly everyone: Everyone;
 
@@ -33,17 +35,29 @@ export class Lists {
     );
   }
 
+  private together(accounts: readonly string[]): AllChats {
+    return new AllChats(
+      new Map(accounts.map((account) => [account, this.create(account)])),
+    );
+  }
+
   /** It has lists of its own, so a filter or search there changes nothing in each account. */
   all(accounts: readonly string[]): AllChats {
     const names = accounts.join(' ');
     if (this.mixed?.accounts !== names)
-      this.mixed = {
-        accounts: names,
-        list: new AllChats(
-          new Map(accounts.map((account) => [account, this.create(account)])),
-        ),
-      };
+      this.mixed = { accounts: names, list: this.together(accounts) };
     return this.mixed.list;
+  }
+
+  /** For the search window, also of one account alone: the list behind it keeps its own search. */
+  finder(accounts: readonly string[]): AllChats {
+    const names = accounts.join(' ');
+    let finder = this.finders.get(names);
+    if (!finder) {
+      finder = this.together(accounts);
+      this.finders.set(names, finder);
+    }
+    return finder;
   }
 
   readonly receive = (event: BridgeEvent): void => {
@@ -51,5 +65,7 @@ export class Lists {
     if (!isChange(event)) return;
     this.models.get(event.account)?.change();
     this.mixed?.list.of(event.account)?.change();
+    for (const finder of this.finders.values())
+      finder.of(event.account)?.change();
   };
 }

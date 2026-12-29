@@ -17,6 +17,8 @@ import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
 import type { Writings } from './conversation/writing.ts';
+import { Finder } from './finder/Finder.tsx';
+import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import type { Mutes } from './muting/mutes.ts';
 import { recordings } from './recording/all.ts';
@@ -166,6 +168,8 @@ const showAbove = (notice: HTMLElement | null): void => notice?.showPopover();
 function Chats({
   parts,
   model,
+  finder,
+  places,
   clicked,
   covered,
   onKey,
@@ -173,6 +177,9 @@ function Chats({
   /** One account, or all of them for the list of all. */
   parts: readonly Part[];
   model: ListModel | AllChats;
+  /** What the search window reads from, and where else it leads. */
+  finder: AllChats;
+  places: readonly Action[];
   /** Starts at the conversation, which came from a notification. */
   clicked: boolean;
   /** The settings are over it. */
@@ -222,6 +229,18 @@ function Chats({
     if (box.current) write(box.current);
     else back.current?.focus();
   };
+  const toList = () => {
+    showList();
+    rows.current?.focus();
+  };
+  const goTo = (
+    account: string,
+    ...chat: Parameters<ListModel['openChat']>
+  ) => {
+    if (model instanceof AllChats) model.openChat(account, ...chat);
+    else model.openChat(...chat);
+    showChat();
+  };
   return (
     <div className={reading ? 'chats reading' : 'chats'}>
       <List
@@ -237,10 +256,7 @@ function Chats({
           type="button"
           className={opened && panel ? 'back with-panel' : 'back'}
           aria-label="Voltar"
-          onClick={() => {
-            showList();
-            rows.current?.focus();
-          }}
+          onClick={toList}
         >
           <Icon name="back" />
         </button>
@@ -262,17 +278,20 @@ function Chats({
             panel={panel}
             onPanel={setPanel}
             onKey={onKey}
-            onChat={(jid) => {
-              if (model instanceof AllChats)
-                model.openChat(part.account.account, jid);
-              else model.openChat(jid);
-              showChat();
-            }}
+            onChat={(jid) => goTo(part.account.account, jid)}
           />
         ) : (
           <Welcome parts={parts} model={model} onOpen={showChat} />
         )}
       </main>
+      <Finder
+        parts={parts}
+        model={model}
+        finder={finder}
+        places={places}
+        onChat={goTo}
+        onList={toList}
+      />
       <div className="words">
         {parts.map(({ account, called, doing }) => (
           <LastWords
@@ -416,6 +435,32 @@ export function App({
   });
   const parts = all ? views.map(partFor) : [partFor(current)];
   const model = everything ?? parts[0]!.model;
+  const finder = lists.finder(parts.map(({ account }) => account.account));
+  const goTo = (account: string) => {
+    flushSync(() => choices.choose(account));
+    // What had it can be gone with the list that was there.
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>('#chats')?.focus();
+  };
+  const places: Action[] = [
+    ...(several && !all
+      ? [
+          {
+            icon: 'all' as const,
+            label: 'Todas as contas',
+            run: () => goTo(everyAccount),
+          },
+        ]
+      : []),
+    ...views
+      .filter((view) => all || view !== current)
+      .map((view) => ({
+        icon: 'chat' as const,
+        label: nameIn(views, view),
+        run: () => goTo(view.account),
+      })),
+    { icon: 'gear', label: 'Configurações', run: () => onSettings(true) },
+  ];
   return (
     <div className="layout">
       <nav className="accounts" aria-label="Contas">
@@ -456,11 +501,27 @@ export function App({
             clicked={choice.clicked}
             parts={parts}
             model={model}
+            finder={finder}
+            places={places}
             covered={settings}
             onKey={onKey}
           />
         ) : (
-          <Details account={current} />
+          <>
+            <Details account={current} />
+            {/* Its account has nothing to show, but there are the others. */}
+            <Finder
+              parts={parts}
+              model={model}
+              finder={finder}
+              places={places}
+              onChat={(account, ...chat) => {
+                parts[0]!.model.openChat(...chat);
+                goTo(account);
+              }}
+              onList={null}
+            />
+          </>
         )}
       </div>
       {settings && (

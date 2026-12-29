@@ -217,6 +217,13 @@ export class Recordings {
   /** Whether closing the app would lose one. */
   readonly holds = (): boolean => this.kept;
 
+  /** Whether the microphone is open, or on its way. */
+  live(): boolean {
+    return [...this.all.values()].some((one) =>
+      ['opening', 'recording'].includes(one.snapshot().state),
+    );
+  }
+
   /** Something covers the chat on screen. */
   pause(): void {
     for (const one of this.all.values()) void one.pause();

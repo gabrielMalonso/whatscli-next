@@ -329,3 +329,66 @@ test('the same chat opened by two lists is asked for twice', async () => {
   list.openChat(one, vera);
   assert.notEqual(list.opened?.turn, lists.of(one).opened?.turn);
 });
+
+test('the search window searches the same accounts, and leaves the list behind it alone', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { lists } = setup({
+    [one]: [{ jid: vera, at: 50, name: 'Vera' }],
+    [two]: [{ jid: vera, at: 40, name: 'Vera' }],
+  });
+  const list = lists.of(one);
+  const finder = lists.finder([one]);
+  assert.equal(lists.finder([one]), finder);
+  const hides = [list.show(), finder.show()];
+  await settle();
+  finder.search('vera');
+  t.mock.timers.tick(searchDelayMs);
+  await settle();
+  assert.deepEqual(shown(finder), [
+    'Conversas',
+    '1 50',
+    'Mensagens',
+    '1 found 50',
+  ]);
+  assert.deepEqual([list.query, list.opened], ['', null]);
+  // What it finds opens in the list, at the message.
+  list.openChat(vera, 'one', 'Vera');
+  assert.deepEqual(
+    [list.opened?.jid, list.opened?.messageId, list.opened?.title],
+    [vera, 'one', 'Vera'],
+  );
+  for (const hide of hides) hide();
+  assert.equal(finder.query, '');
+});
+
+test('the search window finds the open chat also when it is archived or old', async () => {
+  const { lists, asked } = setup({
+    [one]: [
+      ...many(one, 150, 10_000),
+      { jid: vera, at: 5000, name: 'Vera', archived: true },
+    ],
+  });
+  const finder = lists.finder([one]);
+  const own = finder.of(one)!;
+  const hide = finder.show();
+  await settle();
+  const before = asked.length;
+  own.seek(
+    finder.items.flatMap((item) =>
+      item.type === 'chat' ? [item.chat.jid] : [],
+    )[0]!,
+  );
+  assert.equal(asked.length, before);
+  own.seek(vera);
+  assert.deepEqual([own.rowOf(vera), own.seeking], [undefined, true]);
+  await settle();
+  assert.deepEqual([own.rowOf(vera)?.archived, own.seeking], [true, false]);
+  // It is not among the chats of late.
+  assert.ok(
+    !finder.items.some(
+      (item) => item.type === 'chat' && item.chat.jid === vera,
+    ),
+  );
+  hide();
+  assert.equal(own.rowOf(vera), undefined);
+});

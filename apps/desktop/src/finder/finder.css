@@ -1,0 +1,173 @@
+/* Over everything, near the top, so that it does not move when what it found changes. */
+.finder {
+  width: min(var(--reading-width), 100% - 2 * var(--space-large));
+  max-width: none;
+  max-height: min(var(--dialog-height), 100% - var(--bar) - var(--space-large));
+  margin: var(--bar) auto auto;
+  padding: 0;
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  &::backdrop {
+    background: var(--shade);
+  }
+
+  /* As in the list, but part of the window. */
+  &[open] .search {
+    height: var(--writing);
+    margin: 0;
+    padding: 0 var(--space-large);
+    border-bottom: var(--separator) solid var(--line);
+    border-radius: 0;
+    outline: 0;
+    background: none;
+  }
+
+  .search input {
+    font-size: var(--font-size-name);
+  }
+
+  .search .whose {
+    max-width: 40%;
+  }
+
+  .incomplete {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    padding: var(--space) var(--space-large) 0;
+    color: var(--waiting);
+    font-size: var(--font-size-small);
+  }
+
+  .incomplete ul {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
+  .results {
+    min-height: 0;
+    padding: 0 var(--space) var(--space);
+    overflow: hidden auto;
+  }
+
+  h3,
+  .none {
+    display: flex;
+    gap: var(--space);
+    padding: var(--space);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+  }
+
+  h3 > bdi,
+  .result > bdi,
+  .under {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  h3 .whose {
+    font-weight: var(--font-weight);
+  }
+
+  .none {
+    font-weight: var(--font-weight);
+  }
+
+  .result {
+    display: flex;
+    gap: calc(var(--space) * 1.5);
+    align-items: center;
+    min-height: var(--control);
+    padding: calc(var(--space) / 2) var(--space);
+    border-radius: var(--radius-row);
+    scroll-margin: calc(var(--space) * 5) 0 var(--space);
+  }
+
+  .result:hover {
+    background: var(--hover);
+  }
+
+  .result[aria-selected='true'] {
+    background: var(--selected);
+  }
+
+  .result > .icon {
+    width: var(--icon-menu);
+    height: var(--icon-menu);
+    /* Under the middle of the initials. */
+    margin: 0 calc((var(--avatar-small) - var(--icon-menu)) / 2);
+    color: var(--text-soft);
+  }
+
+  .avatar {
+    flex: none;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+  }
+
+  .about {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .title {
+    font-size: var(--font-size);
+  }
+
+  .where {
+    display: grid;
+    flex: none;
+    justify-items: end;
+    max-width: 40%;
+  }
+
+  .under,
+  time {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  > footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space) var(--space) var(--space) var(--space-large);
+    border-top: var(--separator) solid var(--line);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  button {
+    flex: none;
+    height: var(--chip);
+    padding: 0 calc(var(--space) * 1.5);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+
+  button:hover {
+    background: var(--hover);
+  }
+}

@@ -57,7 +57,8 @@ The chats stand in blocks, each with a heading: Fixadas, Esperando você, Hoje, 
 | Up, Down                | Choose a chat or result, also from the search box          |
 | Page Up/Down, Home, End | Go further, in the list                                    |
 | Enter                   | Open what is chosen; from the search box, the first result |
-| Ctrl+K, Cmd+K or `/`    | Search                                                     |
+| Ctrl+K, Cmd+K           | Open or close the [search window](#the-search-window)      |
+| `/`                     | Search in the list, when no text box has the keyboard      |
 | Esc                     | Leave the search or the starred messages, back to the list |
 | `1` to `4`              | Choose a filter, in the list                               |
 | Ctrl+, or Cmd+,         | Open [the settings](docs/settings.md)                      |
@@ -70,6 +71,15 @@ The settings of the app list these keys too.
 An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
 
 In a narrow window the list and the conversation take turns on screen.
+
+### The search window
+
+Ctrl+K, or Cmd+K on a Mac, opens a window over everything, from anywhere but another window or while a voice message is being recorded, which goes on. It finds chats, messages and actions, and the list behind it keeps its own filter and search. Up and Down choose, Enter does it, and Esc, the same keys or a click outside close it with nothing done: the keyboard goes back to where it was, and a draft stays as it was.
+
+- Empty, it shows the 8 chats with the newest activity, pinned or not, and then the actions.
+- Chats and messages follow the rules of the list's search, in the accounts on screen: one, or all of them in Todas, where each result says its account. What it leaves out it says: an account that does not answer, a search that failed, or that there are others beyond the first 8 chats and 20 messages. Then "Ver todos" takes the text to the list.
+- "Ações em" has what the menu of the open chat has: archive, pin, mute, mark as read or unread, copy the number. "Ir para" leads to "Mensagens favoritas", to the settings and to the other accounts. It never sends or deletes a message.
+- Enter takes the first chat or message. It takes an action by itself only when no chat or message was found and none can still come.
 
 Known limits, both from the order the runtime gives:
 
@@ -90,12 +100,12 @@ pnpm e2e:build && pnpm e2e   # uses the built app as a person does, on Linux: se
 
 Type `!` orders in its terminal to see how the app takes a slow, refused, unconfirmed or lost send: `1 !uncertain`, `1 !normal`. It lists them when it starts.
 
-| Path                                                   | What it is                                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `crates/bridge`                                        | Accounts, SSH, sockets and the lists of allowed reads and actions. No Tauri                                                                                                                                                                                                                            |
-| `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                                                                                                                                                                                                                              |
-| `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `save_media`, `open_document`, `preferences`, `set_preferences`, `set_visible`, `set_waiting`, `set_open_chat`                                                                                                       |
-| `src`                                                  | The interface; `src/list` is the chat list, filters and search; `src/conversation` is one open chat, `src/media` what plays or shows in it, `src/actions` the menus and what they do, `src/select` the choice of several messages, `src/forward` the window that forwards, `src/settings` the settings |
-| `e2e`                                                  | [End-to-end tests](e2e/README.md): the built app, driven over the invented accounts                                                                                                                                                                                                                    |
-| `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                                                                                                                                                                                    |
-| `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                                                                                                                                                                               |
+| Path                                                   | What it is                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/bridge`                                        | Accounts, SSH, sockets and the lists of allowed reads and actions. No Tauri                                                                                                                                                                                                                                                            |
+| `crates/fictional-server`                              | Two invented accounts behind real sockets, with the CLI's response shapes                                                                                                                                                                                                                                                              |
+| `src-tauri`                                            | The window and its commands: `subscribe`, `call`, `act`, `media`, `cancel_media`, `save_media`, `open_document`, `preferences`, `set_preferences`, `set_visible`, `set_waiting`, `set_open_chat`                                                                                                                                       |
+| `src`                                                  | The interface; `src/list` is the chat list, filters and search; `src/conversation` is one open chat, `src/media` what plays or shows in it, `src/actions` the menus and what they do, `src/select` the choice of several messages, `src/finder` the search window, `src/forward` the window that forwards, `src/settings` the settings |
+| `e2e`                                                  | [End-to-end tests](e2e/README.md): the built app, driven over the invented accounts                                                                                                                                                                                                                                                    |
+| `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                                                                                                                                                                                                                    |
+| `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                                                                                                                                                                                                               |

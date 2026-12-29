@@ -63,13 +63,25 @@ scenario(
     await page.gone('textbox', 'Mensagem');
     assert.deepEqual(await microphones(page), [true]);
 
+    // The search window does not come over it.
+    const search = 'Buscar conversas, mensagens e ações';
+    await page.press('Control', 'k');
+    await reaches(page, 2);
+    assert.deepEqual(await page.all('dialog', search), []);
+    assert.deepEqual(await microphones(page), [true]);
+
     // Nothing is recorded under the settings.
     await page.press('Control', ',');
     await page.find('dialog', 'Configurações');
     assert.deepEqual(await microphones(page), [false]);
     await page.press('Escape');
+    // Paused, it waits under the search window.
+    await page.press('Control', 'k');
+    await page.find('dialog', search);
+    await page.press('Escape');
+    await page.gone('dialog', search);
     await page.click('button', 'Continuar gravando');
-    await reaches(page, 2);
+    await reaches(page, 3);
 
     // Nothing is recorded, or sent, out of its chat and its account.
     await openChat(page, 'Clube do Balão');
@@ -81,7 +93,7 @@ scenario(
     await chooseAccount(page, account.name);
     await openChat(page, 'Capitão Cenoura');
     const before = await time(page);
-    assert.ok(before >= 2);
+    assert.ok(before >= 3);
 
     await page.click('button', 'Continuar gravando');
     await reaches(page, before + 1);
@@ -109,7 +121,7 @@ scenario(
       [voice!.kind, voice!.mime, voice!.voice, voice!.caption],
       ['audio', 'audio/ogg; codecs=opus', true, undefined],
     );
-    assert.ok(Number(voice!.seconds) >= 3 && Number(voice!.seconds) <= 8);
+    assert.ok(Number(voice!.seconds) >= 3 && Number(voice!.seconds) <= 9);
     const waveform = Buffer.from(String(voice!.waveform), 'base64');
     assert.equal(waveform.length, 64);
     assert.ok(Math.max(...waveform) > 30, 'it was not silence');

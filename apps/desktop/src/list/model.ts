@@ -101,6 +101,8 @@ export class ListModel {
   private readonly pinned = this.open({ pinned: true });
   /** Every chat, only while searching or for the names of the starred messages. */
   private pool: Pages | null = null;
+  /** Every chat too, while one that the others do not have is looked for. */
+  private sought: Pages | null = null;
   private scrollBefore = 0;
   private found: Found[] = [];
   private offset = 0;
@@ -170,7 +172,8 @@ export class ListModel {
     this.emit();
     return () => {
       if (--this.viewers) return;
-      // Both hold every chat, so they do not outlive the screen.
+      // They hold every chat, so they do not outlive the screen.
+      this.sought = null;
       if (this.query || this.starred) this.search('');
     };
   };
@@ -181,6 +184,7 @@ export class ListModel {
     this.pool?.touch();
     this.pages.touch();
     this.pinned.touch();
+    this.sought?.touch();
     this.stars?.touch();
     this.answers.change();
     this.lines.read();
@@ -309,6 +313,7 @@ export class ListModel {
     const failed = this.pool
       ? this.pool.failed
       : (this.pages.failed ??
+        this.sought?.failed ??
         (withPins(this.filter) ? this.pinned.failed : null));
     if (failed) return `Não deu para ler as conversas. ${failed}`;
     if (this.agentsFailed)
@@ -337,6 +342,7 @@ export class ListModel {
     }
     (this.pool ?? this.pages).retry();
     if (!this.pool) this.pinned.retry();
+    this.sought?.retry();
     this.emit();
   }
 
@@ -624,14 +630,42 @@ export class ListModel {
     this.emit(false);
   }
 
-  /** Opens a chat at its newest messages, also one the list did not read yet. */
-  openChat(jid: string): void {
-    const chat = [...this.pages.rows, ...this.pinned.rows].find(({ jids }) =>
-      jids.includes(jid),
+  /** What is known of a chat, if it was read. */
+  rowOf(jid: string): ChatRow | undefined {
+    return [
+      ...(this.pool?.rows ?? []),
+      // Elsewhere they are not read again.
+      ...(withPins(this.filter) ? this.pinned.rows : []),
+      ...this.pages.rows,
+      ...(this.sought?.rows ?? []),
+    ].find(({ jids }) => jids.includes(jid));
+  }
+
+  /** Reads as far as it takes to find a chat, as an archived one. */
+  seek(jid: string): void {
+    if (this.pool || this.sought || !this.viewers || this.rowOf(jid)) return;
+    const sought: Pages = new Pages(
+      this.call,
+      {},
+      () => this.viewers > 0 && this.sought === sought,
+      () => this.emit(false),
     );
+    this.sought = sought;
+    sought.look(new Set([jid]), Infinity);
+  }
+
+  /** A chat without a row can still get one. */
+  get seeking(): boolean {
+    const from = this.pool ?? this.sought;
+    return !!from && !from.complete && !from.failed;
+  }
+
+  /** Opens a chat at its newest messages, or at one of them, also one the list did not read yet. */
+  openChat(jid: string, messageId: string | null = null, title?: string): void {
+    const chat = this.rowOf(jid);
     this.start(
-      { jid, title: (chat ?? this.chatOf(jid)).title },
-      null,
+      { jid, title: title ?? (chat ?? this.chatOf(jid)).title },
+      messageId,
       chat?.jids,
     );
     this.cursor = null;
