@@ -27,6 +27,11 @@ const text = (words: string, contextInfo: proto.IContextInfo = {}) => ({
   extendedTextMessage: { text: words, contextInfo },
 });
 
+const sticker = (path: string, mimetype = 'image/webp') => ({
+  ...image(path).imageMessage,
+  mimetype,
+});
+
 async function running(ids: string[], seeds: WAMessage[]) {
   const runtime = await daemon(ids, [
     ...seeds,
@@ -246,11 +251,86 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
   }
 });
 
+test('a forwarded sticker stays one, with its marks and that of the forward', async () => {
+  const pngThumbnail = Buffer.from('89504e47', 'hex');
+  const runtime = await running(
+    [],
+    [
+      message('sticker', {
+        stickerMessage: {
+          ...sticker('sticker'),
+          width: 512,
+          height: 480,
+          isAiSticker: true,
+          accessibilityLabel: 'Fictional robot',
+          pngThumbnail,
+          contextInfo: { stanzaId: 'quoted', forwardingScore: 2 },
+        },
+      }),
+    ],
+  );
+  try {
+    const { data } = await runtime.forward(from('sticker'), 'f1');
+    const sha256 = digest('Fictional file sticker').digest();
+    assert.partialDeepStrictEqual(data, {
+      attempt: 'sdk-returned',
+      operation: {
+        kind: 'forward',
+        text: '',
+        score: 3,
+        media: 'sticker',
+        bytes: 22,
+        sha256: sha256.toString('hex'),
+      },
+    });
+    const { stickerMessage } = await runtime.last(data.messageId);
+    assert.partialDeepStrictEqual(stickerMessage, {
+      directPath: '/up',
+      mimetype: 'image/webp',
+      width: 512,
+      height: 480,
+      isAnimated: false,
+      isAiSticker: true,
+      accessibilityLabel: 'Fictional robot',
+      pngThumbnail: pngThumbnail.toString('base64'),
+      fileSha256: sha256.toString('base64'),
+      contextInfo: { forwardingScore: 3, isForwarded: true },
+    });
+    assert.equal(stickerMessage!.contextInfo!.stanzaId, undefined);
+    const again = await runtime.forward(from('sticker'), 'f1');
+    assert.equal(again.data.messageId, data.messageId);
+    assert.equal(runtime.told.filter(({ sent }) => sent).length, 1);
+  } finally {
+    await runtime.stop();
+  }
+});
+
 test('a forward that cannot be whole is refused, and records nothing', async () => {
   const runtime = await running(
     ['old-lost', 'expired-again', 'held-caption', 'held-file'],
     [
       message('sticker', { stickerMessage: { mimetype: 'image/webp' } }),
+      message('lottie', {
+        lottieStickerMessage: {
+          message: { stickerMessage: sticker('lottie', 'application/was') },
+        },
+      }),
+      message('lottie-inside', {
+        stickerMessage: { ...sticker('lottie-inside'), isLottie: true },
+      }),
+      message('sound', {
+        audioStickerMessage: {
+          message: {
+            stickerMessage: {
+              ...sticker('sound'),
+              audioMessage: { mimetype: 'audio/mp4', mediaKey },
+            },
+          },
+        },
+      }),
+      message('sticker-once', {
+        viewOnceMessageV2: { message: { stickerMessage: sticker('once') } },
+      }),
       message('caption-only', { imageMessage: { caption: 'Fictional' } }),
       message('words', { conversation: 'Fictional old words' }),
       // WhatsApp refused this own message.
@@ -269,6 +349,10 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
       ['old-lost', 'media-unavailable'],
       ['once', 'view-once'],
       ['sticker', 'not-forwardable'],
+      ['lottie', 'not-forwardable'],
+      ['lottie-inside', 'not-forwardable'],
+      ['sound', 'not-forwardable'],
+      ['sticker-once', 'view-once'],
       ['caption-only', 'not-forwardable'],
       ['gone', undefined],
       ['unknown', undefined],

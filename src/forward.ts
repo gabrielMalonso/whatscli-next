@@ -5,7 +5,9 @@ import type { MediaKind } from './media-request.js';
 import { isViewOnce, mentionsOf } from './output.js';
 import type { MessageSelector } from './request-fields.js';
 import type { FileContent } from './send-media.js';
+import { STICKER_MIME } from './sticker.js';
 import { isReactable } from './store-classify.js';
+import { decodeMessage } from './store-codec.js';
 import type { Store } from './store.js';
 
 /** One exact stored message, with the chat it is in. */
@@ -31,6 +33,7 @@ const kinds = {
   videoMessage: 'video',
   audioMessage: 'audio',
   documentMessage: 'document',
+  stickerMessage: 'sticker',
 } as const satisfies Record<string, MediaKind>;
 
 function refuse(reason: string, message: string): never {
@@ -43,17 +46,8 @@ function refuse(reason: string, message: string): never {
   );
 }
 
-/** The visible content of one stored message, in either half of a proven person. */
-export function forwardedMessage(
-  store: Store,
-  source: ForwardSource,
-): Forwarded {
-  const message = store.mediaMessage(source);
-  if (isViewOnce(message.message))
-    refuse(
-      'view-once',
-      'This message can be seen once, on the phone only, and cannot be forwarded',
-    );
+/** What can go again of a message; nothing when it could not go whole. */
+function takenFrom(message: WAMessage): Forwarded | undefined {
   // Stored bytes are base64 text; this makes them bytes again.
   const content = proto.Message.fromObject(
     normalizeMessageContent(message.message) ?? {},
@@ -73,9 +67,17 @@ export function forwardedMessage(
       const file: proto.Message.IImageMessage &
         proto.Message.IVideoMessage &
         proto.Message.IAudioMessage &
-        proto.Message.IDocumentMessage = part!;
+        proto.Message.IDocumentMessage &
+        proto.Message.IStickerMessage = part!;
       const known = <K extends string, V>(name: K, value: V) =>
         value ? ({ [name]: value } as Record<K, NonNullable<V>>) : {};
+      const sticker = type === 'stickerMessage';
+      // Its animation is of another format, or it would arrive without its sound.
+      if (
+        sticker &&
+        (file.mimetype !== STICKER_MIME || file.isLottie || file.audioMessage)
+      )
+        return undefined;
       // An edit can bring the caption alone. Without the rest the file would go as another kind.
       if (file.mimetype && file.mediaKey?.length)
         return {
@@ -100,13 +102,70 @@ export function forwardedMessage(
                 : null,
             ),
             ...(file.ptt ? { voice: { waveform: file.waveform ?? null } } : {}),
+            ...(sticker ? { marks: marksOf(file) } : {}),
           },
         };
     }
   }
+  return undefined;
+}
+
+/** What the sender said of a sticker beside its picture; as when WhatsApp forwards it. */
+const marksOf = ({
+  isAvatar,
+  isAiSticker,
+  premium,
+  emojis,
+  accessibilityLabel,
+  pngThumbnail,
+}: proto.Message.IStickerMessage) =>
+  Object.fromEntries(
+    Object.entries({
+      isAvatar,
+      isAiSticker,
+      premium,
+      emojis,
+      accessibilityLabel,
+      pngThumbnail,
+    }).filter(([, value]) => value),
+  );
+
+/** The visible content of one stored message, in either half of a proven person. */
+export function forwardedMessage(
+  store: Store,
+  source: ForwardSource,
+): Forwarded {
+  const message = store.mediaMessage(source);
+  if (isViewOnce(message.message))
+    refuse(
+      'view-once',
+      'This message can be seen once, on the phone only, and cannot be forwarded',
+    );
+  return (
+    takenFrom(message) ??
+    refuse(
+      'not-forwardable',
+      'Only text, photos, videos, audio, documents and stickers with readable content can be forwarded',
+    )
+  );
+}
+
+/** A sticker by the hash of its file, from the newest message that still shows it. */
+export function keptSticker(store: Store, sha256: string) {
+  const rows = store.db
+    .prepare(
+      'SELECT json FROM messages WHERE rowid IN (SELECT message_rowid FROM media_messages WHERE sha256=?) ORDER BY rowid DESC',
+    )
+    .iterate(sha256);
+  for (const { json } of rows) {
+    const message = decodeMessage(String(json));
+    if (isViewOnce(message.message) || store.deletion(message.key)) continue;
+    const { media } = takenFrom(message) ?? {};
+    if (media?.media === 'sticker') return { message, media };
+  }
   return refuse(
-    'not-forwardable',
-    'Only text, photos, videos, audio and documents with readable content can be forwarded',
+    'sticker-not-kept',
+    'No message here shows a kept sticker with that SHA-256. Use the sha256 that download answers while media status says keeping, or send the file itself',
   );
 }
 

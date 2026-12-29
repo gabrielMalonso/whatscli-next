@@ -38,6 +38,7 @@ type WriteCommand =
           | 'send-contact'
           | 'send-file'
           | 'send-media'
+          | 'send-sticker'
           | 'forward'
           | 'archive'
           | 'mark-read';
@@ -67,7 +68,10 @@ type Source = {
   fatal: () => void;
   /** Brings and sends the file, through the `perform` given. */
   sendMedia: (
-    command: Extract<Command, { command: 'send-media' | 'forward' }>,
+    command: Extract<
+      Command,
+      { command: 'send-media' | 'send-sticker' | 'forward' }
+    >,
     perform: MediaSending['perform'],
   ) => ReturnType<MediaService['send']>;
 };
@@ -458,6 +462,7 @@ export function chatWrites({
       }
       case 'forward':
       case 'send-media':
+      case 'send-sticker':
         return sendMedia(command, ({ operation, check, prepare, invoke }) => {
           const quote =
             'quote' in command &&

@@ -1,8 +1,9 @@
-import type { AnyMessageContent, WAMessage, WASocket } from 'baileys';
+import type { AnyMessageContent, proto, WAMessage, WASocket } from 'baileys';
 import { CommandError } from './errors.js';
 import { forwardContext } from './forward.js';
 import type { MediaTransfer } from './media-upload.js';
 import type { Command } from './protocol.js';
+import { stickerSize } from './sticker.js';
 import type { Operation, RequestRecord } from './store-types.js';
 import { checkVoiceFile } from './voice-message.js';
 
@@ -24,6 +25,8 @@ export type FileContent = Pick<
   pages?: number;
   score?: number;
   mentions?: string[];
+  /** Only of a sticker that came from a message: what its sender said about it. */
+  marks?: Partial<proto.Message.IStickerMessage>;
 };
 
 export type SendMediaCommand = Extract<Command, { command: 'send-media' }>;
@@ -114,6 +117,14 @@ export function fileContent(
       ...(look.jpegThumbnail ? { jpegThumbnail: look.jpegThumbnail } : {}),
       ...(command.pages ? { pageCount: command.pages } : {}),
     },
+    // Whether it moves, the SDK reads from the bytes, in memory.
+    sticker: {
+      ...command.marks,
+      sticker: file,
+      mimetype,
+      width: look.width,
+      height: look.height,
+    },
   }[media];
   // eslint-disable-next-line no-restricted-syntax -- The SDK takes null for "not known"; its types only know a missing value.
   return {
@@ -186,7 +197,9 @@ export class MediaSender {
           hold();
           const file = await transfer.receive(this.stop);
           if (command.voice) checkVoiceFile(file);
-          return { operation, content: fileContent(command, file), file };
+          const size = command.media === 'sticker' ? stickerSize(file) : {};
+          const content = fileContent({ ...command, ...size }, file);
+          return { operation, content, file };
         },
         phase: (...told) => transfer.phase(...told),
       },

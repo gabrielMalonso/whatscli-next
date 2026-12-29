@@ -3,12 +3,13 @@ import { recipientJid } from './identity.js';
 import type { MediaTransfer } from './media-upload.js';
 import { exactMessage, integer, string } from './request-fields.js';
 import type { MessageSelector } from './request-fields.js';
+import { MAX_STICKER_BYTES, stickerTooLarge } from './sticker.js';
 import { voiceMessage } from './voice-message.js';
 
 /** The largest file this sends, downloads or keeps. */
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 
-export type MediaKind = 'image' | 'video' | 'audio' | 'document';
+export type MediaKind = 'image' | 'video' | 'audio' | 'document' | 'sticker';
 
 export type MediaRequest = {
   /** Over the socket only: the bytes come after this line, once the runtime asks for them. */
@@ -34,11 +35,24 @@ export type MediaRequest = {
   transfer?: MediaTransfer;
 };
 
+/** A sticker from a file of the runtime's machine, or one that the account already has. */
+export type StickerRequest = {
+  command: 'send-sticker';
+  key: string;
+  jid: string;
+  quote?: MessageSelector;
+} & (
+  | { path: string }
+  /** The SHA-256 of a sticker of a stored message. */
+  | { sticker: string }
+);
+
 const mediaTypes: Record<MediaKind, RegExp> = {
   image: /^image\/(jpeg|png)$/,
   video: /^video\/mp4$/,
   audio: /^audio\/(mp4|mpeg|aac|ogg|amr)(; ?codecs=[\w.]+)?$/,
   document: /^[\w.+-]+\/[\w.+-]+(;.*)?$/,
+  sticker: /^image\/webp$/,
 };
 /** Which fields say something about each kind of file. */
 const mediaFields = {
@@ -46,6 +60,8 @@ const mediaFields = {
   video: ['caption', 'thumbnail', 'width', 'height', 'seconds', 'gif'],
   audio: ['seconds', 'voice', 'waveform'],
   document: ['caption', 'fileName'],
+  // Its size is read from the file.
+  sticker: [],
 } as const satisfies Record<MediaKind, readonly string[]>;
 const MAX_THUMBNAIL_BYTES = 32 * 1024;
 
@@ -56,11 +72,12 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     media !== 'image' &&
     media !== 'video' &&
     media !== 'audio' &&
-    media !== 'document'
+    media !== 'document' &&
+    media !== 'sticker'
   )
     throw new CommandError(
       'INVALID_ARGUMENT',
-      'kind must be image, video, audio or document',
+      'kind must be image, video, audio, document or sticker',
     );
   const mime = string(value.mime, 'mime');
   if (mime.length > 200 || !mediaTypes[media].test(mime))
@@ -101,12 +118,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
         };
   if ((value.width === undefined) !== (value.height === undefined))
     throw new CommandError('INVALID_ARGUMENT', 'width and height go together');
-  const { sha256, caption = '', thumbnail, gif } = value;
-  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256))
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      'sha256 must be the lowercase hexadecimal SHA-256 of the file',
-    );
+  const { caption = '', thumbnail, gif } = value;
   if (typeof caption !== 'string' || Buffer.byteLength(caption) > 65536)
     throw new CommandError(
       'INVALID_ARGUMENT',
@@ -115,6 +127,8 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
   if (gif !== undefined && gif !== true)
     throw new CommandError('INVALID_ARGUMENT', 'gif must be true');
   const voice = voiceMessage(value);
+  if (media === 'sticker' && Number(value.bytes) > MAX_STICKER_BYTES)
+    throw stickerTooLarge();
   return {
     command: 'send-media',
     jid: recipientJid(string(value.jid, 'jid')),
@@ -128,7 +142,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
       MAX_FILE_BYTES,
       'bytes must be the size of the file, from 1 to 64 MiB',
     ),
-    sha256,
+    sha256: hashOf(value.sha256, 'sha256'),
     ...(media === 'document' ? { fileName: fileName(value.fileName) } : {}),
     ...(gif ? { gif } : {}),
     ...(voice ? { voice } : {}),
@@ -140,6 +154,34 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     ...size('height', 65535),
     ...size('seconds', 86400 * 7),
   };
+}
+
+export function stickerRequest(value: Record<string, unknown>): StickerRequest {
+  if ((value.path === undefined) === (value.sticker === undefined))
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'Use exactly one of path or sticker',
+    );
+  return {
+    command: 'send-sticker',
+    jid: recipientJid(string(value.jid, 'jid')),
+    key: string(value.key, 'key'),
+    ...(value.path === undefined
+      ? { sticker: hashOf(value.sticker, 'sticker') }
+      : { path: string(value.path, 'path') }),
+    ...(value.quote === undefined
+      ? {}
+      : { quote: exactMessage(value.quote, 'quote') }),
+  };
+}
+
+function hashOf(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value))
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${name} must be the lowercase hexadecimal SHA-256 of the file`,
+    );
+  return value;
 }
 
 function fileName(value: unknown): string {

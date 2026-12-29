@@ -31,6 +31,7 @@ const optionSpec = {
   key: { type: 'string' },
   text: { type: 'string' },
   file: { type: 'string' },
+  sticker: { type: 'string' },
   mime: { type: 'string' },
   caption: { type: 'string' },
   out: { type: 'string' },
