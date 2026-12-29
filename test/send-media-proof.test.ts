@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, pbkdf2 } from 'node:crypto';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import type { WASocket } from 'baileys';
 import { perform } from '../src/operations.js';
 import { parseCommand } from '../src/protocol.js';
@@ -151,6 +152,17 @@ for (const kind of Object.keys(kinds) as Kind[])
     });
     assert.deepEqual(failed.left, []);
   });
+
+test('a slow disk takes no time of the mocked clock', async () => {
+  // The threads that serve the disk are busy, so the SDK's encrypted copy waits.
+  const busy = Array.from({ length: 24 }, () =>
+    promisify(pbkdf2)('fictional', 'salt', 100_000, 64, 'sha512'),
+  );
+  const { phases, record } = await send({ kind: 'image', upload: 'works' });
+  assert.deepEqual(phases, ['recorded', 'uploaded']);
+  assert.equal(record.attempt, 'sdk-returned');
+  await Promise.all(busy);
+});
 
 test('a long upload says that it goes on', async () => {
   const { phases } = await send({ kind: 'image', upload: 'slow' });
