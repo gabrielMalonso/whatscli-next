@@ -285,7 +285,6 @@ function chatFilters(value: Record<string, unknown>): ChatFilters {
   return filters;
 }
 
-/** A message ID, or null for none. */
 /** Every emoji Unicode recommends for interchange, each sequence as one match. */
 const oneEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v');
 
