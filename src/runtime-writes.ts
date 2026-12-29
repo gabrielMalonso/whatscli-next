@@ -289,7 +289,7 @@ export function chatWrites({
                   key: reactionKey(record.target),
                 },
               },
-              { messageId },
+              { messageId, ...peerRecipient(record) },
             );
           },
           {

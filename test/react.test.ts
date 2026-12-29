@@ -495,6 +495,9 @@ test('the number reaches a message stored under its LID, only on the proven rout
       const [to, content, options] = proven.sends[0]!;
       assert.equal(to, lid);
       assert.equal((record.target ?? record.quote?.reference)?.jid, lid);
+      assert.deepEqual(options?.additionalAttributes, {
+        peer_recipient_pn: pn,
+      });
       if ('react' in content)
         assert.deepEqual(content.react.key, { remoteJid: lid, ...target });
       else assert.equal(options?.quoted?.key.remoteJid, lid);
@@ -506,15 +509,26 @@ test('the number reaches a message stored under its LID, only on the proven rout
     } finally {
       await proven.close();
     }
-    for (const options of [{ seed: known }, { route: lid }]) {
-      const f = fixture(options);
+    let later: ReturnType<typeof fixture>;
+    for (const options of [
+      { seed: known },
+      { route: lid },
+      // Another LID now, from the server's answer or meanwhile: the chats separate.
+      { seed: known, route: bob },
+      {
+        seed: known,
+        route: lid,
+        onRoute: () => later.ev.emit('lid-mapping.update', { pn, lid: bob }),
+      },
+    ]) {
+      const f = (later = fixture(options));
       try {
         // No answer about the route, or no proof that both are one person.
         await assert.rejects(f.send(command), (error: unknown) => {
           assert.ok(refusal()(error));
           assert.deepEqual(
             (error as CommandError).details,
-            'route' in options ? undefined : { storedIn: lid },
+            'seed' in options ? { storedIn: lid } : undefined,
           );
           return true;
         });
