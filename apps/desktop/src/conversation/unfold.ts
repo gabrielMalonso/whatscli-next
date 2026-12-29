@@ -33,12 +33,11 @@ export function unfold(
   const moves: Animation[] = [];
   const move = (element: Element, frames: Keyframe[]) =>
     moves.push(element.animate(frames, { duration, easing }));
+  // Not a `transform`: WebKit can draw that one apart from the page, by another clock, and it then
+  // goes ahead of the height whenever the page is late.
   const slide = (element: Element, far: number) => {
     if (Math.abs(far) >= 1)
-      move(element, [
-        { transform: `translateY(${far}px)` },
-        { transform: 'none' },
-      ]);
+      move(element, [{ top: `${far}px` }, { top: '0px' }]);
   };
   // Measured before anything moves.
   const below: Element[] = [];

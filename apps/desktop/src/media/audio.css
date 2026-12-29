@@ -380,7 +380,6 @@
     position: absolute;
     inset: 0;
     overflow: clip;
-    pointer-events: none;
   }
 
   /* Opened by a click, as `unfold.ts` says with this: from the first word to the last. */
