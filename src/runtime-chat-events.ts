@@ -273,7 +273,7 @@ export function recordChatEvents(
   ): void {
     const read = ownRead(me(), { key, receipt });
     if (read) store.observeOwnReadReceipt(read.key, read.readAt);
-    store.groupReceipts.observe(key, receipt, me());
+    store.messageReceipts.observe(key, receipt, me());
   }
   current.ev.on('messages.delete', (event) =>
     persist(() => store.deleteMessages(withDeletionAuthors(event))),

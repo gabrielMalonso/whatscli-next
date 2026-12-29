@@ -12,7 +12,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-own-send.ts`: the activity of this CLI's own sends.
 - `store-stars.ts`: the messages the account starred.
 - `store-message-pins.ts`: the messages pinned in each chat.
-- `group-receipts.ts`: who received and read an own message in a group.
+- `message-receipts.ts`: how many people received and read an own message in a group, and when the person did in a direct chat.
 - `store-sql.ts`: SQL that the listings share.
 - `message-has.ts`: what `messages --has` lists, and the SQL that its indexes and queries share.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
@@ -35,7 +35,8 @@ The classes in these files receive only the functions they need, never the `Stor
 - **`request_message_id`**: indexes message IDs inside immutable request JSON for receipt matching.
 - **Pinned chats** (`src/store-pins.ts`): `chats.json.pinned` is what WhatsApp said, in seconds from the history and milliseconds from the app state. `chat-pin/<jid>` holds the last pin or unpin, of another device (from the app-state notice) or accepted from this CLI, with the version of the app state that brought it (0 for the history), and answers first. The highest version wins, whatever the order of arrival. Both JIDs of a person get it, and only one with a chat, the LID first, keeps the time of the pin.
 - **Activity of own sends** (`src/store-own-send.ts`): applied when the accepted message is stored, or when the evidence arrives after it. `group-send-receipt/<jid> <id>` keeps a group receipt that came before the SDK's return; the entry stays if the send then fails. Evidence older than the chat's deletion moves nothing. Nor does a send to a chat that has no row yet: the chat stays without activity until its next message. A deletion by a build that did not store `chat-deleted-through` is not known to the fill. `OwnSendActivity.fill` applies it once, at start and after the unread seed, to sends older builds left with recorded acceptance or a journaled `participant-receipts` entry. It only raises activity, journals `own-send-activity-filled` `{sends, chats}` or `own-send-activity-fill-failed`, and does not keep the earlier values.
-- **`group_receipts(jid, id, person, read)`** (`src/group-receipts.ts`): one row for each person seen to receive an own group message; `read` never goes back to `0`. It has no names and no times. Receipts journaled by older builds are not brought in, and neither are those inside a history snapshot.
+- **`group_receipts(jid, id, person, read)`** (`src/message-receipts.ts`): one row for each person seen to receive an own group message; `read` never goes back to `0`. It has no names and no times. Receipts journaled by older builds are not brought in, and neither are those inside a history snapshot.
+- **`direct_receipts(jid, id, delivered_at, read_at, played_at)`** (`src/message-receipts.ts`): the first time of each receipt of an own message in a direct chat, in milliseconds, under the JID the receipt came with. The message is found under either JID of a proven person. What older builds journaled and what a history snapshot carries are not brought in either.
 - **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
