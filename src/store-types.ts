@@ -102,6 +102,7 @@ export type Operation =
   | { kind: 'delete'; jid: string; target: MessageSelector; for: 'everyone' }
   | { kind: 'pin'; jid: string; value: boolean }
   | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
+  | { kind: 'star'; jid: string; target: MessageSelector; value: boolean }
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
 
@@ -139,7 +140,7 @@ export type RequestRecord = {
   messageId: string | null;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;
-  /** The message reacted to, edited or deleted, as its key went to the SDK. */
+  /** The message reacted to, edited, starred or deleted, as its key went to the SDK. */
   readonly target?: ReactionTarget;
   /** The half of a proven person a mark patched, when not the JID it names. */
   readonly patchJid?: string;
