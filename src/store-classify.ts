@@ -66,7 +66,7 @@ function contentKeys(message: Pick<WAMessage, 'message'>): string[] {
 }
 
 /** Deletes another message for everyone. */
-export function isRevocation(
+function isRevocation(
   message: Pick<proto.IWebMessageInfo, 'message'>,
 ): boolean {
   return (
@@ -258,6 +258,14 @@ export function unreadWeight(
   if (contentMissing(message)) return 'placeholder';
   return hasStubType(message) ? null : 'message';
 }
+
+/**
+ * An incoming message of a read range. A pin is in it, though never unread:
+ * what WhatsApp Web does with one there was not observed, and a missing
+ * message can make it discard the mark.
+ */
+export const inReadRange = (message: WAMessage): boolean =>
+  unreadWeight(message) !== null || isPin(message);
 
 const unusualContent = new RegExp(
   `"(?:messageStubType|${[...addonKeys].join('|')})"`,

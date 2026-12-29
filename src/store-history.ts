@@ -16,11 +16,10 @@ import {
 import type { QuoteReference } from './output.js';
 import {
   contentMissing,
+  inReadRange,
   isIncomingUserMessage,
   isLastMessage,
   isOwnRangeMessage,
-  isPin,
-  unreadWeight,
 } from './store-classify.js';
 import { decodeMessage } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
@@ -78,14 +77,6 @@ type Source = Pick<
     isStarred: Stars['isStarred'];
     messagePins: MessagePins['of'];
   };
-
-/**
- * An incoming message of a read range. A pin is in it, though never unread:
- * what WhatsApp Web does with one there was not observed, and a missing
- * message can make it discard the mark.
- */
-const inReadRange = (message: WAMessage): boolean =>
-  unreadWeight(message) !== null || isPin(message);
 
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
 export class MessageHistory {
