@@ -189,7 +189,7 @@ scenario(
     await page.find('button', 'Tocar');
     const words = (await page.all('button', 'Transcrever'))[0]!;
     await scrollTo(page, words, 200);
-    /** From the top left corner of the bubble, in whole pixels: what stays while it plays. */
+    /** From the top left corner of the bubble: what stays while it plays. */
     const places = () =>
       page.run(() => {
         const audio = document.querySelector('.audio')!;
@@ -198,16 +198,24 @@ scenario(
         return ['.track', '.play', '.play + button', '.length', 'time']
           .map((name) => bubble.querySelector(name)!.getBoundingClientRect())
           .concat(from)
-          .map(({ left, top, height }) =>
-            [left - from.left, top - from.top, height].map(Math.round).join(),
-          );
+          .map(({ left, top, height }) => [
+            left - from.left,
+            top - from.top,
+            height,
+          ]);
       });
+    /** Less than a pixel is how a font is measured, which nobody sees. */
+    const same = (now: number[][], then: number[][]) =>
+      assert.ok(
+        now.flat().every((at, index) => Math.abs(at - then.flat()[index]!) < 1),
+        `from ${then.join(' | ')} to ${now.join(' | ')}`,
+      );
     const before = await places();
     await page.clickOn(words);
     await groq.answer(1, { text: 'Oi, Baronesa!', parts: [] });
     await page.find('button', 'Copiar o texto');
     // Under the line of the button, so only the bubble got higher.
-    assert.deepEqual((await places()).slice(0, -1), before.slice(0, -1));
+    same((await places()).slice(0, -1), before.slice(0, -1));
 
     // A click on the wave plays from there.
     const open = await places();
@@ -224,15 +232,15 @@ scenario(
             .valueAsNumber > 3,
       ),
     );
-    assert.deepEqual(await places(), open);
+    same(await places(), open);
     await page.click('button', 'Transcrição automática, pode ter erros');
     assert.deepEqual(await page.all('button', 'Copiar o texto'), []);
-    assert.deepEqual(await places(), before);
+    same(await places(), before);
 
     await page.click('button', 'Pausar');
     await page.find('button', 'Transcrição automática, pode ter erros');
     assert.deepEqual(await page.all('button', /^Velocidade/), []);
-    assert.deepEqual(await places(), before);
+    same(await places(), before);
     await fits(page);
 
     // Pressed as the audio ends, the speed becomes "Transcrever": that sends nothing.
