@@ -39,9 +39,14 @@ export class Account {
   private readonly index: 1 | 2;
   private readonly target: string;
   private server: Server | null = null;
-  private readonly sockets = new Set<Socket>();
+  /** Each open connection of the app, and what it asked for. */
+  private readonly sockets = new Map<Socket, Command | null>();
   private cut: string | null = null;
-  private held: { command: string; until: Promise<void> } | null = null;
+  private held: {
+    which: (command: Command) => boolean;
+    after: number;
+    until: Promise<void>;
+  } | null = null;
 
   constructor(
     index: 1 | 2,
@@ -65,6 +70,11 @@ export class Account {
     );
   }
 
+  /** The commands whose answer the app is still taking. */
+  get pending(): Command[] {
+    return [...this.sockets.values()].filter((command) => command !== null);
+  }
+
   /** The runtime starts to answer, or answers again. */
   async up(): Promise<void> {
     const socket = `${this.directory}/control.sock`;
@@ -83,7 +93,7 @@ export class Account {
     this.server = null;
     if (!server) return;
     const closed = new Promise((resolve) => server.close(resolve));
-    for (const socket of this.sockets) socket.destroy();
+    for (const socket of this.sockets.keys()) socket.destroy();
     await closed;
   }
 
@@ -92,11 +102,22 @@ export class Account {
     this.cut = command;
   }
 
-  /** Answers to this command wait for the function it returns, though the runtime did it. */
-  holdAnswersTo(command: string): () => void {
+  /**
+   * Answers to these commands wait for the function it returns, though the runtime did it. About
+   * `after` bytes of each one come before.
+   */
+  holdAnswersTo(
+    which: string | ((command: Command) => boolean),
+    after = 0,
+  ): () => void {
     let release = () => {};
     const until = new Promise<void>((resolve) => (release = resolve));
-    this.held = { command, until };
+    this.held = {
+      which:
+        typeof which === 'string' ? ({ command }) => command === which : which,
+      after,
+      until,
+    };
     return () => {
       this.held = null;
       release();
@@ -104,7 +125,7 @@ export class Account {
   }
 
   private pass(client: Socket): void {
-    this.sockets.add(client);
+    this.sockets.set(client, null);
     client.on('close', () => this.sockets.delete(client));
     client.on('error', () => client.destroy());
     let first = Buffer.alloc(0);
@@ -117,6 +138,7 @@ export class Account {
       if (end < 0) return;
       const command = JSON.parse(first.toString('utf8', 0, end)) as Command;
       this.commands.push(command);
+      this.sockets.set(client, command);
       const lost = this.cut === command.command;
       if (lost) this.cut = null;
       const answers = connect(this.target);
@@ -126,8 +148,7 @@ export class Account {
       // The app closes when it no longer wants an answer, such as a photo that left the screen.
       client.on('close', () => answers.destroy());
       if (lost) answers.resume().on('end', () => client.destroy());
-      else if (this.held?.command === command.command)
-        void this.held.until.then(() => answers.pipe(client));
+      else if (this.held?.which(command)) hold(answers, client, this.held);
       else answers.pipe(client);
     });
   }
@@ -151,4 +172,23 @@ export class Account {
       this.runtime.output().slice(before).includes(answer),
     );
   }
+}
+
+/** Passes the first bytes of an answer, and the rest when it may go on. */
+function hold(
+  from: Socket,
+  to: Socket,
+  { after, until }: { after: number; until: Promise<void> },
+): void {
+  const goOn = () => void until.then(() => from.pipe(to));
+  if (!after) return goOn();
+  let passed = 0;
+  const some = (data: Buffer) => {
+    to.write(data);
+    passed += data.length;
+    if (passed < after) return;
+    from.off('data', some).pause();
+    goOn();
+  };
+  from.on('data', some).on('end', () => to.end());
 }
