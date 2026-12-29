@@ -125,7 +125,7 @@ function Body({ message }: { message: Message }) {
   return (
     <>
       {message.card ? (
-        <MessageCard card={message.card} />
+        <MessageCard card={message.card} mentions={message.mentions} />
       ) : (
         <Attachment message={message} />
       )}

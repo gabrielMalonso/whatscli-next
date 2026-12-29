@@ -8,10 +8,10 @@ export type Card =
   | {
       kind: 'link';
       address: string;
-      /** The site that opens, not what the sender calls it. */
-      site: string;
       title: string;
       about: string;
+      /** The site that opens, not what the sender calls it. */
+      end: string;
       thumbnail: string | null;
     }
   | {
@@ -20,8 +20,8 @@ export type Card =
       address: string;
       title: string;
       about: string;
+      end: string;
       caption: string;
-      live: boolean;
       thumbnail: string | null;
     }
   | {
@@ -45,26 +45,32 @@ function linkOf(preview: Record<string, unknown>): Card | null {
   return {
     kind: 'link',
     address,
-    site,
     title: line(preview.title) || site,
     about: line(preview.description),
+    end: site,
     thumbnail: string(preview.thumbnail),
   };
 }
 
+/** To some centimeters, and never in the form `1e-7`. */
+const degrees = (value: number): number => Number(value.toFixed(6));
+
 function placeOf(place: Record<string, unknown>): Card | null {
-  const [latitude, longitude] = [place.latitude, place.longitude].map(number);
+  const latitude = number(place.latitude);
+  const longitude = number(place.longitude);
   if (latitude === null || longitude === null) return null;
   const live = place.live === true;
   const [name, address] = [line(place.name), line(place.address)];
   return {
     kind: 'place',
-    address: `https://www.google.com/maps?q=${latitude},${longitude}`,
+    address: `https://www.google.com/maps?q=${degrees(latitude)},${degrees(longitude)}`,
     title:
       name || address || (live ? 'Localização em tempo real' : 'Localização'),
     about: name && address !== name ? address : '',
+    end: live
+      ? 'Um ponto do caminho · Abrir no Google Maps'
+      : 'Abrir no Google Maps',
     caption: string(place.caption) ?? '',
-    live,
     thumbnail: string(place.thumbnail),
   };
 }

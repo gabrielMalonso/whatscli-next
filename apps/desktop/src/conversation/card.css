@@ -1,10 +1,14 @@
+.bubble:has(> .card) {
+  min-width: min(var(--photo-size), 100%);
+}
+
 .bubble {
   .card {
-    display: flex;
-    gap: var(--space);
-    width: var(--photo-size);
-    /* Closer to the edge than the text. */
-    max-width: calc(100% + 2 * (var(--bubble-side) - var(--bubble-top)));
+    position: relative;
+    display: block;
+    /* Closer to the edge than the text. Its words do not make the bubble wider. */
+    width: 0;
+    min-width: calc(100% + 2 * (var(--bubble-side) - var(--bubble-top)));
     margin: 0 calc(var(--bubble-top) - var(--bubble-side))
       calc(var(--space) / 2);
     padding: 0;
@@ -18,25 +22,35 @@
     cursor: pointer;
   }
 
-  .card > .thumbnail {
-    flex: none;
-    width: calc(var(--icon) * 5);
+  .card:has(> .thumbnail) {
     min-height: calc(var(--icon) * 5);
+    padding-left: calc(var(--icon) * 5);
+  }
+
+  /* As high as the words beside it: its own shape is the sender's. */
+  .card > .thumbnail {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--icon) * 5);
+    height: 100%;
     object-fit: cover;
   }
 
   .card > .card-words {
     display: grid;
-    flex: 1;
     align-content: center;
-    min-width: 0;
+    min-height: inherit;
     padding: calc(var(--space) / 2) var(--space);
   }
 
   .card > .card-words > * {
+    overflow-wrap: anywhere;
+  }
+
+  /* Not the site, which is always whole: its end says whose it is. */
+  .card > .card-words > :not(.size) {
     display: -webkit-box;
     overflow: hidden;
-    overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;

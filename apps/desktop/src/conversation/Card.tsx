@@ -6,14 +6,7 @@ import { LinkContext, Text } from './Text.tsx';
 import './card.css';
 
 /** The page or the map opens in the browser, only on a click. */
-function Opens({
-  card,
-  end,
-}: {
-  card: Exclude<Card, { kind: 'poll' }>;
-  /** Where the click goes. */
-  end: string;
-}) {
+function Opens({ card }: { card: Exclude<Card, { kind: 'poll' }> }) {
   const doing = useContext(LinkContext)!;
   return (
     <button
@@ -27,29 +20,28 @@ function Opens({
       <span className="card-words">
         <strong dir="auto">{card.title}</strong>
         {card.about && <span dir="auto">{card.about}</span>}
-        <span className="size">{end}</span>
+        <span className="size">{card.end}</span>
       </span>
     </button>
   );
 }
 
 /** What a message carries besides its text, drawn above it. */
-export function MessageCard({ card }: { card: Card }) {
+export function MessageCard({
+  card,
+  mentions,
+}: {
+  card: Card;
+  mentions: readonly string[];
+}) {
   switch (card.kind) {
     case 'link':
-      return <Opens card={card} end={card.site} />;
+      return <Opens card={card} />;
     case 'place':
       return (
         <>
-          <Opens
-            card={card}
-            end={
-              card.live
-                ? 'Um ponto do caminho · Abrir no Google Maps'
-                : 'Abrir no Google Maps'
-            }
-          />
-          {card.caption && <Text text={card.caption} mentions={[]} />}
+          <Opens card={card} />
+          {card.caption && <Text text={card.caption} mentions={mentions} />}
         </>
       );
     case 'poll':

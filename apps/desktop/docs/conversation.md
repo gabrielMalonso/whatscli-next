@@ -128,7 +128,7 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 - A group where only administrators write is not known before sending.
 - An older runtime does not say that a message was forwarded, and says that it was edited only when it does not have the original.
 - The runtime tells only the text and the kind of a quoted message. The length of an audio, the name of a file or contact and the thumbnail of a photo show only while the quoted message itself is loaded.
-- The content of polls, places and events is not there: the runtime does not give it.
+- The content of events is not there: the runtime does not give it. Nor are the votes of a poll.
 - "Hoje" and "Ontem" change with the next message or change, not at midnight.
 - Messages that a history sync adds in the middle of what is already loaded, neither among the newest nor near what is on screen, show only when the chat is opened again.
 - WebKit keeps the memory of a closed chat for the next one instead of returning it to the system.

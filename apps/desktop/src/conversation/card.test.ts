@@ -15,15 +15,15 @@ test('a link preview names the site that opens, whatever the sender calls it', (
     {
       kind: 'link',
       address: 'https://www.loja.example/promo?x=1',
-      site: 'www.loja.example',
       title: 'Banco Inventado',
       about: 'Só hoje',
+      end: 'www.loja.example',
       thumbnail: 'QQ==',
     },
   );
   const opens = (url: string) => {
     const card = link({ url, title: 'x' });
-    return card?.kind === 'link' ? [card.address, card.site] : null;
+    return card?.kind === 'link' ? [card.address, card.end] : null;
   };
   assert.deepEqual(opens('loja.example/a'), [
     'https://loja.example/a',
@@ -50,8 +50,8 @@ test('a location opens the map at its point, and says when it was on the way', (
       address: 'https://www.google.com/maps?q=-10.5,20.25',
       title: 'Praça',
       about: 'Rua dos Exemplos, 100',
+      end: 'Abrir no Google Maps',
       caption: '',
-      live: false,
       thumbnail: null,
     },
   );
@@ -66,6 +66,12 @@ test('a location opens the map at its point, and says when it was on the way', (
   ]);
   assert.deepEqual(title({ ...point, address: 'Rua' }), ['Rua', '']);
   assert.equal(title({ latitude: '1', longitude: 2 }), null);
+  const way = { latitude: 1e-7, longitude: -0.1234567, live: true };
+  assert.partialDeepStrictEqual(place({ ...way, caption: 'Indo' }), {
+    address: 'https://www.google.com/maps?q=0,-0.123457',
+    end: 'Um ponto do caminho · Abrir no Google Maps',
+    caption: 'Indo',
+  });
 });
 
 test('a poll has its question and options, and a message without a card has none', () => {
@@ -77,6 +83,10 @@ test('a poll has its question and options, and a message without a card has none
     multiple: false,
     more: false,
   });
+  assert.partialDeepStrictEqual(
+    cardOf({ poll: { ...poll, multiple: true, truncated: true } }),
+    { multiple: true, more: true },
+  );
   assert.equal(cardOf({ poll: { question: ' ' } }), null);
   const row = { id: 'a', contentType: 'locationMessage' };
   const deletion = { source: 'revoke' };

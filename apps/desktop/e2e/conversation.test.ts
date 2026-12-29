@@ -143,8 +143,33 @@ scenario(
     await until('the browser', () => world.opened.length > 0);
     assert.deepEqual(world.opened, [address]);
 
-    await openChat(page, 'Clube do Balão');
-    await openChat(page, 'Mostruário de Mensagens');
+    // What a sender chose neither hides the end of the site nor makes the card huge.
+    await page.run((card) => {
+      const button = card as HTMLElement;
+      button.querySelector('.size')!.textContent =
+        `${'banco.example.'.repeat(17)}outro.example`;
+      const sliver = document.createElement('canvas');
+      [sliver.width, sliver.height] = [1, 4000];
+      sliver.toBlob((blob) => {
+        button.querySelector('img')!.src = URL.createObjectURL(blob!);
+      });
+    }, preview as unknown);
+    const [height, hidden] = await until('the other image', () =>
+      page.run((card) => {
+        const button = card as HTMLElement;
+        const site = button.querySelector('.size')!;
+        return (
+          button.querySelector('img')!.naturalHeight === 4000 && [
+            button.offsetHeight,
+            site.scrollHeight - site.clientHeight,
+          ]
+        );
+      }, preview as unknown),
+    );
+    assert.ok(height! < 300, `${height} pixels high`);
+    assert.equal(hidden, 0);
+
+    await goTo(page, 'Mostruário de Mensagens', 'Resposta ao convite');
     await page.click('link', /^Praça dos Balões/);
     await until('the map', () => world.opened.length > 1);
     assert.equal(world.opened[1], 'https://www.google.com/maps?q=-10.5,20.25');
