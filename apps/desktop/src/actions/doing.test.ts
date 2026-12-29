@@ -609,7 +609,7 @@ test('a message is pinned for a time, and after the one that gives it its place'
   );
   assert.equal(asked.length, 2);
   // Nothing else is done to the new one meanwhile.
-  await doing.star([named('b')], true, true, again);
+  void doing.star([named('b')], true, true, again);
   assert.equal(asked.length, 2);
   assert.deepEqual(
     { ...asked[1], key: '' },

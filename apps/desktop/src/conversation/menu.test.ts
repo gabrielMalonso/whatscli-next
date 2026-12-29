@@ -139,3 +139,37 @@ test('a pinned message is unpinned from its menu and from the bar, in a group wi
     acting.doing.pinsSeen([group], new Set());
   }
 });
+
+test('a message stored twice is pinned in both, and one of the account is another', () => {
+  const { acting } = setup();
+  const lid = '900000001@lid';
+  const row = {
+    contentType: 'conversation',
+    text: 'Oi',
+    timestamp: 2,
+    id: 'd',
+  };
+  const [copy, own] = readMessages([row, { ...row, fromMe: true }], lid);
+  const [listed] = readMessages([row], jid);
+  const inBoth = {
+    ...acting,
+    chat: { ...acting.chat, jids: [jid, lid] },
+    pinned: new Set([pinKey(listed!)]),
+  };
+  const nothing = () => {};
+  const labels = [copy, own].map((message) =>
+    menuOf(message!, inBoth, {
+      copied: null,
+      onInfo: nothing,
+      onReply: nothing,
+      onForward: nothing,
+      onKey: nothing,
+      onPin: nothing,
+      onEdit: nothing,
+      onDelete: nothing,
+    })
+      .map(({ label }) => label)
+      .filter((label) => /ixar$/.test(label)),
+  );
+  assert.deepEqual(labels, [['Desafixar'], ['Fixar']]);
+});
