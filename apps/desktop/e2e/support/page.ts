@@ -9,6 +9,7 @@ const candidates = {
   button: 'button',
   option: '[role=option]',
   combobox: '[role=combobox]',
+  searchbox: '[role=searchbox]',
   textbox: 'textarea',
   menuitem: '[role=menuitem]',
   menuitemradio: '[role=menuitemradio]',

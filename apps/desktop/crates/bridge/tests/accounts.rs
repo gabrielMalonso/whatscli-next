@@ -88,7 +88,6 @@ async fn refuses_everything_but_the_read_commands_before_the_socket() {
         "pair-code",
         "observability",
         "resolve",
-        "group",
         "contacts",
         "incoming",
         "Status",

@@ -699,23 +699,11 @@ impl World {
                     })
                     .collect()
             }
-            "search" => {
-                let query = text("query").to_lowercase();
-                let mut found: Vec<Value> = self
-                    .chats
-                    .iter()
-                    .filter(|chat| request["jid"].is_null() || chat.jid == text("jid"))
-                    .flat_map(|chat| &chat.messages)
-                    .filter(|message| {
-                        message["text"]
-                            .as_str()
-                            .is_some_and(|text| text.to_lowercase().contains(&query))
-                    })
-                    .cloned()
-                    .collect();
-                found.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
-                page(found)
-            }
+            "search" => page(self.found(&request)),
+            "group" => match self.group(text("jid")) {
+                Some(group) => group,
+                None => return refuse("PRECONDITION_FAILED", "WhatsApp is not connected"),
+            },
             "events" => {
                 let after = number("after", 0) as u64;
                 let rows: Vec<&Value> = self
@@ -886,6 +874,7 @@ impl World {
                     } },
                 })
             })
+            .chain(self.about(jid))
             .collect();
         let peer = self.peer(jid).map(|chat| chat.jid.as_str());
         let side = |server: &str| {

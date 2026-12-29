@@ -12,6 +12,7 @@ const reads: ReadonlySet<string> = new Set([
   'chats',
   'chat',
   'contact',
+  'group',
   'messages',
   'events',
   'search',
