@@ -75,6 +75,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-cancel-media',
         'allow-save-media',
         'allow-open-document',
+        'allow-open-link',
         'allow-transcribe',
         'allow-set-groq-key',
         'allow-set-visible',
