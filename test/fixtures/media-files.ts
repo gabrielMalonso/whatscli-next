@@ -7,7 +7,7 @@ export const mediaKey = Buffer.alloc(32, 7);
 /** A generated file as WhatsApp's servers would hold it. */
 export async function encrypted(
   body: Buffer,
-  type: 'image' | 'audio' | 'video' | 'document' = 'image',
+  type: Parameters<typeof getMediaKeys>[1] = 'image',
 ): Promise<Buffer> {
   const { cipherKey, iv, macKey } = await getMediaKeys(mediaKey, type);
   const cipher = createCipheriv('aes-256-cbc', cipherKey, iv);

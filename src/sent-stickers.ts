@@ -1,0 +1,139 @@
+import type { WAMessage } from 'baileys';
+import { takenFrom } from './forward.js';
+import type { FileContent } from './send-media.js';
+import { declaredHash } from './media-facts.js';
+import { mediaContent } from './media.js';
+import { byteCount, isViewOnce } from './output.js';
+import { decodeMessage } from './store-codec.js';
+import { SENT_STICKER } from './store-schema.js';
+import type { Store } from './store.js';
+
+/** One row of `stickers`: it can be drawn, and sent again by its hash. */
+export type ListedSticker = {
+  sha256: string;
+  animated: boolean;
+  bytes: number | null;
+  /** The file is on this machine. */
+  kept: boolean;
+  /** What its sender says that it shows, for who cannot see it. */
+  label: string | null;
+};
+
+type FoundSticker = {
+  sha256: string;
+  message: WAMessage;
+  /** What is needed to send it again. */
+  media: Omit<FileContent, 'caption' | 'score' | 'mentions'> & {
+    media: 'sticker';
+  };
+};
+
+const stringOf = (value: unknown) =>
+  typeof value === 'string' && value ? value : null;
+
+/** The sticker of a stored message, when it still shows one that can go again. */
+function stickerIn(
+  store: Store,
+  row: Record<string, unknown>,
+): FoundSticker | undefined {
+  const message = decodeMessage(String(row.json));
+  if (isViewOnce(message.message) || store.deletion(message.key))
+    return undefined;
+  const { media } = takenFrom(message) ?? {};
+  if (media?.media !== 'sticker') return undefined;
+  // The kept file says it for certain; without one, the sender does.
+  const sha256 = stringOf(row.sha256) ?? declaredHash(mediaContent(message));
+  return sha256
+    ? { sha256, message, media: { ...media, media: 'sticker' } }
+    : undefined;
+}
+
+const ROWS = `SELECT json,sha256 FROM messages LEFT JOIN media_messages ON message_rowid=messages.rowid WHERE`;
+
+/** From the newest message that still shows it, of those whose file was kept. */
+function keptSticker(store: Store, sha256: string): FoundSticker | undefined {
+  const rows = store.db
+    .prepare(`${ROWS} media_messages.sha256=? ORDER BY messages.rowid DESC`)
+    .iterate(sha256);
+  for (const row of rows) {
+    const found = stickerIn(store, row);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** A sticker by the hash of its file: one that was kept, or else one that the account sent. */
+export function messageSticker(
+  store: Store,
+  sha256: string,
+): FoundSticker | undefined {
+  const kept = keptSticker(store, sha256);
+  if (kept) return kept;
+  const rows = store.db
+    .prepare(
+      `${ROWS} ${SENT_STICKER} AND instr(json,?) ORDER BY timestamp DESC`,
+    )
+    .iterate(Buffer.from(sha256, 'hex').toString('base64'));
+  for (const row of rows) {
+    const found = stickerIn(store, row);
+    // One that quotes it has its hash too.
+    if (found?.sha256 === sha256) return found;
+  }
+  return undefined;
+}
+
+/** Whether a message says that this sticker has a sound, which the app state does not tell. */
+export function hasSound(store: Store, sha256: string): boolean {
+  return store.db
+    .prepare(`${ROWS} media_messages.sha256=? AND instr(json,'"audioMessage"')`)
+    .all(sha256)
+    .some(({ json }) => {
+      const media = mediaContent(decodeMessage(String(json)));
+      return 'audioMessage' in media && Boolean(media.audioMessage);
+    });
+}
+
+export const labelOf = (store: Store, sha256: string): string | null =>
+  label(keptSticker(store, sha256));
+
+const label = (found: FoundSticker | undefined): string | null =>
+  stringOf(
+    (found?.media.marks as { accessibilityLabel?: unknown } | undefined)
+      ?.accessibilityLabel,
+  );
+
+/** The stickers that the account sent, from any of its devices, the last one first. */
+export function recentStickers(store: Store, limit: number) {
+  const rows = store.db
+    .prepare(
+      `${ROWS} ${SENT_STICKER} ORDER BY timestamp DESC, messages.rowid DESC`,
+    )
+    .iterate();
+  const kept = store.db.prepare('SELECT bytes FROM media_files WHERE sha256=?');
+  const items = new Map<string, ListedSticker>();
+  let truncated = false;
+  for (const row of rows) {
+    const found = stickerIn(store, row);
+    if (!found || items.has(found.sha256)) continue;
+    truncated = items.size === limit;
+    if (truncated) break;
+    const { sha256, message } = found;
+    const media = mediaContent(message);
+    const file = kept.get(sha256);
+    items.set(sha256, {
+      sha256,
+      animated: 'isAnimated' in media && media.isAnimated === true,
+      bytes: file ? Number(file.bytes) : byteCount(media.fileLength),
+      kept: file !== undefined,
+      label: label(found),
+    });
+  }
+  return {
+    list: 'recent' as const,
+    source: 'messages' as const,
+    // Of what is stored here, which may not be all that the account ever sent.
+    known: true as const,
+    items: [...items.values()],
+    truncated,
+  };
+}

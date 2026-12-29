@@ -118,3 +118,13 @@ export const stickerTooLarge = (): CommandError =>
     'A sticker can have 1 MiB at most; nothing was sent',
     { details: { reason: 'sticker-too-large' } },
   );
+
+/** Whether a kept sticker moves, by the flag that the SDK reads; undefined when it is no WebP. */
+export function moves(file: Buffer): boolean | undefined {
+  if (
+    file.toString('latin1', 0, 4) !== 'RIFF' ||
+    file.toString('latin1', 8, 12) !== 'WEBP'
+  )
+    return undefined;
+  return file.toString('latin1', 12, 16) === 'VP8X' && (file[20]! & 2) !== 0;
+}

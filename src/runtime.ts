@@ -1060,6 +1060,8 @@ export function createRuntime(
         return { reconnecting: true };
       case 'download':
         return media.download(command, state.cancel);
+      case 'stickers':
+        return media.stickers(command);
       case 'media':
         return media.command(command);
       case 'send':

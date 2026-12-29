@@ -71,11 +71,29 @@ Naming the number also reaches a message stored in the LID chat, when the route 
 A sticker is a send like any other: the same `--key`, checks, evidence, `--wait-ack-ms` and [quote options](#quoted-replies-send---quote-id). Use exactly one of:
 
 - **`--file PATH`**: a WebP file, still or animated, of 512 by 512 pixels and at most 1 MiB. The runtime reads the structure of the file, not its name, and converts nothing. What it refuses, with nothing recorded, says why: `unsupported-sticker-format`, `unsupported-sticker-size` or `sticker-too-large`. As with `send-file`, the same key and path return the first record, also when the file changed or is gone.
-- **`--sticker SHA256`**: a sticker of a stored message of this account, received or sent, in any chat. The hash is the `sha256` that `download` answers for it. It goes as it was received, whatever its size, without the "Forwarded" mark. Without the [kept file](#kept-media) it is brought again. `sticker-not-kept` means that no message shows a sticker with that file: it was never kept (as after `media off`, although `download` still answers a hash), every message with it was deleted, or it is of a kind that cannot go again.
+- **`--sticker SHA256`**: a sticker that [`stickers`](#stickers-the-account-has-stickers) lists, or of a stored message of this account, received or sent, in any chat. The hash is the `sha256` of the list, or the one that `download` answers for it. It goes as it was received, whatever its size, without the "Forwarded" mark. Without the [kept file](#kept-media) it is brought again. `sticker-not-kept` means that no favorite here and no message shows a sticker with that file: it was never kept (as after `media off`, although `download` still answers a hash), every message with it was deleted, or it is of a kind that cannot go again.
 
 Stickers in Lottie (`lottieStickerMessage`) and with sound are not sent: the first are of another format, and the others would arrive without their sound. One file goes at a time per runtime (`too-many-uploads`): the same key works when the other ends.
 
 The record has `operation.kind: "send-media"` with `media: "sticker"`, the size and the SHA-256, and `notSent: "upload-failed"` when the message certainly never left.
+
+### Stickers the account has (`stickers`)
+
+```sh
+node dist/src/cli.js stickers --recent --limit 20
+node dist/src/cli.js stickers --favorites
+```
+
+It only reads: nothing of the account changes, and the CLI cannot add or remove a favorite. `--recent` is the default, and `--limit` goes up to 200. `data` has:
+
+- **`list`**, **`source`** and **`items`**: `[{sha256, animated, bytes, kept, label}]`, the last one first, each file once. Every one of them can go again with `send-sticker --sticker`. `kept`: the file is on this machine; otherwise the send brings it, if WhatsApp or the phone still has it. `label` is what the sender says that it shows, or `null`. `truncated: true`: there are more than `--limit`.
+- **Recent** (`source: "messages"`): what the account sent, also from the phone, in the messages stored here. It is not WhatsApp's own list of recent stickers, and it knows nothing from before the stored history.
+- **Favorites** (`source: "app-state"`): the favorites of WhatsApp.
+  - **`known: false`** means that they were not all read yet, never that there are none. `items` is then `null`, or only those known so far. Without favorites the answer is `known: true` with `items: []`, `coming: 0` and `unavailable: 0`.
+  - The first request with an open connection begins the reading (`reading: true`) and answers at once: ask again a few seconds later. It is done once; later changes come by themselves.
+  - **`reason`** says why something is missing: `not-connected`, `read-failed` (a later request tries again, after 1 minute, then 10, then an hour) or `not-keeping` (the disk is [full or in trouble](#kept-media); `media off` does not hold the favorites). Otherwise it is `null`.
+  - Only favorites whose file is here are in `items`. `coming` counts those still on their way, and `unavailable` those that cannot be shown: WhatsApp no longer has the file or gives no link to it, it is in Lottie or has a sound, or `media delete-all` came. It stays so until somebody adds it to the favorites again, or a message brings the file.
+  - A favorite with a sound is only known by a message stored here that shows it, because the SDK does not say it. Without that message it is listed, and goes without its sound.
 
 ## Files, contact cards, routes, and downloads
 
@@ -91,7 +109,7 @@ The record has `operation.kind: "send-media"` with `media: "sticker"`, the size 
 
 ### Kept media
 
-WhatsApp stops giving a file out some weeks after it was sent ([measured](../internals/storage.md#kept-media)). The runtime therefore downloads each photo, video, audio, document and sticker once, received or sent, of people and groups, and keeps it in the account's data directory. It is **on by default**.
+WhatsApp stops giving a file out some weeks after it was sent ([measured](../internals/storage.md#kept-media)). The runtime therefore downloads each photo, video, audio, document and sticker once, received or sent, of people and groups, and each [favorite sticker](#stickers-the-account-has-stickers) once they were asked for, and keeps it in the account's data directory. It is **on by default**.
 
 ```sh
 node dist/src/cli.js media status
@@ -104,8 +122,8 @@ node dist/src/cli.js media delete-all --confirm-files 97
 - **Older messages**: those whose link is still good are brought one at a time, the ones that expire first before the others. The phone is never asked for a file by itself; when a `download` you ask for gets one through the phone, it is kept too.
 - **Disk**: below 5 GiB free the keeping pauses (`paused: "low-disk"`) and goes on from 6 GiB. Nothing is ever deleted to make room.
 - **Deleted messages**: a kept file stays on disk, and `download` refuses it like the rest of the message. A file not yet here is not brought any more.
-- **`media off`** holds over restarts. What is already here stays and is still served. What arrives meanwhile is brought after `media on`, if WhatsApp still has it.
-- **`media delete-all`** deletes every kept file for good, also one no message names any more, and turns the keeping off. `--confirm-files` must be the exact number of `files` in `media status`; otherwise nothing is deleted (`confirm-files`). The messages stay, and their files are not brought again by themselves, also after `media on`; a `download` still asks WhatsApp and the phone. The copies of [profile pictures](../internals/storage.md#profile-pictures) are erased with them, not counted in `files`, and `deletedProfilePictures` says how many. Agents: run it only when the person asked for it and confirmed the number.
-- **`media status`**: `keeping` (the setting; with `--offline` nothing arrives), `paused` (`null`, `"low-disk"` or `"storage-error"`), `files` and `bytes` on disk, `queued`, `expired`, `refused` (of the expired, how many WhatsApp refused by HTTP status, although the link had no date or was not past it), `tooLarge`, `failed` (given up after repeated attempts, or without a link), `deleted` (by `media delete-all`), `freeBytes` and `retryAt` (set, in milliseconds, while everything waits because WhatsApp or the network failed several files). These are totals only.
+- **`media off`** holds over restarts. What is already here stays and is still served. What arrives meanwhile is brought after `media on`, if WhatsApp still has it. The files of the [favorite stickers](#stickers-the-account-has-stickers) still come and are kept, and count in `media status`.
+- **`media delete-all`** deletes every kept file for good, also one no message names any more, and turns the keeping off. `--confirm-files` must be the exact number of `files` in `media status`; otherwise nothing is deleted (`confirm-files`). With `media off` only favorite stickers still change it: wait until `coming` is 0, or read the number again. The messages stay, and their files are not brought again by themselves, also after `media on`; a `download` still asks WhatsApp and the phone. The favorite stickers go too, also those whose file had not come yet. The copies of [profile pictures](../internals/storage.md#profile-pictures) are erased with them, not counted in `files`, and `deletedProfilePictures` says how many. Agents: run it only when the person asked for it and confirmed the number.
+- **`media status`**: `keeping` (the setting; with `--offline` nothing arrives), `paused` (`null`, `"low-disk"` or `"storage-error"`; always `null` with `media off`, when `not-keeping` in [`stickers --favorites`](#stickers-the-account-has-stickers) tells of the disk), `files` and `bytes` on disk, `queued`, `expired`, `refused` (of the expired, how many WhatsApp refused by HTTP status, although the link had no date or was not past it), `tooLarge`, `failed` (given up after repeated attempts, or without a link), `deleted` (by `media delete-all`), `freeBytes` and `retryAt` (set, in milliseconds, while everything waits because WhatsApp or the network failed several files). These are totals only.
 
 A [backup](../operations/backup.md) includes these files only with `--with-media`.

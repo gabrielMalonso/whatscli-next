@@ -164,6 +164,16 @@ export class MediaLibrary {
     }
   }
 
+  /** The same, in memory, for a small file. */
+  async whole(sha256: string): Promise<Buffer | undefined> {
+    const file = await this.read(sha256);
+    if (!file) return undefined;
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.source as AsyncIterable<Buffer>)
+      chunks.push(chunk);
+    return Buffer.concat(chunks);
+  }
+
   /**
    * Copies files to the same places under a new directory and checks each copy there. Says which
    * are there; one that is missing, unreadable or not what its name says has no copy.

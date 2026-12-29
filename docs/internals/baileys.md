@@ -29,8 +29,20 @@ Logic in the CLI:
 
 - **App-state evidence** (`src/app-state.ts`, `observeAppState`, `sendChanges` and `sendChatPatch` in `src/runtime-app-state.ts`): notices are raw SDK data, so two pure projections decide what may be stored. `chatAppStateAction` is the allowlist (chat, action, times, message keys); `patchResponse` turns the raw reply into `version-matched`, `response-received` or nothing. A patch is matched to its command by the identity of the patch object, never by content.
 - **An SDK that resolves is not enough**: without a usable reply (none, or one carrying an error) the command stays `uncertain`, and an archive, read or pin is [tried again](overview.md#how-changes-wait).
+- **Favorite stickers** (`src/favorite-read.ts`): [how a whole collection is read](#favorite-stickers).
 - **Encrypted edits** (`src/message-edits.ts`): `messageSecretCrypto.decryptAddon` with the `Message Edit` use case, once per author pair. The higher-level `decryptMessageAddon` is not used: it is asynchronous, resolves authors by itself and enforces an edit window, so it would change which edits apply.
 - **Archive and read ranges** (`src/store-ranges.ts`): both are ready `SyncActionMessageRange` objects. The SDK checks and normalizes only a message list, so the CLI refuses a missing timestamp or group author and normalizes `participant` itself. See [read/unread](read-unread.md).
+
+### Favorite stickers
+
+The reading of a whole collection uses the SDK's own `applyAppStatePage`, imported from `baileys/lib/Utils/app-state.js` because the package does not export it, with the MACs verified, which the SDK leaves off by default.
+
+- **A declared hash can be wrong.** Each change carries the hash of the collection that its writer had (`snapshotMac`). On 2026-12-29, in a real account, a snapshot of 1,480 records agreed, and so did 49 of the 50 changes after it. One in the middle did not, a mark of read written by the phone, and those after it agreed again with it included. No record was missing: the declared hash was wrong. So a hash that does not agree is not proof that something is missing.
+- **What `verification: false` turns off**: everything, also the MACs of values and indexes. It is used only after the strict call failed with `LTHashMismatchError`, and for that change or snapshot alone.
+- **In a change that hash is compared last** (tried with the pinned core): the MAC of the change, the version in sequence, and the MACs of each value and index passed already, so nothing is lost by going on. Only for a first change without a snapshot the core skips the sequence; that proves nothing until a later hash agrees.
+- **In a snapshot it is compared first**, and would hide a record that does not open. `checkRecords` checks them all with `decodeSyncdSnapshot`, which leaves out in silence each one that fails: the count tells.
+
+An update of the SDK that changes this order fails `sticker-lists` › "a change that declares a wrong hash does not hide the favorites, and a missing record still does", for a change without its records or a snapshot with one that does not open.
 
 ## Verify or update
 

@@ -47,6 +47,25 @@ export type StickerRequest = {
   | { sticker: string }
 );
 
+/** `reupload` lets a stream ask the phone for an expired file. */
+type Streamed = { stream: true; reupload?: boolean };
+export type DownloadRequest = { command: 'download' } & (
+  | ({
+      jid: string;
+      messageId: string;
+      fromMe?: boolean;
+      participant?: string;
+    } & ({ path: string } | Streamed))
+  /** The SHA-256 of a sticker that `stickers` lists. */
+  | ({ sticker: string } & Streamed)
+);
+
+export type StickersRequest = {
+  command: 'stickers';
+  list: 'favorites' | 'recent';
+  limit: number;
+};
+
 const mediaTypes: Record<MediaKind, RegExp> = {
   image: /^image\/(jpeg|png)$/,
   video: /^video\/mp4$/,
@@ -172,6 +191,76 @@ export function stickerRequest(value: Record<string, unknown>): StickerRequest {
     ...(value.quote === undefined
       ? {}
       : { quote: exactMessage(value.quote, 'quote') }),
+  };
+}
+
+export function stickersRequest(
+  value: Record<string, unknown>,
+): StickersRequest {
+  const { list } = value;
+  if (list !== 'favorites' && list !== 'recent')
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'list must be favorites or recent',
+    );
+  return {
+    command: 'stickers',
+    list,
+    limit: integer(value.limit ?? 20, 1, 200),
+  };
+}
+
+export function downloadRequest(
+  value: Record<string, unknown>,
+): DownloadRequest {
+  if (value.fromMe !== undefined && typeof value.fromMe !== 'boolean')
+    throw new CommandError('INVALID_ARGUMENT', 'fromMe must be a boolean');
+  if (value.stream !== undefined && value.stream !== true)
+    throw new CommandError('INVALID_ARGUMENT', 'stream must be true');
+  if (value.stream && value.path !== undefined)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'download takes a path or stream, not both',
+    );
+  if (value.reupload !== undefined && typeof value.reupload !== 'boolean')
+    throw new CommandError('INVALID_ARGUMENT', 'reupload must be a boolean');
+  if (value.reupload !== undefined && !value.stream)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'reupload is only for stream; a path always asks the phone',
+    );
+  const streamed: Streamed = {
+    stream: true,
+    ...(value.reupload === undefined ? {} : { reupload: value.reupload }),
+  };
+  if (value.sticker !== undefined) {
+    if (
+      !value.stream ||
+      ['jid', 'messageId', 'fromMe', 'participant'].some(
+        (name) => value[name] !== undefined,
+      )
+    )
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        'sticker is only for stream, without a message',
+      );
+    return {
+      command: 'download',
+      sticker: hashOf(value.sticker, 'sticker'),
+      ...streamed,
+    };
+  }
+  return {
+    command: 'download',
+    jid: recipientJid(string(value.jid, 'jid')),
+    messageId: string(value.messageId, 'messageId'),
+    ...(value.stream ? streamed : { path: string(value.path, 'path') }),
+    ...(value.fromMe === undefined ? {} : { fromMe: value.fromMe }),
+    ...(value.participant === undefined
+      ? {}
+      : {
+          participant: recipientJid(string(value.participant, 'participant')),
+        }),
   };
 }
 

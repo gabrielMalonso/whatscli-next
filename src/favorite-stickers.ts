@@ -1,0 +1,445 @@
+import type { WAMessage, WASocket } from 'baileys';
+import type { FavoriteSticker } from './app-state.js';
+import { readFavorites, readingFailure } from './favorite-read.js';
+import type { KeeperIO, MediaKeeper } from './media-keeper.js';
+import { httpStatus, sha256Of } from './media-facts.js';
+import type { MediaLibrary } from './media-library.js';
+import { MediaStream } from './media.js';
+import { hasSound, labelOf } from './sent-stickers.js';
+import type { ListedSticker } from './sent-stickers.js';
+import { moves, STICKER_MIME } from './sticker.js';
+import type { Store } from './store.js';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** After each failure of one file. Then it is given up. */
+const RETRIES = [MINUTE, 10 * MINUTE, HOUR, 6 * HOUR, 24 * HOUR];
+/** After a reading that failed, for a request that comes sooner. */
+const RESTS = [MINUTE, 10 * MINUTE, HOUR];
+/** This many failed downloads in a row, or HTTP 429, make all of them wait. */
+const TROUBLE = 3;
+const PAUSE_MS = 10 * MINUTE;
+
+/**
+ * `queued`: its file is wanted. `stored`: it was kept. `unavailable`: WhatsApp no longer gives
+ * it. `unsupported`: it cannot be drawn or sent here. `deleted`: `media delete-all` took it, or
+ * came before its file did.
+ */
+type State = 'queued' | 'stored' | 'unavailable' | 'unsupported' | 'deleted';
+type Link = FavoriteSticker['link'];
+type Writes = Pick<Store, 'db' | 'event'>;
+
+/** A favorite whose file is here: only these are shown. */
+const READY = `favorite=1 AND state='stored' AND sha256 IN (SELECT sha256 FROM media_files)`;
+/** One whose file is wanted, or that came by itself in a message after it was given up. */
+const WANTED = `favorite=1 AND (state='queued' OR (state='stored' AND sha256 NOT IN (SELECT sha256 FROM media_files))
+  OR (state IN ('unavailable','deleted') AND sha256 IN (SELECT sha256 FROM media_files)))`;
+
+/** Its file is looked for from the start. One that was deleted waits for a person to add it again. */
+const ANEW = `(favorite=0 AND ?2=1) OR (link<>?5 AND state<>'deleted')`;
+
+const changed = (store: Writes, more: object = {}) =>
+  store.event('stickers', { list: 'favorites', ...more });
+
+/** WhatsApp has some favorites without a link: only a message can bring their file. */
+const firstState = ({ other, mimetype, directPath, mediaKey }: Link): State =>
+  other || mimetype !== STICKER_MIME
+    ? 'unsupported'
+    : directPath && mediaKey
+      ? 'queued'
+      : 'unavailable';
+
+/**
+ * Keeps what the app state says of each sticker. WhatsApp's own order decides, so what a
+ * reading finds never undoes a later change. Runs inside the caller's transaction.
+ */
+export function noteFavorites(
+  store: Writes,
+  stickers: FavoriteSticker[],
+  version: number,
+  more?: object,
+): void {
+  const note = store.db.prepare(
+    `INSERT INTO favorite_stickers(sha256,favorite,version,changed_at,link,state) VALUES (?1,?2,?3,?4,?5,?6)
+      ON CONFLICT(sha256) DO UPDATE SET favorite=?2,version=?3,changed_at=?4,
+        state=CASE WHEN ${ANEW} THEN ?6 ELSE state END,
+        attempts=CASE WHEN ${ANEW} THEN 0 ELSE attempts END,
+        next_at=CASE WHEN ${ANEW} THEN 0 ELSE next_at END,link=?5
+      WHERE version<=?3`,
+  );
+  for (const { sha256, favorite, time, link } of stickers)
+    note.run(
+      sha256,
+      Number(favorite),
+      version,
+      time,
+      JSON.stringify(link),
+      firstState(link),
+    );
+  if (stickers.length || more) changed(store, more);
+}
+
+type Source = {
+  /** Connected, and done with what waited while offline. */
+  ready(): boolean;
+  connected(): Pick<WASocket, 'query' | 'getMediaHost'>;
+};
+
+/**
+ * The favorite stickers of the account. Its app state tells of each change, and the ones from
+ * before are read once, when a client first asks for them. Nothing here writes to WhatsApp.
+ */
+export class FavoriteStickers {
+  private readonly ending = new AbortController();
+  private reading: Promise<void> | undefined;
+  private rest = { failures: 0, until: 0 };
+  /** Downloads that failed in a row, and until when none is tried. */
+  private failures = 0;
+  private pause = 0;
+  /** The files on their way, one at a time. */
+  private bringing: Promise<void> | undefined;
+  private timer: { at: number; cancel: () => void } | undefined;
+
+  constructor(
+    private readonly store: Store,
+    private readonly keeper: MediaKeeper,
+    private readonly library: MediaLibrary,
+    private readonly source: Source,
+    private readonly io: KeeperIO,
+  ) {}
+
+  /** Also begins the first reading, whose end a `stickers` event tells. */
+  list(limit: number) {
+    if (!this.known && !this.reading && this.canRead())
+      this.reading = this.read()
+        // The disk refused what was read: a later request reads again.
+        .catch(() => {})
+        .finally(() => (this.reading = undefined));
+    this.wake(0);
+    const { known } = this;
+    const total = this.count('favorite=1');
+    const coming = this.count(WANTED);
+    const rows = this.store.db
+      .prepare(
+        `SELECT sha256,animated,(SELECT bytes FROM media_files WHERE sha256=favorite_stickers.sha256) AS bytes
+          FROM favorite_stickers WHERE ${READY} ORDER BY changed_at DESC, version DESC, sha256 LIMIT ?`,
+      )
+      .all(limit);
+    const ready = this.count(READY);
+    const items = rows.map((row): ListedSticker => {
+      const sha256 = String(row.sha256);
+      return {
+        sha256,
+        animated: row.animated === 1,
+        bytes: Number(row.bytes),
+        kept: true,
+        label: labelOf(this.store, sha256),
+      };
+    });
+    return {
+      list: 'favorites' as const,
+      source: 'app-state' as const,
+      known,
+      // Never an empty list that could pass for "none".
+      items: known || total ? items : null,
+      truncated: ready > limit,
+      reading: this.reading !== undefined,
+      reason: this.reason(known, coming),
+      coming,
+      unavailable: total - ready - coming,
+    };
+  }
+
+  /** What is needed to send a favorite again, when its file is here. */
+  find(sha256: string) {
+    const row = this.store.db
+      .prepare(`SELECT link FROM favorite_stickers WHERE sha256=? AND ${READY}`)
+      .get(sha256);
+    if (!row) return undefined;
+    const { width, height } = JSON.parse(String(row.link)) as Link;
+    return {
+      media: 'sticker' as const,
+      mime: STICKER_MIME,
+      ...(width && height ? { width, height } : {}),
+    };
+  }
+
+  /** Something may have changed, or the connection did. Cheap enough to call after every event. */
+  wake(delay = 500): void {
+    if (this.ending.signal.aborted || this.bringing) return;
+    const now = this.io.now();
+    const at = now + delay;
+    if (this.timer && this.timer.at <= at && this.timer.at > now - 5000) return;
+    this.timer?.cancel();
+    this.timer = {
+      at,
+      cancel: this.io.schedule(() => {
+        this.timer = undefined;
+        this.bringing = this.bring()
+          .catch(() => MINUTE)
+          .then((next) => {
+            this.bringing = undefined;
+            if (next !== undefined) this.wake(next);
+          });
+      }, delay),
+    };
+  }
+
+  async close(): Promise<void> {
+    this.ending.abort();
+    this.timer?.cancel();
+    await Promise.all([this.reading, this.bringing]);
+  }
+
+  private get known(): boolean {
+    return this.store.get('favorite-stickers', 'read') !== undefined;
+  }
+
+  private canRead(): boolean {
+    const left = this.rest.until - this.io.now();
+    return (
+      !this.ending.signal.aborted &&
+      this.source.ready() &&
+      // More than the longest rest: the clock was set back.
+      (left <= 0 || left > HOUR)
+    );
+  }
+
+  private reason(known: boolean, coming: number) {
+    if (known ? !coming : this.reading) return null;
+    if (!this.source.ready()) return 'not-connected' as const;
+    if (!known) return 'read-failed' as const;
+    return this.keeper.resting() ? ('not-keeping' as const) : null;
+  }
+
+  private count(where: string): number {
+    return Number(
+      this.store.db
+        .prepare(
+          `SELECT count(*) AS count FROM favorite_stickers WHERE ${where}`,
+        )
+        .get()!.count,
+    );
+  }
+
+  /** The journal tells how it ended, in totals alone. */
+  private async read(): Promise<void> {
+    const { signal } = this.ending;
+    try {
+      const { complete, version, found, ...totals } = await readFavorites(
+        this.source.connected(),
+        this.store,
+        signal,
+      );
+      if (signal.aborted) return;
+      const favorites = found.filter(({ favorite }) => favorite).length;
+      this.store.transaction(() => {
+        // What was found is there for certain, also when something may be missing.
+        noteFavorites(this.store, found, version, {
+          read: {
+            complete,
+            ...(complete ? {} : { cause: 'hash-mismatch' }),
+            ...totals,
+            favorites,
+          },
+        });
+        if (complete)
+          this.store.set('favorite-stickers', 'read', {
+            version,
+            at: this.io.now(),
+          });
+      });
+      if (!complete) this.failed();
+      this.wake(0);
+    } catch (error) {
+      if (signal.aborted) return;
+      this.failed();
+      changed(this.store, {
+        read: { complete: false, cause: readingFailure(error) },
+      });
+    }
+  }
+
+  /** The next reading waits. Later changes bring a hash that agrees. */
+  private failed(): void {
+    const { failures } = this.rest;
+    const rest = RESTS[Math.min(failures, RESTS.length - 1)]!;
+    this.rest = { failures: failures + 1, until: this.io.now() + rest };
+  }
+
+  /** Keeps the files that are wanted. Says how long until there is another to try, if there is. */
+  private async bring(): Promise<number | undefined> {
+    const { signal } = this.ending;
+    while (!signal.aborted) {
+      await this.takeKept();
+      if (signal.aborted || !this.canBring()) return undefined;
+      const paused = this.paused();
+      if (paused > 0) return paused;
+      const now = this.io.now();
+      const row = this.store.db
+        .prepare(
+          `SELECT sha256,link FROM favorite_stickers WHERE ${WANTED} AND next_at<=? ORDER BY attempts, changed_at DESC LIMIT 1`,
+        )
+        .get(now);
+      if (row) {
+        const link = JSON.parse(String(row.link)) as Link;
+        if (!(await this.fetch(String(row.sha256), link))) return MINUTE;
+        continue;
+      }
+      const next = this.store.db
+        .prepare(
+          `SELECT min(next_at) AS at FROM favorite_stickers WHERE ${WANTED}`,
+        )
+        .get()?.at;
+      return next == null ? undefined : Math.max(Number(next) - now, 1000);
+    }
+    return undefined;
+  }
+
+  /** Most come from a message of this account, whose file is already here. */
+  private async takeKept(): Promise<void> {
+    const rows = this.store.db
+      .prepare(
+        `SELECT sha256 FROM favorite_stickers WHERE ${WANTED} AND sha256 IN (SELECT sha256 FROM media_files)`,
+      )
+      .all();
+    for (const { sha256 } of rows) {
+      if (this.ending.signal.aborted) return;
+      let file: Buffer | undefined;
+      try {
+        file = await this.library.whole(String(sha256));
+      } catch {
+        // One that cannot be read holds no other, and is brought again.
+        continue;
+      }
+      if (file) this.stored(String(sha256), moves(file));
+      else this.keeper.lost(String(sha256));
+    }
+  }
+
+  private canBring(): boolean {
+    return this.source.ready() && !this.keeper.resting();
+  }
+
+  /** What is left of the pause after trouble; none when the clock was set back. */
+  private paused(): number {
+    const left = this.pause - this.io.now();
+    return left > PAUSE_MS ? 0 : left;
+  }
+
+  /** Brings one file. False when no other should be tried now. */
+  private async fetch(sha256: string, link: Link): Promise<boolean> {
+    const { signal } = this.ending;
+    // Its file came with a message, and is here no more.
+    if (!link.directPath || !link.mediaKey) {
+      this.set(sha256, 'unavailable');
+      return true;
+    }
+    let file: Buffer;
+    try {
+      const host = this.source.connected().getMediaHost();
+      const stream = await MediaStream.open(messageOf(link, host), {
+        data: { mimetype: null, bytes: null },
+        cancel: signal,
+      });
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream.chunks()) chunks.push(chunk);
+      file = Buffer.concat(chunks);
+    } catch (error) {
+      // A connection that ended says nothing about the file.
+      if (signal.aborted || !this.source.ready()) return false;
+      const { details } = Object(error) as { details?: { reason?: string } };
+      if (
+        ['media-expired', 'media-too-large'].includes(details?.reason ?? '')
+      ) {
+        this.failures = 0;
+        if (this.wanted(sha256)) this.set(sha256, 'unavailable');
+        return true;
+      }
+      if (this.wanted(sha256)) this.later(sha256);
+      if (++this.failures < TROUBLE && httpStatus(error) !== 429) return true;
+      this.failures = 0;
+      this.pause = this.io.now() + PAUSE_MS;
+      return false;
+    }
+    this.failures = 0;
+    // Taken out, or everything was deleted, while it came.
+    if (!this.wanted(sha256)) return true;
+    const animated = moves(file);
+    // Not what the account has under that name.
+    if (sha256Of(file) !== sha256) this.set(sha256, 'unavailable');
+    else if (animated === undefined) this.set(sha256, 'unsupported');
+    else if (await this.keeper.keepFile(sha256, file))
+      this.stored(sha256, animated);
+    else return false;
+    return true;
+  }
+
+  private wanted(sha256: string): boolean {
+    return (
+      this.store.db
+        .prepare(`SELECT 1 FROM favorite_stickers WHERE sha256=? AND ${WANTED}`)
+        .get(sha256) !== undefined
+    );
+  }
+
+  private stored(sha256: string, animated: boolean | undefined): void {
+    if (animated === undefined || hasSound(this.store, sha256)) {
+      this.set(sha256, 'unsupported');
+      return;
+    }
+    this.store.transaction(() => {
+      // Unless a deletion of everything took it meanwhile.
+      this.store.db
+        .prepare(
+          `UPDATE favorite_stickers SET state='stored',animated=?2,attempts=0,next_at=0
+            WHERE sha256=?1 AND sha256 IN (SELECT sha256 FROM media_files)`,
+        )
+        .run(sha256, Number(animated));
+      changed(this.store);
+    });
+  }
+
+  private set(sha256: string, state: State): void {
+    this.store.transaction(() => {
+      this.store.db
+        .prepare('UPDATE favorite_stickers SET state=? WHERE sha256=?')
+        .run(state, sha256);
+      changed(this.store);
+    });
+  }
+
+  private later(sha256: string): void {
+    const attempts =
+      Number(
+        this.store.db
+          .prepare('SELECT attempts FROM favorite_stickers WHERE sha256=?')
+          .get(sha256)?.attempts,
+      ) + 1;
+    const wait = RETRIES[attempts - 1];
+    if (wait === undefined) this.set(sha256, 'unavailable');
+    else
+      this.store.db
+        .prepare(
+          `UPDATE favorite_stickers SET state='queued',attempts=?,next_at=? WHERE sha256=?`,
+        )
+        .run(attempts, this.io.now() + wait, sha256);
+  }
+}
+
+/** The app state has the link and the key of a sticker as a message has them. */
+const messageOf = (
+  { directPath, mediaKey, mimetype }: Link,
+  host: string,
+): WAMessage => ({
+  key: {},
+  message: {
+    stickerMessage: {
+      // Where this account gets its files: without it the SDK takes the general address.
+      url: `https://${host}${directPath}`,
+      directPath,
+      mimetype,
+      mediaKey: Buffer.from(mediaKey ?? '', 'base64'),
+    },
+  },
+});
