@@ -388,10 +388,6 @@ test('a deletion for the account alone goes only to its own devices, and shows o
     await assert.rejects(f.send(remove({ key: 'me-3' })), {
       code: 'KEY_CONFLICT',
     });
-    await assert.rejects(
-      forMe('me-5', 'recent', true, group),
-      refusal('group-not-supported'),
-    );
     await assert.rejects(forMe('me-5', 'recent', true), refusal());
     assert.equal(await f.request('me-5'), null);
     assert.equal(f.patches.length, 4);
@@ -401,7 +397,44 @@ test('a deletion for the account alone goes only to its own devices, and shows o
   }
 });
 
-test('a copy of the message under the other JID of the person goes too', async () => {
+test('in a group the record names the LID of another author, as WhatsApp Web does', async () => {
+  const pnAuthor = '12025550102@s.whatsapp.net';
+  const f = fixture({
+    seed: (store) => {
+      seed(store);
+      store.observeMessage(
+        text(group, 'by-number', { participant: pnAuthor }),
+        false,
+      );
+    },
+  });
+  const forMe = (key: string, id: string, fromMe: boolean) =>
+    f.send(remove({ key, jid: group, target: { id, fromMe }, for: 'me' }));
+  try {
+    await forMe('me-1', 'theirs', false);
+    await forMe('me-2', 'recent', true);
+    assert.deepEqual(
+      f.patches.map(({ index }) => index),
+      [
+        ['deleteMessageForMe', group, 'theirs', '0', bob],
+        ['deleteMessageForMe', group, 'recent', '1', '0'],
+      ],
+    );
+    const deleted = [null, 'deleted', 'messages.delete'];
+    assert.deepEqual(await shown(f, group, 'theirs'), deleted);
+    assert.deepEqual(await shown(f, group), deleted);
+    await assert.rejects(
+      forMe('me-3', 'by-number', false),
+      refusal('incomplete-message-key'),
+    );
+    assert.equal(await f.request('me-3'), null);
+    assert.equal(f.patches.length, 2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('the copy that the record names goes too, under the other JID of the person', async () => {
   // The fixture stores "theirs" under both.
   const f = fixture({
     seed: (store) => {

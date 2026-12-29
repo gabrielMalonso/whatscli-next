@@ -10,6 +10,7 @@ import { contactCard } from './contact-card.js';
 import {
   deletedKey,
   deletionTarget,
+  ownDevicesPatch,
   ownDevicesTarget,
 } from './delete-message.js';
 import { CommandError } from './errors.js';
@@ -328,21 +329,8 @@ export function chatWrites({
             command.key,
             { kind: 'delete-for-me', jid, target },
             () => validateTarget(jid),
-            (_messageId, half, record) =>
-              sendChatPatch(
-                command.key,
-                chatModificationToAppPatch(
-                  {
-                    deleteForMe: {
-                      key: deletedKey(record.target!),
-                      timestamp: find().timestamp,
-                      // Never the file a phone saved in its gallery.
-                      deleteMedia: false,
-                    },
-                  },
-                  half,
-                ),
-              ),
+            (_messageId, half) =>
+              sendChatPatch(command.key, ownDevicesPatch(find(), half)),
             {
               ...sendPreparation,
               target: () => find().target,

@@ -62,10 +62,10 @@ Any client of the socket can receive a file without writing it to its own disk. 
 
 #### Only for the account
 
-- **Request**: the same, with `"for": "me"` and without `waitAckMs`. `target` can also be a message of the other person, of any age. The other person is not told and keeps the message.
+- **Request**: the same, with `"for": "me"` and without `waitAckMs`. `target` can also be another person's message, of any age, with `participant` when a group has the same ID from two people. The other person is not told and keeps the message.
 - **How it goes**: as a `deleteMessageForMe` record in the app state, like `archive` and `read`, not as a message. Files that a phone saved in its gallery are left alone (`deleteMedia: false`).
 - **When it shows here**: once the server's response matches (`appStateResponse.status: "version-matched"`), with `deletion.source: "messages.delete"`. With another response, or none, the message stays. A new key can then ask again: doing it twice changes nothing.
-- **Refusals before anything is recorded**: `group-not-supported`, `not-deletable`, `no-timestamped-message`. In a group the record names the author, in a form this project has not observed yet.
+- **Refusals before anything is recorded**: `not-deletable`, `no-timestamped-message`, and `incomplete-message-key`: in a group the record names another author by LID, and that LID is not recorded.
 
 ## Persistence and evidence
 
