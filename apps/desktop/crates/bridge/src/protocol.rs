@@ -51,6 +51,9 @@ pub enum ReadCommand {
     /// The runtime asks WhatsApp, so it needs its connection.
     Group {
         jid: String,
+        /// Also who is in it. An older runtime ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        members: Option<bool>,
     },
     Messages {
         jid: String,

@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 
 use crate::notices::pins;
 use crate::sending::Mood;
-use crate::{Chat, World, media, pn};
+use crate::{Chat, World, contact, label, media, pn};
+
+const DESCRIPTION: &str = "Balões, vento e *muito* papel crepom 🎈\n\nEncontros aos sábados, às 10h, no farol de chocolate.\nRegras: https://example.com/clube-do-balao";
 
 impl World {
     /// One page of the chats that the request's filters keep, newest first,
@@ -122,14 +124,51 @@ impl World {
         found
     }
 
-    /// Asked of WhatsApp each time, so there is nothing without a connection.
-    pub(crate) fn group(&self, jid: &str) -> Option<Value> {
+    /// Asked of WhatsApp each time, so there is nothing without a connection, or when it refuses.
+    pub(crate) fn group(&self, jid: &str, members: bool) -> Option<Value> {
         let chat = self.chats.iter().find(|chat| chat.jid == jid)?;
-        self.online.then(|| {
-            json!({
-                "jid": jid, "subject": chat.name, "participantCount": 12, "onlyThisAccount": false,
-            })
+        (self.online && self.mood != Mood::Refuse).then(|| {
+            // Only the first one has a description.
+            let description =
+                (chat.name.as_deref() == Some("Clube do Balão")).then_some(DESCRIPTION);
+            let mut group = json!({
+                "jid": jid, "subject": chat.name, "description": description,
+                "participantCount": 12, "onlyThisAccount": false,
+            });
+            if members {
+                group["members"] = self.members();
+            }
+            group
         })
+    }
+
+    /// One of each kind that the runtime can describe, and in no order.
+    fn members(&self) -> Value {
+        let known = |jid: &str| {
+            let chat = self.chats.iter().find(|chat| chat.jid == jid);
+            chat.map_or(Value::Null, |chat| chat.contact.clone())
+        };
+        let mut members: Vec<Value> = [9, 2, 21, 7, 1, 5, 3, 8]
+            .map(|person| pn(self.base + person))
+            .map(|jid| json!({ "jid": jid, "contact": known(&jid) }))
+            .into();
+        members[1]["admin"] = json!("admin");
+        members[3]["admin"] = json!("creator");
+        let own = pn(self.base);
+        let label = label("notify", self.name, &own);
+        members.push(json!({
+            "jid": own, "self": true, "contact": contact(Some(&own), "unknown", vec![label]),
+        }));
+        // By LID: with the number that WhatsApp gives beside it, and with or without a name.
+        let number = pn(self.base + 22);
+        let mut chosen = known(&number);
+        chosen["phone"] = Value::Null;
+        let nothing = contact(None, "unknown", vec![]);
+        let lid = |index: u32| format!("9000{}{index:03}@lid", self.base);
+        members.push(json!({ "jid": lid(22), "pn": number, "contact": chosen }));
+        members.push(json!({ "jid": lid(24), "pn": pn(self.base + 24), "contact": nothing }));
+        members.push(json!({ "jid": lid(1), "contact": nothing }));
+        members.into()
     }
 
     /// What the second person wrote about themselves.

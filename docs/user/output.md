@@ -56,7 +56,7 @@ Always `mimetype`, `bytes` and, for a document, `fileName`. The other fields say
 | `animated: true`  | An animated sticker, or a video that plays as a GIF         |
 | `viewOnce: true`  | A message to be seen once; its content belongs on the phone |
 
-An absent field is unknown or does not apply. A client of the socket can also ask `messages` for the thumbnail and the waveform ([overview](../internals/overview.md#media-over-the-socket)); the CLI never prints them.
+An absent field is unknown or does not apply. A client of the socket can also ask `messages` for the thumbnail and the waveform ([overview](../internals/overview.md#media-over-the-socket)), and for its link preview, location or poll ([cards](../internals/message-content.md#cards-message-cardsts)); the CLI never prints them.
 
 ### Omitted message defaults
 

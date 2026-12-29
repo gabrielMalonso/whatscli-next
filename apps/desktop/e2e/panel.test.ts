@@ -11,7 +11,7 @@ import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
 scenario(
-  'the bar of a chat opens who it is, and a group says how many it has only with a connection',
+  'the bar of a chat opens who it is, and a group says who is in it only with a connection',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
@@ -25,12 +25,53 @@ scenario(
 
     await openChat(page, 'Clube do Balão');
     await page.click('button', 'Clube do Balão');
-    await page.see('12 membros', await page.find('region', 'Dados do grupo'));
+    const group = await page.find('region', 'Dados do grupo');
+    await page.see('Grupo · 12 membros', group);
+    await page.see('Encontros aos sábados', group);
+    // The account, the administrators, the names, a number, and nobody known.
+    const members = await page.run(() =>
+      [
+        ...document
+          .querySelector('ul[aria-label="12 membros"]')!
+          .querySelectorAll('li'),
+      ].map((row) =>
+        [...row.querySelectorAll('bdi, small')]
+          .map((part) => part.textContent)
+          .join(' | '),
+      ),
+    );
+    assert.deepEqual(members, [
+      'Você',
+      'Baronesa Abacate | Admin do grupo',
+      'General Jujuba | Admin do grupo',
+      'Astronauta Pipoca',
+      'Capitão Cenoura',
+      'Engenheiro Girassol',
+      'Homem Biscoito',
+      'Irmãs Tangerina',
+      '~Pipa Vermelha | +1 202 555-0122',
+      '+1 202 555-0121',
+      '+1 202 555-0124',
+      'Contato sem nome',
+    ]);
     await page.click('button', 'Fechar painel');
     await account.order('offline');
     await page.see('sem conexão com o WhatsApp');
     await page.click('button', 'Clube do Balão');
     await page.see('não se sabe quantos membros tem');
+
+    // Back online, it asks again. What it knew before a failure may no longer be so.
+    await account.order('online');
+    await page.see('Grupo · 12 membros');
+    await account.order('offline');
+    await page.see('sem conexão com o WhatsApp');
+    await account.order('refuse');
+    await account.order('online');
+    await page.see('Não foi possível saber quantos membros tem');
+    assert.equal(await page.sees('Admin do grupo'), false);
+    await account.order('normal');
+    await page.click('button', 'Tentar de novo');
+    await page.see('Grupo · 12 membros');
   },
 );
 

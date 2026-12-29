@@ -7,6 +7,7 @@ import {
 } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
 import { isLid, isPn } from './identity.js';
+import { bytesOf, messageCards, thumbnailOf } from './message-cards.js';
 import type { ReceiptTimes } from './message-receipts.js';
 import type { MessagePin, PinNotice } from './store-message-pins.js';
 
@@ -89,16 +90,8 @@ export function isViewOnce(
   });
 }
 
-/** The largest preview sent with a row; WhatsApp's own are a few KiB. */
+/** The largest preview sent with a file; WhatsApp's own are a few KiB. */
 const MAX_THUMBNAIL_BYTES = 32 * 1024;
-
-/** Bytes as the SDK gives them, or as its protobufs store them in JSON. */
-function bytesOf(value: unknown): Buffer | undefined {
-  if (value instanceof Uint8Array && value.length) return Buffer.from(value);
-  return typeof value === 'string' && value
-    ? Buffer.from(value, 'base64')
-    : undefined;
-}
 
 /**
  * What a client needs to lay the media out before downloading it. Each field is present only
@@ -128,17 +121,16 @@ function mediaDetails(
     viewOnce: viewOnce || undefined,
   };
   const shown = preview && !viewOnce;
-  const thumbnail = shown
-    ? (bytesOf(media.jpegThumbnail) ?? bytesOf(media.pngThumbnail))
-    : undefined;
   const waveform = shown ? bytesOf(media.waveform) : undefined;
   return Object.fromEntries(
     Object.entries({
       ...details,
-      thumbnail:
-        thumbnail && thumbnail.length <= MAX_THUMBNAIL_BYTES
-          ? thumbnail.toString('base64')
-          : undefined,
+      thumbnail: shown
+        ? thumbnailOf(
+            bytesOf(media.jpegThumbnail) ?? media.pngThumbnail,
+            MAX_THUMBNAIL_BYTES,
+          )
+        : undefined,
       waveform:
         waveform && waveform.length <= 256
           ? waveform.toString('base64')
@@ -412,7 +404,7 @@ export function messageOutput(
     pinned?: MessagePin | undefined;
     /** The account starred it. */
     starred?: boolean;
-    /** Also the thumbnail and the waveform, which only a screen needs. */
+    /** Also the thumbnail, the waveform and the cards, which only a screen needs. */
     mediaPreview?: boolean;
   } = {},
 ) {
@@ -424,6 +416,7 @@ export function messageOutput(
   const content = deletion.source
     ? undefined
     : normalizeMessageContent(options.edit?.content ?? message.message);
+  const viewOnce = isViewOnce(options.edit?.content ?? message.message);
   const forwarded = contextOf(content);
   const media =
     content?.documentMessage ??
@@ -470,13 +463,10 @@ export function messageOutput(
           mimetype: media.mimetype ?? null,
           fileName: 'fileName' in media ? (media.fileName ?? null) : null,
           bytes: byteCount(media.fileLength),
-          ...mediaDetails(
-            media,
-            isViewOnce(options.edit?.content ?? message.message),
-            options.mediaPreview === true,
-          ),
+          ...mediaDetails(media, viewOnce, options.mediaPreview === true),
         }
       : null,
+    ...(options.mediaPreview && !viewOnce ? messageCards(content) : {}),
     reactions: options.reactions ?? [],
     // Only what was observed of an own message: people in a group, times in a direct chat.
     ...(options.receipts ? { receipts: options.receipts } : {}),

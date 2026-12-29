@@ -209,6 +209,8 @@ scenario(
     const page = await world.open();
     await page.resize(960, 900);
     const [account, other] = world.accounts;
+    // The list draws only some rows until it knows its new height.
+    await until('six rows', async () => (await top(page, 6)).length === 6);
     const before = await top(page, 6);
     await account.order('pinned Clube');
     await account.order('pin Capitão');
