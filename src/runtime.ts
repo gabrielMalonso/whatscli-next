@@ -897,6 +897,7 @@ export function createRuntime(
           const rows = store.messageViews(messages, {
             mediaPreview: include.includes('media-preview'),
           });
+          media.pictures.meet(rows.map(({ participant }) => participant));
           return include.includes('receipt-people')
             ? store.messageReceipts.withPeople(rows)
             : rows;
@@ -952,7 +953,9 @@ export function createRuntime(
       case 'group': {
         const { me } = auth.state.creds;
         const view = await groupView(connected(), store, me, command);
-        media.pictures.meet(view.members);
+        media.pictures.meet(
+          (view.members ?? []).flatMap(({ jid, pn }) => [jid, pn]),
+        );
         return view;
       }
       case 'profile-pictures':

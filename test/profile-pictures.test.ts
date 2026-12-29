@@ -470,6 +470,18 @@ test('a removal under one JID of a proven person erases the copy asked under the
   assert.equal((await f.one(pn)).state, 'none');
 });
 
+test('a picture taken off before both JIDs were proven to be one person does not come back', async () => {
+  const f = runtime();
+  await f.bring(pn);
+  f.advance(SECOND);
+  f.notice(lid, 'removed');
+  f.ev.emit('lid-mapping.update', { pn, lid });
+  assert.equal((await f.one(pn)).state, 'none');
+  assert.deepEqual(f.files(), []);
+  f.notice(lid, 'changed');
+  assert.equal((await f.one(pn)).state, 'unknown');
+});
+
 test('two people with the same picture share a file until neither has it', async () => {
   const f = runtime();
   f.state.file = () => new Response(new Uint8Array(jpeg('same')));
@@ -482,8 +494,24 @@ test('two people with the same picture share a file until neither has it', async
   assert.deepEqual(f.files(), []);
 });
 
-test('a stranger is never looked up; a member of a group a client read is', async () => {
-  const f = runtime();
+test('a stranger is never looked up; a member or author that a client read of is', async () => {
+  const author = '900000000000206@lid';
+  const f = runtime({
+    seed: (store) =>
+      store.observeMessage(
+        {
+          key: {
+            remoteJid: group,
+            id: 'theirs',
+            fromMe: false,
+            participant: author,
+          },
+          messageTimestamp: 1_700_000_000,
+          message: { conversation: 'Fictional words' },
+        },
+        false,
+      ),
+  });
   assert.deepEqual(await f.ask(stranger, silent), {
     pictures: [
       { jid: stranger, state: 'unknown', reason: 'not-observed' },
@@ -493,7 +521,14 @@ test('a stranger is never looked up; a member of a group a client read is', asyn
   });
   await f.live.execute({ command: 'group', jid: group, members: true });
   await f.bring(silent);
-  assert.deepEqual(f.asked, [silent]);
+  await f.live.execute({
+    command: 'messages',
+    jid: group,
+    limit: 20,
+    offset: 0,
+  });
+  await f.bring(author);
+  assert.deepEqual(f.asked, [silent, author]);
 });
 
 test('media delete-all erases the pictures too, and a wrong number erases nothing', async () => {

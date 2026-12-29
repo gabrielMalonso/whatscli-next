@@ -102,8 +102,8 @@ export class ProfilePictures {
   private readonly retries = new Map<string, number>();
   private trouble = { failures: 0, rests: 0 };
   private rest: { paused: Paused; until: number; length: number } | undefined;
-  /** Who a client saw in a group. A silent member has no chat nor contact here. */
-  private readonly members = new Set<string>();
+  /** Who a client saw in a group, as a member or author: they may have no chat nor contact here. */
+  private readonly met = new Set<string>();
 
   constructor(
     private readonly store: Store,
@@ -126,10 +126,9 @@ export class ProfilePictures {
     return clean;
   }
 
-  /** The members of a group, as WhatsApp just told them to a client. */
-  meet(members: readonly { jid: string | null; pn?: string }[] = []): void {
-    for (const { jid, pn } of members)
-      for (const one of [jid, pn]) if (one) this.members.add(one);
+  /** Members and authors, as a client was just told of them. */
+  meet(jids: readonly (string | null | undefined)[]): void {
+    for (const jid of jids) if (jid) this.met.add(jid);
   }
 
   /** What is here now. What is not, or is too old, is asked of WhatsApp for a later call. */
@@ -259,7 +258,7 @@ export class ProfilePictures {
   private observed(halves: string[]): boolean {
     return halves.some(
       (jid) =>
-        this.members.has(jid) ||
+        this.met.has(jid) ||
         this.store.db
           .prepare(
             `SELECT 1 WHERE EXISTS (SELECT 1 FROM chats WHERE jid=?1)
@@ -388,9 +387,12 @@ export class ProfilePictures {
     this.rest = { paused, until: this.io.now() + length, length };
   }
 
-  /** The last answer about either JID of a person. */
+  /**
+   * The last answer about either JID of a person. An older one, from before both were known to
+   * be of the same person, goes: its picture may have been taken off since.
+   */
   private row(halves: string[]): Row | undefined {
-    return halves
+    const [last, ...older] = halves
       .flatMap((jid) => {
         const row = this.store.db
           .prepare('SELECT * FROM profile_pictures WHERE jid=?')
@@ -398,6 +400,7 @@ export class ProfilePictures {
         return row
           ? [
               {
+                jid,
                 sha256: row.sha256 === null ? null : String(row.sha256),
                 at: Number(row.observed_at),
                 changed: Boolean(row.changed),
@@ -405,7 +408,12 @@ export class ProfilePictures {
             ]
           : [];
       })
-      .sort((a, b) => b.at - a.at)[0];
+      .sort((a, b) => b.at - a.at);
+    for (const { jid, sha256 } of older) {
+      this.run('DELETE FROM profile_pictures WHERE jid=?', jid);
+      if (sha256 && !this.named(sha256)) this.unlink(sha256);
+    }
+    return last;
   }
 
   /** Replaces what is known under both JIDs, and stays under the one WhatsApp was asked for. */

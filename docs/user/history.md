@@ -24,7 +24,7 @@ Asks WhatsApp each time, so it needs a connection, and records nothing of the an
 - `admin`: `"creator"` or `"admin"`; absent for the others. `self: true` is the account itself.
 - `contact`: the [contact summary](identity.md#contact-summary), only from what the account already knew. A `name` label is a saved contact, and `notify` is the name that the person chose, which WhatsApp shows with `~`. The labels of `pn` are included too, with their `jid`. When `pn` contradicts a proven mapping of either address, `mapping` is `"conflict"`, `phone` is `null`, and only the labels of `jid` itself are there. `null` when `jid` is not a number or a LID.
 
-With `--members`, the runtime remembers the JIDs of the members in memory, until it stops, so that a client of its socket can ask for their [profile pictures](../internals/overview.md#profile-pictures).
+With `--members`, the runtime remembers the JIDs of the members in memory, as it does those of the authors in `messages`, until it stops, so that a client of its socket can ask for their [profile pictures](../internals/overview.md#profile-pictures).
 
 A member with only a `jid` has no known name or number: never read a number out of a LID.
 
