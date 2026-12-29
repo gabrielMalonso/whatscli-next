@@ -57,14 +57,14 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 ## Forwarding
 
-"Encaminhar", in the menu of a message, opens a window to choose up to five chats, as WhatsApp does, and optionally write a text. `src/forward` holds it; the bridge asks the runtime for [`forward`](../../../docs/internals/overview.md), which sends the stored content again with a new message ID.
+"Encaminhar", in the menu of a message, chooses it and shows a box beside each of the others, as WhatsApp does. A bar in place of the text box counts them; its arrow opens a window to choose up to five chats and optionally write a text. Escape or the cross ends the choice, and the draft is still in the text box. `src/forward` holds it; the bridge asks the runtime for [`forward`](../../../docs/internals/overview.md), which sends the stored content again with a new message ID.
 
 - **Only the account of the message.** The window lists its chats and no others, also in "Todas", where it says which account that is. The recent chats come first; a search goes through all of them, by name or number, also the archived ones. Channels and status posts are not there: nobody writes to them from here.
 - **Nothing leaves before the send button**, or Enter in the text. Closing the window forgets what was chosen.
-- **Each chat is an action of its own**, with its own key, one after another. The text goes as a normal message, after the forwarded one and only when that one was sent.
-- **Three ends, as for a text**: forwarded; not forwarded, with the reason; or not confirmed. The last is asked about by its key when the account changes, and never sent again. One chat that fails does not stop the others. A text that did not go is quoted in the notice, so it is not lost.
-- **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. An older runtime does not know the command: the notice says to update it, and nothing was sent.
-- A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app midway leaves the chats not yet asked for without the message, and nothing says so later.
+- **Each message to each chat is an action of its own**, with its own key, one after another. The messages go in the order of the conversation, not in that of the clicks, and one deleted meanwhile does not go. The text goes as a normal message, after them and only when all of them were sent.
+- **Three ends, as for a text**: forwarded; not forwarded, with the reason; or not confirmed. The last is asked about by its key when the account changes, and never sent again. One that fails does not stop the others, and the notice says how many of them it was. After one that is not confirmed the next still go, so that one can arrive later than they do. A text that did not go is quoted in the notice, so it is not lost.
+- **Not offered** for stickers, contacts, polls, places, what can be seen only once, deleted messages, and own ones that did not leave: the runtime would refuse them. They can be chosen beside others, and then the arrow is off and the bar says why. An older runtime does not know the command: the notice says to update it, and nothing was sent.
+- A file can take a while, because the runtime may have to bring it and send it up again. "Encaminhando…" stays below the list, and texts do not wait for it. The app waits up to 160 seconds for each chat before it says that it is not confirmed. Closing the app is held once while something waits its turn; closing again leaves the chats not yet asked for without the message, and nothing says so later.
 
 ## Photos, videos, audio and documents
 
