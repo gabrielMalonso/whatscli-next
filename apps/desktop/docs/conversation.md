@@ -23,6 +23,16 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
 - A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting and reacting use, and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
 
+## The panel
+
+A click on the bar of a chat opens a panel beside it, and the magnifying glass there opens the search inside the chat (`src/panel`). Below 720 px for both, the panel covers the conversation, whose text box then takes no keys. Esc or the X closes it. It only reads, and marks nothing.
+
+- **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
+- **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
+- **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
+
+What the runtime does not give is not there: photos of people, groups in common, and changing anything.
+
 ## Writing
 
 `Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.

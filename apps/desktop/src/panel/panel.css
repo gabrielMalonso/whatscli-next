@@ -96,18 +96,19 @@
     padding: 0 var(--space-large) var(--space-large);
   }
 
-  dl {
+  .about {
     padding: var(--space-large);
     border-top: var(--separator) solid var(--line);
     user-select: text;
   }
 
-  dt {
+  h4 {
     color: var(--text-soft);
     font-size: var(--font-size-small);
+    font-weight: var(--font-weight);
   }
 
-  dd {
+  .about p {
     white-space: pre-line;
   }
 

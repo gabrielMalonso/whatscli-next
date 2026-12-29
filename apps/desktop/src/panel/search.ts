@@ -7,10 +7,10 @@ import { graphemes, oneLine } from '../list/text.ts';
 
 const page = 50;
 /** As in the search of the list. */
-export const searchMinimum = 2;
+const searchMinimum = 2;
 const typingPause = 200;
 
-export type Hit = { key: string; brief: Brief; text: string };
+type Hit = { key: string; brief: Brief; text: string };
 export type SearchView = {
   /** As written. */
   typed: string;

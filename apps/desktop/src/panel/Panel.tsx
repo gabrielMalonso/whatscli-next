@@ -121,10 +121,10 @@ function Details({
           )}
         </div>
         {about && (
-          <dl>
-            <dt>Recado</dt>
-            <dd dir="auto">{about}</dd>
-          </dl>
+          <div className="about">
+            <h4>Recado</h4>
+            <p dir="auto">{about}</p>
+          </div>
         )}
       </div>
     </Frame>
