@@ -59,10 +59,12 @@ export function Sound({ message }: { message: Message }) {
   const time = playing?.time ?? 0;
   const failed = file?.state === 'failed';
   const loading = playing?.playing && file?.state === 'waiting';
+  const unheard = voice && known === false;
+  const idle = failed || broken;
   return (
     <div
       ref={box}
-      className={voice && known === false ? 'audio unheard' : 'audio'}
+      className={unheard ? 'audio unheard' : 'audio'}
       role="group"
       aria-label={nameOf(voice, known)}
     >
@@ -94,10 +96,11 @@ export function Sound({ message }: { message: Message }) {
       <div className="controls">
         <button
           type="button"
-          className="play"
+          // Not heard, it is full of color, as the one that sends.
+          className={unheard && !idle ? 'play' : 'play only-icon'}
           aria-label={playing?.playing ? 'Pausar' : 'Tocar'}
           title={playing?.playing ? 'Pausar' : 'Tocar'}
-          disabled={failed || broken}
+          disabled={idle}
           onClick={(event) => {
             focusPlay(event);
             toggle();

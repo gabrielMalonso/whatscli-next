@@ -88,12 +88,6 @@
     padding: var(--space);
     border: 0;
     border-radius: var(--radius-small);
-    background: none;
-    color: var(--text-soft);
-  }
-
-  header button:hover {
-    color: var(--text);
   }
 
   /* Loose over the window, as the conversation. */
@@ -413,7 +407,7 @@
     background: var(--hover);
   }
 
-  .option button:has(> .icon:only-child) {
+  .option .only-icon {
     display: flex;
     padding: var(--space);
   }
@@ -432,13 +426,8 @@
       text-align: center;
     }
 
-    .option & button {
+    button {
       border: 0;
-      background: none;
-    }
-
-    .option & button:not([aria-disabled='true']):hover {
-      background: var(--selected);
     }
 
     [aria-disabled='true'] {

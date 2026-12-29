@@ -30,11 +30,22 @@ export function Frame({
     <section ref={panel} className="panel" aria-label={name}>
       <header>
         {onBack && (
-          <button ref={back} type="button" aria-label="Voltar" onClick={onBack}>
+          <button
+            ref={back}
+            type="button"
+            className="only-icon"
+            aria-label="Voltar"
+            onClick={onBack}
+          >
             <Icon name="back" />
           </button>
         )}
-        <button type="button" aria-label="Fechar painel" onClick={onClose}>
+        <button
+          type="button"
+          className="only-icon"
+          aria-label="Fechar painel"
+          onClick={onClose}
+        >
           <Icon name="close" />
         </button>
         <h2>{name}</h2>

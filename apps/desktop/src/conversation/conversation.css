@@ -74,10 +74,6 @@
     border-radius: var(--radius-full);
   }
 
-  > header .find:hover {
-    background: var(--hover);
-  }
-
   .unnamed,
   .detail {
     color: var(--text-soft);
@@ -186,6 +182,9 @@
     width: var(--to-end);
     height: var(--to-end);
     padding: 0;
+    /* Over the messages. */
+    --plate: var(--surface);
+    --rim: var(--line);
     box-shadow: var(--menu-shadow);
   }
 
@@ -302,6 +301,8 @@
     border-radius: var(--radius-medium);
     background: var(--incoming);
     overflow-wrap: anywhere;
+    /* Of the buttons in it: see .only-icon. */
+    --resting: var(--message-soft);
   }
 
   .own .bubble,
@@ -524,8 +525,6 @@
     margin-left: calc(var(--space) / 2);
     display: flex;
     padding: var(--space);
-    border-color: transparent;
-    background: none;
     opacity: 0;
   }
 

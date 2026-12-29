@@ -50,6 +50,7 @@ function Leaving({ item, shipping }: Of) {
       {step !== 'whole' && (
         <button
           type="button"
+          className="only-icon"
           aria-label="Cancelar"
           onClick={() => shipping.cancel(key)}
         >

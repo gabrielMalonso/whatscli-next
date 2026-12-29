@@ -318,7 +318,9 @@ function Chats({
         <button
           ref={back}
           type="button"
-          className={opened && panel ? 'back with-panel' : 'back'}
+          className={
+            opened && panel ? 'back only-icon with-panel' : 'back only-icon'
+          }
           aria-label="Voltar"
           onClick={toList}
         >
@@ -591,7 +593,7 @@ export function App({
         ))}
         <button
           type="button"
-          className="account"
+          className="account only-icon"
           title="Adicionar conta"
           onClick={onAdd}
         >
@@ -599,7 +601,7 @@ export function App({
         </button>
         <button
           type="button"
-          className="account gear"
+          className="account gear only-icon"
           title="Configurações"
           aria-current={settings}
           // The keyboard stays where it was, to go back there.

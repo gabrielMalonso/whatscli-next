@@ -672,7 +672,12 @@ function Heading({
   return (
     <header>
       {starred && (
-        <button type="button" aria-label="Voltar às conversas" onClick={onBack}>
+        <button
+          type="button"
+          className="only-icon"
+          aria-label="Voltar às conversas"
+          onClick={onBack}
+        >
           <Icon name="back" />
         </button>
       )}
@@ -710,6 +715,7 @@ function Heading({
       </div>
       <button
         type="button"
+        className="only-icon"
         aria-label="Buscar"
         title={`Buscar (${command}K)`}
         disabled={recording}
@@ -722,6 +728,7 @@ function Heading({
       {!starred && (
         <button
           type="button"
+          className="only-icon"
           aria-label="Mais opções"
           title="Mais opções"
           {...opens('menu')}

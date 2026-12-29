@@ -63,7 +63,7 @@ export function PinnedBar({
       </button>
       <button
         type="button"
-        className="open"
+        className="open only-icon"
         aria-label="Abrir menu da mensagem fixada"
         {...opens('menu')}
         onClick={(event) => onMenu(message, below(event.currentTarget))}

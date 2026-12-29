@@ -361,7 +361,7 @@ export class Scroller extends Component<Props, State> {
         {leftAt !== null && (
           <button
             type="button"
-            className="to-end"
+            className="to-end only-icon"
             aria-label={toEnd}
             title={toEnd}
             onClick={this.toEnd}

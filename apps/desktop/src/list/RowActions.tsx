@@ -44,6 +44,7 @@ export function RowActions({
   ) => (
     <button
       type="button"
+      className="only-icon"
       title={label}
       aria-label={label}
       {...(menu && opens('menu'))}

@@ -310,6 +310,7 @@ function Search({
         {typed && (
           <button
             type="button"
+            className="only-icon"
             aria-label="Limpar busca"
             onClick={() => {
               search.write('');

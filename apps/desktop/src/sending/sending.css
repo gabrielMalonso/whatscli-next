@@ -22,8 +22,6 @@
     width: var(--control);
     height: var(--control);
     padding: 0;
-    border-color: transparent;
-    background: none;
   }
 
   /* The files are over the chat, not over this. */
@@ -132,10 +130,13 @@
 
   .files .take-out {
     top: calc(var(--space) / 2);
+    --plate: var(--over-photo);
+    --resting: var(--message-soft);
   }
 
-  .files .take-out:hover {
-    background: var(--background);
+  .files button.one {
+    --plate: var(--incoming);
+    --rim: var(--line);
   }
 
   .files .risk {
