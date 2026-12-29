@@ -81,6 +81,9 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS message_text_order ON message_text(timestamp);
     CREATE INDEX IF NOT EXISTS message_text_jid_order ON message_text(jid,timestamp);
+    CREATE TABLE IF NOT EXISTS group_receipts (
+      jid TEXT NOT NULL, id TEXT NOT NULL, person TEXT NOT NULL, read INTEGER NOT NULL, PRIMARY KEY(jid,id,person)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS media_files (
       sha256 TEXT PRIMARY KEY, bytes INTEGER NOT NULL, stored_at INTEGER NOT NULL
     );

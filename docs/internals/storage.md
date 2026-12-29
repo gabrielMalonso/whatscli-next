@@ -10,6 +10,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-chats.ts`: what is answered about a chat: the half that answers, its pending or accepted state, and the `chats` list. It writes nothing.
 - `store-unread.ts`, `store-unread-journal.ts`: the number of unread messages, and what an older build's journal says about it.
 - `store-own-send.ts`: the activity of this CLI's own sends.
+- `group-receipts.ts`: who received and read an own message in a group.
 - `store-sql.ts`: SQL that the listings share.
 - `store-schema.ts`: table/index DDL and the `PRAGMA user_version=1` check.
 - `store-types.ts`: shared public/internal projection types.
@@ -27,6 +28,7 @@ The classes in these files receive only the functions they need, never the `Stor
 - **`message_reaction_target`**: partial expression index on `(jid, target message ID)` matching `REACTION_TARGET` in `store-schema.ts` for fast reaction lookup without scanning the chat.
 - **`request_message_id`**: indexes message IDs inside immutable request JSON for receipt matching.
 - **Activity of own sends** (`src/store-own-send.ts`): applied when the accepted message is stored, or when the evidence arrives after it. `group-send-receipt/<jid> <id>` keeps a group receipt that came before the SDK's return; the entry stays if the send then fails. Evidence older than the chat's deletion moves nothing. Nor does a send to a chat that has no row yet: the chat stays without activity until its next message. A deletion by a build that did not store `chat-deleted-through` is not known to the fill. `OwnSendActivity.fill` applies it once, at start and after the unread seed, to sends older builds left with recorded acceptance or a journaled `participant-receipts` entry. It only raises activity, journals `own-send-activity-filled` `{sends, chats}` or `own-send-activity-fill-failed`, and does not keep the earlier values.
+- **`group_receipts(jid, id, person, read)`** (`src/group-receipts.ts`): one row for each person seen to receive an own group message; `read` never goes back to `0`. It has no names and no times. Receipts journaled by older builds are not brought in, and neither are those inside a history snapshot.
 - **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
