@@ -225,6 +225,22 @@ export class Page {
     });
   }
 
+  /**
+   * The key that ends an accent, as WebKit on a Mac sends it: only the 229 tells that it was not
+   * for the app. The driver composes nothing, so this is made by hand. Says whether the app took it.
+   */
+  endAccent(key: 'Enter' | 'ArrowDown'): Promise<boolean> {
+    return this.run((key) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, 'keyCode', { value: 229 });
+      return !document.activeElement!.dispatchEvent(event);
+    }, key);
+  }
+
   /** Turns the mouse wheel over an element: down, or up when negative. */
   async wheel(over: Element, pixels: number): Promise<void> {
     // The driver turns it by the difference from the last time: the same number again is

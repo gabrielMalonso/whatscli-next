@@ -53,6 +53,8 @@ scenario(
     dialog = await forward(page, 'O mapa está na gaveta');
     // The search has the keyboard, and what was chosen stays chosen.
     await page.type('marmota');
+    // The arrow that ends an accent does not leave the search.
+    assert.equal(await page.endAccent('ArrowDown'), false);
     await page.click('checkbox', /^Dona Marmota/, dialog);
     await page.click('textbox', 'Pesquisar conversas', dialog);
     await page.press('Control', 'a');

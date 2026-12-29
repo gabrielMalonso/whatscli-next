@@ -4,6 +4,7 @@ import { editable } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import type { ChatAddress } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
+import { composing } from '../conversation/typing.ts';
 import { tooLong } from '../conversation/writing.ts';
 import { Icon } from '../list/icons.tsx';
 import { written } from './written.ts';
@@ -82,8 +83,7 @@ export function Editing({
   const onKeyDown = (event: KeyboardEvent) => {
     const { key, shiftKey, ctrlKey, altKey, metaKey } = event;
     if (key !== 'Enter' || shiftKey || ctrlKey || altKey || metaKey) return;
-    // 229 is a key that belongs to an accent or another input method still being typed.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (composing(event.nativeEvent)) return;
     event.preventDefault();
     if (!event.repeat) save();
   };
