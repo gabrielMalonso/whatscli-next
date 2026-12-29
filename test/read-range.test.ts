@@ -11,8 +11,9 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { appStateSeam, patchIntent } from './fixtures/app-state.js';
 
-// read/unread cite the range WhatsApp Web builds (constructMessageRange), or
-// WhatsApp Web discards the mark. All chats, IDs and times are fictional.
+// read/unread cite the range WhatsApp Web builds (constructMessageRange), and
+// archive one that encloses it, or WhatsApp Web discards the change. All chats,
+// IDs and times are fictional.
 
 const jid = '200000000000201@lid';
 const group = '120363000000000201@g.us';
@@ -42,7 +43,8 @@ const encloses = (x: Range, y: Range): boolean =>
  * What WhatsApp Web does with a received mark against its local range: it
  * applies an equal range or one that encloses its own, discards one its own
  * range encloses (read=true then applies only to a chat marked -1), and
- * keeps any other as an orphan until the missing messages arrive.
+ * keeps any other as an orphan until the missing messages arrive. An archive
+ * is only sure to apply in the first case.
  */
 const webOutcome = (received: Range, local: Range) =>
   encloses(received, local)
@@ -54,7 +56,9 @@ const webOutcome = (received: Range, local: Range) =>
 /** WhatsApp Web's own range, from messages with the server's timestamps. */
 const webRange = (messages: Entry[]): Range => {
   const incoming = messages.filter((entry) => !entry.fromMe);
-  const last = Math.max(...incoming.map((entry) => entry.timestamp));
+  const last = Math.max(
+    ...(incoming.length ? incoming : messages).map((entry) => entry.timestamp),
+  );
   return {
     last,
     messages: messages.filter((entry) =>
@@ -192,14 +196,13 @@ test('two replies stored a second apart both enter the range, so WhatsApp Web ap
       );
       assert.equal(webOutcome(range, web), 'applied');
     }
-    // The newest-second boundary the CLI sent before (archive still sends
-    // it) cites only reply-2, and WhatsApp Web discards it.
-    const boundary = await f.mark('archive', true);
-    assert.deepEqual(boundary, {
+    // The newest second alone, which the CLI sent before, cites only reply-2,
+    // and WhatsApp Web discards it.
+    const newestSecond: Range = {
       last: T + 1,
       messages: [{ id: 'reply-2', fromMe: true, timestamp: T + 1 }],
-    });
-    assert.equal(webOutcome(boundary, web), 'discarded');
+    };
+    assert.equal(webOutcome(newestSecond, web), 'discarded');
   } finally {
     await f.close();
   }
@@ -412,6 +415,8 @@ test('a range lists the newest first, and what a read leaves out past 1000 is th
     assert.deepEqual(listed(store.chatArchiveRange(jid)), [
       'own-last',
       'own-999',
+      'own-998',
+      'own-997',
     ]);
   } finally {
     store.close();
@@ -478,6 +483,159 @@ test('reactions, envelopes and system stubs stay out; undecryptable messages cou
     const range = await f.mark('mark-read', true);
     assert.equal(range.last, T - 10);
     assert.deepEqual(ids(range), ['in-ciphertext', 'own-ciphertext', 'reply']);
+  } finally {
+    await f.close();
+  }
+});
+
+const own = (id: string, timestamp: number): Entry => ({
+  id,
+  fromMe: true,
+  timestamp,
+});
+const incoming = (id: string, timestamp: number): Entry => ({
+  id,
+  fromMe: false,
+  timestamp,
+});
+
+for (const [name, stored, web, last, cited, outcome] of [
+  [
+    'two own sends in a row, the first stored a second early',
+    [own('a', T - 1), own('b', T)],
+    [own('a', T), own('b', T)],
+    T,
+    ['a', 'b'],
+    'applied',
+  ],
+  [
+    'two own sends in a row, both stored a second early',
+    [own('a', T - 1), own('b', T - 1)],
+    [own('a', T), own('b', T)],
+    T - 1,
+    ['a', 'b'],
+    'applied',
+  ],
+  [
+    'an own send that the CLI does not have',
+    [own('b', T - 1)],
+    [own('a', T), own('b', T)],
+    T - 1,
+    ['b'],
+    'discarded',
+  ],
+  [
+    'an older own message that WhatsApp Web has too',
+    [own('older', T - 2), own('b', T)],
+    [own('older', T - 2), own('b', T)],
+    T,
+    ['b', 'older'],
+    'applied',
+  ],
+  [
+    'an older own message that WhatsApp Web does not have',
+    [own('older', T - 2), own('b', T)],
+    [own('b', T)],
+    T,
+    ['b', 'older'],
+    'applied',
+  ],
+  [
+    'an own message past the margin',
+    [own('older', T - 3), own('b', T)],
+    [own('older', T - 3), own('b', T)],
+    T,
+    ['b'],
+    'applied',
+  ],
+  [
+    'an own send stored a second before an incoming message of its second',
+    [own('b', T - 1), incoming('i', T)],
+    [incoming('i', T), own('b', T)],
+    T,
+    ['b', 'i'],
+    'applied',
+  ],
+  [
+    'an own send before a later incoming message',
+    [own('b', T + 4), incoming('i', T + 5)],
+    [own('b', T + 4), incoming('i', T + 5)],
+    T + 5,
+    ['b', 'i'],
+    'applied',
+  ],
+  [
+    'an older incoming message inside the margin stays out',
+    [incoming('i', T - 1), own('b', T)],
+    [incoming('i', T - 1), own('b', T)],
+    T,
+    ['b'],
+    'applied',
+  ],
+  [
+    'an incoming message that the CLI does not have',
+    [own('b', T)],
+    [own('b', T), incoming('i', T + 5)],
+    T,
+    ['b'],
+    'discarded',
+  ],
+] as [string, Entry[], Entry[], number, string[], string][]) {
+  test(`archive range: ${name}`, async () => {
+    const f = fixture(
+      jid,
+      stored.map(({ id, fromMe, timestamp }) => text(id, fromMe, timestamp)),
+    );
+    try {
+      for (const value of [true, false]) {
+        const range = await f.mark('archive', value);
+        assert.equal(range.last, last);
+        assert.deepEqual(ids(range), cited);
+        // WhatsApp Web applies any unarchive, without a comparison.
+        if (value) assert.equal(webOutcome(range, webRange(web)), outcome);
+      }
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+test('only own messages of the chat enter an archive through the margin, and none makes it refused', async () => {
+  const f = fixture(group, [
+    // Refused in the newest second; here it stays out.
+    text('g-anonymous', false, T - 1),
+    { ...text('g-own', true, T - 1), participant: 'fictional-not-a-jid' },
+    {
+      key: { id: 'g-own-ciphertext', fromMe: true },
+      messageTimestamp: T - 1,
+      messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
+    },
+    {
+      ...text('g-own-failed', true, T - 1),
+      status: proto.WebMessageInfo.Status.ERROR,
+    },
+    {
+      key: { id: 'g-own-stub', fromMe: true },
+      messageTimestamp: T - 1,
+      messageStubType: proto.WebMessageInfo.StubType.E2E_ENCRYPTED,
+    },
+    text('g-own-reaction', true, T - 1, {
+      message: {
+        reactionMessage: {
+          key: { remoteJid: group, id: 'g-own', fromMe: true },
+          text: '👍',
+        },
+      },
+    }),
+    text('g-last', true, T),
+  ]);
+  try {
+    assert.deepEqual(ids(await f.mark('archive', true)), [
+      'g-last',
+      'g-own',
+      'g-own-ciphertext',
+      'g-own-failed',
+    ]);
   } finally {
     await f.close();
   }

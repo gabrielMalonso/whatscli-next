@@ -8,7 +8,7 @@ import type { StoredMessages } from './store-messages.js';
 import type { StoreRecords } from './store-types.js';
 
 /**
- * Own messages stored up to this many seconds before a read range's boundary
+ * Own messages stored up to this many seconds before a range's boundary
  * also enter it: the CLI stores its send clock, which can trail the server
  * stamp other devices see by a second.
  */
@@ -52,12 +52,26 @@ export class MessageRanges {
 
   /**
    * The message range of an `archive` patch: every message of the newest
-   * second. The SDK sends a ready range unchecked, so an incoming group
-   * message without an author is refused here; the caller refuses a chat
-   * without a timestamped message.
+   * second, and the own ones up to `OWN_CLOCK_MARGIN_SECONDS` before it.
+   * WhatsApp Web ignores an archive that leaves out a message it has in that
+   * second, where the server may have put an own one that we stored earlier.
+   * The SDK sends a ready range unchecked, so an incoming group message
+   * without an author is refused here; the caller refuses a chat without a
+   * timestamped message.
    */
   chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
-    const messages = this.chatMutationMessages(jid).map((message) => {
+    const newest = this.chatMutationMessages(jid);
+    const last = toNumber(newest[0]?.messageTimestamp ?? 0);
+    const ownBefore = this.store
+      .statement(
+        `SELECT json FROM messages WHERE jid=? AND from_me=1
+          AND timestamp>=? AND timestamp<?
+          ORDER BY timestamp DESC,rowid DESC`,
+      )
+      .all(jid, last - OWN_CLOCK_MARGIN_SECONDS, last)
+      .map((row) => decodeMessage(String(row.json)))
+      .filter(isOwnRangeMessage);
+    const messages = [...newest, ...ownBefore].map((message) => {
       const { key } = message;
       // History sync can carry a group author only on the message.
       const participant =
