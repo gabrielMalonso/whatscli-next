@@ -1,11 +1,13 @@
 //! The runtimes of this computer that the app turns on, and turns off again. It turns off only
-//! what it turned on: a runtime of an agent, of a terminal or of a supervisor is never its own.
+//! what it turned on: a runtime of an agent, of a terminal or of a supervisor is never its own, but
+//! in the directory that the app chose for an account that is being added.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::time::{sleep, timeout};
 
@@ -28,11 +30,20 @@ const UNLINK: Duration = Duration::from_secs(30);
 /// All that the app may ask of a runtime to turn it on and off, apart from what it reads and
 /// does in the chats. The interface can reach none of them by name.
 #[derive(Serialize)]
-#[serde(tag = "command", rename_all = "lowercase")]
-enum PowerCommand<'a> {
+#[serde(tag = "command", rename_all = "kebab-case")]
+pub(crate) enum PowerCommand<'a> {
     Status,
     Stop,
-    Unlink { phone: &'a str },
+    Unlink {
+        phone: &'a str,
+    },
+    /// The image itself, and no file. An older runtime ignores `inline`.
+    PairQr {
+        inline: bool,
+    },
+    PairCode {
+        phone: &'a str,
+    },
 }
 
 /// A runtime that the app turned on.
@@ -50,12 +61,15 @@ struct Known {
     /// The folder of whatscli-next, when the person had to say where it is.
     cli: Option<PathBuf>,
     started: Vec<Started>,
+    /// The name, for the CLI, of an account that was not added to its end. The next one to be
+    /// added takes its directory.
+    pairing: Option<String>,
 }
 
 /// How a runtime says it is.
 #[derive(Debug, Deserialize)]
-struct Told {
-    ok: bool,
+pub(crate) struct Told {
+    pub ok: bool,
     code: Option<String>,
     pid: Option<u64>,
     connection: Option<String>,
@@ -69,13 +83,17 @@ struct Recovery {
 }
 
 impl Told {
-    fn is(&self, state: &str) -> bool {
+    pub fn is(&self, state: &str) -> bool {
         self.recovery
             .as_ref()
             .is_some_and(|recovery| recovery.state.as_deref() == Some(state))
     }
 
-    fn is_out(&self) -> bool {
+    pub fn is_open(&self) -> bool {
+        self.connection.as_deref() == Some("open")
+    }
+
+    pub fn is_out(&self) -> bool {
         self.recovery
             .as_ref()
             .is_some_and(|recovery| recovery.reason.as_deref() == Some("logged-out"))
@@ -98,11 +116,40 @@ async fn ask(
     expect: Option<&str>,
     limit: Duration,
 ) -> Result<Told, Fault> {
+    let line = line(directory, command, expect, limit).await?;
+    serde_json::from_slice(&line).map_err(|_| Fault::Protocol)
+}
+
+/// Asks a runtime of an account that is being added. `None` when it refused.
+pub(crate) async fn ask_new<Data: DeserializeOwned>(
+    directory: &Path,
+    command: &PowerCommand<'_>,
+    limit: Duration,
+) -> Result<(Told, Option<Data>), Fault> {
+    #[derive(Deserialize)]
+    struct Answer<Data> {
+        data: Data,
+    }
+    let line = line(directory, command, None, limit).await?;
+    let told: Told = serde_json::from_slice(&line).map_err(|_| Fault::Protocol)?;
+    if !told.ok {
+        return Ok((told, None));
+    }
+    // What serde says could carry the QR: it is not told.
+    let Answer { data } = serde_json::from_slice(&line).map_err(|_| Fault::Protocol)?;
+    Ok((told, Some(data)))
+}
+
+async fn line(
+    directory: &Path,
+    command: &PowerCommand<'_>,
+    expect: Option<&str>,
+    limit: Duration,
+) -> Result<Vec<u8>, Fault> {
     let socket = socket_path(directory).map_err(|_| Fault::Unusable)?;
     let work = async {
         let (_, mut stream) = send(prepare(&socket, command, expect).await?).await?;
-        let line = read_bytes(&mut stream).await?;
-        serde_json::from_slice(&line).map_err(|_| Fault::Protocol)
+        read_bytes(&mut stream).await
     };
     timeout(limit, work).await.unwrap_or(Err(Fault::Timeout))
 }
@@ -176,15 +223,33 @@ impl Power {
         self.change(|known| known.cli = Some(folder))
     }
 
+    /// The account that is being added, by the name that the CLI has for it.
+    pub fn pairing(&self) -> Option<String> {
+        self.known().pairing.clone()
+    }
+
+    pub fn set_pairing(&self, name: Option<String>) -> Result<(), Fault> {
+        self.change(|known| known.pairing = name)
+    }
+
     /// Makes sure that a runtime is on. It goes on to its end also when nobody waits any more,
     /// so that one it turned on is always known.
     pub async fn on(self: &Arc<Self>, directory: &Path) -> Result<(), Trouble> {
+        self.start(directory, false).await
+    }
+
+    /// The same for the account that is being added, whose directory the CLI makes.
+    pub async fn on_new(self: &Arc<Self>, directory: &Path) -> Result<(), Trouble> {
+        self.start(directory, true).await
+    }
+
+    async fn start(self: &Arc<Self>, directory: &Path, new: bool) -> Result<(), Trouble> {
         let (power, directory) = (self.clone(), directory.to_owned());
-        let work = tokio::spawn(async move { power.turn_on(&directory).await });
+        let work = tokio::spawn(async move { power.turn_on(&directory, new).await });
         work.await.unwrap_or(Err(Trouble::Failed))
     }
 
-    async fn turn_on(&self, directory: &Path) -> Result<(), Trouble> {
+    async fn turn_on(&self, directory: &Path, new: bool) -> Result<(), Trouble> {
         let turn = self.turn(directory);
         let _turn = turn.lock().await;
         let since = Instant::now();
@@ -192,7 +257,7 @@ impl Power {
             match ask(directory, &PowerCommand::Status, None, ANSWER).await {
                 Ok(told) if told.is("stopping") => {}
                 Ok(told) => {
-                    let own = self.is_own(directory, told.pid);
+                    let own = new || self.is_own(directory, told.pid);
                     self.note(directory, told.pid.filter(|_| own));
                     return Ok(());
                 }
@@ -209,7 +274,7 @@ impl Power {
         }
         self.note(directory, None);
         // `start` would make an empty account, also in a directory that was only mistyped.
-        if !directory.join("probe.sqlite").is_file() {
+        if !new && !directory.join("probe.sqlite").is_file() {
             return Err(Trouble::NoAccount);
         }
         let chosen = self.known().cli.clone();
@@ -222,13 +287,23 @@ impl Power {
 
     /// Asks a runtime that the app turned on to stop. It then ends by itself, in order.
     pub async fn off(&self, directory: &Path) {
+        self.stop(directory, false).await;
+    }
+
+    /// The same for the account that is being added. The app chose its directory, so whatever is
+    /// on there is its own, also when `start` failed or the app ended before it knew the process.
+    pub async fn off_new(&self, directory: &Path) {
+        self.stop(directory, true).await;
+    }
+
+    async fn stop(&self, directory: &Path, new: bool) {
         let turn = self.turn(directory);
         let _turn = turn.lock().await;
-        if !self.owns(directory) {
+        if !new && !self.owns(directory) {
             return;
         }
         match ask(directory, &PowerCommand::Status, None, ANSWER).await {
-            Ok(told) if self.is_own(directory, told.pid) => {
+            Ok(told) if new || self.is_own(directory, told.pid) => {
                 let told = ask(directory, &PowerCommand::Stop, None, ANSWER).await;
                 if told.is_ok_and(|told| told.ok) {
                     self.note(directory, None);
@@ -255,7 +330,7 @@ impl Power {
             if told.is_out() {
                 return Ok(());
             }
-            if told.connection.as_deref() == Some("open") {
+            if told.is_open() {
                 break;
             }
             if told.is("intervention-required") || since.elapsed() > ONLINE {

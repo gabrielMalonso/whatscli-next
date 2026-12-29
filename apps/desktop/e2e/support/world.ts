@@ -7,6 +7,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -14,6 +15,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Account } from './account.ts';
+import { Newcomer } from './newcomer.ts';
 import { Page } from './page.ts';
 import { Processes } from './processes.ts';
 import { answerDialog, askToClose } from './screen.ts';
@@ -76,6 +78,8 @@ type Settings = { name: string; expectAccount: string; dataDir: string };
 export class World {
   readonly accounts: readonly [Account, Account];
   readonly stopped = 'Papelaria Exemplo';
+  /** The account that the app can add, which then is the second one. */
+  readonly newcomer: Newcomer;
   private readonly root: string;
   private readonly processes: Processes;
   private window: Page | null = null;
@@ -93,6 +97,7 @@ export class World {
     this.folder = join(root, 'files');
     this.processes = processes;
     this.accounts = accounts;
+    this.newcomer = new Newcomer(root, accounts[1]);
   }
 
   /** The accounts are there, and the app is not open yet. */
@@ -208,6 +213,7 @@ export class World {
         )
         .join('')}</fontconfig>`,
     );
+    this.installCli(tools);
     const port = await freePort();
     processes.start(
       driver,
@@ -240,6 +246,31 @@ export class World {
     );
     this.driver = url;
     return this.show();
+  }
+
+  /**
+   * Before any other in `PATH`, so that no test starts a real runtime. Its `start` only waits for
+   * the one that the test plays.
+   */
+  private installCli(tools: string): void {
+    const folder = join(this.root, 'cli');
+    mkdirSync(join(folder, 'dist/src'), { recursive: true });
+    writeFileSync(join(folder, 'package.json'), '{"name":"whatscli-next"}');
+    const script = join(folder, 'dist/src/cli.js');
+    writeFileSync(script, '', { mode: 0o755 });
+    symlinkSync(script, join(tools, 'whatscli'));
+    writeFileSync(
+      join(tools, 'node'),
+      `#!/bin/sh
+[ "$1" = --version ] && { echo v24.18.0; exit; }
+[ "$2 $4" = "--data-dir start" ] || exit 1
+umask 077 && mkdir -p "$3" && rm -f "$3/control.sock" && : > "$3/started"
+while ! [ -S "$3/control.sock" ]; do sleep 0.05; done
+rm "$3/started"
+echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
+`,
+      { mode: 0o755 },
+    );
   }
 
   private async show(): Promise<Page> {
@@ -312,6 +343,7 @@ export class World {
     } finally {
       this.window = null;
       this.processes.end();
+      this.newcomer.down();
       for (const account of this.accounts) await account.down();
       remove(this.root);
     }

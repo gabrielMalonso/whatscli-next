@@ -198,6 +198,19 @@ pub enum Fault {
     NotTheCli,
     /// WhatsApp did not say that the account was taken out of the phone.
     NotUnlinked,
+    /// The app has no whatscli-next to run.
+    NoCli,
+    /// Nor the Node.js that it needs.
+    NoNode,
+    /// The whatscli-next of this computer is from before the app could add accounts.
+    CliOutdated,
+    /// The runtime of the new account did not turn on.
+    NotStarted,
+    NotAPhone,
+    /// WhatsApp gave no code for that number.
+    NoCode,
+    /// The phone confirmed an account that the app already has.
+    AlreadyHere,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -233,6 +246,13 @@ impl Fault {
             Self::Busy => "BUSY",
             Self::NotTheCli => "NOT_THE_CLI",
             Self::NotUnlinked => "NOT_UNLINKED",
+            Self::NoCli => "NO_CLI",
+            Self::NoNode => "NO_NODE",
+            Self::CliOutdated => "CLI_OUTDATED",
+            Self::NotStarted => "NOT_STARTED",
+            Self::NotAPhone => "NOT_A_PHONE",
+            Self::NoCode => "NO_CODE",
+            Self::AlreadyHere => "ALREADY_HERE",
             Self::Refused(code) => code,
         }
     }
@@ -273,6 +293,13 @@ impl Fault {
             Self::Busy => "Ainda há algo sendo enviado.",
             Self::NotTheCli => "Esta pasta não tem o whatscli-next pronto.",
             Self::NotUnlinked => "O WhatsApp não confirmou a saída do celular.",
+            Self::NoCli => "Falta o whatscli-next neste computador.",
+            Self::NoNode => "Falta o Node.js 24 neste computador.",
+            Self::CliOutdated => "Atualize o whatscli-next deste computador.",
+            Self::NotStarted => "Não foi possível ligar a conta nova.",
+            Self::NotAPhone => "Use o número com o código do país.",
+            Self::NoCode => "O WhatsApp não deu um código para esse número.",
+            Self::AlreadyHere => "Esta conta já está no app.",
             Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }

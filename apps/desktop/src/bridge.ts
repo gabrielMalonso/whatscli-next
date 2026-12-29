@@ -231,6 +231,32 @@ export const manageAccount = (
 /** The person shows where whatscli-next is. False when they gave up. */
 export const chooseCli = (): Promise<boolean> => invoke('choose_cli');
 
+/** Where an account that is being added is, as `Step` in `pairing.rs`. */
+export type PairingStep =
+  | { step: 'waiting' | 'linking' }
+  /** Whoever reads it links the account: it stays in memory only. */
+  | { step: 'qr'; png: string }
+  /** The code that was asked for is no longer good. */
+  | { step: 'code-over' }
+  | { step: 'linked'; number: string };
+
+/** Starts to add an account. It resolves when the phone confirms, or when someone gave up. */
+export const pair = (onStep: (step: PairingStep) => void): Promise<void> => {
+  const channel = new Channel<PairingStep>();
+  channel.onmessage = onStep;
+  return invoke('pair', { channel });
+};
+
+/** The code to type in the phone with this number. */
+export const codeFor = (phone: string): Promise<string> =>
+  invoke('pairing_code', { phone });
+
+/** False when the phone has confirmed: then only the name is missing. */
+export const stopPairing = (): Promise<boolean> => invoke('stop_pairing');
+
+export const finishPairing = (name: string): Promise<void> =>
+  invoke('finish_pairing', { name });
+
 /** Which file of which message, and how it will be shown. */
 export type MediaRequest = {
   jid: string;

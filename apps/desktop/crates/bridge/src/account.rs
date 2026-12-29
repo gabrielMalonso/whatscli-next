@@ -650,7 +650,7 @@ impl Drop for Acting<'_> {
 }
 
 /// The number of a linked account's own PN JID. A LID is never read as a number.
-fn account_number(jid: &str) -> Option<&str> {
+pub(crate) fn account_number(jid: &str) -> Option<&str> {
     let user = jid.strip_suffix("@s.whatsapp.net")?;
     let (number, device) = user.split_once(':').unwrap_or((user, "0"));
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());

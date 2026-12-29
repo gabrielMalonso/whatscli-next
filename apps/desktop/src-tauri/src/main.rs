@@ -2,6 +2,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
+#[cfg(target_os = "macos")]
+mod full_screen;
 #[cfg(target_os = "macos")]
 mod notify;
 
@@ -20,8 +23,8 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
-    AccountState, Bridge, Change, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options,
-    Preferences, Progress, Sent, Snooze, Until, copies, links, saved, settings,
+    AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
+    Progress, Sent, Snooze, Until, copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -90,6 +93,9 @@ struct Shell {
     notifications: Option<notify::Notifications>,
     #[cfg(target_os = "macos")]
     full_screen: AtomicBool,
+    /// The app hides once its window is out of full screen.
+    #[cfg(target_os = "macos")]
+    hiding: AtomicBool,
     /// The address of the document about to be shown. The only one a frame may go to, once.
     document: Arc<Mutex<Option<String>>>,
     copies: copies::Copies,
@@ -163,32 +169,6 @@ async fn call(
     command: Value,
 ) -> Result<Box<RawValue>, Failure> {
     Ok(shell.bridge()?.call(&account, command).await?)
-}
-
-/// Changes one account in this app: on or off, its name, or out of it. Only what [`Change`] lists.
-#[tauri::command]
-async fn manage_account(
-    shell: State<'_, Shell>,
-    account: String,
-    change: Change,
-) -> Result<(), Failure> {
-    let ends = matches!(change, Change::Deactivate {} | Change::Remove { .. });
-    if ends && shell.waiting.load(Ordering::Relaxed) {
-        return Err(Fault::Busy.into());
-    }
-    Ok(shell.bridge()?.manage(&account, change).await?)
-}
-
-/// Asks the person for the folder of whatscli-next. False when they chose none. The page never
-/// learns the path.
-#[tauri::command]
-async fn choose_cli(window: WebviewWindow, shell: State<'_, Shell>) -> Result<bool, Failure> {
-    let ask = |dialog: rfd::AsyncFileDialog| dialog.pick_folder();
-    let Some(folder) = ask_system(&window, ask).await else {
-        return Ok(false);
-    };
-    shell.bridge()?.choose_cli(folder).await?;
-    Ok(true)
 }
 
 /// Brings one file of a message, in memory only: its bytes, its type, and one byte with the
@@ -485,6 +465,8 @@ fn set_open_chat(shell: State<'_, Shell>, open: Option<(String, String)>) {
 /// Brings the window forward, also from the Dock, and asks the page to open the chat.
 #[cfg(target_os = "macos")]
 fn open_clicked(app: &AppHandle, account: &str, jid: &str) {
+    // The red button hides the whole app, and then its window cannot take the focus.
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -597,6 +579,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
         });
+    #[cfg(target_os = "macos")]
+    full_screen::on_left({
+        let app = app.handle().clone();
+        move || {
+            let shell = app.try_state::<Shell>();
+            if shell.is_some_and(|shell| shell.hiding.swap(false, Ordering::Relaxed)) {
+                let _ = app.hide();
+            }
+        }
+    });
     let document = Arc::new(Mutex::new(None));
     app.manage(Shell {
         document: document.clone(),
@@ -613,6 +605,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         notifications,
         #[cfg(target_os = "macos")]
         full_screen: AtomicBool::new(false),
+        #[cfg(target_os = "macos")]
+        hiding: AtomicBool::new(false),
     });
     let config = &app.config().app.windows[0];
     let window = WebviewWindowBuilder::from_config(app.handle(), config)?;
@@ -698,7 +692,15 @@ fn main() {
             #[cfg(target_os = "macos")]
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.app_handle().hide();
+                // Hidden in full screen, it would leave its black space behind.
+                if window.is_fullscreen().unwrap_or(false)
+                    && let Some(shell) = window.try_state::<Shell>()
+                {
+                    shell.hiding.store(true, Ordering::Relaxed);
+                    let _ = window.set_fullscreen(false);
+                } else {
+                    let _ = window.app_handle().hide();
+                }
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event
@@ -712,8 +714,12 @@ fn main() {
             subscribe,
             call,
             act,
-            manage_account,
-            choose_cli,
+            accounts::manage_account,
+            accounts::choose_cli,
+            accounts::pair,
+            accounts::pairing_code,
+            accounts::stop_pairing,
+            accounts::finish_pairing,
             send_media,
             media,
             cancel_media,

@@ -10,10 +10,10 @@ Status: early work. It shows the state of each account, its chats as WhatsApp We
 
 This app is a companion of the CLI, not a product by itself. For each account you need, on the machine where it runs:
 
-- the [CLI installed](../../README.md#quick-start), and the account [paired](../../docs/user/getting-started.md#pair-your-account). On another machine its runtime must be running; on this one the app [turns it on and off](docs/accounts.md#on-and-off);
+- the [CLI installed](../../README.md#quick-start), on this machine to [add accounts](docs/accounts.md#adding-one) in the app, or on another one with the account [paired](../../docs/user/getting-started.md#pair-your-account) and its runtime running;
 - for an account on another machine, `ssh HOST` working without a password prompt. That machine does not need the app, and this one does not need the CLI.
 
-The app does not include the CLI, pair accounts or upgrade a runtime. When an account cannot connect, it says why, with a command you can run or a button.
+The app does not include the CLI or upgrade a runtime. When an account cannot connect, it says why, with a command you can run or a button.
 
 To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK and the headers of OpenSSL (`libwebkit2gtk-4.1-dev` and `libssl-dev` on Debian and Ubuntu), and, to play the videos of WhatsApp, a GStreamer decoder of H.264 (`gstreamer1.0-libav`); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
 

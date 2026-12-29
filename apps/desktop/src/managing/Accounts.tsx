@@ -17,23 +17,28 @@ import './managing.css';
 /** The accounts of this app, in the settings. */
 export function Accounts({
   views,
+  onAdd,
   ...use
-}: Use & { views: readonly AccountView[] }) {
+}: Use & { views: readonly AccountView[]; onAdd: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
-  if (!views.length) return null;
   return (
-    <div className="box">
-      {views.map((view) => (
-        <Managed
-          key={view.account}
-          {...use}
-          account={view}
-          views={views}
-          open={open === view.account}
-          onOpen={() => setOpen(open === view.account ? null : view.account)}
-        />
-      ))}
-    </div>
+    <>
+      <div className="box">
+        {views.map((view) => (
+          <Managed
+            key={view.account}
+            {...use}
+            account={view}
+            views={views}
+            open={open === view.account}
+            onOpen={() => setOpen(open === view.account ? null : view.account)}
+          />
+        ))}
+      </div>
+      <button type="button" className="go add" onClick={onAdd}>
+        Adicionar conta
+      </button>
+    </>
   );
 }
 

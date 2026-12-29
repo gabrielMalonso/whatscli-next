@@ -1,0 +1,115 @@
+/* The same place for the QR and for what comes before it, so nothing jumps. */
+.adding {
+  --square: calc(var(--space) * 30);
+
+  width: calc(var(--square) + 6 * var(--space-large));
+  max-width: calc(100% - 2 * var(--space-large));
+  margin: auto;
+  padding: calc(var(--space-large) * 1.5) var(--space-large);
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+
+  /* Not the dialog itself, which WebKit then stretches to the whole window. */
+  .step,
+  form {
+    display: grid;
+    gap: var(--space-large);
+    justify-items: center;
+  }
+
+  form {
+    width: 100%;
+  }
+
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: var(--font-size-title);
+  }
+
+  .leave {
+    position: absolute;
+    top: var(--space);
+    right: var(--space);
+    display: grid;
+    place-items: center;
+    width: var(--control);
+    height: var(--control);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-medium);
+    background: none;
+    color: var(--text-soft);
+  }
+
+  .leave:hover {
+    background: var(--hover);
+  }
+
+  .qr,
+  .blank {
+    width: min(100%, var(--square));
+    aspect-ratio: 1;
+    border-radius: var(--radius-medium);
+  }
+
+  .blank {
+    background: var(--hover);
+  }
+
+  .where {
+    color: var(--text-soft);
+  }
+
+  .code {
+    font-family: var(--font-code);
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-strong);
+    letter-spacing: calc(var(--space) / 4);
+    user-select: text;
+  }
+
+  .other {
+    border: 0;
+    background: none;
+    color: var(--main-text);
+    font: inherit;
+  }
+
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--control);
+    padding: 0 var(--space-large);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+    text-align: center;
+  }
+
+  form .go {
+    width: 100%;
+  }
+
+  .done {
+    display: grid;
+    place-items: center;
+    width: var(--control);
+    height: var(--control);
+    border-radius: var(--radius-full);
+    background: var(--main);
+    color: var(--on-main);
+  }
+
+  .problem {
+    color: var(--bad);
+  }
+}

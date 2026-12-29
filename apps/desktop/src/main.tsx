@@ -23,6 +23,7 @@ import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
 import { Mutes } from './muting/mutes.ts';
 import { Snoozes } from './snoozing/snoozes.ts';
+import { WithAdding } from './managing/Adding.tsx';
 import { openFiles, player } from './media/scene.tsx';
 import { takeNoiseOut } from './recording/all.ts';
 import { chooseMicrophone } from './recording/microphone.ts';
@@ -109,24 +110,31 @@ subscribe(
 )
   .then(readPreferences)
   .then(
-    (values) =>
+    (values) => {
+      const preferences = new Preferences(values, keepPreferences, prefer);
       root.render(
         <StrictMode>
-          <App
-            accounts={accounts}
-            lists={lists}
-            choices={choices}
-            writings={writings}
-            shippings={shippings}
-            doings={doings}
-            forwardings={forwardings}
-            mutes={mutes}
-            snoozes={snoozes}
-            preferences={new Preferences(values, keepPreferences, prefer)}
-            closing={closing}
-          />
+          <WithAdding onAdded={choices.choose}>
+            {(add) => (
+              <App
+                accounts={accounts}
+                lists={lists}
+                choices={choices}
+                writings={writings}
+                shippings={shippings}
+                doings={doings}
+                forwardings={forwardings}
+                mutes={mutes}
+                snoozes={snoozes}
+                preferences={preferences}
+                closing={closing}
+                onAdd={add}
+              />
+            )}
+          </WithAdding>
         </StrictMode>,
-      ),
+      );
+    },
     (reason: unknown) => root.render(<Problem reason={String(reason)} />),
   );
 void setVisible(!document.hidden);

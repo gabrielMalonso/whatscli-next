@@ -52,6 +52,7 @@ const paths = {
   trash:
     'M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
   text: 'M21 5H3M15 12H3M17 19H3',
+  plus: 'M5 12h14M12 5v14',
   // `monitor`.
   computer:
     'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-16a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2zM8 21h8M12 17v4',
