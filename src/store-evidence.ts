@@ -11,8 +11,8 @@ import {
 } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
-import { OWN_CLOCK_MARGIN_SECONDS } from './store-history.js';
 import type { MessageHistory } from './store-history.js';
+import { OWN_CLOCK_MARGIN_SECONDS } from './store-ranges.js';
 import type { StoredMessages } from './store-messages.js';
 import type {
   CliRead,
