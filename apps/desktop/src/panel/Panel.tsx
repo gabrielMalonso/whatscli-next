@@ -6,6 +6,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ReactNode } from 'react';
+import { Whose } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { copyText } from '../actions/copy.ts';
 import type { Doing } from '../actions/doing.ts';
@@ -25,6 +27,8 @@ export type PanelKind = 'details' | 'search';
 
 type Props = {
   account: AccountView;
+  /** Says the account, when others are in the same list. */
+  whose: Named | null;
   people: People;
   doing: Doing;
   jid: string;
@@ -63,10 +67,12 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
 
 function Frame({
   name,
+  whose,
   onClose,
   children,
 }: {
   name: string;
+  whose: Named | null;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -77,6 +83,7 @@ function Frame({
           <Icon name="close" />
         </button>
         <h2>{name}</h2>
+        {whose && <Whose part={whose} />}
       </header>
       {children}
     </section>
@@ -85,6 +92,7 @@ function Frame({
 
 function Details({
   account,
+  whose,
   people,
   doing,
   jid,
@@ -98,7 +106,7 @@ function Details({
   const conflict = people.conflict(jid);
   const about = isPerson(jid) ? people.about(jid) : null;
   return (
-    <Frame name={detailsName(jid)} onClose={onClose}>
+    <Frame name={detailsName(jid)} whose={whose} onClose={onClose}>
       <div className="body">
         <div className="card">
           <Avatar jid={jid} name={named ? title : null} />
@@ -178,7 +186,15 @@ function Members({ account, jid }: { account: AccountView; jid: string }) {
   );
 }
 
-function Search({ account, people, jid, title, onClose, onOpen }: Props) {
+function Search({
+  account,
+  whose,
+  people,
+  jid,
+  title,
+  onClose,
+  onOpen,
+}: Props) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   const [search] = useState(() => new ChatSearch(call, account.account, jid));
   const { typed, query, hits, state, problem } = useSyncExternalStore(
@@ -199,7 +215,7 @@ function Search({ account, people, jid, title, onClose, onOpen }: Props) {
   );
   const now = new Date();
   return (
-    <Frame name="Buscar na conversa" onClose={onClose}>
+    <Frame name="Buscar na conversa" whose={whose} onClose={onClose}>
       <div className="search">
         <Icon name="search" />
         <input

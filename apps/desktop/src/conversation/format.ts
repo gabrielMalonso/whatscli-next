@@ -17,6 +17,18 @@ const isWord = (character: string | undefined): boolean =>
 const isSpace = (character: string | undefined): boolean =>
   character === undefined || space.test(character);
 
+/** An address without the punctuation after it. A `)` stays when its `(` is in the address. */
+function trimmed(address: string): string {
+  let open = 0;
+  for (const character of address)
+    if (character === '(') open++;
+    else if (character === ')') open--;
+  let end = address.length;
+  for (; /[.,;:!?)\]}'"`>”’»…]/.test(address[end - 1]!); end--)
+    if (address[end - 1] === ')' && open++ >= 0) break;
+  return address.slice(0, end);
+}
+
 /** Marks inside one paragraph. Reads the text once per nesting level, at most four. */
 export function parseInline(text: string, inside = ''): Inline[] {
   const result: Inline[] = [];
@@ -35,7 +47,7 @@ export function parseInline(text: string, inside = ''): Inline[] {
     if (mark.length > 3) {
       if (isWord(text[at - 1])) continue;
       const address = /^\S+/.exec(text.slice(at))![0];
-      const link = address.replace(/[.,;:!?)\]}'"*_~`>]+$/, '');
+      const link = trimmed(address);
       if (link.length > mark.length)
         add(at, at + link.length, { type: 'link', text: link });
       continue;
