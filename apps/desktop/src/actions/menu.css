@@ -5,6 +5,8 @@
   padding: calc(var(--space) / 2);
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-medium);
+  max-height: 100vh;
+  overflow-y: auto;
   outline: none;
   background: var(--surface);
   box-shadow: var(--menu-shadow);
@@ -65,8 +67,54 @@
   font-variant-numeric: tabular-nums;
 }
 
-.menu-box .emoji {
+.emoji > div {
   display: flex;
+}
+
+/* What does not answer while the emoji of the person are being changed. */
+.menu-box [inert] {
+  opacity: 0.28;
+}
+
+.menu-box div {
+  transition: opacity var(--time-menu);
+}
+
+/* The pencil, at the end also of a row that is not full. */
+.edit {
+  margin-left: auto;
+}
+
+/* An emoji that is being changed, and the place for one more: smaller than those to react with. */
+.swap,
+.slot {
+  position: relative;
+  animation: menu-grow var(--time-menu);
+}
+
+.swap .drawing,
+.slot {
+  scale: 0.8;
+}
+
+.menu-box .slot {
+  outline: var(--outline) dashed;
+}
+
+/* On the corner of the emoji that it takes out. */
+.menu-box .swap .remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--icon);
+  height: var(--icon);
+  border-radius: var(--radius-paper);
+  background: var(--text);
+  color: var(--background);
+}
+
+.swap .remove .icon {
+  width: var(--mark);
 }
 
 .menu-box .emoji:not(:last-child) {
@@ -89,7 +137,7 @@
 
 .menu-box .emoji button {
   justify-content: center;
-  min-width: var(--menu-item);
+  width: var(--menu-item);
   padding: 0;
   font-size: var(--font-size-emoji);
   line-height: 1;

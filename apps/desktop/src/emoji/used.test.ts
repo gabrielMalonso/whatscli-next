@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PreferenceValues } from '../bridge.ts';
-import { withUsed } from './used.ts';
+import { ownOf, withOwn, withUsed } from './used.ts';
 
 const values = {
   emojiUsed: ['😂', '🎉'],
   emojiReacted: ['👍'],
+  emojiOwn: ['✅', '❌'],
   emojiTones: { '👋': '2' },
 } as unknown as PreferenceValues;
 
@@ -35,4 +36,28 @@ test('a skin is kept for its emoji alone, until the one without a skin is chosen
     tones: '',
   });
   assert.deepEqual(emojiTones, { '👋': '2' });
+});
+
+test('one put in the menu of a message keeps its skin, and is not one of late', () => {
+  const skin = { of: '👍', tones: '3' };
+  assert.deepEqual(withUsed(values, 'emojiReacted', '👍🏽', skin, false), {
+    emojiTones: { '👋': '2', '👍': '3' },
+  });
+});
+
+test('one is put in its place, and none is in the row twice', () => {
+  const own = ['✅', '❌', '❤️'];
+  assert.deepEqual(withOwn(own, 3, '⏳'), [...own, '⏳']);
+  assert.deepEqual(withOwn(own, 1, '⏳'), ['✅', '⏳', '❤️']);
+  assert.deepEqual(withOwn([], 0, '⏳'), ['⏳']);
+  // One that is there already changes places, or stays, however it is written.
+  assert.deepEqual(withOwn(own, 0, '❤'), ['❤', '❌', '✅']);
+  assert.deepEqual(withOwn(own, 0, '✅'), own);
+  assert.deepEqual(withOwn(own, 3, '❌'), own);
+});
+
+test('what is no emoji in the file is not drawn, and the others are', () => {
+  const good = ['✅', '👍🏽', '👨‍👩‍👧', '🇧🇷', '1️⃣', 'ℹ️', '©️'];
+  const emojiOwn = ['a', '5', ...good, 'feito ✅', '-', ' '];
+  assert.deepEqual(ownOf({ ...values, emojiOwn }), good);
 });

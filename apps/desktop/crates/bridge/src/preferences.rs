@@ -1,6 +1,6 @@
 //! What the person chose in the settings of this app, on this computer. It says how the app looks
-//! and notifies, the color of each account, and the emoji used of late. It has nothing about a chat,
-//! or about where an emoji went.
+//! and notifies, the color of each account, the emoji used of late and those of the person's own row
+//! of reactions. It has nothing about a chat, or about where an emoji went.
 //!
 //! A new one is a field here, its value in `Default`, and the same field in `src/bridge.ts`.
 
@@ -190,6 +190,39 @@ fn is_emoji(text: &str) -> bool {
     !text.is_empty() && text.len() <= 64 && !text.contains(char::is_control)
 }
 
+/// The reactions that the person chose, in their order: a row of the menu, each one once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+pub struct Own(Vec<String>);
+
+impl Default for Own {
+    fn default() -> Self {
+        Self(vec!["✅".to_owned(), "❌".to_owned()])
+    }
+}
+
+impl TryFrom<Vec<String>> for Own {
+    type Error = &'static str;
+
+    fn try_from(emoji: Vec<String>) -> Result<Self, Self::Error> {
+        let once = |(at, one): (usize, &String)| !emoji[..at].contains(one);
+        if emoji.len() <= 6
+            && emoji.iter().all(|one| is_emoji(one))
+            && emoji.iter().enumerate().all(once)
+        {
+            Ok(Self(emoji))
+        } else {
+            Err("not a row of emoji")
+        }
+    }
+}
+
+impl From<Own> for Vec<String> {
+    fn from(own: Own) -> Self {
+        own.0
+    }
+}
+
 /// The skins chosen for an emoji: `1` to `5`, one for each person in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -257,6 +290,8 @@ pub struct Preferences {
     /// In texts, and in reactions.
     pub emoji_used: Emoji,
     pub emoji_reacted: Emoji,
+    /// None is a choice too.
+    pub emoji_own: Own,
     pub emoji_tones: Tones,
 }
 
@@ -289,6 +324,7 @@ impl Default for Preferences {
             voice_rate: VoiceRate::Usual,
             emoji_used: Emoji::default(),
             emoji_reacted: Emoji::default(),
+            emoji_own: Own::default(),
             emoji_tones: Tones::default(),
         }
     }
@@ -410,6 +446,7 @@ mod tests {
             voice_rate: VoiceRate::Faster,
             emoji_used: Emoji(vec!["🎉".to_owned(), "👍🏽".to_owned()]),
             emoji_reacted: Emoji(vec!["🔥".to_owned()]),
+            emoji_own: Own(vec!["⏳".to_owned()]),
             emoji_tones: Tones(BTreeMap::from([("🤝".to_owned(), "15".to_owned())])),
             ..Preferences::default()
         };
@@ -432,6 +469,10 @@ mod tests {
             text: false,
             ..default.clone()
         };
+        let without = Preferences {
+            emoji_own: Own(Vec::new()),
+            ..default.clone()
+        };
         let orange = Preferences {
             colors: BTreeMap::from([("12025550100".to_owned(), Color::Orange)]),
             ..default.clone()
@@ -448,8 +489,13 @@ mod tests {
                 &orange,
             ),
             (r#"{ "text": false }"#, &quieter),
+            (r#"{ "emojiOwn": [] }"#, &without),
             (
-                r#"{ "color": "sand", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "emojiOwn": ["1", "2", "3", "4", "5", "6", "7"], "text": false }"#,
+                &quieter,
+            ),
+            (
+                r#"{ "color": "sand", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {
