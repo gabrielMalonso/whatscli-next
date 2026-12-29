@@ -144,6 +144,44 @@
     align-items: center;
   }
 
+  .members h4 {
+    margin-bottom: var(--space);
+  }
+
+  .members .avatar {
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+    margin: 0;
+    border-radius: var(--radius-full);
+    font-size: inherit;
+  }
+
+  .members li {
+    flex-wrap: nowrap;
+  }
+
+  .members small {
+    flex: none;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  .who {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .who bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .who .unnamed {
+    color: var(--text-soft);
+  }
+
   .about li time {
     width: 100%;
     margin-top: calc(-1 * var(--space));

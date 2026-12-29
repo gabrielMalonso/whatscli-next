@@ -741,7 +741,7 @@ impl World {
             }
             "pinned-messages" => self.pinned_messages(text("jid")),
             "search" | "starred" => page(self.found(&request)),
-            "group" => match self.group(text("jid")) {
+            "group" => match self.group(text("jid"), request["members"] == true) {
                 Some(group) => group,
                 None => return refuse("PRECONDITION_FAILED", "WhatsApp is not connected"),
             },

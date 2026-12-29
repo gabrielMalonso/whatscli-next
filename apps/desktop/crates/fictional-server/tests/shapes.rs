@@ -69,7 +69,11 @@ fn answers_have_the_shapes_of_the_cli() {
         for chat in chats {
             ask(json!({ "command": "chat", "jid": chat["jid"] }));
             if chat["jid"].as_str().unwrap().ends_with("@g.us") {
-                ask(json!({ "command": "group", "jid": chat["jid"] }));
+                let group = ask(json!({ "command": "group", "jid": chat["jid"], "members": true }));
+                let members = group["members"].as_array().unwrap();
+                assert_eq!(group["participantCount"], members.len());
+                let group = ask(json!({ "command": "group", "jid": chat["jid"] }));
+                assert!(group["members"].is_null());
             }
             if !chat["contact"].is_null() {
                 ask(json!({ "command": "contact", "jid": chat["jid"] }));
