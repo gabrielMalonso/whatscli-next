@@ -37,7 +37,7 @@ scenario(
 
 `send.test.ts` is the example for actions. An account can also:
 
-- `order('refuse')`, `order('uncertain')` and the others that `pnpm fictional` lists: how the runtime takes the next actions;
+- `order('refuse')`, `order('uncertain')` and the others that `pnpm fictional` lists: how the runtime takes the next actions, and `refuse` also refuses to say who is in a group;
 - `loseAnswerTo('send')`: the runtime does it, and the app never hears;
 - `holdAnswersTo('send')`: the app hears only when the test calls the function that this returns, or only the first bytes of a file until then;
 - `down()` and `up()`: the runtime goes away and comes back.
