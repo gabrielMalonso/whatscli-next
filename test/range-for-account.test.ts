@@ -68,6 +68,21 @@ test('incoming messages deleted only for the account after the boundary are cite
   }
 });
 
+test('after a group deletion that names no author, unread goes back to the incoming message before it', async () => {
+  const f = fixture(
+    group,
+    [from('in', T, ana), from('gone', T + 10, ana)],
+    removeForAccount(group, { id: 'gone', fromMe: false }),
+  );
+  try {
+    const range = await f.mark('mark-read', false);
+    assert.equal(range.last, T);
+    assert.deepEqual(ids(range), ['gone', 'in']);
+  } finally {
+    await f.close();
+  }
+});
+
 test('an own message deleted only for the account is cited from the boundary on, and not before it', async () => {
   const f = fixture(
     jid,

@@ -320,26 +320,31 @@ export class StoredMessages {
    * The keys under which a group message of this author is stored: the row can
    * name the same person with a device or by the number. The key given stays
    * among them, for a later copy. When only other authors wrote the stored
-   * ones, a key without author, which deletes nothing.
+   * ones, a key without author, which deletes nothing. A key that names no
+   * author gets that of the only stored message with its ID, in each form.
+   * Only for the account's own deletions: in a revoke, the author is what
+   * authorizes it.
    */
   asStored(key: WAMessageKey): WAMessageKey[] {
     const { remoteJid, id, fromMe, participant } = key;
-    if (
-      fromMe !== false ||
-      !participant ||
-      !id ||
-      !remoteJid?.endsWith('@g.us')
-    )
-      return [key];
+    if (fromMe !== false || !id || !remoteJid?.endsWith('@g.us')) return [key];
     const rows = this.store
       .statement('SELECT json FROM messages WHERE jid=? AND id=? AND from_me=0')
       .all(remoteJid, id);
     if (!rows.length) return [key];
-    const authors = rows
-      .map((row) => messageParticipant(decodeMessage(String(row.json))) ?? '')
-      .filter((author) =>
-        this.store.halves(jidNormalizedUser(author)).includes(participant),
-      );
+    const written = rows.map(
+      (row) => messageParticipant(decodeMessage(String(row.json))) ?? '',
+    );
+    if (!participant) {
+      const [only, ...others] = written;
+      if (!only || others.length) return [key];
+      return [
+        ...new Set([only, ...this.store.halves(jidNormalizedUser(only))]),
+      ].map((author) => ({ ...key, participant: author }));
+    }
+    const authors = written.filter((author) =>
+      this.store.halves(jidNormalizedUser(author)).includes(participant),
+    );
     return authors.length
       ? [...new Set([...authors, participant])].map((author) => ({
           ...key,

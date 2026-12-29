@@ -1,4 +1,9 @@
-import { getBinaryNodeChild, getBinaryNodeChildren, toNumber } from 'baileys';
+import {
+  getBinaryNodeChild,
+  getBinaryNodeChildren,
+  jidNormalizedUser,
+  toNumber,
+} from 'baileys';
 import type {
   BinaryNode,
   ChatMutation,
@@ -7,7 +12,6 @@ import type {
   WAPatchCreate,
   WAPatchName,
 } from 'baileys';
-import { isLid, isPn } from './identity.js';
 import type { RequestRecord } from './store-types.js';
 
 /**
@@ -144,8 +148,12 @@ export function deletedGroupMessage({
     id &&
     fromMe === '0' &&
     author &&
-    (isLid(author) || isPn(author))
-    ? { remoteJid: jid, id, participant: author }
+    author !== '0'
+    ? {
+        remoteJid: jid,
+        id,
+        participant: jidNormalizedUser(author) || author,
+      }
     : undefined;
 }
 

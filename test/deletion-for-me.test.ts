@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makeEventBuffer, processSyncAction } from 'baileys';
+import { makeEventBuffer, processSyncAction, proto } from 'baileys';
 import type { ChatMutation, WAMessage, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
@@ -145,12 +145,15 @@ test('the author is matched with the stored one, and never guessed', async (t) =
     message(group, 'twice', { participant: author }),
     message(group, 'twice', { participant: other }),
     message(group, 'stranger', { participant: other }),
-    message(group, 'nobody', { participant: other }),
+    message(group, 'strange-device', { participant: other }),
+    message(group, 'strange-form', { participant: other }),
   ]);
   try {
     for (const id of ['device', 'history', 'number', 'twice', 'stranger'])
       f.remove(group, id, '0', author);
-    f.remove(group, 'nobody', '0', '0');
+    // An author in a form not expected is still an author, and not this one.
+    f.remove(group, 'strange-device', '0', device);
+    f.remove(group, 'strange-form', '0', author.replace('@', '@hosted.'));
     // It can also come before the message itself.
     f.remove(group, 'late', '0', author);
     f.receive(message(group, 'late', { participant: author }));
@@ -164,26 +167,116 @@ test('the author is matched with the stored one, and never guessed', async (t) =
       [`twice ${author}`]: null,
       [`twice ${other}`]: 'Fictional twice',
       stranger: 'Fictional stranger',
-      nobody: 'Fictional nobody',
+      'strange-device': 'Fictional strange-device',
+      'strange-form': 'Fictional strange-form',
       late: null,
     });
     const unknown = (await f.events()).match(/message-deletion-unknown/g);
-    assert.equal(unknown?.length, 2);
+    assert.equal(unknown?.length, 3);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a deletion that names no author reaches the only received message with that ID in the group', async (t) => {
+  const f = running(t, [
+    message(group, 'single', { participant: author }),
+    message(group, 'copy', {}, { participant: author }),
+    message(group, 'number', { participant: authorPn }),
+    message(group, 'twice', { participant: author }),
+    message(group, 'twice', { participant: other }),
+    message(group, 'mine', { fromMe: true }),
+    message(person, 'elsewhere'),
+  ]);
+  try {
+    for (const id of [
+      'single',
+      'copy',
+      'number',
+      'twice',
+      'mine',
+      'elsewhere',
+      'none',
+    ])
+      f.remove(group, id, '0', '0');
+    // A later copy under the author's other form does not bring it back.
+    f.receive(message(group, 'number', { participant: author }));
+    // It came before its message, so nothing says whose it was.
+    f.receive(message(group, 'none', { participant: author }));
+    assert.deepEqual(await f.texts(group), {
+      single: null,
+      copy: null,
+      [`number ${authorPn}`]: null,
+      [`number ${author}`]: null,
+      [`twice ${author}`]: 'Fictional twice',
+      [`twice ${other}`]: 'Fictional twice',
+      mine: 'Fictional mine',
+      none: 'Fictional none',
+    });
+    assert.deepEqual(await f.texts(person), {
+      elsewhere: 'Fictional elsewhere',
+    });
+    const unknown = (await f.events()).match(/message-deletion-unknown/g);
+    assert.equal(unknown?.length, 4);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a deletion for everyone that names no author still deletes nothing', async (t) => {
+  const f = running(t, [message(group, 'single', { participant: author })]);
+  try {
+    const revoke = proto.Message.ProtocolMessage.Type.REVOKE;
+    f.receive(
+      message(
+        group,
+        'envelope',
+        {},
+        {
+          message: {
+            protocolMessage: {
+              type: revoke,
+              key: { remoteJid: group, id: 'single', fromMe: false },
+            },
+          },
+        },
+      ),
+      message(
+        group,
+        'single',
+        {},
+        {
+          message: null,
+          messageStubType: proto.WebMessageInfo.StubType.REVOKE,
+        },
+      ),
+    );
+    assert.equal((await f.texts(group)).single, 'Fictional single');
+    assert.match(await f.events(), /message-deletion-unknown/);
   } finally {
     await f.close();
   }
 });
 
 test('an author announced on a closed connection does not answer for a later record', async (t) => {
-  const f = running(t, [message(group, 'theirs', { participant: author })]);
+  const f = running(t, [
+    message(group, 'twice', { participant: author }),
+    message(group, 'twice', { participant: other }),
+  ]);
   try {
-    f.announce(group, 'theirs', '0', author);
+    f.announce(group, 'twice', '0', author);
     await f.reconnect();
-    f.remove(group, 'theirs', '0', '0');
-    assert.deepEqual(await f.texts(group), { theirs: 'Fictional theirs' });
+    f.remove(group, 'twice', '0', '0');
+    assert.deepEqual(await f.texts(group), {
+      [`twice ${author}`]: 'Fictional twice',
+      [`twice ${other}`]: 'Fictional twice',
+    });
     assert.match(await f.events(), /message-deletion-unknown/);
-    f.remove(group, 'theirs', '0', author);
-    assert.deepEqual(await f.texts(group), { theirs: null });
+    f.remove(group, 'twice', '0', author);
+    assert.deepEqual(await f.texts(group), {
+      [`twice ${author}`]: null,
+      [`twice ${other}`]: 'Fictional twice',
+    });
   } finally {
     await f.close();
   }
