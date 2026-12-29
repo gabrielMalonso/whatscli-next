@@ -181,6 +181,8 @@
 }
 
 .editing {
+  --writing-max: var(--editing-max);
+
   .writing {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

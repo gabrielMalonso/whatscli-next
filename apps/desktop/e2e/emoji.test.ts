@@ -37,7 +37,7 @@ scenario(
     // One more each time: for some, the width of the system's emoji gives one line, and ours two.
     const names = ['Fada', 'Capitão', 'Homem', 'Clube', 'Dona', 'Astronauta'];
     for (const [index, name] of names.entries())
-      await account.receive(name, '😂'.repeat(11 + index));
+      await account.receive(name, '😂'.repeat(9 + index));
     const page = await world.open();
     await page.resize(960, 900);
     await seesFonts(page);
