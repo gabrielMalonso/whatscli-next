@@ -16,6 +16,8 @@ export async function choose(
   page: Page,
   input: string,
   files: readonly string[],
+  /** Of each photo, in pixels: half as high. */
+  width = 2000,
 ): Promise<void> {
   await until('the button that attaches', () =>
     page.run((input) => {
@@ -26,9 +28,9 @@ export async function choose(
     }, input),
   );
   await page.run(
-    (input, files, song) => {
+    (input, files, song, width) => {
       const canvas = document.createElement('canvas');
-      Object.assign(canvas, { width: 2000, height: 1000 });
+      Object.assign(canvas, { width, height: width / 2 });
       const photo = atob(canvas.toDataURL('image/png').split(',')[1]!);
       const bytes = (text: string) =>
         Uint8Array.from(text, (byte) => byte.charCodeAt(0));
@@ -50,5 +52,6 @@ export async function choose(
     input,
     files,
     song,
+    width,
   );
 }
