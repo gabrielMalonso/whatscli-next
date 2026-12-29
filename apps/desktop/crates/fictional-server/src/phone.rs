@@ -4,6 +4,13 @@ use serde_json::{Value, json};
 
 use crate::{Chat, World, now};
 
+/// The runtime says none of these of a deleted message.
+pub(crate) fn unmark(message: &mut Value) {
+    for gone in ["receipts", "starred", "pinned"] {
+        message.as_object_mut().and_then(|row| row.remove(gone));
+    }
+}
+
 impl World {
     fn chat_mut(&mut self, jid: &str) -> Option<&mut Chat> {
         self.chats.iter_mut().find(|chat| chat.jid == jid)
@@ -62,9 +69,7 @@ impl World {
                 message["deletion"]["source"] = json!("revoke");
                 message["text"] = Value::Null;
                 message["contentType"] = Value::Null;
-                message
-                    .as_object_mut()
-                    .and_then(|row| row.remove("receipts"));
+                unmark(message);
             }
         }
         self.log("messages.update", json!([]));
@@ -118,6 +123,7 @@ impl World {
             message["deletion"]["source"] = json!("revoke");
             message["text"] = Value::Null;
             message["contentType"] = Value::Null;
+            unmark(message);
         });
     }
 
@@ -130,6 +136,7 @@ impl World {
             return;
         };
         message["deletion"]["source"] = json!("messages.delete");
+        unmark(message);
         let key = json!({ "remoteJid": jid, "id": message["id"], "fromMe": false });
         self.log("messages.delete", json!({ "keys": [key] }));
     }
