@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import type { Message } from '../conversation/message.ts';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
@@ -92,6 +92,28 @@ export function Video({ message }: { message: Message }) {
   );
 }
 
+/** How far an arrow goes, in seconds. */
+const step = 5;
+
+/**
+ * The keys of a video that a click gave the keyboard to. WebKit does nothing with them on Linux,
+ * and where it does, they would work twice.
+ */
+function onVideoKey(event: KeyboardEvent<HTMLVideoElement>): void {
+  const video = event.currentTarget;
+  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === ' ') {
+    if (event.repeat) {
+      // Held, it would start and stop it over and over.
+    } else if (video.paused) void video.play().catch(() => {});
+    else video.pause();
+  } else if (event.key === 'ArrowLeft') video.currentTime -= step;
+  else if (event.key === 'ArrowRight') video.currentTime += step;
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function Playing({
   url,
   gif,
@@ -105,10 +127,17 @@ function Playing({
   timeRef: { current: number };
   onBroken: () => void;
 }) {
+  /** Tab goes on to the controls, and there the keys are theirs. */
+  const clicked = useRef(false);
   const hold = useCallback(
     (video: HTMLVideoElement) => {
       video.muted = gif;
       video.src = url;
+      // The button that started it had the keyboard, and is gone. Who went on to write keeps it.
+      if (start && !gif && document.activeElement?.matches('body, .area')) {
+        video.focus({ preventScroll: true });
+        clicked.current = true;
+      }
       return () => {
         player.forget(video);
         // Without this, WebKit keeps the decoder until it next cleans up.
@@ -116,13 +145,20 @@ function Playing({
         video.load();
       };
     },
-    [url, gif],
+    [url, gif, start],
   );
   return (
     <video
       ref={hold}
       aria-label={gif ? 'GIF' : 'Vídeo'}
       autoPlay={start}
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Tab') clicked.current = false;
+        else if (clicked.current) onVideoKey(event);
+      }}
+      onBlur={() => {
+        clicked.current = false;
+      }}
       loop={gif}
       controls={!gif}
       playsInline
@@ -143,8 +179,11 @@ function Playing({
       }}
       onClick={(event) => {
         const video = event.currentTarget;
-        if (!gif) return;
-        if (video.paused) void video.play().catch(() => {});
+        if (!gif) {
+          // On a Mac a click leaves the keyboard with the messages.
+          video.focus({ preventScroll: true });
+          clicked.current = true;
+        } else if (video.paused) void video.play().catch(() => {});
         else video.pause();
       }}
       onError={(event) => {

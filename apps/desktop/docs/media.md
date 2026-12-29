@@ -8,7 +8,7 @@
 - **Stickers** have no bubble and do not open. Animated stickers of the newer kind (`lottieStickerMessage`) stay a line of words: the runtime cannot download them.
 - **Audio**: play, pause, a waveform to click on, and, for a voice message, the speeds 1×, 1.5× and 2×. One plays at a time, and it stops on leaving the conversation.
 - **A voice message in words**: "Transcrever" sends that audio to Groq, and the words stay under it. See [below](#voice-messages-in-words).
-- **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
+- **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. After a click on a video or its controls, the space bar plays and pauses it, and the left and right arrows go 5 seconds back and forward; what is typed then goes nowhere. Reached with Tab, each control has its own keys. After a click on the play button of an audio, the space bar plays and pauses it. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
 - **Documents** show their name, type, pages and size. "Abrir", for a PDF, shows it over the window. "Salvar" asks for a place with the system's dialog. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Abra no celular para ver", and their file is never asked for.
 

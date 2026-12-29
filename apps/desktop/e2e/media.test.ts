@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  draft,
   inConversation,
   messageWith,
   openChat,
@@ -120,5 +121,63 @@ scenario(
     await page.find('button', 'Tocar');
     // At once: later it would have ended by itself.
     assert.deepEqual(await page.all('button', 'Pausar'), []);
+  },
+);
+
+scenario(
+  'after a click a video obeys the space bar and the arrows, an audio the space bar, and the text box gets nothing',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    // The last one is broken.
+    const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
+    await page.clickOn(start);
+    const video = await until('the video', () =>
+      page.run(
+        () => document.querySelector('video') as unknown as Element | null,
+      ),
+    );
+    const now = () =>
+      page.run((video) => {
+        const { paused, currentTime } = video as HTMLVideoElement;
+        return { paused, currentTime };
+      }, video as unknown);
+    const paused = (wanted: boolean) =>
+      until(wanted ? 'the pause' : 'it playing', async () => {
+        const { paused, currentTime } = await now();
+        return paused === wanted && currentTime > 0;
+      });
+    const press = (key: string) => page.type(key).then(() => page.drawn());
+    await paused(false);
+    await press(' ');
+    await paused(true);
+
+    // What a click does on a Mac: the messages have the keyboard, and it stays with them.
+    await page.run(() => {
+      document.querySelector<HTMLElement>('.conversation .area')!.focus();
+      addEventListener('mousedown', (event) => event.preventDefault());
+    });
+    await page.clickOn(video);
+    await paused(false);
+    await press(' ');
+    await paused(true);
+    const { currentTime } = await now();
+    await page.press('ArrowRight');
+    await until(
+      '5 seconds more',
+      async () => (await now()).currentTime === currentTime + 5,
+    );
+    await page.press('ArrowLeft');
+    await until(
+      '5 seconds less',
+      async () => Math.abs((await now()).currentTime - currentTime) < 0.01,
+    );
+
+    await page.click('button', 'Tocar');
+    await page.find('button', 'Pausar');
+    await press(' ');
+    await page.gone('button', 'Pausar');
+    assert.equal(await draft(page), '');
   },
 );
