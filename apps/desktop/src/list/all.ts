@@ -107,7 +107,7 @@ export class AllChats {
     };
   };
 
-  readonly refreshDay = (): void => this.each((model) => model.refreshDay());
+  readonly refreshTime = (): void => this.each((model) => model.refreshTime());
 
   scrolled(to: number): void {
     this.scroll = to;

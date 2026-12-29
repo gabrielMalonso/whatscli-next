@@ -41,7 +41,7 @@ function setup(rows: Row[], clock?: () => number) {
       command.command === 'chats'
         ? command.pinned
           ? 'pinned'
-          : `chats ${command.offset}`
+          : `${command.unread ? 'unread' : 'chats'} ${command.offset}`
         : command.command === 'messages' || command.command === 'contact'
           ? `${command.command} ${command.jid}`
           : command.command,
@@ -332,6 +332,7 @@ test('previews are read for the rows on screen, and again only while they can ch
     'messages 2@lid',
     'pinned',
     'status',
+    'unread 0',
   ]);
   const line = (index: number) => {
     const item = model.items.filter(({ type }) => type === 'chat')[index]!;
@@ -346,7 +347,7 @@ test('previews are read for the rows on screen, and again only while they can ch
   // Read messages from long ago no longer change.
   model.change();
   await rest();
-  assert.deepEqual(take(), ['chats 0', 'pinned']);
+  assert.deepEqual(take(), ['chats 0', 'pinned', 'unread 0']);
   // Unless they are deleted.
   rows[2]!.deleted = true;
   model.change();
@@ -474,7 +475,7 @@ test('at midnight the chats go under the headings of the new day', async () => {
   await rest();
   assert.deepEqual(texts(model), ['Hoje']);
   now = new Date(2026, 11, 29, 0, 10);
-  model.refreshDay();
+  model.refreshTime();
   assert.deepEqual(texts(model), ['Ontem']);
   assert.deepEqual(jids(model), ['1@g.us']);
 });

@@ -26,7 +26,7 @@ export const recentSince = (now: Date): number =>
     now.getDate() - recentDays + 1,
   ).getTime() / 1000;
 /** Whether it is of the last days, and not of long ago or without a date. */
-export const isRecent = (timestamp: number | null, now: Date): boolean =>
+const isRecent = (timestamp: number | null, now: Date): boolean =>
   !!timestamp && timestamp >= recentSince(now);
 
 function placeOf({ chat, pinned, back, waiting }: Chat, now: Date): number {
