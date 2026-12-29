@@ -42,10 +42,14 @@ scenario(
     // The words take the room of the time beside them. Larger, as with the wider letters of
     // other systems: with the ones of Linux there is room for both.
     await page.resize(480, 640);
-    const zoom = (scale: string) =>
-      page.run((scale) => {
+    // WebKit scales the scroll position too. Undone before the app draws, the size is the old one
+    // and the position is not, which to the app is a person who scrolled away from the end.
+    const zoom = async (scale: string) => {
+      await page.run((scale) => {
         document.documentElement.style.zoom = scale;
       }, scale);
+      await page.drawn();
+    };
     await zoom('1.5');
     const row = await messageWith(page, 'Queime o mapa');
     await onOneLine(page, row, '\\d\\d:\\d\\d');
