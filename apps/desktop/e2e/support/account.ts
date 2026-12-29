@@ -100,9 +100,11 @@ export class Account {
     );
   }
 
-  /** The commands whose answer the app is still taking. */
+  /** The commands whose answer the app is still taking, but the one that waits for a change. */
   get pending(): Command[] {
-    return [...this.sockets.values()].filter((command) => command !== null);
+    return [...this.sockets.values()]
+      .filter((command) => command !== null)
+      .filter(({ waitMs }) => waitMs === undefined);
   }
 
   /** The runtime starts to answer, or answers again. */
