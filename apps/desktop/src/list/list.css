@@ -26,7 +26,7 @@
   color: var(--bad);
 }
 
-/* Its title, filter, headings and blocks begin at the same place, and end at another. */
+/* Its title, filter, headings and what is in its rows begin at the same place, and end at another. */
 .list {
   display: flex;
   flex-direction: column;
@@ -43,6 +43,7 @@
   height: var(--bar);
   /* On the line of the conversation's own header. */
   margin: var(--window-edge) var(--between-columns) 0 0;
+  padding: 0 var(--inside-row);
 
   > div {
     flex: 1;
@@ -186,8 +187,8 @@
   flex: none;
   margin: calc(var(--space) / 2) var(--between-columns) var(--space) 0;
   padding: var(--space) calc(var(--space) * 1.5);
+  border: var(--separator) solid var(--line);
   border-radius: var(--radius-medium);
-  background: var(--surface);
   color: var(--waiting);
   font-size: var(--font-size-small);
 }
@@ -215,9 +216,6 @@
   left: 0;
   isolation: isolate;
   overflow: clip;
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-pane);
-  background: var(--pane);
 }
 
 /* What leaves fades there, under what closes its room: see moves.ts. */
@@ -240,6 +238,7 @@
   left: 0;
   display: flex;
   align-items: center;
+  padding: 0 var(--inside-row);
   font-size: var(--font-size-small);
 }
 
@@ -247,6 +246,8 @@
 .heading {
   align-items: flex-end;
   padding-bottom: var(--space);
+  /* A chat that leaves fades under it. */
+  background: var(--background);
   color: var(--text-soft);
   font-weight: var(--font-weight-strong);
 }
@@ -260,40 +261,21 @@
 }
 
 .row {
-  /* The color of the row, also behind its buttons. */
-  --under: var(--pane);
+  /* The color of the row, also behind its buttons: that of the window, which hides the rows that
+     it passes over. */
+  --under: var(--background);
 
   position: absolute;
+  border-radius: var(--radius-row);
   background: var(--under);
   right: 0;
   left: 0;
-  /* Its place is inside the border of the block, which counts in the height of the rows. */
-  margin-top: calc(-1 * var(--separator));
-  padding: 0 calc(var(--space) * 1.5);
+  padding: 0 var(--inside-row);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-auto-rows: var(--row-line);
   align-content: center;
   gap: var(--row-gap) var(--space);
-}
-
-/* Between two rows, from where the words begin. */
-.row + .row::before {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: calc(var(--space) * 1.5);
-  border-top: var(--separator) solid var(--line);
-  content: '';
-}
-
-.row + .row:has(> .avatar)::before {
-  left: calc(var(--avatar) + var(--space) * 3);
-}
-
-.row[aria-selected='true']::before,
-.row[aria-selected='true'] + .row::before {
-  border-color: transparent;
 }
 
 /* A chat, with its initials on the left of both lines. */
@@ -332,11 +314,11 @@
 }
 
 .row:hover {
-  --under: var(--pane-hover);
+  --under: var(--pointed);
 }
 
 .row[aria-selected='true'] {
-  --under: var(--chosen);
+  --under: var(--opened);
 }
 
 .row[aria-selected='true'] .whose {
@@ -345,12 +327,7 @@
 
 .list:focus-within .row.active {
   outline: var(--ring) solid var(--focus);
-  outline-offset: calc(-1 * (var(--separator) + var(--ring)));
-}
-
-/* Only with the outline: the open row fills its block from side to side. */
-:root[data-keyboard] .list:focus-within .row.active {
-  border-radius: var(--radius-row);
+  outline-offset: calc(-1 * var(--ring));
 }
 
 .avatar {

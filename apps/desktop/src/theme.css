@@ -61,16 +61,19 @@
   --main: #21c063;
 
   /* Other colors. The window itself has --background too, in src-tauri/tauri.conf.json. */
-  --background: #0e100f;
-  /* Loose over it: the conversation, and each block of the list. */
-  --pane: #171a19;
-  /* Over both: menus, windows, notices. */
-  --surface: #202423;
+  --background: #000000;
+  /* The box where a message is written: just over it. */
+  --raised: #0d0d0d;
+  /* What floats: menus, windows, notices. */
+  --surface: #1a1a1a;
   --selected: rgb(255 255 255 / 10%);
   --hover: rgb(255 255 255 / 6%);
-  /* That over the pane, for what must hide what is below it. */
-  --pane-hover: color-mix(in srgb, #ffffff 6%, var(--pane));
-  --line: rgb(255 255 255 / 8%);
+  /* A row of a list under the mouse, and the open one; what is being answered, in the text box.
+     They hide what is below them. */
+  --pointed: color-mix(in srgb, #ffffff 4%, var(--background));
+  --opened: color-mix(in srgb, #ffffff 8%, var(--background));
+  /* What stands apart, and does not float, has this around it or below it, and no color behind. */
+  --line: rgb(255 255 255 / 9%);
   /* Around the text box while it has the keyboard. */
   --line-strong: rgb(255 255 255 / 20%);
   --text: #fafafa;
@@ -92,14 +95,16 @@
   --choice-orange: #f59e4b;
   --choice-sand: #d6c7a1;
 
-  /* Messages: received, and sent by an agent. */
-  --incoming: #262a29;
+  /* Messages: received, sent by an agent, and what is less than their words. */
+  --incoming: #1a1a1a;
   --by-agent: #06478f;
   --message-soft: rgb(255 255 255 / 70%);
   /* The part of an audio that was not played yet. */
   --wave: rgb(255 255 255 / 34%);
   --found: #6d6136;
-  --shade: rgb(0 0 0 / 22%);
+  /* A box inside a message, such as a quote; and in one without a color of its own. */
+  --shade: rgb(0 0 0 / 32%);
+  --light: rgb(255 255 255 / 8%);
   /* Behind words over a photo. */
   --over-photo: rgb(22 23 23 / 80%);
   /* A file as a small page: its paper, what is drawn on it, and the band with its type. */
@@ -182,8 +187,10 @@
   /* From the edge of the window to what is loose over it; and from the list to the conversation. */
   --window-edge: 12px;
   --between-columns: 12px;
-  /* Where all of the list begins; and all of the conversation, from the edge of its pane. */
+  /* Where the rows of the list begin; and from there to what is in them, which is where its title
+     and headings begin too. Where all of the conversation begins, from the edge of its pane. */
   --column-edge: 4px;
+  --inside-row: 12px;
   --pane-edge: 20px;
   /* Between two messages of the same person; and when the person changes. */
   --between-same: 4px;
@@ -344,12 +351,11 @@
   /* Words in that color, and what is written over it. */
   --main-text: color-mix(in oklab, var(--main) 72%, #ffffff);
   --on-main: color-mix(in oklab, var(--main) 18%, #000000);
-  /* The open chat, the filter in use in its menu, the reaction already given. */
-  --chosen: color-mix(in oklab, var(--main) 22%, #181b1a);
+  /* The filter in use in its menu, the reaction already given; behind the initials of an account.
+     What is in it is in --main-text. */
+  --chosen: color-mix(in oklab, var(--main) 22%, var(--raised));
   /* What the owner sent. */
-  --own: color-mix(in oklab, var(--main) 34%, #101413);
-  /* Behind the initials of an account, which are in --main-text. */
-  --sign: color-mix(in oklab, var(--main) 30%, #181b1a);
+  --own: color-mix(in oklab, var(--main) 30%, var(--raised));
 }
 
 /*

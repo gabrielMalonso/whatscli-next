@@ -206,7 +206,9 @@
   }
 
   .entry .bubble.sticker-in {
-    border-color: transparent;
+    /* Of its quote, which stands on the window. */
+    --shade: var(--light);
+
     background: none;
   }
 

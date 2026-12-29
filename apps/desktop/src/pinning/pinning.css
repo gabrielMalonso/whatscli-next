@@ -1,12 +1,10 @@
 .conversation .pinned {
   display: flex;
-  margin: 0 calc(var(--space) * 1.5) var(--space);
-  border-radius: var(--radius-medium);
-  background: var(--surface);
+  border-bottom: var(--separator) solid var(--line);
 
   button {
     border: 0;
-    border-radius: var(--radius-medium);
+    border-radius: var(--radius-small);
     background: none;
   }
 
@@ -16,7 +14,7 @@
     gap: var(--space);
     align-items: center;
     min-width: 0;
-    padding: var(--space) var(--space-large);
+    padding: var(--space) var(--pane-edge);
     text-align: left;
   }
 
@@ -24,7 +22,7 @@
   .open {
     display: flex;
     align-items: center;
-    padding: 0 var(--space-large);
+    padding: 0 var(--pane-edge);
     opacity: 0;
   }
 

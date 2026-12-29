@@ -6,7 +6,7 @@ But for **Contas**, they are for all the accounts together, only in this app, on
 
 | Section          | What it has                                                                                                                                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | [The colors](#a-color-for-each-account), among six, the drawing behind the messages, with a sample, the [pace](motion.md) of what moves, and the [zoom](#zoom). An agent's bubble is always blue   |
+| **Aparência**    | [The color](#a-color-for-each-account), among six, the drawing behind the messages, with a sample, the [pace](motion.md) of what moves, and the [zoom](#zoom).                                     |
 | **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                                                           |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                                             |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play                             |
@@ -23,7 +23,7 @@ The microphone is chosen by its name, because WebKit numbers them again each tim
 Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not yet reviewed by them. With more than one account, each one has "Cor" in **Contas**. Without a choice it has the color of the app, which is in **Aparência** and is also that of "Todas"; the first of its choices, "Igual a Todas", goes back to that. With one account there is only the color of the app.
 
 - On the screen of an account, its color is that of the whole app.
-- In "Todas", the screen has the color of the app. The open chat has that of the account that answers: its row, the messages, the text box, and the menus and windows that open from it.
+- In "Todas", the screen has the color of the app. The open chat has that of the account that answers: the messages, the text box, and the menus and windows that open from it.
 - The sign of an account always has its color, with its count, in the bar, the rows and the settings. In the bar, its [picture](media.md#profile-pictures) takes the place of the letters.
 
 The state of a connection stays green, yellow or red. The color is never the only sign: the name of the account stays wherever [it has to be](../../../docs/decisions.md).

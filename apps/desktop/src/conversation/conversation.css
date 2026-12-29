@@ -100,10 +100,8 @@
     flex-wrap: wrap;
     gap: var(--space) var(--space-large);
     align-items: center;
-    margin: 0 calc(var(--space) * 1.5) var(--space);
-    padding: var(--space) var(--space-large);
-    border-radius: var(--radius-medium);
-    background: var(--surface);
+    padding: var(--space) var(--pane-edge);
+    border-bottom: var(--separator) solid var(--line);
     color: var(--waiting);
     overflow-wrap: anywhere;
     white-space: pre-line;
@@ -561,7 +559,7 @@
     display: flex;
     gap: calc(var(--space) / 2);
     padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
-    border: var(--ring) solid var(--pane);
+    border: var(--ring) solid var(--background);
     border-radius: var(--radius-small);
     background: var(--incoming);
     font-size: var(--font-size-small);

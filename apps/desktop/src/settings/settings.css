@@ -96,7 +96,13 @@
     overflow: clip;
     border: var(--separator) solid var(--line);
     border-radius: var(--radius-pane);
-    background: var(--pane);
+
+    /* Its name begins where the column below does, and all of it can still drag the window. */
+    > header,
+    > .problem {
+      padding: 0
+        max(var(--space-large), calc((100% - var(--reading-width)) / 2));
+    }
   }
 
   .to-sections {
@@ -114,9 +120,6 @@
     flex: none;
     max-height: calc(100% - var(--bar) - var(--space));
     margin: 0 var(--between-columns) 0 var(--column-edge);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-pane);
-    background: var(--pane);
   }
 
   nav button {
@@ -127,22 +130,19 @@
     min-height: var(--writing);
     padding: 0 var(--space-large);
     border: 0;
+    border-radius: var(--radius-row);
     background: none;
     color: inherit;
     font: inherit;
     text-align: start;
   }
 
-  nav button + button {
-    border-top: var(--separator) solid var(--line);
-  }
-
   nav button:hover {
-    background: var(--hover);
+    background: var(--pointed);
   }
 
   nav button[aria-current='true'] {
-    background: var(--chosen);
+    background: var(--opened);
   }
 
   nav .icon {
@@ -165,16 +165,10 @@
   }
 
   h3 {
-    padding: var(--space-large) var(--space) var(--space);
+    padding: var(--space-large) 0 var(--space);
     color: var(--text-soft);
     font-size: var(--font-size-small);
     font-weight: var(--font-weight-strong);
-  }
-
-  .box {
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-pane);
-    background: var(--incoming);
   }
 
   .box + .box {
@@ -187,7 +181,7 @@
     gap: var(--space) var(--space-large);
     align-items: center;
     min-height: var(--writing);
-    padding: var(--space) var(--space-large);
+    padding: var(--space) 0;
   }
 
   .option + .option {
@@ -226,15 +220,13 @@
   }
 
   .problem {
-    margin: 0 var(--space-large) var(--space);
+    margin: 0 0 var(--space);
     color: var(--bad);
   }
 
-  /* In line with the words of the boxes. */
   .body > .problem {
     margin-right: auto;
     margin-left: auto;
-    padding: 0 var(--space-large);
   }
 
   .box + .problem {
@@ -295,7 +287,7 @@
 
   .colors input:checked {
     box-shadow:
-      0 0 0 var(--ring) var(--incoming),
+      0 0 0 var(--ring) var(--background),
       0 0 0 calc(2 * var(--ring)) currentcolor;
   }
 
