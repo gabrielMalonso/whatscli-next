@@ -1,11 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6.53.0/schema.json",
   "entry": ["src/main.tsx", "{src,test,e2e}/**/*.test.ts", "scripts/*.mjs"],
-  "project": ["{src,test,e2e}/**/*.{ts,tsx}", "scripts/*.mjs"],
-  "ignoreIssues": {
-    "src/{bridge,list/model,list/pages,list/previews,list/text,conversation/history,conversation/message,conversation/Row}.{ts,tsx}": [
-      "exports",
-      "types"
-    ]
-  }
+  "project": ["{src,test,e2e}/**/*.{ts,tsx}", "scripts/*.mjs"]
 }

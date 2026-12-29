@@ -137,7 +137,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
 
 function fileName(value: unknown): string {
   const name = string(value, 'fileName');
-  // eslint-disable-next-line no-control-regex
+  // eslint-disable-next-line no-control-regex -- A name with a control character is refused here.
   if (/[/\\\u0000-\u001f]/.test(name) || Buffer.byteLength(name) > 255)
     throw new CommandError(
       'INVALID_ARGUMENT',

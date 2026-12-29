@@ -89,10 +89,11 @@ export function appStateEvidence({
     for (const mutation of mutations) {
       const deleted = deletedGroupMessage(mutation);
       if (!deleted) continue;
-      const announced = deletionAuthors.get(token) ?? new Map();
+      const announced =
+        deletionAuthors.get(token) ?? new Map<string, Set<string>>();
       deletionAuthors.set(token, announced);
       const message = `${deleted.remoteJid} ${deleted.id}`;
-      const authors = announced.get(message) ?? new Set();
+      const authors = announced.get(message) ?? new Set<string>();
       announced.set(message, authors.add(deleted.participant!));
     }
     const context = {

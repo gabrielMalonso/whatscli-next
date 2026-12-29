@@ -19,7 +19,7 @@ const overlap = 10;
 /** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
 const pageLimit = 20;
 
-export type Chat = {
+type Chat = {
   name: string | null;
   archived: boolean;
   /** Both identifiers of a proven person, whose two chats the runtime reads as one. */

@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Selector } from './conversation/address.ts';
 
-export type Status = 'connecting' | 'connected' | 'offline' | 'wrong-account';
+type Status = 'connecting' | 'connected' | 'offline' | 'wrong-account';
 /** As in the Rust bridge. `account` is the expected number and names it everywhere. */
 export type AccountState = {
   account: string;

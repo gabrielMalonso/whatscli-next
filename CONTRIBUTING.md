@@ -28,14 +28,14 @@ The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own pac
 
 ### What the checks look for
 
-| Check             | Fails when                                                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lint`            | ESLint finds a problem, including a promise that nobody awaits                                                                                          |
-| `knip`            | a file, export or dependency is unused                                                                                                                  |
-| `health`          | a test cited in [decisions](docs/decisions.md) or a documentation link does not exist; a module crosses a boundary or a cycle; a file is over its limit |
-| `health:tokens`   | the help or a compact response grew                                                                                                                     |
-| `health:contract` | the CLI's responses changed and the desktop app's copy did not                                                                                          |
-| `verify:build`    | `dist` has missing, stale or unexpected output                                                                                                          |
+| Check             | Fails when                                                                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint`            | ESLint finds a problem, such as a promise that nobody awaits, a state that a `switch` forgot, a `TODO` instead of an issue, an exception without a reason, or a test that does not run |
+| `knip`            | a file, export or dependency is unused                                                                                                                                                 |
+| `health`          | a test cited in [decisions](docs/decisions.md) or a documentation link does not exist; a module crosses a boundary or a cycle; a file is over its limit                                |
+| `health:tokens`   | the help or a compact response grew                                                                                                                                                    |
+| `health:contract` | the CLI's responses changed and the desktop app's copy did not                                                                                                                         |
+| `verify:build`    | `dist` has missing, stale or unexpected output                                                                                                                                         |
 
 Findings that existed when a check arrived are listed in `eslint-suppressions.json`, the `ignoreIssues` of each `knip.json`, and `scripts/limits.json`. Remove an entry when you fix it (`pnpm lint --prune-suppressions`, `node scripts/health.ts lines tokens --lower`). To raise a limit, edit it by hand and say why in the PR.
 

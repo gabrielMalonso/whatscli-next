@@ -10,7 +10,10 @@ on:
         default: true
   push:
     branches: [main]
-    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
+    paths:
+      - 'apps/desktop/**'
+      - 'eslint.shared.mjs'
+      - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
 permissions:
