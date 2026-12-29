@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fits, openChat } from './support/conversation.ts';
+import { Groq } from './support/groq.ts';
+import type { Element, Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+const chat = 'Mostruário de Mensagens';
+const long =
+  'Oi! Aqui é a Baronesa Beterraba. Passei na loja ontem à tarde para ver as estrelas de papel, mas vocês já tinham fechado. Queria saber se dá para separar três caixas para mim, duas azuis e uma amarela. Se a amarela tiver acabado, pode ser verde mesmo. Consigo buscar na sexta, depois das seis. Se for mais fácil entregar, me avisa quanto fica, por favor. Obrigada!';
+
+const topOf = (page: Page, element: Element): Promise<number> =>
+  page.run(
+    (element) => (element as HTMLElement).getBoundingClientRect().top,
+    element as unknown,
+  );
+
+/** What was clicked did not move under the pointer. */
+async function keeps(
+  page: Page,
+  element: Element,
+  act: () => Promise<unknown>,
+): Promise<void> {
+  const before = await topOf(page, element);
+  await act();
+  await page.drawn();
+  const now = await topOf(page, element);
+  assert.ok(Math.abs(now - before) <= 1.5, `from ${before} to ${now}`);
+}
+
+/** Puts the element at this distance from the top of the messages. */
+const scrollTo = async (page: Page, element: Element, top: number) => {
+  await page.run(
+    (element, top) => {
+      const area = document.querySelector(
+        '[role=region][aria-label="Mensagens"]',
+      )!;
+      area.scrollTop +=
+        (element as HTMLElement).getBoundingClientRect().top -
+        area.getBoundingClientRect().top -
+        top;
+    },
+    element as unknown,
+    top,
+  );
+  await page.drawn();
+};
+
+scenario(
+  'without a key, "Transcrever" leads to its settings and back, and only then a click asks Groq',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 700);
+    const groq = await Groq.pretend(page);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar');
+    const button = (await page.all('button', 'Transcrever'))[0]!;
+    await scrollTo(page, button, 200);
+    const place = await topOf(page, button);
+    await page.clickOn(button);
+    await groq.answer(1, { code: 'GROQ_KEY_MISSING', message: 'Falta.' });
+    await page.find('region', 'Transcrição');
+    // It has the keyboard already.
+    await page.type('gsk_fictional');
+    await page.press('Enter');
+    await page.gone('dialog', 'Configurações');
+    assert.equal(readFileSync(world.groqKey, 'utf8'), 'gsk_fictional');
+    await until('the button to have the keyboard', () =>
+      page.run(
+        (button) => document.activeElement === button,
+        button as unknown,
+      ),
+    );
+    assert.ok(Math.abs((await topOf(page, button)) - place) <= 1.5);
+    // Keeping a key sends nothing by itself.
+    assert.equal(await groq.asked(), 1);
+
+    await page.click('button', 'Configurações');
+    await page.click('button', 'Transcrição');
+    await page.see('Chave guardada');
+    await page.click('button', 'Trocar a chave');
+    await page.click('button', 'Criar uma chave na Groq');
+    await until('the browser', () => world.opened.length > 0);
+    assert.deepEqual(world.opened, ['https://console.groq.com/keys']);
+    await page.click('button', 'Cancelar');
+    await page.click('button', 'Apagar a chave');
+    await page.find('button', 'Criar uma chave na Groq');
+    assert.equal(world.hasGroqKey, false);
+    await page.resize(480, 640);
+    await fits(page);
+  },
+);
+
+scenario(
+  'the words of an audio open, close and grow without moving what was clicked',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 700);
+    const groq = await Groq.pretend(page);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar');
+    const button = (await page.all('button', 'Transcrever'))[0]!;
+    await scrollTo(page, button, 200);
+
+    await keeps(page, button, async () => {
+      await page.clickOn(button);
+      await until('the shape of the words', () =>
+        page.run(() => document.querySelector('.coming') !== null),
+      );
+      await groq.answer(1, { code: 'GROQ_LATE', message: 'A Groq demorou.' });
+      await page.see('A Groq demorou.');
+      await page.click('button', 'Tentar de novo');
+      await groq.answer(2, { words: long });
+      await page.find('button', 'Ver tudo');
+    });
+    const words = await page.run(
+      () => document.querySelector('.words-in') as unknown as Element,
+    );
+    await keeps(page, words, () => page.click('button', 'Ver tudo'));
+    const less = await page.find('button', 'Ver menos');
+    await keeps(page, less, () => page.clickOn(less));
+    await page.find('button', 'Ver tudo');
+    await scrollTo(page, button, 200);
+    await keeps(page, button, () => page.clickOn(button));
+    assert.deepEqual(await page.all('button', 'Copiar o texto'), []);
+    await keeps(page, button, () => page.clickOn(button));
+    await page.find('button', 'Copiar o texto');
+    assert.equal(await groq.asked(), 2);
+
+    await page.resize(480, 640);
+    await fits(page);
+  },
+);

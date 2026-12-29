@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core';
 import type { Doing } from '../actions/doing.ts';
+import { openAddress } from '../bridge.ts';
 
 /** Somebody's mail and nothing else: a subject or a text in the address could be anyone's words. */
 const mail = /^mailto:[a-zA-Z0-9._+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
@@ -22,6 +22,6 @@ export function addressOf(text: string): string | null {
 
 /** Only on a click of the person. The Rust side checks the address again. */
 export const openLink = (address: string, doing: Doing): void =>
-  void invoke('open_link', { address }).catch(() =>
+  void openAddress(address).catch(() =>
     doing.warn('Não foi possível abrir o link.'),
   );

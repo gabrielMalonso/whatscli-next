@@ -304,6 +304,37 @@
     background: var(--hover);
   }
 
+  .option button:has(> .icon:only-child) {
+    display: flex;
+    padding: var(--space);
+  }
+
+  .option .main {
+    border-color: transparent;
+    background: var(--main);
+    color: var(--on-main);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .option .main:hover {
+    background: var(--main-text);
+  }
+
+  .key .named {
+    flex: none;
+  }
+
+  .key input {
+    flex: 1;
+    min-width: 0;
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-small);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+  }
+
   .keys {
     display: flex;
     flex-wrap: wrap;
