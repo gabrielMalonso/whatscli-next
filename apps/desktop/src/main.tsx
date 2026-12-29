@@ -21,7 +21,6 @@ import {
 import type { PreferenceValues } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Markings } from './actions/marking.ts';
-import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
@@ -29,7 +28,7 @@ import { Mutes } from './muting/mutes.ts';
 import { Snoozes } from './snoozing/snoozes.ts';
 import { WithAdding } from './managing/Adding.tsx';
 import { openFiles, player } from './media/scene.tsx';
-import { takeNoiseOut } from './recording/all.ts';
+import { recordings, takeNoiseOut } from './recording/all.ts';
 import { chooseMicrophone, hearSpeakers } from './recording/microphone.ts';
 import { choosePhotoQuality, film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
@@ -38,6 +37,7 @@ import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
 import { pictures } from './list/Avatar.tsx';
 import { beTitleBar } from './titlebar.ts';
+import { Toasts, longMs } from './toasts/toasts.ts';
 import { Lists } from './list/lists.ts';
 import { Pendings } from './list/pending.ts';
 import { Choices } from './notifications.ts';
@@ -98,7 +98,8 @@ const shippings = new Shippings(
   },
   holdClosing('voice'),
 );
-const doings = new Doings(everyone.reached(act), holdClosing('delete'));
+const toasts = new Toasts();
+const doings = new Doings(everyone.reached(act), holdClosing('delete'), toasts);
 const markings = new Markings(
   {
     act,
@@ -115,8 +116,15 @@ const markings = new Markings(
 );
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const mutes = new Mutes(setMuted);
-const closing = new Closing();
-const order = new Order(accounts, arrangeAccounts);
+/** The window stayed open because something is on its way. */
+const sayWaiting = (): void => {
+  const text =
+    recordings.holds() || shippings.holds()
+      ? 'Há um áudio que não foi enviado. Feche de novo para sair sem ele.'
+      : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.';
+  toasts.say({ account: null, kind: 'warning', text }, longMs);
+};
+const order = new Order(accounts, arrangeAccounts, toasts);
 /** Puts in use what the person chose in the settings. */
 const prefer = (values: PreferenceValues): void => {
   dress(values);
@@ -154,7 +162,7 @@ subscribe(
     openFiles.receive(event);
     pictures.receive(event);
   },
-  closing.show,
+  sayWaiting,
   choices.open,
   (account) => {
     accounts.remove(account);
@@ -189,7 +197,7 @@ subscribe(
                   mutes={mutes}
                   snoozes={snoozes}
                   preferences={preferences}
-                  closing={closing}
+                  toasts={toasts}
                   order={order}
                   onAdd={add}
                 />

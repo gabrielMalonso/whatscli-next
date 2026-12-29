@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { describe } from '../account.tsx';
@@ -6,7 +6,6 @@ import { AccountPicture } from '../AccountPicture.tsx';
 import { isOn, nameIn } from '../accounts.ts';
 import type { AccountView } from '../accounts.ts';
 import type { Color, PreferenceValues } from '../bridge.ts';
-import { showAbove } from '../closing.ts';
 import { Icon } from '../list/icons.tsx';
 import { colorOf } from '../settings/preferences.ts';
 import { tinted } from '../tint.tsx';
@@ -86,10 +85,6 @@ export function BarAccounts({
   /** Just before they change places. */
   onArrange: () => void;
 }) {
-  const failed = useSyncExternalStore(
-    order.failed.subscribe,
-    order.failed.snapshot,
-  );
   /** Where the last one went, for a screen reader. */
   const [told, setTold] = useState('');
   const giveUp = useRef<() => void>(null);
@@ -151,11 +146,6 @@ export function BarAccounts({
       <p className="told" role="status">
         {told}
       </p>
-      {failed && (
-        <p className="closing" popover="manual" ref={showAbove} role="alert">
-          Não foi possível guardar a ordem das contas.
-        </p>
-      )}
     </>
   );
 }

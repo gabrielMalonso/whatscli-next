@@ -351,6 +351,9 @@
   --dialog-height: 640px;
   /* A window that asks something. */
   --asking-width: 380px;
+  /* What the app says at the foot of the list, and how much shows of one behind another. */
+  --toast-width: 356px;
+  --toast-behind: 12px;
   --menu-width: 184px;
   --reactors-width: 288px;
   --menu-item: 36px;
@@ -435,6 +438,9 @@
   --time-away: 320ms;
   --time-away-back: 220ms;
   --time-away-next: 55ms;
+  /* What the app says at the foot of the list, as it comes or takes another place, and goes. */
+  --time-toast: 400ms;
+  --time-toast-back: 200ms;
   --grow-message: 0.92;
   --pop: 0.4;
   --far-panel: 28px;
@@ -616,6 +622,8 @@
   --time-away: 180ms;
   --time-away-back: 130ms;
   --time-away-next: 25ms;
+  --time-toast: 240ms;
+  --time-toast-back: 130ms;
   --grow-message: 0.98;
   --pop: 0.8;
   --ease-pop: var(--ease);
@@ -659,6 +667,8 @@
   --time-away: 440ms;
   --time-away-back: 280ms;
   --time-away-next: 75ms;
+  --time-toast: 520ms;
+  --time-toast-back: 260ms;
   --grow-message: 0.86;
   --pop: 0.2;
   --far-panel: 42px;
@@ -701,6 +711,8 @@
     --time-away: 80ms;
     --time-away-back: 80ms;
     --time-away-next: 0ms;
+    --time-toast: 80ms;
+    --time-toast-back: 80ms;
     --grow-message: 1;
     --pop: 1;
   }

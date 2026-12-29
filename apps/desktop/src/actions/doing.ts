@@ -4,6 +4,8 @@ import type { ChatAddress, Selector } from '../conversation/address.ts';
 import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
+import { Toasts } from '../toasts/toasts.ts';
+import type { About, Toast } from '../toasts/toasts.ts';
 import { newKey } from './key.ts';
 import { explain, refusalOf } from './refusals.ts';
 import type { Refusal } from './refusals.ts';
@@ -18,9 +20,6 @@ const ackMs = 5000;
 const deletionMs = 2 * 24 * 60 * 60 * 1000;
 /** As on every device of WhatsApp, which ignores a later one. */
 const editionMs = 15 * 60 * 1000;
-const confirmedMs = 2500;
-/** Longer, for whoever wants it undone. */
-const undoMs = 6000;
 
 /** Content that acts on another message, or that nobody reads as one. */
 const unreactable = new Set([
@@ -175,16 +174,20 @@ export class Doing {
     string,
     { jid: string; value: boolean }
   >();
-  private said: { readonly text: string; readonly undo?: () => void } | null =
-    null;
-  private busy: string | null = null;
   private noRoom = false;
-  private troubles: readonly string[] = [];
+  /** Where the words of every account show. */
+  readonly toasts: Toasts;
 
-  constructor(act: Act, account: string, onWaiting = () => {}) {
+  constructor(
+    act: Act,
+    account: string,
+    onWaiting = () => {},
+    toasts = new Toasts(),
+  ) {
     this.act = act;
     this.account = account;
     this.onWaiting = onWaiting;
+    this.toasts = toasts;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -203,10 +206,7 @@ export class Doing {
     const draft = this.drafts.get(key);
     return draft?.over === text ? draft! : null;
   }
-  /** What was just done, which passes by itself, or what is being done. */
-  readonly word = (): string | null => this.said?.text ?? this.busy;
-  /** What takes back what `word` says, when something does. */
-  readonly undo = (): (() => void) | null => this.said?.undo ?? null;
+
   /** WhatsApp keeps no more pinned chats than there are, until the owner closes that. */
   readonly full = (): boolean => this.noRoom;
   readonly showFull = (): void => {
@@ -217,57 +217,48 @@ export class Doing {
     this.noRoom = false;
     this.changed();
   };
-  /** What was refused or not confirmed. Each stays until the owner closes them. */
-  readonly problems = (): readonly string[] => this.troubles;
 
-  readonly dismiss = (): void => {
-    this.troubles = [];
-    this.changed();
+  /** What was refused. It stays until the person closes it, as the next one. */
+  readonly fail = (text: string, quotes = false): void => {
+    const { account } = this;
+    this.toasts.say({ account, kind: 'error', text, quotes });
   };
 
-  readonly warn = (text: string): void => {
-    // Last, also when it was there already.
-    this.troubles = [...this.troubles.filter((item) => item !== text), text];
-    this.changed();
+  /** What was not confirmed, or did not end as it was asked. `quotes` is as in `Toast`. */
+  readonly warn = (text: string, quotes = false): void => {
+    const { account } = this;
+    this.toasts.say({ account, kind: 'warning', text, quotes });
   };
+
+  private drop(isOver: (toast: Toast) => boolean): void {
+    this.toasts.drop(
+      (toast) => toast.account === this.account && isOver(toast),
+    );
+  }
 
   /** It is no longer true. */
-  readonly withdraw = (text: string): void => {
-    this.troubles = this.troubles.filter((item) => item !== text);
-    this.changed();
-  };
+  readonly withdraw = (text: string): void =>
+    this.drop((toast) => toast.text === text);
 
   /** Something that takes a while, until null. */
   readonly during = (text: string | null): void => {
-    this.busy = text;
-    this.changed();
+    const { account } = this;
+    if (text) this.toasts.say({ account, kind: 'busy', text });
+    else this.drop(({ kind }) => kind === 'busy');
   };
 
   /**
    * Says what was done. Its `undo` can be asked once: the word goes with the click. Returns what
    * takes the word back, when it turns out not to be so.
    */
-  readonly confirm = (text: string, undo?: () => void): (() => void) => {
-    const word = undo
-      ? {
-          text,
-          undo: () => {
-            this.said = null;
-            this.changed();
-            undo();
-          },
-        }
-      : { text };
-    const end = () => {
-      if (this.said !== word) return;
-      this.said = null;
-      this.changed();
-    };
-    this.said = word;
-    this.changed();
-    setTimeout(end, undo ? undoMs : confirmedMs);
-    return end;
-  };
+  readonly confirm = (
+    text: string,
+    more: Pick<Toast, 'undo' | 'about' | 'name'> = {},
+  ): (() => void) => this.toasts.done({ account: this.account, text, ...more });
+
+  /** What was done to these changed again, so what was said of it goes, with its "Desfazer". */
+  readonly outdate = (isOld: (about: About) => boolean): void =>
+    this.drop(({ about }) => about !== undefined && isOld(about));
 
   /** Asks once. Says why when nothing was done, or that nobody knows. */
   private async ask(
@@ -294,7 +285,8 @@ export class Doing {
             ? 'atualize o runtime desta conta.'
             : 'o runtime recusou o pedido.',
         );
-      this.warn(why ? `Não deu para ${verb}: ${why}${more}` : unconfirmed);
+      if (why) this.fail(`Não deu para ${verb}: ${why}${more}`, more !== '');
+      else this.warn(unconfirmed);
       return null;
     }
   }
@@ -335,7 +327,7 @@ export class Doing {
         'A reação anterior a esta mensagem ainda está a caminho.',
       );
     if (!online)
-      return this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
+      return this.fail(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
     this.setReaction(key, emoji);
     const unconfirmed = 'Sem confirmação ao reagir. Confira no celular.';
     const answer = await this.ask(
@@ -371,7 +363,7 @@ export class Doing {
     onUnsure: (named: Named) => void = () => {},
   ): Promise<Named[]> {
     if (!online) {
-      this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
+      this.fail(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
       return [];
     }
     const mine = messages.filter(
@@ -512,6 +504,11 @@ export class Doing {
     const [change, verb, done] = value
       ? (['Favoritando…', 'favoritar', 'favoritada'] as const)
       : (['Desfavoritando…', 'desfavoritar', 'desfavoritada'] as const);
+    const keys = messages.map(({ message }) => message.key);
+    this.outdate(
+      ({ what, ids }) =>
+        what === 'starred' && ids.some((key) => keys.includes(key)),
+    );
     const starred = await this.forEach(
       messages,
       { change, verb, online },
@@ -528,9 +525,15 @@ export class Doing {
     const { length } = starred;
     if (length)
       this.confirm(
-        length === 1 ? `Mensagem ${done}: 1` : `Mensagens ${done}s: ${length}`,
-        // The bridge knows whether there is a connection by then.
-        () => void this.star(starred, !value, true, reread),
+        length === 1 ? `Mensagem ${done}` : `${length} mensagens ${done}s`,
+        {
+          about: {
+            what: 'starred',
+            ids: starred.map(({ message }) => message.key),
+          },
+          // The bridge knows whether there is a connection by then.
+          undo: () => void this.star(starred, !value, true, reread),
+        },
       );
   }
 
@@ -553,7 +556,7 @@ export class Doing {
       this.drafts.set(key, { ...draft, over: message.text });
     if (!online) {
       keep({ text, uncertain });
-      return this.warn('Não deu para editar: sem conexão com o WhatsApp.');
+      return this.fail('Não deu para editar: sem conexão com o WhatsApp.');
     }
     this.setChange([key], 'Editando…');
     const unconfirmed = 'Sem confirmação ao editar. Confira no celular.';
@@ -590,20 +593,30 @@ export class Doings {
   private readonly accounts = new Map<string, Doing>();
   private readonly act: Act;
   private readonly setWaiting: (waiting: boolean) => void;
+  private readonly toasts: Toasts | undefined;
 
   /** `setWaiting` says whether closing the app now would leave something without being asked. */
-  constructor(act: Act, setWaiting: (waiting: boolean) => void = () => {}) {
+  constructor(
+    act: Act,
+    setWaiting: (waiting: boolean) => void = () => {},
+    toasts?: Toasts,
+  ) {
     this.act = act;
     this.setWaiting = setWaiting;
+    this.toasts = toasts;
   }
 
   of(account: string): Doing {
     const known = this.accounts.get(account);
     if (known) return known;
-    const doing = new Doing(this.act, account, () =>
-      this.setWaiting(
-        [...this.accounts.values()].some(({ waiting }) => waiting > 0),
-      ),
+    const doing = new Doing(
+      this.act,
+      account,
+      () =>
+        this.setWaiting(
+          [...this.accounts.values()].some(({ waiting }) => waiting > 0),
+        ),
+      this.toasts,
     );
     this.accounts.set(account, doing);
     return doing;

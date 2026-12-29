@@ -160,7 +160,7 @@ scenario(
     await page.type('marcar como');
     await chosen(page, 'Marcar como não lida');
     await page.press('Enter');
-    await page.see(`${second.name}: Conversa marcada como não lida`);
+    await page.see(`${second.name}: Marcada como não lida`);
     assert.deepEqual(
       second.actions.map(({ command, value }) => [command, value]),
       [['mark-read', false]],

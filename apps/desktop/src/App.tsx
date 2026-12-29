@@ -22,8 +22,6 @@ import type { Markings } from './actions/marking.ts';
 import { BarAccounts } from './bar/BarAccounts.tsx';
 import type { Order } from './bar/order.ts';
 import type { Color } from './bridge.ts';
-import { showAbove } from './closing.ts';
-import type { Closing } from './closing.ts';
 import { isLid } from './conversation/address.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
@@ -33,7 +31,6 @@ import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import { Fix, Off } from './managing/Off.tsx';
 import type { Mutes } from './muting/mutes.ts';
-import { recordings } from './recording/all.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { covered as isCovered } from './keyboard.ts';
@@ -52,6 +49,8 @@ import { colorOf } from './settings/preferences.ts';
 import { sounding } from './settings/Sounds.tsx';
 import type { Preferences } from './settings/preferences.ts';
 import { Tint, tinted } from './tint.tsx';
+import { Toaster } from './toasts/Toaster.tsx';
+import type { Toasts } from './toasts/toasts.ts';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
 import { unreadIn, unreadText } from './unread.ts';
@@ -403,51 +402,20 @@ function Chats({
         onChat={(account, jid, title) => goTo(account, jid, null, title)}
         onOther={onOther}
       />
-      <div className="words">
-        {parts.map(({ account, color, called, doing }) => (
-          <Tint key={account.account} color={color}>
-            <LastWords doing={doing} name={parts.length > 1 ? called : null} />
-          </Tint>
-        ))}
-      </div>
+      {parts.map(({ account, color, called, doing }) => (
+        <Tint key={account.account} color={color}>
+          <NoRoom doing={doing} name={parts.length > 1 ? called : null} />
+        </Tint>
+      ))}
     </div>
   );
 }
 
-/** What the last actions did. A problem stays until it is closed. */
-function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
-  const word = useSyncExternalStore(doing.subscribe, doing.word);
+/** Why a chat was not pinned, with the name of the account when there are others. */
+function NoRoom({ doing, name }: { doing: Doing; name: string | null }) {
   const full = useSyncExternalStore(doing.subscribe, doing.full);
-  const undo = useSyncExternalStore(doing.subscribe, doing.undo);
-  const problems = useSyncExternalStore(doing.subscribe, doing.problems);
   const said = (text: string) => (name === null ? text : `${name}: ${text}`);
-  return (
-    <>
-      {full && <Full said={said} onClose={doing.closeFull} />}
-      {problems.length > 0 && (
-        <div className="word problem" role="alert">
-          <div>
-            {problems.map((text) => (
-              <p key={text}>{said(text)}</p>
-            ))}
-          </div>
-          <button type="button" onClick={doing.dismiss}>
-            Fechar
-          </button>
-        </div>
-      )}
-      {word && (
-        <div className="word">
-          <p role="status">{said(word)}</p>
-          {undo && (
-            <button type="button" onClick={undo}>
-              Desfazer
-            </button>
-          )}
-        </div>
-      )}
-    </>
-  );
+  return full && <Full said={said} onClose={doing.closeFull} />;
 }
 
 /**
@@ -520,7 +488,7 @@ export function App({
   mutes,
   preferences,
   snoozes,
-  closing,
+  toasts,
   order,
   onAdd,
 }: {
@@ -536,13 +504,12 @@ export function App({
   mutes: Mutes;
   preferences: Preferences;
   snoozes: Snoozes;
-  closing: Closing;
+  toasts: Toasts;
   order: Order;
   onAdd: () => void;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
-  const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
   const [visits] = useState(() => new Visits());
   const values = useSyncExternalStore(
     preferences.subscribe,
@@ -754,13 +721,7 @@ export function App({
           onClose={onClose}
         />
       )}
-      {asked && (
-        <p className="closing" popover="manual" ref={showAbove} role="alert">
-          {recordings.holds() || shippings.holds()
-            ? 'Há um áudio que não foi enviado. Feche de novo para sair sem ele.'
-            : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.'}
-        </p>
-      )}
+      <Toaster toasts={toasts} parts={parts} />
     </div>
   );
 }

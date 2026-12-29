@@ -105,6 +105,11 @@ const paths = {
   // `corner-down-left` and `spell-check`.
   enter: 'M20 4v7a4 4 0 0 1-4 4H4M9 10l-5 5 5 5',
   spell: 'M6 16l6-12 6 12M8 12h8M16 20l2 2 4-4',
+  // `circle-check`, `octagon-x` and `loader-circle`.
+  done: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 12l2 2 4-4',
+  error:
+    'M15 9l-6 6M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586zM9 9l6 6',
+  busy: 'M21 12a9 9 0 1 1-6.219-8.56',
   power: 'M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04',
 } satisfies Record<MediaIcon | (string & {}), string>;
 

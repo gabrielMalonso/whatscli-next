@@ -175,7 +175,7 @@ function followMouse(
     from = null;
     dragged = false;
     if (button !== 0 || ctrlKey) return;
-    if ((target as Element).closest('button, header')) return;
+    if ((target as Element).closest('button, header, .toasts')) return;
     from = last = { x, y };
     if (detail === 1) wasClicked = target === photo;
     if (!enlarged.isOn) return;

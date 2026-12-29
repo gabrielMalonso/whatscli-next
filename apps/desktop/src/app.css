@@ -151,20 +151,6 @@ textarea + scroll-bar > i {
   background: var(--line);
 }
 
-/* At the top, clear of the text box, and never in the way of a click. */
-.closing {
-  position: fixed;
-  inset: var(--space) max(var(--space), var(--buttons-width)) auto;
-  width: fit-content;
-  margin: 0 auto;
-  padding: var(--space) var(--space-large);
-  border: var(--separator) solid var(--waiting);
-  border-radius: var(--radius-medium);
-  background: var(--surface);
-  color: var(--waiting);
-  pointer-events: none;
-}
-
 /* Only signs, as in WhatsApp Web: it scrolls when they do not fit. */
 .accounts {
   display: flex;

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import {
+  draft,
+  findChat,
+  goTo,
+  history,
+  openChat,
+  seesLast,
+  wordsOf,
+} from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** Which of these the last toast covers, once it is in its place. */
+const covered = async (page: Page, ...parts: string[]): Promise<string[]> => {
+  await until('the toast to be still', () =>
+    page.run(() =>
+      [...document.querySelectorAll('.toast')].every(
+        (toast) => toast.getAnimations().length === 0,
+      ),
+    ),
+  );
+  return page.run((parts) => {
+    const toast = document.querySelector('.toast')!.getBoundingClientRect();
+    return parts.filter((part) => {
+      const box = [...document.querySelectorAll(part)]
+        .at(-1)!
+        .getBoundingClientRect();
+      return (
+        toast.bottom > box.top &&
+        toast.top < box.bottom &&
+        toast.right > box.left &&
+        toast.left < box.right
+      );
+    });
+  }, parts);
+};
+const written = '.composer .box';
+const read = '.conversation .bubble';
+
+scenario(
+  'what the app says is over an open window without closing it, and never over what is written or read',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.receive('Clube', 'Vamos?');
+    const page = await world.open();
+    await page.resize(960, 700);
+    const choose = async (...items: (string | RegExp)[]) => {
+      await page.rightClick(await findChat(page, /^Dona Marmota/));
+      for (const item of items) await page.click('menuitem', item);
+    };
+
+    // Any other click there closes the photo.
+    const row = await goTo(page, 'Mostruário de Mensagens', 'Uma foto com');
+    await choose('Arquivar');
+    await page.see('Conversa arquivada');
+    await page.click('button', 'Abrir a foto', row);
+    const photo = await page.find('dialog', 'Foto');
+    await page.click('button', 'Desfazer', photo);
+    await until('the undo', () => account.actions.length === 2);
+    await page.find('dialog', 'Foto');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+
+    await openChat(page, 'Clube do Balão');
+    await page.type('Levo o');
+    await choose('Arquivar');
+    await page.see('Conversa arquivada');
+    assert.deepEqual(await covered(page, written, read), []);
+    await page.press('Control', 'k');
+    const window = await page.find('dialog', /^Buscar conversas/);
+    await page.click('button', 'Desfazer');
+    await until('the undo', () => account.actions.length === 4);
+    // The window stays, and what is typed goes on into it.
+    await page.type('dona');
+    await page.find('option', /^Dona Marmota/, window);
+    await page.press('Escape');
+    await page.gone('dialog', /^Buscar conversas/);
+    await until('the draft', async () => (await draft(page)) === 'Levo o');
+
+    // The chats that are away have the end of the list, open or not, and the toast slides off them.
+    const clear = async () => !(await covered(page, '.away')).length;
+    await choose('Adiar', /^Amanhã/);
+    await page.find('button', 'Desfazer');
+    await until('the toast to make room', clear);
+    await page.click('button', /^Adiadas 1$/);
+    await page.find('group', 'Adiadas');
+    await until('the toast to make room', clear);
+
+    // With one pane, the conversation has nothing beside it.
+    await page.resize(480, 640);
+    await page.wheel(await history(page), 5000);
+    await seesLast(page, 'Vamos?');
+    await page.rightClick(await wordsOf(page, 'Vamos?'));
+    await page.click('menuitem', 'Copiar');
+    await page.see('Copiado');
+    assert.deepEqual(await covered(page, written, read, 'header'), []);
+  },
+  { actions: ['archive'] },
+);

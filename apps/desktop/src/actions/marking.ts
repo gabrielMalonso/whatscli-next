@@ -7,6 +7,7 @@ import { readPage, text as string } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { Texts } from '../list/sayings.ts';
 import { isRecorded } from './doing.ts';
+import type { About } from '../toasts/toasts.ts';
 import type { Doing, Doings } from './doing.ts';
 import { newKey } from './key.ts';
 import { explain, refusalOf } from './refusals.ts';
@@ -14,6 +15,12 @@ import type { Refusal } from './refusals.ts';
 
 export type Mark = 'archive' | 'mark-read';
 type Command = Extract<ActionCommand, { command: Mark | 'pin' }>;
+/** What each one changes in the lists. */
+const kinds = {
+  archive: 'archived',
+  'mark-read': 'unread',
+  pin: 'pinned',
+} as const satisfies Record<Command['command'], PendingChange['kind']>;
 
 /** What is known of a change besides what it does to the rows. */
 type Asked = {
@@ -70,6 +77,7 @@ export class Marking {
     this.onWaiting = onWaiting;
     this.texts = new Texts((command) => call(account, command));
     this.pending.onOvertaken = (change) => this.overtaken(change);
+    this.pending.onRows = (rows) => this.newer(rows);
   }
 
   /** Whether closing the app now would leave something without being asked. */
@@ -96,10 +104,10 @@ export class Marking {
     const state = value ? 'lida' : 'não lida';
     const [verb, done] =
       command === 'mark-read'
-        ? [`marcar “${title}” como ${state}`, `marcada como ${state}`]
+        ? [`marcar “${title}” como ${state}`, `Marcada como ${state}`]
         : value
-          ? [`arquivar “${title}”`, 'arquivada']
-          : [`desarquivar “${title}”`, 'desarquivada'];
+          ? [`arquivar “${title}”`, 'Conversa arquivada']
+          : [`desarquivar “${title}”`, 'Conversa desarquivada'];
     const newest = now()?.latestIncoming;
     // Not for a moment may it hide what is new.
     if (newest !== undefined && newest !== latestIncoming)
@@ -123,7 +131,7 @@ export class Marking {
       chat,
       online,
       verb,
-      `Conversa ${done}`,
+      done,
       // The bridge knows whether there is a connection by then.
       undoable
         ? () => this.mark(chat, command, !value, true, now, true)
@@ -138,6 +146,7 @@ export class Marking {
   saw(chat: ChatRow): void {
     const { jid, latestIncoming } = chat;
     if (latestIncoming === undefined) return;
+    this.outdate(chat, ['unread']);
     this.ask(
       {
         command: 'mark-read',
@@ -174,15 +183,44 @@ export class Marking {
     undo: (() => void) | undefined,
   ): void {
     if (!online)
-      return this.doing.warn(
+      return this.doing.fail(
         `Não deu para ${verb}: sem conexão com o WhatsApp.`,
       );
+    this.outdate(chat, Object.values(kinds));
+    const about: About = {
+      what: kinds[command.command],
+      ids: chat.jids,
+      // A pin does not mind a new message.
+      incoming: command.command === 'pin' ? undefined : chat.latestIncoming,
+    };
     this.ask(command, chat, {
       verb,
       done,
-      retract: this.doing.confirm(done, undo),
+      retract: this.doing.confirm(done, { undo, name: chat.title, about }),
       quiet: false,
     });
+  }
+
+  /** What is asked of a chat now takes the place of what was said of it, and of its "Desfazer". */
+  private outdate({ jids }: ChatRow, of: readonly About['what'][]): void {
+    this.doing.outdate(
+      ({ what, ids }) =>
+        of.includes(what) && ids.some((jid) => jids.includes(jid)),
+    );
+  }
+
+  /** The runtime takes nothing back in a chat where a message came since. */
+  private newer(rows: readonly ChatRow[]): void {
+    this.doing.outdate(
+      ({ ids, incoming }) =>
+        incoming !== undefined &&
+        rows.some(
+          ({ jids, latestIncoming }) =>
+            latestIncoming !== undefined &&
+            latestIncoming !== incoming &&
+            jids.some((jid) => ids.includes(jid)),
+        ),
+    );
   }
 
   /** On screen at once, and in line for the runtime. */
@@ -192,14 +230,13 @@ export class Marking {
     words: Pick<Asked, 'verb' | 'done' | 'retract' | 'quiet'>,
   ): void {
     const { key, value } = command;
-    const [kind, shown] = (
-      {
-        archive: ['archived', value],
-        'mark-read': ['unread', !value],
-        pin: ['pinned', value],
-      } as const
-    )[command.command];
-    this.pending.ask({ key, kind, value: shown, chat });
+    const kind = kinds[command.command];
+    this.pending.ask({
+      key,
+      kind,
+      value: kind === 'unread' ? !value : value,
+      chat,
+    });
     // What it took the place of is of no interest any more, whatever becomes of it.
     for (const old of this.asked.keys())
       if (!this.pending.waiting(old)) this.asked.delete(old);
@@ -324,7 +361,7 @@ export class Marking {
         refusal,
         old ? 'atualize o runtime desta conta.' : 'o runtime recusou o pedido.',
       );
-      this.doing.warn(`Não deu para ${verb}: ${why}`);
+      this.doing.fail(`Não deu para ${verb}: ${why}`);
     }
   }
 
@@ -339,7 +376,7 @@ export class Marking {
 
   /** The person turned the account off or took it out: nothing of it waits here any more. */
   forget(): void {
-    for (const { retract } of this.asked.values()) retract();
+    this.doing.outdate(() => true);
     this.asked.clear();
     this.line.length = 0;
     this.pending.clear();

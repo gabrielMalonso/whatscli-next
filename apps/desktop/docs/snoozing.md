@@ -5,7 +5,7 @@
 - The chat goes to "Adiadas", at the foot of the list in "Tudo", folded until you open it, the first one to come back at the top. The block stays on screen while the list scrolls, and does not show when it is empty.
 - It comes back at its time, or as soon as a message comes there, also in a group. A reaction does not bring it. An answer of yours or of an agent does not either.
 - The [search window](../README.md) of Ctrl+K or Cmd+K offers both for the open chat, each time in a row of its own: "Adiar: amanhã, 9:00".
-- "Trazer de volta", in the same menu, brings it at once. That and putting it off can be undone for a moment.
+- "Trazer de volta", in the same menu, brings it at once. That and putting it off can be [undone for a moment](toasts.md).
 - **At its time** it stands in "De volta", after "Fixadas" and before "Esperando você", with a clock on its row, the last one to come back at the top. Its place by time can be far down the list, where nobody would see that it is back. It does not become unread and does not notify.
 - It leaves "De volta" when you open it in this app, and goes to its place by time, or to "Esperando você" when the person wrote last and the chat is unread. A message that comes, or archiving it, takes it out too. An answer from the phone or of an agent does not. One that nobody opens in 30 days goes to its place by itself.
 - After "Trazer de volta" it goes straight to its place by time.

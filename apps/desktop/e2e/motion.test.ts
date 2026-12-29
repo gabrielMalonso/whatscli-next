@@ -397,6 +397,10 @@ scenario(
       0,
     );
 
+    // What the app says stands over the list, just above them, and waits while the mouse is on it.
+    await page.hover(await page.find('button', 'Configurações'));
+    await page.gone('button', 'Desfazer');
+
     // One more is there at once, and the others stay.
     await page.run(() => {
       document.addEventListener('animationstart', ({ target }) => {

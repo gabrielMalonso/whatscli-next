@@ -28,7 +28,7 @@ const underButtons = (page: Page, zoom = 1): Promise<string[]> =>
     return (
       [
         ...document.querySelectorAll<HTMLElement>(
-          'button, input, textarea, h1, h2, p, .closing, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .reading-pane, .details, .options',
+          'button, input, textarea, h1, h2, p, .toast, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .reading-pane, .details, .options',
         ),
       ]
         .filter((element) =>

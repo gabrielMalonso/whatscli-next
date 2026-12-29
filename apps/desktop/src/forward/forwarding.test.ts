@@ -4,6 +4,7 @@ import { Doings } from '../actions/doing.ts';
 import type { ActionCommand } from '../bridge.ts';
 import { readMessages } from '../conversation/message.ts';
 import { Forwardings, forwardable } from './forwarding.ts';
+import { problemsOf, wordOf } from '../toasts/heard.ts';
 
 const account = '12025550100';
 const pn = '12025550101@s.whatsapp.net';
@@ -131,7 +132,7 @@ const sent = { attempt: 'sdk-returned', acceptance: 'server-ack' };
 test('each chat gets its own action, in order, and its text only after the message', async () => {
   const { asked, answer, doing, forwarding } = setup();
   forwarding.send([source], [chat(1), chat(2)], ' Veja ');
-  assert.equal(doing.word(), 'Encaminhando…');
+  assert.equal(wordOf(doing), 'Encaminhando…');
   for (let count = 1; count <= 4; count++) {
     await answer(sent);
     assert.equal(asked.length, Math.min(count + 1, 4));
@@ -146,8 +147,8 @@ test('each chat gets its own action, in order, and its text only after the messa
     ],
   );
   assert.equal(new Set(asked.map(({ key }) => key)).size, 4);
-  assert.equal(doing.word(), 'Encaminhada para Pessoa 1, Pessoa 2');
-  assert.deepEqual(doing.problems(), []);
+  assert.equal(wordOf(doing), 'Encaminhada para Pessoa 1, Pessoa 2');
+  assert.deepEqual(problemsOf(doing), []);
 });
 
 test('two forwards at once keep their order', async () => {
@@ -167,24 +168,24 @@ test('a refusal says why, keeps what was written, and the other chats still get 
   const { asked, answer, fail, doing, forwarding } = setup();
   forwarding.send([source], [chat(1), chat(2)], 'Veja');
   await fail({ sent: 'no', code: 'FORWARD_OUTDATED' });
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     'Não encaminhada para “Pessoa 1”: atualize o runtime desta conta para encaminhar. O que você escreveu não foi enviado: “Veja”',
   ]);
   await answer(sent);
   await fail({ sent: 'no', code: 'NOT_CONNECTED' });
   assert.equal(asked.length, 3);
   assert.equal(
-    doing.problems()[1],
+    problemsOf(doing)[1],
     'Encaminhada para “Pessoa 2”, mas o que você escreveu não foi: esta conta não está conectada. “Veja”',
   );
-  assert.equal(doing.word(), null);
+  assert.equal(wordOf(doing), null);
 });
 
 test('a file that did not go up was not sent', async () => {
   const { answer, doing, forwarding } = setup();
   forwarding.send([source], [chat(1)], '');
   await answer({ attempt: 'uncertain', notSent: 'upload-failed' });
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     'Não encaminhada para “Pessoa 1”: o arquivo não subiu para o WhatsApp.',
   ]);
 });
@@ -196,15 +197,15 @@ test('without an answer it is asked what came of it, and nothing is sent again',
   const unconfirmed = [
     'Sem confirmação ao encaminhar para “Pessoa 1”. Confira no celular. O que você escreveu não foi enviado: “Veja”',
   ];
-  assert.deepEqual(doing.problems(), unconfirmed);
+  assert.deepEqual(problemsOf(doing), unconfirmed);
   const { key } = asked[0]!;
   assert.deepEqual(reads, [{ command: 'request', key }]);
   await changed();
-  assert.deepEqual(doing.problems(), unconfirmed);
+  assert.deepEqual(problemsOf(doing), unconfirmed);
 
   records.set(key, sent);
   await changed();
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     'Encaminhada para “Pessoa 1”. O que você escreveu não foi enviado: “Veja”',
   ]);
   // Known now: nothing more to ask.
@@ -229,7 +230,7 @@ test('several messages go in order to one chat, then the text, then the next cha
     ),
   );
   assert.equal(new Set(asked.map(({ key }) => key)).size, 8);
-  assert.equal(doing.word(), '3 encaminhadas para Pessoa 1, Pessoa 2');
+  assert.equal(wordOf(doing), '3 encaminhadas para Pessoa 1, Pessoa 2');
 });
 
 test('of several messages, it says how many did not go and how many nobody knows', async () => {
@@ -241,13 +242,13 @@ test('of several messages, it says how many did not go and how many nobody knows
   const refused =
     '1 de 3 não foi encaminhada para “Pessoa 1”: esta conta não está conectada.';
   const unsaid = 'O que você escreveu não foi enviado: “Veja”';
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     refused,
     `Sem confirmação ao encaminhar 2 de 3 para “Pessoa 1”. Confira no celular. ${unsaid}`,
   ]);
   records.set(asked[1]!.key, sent);
   await changed();
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     refused,
     `Sem confirmação ao encaminhar 1 de 3 para “Pessoa 1”. Confira no celular. ${unsaid}`,
   ]);
@@ -256,7 +257,7 @@ test('of several messages, it says how many did not go and how many nobody knows
     notSent: 'upload-failed',
   });
   await changed();
-  assert.deepEqual(doing.problems(), [
+  assert.deepEqual(problemsOf(doing), [
     refused,
     `1 de 3 não foi encaminhada para “Pessoa 1”: o arquivo não subiu para o WhatsApp. ${unsaid}`,
   ]);

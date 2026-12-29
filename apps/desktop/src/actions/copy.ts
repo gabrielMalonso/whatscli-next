@@ -7,6 +7,6 @@ export async function copyText(text: string, doing: Doing): Promise<void> {
     await navigator.clipboard.writeText(safeText(text));
     doing.confirm('Copiado');
   } catch {
-    doing.warn('Não deu para copiar. Selecione o texto e use o teclado.');
+    doing.fail('Não deu para copiar. Selecione o texto e use o teclado.');
   }
 }

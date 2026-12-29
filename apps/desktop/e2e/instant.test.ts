@@ -57,7 +57,11 @@ const orderOf = async (page: Page) =>
 
 const problems = (page: Page) =>
   page.run(() =>
-    [...document.querySelectorAll('.problem p')].map((one) => one.textContent),
+    [
+      ...document.querySelectorAll(
+        '.toast > :is([data-kind=error], [data-kind=warning]) p',
+      ),
+    ].map((one) => one.textContent),
   );
 const done = (account: Account) =>
   account.actions.map(({ command, value }) => [command, value]);
@@ -205,7 +209,7 @@ scenario(
     const before = await until('the count', count);
     const release = account.holdAnswersTo('mark-read');
     await press(page, hers, 'Marcar como lida');
-    await page.see(`${account.name}: Conversa marcada como lida`);
+    await page.see(`${account.name}: Marcada como lida`);
     assert.equal(await count(), before - 1);
     // They go one after the other, and neither the screen nor the person waits.
     await press(page, hers, 'Abrir menu da conversa');
