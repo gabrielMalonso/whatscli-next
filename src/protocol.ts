@@ -35,7 +35,11 @@ export type ChatFilters = {
 const pinDurations = ['24h', '7d', 'forever'] as const;
 export type PinDuration = (typeof pinDurations)[number];
 /** Opt-in, read-only enrichment of chats rows. */
-export const chatIncludes = ['contact', 'last-message'] as const;
+export const chatIncludes = [
+  'contact',
+  'last-message',
+  'last-message-text',
+] as const;
 export type ChatInclude = (typeof chatIncludes)[number];
 /** What `messages --has` lists, one at a time. */
 const messageHas = ['media', 'documents', 'links'] as const;
