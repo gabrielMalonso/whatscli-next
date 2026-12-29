@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
-import type { BridgeEvent, MediaRequest } from '../bridge.ts';
+import type { BridgeEvent, MediaRequest, Said } from '../bridge.ts';
 import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Files, OpenFiles } from './files.ts';
@@ -18,7 +18,7 @@ import {
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
 import { Saves } from './saves.ts';
-import { paragraphsOf } from './paragraphs.ts';
+import { paragraphsOf, pieceAt, sentencesOf } from './paragraphs.ts';
 import { Transcripts, told } from './transcripts.ts';
 
 const chat = '12025550101@s.whatsapp.net';
@@ -379,7 +379,7 @@ test('what the sender declared is only a hint', () => {
 
 test('a voice message is transcribed once, on a click, and a failure can be tried again', async () => {
   const asked: { account: string; request: MediaRequest }[] = [];
-  let answer: (() => string) | undefined;
+  let answer: (() => Said) | undefined;
   const transcripts = new Transcripts(async (account, _ticket, request) => {
     asked.push({ account, request });
     await settle();
@@ -408,7 +408,8 @@ test('a voice message is transcribed once, on a click, and a failure can be trie
   transcripts.keyChanged();
   assert.equal(transcripts.get('one', one), null);
 
-  answer = () => 'Olá';
+  const said = { text: 'Olá', parts: [] };
+  answer = () => said;
   const first = transcripts.start('one', one);
   assert.equal(transcripts.get('one', one)?.state, 'waiting');
   // A second click asks nothing, neither now nor once the words are here.
@@ -417,7 +418,7 @@ test('a voice message is transcribed once, on a click, and a failure can be trie
   await transcripts.start('one', one);
   assert.deepEqual(transcripts.get('one', one), {
     state: 'ready',
-    words: 'Olá',
+    said,
     open: true,
     whole: false,
   });
@@ -453,13 +454,46 @@ test('a long transcript has paragraphs between sentences, and no word of it chan
   const sentence =
     'O Sr. Balão passou na loja às 15h. e viu as estrelas de papel no balcão. ';
   const words = `${sentence.repeat(7)}Obrigada!`;
-  const found = paragraphsOf(words);
+  const inWords = (pieces: { text: string }[][]) =>
+    pieces.map((one) => one.map(({ text }) => text).join(' '));
+  const found = inWords(paragraphsOf(sentencesOf(words)));
   assert.equal(found.length, 3);
   assert.equal(found.join(' '), words);
   // Never at the dot of "Sr.", and a short end is not alone.
   for (const one of found) assert.match(one, /^O Sr\. Balão/);
   assert.match(found.at(-1)!, /Obrigada!$/);
-  assert.deepEqual(paragraphsOf('Oi! Tudo bem?'), ['Oi! Tudo bem?']);
-  assert.deepEqual(paragraphsOf('Um\n\nDois'), ['Um', 'Dois']);
-  assert.deepEqual(paragraphsOf(''), []);
+  assert.deepEqual(paragraphsOf(sentencesOf('')), []);
+
+  // Parts with times can stop anywhere: a paragraph still ends with a sentence.
+  const half = 'a'.repeat(100);
+  const parts = [half, half, `${half}.`, half].map((text, start) => ({
+    text,
+    start,
+  }));
+  assert.deepEqual(
+    paragraphsOf(parts).map((one) => one.length),
+    [3, 1],
+  );
+  assert.deepEqual(
+    [-1, 0.99, 1, 9].map((time) => pieceAt(parts, time)),
+    [-1, 1, 1, 3],
+  );
+});
+
+test('a voice message plays from the part that was clicked, also before its file came', async () => {
+  const { net, files } = start();
+  const { sound, emit } = silence();
+  const player = new Player(sound as unknown as Sound);
+  const one = voice('a');
+  const from = (time: number) => player.playFrom(files, one, () => null, time);
+  from(3);
+  assert.equal(player.of(one.key)?.time, 3);
+  await net.answer('a');
+  // The sound started, and cannot be moved in yet.
+  assert.equal(player.of(one.key)?.time, 3);
+  emit('loadedmetadata');
+  assert.equal(sound.currentTime, 3);
+  sound.pause();
+  from(0);
+  assert.partialDeepStrictEqual(player.of(one.key), { time: 0, playing: true });
 });
