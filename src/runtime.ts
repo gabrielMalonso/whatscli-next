@@ -1234,6 +1234,7 @@ export function createRuntime(
       if (started || stopped) return;
       started = true;
       media.start();
+      changes.wake();
       observability.record('lifecycle', {
         label: 'startup',
         build: buildFingerprint,

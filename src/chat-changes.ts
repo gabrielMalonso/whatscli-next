@@ -18,6 +18,8 @@ export type ChangeOperation = Extract<
 type Asked = {
   sequence: number;
   at: number;
+  /** Counts its age from here instead, since the clock went back to before `at`. */
+  agesFrom?: number;
   latestIncoming: string | null;
   /** Incoming messages announced and not stored yet. */
   arriving: string[];
@@ -54,20 +56,23 @@ export class ChatChanges {
   constructor(private readonly store: Store) {}
 
   /** The changes that a previous run left waiting, in the order they were asked for. */
-  waiting(): (Change & { attempts: number })[] {
+  waiting(): (Change & { attempts: number; agesFrom: number })[] {
     return this.store
       .ids('chat-change')
       .flatMap((key) => {
         const request = this.store.request(key);
-        if (request?.queue?.status === 'queued')
+        if (request?.queue?.status === 'queued') {
+          const { sequence, at, agesFrom = at } = this.asked(key);
           return [
             {
               key,
               operation: request.operation as ChangeOperation,
               attempts: request.queue.attempts,
-              sequence: this.asked(key).sequence,
+              sequence,
+              agesFrom,
             },
           ];
+        }
         // The answer came, and the runtime stopped before it closed the change.
         this.store.set('chat-change', key, null);
         return [];
@@ -123,15 +128,22 @@ export class ChatChanges {
   }
 
   /** Before the intent is saved, which replaces what is in effect. */
-  before({ key, operation }: Change): void {
+  before({ key, operation }: Change, at: number): void {
     const { jid } = operation;
     this.store.set('chat-change', key, {
       sequence: (this.store.get<number>('chat-change-last', 'all') ?? 0) + 1,
-      at: Date.now(),
+      at,
       latestIncoming: this.store.latestIncoming(jid)?.id ?? null,
       arriving: this.arriving(jid),
       state: '',
       replaced: this.isUnobserved(operation, this.target(operation)),
+    } satisfies Asked);
+  }
+
+  ageFrom({ key }: Change, agesFrom: number): void {
+    this.store.set('chat-change', key, {
+      ...this.asked(key),
+      agesFrom,
     } satisfies Asked);
   }
 
