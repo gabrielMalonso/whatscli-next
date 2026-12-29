@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
@@ -14,7 +8,7 @@ import { Text } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
 import { recordings } from '../recording/all.ts';
 import { Document, DocumentViewer } from './Document.tsx';
-import { duration, inPlace, levelsOf, ratioOf, voiceAfter } from './look.ts';
+import { inPlace, ratioOf } from './look.ts';
 import {
   Pending,
   SceneContext,
@@ -27,9 +21,9 @@ import {
   useNear,
   useScene,
 } from './scene.tsx';
-import { Track } from './Track.tsx';
-import { ToWords, Transcript } from './Transcript.tsx';
 import type { Scene } from './scene.tsx';
+import { Sound } from './Sound.tsx';
+import { Transcript } from './Transcript.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
 
@@ -201,92 +195,6 @@ function Sticker({ message }: { message: Message }) {
         <img src={url} alt="Figurinha" draggable={false} onError={onError} />
       ) : (
         pending
-      )}
-    </div>
-  );
-}
-
-const bars = 48;
-
-function Sound({ message }: { message: Message }) {
-  const { files, messages } = useScene();
-  const { voice, seconds, waveform } = message.media!;
-  const box = useRef<HTMLDivElement>(null);
-  const near = useNear(box);
-  // A song can be large, so it waits for the click.
-  const file = useFile(message, 'audio', near && voice);
-  const { key } = message;
-  const playing = useSyncExternalStore(player.subscribe, () => player.of(key));
-  const broken = useSyncExternalStore(player.subscribe, () =>
-    player.isBroken(key),
-  );
-  const levels = useMemo(() => levelsOf(waveform, bars), [waveform]);
-  const next = (after: string) => voiceAfter(messages(), after);
-  const toggle = () => player.toggle(files, message, next);
-  const length = playing?.length ?? seconds ?? 0;
-  const time = playing?.time ?? 0;
-  const failed = file?.state === 'failed';
-  const loading = playing?.playing && file?.state === 'waiting';
-  const fixed = !playing || !!loading;
-  return (
-    <div ref={box} className="audio">
-      <button
-        type="button"
-        className="play"
-        aria-label={playing?.playing ? 'Pausar' : 'Tocar'}
-        disabled={failed || broken}
-        onClick={(event) => {
-          // On a Mac a click does not, and the space bar would scroll the messages.
-          event.currentTarget.focus({ preventScroll: true });
-          toggle();
-        }}
-      >
-        <Icon name={playing?.playing ? 'pause' : 'play'} />
-      </button>
-      {broken ? (
-        <Unplayable />
-      ) : failed ? (
-        <Pending
-          file={file}
-          onRetry={(reupload) => {
-            files.retry(key, reupload);
-            // Nothing else wants a song. A voice message comes, and waits to be played.
-            if (!voice) toggle();
-          }}
-        />
-      ) : (
-        <Track
-          levels={levels}
-          time={time}
-          length={length}
-          disabled={fixed}
-          onSeek={(time) => player.seek(time)}
-        />
-      )}
-      <span className="length">
-        {loading
-          ? 'Carregando…'
-          : playing || length
-            ? duration(playing ? time : length)
-            : ''}
-        {voice &&
-          (playing ? (
-            <button
-              type="button"
-              className="rate"
-              aria-label={`Velocidade ${playing.rate}×`}
-              onClick={() => player.faster()}
-            >
-              {String(playing.rate).replace('.', ',')}×
-            </button>
-          ) : (
-            <Icon name="audio" label="Mensagem de voz" />
-          ))}
-      </span>
-      {voice ? (
-        <ToWords message={message} audio={file} />
-      ) : (
-        <Icon name="song" label="Áudio" />
       )}
     </div>
   );

@@ -41,12 +41,22 @@ export class Player {
   private from = 0;
   private next: Next = () => null;
   private files: Files | null = null;
+  private message: Message | null = null;
   private release: () => void = () => {};
   /** Audio this system cannot play. */
   private readonly broken = new Set<string>();
 
-  constructor(sound: Sound) {
+  /** `onHeard` is told of what can be heard now, not only asked for. */
+  constructor(
+    sound: Sound,
+    onHeard: (account: string, message: Message) => void = () => {},
+  ) {
     this.sound = sound;
+    sound.addEventListener('playing', () => {
+      // An event of the last file can come while the next one is on its way.
+      if (this.view && this.files && this.message && sound.src)
+        onHeard(this.files.account, this.message);
+    });
     const show = () => this.show();
     for (const event of ['timeupdate', 'play', 'pause', 'durationchange'])
       sound.addEventListener(event, show);
@@ -150,6 +160,7 @@ export class Player {
     const { key } = message;
     this.empty();
     this.files = files;
+    this.message = message;
     this.next = next;
     this.from = from;
     const rate = message.media?.voice ? this.rate : 1;

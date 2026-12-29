@@ -323,6 +323,39 @@ export class Page {
     });
   }
 
+  /** Drags from the middle of an element to past its right edge, and goes on there for a while. */
+  async dragOut(from: Element): Promise<void> {
+    const width = await this.run((element) => {
+      const { scrollIntoView, offsetWidth } = element as unknown as HTMLElement;
+      scrollIntoView.call(element, { block: 'nearest' });
+      return offsetWidth;
+    }, from);
+    const to = (x: number) => ({
+      type: 'pointerMove',
+      x: Math.round(x),
+      y: 0,
+      duration: 0,
+      origin: from,
+    });
+    const pause = { type: 'pause', duration: 100 };
+    const beyond = Array.from({ length: 10 }, (_, at) => [
+      to(width / 2 + 4 + at),
+      pause,
+    ]);
+    await this.act({
+      type: 'pointer',
+      id: 'mouse',
+      parameters: { pointerType: 'mouse' },
+      actions: [
+        to(0),
+        { type: 'pointerDown', button: 0 },
+        pause,
+        ...beyond.flat(),
+        { type: 'pointerUp', button: 0 },
+      ],
+    });
+  }
+
   private async act(source: object): Promise<void> {
     await request('POST', `${this.url}/actions`, { actions: [source] });
   }

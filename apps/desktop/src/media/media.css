@@ -280,32 +280,44 @@
     animation: media-loading 1s linear infinite;
   }
 
+  /* The wave as wide as the card, and one line under it. Each thing has a place of its own. */
   .audio {
+    --start: calc(var(--space) * 4.5);
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(
-        calc(var(--icon) * 2.5),
-        auto
-      );
-    gap: 0 var(--space);
-    align-items: center;
-    justify-items: center;
+    gap: calc(var(--space) * 0.75);
     width: var(--audio-width);
     max-width: 100%;
+    padding-top: calc(var(--space) / 4);
     user-select: none;
   }
 
-  .audio .play {
+  .audio .controls {
+    position: relative;
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    height: var(--start);
+  }
+
+  .audio .controls button {
     display: grid;
     place-items: center;
-    padding: var(--space);
+    width: var(--chip);
+    height: var(--chip);
+    padding: 0;
     border: 0;
-    border-radius: var(--radius-full);
-    background: none;
+    border-radius: var(--radius-small);
+  }
+
+  .audio .controls .play {
+    width: var(--start);
+    height: var(--start);
+    background: var(--selected);
   }
 
   .audio .play .icon {
-    width: calc(var(--icon) * 1.5);
-    height: calc(var(--icon) * 1.5);
+    width: var(--icon-menu);
+    height: var(--icon-menu);
     fill: currentcolor;
   }
 
@@ -313,20 +325,76 @@
     color: var(--message-soft);
   }
 
-  /* Easier to hit than its line is high, which stays the same. */
-  .audio .rate {
-    margin: calc(-0.5 * var(--space)) 0;
-    padding: calc(var(--space) / 4) var(--space);
-    border-radius: var(--radius-small);
-    font-size: var(--font-size-small);
+  .audio .play:not(:disabled):hover {
+    background: var(--wave);
   }
 
-  .audio .trouble {
-    grid-auto-flow: column;
+  /* Not heard yet. */
+  .audio.unheard .play:not(:disabled) {
+    background: var(--main);
+    color: var(--on-main);
+  }
+
+  .audio.unheard .play:not(:disabled):hover {
+    background: var(--main-text);
+  }
+
+  .audio.unheard .track svg {
+    stroke: var(--main-text);
+  }
+
+  /* Over the play button, whose drawing it takes the place of. */
+  .audio .loading {
+    position: absolute;
+    left: calc((var(--start) - var(--icon-menu)) / 2);
+    width: var(--icon-menu);
+    height: var(--icon-menu);
+    pointer-events: none;
+  }
+
+  .audio .rate {
+    background: var(--selected);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+  }
+
+  /* As wide as the speed and the words, which a song has not. */
+  .audio .kind {
+    display: grid;
+    place-items: center;
+    width: var(--chip);
+    color: var(--message-soft);
+  }
+
+  /* On its way, in the place of the play button, so the time does not move later. */
+  .audio .kind:first-child {
+    width: var(--start);
+    margin-right: calc(var(--space) + var(--chip));
+  }
+
+  .audio .length {
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .audio .track,
+  .audio > .trouble {
+    height: calc(var(--space) * 5.5);
+  }
+
+  .audio > .trouble {
+    display: flex;
+    gap: var(--space);
     align-items: center;
     padding: 0;
     background: none;
     color: var(--message-soft);
+    line-height: var(--icon);
+    text-align: start;
+  }
+
+  .audio .track svg {
+    stroke-width: calc(var(--space) / 2);
   }
 
   .track {
@@ -335,6 +403,10 @@
     width: 100%;
     height: calc(var(--icon) * 1.75);
     border-radius: var(--radius-small);
+  }
+
+  .audio .track:has(input) {
+    cursor: pointer;
   }
 
   .track:has(:focus-visible) {
@@ -346,7 +418,7 @@
     width: 100%;
     height: 100%;
     fill: none;
-    stroke: var(--message-soft);
+    stroke: var(--wave);
     stroke-linecap: round;
     stroke-width: 2px;
   }
@@ -356,7 +428,7 @@
   }
 
   .track .played {
-    stroke: var(--read);
+    stroke: var(--text);
   }
 
   /* The bars are the picture of it, and take the pointer; it brings the keyboard. */
@@ -370,41 +442,35 @@
     pointer-events: none;
   }
 
-  .audio > :last-child {
-    grid-area: 1 / 3;
-  }
-
-  .audio .length {
-    display: flex;
-    grid-area: 2 / 2;
-    gap: calc(var(--space) * 0.75);
-    align-items: center;
-    justify-self: start;
-    color: var(--message-soft);
-    font-size: var(--font-size-small);
-    font-variant-numeric: tabular-nums;
-    line-height: var(--icon);
-  }
-
   /* In a column, so the words come after the line with the length and the hour. */
   .bubble.audio-in {
     display: flex;
     flex-direction: column;
   }
 
-  /* On the line of the length. */
-  .audio + .meta,
-  .transcript + .meta {
+  /* At the end of the line of the play button, in the middle of its height. */
+  .audio ~ .meta {
+    --beside: calc((var(--space) * 4.5 - var(--icon)) / 2);
     align-self: flex-end;
-    margin-top: calc(-1 * var(--icon));
+    margin-top: calc(-1 * var(--icon) - var(--beside));
+    margin-bottom: var(--beside);
+  }
+
+  /* What is said in words has no room there. */
+  .audio-in .meta:has(.unconfirmed, [role='status']) {
+    margin-top: calc(var(--space) / 2);
+    margin-bottom: 0;
+  }
+
+  /* How it goes, of one on its way, is under that line. */
+  .audio-in > :is(.arriving, .trouble) {
+    order: 1;
+    width: 0;
+    min-width: 100%;
+    margin-top: var(--space);
   }
 
   .to-words {
-    display: flex;
-    justify-self: end;
-    padding: var(--space);
-    border: 0;
-    border-radius: var(--radius-small);
     background: none;
     color: var(--message-soft);
   }

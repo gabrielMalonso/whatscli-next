@@ -13,6 +13,7 @@ import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { OpenFiles } from './files.ts';
 import type { Failed, File, Files, Show } from './files.ts';
+import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 
 export const openFiles = new OpenFiles({
@@ -21,7 +22,8 @@ export const openFiles = new OpenFiles({
   toUrl: (blob) => URL.createObjectURL(blob),
   dropUrl: (url) => URL.revokeObjectURL(url),
 });
-export const player = new Player(new Audio());
+export const heard = new Heard();
+export const player = new Player(new Audio(), heard.add);
 
 export type Scene = {
   account: string;

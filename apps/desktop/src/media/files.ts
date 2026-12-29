@@ -68,7 +68,7 @@ export class Files {
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
   private readonly source: Source;
-  private readonly account: string;
+  readonly account: string;
   private connected = false;
   private closed = false;
 

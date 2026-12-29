@@ -130,6 +130,12 @@ pub fn song() -> Value {
     })
 }
 
+/// A received voice message, with whether it was listened to. Without that, nobody knows.
+pub fn received(mut voice: Value, heard: bool) -> Value {
+    voice["heard"] = json!(heard);
+    voice
+}
+
 pub fn broken_voice() -> Value {
     json!({
         "contentType": "audioMessage",

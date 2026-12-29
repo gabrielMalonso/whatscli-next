@@ -71,6 +71,9 @@ scenario(
     await openChat(page, chat);
     await page.find('button', 'Tocar');
     const [long, short] = await page.all('button', 'Tocar');
+    // Their colors say the same.
+    await page.find('group', 'Mensagem de voz, não ouvida');
+    await page.find('group', 'Mensagem de voz, ouvida');
     const labels = () =>
       page.run(
         (long, short) =>
@@ -85,6 +88,12 @@ scenario(
         (slider) => (slider as HTMLInputElement).valueAsNumber > 0.5,
         slider as unknown,
       ),
+    );
+
+    // It plays: it is heard, also before its end.
+    assert.deepEqual(
+      await page.all('group', 'Mensagem de voz, não ouvida'),
+      [],
     );
 
     await page.clickOn(short!);
@@ -109,11 +118,33 @@ scenario(
 );
 
 scenario(
+  'a drag to the end of a voice message leaves the next one at its start',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, chat);
+    await page.find('button', 'Tocar');
+    const short = (await page.all('button', 'Tocar'))[1]!;
+    // The short one lasts 3 seconds: at the length of the long one it would have ended.
+    const [track] = await page.run(
+      () => [...document.querySelectorAll('.track')] as unknown as Element[],
+    );
+    await page.dragOut(track!);
+    assert.equal(
+      await page.run(
+        (button) => (button as HTMLElement).ariaLabel,
+        short as unknown,
+      ),
+      'Pausar',
+    );
+  },
+);
+
+scenario(
   'after a click a video obeys the space bar and the arrows, an audio the space bar, and the text box gets nothing',
   async (world) => {
     const page = await world.open();
     // Room for the video and the audio below it at once.
-    await page.resize(960, 700);
+    await page.resize(960, 850);
     await openChat(page, chat);
     await page.find('button', 'Tocar o vídeo');
     // The last one is broken, and this one plays also without a decoder of H.264.

@@ -1,12 +1,14 @@
 import type { PointerEvent } from 'react';
 import { duration } from './look.ts';
 
+/** In the card of an audio. */
+export const cardBars = 42;
 /** The bars from one position to another, as one drawing. */
 const draw = (levels: readonly number[], from: number, to: number): string =>
   levels
     .slice(from, to)
     .map((level, at) => {
-      const half = 1 + level * 10;
+      const half = 0.1 + level * 10;
       return `M${(from + at) * 4 + 2} ${12 - half}v${half * 2}`;
     })
     .join('');
@@ -50,28 +52,36 @@ export function Track({
   length,
   disabled,
   onSeek,
+  onStart = disabled ? undefined : onSeek,
 }: {
   levels: readonly number[];
   time: number;
   length: number;
+  /** For the slider, which the keyboard moves. */
   disabled: boolean;
   onSeek: (time: number) => void;
+  /** The pointer goes down. Without it, that is one more place to go to. */
+  onStart?: ((time: number) => void) | undefined;
 }) {
   // The slider stops half its thumb before each end, so a click on it would miss.
-  const seek = (event: PointerEvent<HTMLElement>) => {
-    if (disabled || !(event.buttons & 1)) return;
+  const placeOf = (event: PointerEvent<HTMLElement>): number => {
     const { left, width } = event.currentTarget.getBoundingClientRect();
     const part = (event.clientX - left) / width;
-    onSeek(Math.min(1, Math.max(0, part)) * length);
+    return Math.min(1, Math.max(0, part)) * length;
   };
   return (
     <div
       className="track"
       onPointerDown={(event) => {
+        if (!onStart || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        seek(event);
+        onStart(placeOf(event));
       }}
-      onPointerMove={seek}
+      onPointerMove={(event) => {
+        // Not a drag that only passes by, from the words of a message.
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+          onSeek(placeOf(event));
+      }}
     >
       <Bars
         levels={levels}

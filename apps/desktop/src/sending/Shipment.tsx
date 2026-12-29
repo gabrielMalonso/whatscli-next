@@ -4,7 +4,7 @@ import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { duration, levelsOf, ratioOf } from '../media/look.ts';
-import { Bars } from '../media/Track.tsx';
+import { Bars, cardBars } from '../media/Track.tsx';
 import type { Shipment, Shipping } from './shipping.ts';
 import './sending.css';
 
@@ -69,11 +69,15 @@ export function ShipmentBody({ message }: { message: Message }) {
     return (
       <>
         <div className="audio">
-          <Icon name="audio" label="Mensagem de voz" />
           <div className="track">
-            <Bars levels={levelsOf(voice, 48)} />
+            <Bars levels={levelsOf(voice, cardBars)} />
           </div>
-          <span className="length">{duration(seconds ?? 0)}</span>
+          <div className="controls">
+            <span className="kind">
+              <Icon name="audio" label="Mensagem de voz" />
+            </span>
+            <span className="length">{duration(seconds ?? 0)}</span>
+          </div>
         </div>
         {state}
       </>
