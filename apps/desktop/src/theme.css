@@ -81,7 +81,7 @@
   --kind-image: #7d52c1;
   --kind-other: #56636f;
   --on-kind: #ffffff;
-  /* Behind and on the initials of a chat without a photo. */
+  /* Behind and on the initials of a chat, until its picture comes. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
   --person-1: #3d2b12;

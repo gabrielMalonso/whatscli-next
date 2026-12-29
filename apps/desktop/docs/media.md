@@ -1,6 +1,6 @@
 # Photos, stickers, audio, videos and documents
 
-`src/media` shows them inside a message. Playing an audio or a video, or opening a photo marks nothing and tells nobody: the app does not say who listened to what.
+`src/media` shows them inside a message. The pictures of people and groups are [apart](#profile-pictures). Playing an audio or a video, or opening a photo marks nothing and tells nobody: the app does not say who listened to what.
 
 ## What it does
 
@@ -68,6 +68,19 @@ After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no l
 3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
 
 The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
+
+## Profile pictures
+
+`src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, and the windows. The initials are there at once. The picture is drawn over them, in the same place, so nothing moves.
+
+- **Only those on screen are asked for**, once they stay there for a moment, up to 50 in one [`profile-pictures`](../../../docs/internals/overview.md#profile-pictures). The runtime answers at once with what it has, and asks WhatsApp slowly for the others: while it does, the app asks again every 2 seconds.
+- **A change** shows within 5 minutes on screen. Nobody tells the app of it, so it asks the runtime again, which has its own copy and knows. Nothing is asked while the window is hidden.
+- **Each account has its own**: the same person can show a picture to one and not to another.
+- **In memory only**, up to 8 MB for all accounts, without what is drawn. When an account disconnects, those of it that are not drawn leave.
+- **What reaches the page** is a JPEG by its first bytes, as a `blob:` address. Anything else leaves the initials.
+- **An older runtime** refuses the request: the initials stay, and it is not asked again until it reconnects.
+
+It is the small picture of WhatsApp, about 96 pixels, so it is a little soft in the panel.
 
 ## Voice messages in words
 

@@ -70,7 +70,7 @@ export function reactorsOf(
  */
 export class People {
   private readonly call: Call;
-  private readonly account: string;
+  readonly account: string;
   private readonly listeners = new Set<() => void>();
   private version = 0;
 

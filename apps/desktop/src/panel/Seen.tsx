@@ -75,7 +75,11 @@ function Names({
           return (
             <li key={jid}>
               <span className="hit">
-                <Avatar jid={jid} name={people.known(jid)} />
+                <Avatar
+                  account={people.account}
+                  jid={jid}
+                  name={people.known(jid)}
+                />
                 <span className="who">
                   <bdi
                     title={name}

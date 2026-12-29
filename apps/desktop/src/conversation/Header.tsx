@@ -44,7 +44,11 @@ export function Header({
   };
   return (
     <header onClick={onHeader}>
-      <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />
+      <Avatar
+        account={people.account}
+        jid={jid}
+        name={title === unnamed(jid) ? null : title}
+      />
       <div className="who">
         <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
           <button type="button" className="about" title={detailsName(jid)}>

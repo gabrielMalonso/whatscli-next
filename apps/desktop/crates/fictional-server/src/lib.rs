@@ -6,6 +6,7 @@ mod listing;
 mod media;
 mod notices;
 mod phone;
+mod pictures;
 mod pinning;
 mod sending;
 mod starring;
@@ -773,6 +774,11 @@ impl World {
                 self.messages(&request, named)
             }
             "pinned-messages" => self.pinned_messages(text("jid")),
+            "profile-pictures" if self.mood != Mood::Older => {
+                pictures::of(&request["jids"], |jid| {
+                    self.peer(jid).map_or(jid, |peer| jid.min(&peer.jid))
+                })
+            }
             "search" | "starred" => page(self.found(&request)),
             "group" => match self.group(text("jid"), request["members"] == true) {
                 Some(group) => group,

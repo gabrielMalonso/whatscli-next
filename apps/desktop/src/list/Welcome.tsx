@@ -56,6 +56,7 @@ export function Welcome({
                   }}
                 >
                   <Avatar
+                    account={part.account.account}
                     jid={chat.jid}
                     name={chat.named ? chat.title : null}
                   />

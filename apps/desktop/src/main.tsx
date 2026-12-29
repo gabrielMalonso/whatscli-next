@@ -25,6 +25,7 @@ import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
 import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
+import { pictures } from './list/Avatar.tsx';
 import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
 import { dress, Preferences } from './settings/preferences.ts';
@@ -67,6 +68,7 @@ document.addEventListener('contextmenu', (event) => {
 });
 document.addEventListener('visibilitychange', () => {
   void setVisible(!document.hidden);
+  pictures.setVisible(!document.hidden);
 });
 subscribe(
   (event) => {
@@ -78,6 +80,7 @@ subscribe(
     shippings.receive(event);
     mutes.receive(event);
     openFiles.receive(event);
+    pictures.receive(event);
   },
   closing.show,
   choices.open,

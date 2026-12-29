@@ -88,12 +88,14 @@ export function Description({ text }: { text: string }) {
 const many = 10;
 
 export function Members({
+  account,
   members,
   query,
   last,
   onQuery,
   onChoose,
 }: {
+  account: string;
   members: readonly Member[];
   query: string;
   /** The one that was open. */
@@ -146,7 +148,7 @@ export function Members({
                 }
                 onClick={() => onChoose(member)}
               >
-                <Avatar jid={jid} name={name} />
+                <Avatar account={account} jid={jid} name={name} />
                 <span className="who">
                   <bdi
                     title={title}
