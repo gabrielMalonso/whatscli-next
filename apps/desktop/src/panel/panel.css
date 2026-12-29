@@ -161,8 +161,8 @@
 }
 
 /* No room for both. What is under it takes no keys, so nobody writes in a box they cannot see.
-   The page says that there is a panel: on a Mac, WebKit can go on matching `:has(+ .panel)`
-   after the panel is gone, and the conversation stayed hidden. */
+   The page says that there is a panel. With `:has(+ .panel)`, on a Mac the conversation stayed
+   hidden after the panel was gone; probably https://bugs.webkit.org/show_bug.cgi?id=261366. */
 @container (max-width: 720px) {
   .panel {
     position: absolute;

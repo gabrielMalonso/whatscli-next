@@ -110,7 +110,8 @@ test('style sheets take every color from the theme', () => {
   assert.deepEqual(found, []);
 });
 
-test('nothing is hidden by `:has()`, which WebKit on a Mac can go on matching', () => {
+// Probably it does not always see that what `:has()` looks for is gone: see src/panel/panel.css.
+test('no rule with `:has()` hides what it matches, because WebKit may not show it again', () => {
   const found = sheets.flatMap(({ path, text }) =>
     [
       ...text.matchAll(
