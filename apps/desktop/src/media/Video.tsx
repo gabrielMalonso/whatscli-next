@@ -19,14 +19,21 @@ import {
 const againAlone = 2;
 
 /** Waits for a click, comes whole, and plays in its place. */
-export function Video({ message }: { message: Message }) {
+export function Video({
+  message,
+  start = false,
+}: {
+  message: Message;
+  /** The click was already made. */
+  start?: boolean;
+}) {
   const { files } = useScene();
   const { key } = message;
   const media = message.media!;
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   // `keep`: asked for, and the person went on reading, so it comes but does not start.
-  const [asked, ask] = useState<'no' | 'play' | 'keep'>('no');
+  const [asked, ask] = useState<'no' | 'play' | 'keep'>(start ? 'play' : 'no');
   const [broken, setBroken] = useState(false);
   /** Where it was, in seconds, for coming back to it. */
   const timeRef = useRef(0);

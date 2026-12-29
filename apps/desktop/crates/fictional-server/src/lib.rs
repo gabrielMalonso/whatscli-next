@@ -725,24 +725,7 @@ impl World {
                 peer = self.linked_peer(text("jid"));
                 let named = chat(text("jid"));
                 joined = named.and_then(|chat| self.joined(chat));
-                let halves = named
-                    .into_iter()
-                    .chain(named.and_then(|chat| self.other(chat)));
-                let mut messages: Vec<&Value> = halves.flat_map(|chat| &chat.messages).collect();
-                messages.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
-                let preview = !request["include"].is_null();
-                messages
-                    .into_iter()
-                    .skip(number("offset", 0))
-                    .take(number("limit", 20))
-                    .cloned()
-                    .map(|mut message| {
-                        if preview {
-                            media::preview(&mut message);
-                        }
-                        message
-                    })
-                    .collect()
+                self.messages(&request, named)
             }
             "search" => page(self.found(&request)),
             "group" => match self.group(text("jid")) {

@@ -32,6 +32,11 @@ A click on the bar of a chat opens a panel beside it, and the magnifying glass t
 - **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
 - **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
 - **A message of yours in a group**, from "Dados da mensagem" in its menu: "Lida por 2" and "Entregue a 3". These are the people that the account saw receive and read it ([`receipts`](../../../docs/user/output.md)), and the panel says so: nobody knows how many there are, so the ticks never say that everyone read it. The numbers change while the panel is open, if the message is among the newest or near what is on screen.
+- **"Mídia, links e docs"**, from the details of a contact or a group: three tabs, "Mídia", "Documentos" and "Links", each by month and newest first. They ask the runtime for the messages that [have one](../../../docs/user/history.md#reading-messages-messages-search), 60 at a time as the list is scrolled, and go on by themselves over the empty stretches of a long chat (`shared.ts`).
+  - Photos and videos are the few pixels that came with the message; the file comes only when it is opened. It opens over the window, as in the conversation, and the arrows go through the photos and videos of the list as far as it was read. "Ver na conversa" goes to the message.
+  - A document can be opened, when it is a PDF, and saved, as in the conversation. Its line below, and that of a link, goes to the message.
+  - A link is one with `http`, as in WhatsApp Web's list; an address written without it opens only from the conversation. View-once media, stickers and audio are in no tab.
+  - The list is read again when a message arrives, is deleted or is edited in the conversation. The runtime of an account may be older than these lists: the panel then says to update it.
 - **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
 
 What the runtime does not give is not there: photos of people, groups in common, and changing anything.

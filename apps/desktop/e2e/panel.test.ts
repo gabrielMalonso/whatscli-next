@@ -8,6 +8,7 @@ import {
   seesMessage,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
 
 scenario(
   'the bar of a chat opens who it is, and a group says how many it has only with a connection',
@@ -151,5 +152,51 @@ scenario(
     await page.rightClick(await newestOwn(page));
     await page.find('menuitem', 'Copiar');
     assert.deepEqual(await page.all('menuitem', 'Dados da mensagem'), []);
+  },
+);
+
+scenario(
+  'what was sent in a chat is listed by kind, opens there, and leads to its message',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await page.resize(1500, 900);
+    const chat = 'Mostruário de Mensagens';
+    await openChat(page, chat);
+    await page.click('button', chat);
+    await page.click('button', 'Mídia, links e docs');
+    const panel = await page.find('region', 'Mídia, links e docs');
+    await page.click('button', /^Vídeo de/, panel);
+    await page.find('dialog', 'Vídeo');
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    // Its last photo is far above what the conversation shows.
+    await page.click('button', /^Foto de/, panel);
+    const viewer = await page.find('dialog', 'Foto');
+    await page.click('button', 'Ver na conversa', viewer);
+    await page.gone('dialog', 'Foto');
+
+    await page.click('tab', 'Documentos', panel);
+    await page.see('PDF', panel);
+    await page.find('button', 'Salvar', panel);
+
+    await page.click('tab', 'Links', panel);
+    await page.see('https://exemplo.invalid/caminho', panel);
+    await account.receive(chat, 'Olhe https://example.com/balao');
+    await page.see('https://example.com/balao', panel);
+    await page.click('link', 'https://example.com/balao', panel);
+    await until('the browser', () => world.opened.length > 0);
+    assert.deepEqual(world.opened, ['https://example.com/balao']);
+
+    // It would give every message as if it had a link.
+    await account.order('older');
+    await page.click('tab', 'Mídia', panel);
+    await page.see('Atualize o runtime desta conta', panel);
+    await account.order('normal');
+    await page.click('button', 'Tentar de novo', panel);
+    await page.find('button', /^Foto de/, panel);
+    await page.click('button', 'Voltar', panel);
+    await page.find('region', 'Dados do contato');
+    assert.deepEqual(account.actions, []);
   },
 );

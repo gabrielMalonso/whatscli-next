@@ -8,6 +8,7 @@ export type Element = { [reference]: string };
 const candidates = {
   button: 'button',
   link: '[role=link]',
+  tab: '[role=tab]',
   option: '[role=option]',
   combobox: '[role=combobox]',
   searchbox: '[role=searchbox]',

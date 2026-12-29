@@ -135,6 +135,7 @@
   --count: 18px;
   /* The longer side of a photo. */
   --photo-size: 330px;
+  --still: 96px;
   --sticker-size: 190px;
   --audio-width: 318px;
   --progress-width: 220px;

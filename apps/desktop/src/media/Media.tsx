@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
 import { clock } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
@@ -68,13 +69,68 @@ export function MediaScene({
   return (
     <SceneContext value={scene}>
       {children}
-      {opened &&
-        (inPlace(opened) === 'document' ? (
-          <DocumentViewer message={opened} onClose={() => open(null)} />
-        ) : (
-          <Viewer first={opened.key} onClose={() => open(null)} />
-        ))}
+      <Over opened={opened} onClose={() => open(null)} />
     </SceneContext>
+  );
+}
+
+const nothing = () => {};
+
+/** The same, for a list of what was sent in the chat. */
+export function SharedScene({
+  account,
+  history,
+  connected,
+  shown,
+  messages,
+  onGo,
+  children,
+}: {
+  account: string;
+  history: History;
+  connected: boolean;
+  shown: boolean;
+  messages: readonly Message[];
+  onGo: (messageId: string) => void;
+  children: ReactNode;
+}) {
+  const [opened, open] = useState<Message | null>(null);
+  const scene = {
+    account,
+    files: openFiles.of(account, history),
+    connected,
+    shown,
+    messages: () => messages,
+    open,
+    askKey: nothing,
+    copy: nothing,
+    go: onGo,
+  };
+  return (
+    <SceneContext value={scene}>
+      {children}
+      {opened &&
+        // Beside the other one, and with its looks.
+        createPortal(
+          <Over opened={opened} onClose={() => open(null)} />,
+          document.querySelector('.conversation')!,
+        )}
+    </SceneContext>
+  );
+}
+
+function Over({
+  opened,
+  onClose,
+}: {
+  opened: Message | null;
+  onClose: () => void;
+}) {
+  if (!opened) return null;
+  return inPlace(opened) === 'document' ? (
+    <DocumentViewer message={opened} onClose={onClose} />
+  ) : (
+    <Viewer first={opened.key} onClose={onClose} />
   );
 }
 
@@ -284,15 +340,24 @@ export function Media({ message }: { message: Message }) {
   }
 }
 
-/** One photo over the window, and the others that are loaded in this chat. */
+/** One photo over the window, and the others that are loaded in this chat; in a list, also its videos. */
 function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
-  const { messages } = useScene();
+  const { messages, go } = useScene();
   const [key, setKey] = useState(first);
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current!.showModal(), []);
-  const photos = messages().filter((message) => inPlace(message) === 'photo');
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    dialog.current!.showModal();
+    // Not on what leaves for the conversation, which comes first.
+    close.current!.focus();
+  }, []);
+  const photos = messages().filter((message) => {
+    const shows = inPlace(message);
+    return shows === 'photo' || (go && shows === 'video');
+  });
   const at = photos.findIndex((message) => message.key === key);
   const message = photos[at];
+  const name = message && inPlace(message) === 'video' ? 'Vídeo' : 'Foto';
   // Newest first, so the one before is further on.
   const before = photos[at + 1]?.key;
   const after = photos[at - 1]?.key;
@@ -314,12 +379,12 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
     <dialog
       ref={dialog}
       className="viewer"
-      aria-label="Foto"
+      aria-label={name}
       onClose={onClose}
       onClick={(event) => {
         // Beside the photo, wherever that is.
         const target = event.target as Element;
-        if (!target.closest('img, figcaption, button, .trouble'))
+        if (!target.closest('img, .photo, figcaption, button, .trouble'))
           closeOver(event);
       }}
     >
@@ -328,28 +393,55 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
           {message?.timestamp &&
             `${new Date(message.timestamp * 1000).toLocaleDateString('pt-BR')} ${clock(message.timestamp)}`}
         </time>
-        <button type="button" aria-label="Fechar" onClick={closeOver}>
+        {go && message && (
+          <button
+            type="button"
+            onClick={(event) => {
+              closeOver(event);
+              go(message.id!);
+            }}
+          >
+            Ver na conversa
+          </button>
+        )}
+        <button
+          ref={close}
+          type="button"
+          aria-label="Fechar"
+          onClick={closeOver}
+        >
           <Icon name="close" />
         </button>
       </header>
       <button
         type="button"
         className="before"
-        aria-label="Foto anterior"
+        aria-label={go ? 'Anterior' : 'Foto anterior'}
         disabled={before === undefined}
         onClick={() => setKey(before!)}
       >
         <Icon name="back" />
       </button>
       {message ? (
-        <Large key={key} message={message} />
+        <figure key={key}>
+          {name === 'Vídeo' ? (
+            <Video message={message} start={key === first} />
+          ) : (
+            <Large message={message} />
+          )}
+          {message.text && (
+            <figcaption>
+              <Text text={message.text} mentions={message.mentions} />
+            </figcaption>
+          )}
+        </figure>
       ) : (
-        <p className="trouble">Esta foto não está mais na conversa.</p>
+        <p className="trouble">Não está mais na conversa.</p>
       )}
       <button
         type="button"
         className="after"
-        aria-label="Próxima foto"
+        aria-label={go ? 'Próxima' : 'Próxima foto'}
         disabled={after === undefined}
         onClick={() => setKey(after!)}
       >
@@ -361,14 +453,5 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
 
 function Large({ message }: { message: Message }) {
   const { url, onError, pending } = useImage(message, true);
-  return (
-    <figure>
-      {url ? <img src={url} alt="Foto" onError={onError} /> : pending}
-      {message.text && (
-        <figcaption>
-          <Text text={message.text} mentions={message.mentions} />
-        </figcaption>
-      )}
-    </figure>
-  );
+  return url ? <img src={url} alt="Foto" onError={onError} /> : pending;
 }
