@@ -234,7 +234,7 @@ test('a forwarded file goes up again from the kept copy, as it was', async () =>
 
 test('a forward that cannot be whole is refused, and records nothing', async () => {
   const runtime = await running(
-    ['old-lost', 'expired-again', 'held-file'],
+    ['old-lost', 'expired-again', 'held-caption', 'held-file'],
     [
       message('sticker', { stickerMessage: { mimetype: 'image/webp' } }),
       message('caption-only', { imageMessage: { caption: 'Fictional' } }),
@@ -271,6 +271,7 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
     assert.equal(data.attempt, 'sdk-returned');
 
     // Edited or deleted by its sender while the file or the route comes.
+    let edits = 0;
     const edited = (id: string, editedMessage: proto.IMessage) => ({
       emit: [
         'messages.upsert',
@@ -278,7 +279,7 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
           type: 'notify',
           messages: [
             // Plain: it goes to the runtime's process as JSON.
-            received(`edit-${id}`, {
+            received(`edit-${edits}`, {
               protocolMessage: {
                 // From the sender's side: their own message, in the chat with us.
                 key: {
@@ -288,27 +289,29 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
                 },
                 type: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT,
                 editedMessage,
-                timestampMs: 1700000009000,
+                timestampMs: 1700000000000 + ++edits * 1000,
               },
             }),
           ],
         },
       ] as [string, unknown],
     });
-    const file = runtime.forward(from('held-file'), 'file');
-    await runtime.until(({ asked }) => asked === 'held-file');
-    const { imageMessage } = image('held-file');
-    await runtime.order(
-      edited('held-file', {
-        imageMessage: {
-          ...imageMessage,
-          caption: 'New',
-          mediaKey: mediaKey.toString('base64') as unknown as Uint8Array,
-        },
-      }),
-    );
-    await runtime.order({ release: true });
-    assert.equal((await file).details?.reason, 'source-changed');
+    // Another caption, and another file with the same one.
+    for (const [id, change] of [
+      ['held-caption', { caption: 'New' }],
+      ['held-file', { mediaKey: Buffer.alloc(32, 8).toString('base64') }],
+    ] as const) {
+      const forward = runtime.forward(from(id), id);
+      await runtime.until(({ asked }) => asked === id);
+      const imageMessage = {
+        ...image(id).imageMessage,
+        mediaKey: mediaKey.toString('base64'),
+        ...change,
+      } as unknown as proto.Message.IImageMessage;
+      await runtime.order(edited(id, { imageMessage }));
+      await runtime.order({ release: true });
+      assert.equal((await forward).details?.reason, 'source-changed', id);
+    }
     await runtime.order({ holdRoute: true });
     const words = runtime.forward(from('words'), 'words');
     await runtime.until(({ routing }) => routing !== undefined);
@@ -331,7 +334,7 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
     });
     await runtime.order({ release: true });
     assert.equal((await deleted).code, 'PRECONDITION_FAILED');
-    for (const key of ['file', 'words', 'deleted'])
+    for (const key of ['held-caption', 'held-file', 'words', 'deleted'])
       assert.equal((await runtime.request(key)).data, null);
     assert.equal(runtime.told.filter(({ sent }) => sent).length, 0);
   } finally {

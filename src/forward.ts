@@ -17,6 +17,8 @@ type Forwarded = {
   text: string;
   /** How many times it was forwarded, this one included; zero shows no mark. */
   score: number;
+  /** Which file it is: the same one keeps its key when its link changes. */
+  fileKey?: string;
   media?: Omit<FileContent, 'caption' | 'score'> & { media: MediaKind };
 };
 
@@ -73,6 +75,7 @@ export function forwardedMessage(
       if (file.mimetype && file.mediaKey?.length)
         return {
           message,
+          fileKey: Buffer.from(file.mediaKey).toString('base64'),
           text: file.caption ?? '',
           score,
           media: {
@@ -103,20 +106,10 @@ export function forwardedMessage(
 
 /** Refuses when the message was edited since it was selected. A new link to the same file is no change. */
 export function checkUnchanged(before: Forwarded, now: Forwarded): void {
-  const seen = ({ message, ...taken }: Forwarded) =>
-    JSON.stringify([taken, message.message && fileKey(message)]);
+  const seen = ({ message: _, ...taken }: Forwarded) => JSON.stringify(taken);
   if (seen(before) !== seen(now))
     refuse('source-changed', 'The message was edited while it was prepared');
 }
-
-const fileKey = ({ message }: WAMessage) => {
-  const content = normalizeMessageContent(message);
-  const type = getContentType(content);
-  const part = type && content?.[type];
-  return part && typeof part === 'object' && 'mediaKey' in part
-    ? String(part.mediaKey)
-    : null;
-};
 
 /** As WhatsApp marks it: an own message forwarded for the first time has no mark. */
 export const forwardMark = (score: number) =>
