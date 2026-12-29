@@ -429,6 +429,10 @@
   /* The message being answered: as it is drawn over the text, and as it goes. */
   --time-answer: 320ms;
   --time-answer-back: 180ms;
+  /* The chats that are away, as they open and close, and from one of them to the next. */
+  --time-away: 320ms;
+  --time-away-back: 220ms;
+  --time-away-next: 55ms;
   --grow-message: 0.92;
   --pop: 0.4;
   --far-panel: 28px;
@@ -436,6 +440,7 @@
   --far-chat: 10px;
   --far-page: 12px;
   --far-answer: 14px;
+  --far-away: 26px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 70px;
@@ -603,6 +608,9 @@
   --time-react: 110ms;
   --time-answer: 180ms;
   --time-answer-back: 110ms;
+  --time-away: 180ms;
+  --time-away-back: 130ms;
+  --time-away-next: 25ms;
   --grow-message: 0.98;
   --pop: 0.8;
   --ease-pop: var(--ease);
@@ -611,6 +619,7 @@
   --far-chat: 5px;
   --far-page: 6px;
   --far-answer: 7px;
+  --far-away: 13px;
 }
 
 /* It goes a little too far, and comes back. */
@@ -641,6 +650,9 @@
   --time-react: 280ms;
   --time-answer: 440ms;
   --time-answer-back: 230ms;
+  --time-away: 440ms;
+  --time-away-back: 280ms;
+  --time-away-next: 75ms;
   --grow-message: 0.86;
   --pop: 0.2;
   --far-panel: 42px;
@@ -648,6 +660,7 @@
   --far-chat: 15px;
   --far-page: 18px;
   --far-answer: 21px;
+  --far-away: 39px;
   --ease: var(--ease-pop);
 }
 
@@ -678,6 +691,9 @@
     --time-react: 80ms;
     --time-answer: 80ms;
     --time-answer-back: 80ms;
+    --time-away: 80ms;
+    --time-away-back: 80ms;
+    --time-away-next: 0ms;
     --grow-message: 1;
     --pop: 1;
   }
