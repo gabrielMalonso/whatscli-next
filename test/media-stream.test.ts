@@ -1,12 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdtempSync, readdirSync } from 'node:fs';
-import { connect } from 'node:net';
-import type { Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,130 +7,11 @@ import type { WAMessage } from 'baileys';
 import { CommandError } from '../src/errors.js';
 import { MediaStream, saveMedia, writeMedia } from '../src/media.js';
 import { messageOutput } from '../src/output.js';
-import { socketPath } from '../src/paths.js';
-import { rpc } from '../src/rpc.js';
-import { Store } from '../src/store.js';
-import { encrypted, image } from './fixtures/media-files.js';
+import { daemon, received, temporary } from './fixtures/media-daemon.js';
+import { encrypted } from './fixtures/media-files.js';
 import { bigBytes } from './fixtures/media-runtime.js';
 
 process.umask(0o077);
-const temporary = () => mkdtempSync(join(tmpdir(), 'stream-'));
-const jid = '12025550101@s.whatsapp.net';
-const received = (
-  id: string,
-  message: WAMessage['message'] = image(id),
-): WAMessage => ({
-  key: { remoteJid: jid, id, fromMe: false },
-  messageTimestamp: 1700000000,
-  message: message!,
-});
-
-type Told = {
-  asked?: string;
-  cancelled?: string;
-  taken?: number;
-  reupload?: string;
-};
-
-/** A real daemon whose WhatsApp only has generated files. */
-async function daemon(ids: string[]) {
-  const directory = temporary();
-  const seed = new Store(directory);
-  for (const id of ids) seed.observeMessage(received(id));
-  seed.observeMessage(
-    received('once', { viewOnceMessageV2: { message: image('once') } }),
-  );
-  seed.close();
-  const child: ChildProcess = spawn(
-    process.execPath,
-    [
-      '--import',
-      './dist/test/fixtures/media-hooks.js',
-      'dist/src/daemon.js',
-      '--data-dir',
-      directory,
-      '--offline',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-  );
-  const told: Told[] = [];
-  let stderr = '';
-  child.stderr!.on('data', (chunk) => (stderr += String(chunk)));
-  child.on('message', (message) => told.push(message as Told));
-  const until = async (found: (message: Told) => boolean): Promise<Told> => {
-    for (let turn = 0; turn < 500; turn++) {
-      const message = told.find(found);
-      if (message) return message;
-      await delay(10);
-    }
-    return assert.fail(`Not told in time: ${JSON.stringify(told)}`);
-  };
-  await until((message) => 'ready' in message);
-  while (!readdirSync(directory).includes('control.sock')) await delay(10);
-  return {
-    directory,
-    told,
-    until,
-    stderr: () => stderr,
-    ask: (messageId: string, extra: object = {}) =>
-      client(directory, {
-        command: 'download',
-        jid,
-        messageId,
-        stream: true,
-        ...extra,
-      }),
-    status: () => rpc(directory, { command: 'status' }),
-    stop: async () => {
-      if (child.exitCode !== null) return;
-      const exited = once(child, 'exit');
-      child.kill('SIGTERM');
-      await exited;
-    },
-  };
-}
-
-/** The other side of the framing, as any client would write it. */
-function client(directory: string, command: object) {
-  const socket: Socket = connect(socketPath(directory));
-  socket.write(`${JSON.stringify({ id: 'media', ...command })}\n`);
-  const reader = socket[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
-  let held = Buffer.alloc(0);
-  const more = async () => {
-    const next = await reader.next();
-    if (next.done) return false;
-    held = Buffer.concat([held, next.value]);
-    return true;
-  };
-  const take = async (bytes: number) => {
-    while (held.length < bytes) assert.ok(await more(), 'closed too early');
-    const part = held.subarray(0, bytes);
-    held = held.subarray(bytes);
-    return part;
-  };
-  const line = async () => {
-    while (!held.includes(10)) assert.ok(await more(), 'closed too early');
-    return JSON.parse(String(await take(held.indexOf(10) + 1)));
-  };
-  return {
-    socket,
-    line,
-    async rest() {
-      const hash = createHash('sha256');
-      let bytes = 0;
-      for (;;) {
-        const length = (await take(4)).readUInt32BE();
-        if (!length) break;
-        bytes += length;
-        hash.update(await take(length));
-      }
-      const last = await line();
-      assert.equal(await more(), false);
-      return { bytes, sha256: hash.digest('hex'), last };
-    },
-  };
-}
-
 test('a streamed download arrives whole, says so at the end, and is refused where it cannot work', async () => {
   const runtime = await daemon([
     'photo',

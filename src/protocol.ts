@@ -8,6 +8,13 @@ import {
 import type { ChatKind } from './identity.js';
 import { contactName } from './contact-card.js';
 import { CommandError } from './errors.js';
+import { mediaFile } from './media-request.js';
+import type { MediaRequest } from './media-request.js';
+import { exactMessage, integer, record, string } from './request-fields.js';
+import type { MessageSelector } from './request-fields.js';
+
+export { record };
+export type { MessageSelector };
 
 // 'not-true' matches false or unknown state: a triage queue must not drop
 // conversations whose state the SDK never reported explicitly.
@@ -30,13 +37,6 @@ const messageIncludes = ['media-preview'] as const;
 export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */
 export type AckWaitOption = { waitAckMs?: number };
-
-/** One exact stored message of the command's chat: a quoted or reacted one. */
-export type MessageSelector = {
-  id: string;
-  fromMe: boolean;
-  participant?: string;
-};
 
 /** One emoji, or the removal of the account's own reaction. Never both or neither. */
 export type ReactionChoice = { emoji: string } | { remove: true };
@@ -101,6 +101,7 @@ export type Command =
       mime: string;
       caption: string;
     } & AckWaitOption)
+  | (MediaRequest & AckWaitOption)
   | ({
       command: 'send-contact';
       key: string;
@@ -135,46 +136,14 @@ export type Command =
       ifLatestIncoming?: string | null;
     };
 
-/** The value as a plain JSON object, or undefined for anything else. */
-export function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
 export function object(value: unknown): Record<string, unknown> {
   const result = record(value);
   if (!result) throw new Error('Expected a JSON object');
   return result;
 }
 
-function string(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length === 0)
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `${label} must be a nonempty string`,
-    );
-  return value;
-}
-
 /** Journal kinds are fixed internal labels and SDK event names, e.g. messages.upsert. */
 export const eventKind = /^[A-Za-z0-9._-]{1,64}$/;
-
-function integer(
-  value: unknown,
-  min: number,
-  max: number,
-  message = `Expected an integer from ${min} to ${max}`,
-): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isSafeInteger(value) ||
-    value < min ||
-    value > max
-  )
-    throw new CommandError('INVALID_ARGUMENT', message);
-  return value;
-}
 
 function ackWait(value: Record<string, unknown>): AckWaitOption {
   if (value.waitAckMs === undefined) return {};
@@ -227,40 +196,6 @@ function messageSelector(value: unknown, label: string): string | null {
       `${label} must be a message ID (up to 200 characters) or null`,
     );
   return value;
-}
-
-function exactMessage(value: unknown, label: string): MessageSelector {
-  const ref = record(value);
-  if (!ref)
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `${label} must be an exact message selector`,
-    );
-  if (typeof ref.fromMe !== 'boolean')
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `${label}.fromMe must be a boolean`,
-    );
-  if (
-    Object.keys(ref).some(
-      (key) => !['id', 'fromMe', 'participant'].includes(key),
-    )
-  )
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `Unknown ${label} selector field`,
-    );
-  return {
-    id: string(ref.id, `${label}.id`),
-    fromMe: ref.fromMe,
-    ...(ref.participant === undefined
-      ? {}
-      : {
-          participant: contactJid(
-            string(ref.participant, `${label}.participant`),
-          ),
-        }),
-  };
 }
 
 /** Every emoji Unicode recommends for interchange, each sequence as one match. */
@@ -486,6 +421,8 @@ export function parseCommand(value: Record<string, unknown>): Command {
               : string(value.caption, 'caption'),
         ...ackWait(value),
       };
+    case 'send-media':
+      return { ...mediaFile(value), ...ackWait(value) };
     case 'send-contact':
       return {
         command: value.command,

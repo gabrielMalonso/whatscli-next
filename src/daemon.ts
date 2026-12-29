@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { installConsoleDiagnostics, writeDiagnostic } from './diagnostics.js';
 import { dispatchRequest } from './dispatch.js';
 import { writeMedia } from './media.js';
+import { MediaUpload } from './media-upload.js';
 import type { MediaStream } from './media.js';
 import { dataDirectory, socketPath } from './paths.js';
 import { isMissing } from './private-paths.js';
@@ -17,6 +18,8 @@ import { CommandError, errorResponse, errorSummary } from './errors.js';
 import { obsCode } from './observability.js';
 import type { ObsFields } from './observability.js';
 
+/** A client that neither reads nor writes for this long is disconnected. */
+const IDLE_CLIENT_MS = 150_000;
 /** How long a failed shutdown may take to end by itself before the process exits. */
 const FAILED_SHUTDOWN_EXIT_MS = 5000;
 
@@ -97,15 +100,14 @@ export async function runDaemon(
   let socketInode: number | undefined;
   const server = createServer((client) => {
     clients.add(client);
-    client.setEncoding('utf8');
-    client.setTimeout(150000, () => client.destroy());
+    client.setTimeout(IDLE_CLIENT_MS, () => client.destroy());
     client.on('error', () => {});
     const left = new AbortController();
     client.once('close', () => {
       clients.delete(client);
       left.abort(new CommandError('UNKNOWN', 'The client left'));
     });
-    let buffer = '';
+    let buffer: Buffer = Buffer.alloc(0);
     const started = performance.now();
     const respond = (
       value: Record<string, unknown>,
@@ -113,6 +115,10 @@ export async function runDaemon(
     ): void => {
       const line = JSON.stringify(value) + '\n';
       const responseBytes = client.destroyed ? 0 : Buffer.byteLength(line);
+      // A file nobody asked for is not read, and must not hide that the client left.
+      client.resume();
+      // An upload turned it off.
+      client.setTimeout(IDLE_CLIENT_MS);
       if (!client.destroyed) client.end(line);
       record(meta, responseBytes, value);
     };
@@ -170,8 +176,9 @@ export async function runDaemon(
       if (!client.destroyed) client.write(data);
     };
     client.on('data', (chunk) => {
-      buffer += chunk;
-      if (Buffer.byteLength(buffer) > 131072) {
+      buffer = Buffer.concat([buffer, chunk]);
+      const end = buffer.indexOf('\n');
+      if ((end < 0 ? buffer.length : end) > 131072) {
         client.removeAllListeners('data');
         respond(
           {
@@ -184,10 +191,10 @@ export async function runDaemon(
         );
         return;
       }
-      const end = buffer.indexOf('\n');
       if (end < 0) return;
       client.removeAllListeners('data');
-      const line = buffer.slice(0, end);
+      const line = buffer.toString('utf8', 0, end);
+      const early = buffer.subarray(end + 1);
       const work = (async () => {
         const outcome = await dispatchRequest(runtime, line, {
           extraEnvelope: { running: true, pid: process.pid },
@@ -196,9 +203,13 @@ export async function runDaemon(
               throw new CommandError(
                 'PRECONDITION_FAILED',
                 'Daemon is stopping',
+                {
+                  details: { reason: 'runtime-stopping' },
+                },
               );
           },
           streamUntil: left.signal,
+          transfer: (id, file) => new MediaUpload(client, id, file, early),
         });
         if (outcome.stream) await respondStream(outcome, outcome.stream);
         else respond(outcome.response, outcome);

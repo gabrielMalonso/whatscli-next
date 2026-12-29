@@ -1,0 +1,184 @@
+/* The conversation, and the panel beside it. */
+.split {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--panel-width);
+  min-height: 0;
+  background: var(--background);
+  border-left: var(--separator) solid var(--line);
+
+  > header {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    height: var(--bar);
+    padding: 0 var(--space-large);
+  }
+
+  h2,
+  h3 {
+    font-size: var(--font-size-name);
+    font-weight: var(--font-weight-strong);
+  }
+
+  button {
+    display: inline-flex;
+    gap: var(--space);
+    align-items: center;
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+
+  button:hover {
+    background: var(--hover);
+  }
+
+  > header button,
+  .search button {
+    padding: var(--space);
+    border: 0;
+  }
+
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    overflow-wrap: anywhere;
+  }
+
+  .card {
+    display: grid;
+    gap: calc(var(--space) / 2);
+    justify-items: center;
+    padding: var(--space-large);
+    color: var(--text-soft);
+    text-align: center;
+    user-select: text;
+  }
+
+  .card h3 {
+    color: var(--text);
+  }
+
+  .card .unnamed {
+    color: var(--text-soft);
+    font-weight: var(--font-weight);
+  }
+
+  .avatar {
+    width: var(--avatar-large);
+    height: var(--avatar-large);
+    margin-bottom: var(--space);
+    border-radius: var(--radius-large);
+    font-size: var(--font-size-emoji);
+  }
+
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+    justify-content: center;
+    padding: 0 var(--space-large) var(--space-large);
+  }
+
+  .about {
+    padding: var(--space-large);
+    border-top: var(--separator) solid var(--line);
+    user-select: text;
+  }
+
+  h4 {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight);
+  }
+
+  .about p {
+    white-space: pre-line;
+  }
+
+  ol {
+    padding: 0 var(--space);
+    list-style: none;
+  }
+
+  .hit {
+    display: block;
+    width: 100%;
+    padding: calc(var(--space) * 1.5);
+    border: 0;
+    border-radius: var(--radius-row);
+    text-align: left;
+  }
+
+  .author {
+    display: flex;
+    gap: var(--space);
+    justify-content: space-between;
+  }
+
+  .author bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .author time {
+    flex: none;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  .note {
+    position: static;
+    padding: var(--space-large);
+    text-align: center;
+  }
+
+  .note:empty {
+    display: none;
+  }
+
+  .again {
+    display: flex;
+    margin: 0 auto;
+  }
+}
+
+/* No room for both. What is under it takes no keys, so nobody writes in a box they cannot see. */
+@container (max-width: 720px) {
+  .panel {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    border: 0;
+  }
+
+  .conversation:has(+ .panel) {
+    visibility: hidden;
+  }
+
+  /* A photo or a question open over the window stays when the window narrows. */
+  .conversation dialog {
+    visibility: visible;
+  }
+}
+
+.reading-pane:has(.panel) > .back {
+  visibility: hidden;
+}
