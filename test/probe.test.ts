@@ -423,19 +423,22 @@ test('receipts are correlated by full recipient identity and never regress', asy
       }),
     );
     const key = { id: sent.messageId, remoteJid: lid, fromMe: true };
-    store.receipt(
+    store.recordReceipt(
       { ...key, remoteJid: alice },
       proto.WebMessageInfo.Status.READ,
     );
-    store.receipt({ ...key, fromMe: false }, proto.WebMessageInfo.Status.READ);
+    store.recordReceipt(
+      { ...key, fromMe: false },
+      proto.WebMessageInfo.Status.READ,
+    );
     assert.equal(store.request('receipt-key')?.read, 'unknown');
-    store.receipt(key, proto.WebMessageInfo.Status.SERVER_ACK);
+    store.recordReceipt(key, proto.WebMessageInfo.Status.SERVER_ACK);
     assert.equal(store.request('receipt-key')?.acceptance, 'server-ack');
     assert.equal(store.request('receipt-key')?.delivery, 'unknown');
-    store.receipt(key, proto.WebMessageInfo.Status.DELIVERY_ACK);
-    store.receipt(key, proto.WebMessageInfo.Status.READ);
-    store.receipt(key, proto.WebMessageInfo.Status.PENDING);
-    store.receipt(key, proto.WebMessageInfo.Status.ERROR);
+    store.recordReceipt(key, proto.WebMessageInfo.Status.DELIVERY_ACK);
+    store.recordReceipt(key, proto.WebMessageInfo.Status.READ);
+    store.recordReceipt(key, proto.WebMessageInfo.Status.PENDING);
+    store.recordReceipt(key, proto.WebMessageInfo.Status.ERROR);
     assert.equal(store.request('receipt-key')?.read, 'read');
     assert.equal(store.request('receipt-key')?.delivery, 'delivered');
     assert.equal(store.request('receipt-key')?.errorObserved, true);

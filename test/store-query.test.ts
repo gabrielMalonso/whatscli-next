@@ -377,14 +377,14 @@ test('indexed receipt candidates preserve exact identities, collisions and monot
         },
       });
     });
-    store.receipt(
+    store.recordReceipt(
       { remoteJid: '123450001:2@lid', id: 'COLLISION', fromMe: true },
       4,
     );
     assert.equal(store.request('proven')?.read, 'read');
     assert.deepEqual(store.request('r'), base);
-    store.receipt({ remoteJid: pn, id: 'COLLISION', fromMe: true }, 3);
-    store.receipt({ remoteJid: pn, id: 'COLLISION', fromMe: true }, 0);
+    store.recordReceipt({ remoteJid: pn, id: 'COLLISION', fromMe: true }, 3);
+    store.recordReceipt({ remoteJid: pn, id: 'COLLISION', fromMe: true }, 0);
     assert.equal(store.request('r')?.delivery, 'delivered');
     assert.equal(store.request('r')?.errorObserved, true);
     assert.equal(store.request('same-id-other-domain')?.acceptance, 'unknown');

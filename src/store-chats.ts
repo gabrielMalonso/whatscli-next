@@ -26,7 +26,7 @@ import type {
   StoreRecords,
   UnreadBasisOutput,
 } from './store-types.js';
-import type { ChatPins } from './store-pins.js';
+import type { ChatPins } from './store-chat-pins.js';
 import type { UnreadNumber } from './store-unread.js';
 
 /**
@@ -75,7 +75,7 @@ type Source = Pick<StoreRecords, 'statement' | 'get'> &
   > & { unreadNumber: Pick<UnreadNumber, 'output'> } & Pick<
     MessageHistory,
     'latestIncoming' | 'lastMessage'
-  > & { pins: Pick<ChatPins, 'at' | 'all'> };
+  > & { chatPins: Pick<ChatPins, 'at' | 'all'> };
 
 /** What is answered about a chat. It changes nothing. */
 export class ChatViews {
@@ -236,7 +236,7 @@ export class ChatViews {
       'read-reconciliation',
       conversation.unread,
     );
-    const pinnedAt = this.store.pins.at(jid);
+    const pinnedAt = this.store.chatPins.at(jid);
     const archive = archiveView(
       archived.output.archived,
       pending,
@@ -426,7 +426,7 @@ export class ChatViews {
     }
     if (filters.pinned) {
       clauses.push(`jid IN (SELECT value FROM json_each(?))`);
-      values.push(JSON.stringify(this.store.pins.all()));
+      values.push(JSON.stringify(this.store.chatPins.all()));
     }
     // The person's row, whichever half has the messages and gives it its name.
     if (filters.withMessages)
