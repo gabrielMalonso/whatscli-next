@@ -13,7 +13,7 @@ import {
   ownDevicesPatch,
   ownDevicesTarget,
 } from './delete-message.js';
-import { editTarget } from './edit-message.js';
+import { editContent, editTarget } from './edit-message.js';
 import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -102,7 +102,6 @@ export function chatWrites({
   // From the persisted intent: the operator's PN and the route pinned before invocation.
   const peerRecipient = (record: RequestRecord) =>
     peerRecipientAttributes(record.operation.jid, record.route);
-  let lastEdit = 0;
   const sendPreparation = {
     pending: new Map<string, Promise<void>>(),
     async route(jid: string): Promise<SendRoute> {
@@ -371,36 +370,25 @@ export function chatWrites({
           store,
           command.key,
           operation,
-          () => validateTarget(jid, true),
-          async (messageId, destination, record) => {
-            const { mentions } = record.operation as Extract<
-              Operation,
-              { kind: 'edit' }
-            >;
-            return connected().sendMessage(
-              destination,
-              {
-                text,
-                linkPreview: null,
-                ...(mentions ? { mentions } : {}),
-                edit: deletedKey(record.target!),
-              },
-              { messageId: messageId!, ...peerRecipient(record) },
-            );
+          () => {
+            validateTarget(jid, true);
+            // Nobody should wait for the route only to hear a refusal.
+            find();
           },
+          async (messageId, destination, record) =>
+            connected().sendMessage(
+              destination,
+              editContent(record.operation, deletedKey(record.target!)),
+              { messageId: messageId!, ...peerRecipient(record) },
+            ),
           {
             ...sendPreparation,
-            prepare: async () => {
-              const { at, mentions } = find();
-              // Two asked for at once keep their order.
-              lastEdit = Math.max(at, lastEdit + 1);
-              return {
-                ...operation,
-                ...(mentions ? { mentions } : {}),
-                at: lastEdit,
-              };
-            },
             target: () => find().target,
+            // Its time is the one other devices see: after the route.
+            finish: () => {
+              const { target: _, ...taken } = find();
+              return { ...operation, ...taken };
+            },
           },
         );
       }

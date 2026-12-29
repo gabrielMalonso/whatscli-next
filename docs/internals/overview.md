@@ -53,12 +53,12 @@ Any client of the socket can receive a file without writing it to its own disk. 
 
 ### Editing a message
 
-`edit` changes the text of one message of the account, for everyone in the chat. The CLI has no command for it.
+`edit` changes the text of one message of the account, or the caption of its photo or video, for everyone in the chat. The CLI has no command for it.
 
 - **Request**: `{"id", "command": "edit", "jid", "key", "target": {"id", "fromMe": true}, "text"}`. Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID.
-- **What goes**: the new text, and the mentions of the message whose `@` is still in it; a mention of everyone is lost. The quote does not go, as in WhatsApp Web: every device keeps it.
+- **What goes**: the new text or caption, and the mentions of the message whose `@` is still in it; a mention of everyone is lost. The quote and the file do not go, as in WhatsApp Web: every device keeps them. A caption cannot be emptied.
 - **When it shows here**: once the server accepts it or, in a group, at the first receipt of a participant. The message keeps its ID, place and time, and gets `edited: true`. Until then, or after an error, it stays as it was. A newer edit from the phone wins over one accepted late.
-- **Refusals before anything is recorded**: `not-own-message`, `not-editable` (anything but a text, also a caption), `forwarded-message`, `same-text` (unless an earlier edit may be out there), `edited-later` (the last edit has a later time than the clock of the runtime, so no device would show this one: try again after it), `too-old-to-edit` (more than 15 minutes, when WhatsApp stops offering it), `cross-domain-route`. A deleted or not stored message has no reason.
+- **Refusals before anything is recorded**: `not-own-message`, `not-editable` (anything else, also the caption of a document), `forwarded-message`, `same-text` (unless an earlier edit may be out there), `edited-later` (the last edit has a later time than the clock of the runtime, so no device would show this one: try again after it), `too-old-to-edit` (more than 15 minutes, when WhatsApp stops offering it), `cross-domain-route`. A deleted or not stored message has no reason.
 
 ### Deleting a message
 

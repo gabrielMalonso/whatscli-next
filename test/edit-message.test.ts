@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { proto } from 'baileys';
+import { generateWAMessage, proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
@@ -10,6 +10,7 @@ import {
   fixture,
   group,
   lid,
+  me,
   pn,
   refusal,
   text,
@@ -220,8 +221,8 @@ test('what WhatsApp would not let a person edit is refused before anything is re
       store.observeMapping(pn, lid, 'lid-mapping.update');
       for (const message of [
         own(lid, 'old', { messageTimestamp: now - 15 * 60 - 5 }),
-        own(lid, 'photo', {
-          message: { imageMessage: { caption: 'Fictional caption' } },
+        own(lid, 'document', {
+          message: { documentMessage: { caption: 'Fictional caption' } },
         }),
         own(lid, 'forwarded', {
           message: {
@@ -239,7 +240,7 @@ test('what WhatsApp would not let a person edit is refused before anything is re
     for (const [id, fromMe, reason, words] of [
       ['theirs', false, 'not-own-message', 'Fictional fix'],
       ['old', true, 'too-old-to-edit', 'Fictional fix'],
-      ['photo', true, 'not-editable', 'Fictional fix'],
+      ['document', true, 'not-editable', 'Fictional fix'],
       ['forwarded', true, 'forwarded-message', 'Fictional fix'],
       ['recent', true, 'same-text', before[0] as string],
       ['missing', true, undefined, 'Fictional fix'],
@@ -309,7 +310,7 @@ test('the first text can come back while an edit may be out there, and the last 
             extendedTextMessage: {
               text: `Fictional ${at(bob)}`,
               contextInfo: {
-                mentionedJid: [bob.replace('@', ':7@'), '(x@lid', '@lid'],
+                mentionedJid: [bob.replace('@', ':7@'), bob, '(x@lid', '@lid'],
               },
             },
           },
@@ -345,6 +346,97 @@ test('the first text can come back while an edit may be out there, and the last 
     assert.deepEqual((f.sends.at(-1)![1] as { mentions?: string[] }).mentions, [
       bob,
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a caption is edited alone, and the file, the quote and a mention stay', async () => {
+  const mediaKey = Buffer.alloc(32, 5);
+  const f = fixture({
+    seed: (store) => {
+      for (const [id, type] of [
+        ['photo', 'imageMessage'],
+        ['clip', 'videoMessage'],
+      ] as const)
+        store.observeMessage(
+          own(lid, id, {
+            message: {
+              [type]: {
+                mimetype: 'fictional/file',
+                mediaKey,
+                caption: `Fictional typo ${at(bob)}`,
+                contextInfo: { ...quote, mentionedJid: [bob] },
+              },
+            },
+          }),
+          false,
+        );
+    },
+  });
+  try {
+    for (const [id, type] of [
+      ['photo', 'imageMessage'],
+      ['clip', 'videoMessage'],
+    ] as const) {
+      const target = { id, fromMe: true };
+      const { messageId } = await f.send(edit({ key: id, target }));
+      // What the SDK makes of it goes out: the caption, and no file.
+      const [to, content, options] = f.sends.at(-1)!;
+      const sent = await generateWAMessage(to, content, {
+        userJid: me,
+        ...options,
+        upload: async () => assert.fail('No uploads'),
+      });
+      const protocol = sent.message?.protocolMessage;
+      assert.equal(
+        protocol?.type,
+        proto.Message.ProtocolMessage.Type.MESSAGE_EDIT,
+      );
+      assert.equal(protocol?.key?.id, id);
+      assert.deepEqual(JSON.parse(JSON.stringify(protocol?.editedMessage)), {
+        [type]: {
+          caption: `Fictional fix ${at(bob)}`,
+          contextInfo: { mentionedJid: [bob] },
+        },
+      });
+      f.ack(lid, messageId!);
+      assert.deepEqual(await shown(f, lid, id), after);
+      const row = (await rows(f)).find((one) => one.id === id) as unknown as {
+        contentType: string;
+        media: { mimetype: string } | null;
+      };
+      assert.equal(row.contentType, type);
+      assert.ok(row.media);
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test('the time of an edit is the one the others see: after the route, not before', async () => {
+  const f = fixture({
+    route: lid,
+    seed: (store) => {
+      seed(store);
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+    },
+    // The phone edits the message while the CLI asks for the route.
+    onRoute: async () => {
+      f.ev.emit('messages.upsert', {
+        type: 'append',
+        messages: [
+          phoneEdit(lid, 'Fictional phone fix', Date.now() / 1000 - now),
+        ],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+  });
+  try {
+    const { messageId } = await f.send(edit({ jid: pn }));
+    assert.equal((await shown(f))[0], 'Fictional phone fix');
+    f.ack(lid, messageId!);
+    assert.equal((await shown(f))[0], after[0]);
   } finally {
     await f.close();
   }
