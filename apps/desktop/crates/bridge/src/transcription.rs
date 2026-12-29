@@ -64,22 +64,18 @@ impl Untold {
 
     pub fn message(self) -> &'static str {
         match self {
-            Self::KeyMissing => "Falta a chave do Groq.",
-            Self::KeyUnsafe => {
-                "A chave do Groq está num arquivo que outros podem abrir. Guarde a chave de novo."
-            }
-            Self::KeyInvalid => "Isso não parece uma chave do Groq.",
+            Self::KeyMissing => "Falta a chave da Groq.",
+            Self::KeyUnsafe => "Outros podem abrir o arquivo da chave. Guarde a chave de novo.",
+            Self::KeyInvalid => "Isso não parece uma chave da Groq.",
             Self::KeyNotKept => "Não foi possível mudar o arquivo da chave.",
-            Self::KeyRefused => "O Groq não aceitou a chave.",
-            Self::Format => "O Groq não aceita o formato deste áudio.",
-            Self::TooLarge => "Este áudio é grande demais para o Groq.",
-            Self::TooMany => {
-                "O Groq recebeu pedidos demais desta chave. Espere um pouco e tente de novo."
-            }
-            Self::Unreachable => "Não foi possível falar com o Groq.",
-            Self::Late => "O Groq demorou demais para responder.",
-            Self::Refused => "O Groq recusou o pedido.",
-            Self::Answer => "A resposta do Groq não veio como esperado.",
+            Self::KeyRefused => "A Groq não aceitou a chave.",
+            Self::Format => "A Groq não aceita este tipo de áudio.",
+            Self::TooLarge => "Este áudio é grande demais.",
+            Self::TooMany => "Muitos pedidos. Espere um pouco.",
+            Self::Unreachable => "Não foi possível falar com a Groq.",
+            Self::Late => "A Groq demorou demais.",
+            Self::Refused => "A Groq recusou o pedido.",
+            Self::Answer => "A Groq respondeu algo inesperado.",
         }
     }
 }
@@ -148,6 +144,15 @@ impl Transcriber {
     /// Whether asking makes sense at all, before the audio is brought.
     pub fn check_key(&self) -> Result<(), Untold> {
         self.read_key().map(drop)
+    }
+
+    /// Whether there is a key. Says nothing else of it.
+    pub fn has_key(&self) -> Result<bool, Untold> {
+        match self.check_key() {
+            Err(Untold::KeyMissing) => Ok(false),
+            Err(why) => Err(why),
+            Ok(()) => Ok(true),
+        }
     }
 
     /// Sends the audio and waits for its words, so it needs a thread of its own. `mimetype` is
@@ -400,6 +405,7 @@ mod tests {
         let path = folder.path().join("groq.key");
         let transcriber = Transcriber::new(path.clone());
         assert_eq!(transcriber.check_key(), Err(Untold::KeyMissing));
+        assert_eq!(transcriber.has_key(), Ok(false));
         for wrong in ["", "  ", "two words", "a\nb", "chavé", &"x".repeat(513)] {
             assert_eq!(transcriber.keep_key(wrong), Err(Untold::KeyInvalid));
         }
@@ -415,9 +421,10 @@ mod tests {
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
         fs::set_permissions(&path, PermissionsExt::from_mode(0o644)).unwrap();
         assert_eq!(transcriber.check_key(), Err(Untold::KeyUnsafe));
+        assert_eq!(transcriber.has_key(), Err(Untold::KeyUnsafe));
         // Keeping it again makes it private again.
         transcriber.keep_key(KEY).unwrap();
-        transcriber.check_key().unwrap();
+        assert_eq!(transcriber.has_key(), Ok(true));
         transcriber.forget_key().unwrap();
         transcriber.forget_key().unwrap();
         assert_eq!(transcriber.check_key(), Err(Untold::KeyMissing));

@@ -190,6 +190,7 @@ export function fixture(
     directory,
     runtime,
     ev,
+    ws,
     sends,
     generated,
     patches,

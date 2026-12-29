@@ -420,6 +420,8 @@ export function messageOutput(
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
+    /** Whether the account played this received voice message, when known. */
+    heard?: boolean | undefined;
     /** An edit envelope whose original is not stored: project its content. */
     edit?: { content: proto.IMessage; target: QuoteReference };
     /** An edit was applied to the stored message. */
@@ -478,6 +480,7 @@ export function messageOutput(
     contentType: getContentType(content) ?? null,
     stubType: message.messageStubType ?? null,
     status: message.status ?? null,
+    ...(options.heard === undefined ? {} : { heard: options.heard }),
     quote: quoteOutput(
       content,
       message.key.remoteJid ?? null,

@@ -30,6 +30,7 @@ import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
 import type { PanelKind } from './panel/Panel.tsx';
 import { Settings } from './settings/Settings.tsx';
+import { transcribing } from './settings/Transcribing.tsx';
 import type { Preferences } from './settings/preferences.ts';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
@@ -170,6 +171,7 @@ function Chats({
   places,
   clicked,
   covered,
+  onKey,
 }: {
   /** One account, or all of them for the list of all. */
   parts: readonly Part[];
@@ -181,6 +183,8 @@ function Chats({
   clicked: boolean;
   /** The settings are over it. */
   covered: boolean;
+  /** Goes to where the key of Groq is kept. Always the same function. */
+  onKey: () => void;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(clicked);
@@ -272,6 +276,7 @@ function Chats({
             box={box}
             panel={panel}
             onPanel={setPanel}
+            onKey={onKey}
             onChat={(jid) => goTo(part.account.account, jid)}
           />
         ) : (
@@ -340,13 +345,14 @@ function useSettings(choices: Choices, settings: boolean) {
   const place = useRef<HTMLDivElement>(null);
   const before = useRef<Element | null>(null);
   const onSettings = useCallback(
-    (open: boolean) => {
+    (open: boolean, section: string | null = null) => {
       if (open) before.current = document.activeElement;
-      choices.showSettings(open);
+      choices.showSettings(open, section);
     },
     [choices],
   );
   const onClose = useCallback(() => onSettings(false), [onSettings]);
+  const onKey = useCallback(() => onSettings(true, transcribing), [onSettings]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== ',' || !(event.metaKey || event.ctrlKey)) return;
@@ -376,7 +382,7 @@ function useSettings(choices: Choices, settings: boolean) {
     if (!behind.contains(document.activeElement))
       behind.querySelector<HTMLElement>('.rows')?.focus();
   }, [settings]);
-  return { place, onSettings, onClose };
+  return { place, onSettings, onClose, onKey };
 }
 
 export function App({
@@ -406,7 +412,7 @@ export function App({
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
   const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
   const { settings } = choice;
-  const { place, onSettings, onClose } = useSettings(choices, settings);
+  const { place, onSettings, onClose, onKey } = useSettings(choices, settings);
   const several = views.length > 1;
   const all = several && choice.account === everyAccount;
   const current =
@@ -497,6 +503,7 @@ export function App({
             finder={finder}
             places={places}
             covered={settings}
+            onKey={onKey}
           />
         ) : (
           <>
@@ -522,6 +529,7 @@ export function App({
           mutes={mutes}
           views={views}
           lists={lists}
+          asked={choice.section}
           onClose={onClose}
         />
       )}

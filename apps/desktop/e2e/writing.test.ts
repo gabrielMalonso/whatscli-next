@@ -232,20 +232,3 @@ scenario(
     assert.deepEqual(account.actions, []);
   },
 );
-
-scenario(
-  'the text box has the keyboard again after the question about the key of Groq',
-  async (world) => {
-    const page = await world.open();
-    await openChat(page, 'Mostruário de Mensagens');
-    await page.rightClick(await page.find('button', 'Tocar'));
-    await page.click('menuitem', 'Chave do Groq');
-    await page.find('dialog', 'Transcrever com o Groq');
-    await page.press('Escape');
-    await page.gone('dialog', 'Transcrever com o Groq');
-    // Not what is typed: a letter would go to the box from the messages too.
-    await until('the box', () =>
-      page.run(() => document.activeElement?.tagName === 'TEXTAREA'),
-    );
-  },
-);

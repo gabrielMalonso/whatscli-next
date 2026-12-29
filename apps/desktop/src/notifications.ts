@@ -14,6 +14,8 @@ export type Choice = {
   clicked: boolean;
   /** The settings are over it, and it waits as it was. */
   settings: boolean;
+  /** The section that a click in the conversation asked for: its answer leads back there. */
+  section: string | null;
 };
 
 /** Which account is on screen: the one chosen there, or that of a clicked notification. */
@@ -23,6 +25,7 @@ export class Choices {
     clicks: 0,
     clicked: false,
     settings: false,
+    section: null,
   };
   private readonly listeners = new Set<() => void>();
   private readonly accounts: Pick<Accounts, 'snapshot'>;
@@ -50,7 +53,10 @@ export class Choices {
   readonly choose = (account: string): void =>
     this.set({ account, clicked: false, settings: false });
 
-  readonly showSettings = (settings: boolean): void => this.set({ settings });
+  readonly showSettings = (
+    settings: boolean,
+    section: string | null = null,
+  ): void => this.set({ settings, section });
 
   /** A notification can be older than the accounts file. The list of all stays on screen. */
   readonly open = (account: string, jid: string): void => {

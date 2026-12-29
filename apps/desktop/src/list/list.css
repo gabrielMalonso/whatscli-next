@@ -122,7 +122,8 @@
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space);
+  /* Close, so that all of them fit on one line. */
+  gap: calc(var(--space) / 2);
   flex: none;
   padding: 0 calc(var(--space) * 1.5) var(--space);
 }
@@ -137,6 +138,10 @@
   color: var(--text-soft);
   font: inherit;
   font-weight: var(--font-weight-strong);
+}
+
+.filters button {
+  padding: 0 var(--space);
 }
 
 .filters button:hover,
@@ -243,6 +248,10 @@
   padding-bottom: calc(var(--space) * 0.75);
   color: var(--text-soft);
   font-weight: var(--font-weight-strong);
+}
+
+.heading.waiting {
+  color: var(--main-text);
 }
 
 .note {
@@ -421,6 +430,18 @@
   align-items: center;
   justify-self: end;
   color: var(--text-soft);
+}
+
+.wait {
+  display: flex;
+  gap: calc(var(--space) / 2);
+  align-items: center;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.wait.long {
+  color: var(--waiting);
 }
 
 /* Unread: a number as in WhatsApp, or only a mark when the runtime does not know how many. */

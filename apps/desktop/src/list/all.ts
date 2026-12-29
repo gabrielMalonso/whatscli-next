@@ -13,17 +13,21 @@ const timeOf = (row: Row): number =>
     ? row.found.brief.timestamp
     : row.pinned
       ? row.chat.pinnedAt
-      : row.chat.timestamp) ?? -Infinity;
-/** The pinned chats of every account come first, the last one pinned at the top. */
-const isBefore = (one: Row, other: Row): boolean => {
-  const [first, second] = [one, other].map(
-    (row) => row.type === 'chat' && row.pinned === true,
-  );
-  return first === second ? timeOf(one) > timeOf(other) : !!first;
-};
+      : row.waiting
+        ? row.chat.saidAt
+        : row.chat.timestamp) ?? -Infinity;
+const placeOf = (row: Row): number =>
+  row.type === 'found' ? 0 : row.pinned ? 0 : row.waiting ? 1 : 2;
+/**
+ * The pinned chats of every account come first, the last one pinned at the top, and then the
+ * ones that wait for an answer.
+ */
+const isBefore = (one: Row, other: Row): boolean =>
+  placeOf(one) - placeOf(other) < 0 ||
+  (placeOf(one) === placeOf(other) && timeOf(one) > timeOf(other));
 
 /**
- * The lists of several accounts as one, newest first, after the pinned chats. Each account keeps a list of its own,
+ * The lists of several accounts as one, block by block and newest first. Each account keeps a list of its own,
  * with its own reads, names and failures: here they are only shown in one order, and a chat or
  * person is never joined with one of another account.
  */
@@ -175,19 +179,29 @@ export class AllChats {
         row.type === 'chat' && !heading ? [{ row, origin }] : [],
       );
       for (const item of chats.length
-        ? inBlocks(chats, ({ row }) => row, this.now)
+        ? inBlocks(
+            chats,
+            ({ row }) => row,
+            this.now,
+            [...this.models.values()].some(({ moreWait }) => moreWait),
+          )
         : rows) {
         built.push('row' in item ? item.row : item);
         origins.push('row' in item ? item.origin : null);
       }
       // One account can have nothing, or still be reading, with rows of another on screen.
-      const notes = all.flatMap(({ item }) =>
-        item.type === 'note' && item.key === `note:${section}` ? [item] : [],
-      );
+      const notes = (key: string) =>
+        all.flatMap(({ item }) =>
+          item.type === 'note' && item.key === `note:${key}` ? [item] : [],
+        );
+      const [unknown] = section === 'chats' ? notes('unknown') : [];
+      const said = notes(section);
       const note =
-        notes.find(({ waiting }) => waiting) ?? (rows.length ? null : notes[0]);
-      if (note) {
-        built.push(note);
+        said.find(({ waiting }) => waiting) ??
+        (rows.length || unknown ? null : said[0]);
+      for (const item of [note, unknown]) {
+        if (!item) continue;
+        built.push(item);
         origins.push(null);
       }
     };
@@ -197,7 +211,7 @@ export class AllChats {
     this.origins = origins;
   }
 
-  /** The rows of every account, the pinned ones and then newest first. Those of one account keep its own order. */
+  /** The rows of every account, block by block and newest first. Those of one account keep its own order. */
   private merged(type: Row['type']): { row: Row; origin: Origin }[] {
     const queues = [...this.models].map(([account, model]) => ({
       next: 0,

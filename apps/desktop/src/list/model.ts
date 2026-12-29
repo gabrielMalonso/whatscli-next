@@ -1,9 +1,12 @@
 import type { Call, ReadCommand } from '../bridge.ts';
+import { isPerson } from '../conversation/people.ts';
+import type { Unread } from '../unread.ts';
 import type { People } from '../conversation/people.ts';
-import { inBlocks } from './blocks.ts';
+import { Answers } from './answers.ts';
+import { inBlocks, isRecent, recentSince } from './blocks.ts';
+import { Lines } from './lines.ts';
 import { Pages, reason } from './pages.ts';
-import { preview, readLatest } from './previews.ts';
-import type { Latest, Preview } from './previews.ts';
+import type { Preview } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
 import type { ChatRow } from './rows.ts';
@@ -16,26 +19,39 @@ import {
   unnamed,
 } from './text.ts';
 
-export type Filter = 'all' | 'unread' | 'archived';
-/** The owner's three, with the terminal interface's rule: unknown stays in the main list. */
+export type Filter = 'all' | 'unread' | 'agent' | 'archived';
+/** What each one asks for, with the terminal interface's rule: unknown stays in the main list. */
 const queries = {
   all: { archived: 'not-true' },
   unread: { archived: 'not-true', unread: true },
+  // Which of them an agent answered is found out here.
+  agent: { archived: 'not-true' },
   archived: { archived: true },
 } as const;
 
+/** Where the pinned chats stand at the top. */
+const withPins = (filter: Filter): boolean =>
+  filter === 'all' || filter === 'unread';
+/** WhatsApp itself writes from it, and takes no answer. */
+const whatsApp = '0@s.whatsapp.net';
+
 /** `account` is only in a list of several accounts, and says whose the row is. */
 export type Item =
-  /** `pinned` when it stands at the top for being pinned. */
+  /**
+   * `pinned` when it stands at the top for being pinned, and `waiting` when it stands after those
+   * because the person wrote last.
+   */
   | {
       type: 'chat';
       key: string;
       chat: ChatRow;
       pinned?: true;
+      waiting?: true;
       account?: string;
     }
   | { type: 'found'; key: string; found: Found; account?: string }
-  | { type: 'heading'; key: string; text: string }
+  /** `waiting`: how many wait for an answer, in their block. */
+  | { type: 'heading'; key: string; text: string; waiting?: Unread }
   /** `waiting` while there can still be more, and not that there is nothing. */
   | { type: 'note'; key: string; text: string; waiting: boolean };
 /** What the conversation shows. `turn` changes when the same message is chosen again. */
@@ -54,35 +70,8 @@ export const searchDelayMs = 250;
 const foundPage = 50;
 /** Rows read beyond the screen, so scrolling rarely waits. */
 const ahead = 20;
-/** Reads of previews and names at once. The bridge runs four calls per account. */
-const lanes = 3;
-/** Chats whose preview is kept after they leave the screen. */
-const keptPreviews = 200;
-const hourMs = 3_600_000;
-
-type Known = {
-  /** The last message, its type and the activity it was read for. */
-  key: string;
-  turn: number;
-  failed: boolean;
-  latest: Latest;
-};
 /** Of every list, because two of them can open the same chat. */
 let turns = 0;
-const nothing: Latest = { last: null, message: null, reaction: null };
-/** The type goes when the message is deleted, and comes when its content does. */
-const previewKey = ({ last, timestamp }: ChatRow) =>
-  `${last.id} ${last.contentType} ${timestamp}`;
-
-/** Whether a message can still change without a newer one: a tick, an edit, a deletion. */
-function settled({ last, message }: Latest, now: number): boolean {
-  if (!message) return true;
-  // The last one is not shown, and nothing in the row tells when this one changes.
-  if (message.id !== last) return false;
-  if (message.fromMe && message.status !== null && message.status < 4)
-    return false;
-  return now - (message.timestamp ?? 0) * 1000 > hourMs;
-}
 
 /**
  * The list of one account. It reads only while shown, only what the screen needs, and again
@@ -106,8 +95,6 @@ export class ListModel {
   private version = 0;
   private built: readonly Item[] | null = null;
   private viewers = 0;
-  /** One more for each change of the account. */
-  private turn = 0;
 
   private pages = this.open(queries.all);
   /** They stand first, and most are too old for the first pages. */
@@ -129,10 +116,10 @@ export class ListModel {
   private busy = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  private visible: readonly ChatRow[] = [];
-  private visibleFound: readonly Found[] = [];
-  private readonly previews = new Map<string, Known>();
-  private running = 0;
+  private readonly lines: Lines;
+  private readonly answers: Answers;
+  /** How many chats the screen needs. */
+  private reach = ahead;
 
   /** Names and agents' marks, the same as in the conversation. */
   readonly people: People;
@@ -146,7 +133,16 @@ export class ListModel {
     this.people = people;
     this.clock = clock;
     this.now = new Date(clock());
-    people.subscribe(() => this.emit(false));
+    this.answers = new Answers(call, () => this.emit());
+    this.lines = new Lines(
+      call,
+      people,
+      clock,
+      () => ({ shown: this.viewers > 0, starred: this.starred }),
+      () => this.emit(false),
+    );
+    // What agents sent also tells which chats are theirs.
+    people.subscribe(() => this.emit(this.filter === 'agent'));
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -184,13 +180,14 @@ export class ListModel {
 
   /** The account changed. Hidden, it only remembers that. */
   change(): void {
-    this.turn++;
+    this.lines.change();
     this.pool?.touch();
     this.pages.touch();
     this.pinned.touch();
     this.sought?.touch();
     this.stars?.touch();
-    this.details();
+    this.answers.change();
+    this.lines.read();
   }
 
   /** The window has the keyboard again, perhaps on another day. */
@@ -208,7 +205,7 @@ export class ListModel {
       this.pool
         ? pages === this.pool
         : pages === this.pages ||
-          (pages === this.pinned && this.filter !== 'archived');
+          (pages === this.pinned && withPins(this.filter));
     const pages: Pages = new Pages(
       (command) => this.call(command),
       query,
@@ -216,6 +213,11 @@ export class ListModel {
       () => {
         if (shown()) this.emit();
       },
+      // Who waits for an answer stands above the days, so all of them are read at once.
+      () =>
+        pages === this.pages && this.filter === 'all'
+          ? recentSince(new Date(this.clock()))
+          : Infinity,
     );
     return pages;
   }
@@ -227,6 +229,7 @@ export class ListModel {
       this.pages = this.open(queries[filter]);
       this.pages.retry();
       this.pinned.retry();
+      if (filter === 'agent') this.people.start();
     }
     this.go(0);
   }
@@ -311,8 +314,10 @@ export class ListModel {
       ? this.pool.failed
       : (this.pages.failed ??
         this.sought?.failed ??
-        (this.filter === 'archived' ? null : this.pinned.failed));
+        (withPins(this.filter) ? this.pinned.failed : null));
     if (failed) return `Não deu para ler as conversas. ${failed}`;
+    if (this.agentsFailed)
+      return 'Não deu para saber o que os agentes enviaram.';
     if (this.stars?.failed)
       return `Não deu para ler as mensagens favoritas. ${this.stars.failed}`;
     return this.searching === 'failed'
@@ -320,8 +325,17 @@ export class ListModel {
       : null;
   }
 
+  private get agentsFailed(): boolean {
+    const { agentsKnown, findingAgents } = this.people;
+    return (
+      this.filter === 'agent' && !this.pool && !agentsKnown && !findingAgents
+    );
+  }
+
   retry(): void {
     this.stars?.retry();
+    this.answers.change();
+    if (this.filter === 'agent') this.people.start();
     if (this.searching === 'failed') {
       this.searching = 'more';
       this.moreFound();
@@ -334,13 +348,78 @@ export class ListModel {
 
   /** The pinned chats of this list. An older runtime answers with others, which say nothing. */
   private get first(): ChatRow[] {
-    if (this.filter === 'archived') return [];
+    if (!withPins(this.filter)) return [];
     return this.pinned.rows.filter(
       ({ pinnedAt, archived, unread }) =>
         pinnedAt !== null &&
         archived !== true &&
         (this.filter === 'all' || unread === true),
     );
+  }
+
+  /** Whether a person of the last days can be waiting. A group never is. */
+  private readonly canWait = (chat: ChatRow): boolean =>
+    this.filter === 'all' &&
+    isPerson(chat.jid) &&
+    chat.jid !== whatsApp &&
+    isRecent(chat.saidAt, this.now);
+
+  /** Whether others can still be found to wait for an answer. */
+  get moreWait(): boolean {
+    return (
+      this.filter === 'all' &&
+      (!this.pages.covers(recentSince(this.now)) ||
+        this.pages.rows.some(
+          (chat) =>
+            this.canWait(chat) && this.answers.lastIsOwn(chat) === undefined,
+        ))
+    );
+  }
+
+  /**
+   * The chats where the last message of the account was sent by an agent, newest first, without
+   * the ones that are still to find out.
+   */
+  private byAgents() {
+    const { answers, people, pages } = this;
+    const rows: ChatRow[] = [];
+    const reads: ChatRow[] = [];
+    let settled = people.agentsKnown;
+    let unknown = false;
+    for (const chat of settled ? pages.rows : []) {
+      const { jids, phone, conflict, last } = chat;
+      // One sent to the number can be stored under the LID, in a row that names only that.
+      const number = conflict ? null : phone?.replace(/\D/g, '');
+      if (
+        !people.agentsWroteTo([...jids, `${number}@s.whatsapp.net`]) &&
+        !people.isAgent(last.id)
+      )
+        continue;
+      const needs = answers.needs(chat, 'own');
+      if (needs && rows.length < this.reach && reads.length < ahead)
+        reads.push(chat);
+      const own = answers.lastOwn(chat);
+      if (own === undefined) {
+        if (needs) settled = false;
+        else unknown = true;
+      } else if (own !== null && people.isAgent(own)) rows.push(chat);
+    }
+    return { rows, reads, settled, unknown };
+  }
+
+  /** Reads who wrote last where the rows do not tell it, as far as the screen needs. */
+  private findOut(): void {
+    if (this.filter === 'all')
+      this.answers.read(
+        this.pages.rows.filter(
+          (chat) => this.canWait(chat) && this.answers.needs(chat, 'last'),
+        ),
+      );
+    if (this.filter !== 'agent') return;
+    const { rows, reads, settled } = this.byAgents();
+    this.answers.read(reads);
+    if (settled && rows.length < this.reach && !this.pages.complete)
+      this.pages.more();
   }
 
   /** The chats, or while searching the chats and then the messages found. */
@@ -355,30 +434,61 @@ export class ListModel {
       text,
       waiting,
     });
-    const chats = (rows: readonly ChatRow[], pinned?: true) =>
+    const chats = (
+      rows: readonly ChatRow[],
+      place?: { pinned: true } | { waiting: true },
+    ) =>
       rows.map((chat) => ({
         type: 'chat' as const,
         key: chatKey(chat.jid),
         chat,
-        ...(pinned && { pinned }),
+        ...place,
       }));
     const { pages, pool, pinned } = this;
+    if (!pool && this.filter === 'agent') {
+      const { rows, settled, unknown } = this.byAgents();
+      const more = !(settled && pages.complete);
+      const notes = [
+        ...(more && !pages.failed && !this.agentsFailed
+          ? [note('chats', 'Carregando conversas…', true)]
+          : []),
+        ...(!more && !unknown && !rows.length
+          ? [note('chats', 'Nenhuma conversa aqui.')]
+          : []),
+        ...(unknown ? [note('unknown', 'Pode faltar conversa.')] : []),
+      ];
+      return [...inBlocks(chats(rows), (chat) => chat, this.now), ...notes];
+    }
     if (!pool) {
       const first = this.first;
       const waits =
-        (this.filter !== 'archived' && !pinned.known && !pinned.failed) ||
+        (withPins(this.filter) && !pinned.known && !pinned.failed) ||
         (!pages.known && !pages.failed);
       const above = new Set(first.flatMap(({ jids }) => jids));
       const rest = pages.rows.filter(
         ({ jids }) => !jids.some((jid) => above.has(jid)),
       );
       // Until both are read, a pinned chat would jump, or look like the only one.
-      if (!waits && first.length + rest.length)
+      if (!waits && first.length + rest.length) {
+        const waiting = new Set(
+          rest
+            .filter(
+              (chat) =>
+                this.canWait(chat) && this.answers.lastIsOwn(chat) === false,
+            )
+            .sort((one, other) => other.saidAt! - one.saidAt!),
+        );
         return inBlocks(
-          [...chats(first, true), ...chats(rest)],
+          [
+            ...chats(first, { pinned: true }),
+            ...chats([...waiting], { waiting: true }),
+            ...chats(rest.filter((chat) => !waiting.has(chat))),
+          ],
           (chat) => chat,
           this.now,
+          this.moreWait,
         );
+      }
       // The problem has its own place.
       if (pages.failed) return [];
       if (waits || !pages.complete)
@@ -453,21 +563,30 @@ export class ListModel {
   look(first: number, end: number): void {
     const { items } = this;
     const seen = items.slice(first, end);
-    this.visible = seen.flatMap((item) =>
+    const chats = seen.flatMap((item) =>
       item.type === 'chat' ? [item.chat] : [],
     );
-    this.visibleFound = seen.flatMap((item) =>
-      item.type === 'found' ? [item.found] : [],
+    this.lines.look(
+      chats,
+      seen.flatMap((item) => (item.type === 'found' ? [item.found] : [])),
     );
-    const jids = new Set(this.visible.map(({ jid }) => jid));
+    const jids = new Set(chats.map(({ jid }) => jid));
     if (this.pool) {
       this.pool.look(jids, Infinity);
       if (end > items.length - ahead) {
         this.stars?.more();
         this.moreFound();
       }
-    } else this.pages.look(jids, end + ahead);
-    this.details();
+    } else {
+      this.reach = end + ahead;
+      // How many rows it takes to find the ones of agents is not known before.
+      this.pages.look(
+        jids,
+        this.filter === 'agent' ? this.pages.depth : this.reach,
+      );
+      this.findOut();
+    }
+    this.lines.read();
   }
 
   /** Reads the next page of message results. */
@@ -515,8 +634,8 @@ export class ListModel {
   rowOf(jid: string): ChatRow | undefined {
     return [
       ...(this.pool?.rows ?? []),
-      // Not read again among the archived ones.
-      ...(this.filter === 'archived' ? [] : this.pinned.rows),
+      // Elsewhere they are not read again.
+      ...(withPins(this.filter) ? this.pinned.rows : []),
       ...this.pages.rows,
       ...(this.sought?.rows ?? []),
     ].find(({ jids }) => jids.includes(jid));
@@ -588,93 +707,7 @@ export class ListModel {
   }
 
   previewOf(chat: ChatRow): Preview {
-    const known = this.previews.get(chat.jid);
-    return preview(chat, known?.latest, this.people.mentioned, (id) =>
-      this.people.isAgent(id),
-    );
-  }
-
-  /** Previews come after the rows, a few at a time, and names after what mentions them. */
-  private details(): void {
-    if (!this.viewers) return;
-    const { authors, mentions } = this.named();
-    this.people.want([...authors, ...mentions]);
-    // Which numbers are the account's own is known only then.
-    if (mentions.length || this.visible.some(({ last }) => last.fromMe))
-      this.people.start();
-    while (this.running < lanes) {
-      const job = this.nextPreview();
-      if (!job) return;
-      this.running++;
-      void job.finally(() => {
-        this.running--;
-        this.emit(false);
-        this.details();
-      });
-    }
-  }
-
-  private nextPreview(): Promise<void> | null {
-    for (const chat of this.visible) {
-      const known = this.previews.get(chat.jid);
-      const key = previewKey(chat);
-      if (
-        known?.key === key &&
-        (known.turn === this.turn ||
-          (!known.failed && settled(known.latest, this.clock())))
-      )
-        continue;
-      const next: Known = {
-        key,
-        turn: this.turn,
-        failed: false,
-        // The text stays while it is read again, but a reaction only with its activity.
-        latest: known?.key === key ? known.latest : nothing,
-      };
-      this.previews.delete(chat.jid);
-      this.previews.set(chat.jid, next);
-      for (const jid of this.previews.keys()) {
-        if (this.previews.size <= keptPreviews) break;
-        this.previews.delete(jid);
-      }
-      return this.call({
-        command: 'messages',
-        jid: chat.jid,
-        limit: 20,
-        offset: 0,
-      })
-        .then((data) => {
-          next.latest = readLatest(data, chat);
-        })
-        .catch(() => {
-          // The row says less until the next change tries again.
-          next.failed = true;
-        });
-    }
-    return null;
-  }
-
-  /** Who the rows on screen name. */
-  private named(): { authors: string[]; mentions: string[] } {
-    const latest = this.visible.flatMap(
-      ({ jid }) => this.previews.get(jid)?.latest ?? [],
-    );
-    return {
-      authors: [
-        ...latest.flatMap(({ reaction, message }) => [reaction, message]),
-        // A result of a search does not say who wrote it.
-        ...(this.starred ? this.visibleFound.map(({ brief }) => brief) : []),
-      ].flatMap((row) =>
-        row && !row.fromMe && row.participant ? [row.participant] : [],
-      ),
-      mentions: [
-        ...latest.flatMap(({ reaction, message }) => [
-          ...(reaction?.target?.mentions ?? []),
-          ...(message?.mentions ?? []),
-        ]),
-        ...this.visibleFound.flatMap(({ brief }) => brief.mentions),
-      ],
-    };
+    return this.lines.of(chat);
   }
 }
 

@@ -155,7 +155,9 @@ function Window({
   const rows = finding.sections.flatMap(({ rows }) => rows);
   const idOf = (row: Row) => `finder-${rows.indexOf(row)}`;
   const [first, end] = finding.messages;
-  useEffect(() => finder.look(first, end), [finder, finder.items, first, end]);
+  useEffect(() => {
+    if (end) finder.look(first, end);
+  }, [finder, finder.items, first, end]);
   const activeKey = active?.key;
   useEffect(() => {
     dialog
