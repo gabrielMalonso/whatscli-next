@@ -65,6 +65,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     });
     let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
     let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
+    let pin = json!({ "command": "pin", "key": key(8), "jid": JID, "value": true });
     let everyone = json!({
         "command": "delete", "key": key(6), "jid": JID, "for": "everyone", "waitAckMs": 5000,
         "target": { "id": "M2", "fromMe": true },
@@ -84,6 +85,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         archive.clone(),
         mark.clone(),
         forward.clone(),
+        pin.clone(),
         with(
             forward.clone(),
             "source",
@@ -132,6 +134,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(forward.clone(), "source", with(source, "id", json!(""))),
         with(forward.clone(), "text", json!("oi")),
         with(forward, "jid", json!("status@broadcast")),
+        without(pin.clone(), "value"),
+        with(pin, "jid", json!("status@broadcast")),
         // Nobody deletes for others what another person wrote, or without saying for whom.
         with(everyone.clone(), "target", target.clone()),
         without(everyone.clone(), "for"),

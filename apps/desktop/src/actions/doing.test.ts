@@ -232,6 +232,60 @@ test('a mark names the newest message its row showed, and is asked once', async 
   assert.equal(asked.length, before);
 });
 
+test('a chat is pinned once, unpinning can be undone, and a fourth is told apart', async () => {
+  const { doing, asked, answers } = setup();
+  const pin = (value: boolean) => doing.pin(row(), value, true, () => {});
+  const matched = { appStateResponse: { status: 'version-matched' } };
+  const first = pin(true);
+  await pin(true);
+  assert.match(doing.problems().at(-1)!, /mudança anterior/);
+  doing.dismiss();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(
+    { ...asked[0], key: '' },
+    { command: 'pin', key: '', jid: pn, value: true },
+  );
+  answers[0]!.ok(matched);
+  await first;
+  assert.deepEqual([doing.word(), doing.undo()], ['Conversa fixada', null]);
+
+  const second = pin(false);
+  answers[1]!.ok(matched);
+  await second;
+  assert.equal(doing.word(), 'Conversa desafixada');
+  const undo = doing.undo()!;
+  undo();
+  assert.equal(doing.word(), null);
+  assert.deepEqual(
+    { ...asked[2], key: '' },
+    { command: 'pin', key: '', jid: pn, value: true },
+  );
+  assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
+  // Full: the list says it in a window of its own.
+  answers[2]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'too-many-pinned',
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(doing.full(), true);
+  doing.closeFull();
+  assert.equal(doing.full(), false);
+  assert.deepEqual(doing.problems(), []);
+
+  const old = pin(true);
+  answers[3]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
+  await old;
+  assert.match(
+    doing.problems()[0]!,
+    /^Não deu para fixar “.+”: atualize o runtime desta conta\.$/,
+  );
+  const unsure = pin(true);
+  answers[4]!.ok({ appStateResponse: { status: 'other' } });
+  await unsure;
+  assert.match(doing.problems()[1]!, /^Sem confirmação ao fixar/);
+});
+
 test('only a recent own message is offered for everyone, and any with a bubble for the account', () => {
   const now = Date.parse('2026-12-28T12:00:00Z');
   const ago = (hours: number) => ({ timestamp: now / 1000 - hours * 3600 });
