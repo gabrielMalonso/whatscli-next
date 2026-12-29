@@ -7,8 +7,8 @@ import {
   openChat,
   search,
   seesMessage,
+  wordsOf,
 } from './support/conversation.ts';
-import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -90,14 +90,6 @@ scenario(
     await page.type('Guarde');
     const holds = (whole: string) =>
       until(`"${whole}"`, async () => (await draft(page)) === whole);
-    const clickOnWords = async (text: string) =>
-      page.clickOn(
-        await page.run(
-          (row) =>
-            (row as HTMLElement).querySelector('.bubble') as unknown as Element,
-          (await messageWith(page, text)) as unknown,
-        ),
-      );
     // The keys are the menu's while it is open.
     await page.rightClick(await messageWith(page, 'Invertida'));
     await page.find('menuitem', 'Responder');
@@ -106,7 +98,7 @@ scenario(
     await page.gone('menuitem', 'Responder');
     assert.equal(await draft(page), 'Guarde');
 
-    await clickOnWords('Invertida');
+    await page.clickOn(await wordsOf(page, 'Invertida'));
     // Already, not with the first key: that is too late for an accent.
     assert.equal(
       await page.run(() => document.activeElement?.tagName),

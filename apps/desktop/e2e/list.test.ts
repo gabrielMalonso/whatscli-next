@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { inConversation, search, seesMessage } from './support/conversation.ts';
+import {
+  inConversation,
+  search,
+  seesLast,
+  seesMessage,
+  wordsOf,
+} from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 
 scenario('filters show the chats they name', async (world) => {
@@ -75,5 +81,9 @@ scenario(
       await inConversation(page, 'Astronauta Pipoca');
       await seesMessage(page, text);
     }
+    // To the newest message at once, also when it is too far to be drawn already.
+    await page.clickOn(await wordsOf(page, 'O bilhete verde'));
+    await page.press('End');
+    await seesLast(page, 'Outro assunto');
   },
 );

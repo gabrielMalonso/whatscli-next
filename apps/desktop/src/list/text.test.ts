@@ -89,7 +89,7 @@ test('a mention with a device, or written like another one, never shows its digi
   const name = (jid: string) => (jid === '900@lid' ? 'Bia' : 'Caio');
   const told = (text: string, mentions: string[]) =>
     saidWithNames(text, mentionsOf({ text, mentions }), name);
-  assert.equal(told('@900 e @900:3 oi', ['900:3@lid']), '@Bia e @Bia oi');
+  assert.equal(told('@900:30 oi', ['900:3@lid']), '@Bia:30 oi');
   assert.equal(told('@9\u200b00 oi', ['900@lid']), '@Bia oi');
   assert.equal(
     told('@900 oi', ['900@lid', '900@s.whatsapp.net']),

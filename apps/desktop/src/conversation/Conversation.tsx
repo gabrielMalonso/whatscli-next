@@ -348,7 +348,9 @@ function Open({
       onMouseDownCapture={() => {
         selected.current = readSelected();
       }}
-      onClick={(event) => clickedAround(box, event.target)}
+      onClick={(event) =>
+        clickedAround(box, event.target, () => scroller.current?.toEnd())
+      }
     >
       <header>
         <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />

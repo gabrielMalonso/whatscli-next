@@ -17,7 +17,6 @@ const scrolls: Record<string, (area: Element) => number> = {
   PageUp: ({ clientHeight }) => -clientHeight * 0.875,
   PageDown: ({ clientHeight }) => clientHeight * 0.875,
   Home: ({ scrollTop }) => -scrollTop,
-  End: ({ scrollHeight }) => scrollHeight,
 };
 let reading: AbortController | undefined;
 
@@ -25,18 +24,19 @@ let reading: AbortController | undefined;
  * A click on the messages leaves the keyboard with the text box. The first key would be too late
  * for an accent: the system composes it only when a box has the keyboard before it. Until
  * something is written, the keys that scroll still scroll the messages. Selected text stays
- * selected, to be copied.
+ * selected, to be copied, and a video keeps its keys.
  */
 export function clickedAround(
   box: RefObject<HTMLTextAreaElement | null>,
   target: EventTarget,
+  toEnd: () => void,
 ): void {
   const area = document.querySelector('.conversation .area');
   if (
     !box.current ||
     !area ||
     !(target instanceof Element) ||
-    target.closest('button, input, textarea, dialog') ||
+    target.closest('button, input, textarea, video, dialog') ||
     // Letting go of the button that opened a menu can be a click too.
     document.querySelector('[role=menu]') ||
     getSelection()?.isCollapsed === false
@@ -52,9 +52,12 @@ export function clickedAround(
     (event) => {
       const { key, shiftKey, ctrlKey, metaKey, altKey } = event;
       const scroll = scrolls[key];
-      if (!scroll || shiftKey || ctrlKey || metaKey || altKey) return;
+      if (shiftKey || ctrlKey || metaKey || altKey) return;
+      if (!scroll && key !== 'End') return;
       event.preventDefault();
-      area.scrollBy({ top: scroll(area) });
+      if (scroll) area.scrollBy({ top: scroll(area) });
+      // The newest messages may not be drawn yet.
+      else toEnd();
     },
     { signal },
   );

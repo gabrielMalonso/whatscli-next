@@ -142,6 +142,14 @@ export const messageWith = (page: Page, text: string): Promise<Element> =>
       ) as unknown as Promise<Element | null>,
   );
 
+/** Its bubble, where a click is on nothing that acts. */
+export const wordsOf = async (page: Page, text: string): Promise<Element> =>
+  page.run(
+    (row) =>
+      (row as HTMLElement).querySelector('.bubble') as unknown as Element,
+    (await messageWith(page, text)) as unknown,
+  );
+
 /** What the text box holds. */
 export const draft = (page: Page): Promise<string> =>
   page.run(() => document.querySelector('textarea')!.value);

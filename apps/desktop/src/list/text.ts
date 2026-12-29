@@ -92,8 +92,7 @@ export function withNames(
   if (!people.size) return [{ text, mention: false }];
   const parts: Named[] = [];
   let at = 0;
-  // Some name the device too.
-  for (const match of text.matchAll(/@(\d+)(?::\d+)?/g)) {
+  for (const match of text.matchAll(/@(\d+)/g)) {
     const known = people.get(match[1]!);
     if (known === undefined) continue;
     if (match.index > at)

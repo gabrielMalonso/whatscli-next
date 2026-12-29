@@ -16,7 +16,7 @@ const queries = {
   archived: { archived: true },
 } as const;
 
-/** A message the runtime found, with the matched text apart when it can be located. */
+/** A message the runtime found, with its whole text to locate what matched. */
 export type Found = { jid: string; brief: Brief; text: string; query: string };
 export type Item =
   | { type: 'chat'; key: string; chat: ChatRow }
