@@ -103,6 +103,8 @@ scenario(
     );
     await keeps('color', 'violet');
     assert.equal(statSync(world.preferences).mode & 0o777, 0o600);
+    await page.click('radio', 'Oceano');
+    await keeps('background', 'ocean');
     await page.click('switch', 'Desenho no fundo da conversa');
     await keeps('pattern', false);
 
@@ -137,6 +139,7 @@ scenario(
     assert.deepEqual(kept(), {
       color: 'violet',
       colors: {},
+      background: 'ocean',
       pattern: false,
       compact: true,
       pace: 'loose',

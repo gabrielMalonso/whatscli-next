@@ -1,4 +1,4 @@
-import type { Color } from '../bridge.ts';
+import type { Background, Color } from '../bridge.ts';
 import { Icon } from '../list/icons.tsx';
 import { tinted } from '../tint.tsx';
 import { Option } from './controls.tsx';
@@ -11,6 +11,16 @@ const colors: readonly [Color, string][] = [
   ['pink', 'Rosa'],
   ['orange', 'Laranja'],
   ['sand', 'Areia'],
+];
+
+const backgrounds: readonly [Background, string][] = [
+  ['black', 'Preto'],
+  ['coal', 'Carvão'],
+  ['plum', 'Ameixa'],
+  ['ocean', 'Oceano'],
+  ['forest', 'Floresta'],
+  ['ember', 'Brasa'],
+  ['iris', 'Íris'],
 ];
 
 function Colors({
@@ -85,6 +95,29 @@ export function ColorChoice({
         value={values.color}
         onChoose={(color) => color && void set({ color })}
       />
+    </Option>
+  );
+}
+
+/** What is behind everything, in the whole app: no account has one of its own. */
+export function BackgroundChoice({ values, set }: Use) {
+  const full = 'Fundo do app';
+  return (
+    <Option icon="bucket" label="Fundo" full={full}>
+      <span className="colors" role="radiogroup" aria-label={full}>
+        {backgrounds.map(([background, name]) => (
+          <input
+            key={background}
+            type="radio"
+            name={full}
+            aria-label={name}
+            title={name}
+            data-background={background}
+            checked={values.background === background}
+            onChange={() => void set({ background })}
+          />
+        ))}
+      </span>
     </Option>
   );
 }

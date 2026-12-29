@@ -30,6 +30,34 @@ pub enum Color {
     Sand,
 }
 
+/// What is behind everything. The other colors of each one are in `src/theme.css`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Background {
+    Black,
+    Coal,
+    Plum,
+    Ocean,
+    Forest,
+    Ember,
+    Iris,
+}
+
+impl Background {
+    /// Red, green and blue, for the window, which is there before its page.
+    pub fn color(self) -> [u8; 3] {
+        match self {
+            Self::Black => [0x00, 0x00, 0x00],
+            Self::Coal => [0x0e, 0x10, 0x0f],
+            Self::Plum => [0x17, 0x10, 0x18],
+            Self::Ocean => [0x08, 0x0f, 0x16],
+            Self::Forest => [0x08, 0x11, 0x0c],
+            Self::Ember => [0x14, 0x0c, 0x09],
+            Self::Iris => [0x0f, 0x0c, 0x19],
+        }
+    }
+}
+
 /// How things move in the window. The times are in `src/theme.css`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -196,6 +224,7 @@ pub struct Preferences {
     pub color: Color,
     /// Of an account, by its number. One that leaves the accounts file keeps its own.
     pub colors: BTreeMap<String, Color>,
+    pub background: Background,
     /// The drawing behind the messages.
     pub pattern: bool,
     /// Lower rows in the list.
@@ -227,6 +256,7 @@ impl Default for Preferences {
         Self {
             color: Color::Green,
             colors: BTreeMap::new(),
+            background: Background::Black,
             pattern: true,
             compact: false,
             // WebKitGTK can be without a graphics card, and draws fewer frames then.
@@ -358,6 +388,7 @@ mod tests {
         let wanted = Preferences {
             color: Color::Violet,
             colors: BTreeMap::from([("12025550100".to_owned(), Color::Orange)]),
+            background: Background::Ocean,
             zoom: Zoom(125),
             text: false,
             quiet: true,
@@ -405,7 +436,7 @@ mod tests {
             ),
             (r#"{ "text": false }"#, &quieter),
             (
-                r#"{ "color": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "color": "plaid", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {

@@ -322,6 +322,17 @@
     }
   }
 
+  /* What is behind everything, with a message over it: each has the colors of the theme for it. */
+  .colors [data-background] {
+    border: var(--separator) solid var(--line-strong);
+    background: linear-gradient(
+      135deg,
+      var(--background) 50%,
+      var(--incoming) 50%
+    );
+    color: var(--text);
+  }
+
   /* The same as all the accounts: their sign, in their color. */
   .follows {
     display: grid;

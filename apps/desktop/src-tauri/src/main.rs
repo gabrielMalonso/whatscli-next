@@ -5,6 +5,7 @@
 mod accounts;
 #[cfg(target_os = "macos")]
 mod full_screen;
+mod look;
 #[cfg(target_os = "macos")]
 mod notify;
 
@@ -24,7 +25,7 @@ use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuild
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
-    Progress, Sent, Snooze, Until, Zoom, copies, links, saved, settings,
+    Progress, Sent, Snooze, Until, copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -35,29 +36,6 @@ const LAST_ACTIONS: Duration = Duration::from_secs(2);
 const LAST_COPIES: Duration = Duration::from_secs(1);
 /// How long a second request to close counts as the answer to the notice.
 const WARNED: Duration = Duration::from_secs(10);
-
-/// Says to the style sheets whether the buttons of macOS are over the page, which they are but in
-/// full screen. Linux never runs it: there the system draws its own title bar.
-#[cfg(target_os = "macos")]
-fn say_buttons(over: bool) -> String {
-    format!("document.documentElement.classList.toggle('window-buttons', {over})")
-}
-
-/// Tells the style sheets how large the page is, because the system draws the buttons of the window
-/// over it always in the same size.
-#[cfg(target_os = "macos")]
-fn say_zoom(zoom: Zoom) -> String {
-    let factor = zoom.factor();
-    format!("document.documentElement.style.setProperty('--zoom', {factor})")
-}
-
-/// Draws the page larger or smaller, as a browser does: its letters and photos stay sharp, and what
-/// it measures stays in its own pixels.
-fn draw_at(webview: &Webview, zoom: Zoom) {
-    let _ = webview.set_zoom(zoom.factor());
-    #[cfg(target_os = "macos")]
-    let _ = webview.eval(say_zoom(zoom));
-}
 
 /// What the interface hears. `accounts` comes first, with all of them.
 #[derive(Clone, Serialize)]
@@ -331,13 +309,16 @@ fn preferences(shell: State<'_, Shell>) -> Result<Preferences, Failure> {
 /// Keeps all of it, on this computer. A value that the app does not know is refused.
 #[tauri::command]
 fn set_preferences(
-    webview: Webview,
+    window: WebviewWindow,
     shell: State<'_, Shell>,
     preferences: Preferences,
 ) -> Result<(), Failure> {
-    let zoom = preferences.zoom;
+    let Preferences {
+        zoom, background, ..
+    } = preferences;
     shell.bridge()?.set_preferences(preferences)?;
-    draw_at(&webview, zoom);
+    look::draw_at(window.as_ref(), zoom);
+    let _ = window.set_background_color(Some(look::window_color(background)));
     Ok(())
 }
 
@@ -612,10 +593,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let zoom = bridge.as_ref().map_or_else(
-        |_| Preferences::default().zoom,
-        |bridge| bridge.preferences().zoom,
-    );
+    let Preferences {
+        zoom, background, ..
+    } = bridge
+        .as_ref()
+        .map_or_else(|_| Preferences::default(), Bridge::preferences);
     let document = Arc::new(Mutex::new(None));
     app.manage(Shell {
         document: document.clone(),
@@ -646,12 +628,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         window
     };
-    // Before anything is drawn, so nothing moves.
+    // Before anything is drawn, so that nothing flashes or moves.
+    let window = window
+        .background_color(look::window_color(background))
+        .initialization_script(look::say_background(background));
     #[cfg(target_os = "macos")]
     let window = window
         .initialization_script("document.documentElement.classList.add('macos')")
-        .initialization_script(say_buttons(true))
-        .initialization_script(say_zoom(zoom));
+        .initialization_script(look::say_buttons(true))
+        .initialization_script(look::say_zoom(zoom));
     let window = window
         // The window shows only the app itself, wherever a link points.
         .on_navigation(move |url| {
@@ -672,7 +657,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         // WebKit's menus and, on Linux, its PDF viewer have buttons that write to the disk.
         .on_download(|_, _| false)
         .build()?;
-    draw_at(window.as_ref(), zoom);
+    look::draw_at(window.as_ref(), zoom);
     #[cfg(target_os = "macos")]
     badge.apply(app.handle());
     Ok(())
@@ -715,7 +700,7 @@ fn main() {
                 && shell.full_screen.swap(full, Ordering::Relaxed) != full
                 && let Some(page) = window.get_webview_window("main")
             {
-                let _ = page.eval(say_buttons(!full));
+                let _ = page.eval(look::say_buttons(!full));
             }
             // As the other apps of a Mac do: the accounts stay on, and the Dock brings it back.
             #[cfg(target_os = "macos")]
