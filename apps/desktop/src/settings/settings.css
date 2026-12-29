@@ -418,6 +418,34 @@
     padding: var(--space);
   }
 
+  .zoom {
+    display: flex;
+    align-items: center;
+    padding: var(--ring);
+    border-radius: var(--radius-small);
+    background: var(--selected);
+
+    output {
+      /* As wide with two digits as with three. */
+      min-width: calc(var(--space) * 5.5);
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    .option & button {
+      border: 0;
+      background: none;
+    }
+
+    .option & button:not([aria-disabled='true']):hover {
+      background: var(--selected);
+    }
+
+    [aria-disabled='true'] {
+      opacity: 0.4;
+    }
+  }
+
   .option .main {
     border-color: transparent;
     background: var(--main);

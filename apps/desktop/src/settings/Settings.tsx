@@ -23,6 +23,7 @@ import { MutedChats } from './Muted.tsx';
 import { Sounds } from './Sounds.tsx';
 import type { Preferences } from './preferences.ts';
 import { Transcribing, transcribing } from './Transcribing.tsx';
+import { Zooming } from './Zooming.tsx';
 import './settings.css';
 
 type Props = {
@@ -195,6 +196,7 @@ function Look({ views, ...use }: Use & Props) {
             ['loose', 'Solto'],
           ]}
         />
+        <Zooming {...use} />
       </div>
     </>
   );
@@ -333,6 +335,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
       ['Conversas 1 a 9', `${command}1 – ${command}9`],
       ['Conversa anterior', mac ? '⌃Tab' : 'Ctrl+Tab'],
       ['Configurações', `${command},`],
+      ['Zoom', `${command}+`, `${command}−`, `${command}0`],
       ['Fechar', 'Esc'],
     ],
   ],

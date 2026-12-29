@@ -140,6 +140,7 @@ scenario(
       pattern: false,
       compact: true,
       pace: 'loose',
+      zoom: 100,
       notify: true,
       text: false,
       sound: true,
@@ -155,6 +156,85 @@ scenario(
       emojiTones: {},
     });
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
+  },
+);
+
+scenario(
+  'the window opens with the zoom that was kept, and another one leaves the list where it was',
+  async (world) => {
+    writeFileSync(world.preferences, '{ "zoom": 110 }', { mode: 0o600 });
+    const page = await world.open();
+    const width = () => page.run(() => innerWidth);
+    assert.equal(await width(), Math.floor(960 / 1.1));
+    // With keys, because the driver does not count the zoom in where it clicks.
+    await page.press('Control', '1');
+    await until('messages out of sight', () =>
+      page.run(() => {
+        const area = document.querySelector('.conversation .area');
+        return !!area && area.scrollHeight > 2 * area.clientHeight;
+      }),
+    );
+    await page.run(() => {
+      document.querySelector('.conversation .area')!.scrollTop -= 300;
+    });
+    await page.drawn();
+    const place = (await position(page))!;
+    /** Where a chat is, or the first one on screen, and what is between the rows and those above. */
+    const rows = (key?: string) =>
+      page.run((key) => {
+        const { top } = document
+          .querySelector('#chats')!
+          .getBoundingClientRect();
+        const drawn = [
+          ...document.querySelectorAll<HTMLElement>('#chats .row'),
+        ];
+        const row = drawn.find(({ dataset }) => dataset.key === key);
+        const first =
+          row ?? drawn.find((row) => row.getBoundingClientRect().top >= top);
+        return {
+          key: first!.dataset.key!,
+          top: first!.getBoundingClientRect().top - top,
+          apart: drawn
+            .filter((row) => row.previousElementSibling)
+            .map(
+              (row) =>
+                row.getBoundingClientRect().top -
+                row.previousElementSibling!.getBoundingClientRect().bottom,
+            ),
+        };
+      }, key);
+    await page.run(() => {
+      document.querySelector('#chats')!.scrollTop = 600;
+    });
+    await page.drawn();
+    const before = await rows();
+    for (const [key, zoom] of [
+      ['=', 125],
+      ['+', 150],
+      ['0', 100],
+      ['-', 90],
+    ] as const) {
+      await page.press('Control', key);
+      await until(
+        `a zoom of ${zoom}%`,
+        async () => (await width()) === Math.floor(96_000 / zoom),
+      );
+      await until(`the list where it was, at ${zoom}%`, async () => {
+        const { key, top, apart } = await rows(before.key);
+        return (
+          key === before.key &&
+          // A list of another width can give one of the rows on screen a line more.
+          Math.abs(top - before.top) < 30 &&
+          apart.length > 0 &&
+          apart.every((space) => Math.abs(space) < 1)
+        );
+      });
+      assert.equal(
+        JSON.parse(readFileSync(world.preferences, 'utf8')).zoom,
+        zoom,
+      );
+    }
+    assert.equal((await position(page))!.key, place.key);
   },
 );
 

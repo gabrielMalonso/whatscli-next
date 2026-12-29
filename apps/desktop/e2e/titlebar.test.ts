@@ -18,30 +18,37 @@ const showButtons = (page: Page, over: boolean) =>
     classList.toggle('window-buttons', over);
   }, over);
 
-/** What is written or can be clicked where the buttons of the window are: 80 by 40 px. */
-const underButtons = (page: Page): Promise<string[]> =>
-  page.run(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        'button, input, textarea, h1, h2, p, .closing, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .reading-pane, .details, .options',
-      ),
-    ]
-      .filter((element) =>
-        element.checkVisibility({ visibilityProperty: true }),
-      )
-      // Behind a window that takes all of it, or scrolled out of the bar.
-      .filter((element) => {
-        const { left, top, right, bottom } = element.getBoundingClientRect();
-        if (right <= 0 || bottom <= 0 || left >= 80 || top >= 40) return false;
-        // In the middle of what is there, because a corner is not of the element.
-        const over = document.elementsFromPoint(
-          (Math.max(left, 0) + Math.min(right, 80)) / 2,
-          (Math.max(top, 0) + Math.min(bottom, 40)) / 2,
-        );
-        return over.some((one) => element.contains(one));
-      })
-      .map((element) => element.outerHTML.slice(0, 120)),
-  );
+/**
+ * What is written or can be clicked where the buttons of the window are: 80 by 40 px of the screen,
+ * whatever the zoom is.
+ */
+const underButtons = (page: Page, zoom = 1): Promise<string[]> =>
+  page.run((zoom) => {
+    const [width, height] = [80 / zoom, 40 / zoom];
+    return (
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'button, input, textarea, h1, h2, p, .closing, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .reading-pane, .details, .options',
+        ),
+      ]
+        .filter((element) =>
+          element.checkVisibility({ visibilityProperty: true }),
+        )
+        // Behind a window that takes all of it, or scrolled out of the bar.
+        .filter((element) => {
+          const { left, top, right, bottom } = element.getBoundingClientRect();
+          if (right <= 0 || bottom <= 0 || left >= width || top >= height)
+            return false;
+          // In the middle of what is there, because a corner is not of the element.
+          const over = document.elementsFromPoint(
+            (Math.max(left, 0) + Math.min(right, width)) / 2,
+            (Math.max(top, 0) + Math.min(bottom, height)) / 2,
+          );
+          return over.some((one) => element.contains(one));
+        })
+        .map((element) => element.outerHTML.slice(0, 120))
+    );
+  }, zoom);
 
 const sizes = [
   [960, 640],
@@ -72,6 +79,22 @@ scenario(
     await showButtons(page, true);
     await clear('the list');
     assert.equal(await firstTop(), system + 40);
+
+    // The system draws them in the same size with any zoom, which the Rust side also says.
+    for (const [key, zoom] of [
+      ['-', 0.9],
+      ['-', 0.8],
+      ['0', 1],
+    ] as const) {
+      await page.press('Control', key);
+      await page.run((zoom) => {
+        document.documentElement.style.setProperty('--zoom', `${zoom}`);
+      }, zoom);
+      await until('the zoom', () =>
+        page.run((wide) => innerWidth === wide, Math.floor(960 / zoom)),
+      );
+      assert.deepEqual(await underButtons(page, zoom), [], `zoom ${zoom}`);
+    }
 
     // More accounts than fit scroll below the buttons, not under them.
     await page.resize(480, 320);

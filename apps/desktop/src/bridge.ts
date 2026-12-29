@@ -352,6 +352,9 @@ export const setMuted = (
 export type Color =
   'green' | 'turquoise' | 'violet' | 'pink' | 'orange' | 'sand';
 
+/** Hundredths. The steps are also in `Zoom` of the bridge. */
+export type Zoom = 80 | 90 | 100 | 110 | 125 | 150;
+
 /**
  * What the person chose in the settings of this app, as in `preferences.rs`. The Rust side keeps
  * it, gives a value to what is missing, and notifies by it.
@@ -367,6 +370,8 @@ export type PreferenceValues = {
   compact: boolean;
   /** How things move: `[data-pace]` in the theme. */
   pace: 'calm' | 'natural' | 'loose';
+  /** How large everything is. The Rust side draws the window so, as it keeps it. */
+  zoom: Zoom;
   notify: boolean;
   text: boolean;
   sound: boolean;

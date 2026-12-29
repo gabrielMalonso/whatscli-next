@@ -225,6 +225,8 @@
   --writing-max: calc(7lh + 1.5 * var(--space));
   --editing-max: calc(5lh + var(--writing));
   --accounts-width: 64px;
+  /* How large the page is drawn. Only macOS says it, for the buttons of the window. */
+  --zoom: 1;
   /* The corner of the window that its own buttons are over: see .window-buttons, below. */
   --buttons-width: 0px;
   --buttons-height: 0px;
@@ -385,15 +387,15 @@
  * macOS draws the buttons of the window over the page, but not in full screen. The Rust side says
  * both with these classes. The place of the buttons is in tauri.conf.json, in the middle of the bar
  * of accounts, which is wider on macOS, also in full screen: the list keeps its width (owner,
- * 2026-12-29).
+ * 2026-12-29). The buttons keep their size and place with any zoom, so their room does too.
  */
 :root.macos {
-  --accounts-width: 80px;
+  --accounts-width: max(64px, 80px / var(--zoom));
 }
 
 :root.window-buttons {
   --buttons-width: var(--accounts-width);
-  --buttons-height: 40px;
+  --buttons-height: calc(40px / var(--zoom));
 }
 
 /* The pace that the person chose. */
