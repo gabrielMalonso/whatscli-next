@@ -372,6 +372,9 @@ export type Background =
 /** Hundredths. The steps are also in `Zoom` of the bridge. */
 export type Zoom = 80 | 90 | 100 | 110 | 125 | 150;
 
+/** The measures of each one are in `src/sending/picture.ts`. */
+export type PhotoQuality = 'standard' | 'high';
+
 /**
  * What the person chose in the settings of this app, as in `preferences.rs`. The Rust side keeps
  * it, gives a value to what is missing, and notifies by it.
@@ -395,6 +398,8 @@ export type PreferenceValues = {
   text: boolean;
   sound: boolean;
   groups: boolean;
+  /** A sound when a message written here is accepted. */
+  soundSent: boolean;
   quiet: boolean;
   /** Hours of the day, from 0 to 23. */
   quietFrom: number;
@@ -407,6 +412,14 @@ export type PreferenceValues = {
   speakers: boolean;
   /** How fast a voice message begins to play. */
   voiceRate: '1' | '1.5' | '2';
+  /** Enter sends what is written. Without it, Enter breaks the line. */
+  enterSends: boolean;
+  /** The system underlines the words that it does not know. */
+  spelling: boolean;
+  /** A `:)` that is typed becomes an emoji. */
+  smileys: boolean;
+  /** How large and how good a photo goes. */
+  photoQuality: PhotoQuality;
   /** The emoji of late in texts, and in reactions of the panel: the last one first. */
   emojiUsed: readonly string[];
   emojiReacted: readonly string[];

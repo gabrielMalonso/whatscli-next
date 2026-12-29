@@ -10,6 +10,27 @@ export const composing = (event: KeyboardEvent): boolean =>
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- In WebKit, 229 is the only sign of it in the key that ends the composition.
   event.isComposing || event.keyCode === 229;
 
+/**
+ * Whether a key sends what is written: Enter, or, when Enter only breaks the line, Enter with ⌘,
+ * which is Ctrl on Linux.
+ */
+export const sends = (
+  {
+    key,
+    shiftKey,
+    altKey,
+    ctrlKey,
+    metaKey,
+  }: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'>,
+  enterSends: boolean,
+  onMac = mac,
+): boolean =>
+  key === 'Enter' &&
+  !shiftKey &&
+  !altKey &&
+  ctrlKey === (!enterSends && !onMac) &&
+  metaKey === (!enterSends && onMac);
+
 /** Whether a key writes something, alone or with the next one, as an accent does. */
 const writes = (event: KeyboardEvent): boolean =>
   (Array.from(event.key).length === 1 || event.key === 'Dead') &&
