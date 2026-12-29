@@ -334,6 +334,7 @@ test('what did not happen goes back, and why is said once', async () => {
   const cases: [(world: World) => void, RegExp][] = [
     [({ stop }) => stop('refused'), /^Não deu para arquivar “.+”: o WhatsApp/],
     [({ stop }) => stop('state-changed'), /outro aparelho/],
+    [({ stop }) => stop('expired'), /não confirmou em 24 horas/],
     [({ stop }) => stop('', 'superseded'), /outra mudança veio depois/],
     [
       // The queue is gone, and nothing proves that WhatsApp has it.

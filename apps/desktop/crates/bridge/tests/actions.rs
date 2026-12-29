@@ -303,7 +303,7 @@ async fn an_action_never_reaches_another_account() {
         }),
     );
     let slow = whatscli_bridge::Options {
-        interval: Duration::from_secs(60),
+        rest: Duration::from_secs(60),
         ..options()
     };
     let mut app = App::start(vec![local(ONE, &directory)], slow);

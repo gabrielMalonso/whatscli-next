@@ -1,7 +1,7 @@
 //! What an account's journal recorded since it was last read.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -30,6 +30,11 @@ impl Beat {
             sequence,
             at: since.map_or(0, |time| time.as_millis() as i64),
         }
+    }
+
+    /// Whether more than `limit` passed until `later`, or the clock was changed.
+    pub fn is_older(self, later: Self, limit: Duration) -> bool {
+        u128::from(later.at.abs_diff(self.at)) > limit.as_millis()
     }
 
     /// From where to read on, unless too much time passed or the journal is another one.
@@ -126,6 +131,7 @@ async fn entries(
             after,
             tail: None,
             kind: Some(kind.to_owned()),
+            wait_ms: None,
         };
         let page: Vec<Entry> = read(account, command).await?;
         let full = page.len() >= ENTRIES;
