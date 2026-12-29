@@ -45,7 +45,8 @@
     color: var(--waiting);
   }
 
-  .writing {
+  /* Without the button that adds files. It must win over composer.css. */
+  &[open] .writing {
     flex: none;
     grid-template-columns: minmax(0, 1fr) auto;
     padding: calc(var(--space) * 1.5);
