@@ -50,7 +50,12 @@ pub fn file_name(declared: &str) -> String {
     while !stem.is_char_boundary(end) {
         end -= 1;
     }
-    match format!("{}{extension}", &stem[..end]) {
+    let mut stem = stem[..end].to_owned();
+    if extension.is_empty() && name.len() > end {
+        // The cut must not make an end that the message did not show, such as `.exe`.
+        stem = stem.replace('.', "_");
+    }
+    match format!("{stem}{extension}") {
         empty if empty.is_empty() => "documento".to_owned(),
         name => name,
     }
@@ -148,6 +153,8 @@ mod tests {
         let long = file_name(&format!("{}.pdf", "é".repeat(400)));
         assert!(long.len() <= MAX_NAME && long.ends_with("é.pdf"));
         assert_eq!(file_name(&"a".repeat(400)).len(), MAX_NAME);
+        let cut = file_name(&format!("{}.exe - contrato assinado", "a".repeat(196)));
+        assert_eq!(cut, format!("{}_exe", "a".repeat(196)));
     }
 
     #[test]
