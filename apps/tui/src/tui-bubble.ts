@@ -127,7 +127,7 @@ export function bubble(
     | 'quote'
     | 'reactions'
     | 'fromMe'
-  >,
+  > & { forwarded?: true },
   options: {
     limit: number;
     bg: number;
@@ -144,6 +144,13 @@ export function bubble(
   const rows: Span[][] = [];
   const soft: Style = { fg: color.muted };
   if (author) rows.push([{ ...author, text: clip(author.text, limit) }]);
+  if (message.forwarded)
+    rows.push([
+      {
+        text: clip(`${icon.forward} Encaminhada`, limit),
+        style: { ...soft, italic: true },
+      },
+    ]);
   let quote: Bubble['quote'] = null;
   if (message.quote) {
     const body =
@@ -245,10 +252,12 @@ export function metaSpans(
   at: number | null,
   by: 'here' | 'agent' | 'device',
   mark: Span | null,
+  edited = false,
 ): Span[] {
   const style: Style = { fg: by === 'agent' ? color.agentText : 0xb0b8b4 };
   return [
     ...(by === 'agent' ? [{ text: `${icon.agent} agente  `, style }] : []),
+    ...(edited ? [{ text: 'Editada  ', style }] : []),
     { text: at ? clock(new Date(at * 1000)) : '--:--', style },
     ...(mark ? [{ text: ` ${mark.text}`, style: mark.style ?? style }] : []),
   ];

@@ -525,7 +525,10 @@ export function createRuntime(
     owner: () => owner,
     persistAs,
     sendChatPatch,
-    sendMedia: (command, perform) => media.send(command, perform),
+    sendMedia: (command, perform) =>
+      command.command === 'forward'
+        ? media.forward(command, perform)
+        : media.send(command, perform),
   });
   function open(): void {
     if (stopped || socket) return;
@@ -997,6 +1000,7 @@ export function createRuntime(
       case 'send-contact':
       case 'send-file':
       case 'send-media':
+      case 'forward':
       case 'archive':
       case 'mark-read':
         return write(command, state);
@@ -1119,6 +1123,7 @@ export function createRuntime(
         command.command === 'send' ||
         command.command === 'send-file' ||
         command.command === 'send-media' ||
+        command.command === 'forward' ||
         command.command === 'send-contact' ||
         command.command === 'react';
       try {
