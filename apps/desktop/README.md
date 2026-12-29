@@ -73,6 +73,8 @@ An outline shows where the keyboard is after Tab or the arrows, until the next c
 
 In a narrow window the list and the conversation take turns on screen.
 
+On macOS the window has no title bar: drag it, or click twice to zoom it, by the top of the accounts, of the list, of the chat, of its panel or of the settings. While another app is in front, the first press only brings the window forward.
+
 ### The search window
 
 Ctrl+K, or Cmd+K on a Mac, opens a window over everything, from anywhere but another window or while a voice message is being recorded, which goes on. It finds chats, messages and actions, and the list behind it keeps its own filter and search. Up and Down choose, Enter does it, and Esc, the same keys or a click outside close it with nothing done: the keyboard goes back to where it was, and a draft stays as it was.

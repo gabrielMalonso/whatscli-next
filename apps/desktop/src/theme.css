@@ -159,6 +159,9 @@
   /* Six lines; then it scrolls. */
   --writing-max: 152px;
   --accounts-width: 64px;
+  /* The corner of the window that its own buttons are over: see .window-buttons, below. */
+  --buttons-width: 0px;
+  --buttons-height: 0px;
   --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
   --welcome-width: 320px;
@@ -225,6 +228,21 @@
   --avatar: 36px;
   --row-chat: 54px;
   --row-found: 54px;
+}
+
+/*
+ * macOS draws the buttons of the window over the page, but not in full screen. The Rust side says
+ * both with these classes. The place of the buttons is in tauri.conf.json, in the middle of the bar
+ * of accounts, which is wider on macOS, also in full screen: the list keeps its width (owner,
+ * 2026-12-29).
+ */
+:root.macos {
+  --accounts-width: 80px;
+}
+
+:root.window-buttons {
+  --buttons-width: var(--accounts-width);
+  --buttons-height: 40px;
 }
 
 /* A low window keeps its room for the messages. */
