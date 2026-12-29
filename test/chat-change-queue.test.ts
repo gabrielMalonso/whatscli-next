@@ -293,6 +293,10 @@ async function onItsWay(f: Fixture, asked: () => Promise<unknown>) {
   f.patches.splice(0, sent);
   return release;
 }
+const cited = ({ syncAction }: WAPatchCreate) =>
+  syncAction.archiveChatAction?.messageRange?.messages?.map(
+    ({ key }) => key?.id,
+  );
 const isDone = async (f: Fixture, key: string) => {
   const { queue, appStateResponse } = await f.request(key);
   return !queue && appStateResponse?.status === 'version-matched';
@@ -1039,6 +1043,42 @@ test('what waits survives a restart, and leaves only once the offline messages a
   }
 });
 
+test('an archive that waited cites what is stored when it leaves, and then unpins the chat', async () => {
+  const mine = (id: string, messageTimestamp: number) =>
+    text(ana, id, { fromMe: true }, { messageTimestamp });
+  const directory = await run(
+    async (f) => {
+      await f.change('pin', ana, true, 'pin');
+      f.does('dropped');
+      await f.change('archive', ana, true, 'a');
+    },
+    (store) => {
+      store.observeMessage(mine('own-1', base + 4), false);
+      store.observeMessage(mine('own-3', base + 5), false);
+    },
+  );
+  // Nothing of the range is saved with the change, whatever build saved it.
+  const saved = new Store(directory);
+  assert.doesNotMatch(
+    JSON.stringify([saved.request('a'), saved.get('chat-change', 'a')]),
+    /own-|messages/,
+  );
+  saved.close();
+  const f = fixture({ directory });
+  try {
+    f.open();
+    f.receive(ana, 'own-2', mine('own-2', base + 4));
+    await f.settled();
+    const [archive, unpin, ...more] = f.patches;
+    assert.equal(more.length, 0);
+    assert.deepEqual(cited(archive!), ['own-3', 'own-2', 'own-1']);
+    assert.equal(unpin!.syncAction.pinAction?.pinned, false);
+    assert.equal((await f.chat(ana)).archived, true);
+  } finally {
+    await f.close();
+  }
+});
+
 test('decision: an uncertain request from before the queue is never tried again', async () => {
   await run(
     async (f) => {
@@ -1245,6 +1285,11 @@ test('a conversation that moves to the LID while its change waits is changed the
         f.patches.map(({ index }) => index[1]),
         [pn, lid],
       );
+      // Only what is stored under the JID that the patch names.
+      assert.deepEqual(f.patches.map(cited), [
+        [`hello ${lid}`, 'own pn'],
+        [`hello ${lid}`, 'own lid'],
+      ]);
       const done = await f.request('a');
       assert.equal(done.patchJid, lid);
       assert.equal(done.queue, undefined);
@@ -1258,6 +1303,14 @@ test('a conversation that moves to the LID while its change waits is changed the
       store.observeChat({ id: pn, archived: false });
       // The same last message under both, as the phone keeps after the move.
       store.observeMessage(text(pn, `hello ${lid}`), false);
+      for (const [jid, id] of [
+        [pn, 'own pn'],
+        [lid, 'own lid'],
+      ] as const)
+        store.observeMessage(
+          text(jid, id, { fromMe: true }, { messageTimestamp: base - 1 }),
+          false,
+        );
     },
   );
 });

@@ -228,7 +228,7 @@ export function incomingLevel(message: WAMessage, deleted: boolean): 0 | 1 | 2 {
 }
 
 /**
- * An own message as WhatsApp Web lists it in a read message range: any own
+ * An own message as WhatsApp Web lists it in a message range: any own
  * message except system stubs and reaction, protocol or edit envelopes, which
  * are not chat messages there. Deleted, failed and automated sends, and own
  * messages from another device that arrived undecryptable, still enter: the
