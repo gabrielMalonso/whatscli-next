@@ -206,6 +206,16 @@
   --drawing: url('./drawing.svg');
   --drawing-size: 240px;
 
+  /*
+   * Movement: the natural pace, with the others below. What shows under the mouse, a menu that opens,
+   * what closes, how small a menu starts, and how what moves slows down.
+   */
+  --time-over: 110ms;
+  --time-menu: 110ms;
+  --time-gone: 70ms;
+  --grow: 0.9;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 68px;
   /* With two lines of what it says. As high as the other, every chat has one. */
@@ -281,6 +291,42 @@
 :root.window-buttons {
   --buttons-width: var(--accounts-width);
   --buttons-height: 40px;
+}
+
+/* The pace that the person chose. */
+:root[data-pace='calm'] {
+  --time-over: 70ms;
+  --time-menu: 70ms;
+  --time-gone: 50ms;
+  --grow: 0.97;
+}
+
+/* It goes a little too far, and comes back. */
+:root[data-pace='loose'] {
+  --time-over: 150ms;
+  --time-menu: 160ms;
+  --time-gone: 90ms;
+  --grow: 0.82;
+  --ease: linear(
+    0,
+    0.3 12%,
+    0.72 26%,
+    0.95 38%,
+    1.03 50%,
+    1.04 60%,
+    1.01 78%,
+    1
+  );
+}
+
+/* For who asked the system for less motion, things only show and fade. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-pace] {
+    --time-over: 70ms;
+    --time-menu: 70ms;
+    --time-gone: 50ms;
+    --grow: 1;
+  }
 }
 
 /* A low window keeps its room for the messages. */

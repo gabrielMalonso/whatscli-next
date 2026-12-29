@@ -436,9 +436,7 @@
 /* One goes while the other comes. The time is always there for a screen reader. */
 .when > .acts,
 .acts + time {
-  transition:
-    opacity var(--passing),
-    visibility var(--passing);
+  transition: opacity var(--time-over);
 }
 
 .row:not(:hover) .when:not(.reached) > .acts,
@@ -446,6 +444,10 @@
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
+  /* Only as they go: Tab can come right after the arrow, before the first frame. */
+  transition:
+    opacity var(--time-over),
+    visibility var(--time-over);
 }
 
 .row:hover .acts + time,

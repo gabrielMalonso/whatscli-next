@@ -28,6 +28,15 @@ pub enum Color {
     Sand,
 }
 
+/// How things move in the window. The times are in `src/theme.css`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pace {
+    Calm,
+    Natural,
+    Loose,
+}
+
 /// An hour of the day, from 0 to 23.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
@@ -97,6 +106,7 @@ pub struct Preferences {
     pub pattern: bool,
     /// Lower rows in the list.
     pub compact: bool,
+    pub pace: Pace,
     pub notify: bool,
     /// What was written, and not only who wrote.
     pub text: bool,
@@ -120,6 +130,12 @@ impl Default for Preferences {
             colors: BTreeMap::new(),
             pattern: true,
             compact: false,
+            // WebKitGTK can be without a graphics card, and draws fewer frames then.
+            pace: if cfg!(target_os = "macos") {
+                Pace::Natural
+            } else {
+                Pace::Calm
+            },
             notify: true,
             text: true,
             sound: true,
@@ -282,7 +298,7 @@ mod tests {
             ),
             (r#"{ "text": false }"#, &quieter),
             (
-                r#"{ "color": "plaid", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "text": false }"#,
+                r#"{ "color": "plaid", "pace": "wild", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "text": false }"#,
                 &quieter,
             ),
         ] {

@@ -104,6 +104,13 @@ scenario(
     await page.click('switch', 'Desenho no fundo da conversa');
     await keeps('pattern', false);
 
+    await page.click('radio', 'Solto');
+    await keeps('pace', 'loose');
+    assert.equal(
+      await page.run(() => document.documentElement.dataset.pace),
+      'loose',
+    );
+
     await page.click('button', 'Lista');
     await page.click('radio', 'Compacta');
     await keeps('compact', true);
@@ -130,6 +137,7 @@ scenario(
       colors: {},
       pattern: false,
       compact: true,
+      pace: 'loose',
       notify: true,
       text: false,
       sound: true,

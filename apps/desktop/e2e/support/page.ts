@@ -106,7 +106,7 @@ export class Page {
     });
   }
 
-  /** Every element drawn with this role and name, in the order of the page. */
+  /** Every element drawn with this role and name, and not inert, in the order of the page. */
   async all(
     role: Role,
     name: string | RegExp,
@@ -118,8 +118,11 @@ export class Page {
           ...((inside as HTMLElement | null) ?? document).querySelectorAll(
             selector,
           ),
-        ].filter((element) =>
-          element.checkVisibility({ visibilityProperty: true }),
+        ].filter(
+          (element) =>
+            element.checkVisibility({ visibilityProperty: true }) &&
+            // Such as the picture of a menu that closes, which nobody reaches.
+            !element.closest('[inert]'),
         ),
       candidates[role] as string,
       (inside ?? null) as unknown,

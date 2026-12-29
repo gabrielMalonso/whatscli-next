@@ -9,6 +9,7 @@ const usual: PreferenceValues = {
   colors: {},
   pattern: true,
   compact: false,
+  pace: 'natural',
   notify: true,
   text: true,
   sound: true,

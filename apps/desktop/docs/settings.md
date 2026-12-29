@@ -4,14 +4,14 @@ The gear below the accounts opens them, and so does Cmd+, (Ctrl+, on Linux). The
 
 They are for all the accounts together, only in this app, on this computer. Nothing goes to WhatsApp or to a runtime.
 
-| Section          | What it has                                                                                                                                                            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | [The colors](#a-color-for-each-account), among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue                               |
-| **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                               |
-| **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                 |
-| **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play |
-| **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below                                                            |
-| **Atalhos**      | The keys that the app has                                                                                                                                              |
+| Section          | What it has                                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Aparência**    | [The colors](#a-color-for-each-account), among six, the drawing behind the messages, with a sample, and the [pace](motion.md) of what moves. An agent's bubble is always blue |
+| **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                                      |
+| **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                        |
+| **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play        |
+| **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below                                                                   |
+| **Atalhos**      | The keys that the app has                                                                                                                                                     |
 
 The microphone is chosen by its name, because WebKit numbers them again each time the app opens. When it is not there, the one of the system records. The system tells the names only after the person allows the microphone, which it asks for when the section opens. Nothing of what is heard for the level is kept.
 

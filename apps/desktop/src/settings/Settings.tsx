@@ -162,6 +162,18 @@ function Look({ views, ...use }: Use & Props) {
           label="Fundo"
           full="Desenho no fundo da conversa"
         />
+        <Either
+          {...use}
+          name="pace"
+          icon="motion"
+          label="Ritmo"
+          full="Ritmo das animações"
+          options={[
+            ['calm', 'Discreto'],
+            ['natural', 'Natural'],
+            ['loose', 'Solto'],
+          ]}
+        />
       </div>
     </>
   );
