@@ -31,6 +31,7 @@ import {
 } from './reaction.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
+import { starPatch, starTarget } from './star-message.js';
 import type { MediaSending } from './send-media.js';
 import type { Operation, RequestRecord, Store } from './store.js';
 
@@ -46,6 +47,7 @@ type WriteCommand = Extract<
       | 'delete'
       | 'edit'
       | 'pin'
+      | 'star'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
@@ -340,6 +342,25 @@ export function chatWrites({
                   },
                 }
               : {}),
+          },
+        );
+      }
+      case 'star': {
+        const { jid, target, value } = command;
+        const find = () => starTarget(store, jid, target);
+        return perform(
+          state,
+          store,
+          command.key,
+          { kind: 'star', jid, target, value },
+          () => validateTarget(jid),
+          async (_messageId, half) => {
+            await sendChatPatch(command.key, starPatch(find(), half, value));
+          },
+          {
+            ...sendPreparation,
+            target: find,
+            patchJid: () => store.pins.recordJid(jid),
           },
         );
       }
