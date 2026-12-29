@@ -30,9 +30,11 @@ export class Processes {
     file: string,
     parameters: readonly string[],
     env: NodeJS.ProcessEnv,
+    cwd?: string,
   ): { write: (line: string) => void; output: () => string } {
     const child = spawn(file, parameters, {
       env,
+      cwd,
       detached: true,
       stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     });
