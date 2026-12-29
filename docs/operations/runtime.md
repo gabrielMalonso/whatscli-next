@@ -13,6 +13,7 @@ node dist/src/cli.js resync
 ```
 
 - `events` returns up to 100 entries in ascending `sequence` order (`--after SEQUENCE`, `--tail 1-100`, `--kind KIND`). Never open SQLite directly while the runtime is running.
+- Kinds without the content of a change: `contacts-changed` (`count`), when a name or the other JID of a person changed, and `read-receipts-setting`. A `connection` entry has `reason` when the runtime itself ended the connection: `handshake-timeout` or `manual-reconnect`.
 - `drop-connection` (diagnostic) closes the WebSocket and lets normal reconnect logic recover.
 - A successful `resync` does not guarantee complete app state; the SDK can skip failed collections.
 

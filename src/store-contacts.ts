@@ -57,9 +57,12 @@ export class Contacts {
     );
   }
 
-  observeContact(contact: Partial<Contact>, source: IdentitySource): void {
+  /** True when a name, or whose other JID it is, changed. */
+  observeContact(contact: Partial<Contact>, source: IdentitySource): boolean {
     const jid = contact.id;
-    if (!jid || (!isPn(jid) && !isLid(jid))) return;
+    if (!jid || (!isPn(jid) && !isLid(jid))) return false;
+    const peer = this.knownPeer(jid);
+    let changed = false;
     const observedAt = Date.now();
     const previous = this.store.get<ContactRecord>('contact', jid);
     const metadata: ContactMetadata = { ...previous?.metadata };
@@ -70,8 +73,10 @@ export class Contacts {
       'verifiedName',
       'status',
     ] as const) {
-      if (typeof contact[field] === 'string')
+      if (typeof contact[field] === 'string') {
+        changed ||= metadata[field]?.value !== contact[field];
         metadata[field] = { value: contact[field], source, observedAt };
+      }
     }
     this.store.set('contact', jid, {
       jid,
@@ -85,6 +90,7 @@ export class Contacts {
     // Contradictory same-domain fields must be retained too, rather than hidden by id.
     if (contact.phoneNumber && contact.lid)
       this.observeMapping(contact.phoneNumber, contact.lid, source, observedAt);
+    return changed || this.knownPeer(jid) !== peer;
   }
 
   recipientCheck(jid: string): RecipientCheck | undefined {

@@ -83,6 +83,16 @@ export function queuedAnswer({ queued }: Record<string, unknown>): {
   return queued ? { queued } : {};
 }
 
+/** Below the time after which the daemon disconnects a client that says nothing. */
+const MAX_WAIT_EVENTS_MS = 60000;
+export function eventsWait({ waitMs }: Record<string, unknown>): {
+  waitMs?: number;
+} {
+  if (waitMs === undefined) return {};
+  const message = `waitMs must be an integer from 1 to ${MAX_WAIT_EVENTS_MS}`;
+  return { waitMs: integer(waitMs, 1, MAX_WAIT_EVENTS_MS, message) };
+}
+
 /** Upper bound for the optional, response-only acceptance wait on sends. */
 export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */

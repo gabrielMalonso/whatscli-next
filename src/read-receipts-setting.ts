@@ -11,6 +11,8 @@ export class ReadReceiptsSetting {
   value: boolean | null = null;
   private asked = 0;
 
+  constructor(private readonly onChange: () => void) {}
+
   /** Never rejects: nothing waits for the answer. */
   async ask(socket: WASocket): Promise<void> {
     const turn = ++this.asked;
@@ -22,7 +24,9 @@ export class ReadReceiptsSetting {
     } catch {
       // Not observed.
     }
-    if (turn === this.asked) this.value = value;
+    if (turn !== this.asked || value === this.value) return;
+    this.value = value;
+    this.onChange();
   }
 
   /** The SDK reads this notice without telling of it. */

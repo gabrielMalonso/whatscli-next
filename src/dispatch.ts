@@ -58,6 +58,11 @@ export async function dispatchRequest(
         'INVALID_ARGUMENT',
         'A streamed download needs the runtime socket',
       );
+    if ('waitMs' in request.command && !options.streamUntil)
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        'Waiting for events needs the runtime socket',
+      );
     // Elsewhere the answer goes to stdout, and the image is a secret.
     if (
       ('inline' in request.command || request.command.command === 'unlink') &&
@@ -76,6 +81,8 @@ export async function dispatchRequest(
       envelope,
       options.streamUntil,
     );
+    if (typeof envelope.waitedMs === 'number')
+      fields.waitedMs = envelope.waitedMs;
     const stream = data instanceof MediaStream ? data : undefined;
     return {
       response: {

@@ -166,7 +166,7 @@ export async function fakeDaemon(
 /** Spawn an offline daemon whose runtime a test/fixtures hook replaces. */
 export function spawnDaemon(
   directory: string,
-  hooks: 'backup' | 'daemon' | 'error',
+  hooks: 'backup' | 'daemon' | 'error' | 'events',
 ) {
   const child = spawn(
     process.execPath,

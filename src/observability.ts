@@ -114,6 +114,7 @@ const ALLOWED_FIELDS = new Set([
   'invoked',
   'replay',
   'durationMs',
+  'waitedMs',
   'requestBytes',
   'responseBytes',
   'stdoutBytes',
