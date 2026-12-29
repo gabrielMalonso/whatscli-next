@@ -186,9 +186,18 @@ export function commandOf(
       only('phone');
       command = { command: action, phone: required(values.phone, 'phone') };
       break;
-    case 'messages':
+    case 'messages': {
+      // The preview is binary data, which only a client of the socket can show.
+      if (values.include !== undefined && values.include !== 'receipt-people')
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          '--include must be receipt-people',
+        );
+      const include = values.include && {
+        include: ['receipt-people' as const],
+      };
       if (values.after !== undefined) {
-        only('jid', 'after', 'limit', 'max-text');
+        only('jid', 'after', 'limit', 'include', 'max-text');
         command = {
           command: action,
           jid: jid(),
@@ -196,11 +205,12 @@ export function commandOf(
           offset: 0,
           afterId:
             values.after === 'none' ? null : required(values.after, 'after'),
+          ...include,
         };
         break;
       }
       if (values.has !== undefined || values.before !== undefined) {
-        only('jid', 'has', 'before', 'limit', 'max-text');
+        only('jid', 'has', 'before', 'limit', 'include', 'max-text');
         command = {
           command: action,
           jid: jid(),
@@ -210,17 +220,20 @@ export function commandOf(
           ...(values.before === undefined
             ? {}
             : { beforeId: required(values.before, 'before') }),
+          ...include,
         };
         break;
       }
-      only('jid', 'limit', 'offset', 'max-text');
+      only('jid', 'limit', 'offset', 'include', 'max-text');
       command = {
         command: action,
         jid: jid(),
         limit: count('limit', 20),
         offset: count('offset', 0),
+        ...include,
       };
       break;
+    }
     case 'incoming':
       only('jid', 'after', 'limit', 'max-text');
       command = {

@@ -52,7 +52,7 @@ export function hasOf(value: unknown): MessageHas {
 }
 
 /** Opt-in enrichment of messages rows, for a client that draws them. */
-const messageIncludes = ['media-preview'] as const;
+const messageIncludes = ['media-preview', 'receipt-people'] as const;
 /** Upper bound for the optional, response-only acceptance wait on sends. */
 export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */
