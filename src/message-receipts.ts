@@ -108,7 +108,8 @@ export class MessageReceipts {
     return seen.length ? Object.fromEntries(seen) : undefined;
   }
 
-  private people(jid: string, id: string) {
+  /** Whether each person read it, or was only seen to receive it. */
+  private seenBy(jid: string, id: string): Map<string, boolean> {
     const people = new Map(
       this.store
         .statement(
@@ -117,20 +118,42 @@ export class MessageReceipts {
         .all(jid, id)
         .map((row) => [String(row.person), row.read === 1]),
     );
-    if (!people.size) return undefined;
-    // One person can answer under the number and under the LID. The smaller side is enough
-    // to find the pairs, and most groups have only one.
+    // One person can answer under the number and under the LID, which stays. The smaller side
+    // is enough to find the pairs, and most groups have only one.
     const lids = [...people.keys()].filter(isLid);
     const numbers = [...people.keys()].filter((person) => !isLid(person));
     for (const person of lids.length < numbers.length ? lids : numbers) {
       const peer = this.store.knownPeer(person);
       if (!peer || !people.has(peer)) continue;
-      if (people.get(person)) people.set(peer, true);
-      people.delete(person);
+      const [lid, number] = isLid(person) ? [person, peer] : [peer, person];
+      if (people.get(number)) people.set(lid, true);
+      people.delete(number);
     }
+    return people;
+  }
+
+  private people(jid: string, id: string) {
+    const people = this.seenBy(jid, id);
+    if (!people.size) return undefined;
     return {
       delivered: people.size,
       read: [...people.values()].filter(Boolean).length,
     };
+  }
+
+  /** The same messages, and who the numbers of each own message in a group are. */
+  withPeople<
+    View extends { jid: string | null; id: string | null; receipts?: unknown },
+  >(views: readonly View[]) {
+    return views.map((view) => {
+      const { jid, id, receipts } = view;
+      // Without the numbers, as after a deletion, nobody is named either.
+      if (!receipts || !jid || !id || !isJidGroup(jid)) return view;
+      const people = [...this.seenBy(jid, id)].map(([person, read]) => ({
+        jid: person,
+        read,
+      }));
+      return { ...view, receipts: { ...receipts, people } };
+    });
   }
 }
