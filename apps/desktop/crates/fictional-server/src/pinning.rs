@@ -6,15 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::sending::refusal_line;
-use crate::{Mood, World, message};
+use crate::{Mood, World, message, pn};
 
 /// As many as WhatsApp keeps.
 const MOST: usize = 3;
 const MOST_MESSAGES: usize = 4;
-
-/// The type of the notice that someone pinned a message. It is the last message of its chat,
-/// but moves nothing and is not unread.
-pub(crate) const PIN: &str = "pinInChatMessage";
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -128,12 +124,23 @@ impl World {
         if certain {
             if value {
                 row.insert("pinned".to_owned(), json!({ "at": at, "until": until }));
-                let content = json!({ "contentType": PIN, "status": 2, "text": null });
-                let notice = message(jid, &format!("fixada-{at}"), true, None, at / 1000, content);
-                chat.messages.insert(0, notice);
             } else {
                 row.remove("pinned");
             }
+            let content = json!({
+                "contentType": "pinInChatMessage", "status": 2,
+                "pin": { "value": value, "target": target },
+            });
+            let author = jid.ends_with("@g.us").then(|| pn(self.base));
+            let notice = message(
+                jid,
+                &format!("fixada-{at}"),
+                true,
+                author,
+                at / 1000,
+                content,
+            );
+            chat.messages.insert(0, notice);
         }
         let operation = json!({
             "kind": "pin-message", "jid": jid, "target": target, "value": value,

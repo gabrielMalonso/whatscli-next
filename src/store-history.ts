@@ -6,7 +6,7 @@ import {
 } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
-import type { GroupReceipts } from './group-receipts.js';
+import type { MessageReceipts } from './message-receipts.js';
 import { isMessageEdit } from './message-edits.js';
 import {
   latestReactions,
@@ -73,7 +73,7 @@ type Source = Pick<
     | 'isEdited'
     | 'storesId'
   > & {
-    groupReceipts: GroupReceipts['of'];
+    messageReceipts: MessageReceipts['of'];
     isStarred: Stars['isStarred'];
     messagePins: MessagePins['of'];
     pinNotice: MessagePins['notice'];
@@ -651,7 +651,7 @@ export class MessageHistory {
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
-      receipts: deletion ? undefined : this.store.groupReceipts(message.key),
+      receipts: deletion ? undefined : this.store.messageReceipts(message.key),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
   }

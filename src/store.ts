@@ -47,7 +47,7 @@ import {
   isMissing,
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
-import { GroupReceipts } from './group-receipts.js';
+import { MessageReceipts } from './message-receipts.js';
 import { acceptedPin } from './pin-message.js';
 import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
@@ -143,7 +143,7 @@ export class Store {
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     halves: (jid) => this.contacts.halves(jid),
   });
-  readonly groupReceipts = new GroupReceipts({
+  readonly messageReceipts = new MessageReceipts({
     statement: (sql) => this.statement(sql),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
   });
@@ -164,7 +164,7 @@ export class Store {
     messagePins: (jid) => this.messagePins.of(jid),
     pinNotice: (message) => this.messagePins.notice(message),
     isStarred: (message, key) => this.stars.isStarred(message, key),
-    groupReceipts: (key) => this.groupReceipts.of(key),
+    messageReceipts: (key) => this.messageReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     orphanEditRows: (jid, id) => this.stored.orphanEditRows(jid, id),

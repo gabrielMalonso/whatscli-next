@@ -5,6 +5,7 @@ import {
   formatPhone,
   labelName,
   oneLine,
+  pinType,
   unnamed,
 } from './text.ts';
 import type { Label } from './text.ts';
@@ -30,7 +31,10 @@ export type ChatRow = {
   unreadMessages: Unread | null;
   /** When it was pinned, or null when it is not or nobody said. */
   pinnedAt: number | null;
+  /** What orders the chats. */
   timestamp: number | null;
+  /** The time to show: that one, or of a later pin of a message, which does not move the chat. */
+  shownAt: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
   latestIncoming: string | null | undefined;
   last: { id: string; fromMe: boolean; contentType: string | null };
@@ -114,6 +118,9 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     name ?? (phone ? formatPhone(oneLine(phone)) : addressPhone(jid));
   const joined = strings(record(row.joined)?.jids);
   const unread = asked(pending?.unread) ?? flag(row.unread);
+  const timestamp = number(record(row.activity)?.timestamp);
+  const contentType = text(last.contentType);
+  const pinned = contentType === pinType ? number(last.timestamp) : null;
   return {
     jid,
     jids: [...new Set([jid, ...joined])],
@@ -125,7 +132,8 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     unreadMessages: unread ? unreadOf(row.unreadMessages) : null,
     archived: asked(pending?.archived) ?? flag(row.archived),
     pinnedAt: number(row.pinnedAt),
-    timestamp: number(record(row.activity)?.timestamp),
+    timestamp,
+    shownAt: Math.max(timestamp ?? 0, pinned ?? 0) || null,
     latestIncoming:
       row.latestIncoming === null
         ? null
@@ -133,7 +141,7 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     last: {
       id,
       fromMe: last.fromMe === true,
-      contentType: text(last.contentType),
+      contentType,
     },
   };
 }
