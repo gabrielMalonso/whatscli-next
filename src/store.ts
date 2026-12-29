@@ -31,6 +31,7 @@ import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
 import {
   decodeMessageEdit,
+  editedContent,
   isMessageEdit,
   messageEditTimestamp,
   retainMessageSecret,
@@ -2039,7 +2040,10 @@ export class Store {
     this.writeObservedMessage(
       {
         ...original,
-        message: retainMessageSecret(content, original.message),
+        message: retainMessageSecret(
+          original.message ? editedContent(content, original.message) : content,
+          original.message,
+        ),
       },
       false,
       true,

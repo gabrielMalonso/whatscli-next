@@ -1,4 +1,5 @@
 import {
+  getContentType,
   messageSecretCrypto,
   normalizeMessageContent,
   proto,
@@ -97,6 +98,66 @@ export function messageEditTimestamp(
           proto.Message.ProtocolMessage.fromObject(protocol).timestampMs ?? 0,
         );
   return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+type Part = {
+  contextInfo?: proto.IContextInfo | null;
+  mediaKey?: Uint8Array | string | null;
+  caption?: string | null;
+};
+
+/** The one content field of a message, and its value. */
+function contentPart(message: proto.IMessage | null | undefined) {
+  const content = normalizeMessageContent(message);
+  const type = getContentType(content);
+  const value = type && content?.[type];
+  return type && value
+    ? { type, part: (typeof value === 'string' ? {} : value) as Part, value }
+    : undefined;
+}
+
+/**
+ * The content after an edit. The text and the mentions are those of the edit. It
+ * can leave out the quote and the file of the message, which WhatsApp keeps
+ * showing, so they stay.
+ */
+export function editedContent(
+  edited: proto.IMessage,
+  previous: proto.IMessage,
+): proto.IMessage {
+  const now = contentPart(edited);
+  const before = contentPart(previous);
+  if (!now || !before) return edited;
+  const { stanzaId, participant, remoteJid, quotedMessage } =
+    before.part.contextInfo ?? {};
+  const context = now.part.contextInfo;
+  const quote =
+    stanzaId && !context?.stanzaId
+      ? {
+          stanzaId,
+          participant: participant ?? null,
+          remoteJid: remoteJid ?? null,
+          quotedMessage: quotedMessage ?? null,
+        }
+      : undefined;
+  const text = normalizeMessageContent(edited)!;
+  const words = text.conversation || text.extendedTextMessage?.text;
+  const captionOnly =
+    !!before.part.mediaKey &&
+    (words != null || (now.type === before.type && !now.part.mediaKey));
+  if (!quote && !captionOnly) return edited;
+  const contextInfo = { ...context, ...quote };
+  if (captionOnly)
+    return {
+      [before.type]: {
+        ...before.part,
+        caption: words ?? now.part.caption ?? '',
+        contextInfo,
+      },
+    };
+  return now.type === 'conversation'
+    ? { extendedTextMessage: { text: words ?? '', contextInfo } }
+    : { [now.type]: { ...now.part, contextInfo } };
 }
 
 export function retainMessageSecret(
