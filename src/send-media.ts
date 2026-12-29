@@ -4,6 +4,7 @@ import { forwardContext } from './forward.js';
 import type { MediaTransfer } from './media-upload.js';
 import type { Command } from './protocol.js';
 import type { Operation, RequestRecord } from './store-types.js';
+import { checkVoiceFile } from './voice-message.js';
 
 /** What goes in the message beside the file. */
 export type FileContent = Pick<
@@ -17,9 +18,9 @@ export type FileContent = Pick<
   | 'width'
   | 'height'
   | 'seconds'
+  | 'voice'
 > & {
   /** Only a forward has these. */
-  voice?: { waveform: Uint8Array | null };
   pages?: number;
   score?: number;
   mentions?: string[];
@@ -43,8 +44,18 @@ export class NotSentError extends Error {
 function mediaOperation(
   command: SendMediaCommand,
 ): Extract<Operation, { kind: 'send-media' }> {
-  const { jid, media, mime, fileName, caption, bytes, sha256, gif, quote } =
-    command;
+  const {
+    jid,
+    media,
+    mime,
+    fileName,
+    caption,
+    bytes,
+    sha256,
+    gif,
+    voice,
+    quote,
+  } = command;
   return {
     kind: 'send-media',
     jid,
@@ -55,6 +66,7 @@ function mediaOperation(
     sha256,
     ...(fileName === undefined ? {} : { fileName }),
     ...(gif ? { gif } : {}),
+    ...(voice ? { voice: true } : {}),
     ...(quote ? { quote } : {}),
   };
 }
@@ -173,6 +185,7 @@ export class MediaSender {
         prepare: async (hold) => {
           hold();
           const file = await transfer.receive(this.stop);
+          if (command.voice) checkVoiceFile(file);
           return { operation, content: fileContent(command, file), file };
         },
         phase: (...told) => transfer.phase(...told),

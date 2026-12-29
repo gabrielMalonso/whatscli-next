@@ -3,6 +3,7 @@ import { recipientJid } from './identity.js';
 import type { MediaTransfer } from './media-upload.js';
 import { exactMessage, integer, string } from './request-fields.js';
 import type { MessageSelector } from './request-fields.js';
+import { voiceMessage } from './voice-message.js';
 
 /** The largest file this sends, downloads or keeps. */
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -27,6 +28,8 @@ export type MediaRequest = {
   width?: number;
   height?: number;
   seconds?: number;
+  /** Only for a voice message: how loud it is along its length. */
+  voice?: { waveform: Uint8Array | null };
   /** Set by the dispatcher, never read from the request. */
   transfer?: MediaTransfer;
 };
@@ -41,7 +44,7 @@ const mediaTypes: Record<MediaKind, RegExp> = {
 const mediaFields = {
   image: ['caption', 'thumbnail', 'width', 'height'],
   video: ['caption', 'thumbnail', 'width', 'height', 'seconds', 'gif'],
-  audio: ['seconds'],
+  audio: ['seconds', 'voice', 'waveform'],
   document: ['caption', 'fileName'],
 } as const satisfies Record<MediaKind, readonly string[]>;
 const MAX_THUMBNAIL_BYTES = 32 * 1024;
@@ -74,6 +77,8 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     'height',
     'seconds',
     'gif',
+    'voice',
+    'waveform',
   ])
     if (
       value[name] !== undefined &&
@@ -109,6 +114,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     );
   if (gif !== undefined && gif !== true)
     throw new CommandError('INVALID_ARGUMENT', 'gif must be true');
+  const voice = voiceMessage(value);
   return {
     command: 'send-media',
     jid: recipientJid(string(value.jid, 'jid')),
@@ -125,6 +131,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     sha256,
     ...(media === 'document' ? { fileName: fileName(value.fileName) } : {}),
     ...(gif ? { gif } : {}),
+    ...(voice ? { voice } : {}),
     ...(value.quote === undefined
       ? {}
       : { quote: exactMessage(value.quote, 'quote') }),
