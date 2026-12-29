@@ -293,6 +293,18 @@ export async function onOneLine(
 
 /** Nothing that is drawn goes past the right edge of the window. */
 export async function fits(page: Page): Promise<void> {
+  // What is in a panel comes from beyond that edge.
+  await until('the panel to stand still', () =>
+    page.run(() =>
+      document
+        .getAnimations()
+        .every(
+          (move) =>
+            (move as CSSAnimation).animationName !== 'panel-come' ||
+            move.playState === 'finished',
+        ),
+    ),
+  );
   const outside = await page.run(() =>
     [
       ...document.querySelectorAll<HTMLElement>(

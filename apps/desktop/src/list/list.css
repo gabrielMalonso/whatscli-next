@@ -36,13 +36,18 @@
   flex: none;
   gap: var(--space);
   align-items: center;
-  height: var(--bar);
-  /* On the line of the conversation's own header. */
-  margin: var(--window-edge) var(--between-columns) 0 0;
-  padding: 0 var(--inside-row);
+  height: var(--strip);
+  /* As wide as the column, so that all of it drags the window. */
+  margin: 0 0 var(--separator) calc(-1 * var(--column-edge));
+  padding: 0 calc(var(--inside-row) + var(--between-columns)) 0
+    calc(var(--inside-row) + var(--column-edge));
 
+  /* The name gives its place to the filter, which is always whole. */
   > div {
+    display: flex;
     flex: 1;
+    gap: calc(var(--space) * 0.75);
+    align-items: baseline;
     min-width: 0;
   }
 
@@ -63,11 +68,9 @@
     margin-right: calc(-1 * var(--space));
   }
 
-  /* Its words begin where the name does. */
   .filter {
     gap: calc(var(--space) / 2);
     align-items: center;
-    margin-left: calc(var(--space) / -2);
     padding: calc(var(--space) / 8) calc(var(--space) / 2);
     background: none;
     color: var(--text-soft);
@@ -95,6 +98,7 @@
 }
 
 .list h1 {
+  min-width: 0;
   overflow: hidden;
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-strong);
@@ -104,6 +108,9 @@
 }
 
 .list > header p {
+  /* Before the name of the page. */
+  flex-shrink: 99;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-soft);
   font-size: var(--font-size-small);
@@ -181,7 +188,7 @@
 
 .notice {
   flex: none;
-  margin: calc(var(--space) / 2) var(--between-columns) var(--space) 0;
+  margin: var(--space) var(--between-columns) var(--space) 0;
   padding: var(--space) calc(var(--space) * 1.5);
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-medium);
@@ -201,7 +208,7 @@
 .all {
   position: relative;
   isolation: isolate;
-  /* So that the last block ends where the conversation does. */
+  /* So that the last block ends where the text box does. */
   margin-bottom: var(--window-edge);
 }
 

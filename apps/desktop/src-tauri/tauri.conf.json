@@ -21,7 +21,7 @@
         "theme": "Dark",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 10, "y": 23 },
+        "trafficLightPosition": { "x": 10, "y": 30 },
         "backgroundColor": "#000000",
         "incognito": true,
         "dragDropEnabled": false

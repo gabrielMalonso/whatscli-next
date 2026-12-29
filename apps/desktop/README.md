@@ -38,7 +38,7 @@ With more than one account, the first of the bar is **Todas**: the chats of ever
 
 ## The chat list
 
-Its top is one line: the name of the account, with its number, or how many accounts there are, under the mouse and for a screen reader; below it the filter, whose menu has Tudo, Não lidas, Do agente and Arquivadas; the magnifying glass, which opens [the search window](#the-search-window); and "Mais opções". Any filter but Tudo has the color of the app, so that nobody forgets that only some chats are there. The menu is a list of `src/list/List.tsx`, where another filter, such as the groups, is one more line.
+Its top is one line: the name of the account, with its number, or how many accounts there are, under the mouse and for a screen reader; beside it the filter, whose menu has Tudo, Não lidas, Do agente and Arquivadas; the magnifying glass, which opens [the search window](#the-search-window); and "Mais opções". Any filter but Tudo has the color of the app, so that nobody forgets that only some chats are there. The menu is a list of `src/list/List.tsx`, where another filter, such as the groups, is one more line.
 
 It has the chats of WhatsApp Web's main list. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
@@ -86,7 +86,7 @@ Two clicks beside a message answer it, and one on a quote goes to [its message](
 
 In a narrow window the list and the conversation take turns on screen.
 
-On macOS the window has no title bar: drag it, or click twice to zoom it, by the top of the accounts, of the list, of the chat, of its panel or of the settings. While another app is in front, the first press only brings the window forward. Its red button only hides it: the accounts stay on, and the Dock brings it back.
+On macOS the window has no title bar: drag it, or click twice to zoom it, by the strip along its top. While another app is in front, the first press only brings the window forward. Its red button only hides it: the accounts stay on, and the Dock brings it back.
 
 ### The search window
 

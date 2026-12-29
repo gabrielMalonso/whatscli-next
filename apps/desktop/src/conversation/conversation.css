@@ -14,9 +14,11 @@
     display: flex;
     gap: calc(var(--space) * 1.5);
     align-items: center;
-    height: var(--bar);
+    height: var(--strip);
+    margin-bottom: var(--separator);
     padding: 0 var(--pane-edge);
-    border-bottom: var(--separator) solid var(--line);
+    /* Two lines fit in it with any zoom. */
+    line-height: 1.2;
   }
 
   .avatar {
