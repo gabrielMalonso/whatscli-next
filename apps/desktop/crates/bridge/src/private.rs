@@ -1,9 +1,9 @@
 //! The CLI's rules for private paths (`src/paths.ts` and `src/private-paths.ts`), checked
 //! before every connection to a socket.
 
-use std::fs::{self, DirBuilder, Metadata};
-use std::io;
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
+use std::fs::{self, DirBuilder, Metadata, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -53,6 +53,47 @@ pub fn check_socket(socket: &Path) -> io::Result<()> {
         return Err(refused());
     }
     Ok(())
+}
+
+/// Why a private file was not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    Missing,
+    Unopened,
+    /// Not a regular file of this user.
+    NotOwn,
+    /// Other users may open it.
+    Shared,
+    Unreadable,
+    TooLarge,
+}
+
+/// Reads a text file that only this user may open.
+pub fn read(path: &Path, max: u64) -> Result<String, Unread> {
+    let file = OpenOptions::new()
+        .read(true)
+        // O_NONBLOCK: a pipe in its place must not hold the app.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => Unread::Missing,
+            _ => Unread::Unopened,
+        })?;
+    let stat = file.metadata().map_err(|_| Unread::Unreadable)?;
+    if !stat.is_file() || stat.uid() != own_uid() {
+        return Err(Unread::NotOwn);
+    }
+    if !is_private(&stat) {
+        return Err(Unread::Shared);
+    }
+    let mut text = String::new();
+    file.take(max + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| Unread::Unreadable)?;
+    if text.len() as u64 > max {
+        return Err(Unread::TooLarge);
+    }
+    Ok(text)
 }
 
 /// A new 0700 directory that is removed when dropped. A killed app leaves its own behind,
