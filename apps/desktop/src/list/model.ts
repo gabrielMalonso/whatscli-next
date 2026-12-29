@@ -1,10 +1,12 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import { isPerson } from '../conversation/people.ts';
 import type { Unread } from '../unread.ts';
+import type { Away } from '../snoozing/snoozes.ts';
 import type { People } from '../conversation/people.ts';
 import { Answers } from './answers.ts';
 import { inBlocks, isRecent, recentSince } from './blocks.ts';
 import { Lines } from './lines.ts';
+import { activeIn, chatKey, moved } from './moving.ts';
 import { Pages, reason } from './pages.ts';
 import type { Preview } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
@@ -39,19 +41,25 @@ const whatsApp = '0@s.whatsapp.net';
 export type Item =
   /**
    * `pinned` when it stands at the top for being pinned, and `waiting` when it stands after those
-   * because the person wrote last.
+   * because the person wrote last. `back` when its time to come back came, and which: it stands
+   * before those until it is opened. `snoozed` when it is among the ones that are away, and until
+   * when.
    */
   | {
       type: 'chat';
       key: string;
       chat: ChatRow;
       pinned?: true;
+      back?: number;
       waiting?: true;
+      snoozed?: number;
       account?: string;
     }
   | { type: 'found'; key: string; found: Found; account?: string }
   /** `waiting`: how many wait for an answer, in their block. */
   | { type: 'heading'; key: string; text: string; waiting?: Unread }
+  /** The heading of the ones that are away. Everything after it stands at the end of the list. */
+  | { type: 'away'; key: string; count: number; open: boolean }
   /** `waiting` while there can still be more, and not that there is nothing. */
   | { type: 'note'; key: string; text: string; waiting: boolean };
 /** What the conversation shows. `turn` changes when the same message is chosen again. */
@@ -89,6 +97,10 @@ export class ListModel {
   /** Days change without any message, so the window's focus brings a new one. */
   now: Date;
 
+  /** Whether the chats that are away show below their heading. */
+  unfolded = false;
+
+  private readonly away: Away | undefined;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   private readonly clock: () => number;
   private readonly listeners = new Set<() => void>();
@@ -126,7 +138,9 @@ export class ListModel {
     call: (command: ReadCommand) => ReturnType<Call>,
     people: People,
     clock: () => number = Date.now,
+    away?: Away,
   ) {
+    this.away = away;
     this.call = call;
     this.people = people;
     this.clock = clock;
@@ -139,6 +153,7 @@ export class ListModel {
       () => ({ shown: this.viewers > 0, starred: this.starred }),
       () => this.emit(false),
     );
+    away?.subscribe(() => this.emit());
     // What agents sent also tells which chats are theirs.
     people.subscribe(() => this.emit(this.filter === 'agent'));
   }
@@ -209,10 +224,14 @@ export class ListModel {
       () => {
         if (shown()) this.emit();
       },
-      // Who waits for an answer stands above the days, so all of them are read at once.
+      // Who waits for an answer stands above the days, and who is away has a count, so all of
+      // them are read at once.
       () =>
         pages === this.pages && this.filter === 'all'
-          ? recentSince(new Date(this.clock()))
+          ? Math.min(
+              recentSince(new Date(this.clock())),
+              this.away?.oldest() ?? Infinity,
+            )
           : Infinity,
     );
     return pages;
@@ -228,6 +247,33 @@ export class ListModel {
       if (filter === 'agent') this.people.start();
     }
     this.go(0);
+  }
+
+  /** Shows the chats that are away, or only how many. */
+  unfold(open: boolean): void {
+    this.unfolded = open;
+    this.emit();
+  }
+
+  private readonly isAway = (chat: ChatRow): boolean =>
+    (this.away?.until(chat) ?? null) !== null;
+
+  /** When its time came, while it stands above for that. */
+  private readonly backAt = (chat: ChatRow): number | null =>
+    this.filter === 'all' ? (this.away?.back(chat) ?? null) : null;
+
+  /** The chats that are away and when each comes back, the first one first. */
+  private get snoozed(): { chat: ChatRow; until: number }[] {
+    if (this.filter !== 'all' || this.pool) return [];
+    const seen = new Set<string>();
+    return [...this.pinned.rows, ...this.pages.rows]
+      .flatMap((chat) => {
+        const until = this.away?.until(chat) ?? null;
+        if (until === null || chat.jids.some((jid) => seen.has(jid))) return [];
+        for (const jid of chat.jids) seen.add(jid);
+        return [{ chat, until }];
+      })
+      .sort((one, other) => one.until - other.until);
   }
 
   private go(scroll: number): void {
@@ -354,6 +400,8 @@ export class ListModel {
   /** Whether a person of the last days can be waiting. A group never is. */
   private readonly canWait = (chat: ChatRow): boolean =>
     this.filter === 'all' &&
+    !this.isAway(chat) &&
+    this.backAt(chat) === null &&
     isPerson(chat.jid) &&
     chat.jid !== whatsApp &&
     isRecent(chat.saidAt, this.now);
@@ -385,8 +433,9 @@ export class ListModel {
       // One sent to the number can be stored under the LID, in a row that names only that.
       const number = conflict ? null : phone?.replace(/\D/g, '');
       if (
-        !people.agentsWroteTo([...jids, `${number}@s.whatsapp.net`]) &&
-        !people.isAgent(last.id)
+        this.isAway(chat) ||
+        (!people.agentsWroteTo([...jids, `${number}@s.whatsapp.net`]) &&
+          !people.isAgent(last.id))
       )
         continue;
       const needs = answers.needs(chat, 'own');
@@ -430,7 +479,7 @@ export class ListModel {
     });
     const chats = (
       rows: readonly ChatRow[],
-      place?: { pinned: true } | { waiting: true },
+      place?: { pinned: true } | { back: number } | { waiting: true },
     ) =>
       rows.map((chat) => ({
         type: 'chat' as const,
@@ -454,16 +503,40 @@ export class ListModel {
       return [...inBlocks(chats(rows), (chat) => chat, this.now), ...notes];
     }
     if (!pool) {
-      const first = this.first;
+      const first = this.first.filter((chat) => !this.isAway(chat));
       const waits =
         (withPins(this.filter) && !pinned.known && !pinned.failed) ||
         (!pages.known && !pages.failed);
       const above = new Set(first.flatMap(({ jids }) => jids));
       const rest = pages.rows.filter(
-        ({ jids }) => !jids.some((jid) => above.has(jid)),
+        (chat) =>
+          !chat.jids.some((jid) => above.has(jid)) && !this.isAway(chat),
       );
+      const snoozed = waits ? [] : this.snoozed;
+      const away: Item[] = snoozed.length
+        ? [
+            {
+              type: 'away',
+              key: 'away',
+              count: snoozed.length,
+              open: this.unfolded,
+            },
+            ...(this.unfolded ? snoozed : []).map(({ chat, until }) => ({
+              type: 'chat' as const,
+              key: chatKey(chat.jid),
+              chat,
+              snoozed: until,
+            })),
+          ]
+        : [];
       // Until both are read, a pinned chat would jump, or look like the only one.
       if (!waits && first.length + rest.length) {
+        const back = rest
+          .flatMap((chat) => {
+            const at = this.backAt(chat);
+            return at === null ? [] : [{ chat, at }];
+          })
+          .sort((one, other) => other.at - one.at);
         const waiting = new Set(
           rest
             .filter(
@@ -472,19 +545,27 @@ export class ListModel {
             )
             .sort((one, other) => other.saidAt! - one.saidAt!),
         );
-        return inBlocks(
-          [
-            ...chats(first, { pinned: true }),
-            ...chats([...waiting], { waiting: true }),
-            ...chats(rest.filter((chat) => !waiting.has(chat))),
-          ],
-          (chat) => chat,
-          this.now,
-          this.moreWait,
-        );
+        return [
+          ...inBlocks(
+            [
+              ...chats(first, { pinned: true }),
+              ...back.flatMap(({ chat, at }) => chats([chat], { back: at })),
+              ...chats([...waiting], { waiting: true }),
+              ...chats(
+                rest.filter(
+                  (chat) => !waiting.has(chat) && this.backAt(chat) === null,
+                ),
+              ),
+            ],
+            (chat) => chat,
+            this.now,
+            this.moreWait,
+          ),
+          ...away,
+        ];
       }
       // The problem has its own place.
-      if (pages.failed) return [];
+      if (pages.failed) return away;
       if (waits || !pages.complete)
         return [note('chats', 'Carregando conversas…', true)];
       return [
@@ -496,6 +577,7 @@ export class ListModel {
               ? 'Nenhuma conversa arquivada.'
               : 'Nenhuma conversa aqui.',
         ),
+        ...away,
       ];
     }
     const messages = (this.stars?.rows ?? this.found).map((found): Item => ({
@@ -557,14 +639,21 @@ export class ListModel {
   look(first: number, end: number): void {
     const { items } = this;
     const seen = items.slice(first, end);
-    const chats = seen.flatMap((item) =>
-      item.type === 'chat' ? [item.chat] : [],
+    // The ones that are away are on screen all the time, wherever the list is.
+    const chats = [...seen, ...items.slice(end)].flatMap((item, index) =>
+      item.type === 'chat' &&
+      (index < seen.length || item.snoozed !== undefined)
+        ? [item.chat]
+        : [],
     );
     this.lines.look(
       chats,
       seen.flatMap((item) => (item.type === 'found' ? [item.found] : [])),
     );
-    const jids = new Set(chats.map(({ jid }) => jid));
+    // Also folded, their number says how many are still away.
+    const jids = new Set(
+      [...chats, ...this.snoozed.map(({ chat }) => chat)].map(({ jid }) => jid),
+    );
     if (this.pool) {
       this.pool.look(jids, Infinity);
       if (end > items.length - ahead) {
@@ -643,6 +732,7 @@ export class ListModel {
     messageId: string | null,
     jids: readonly string[] = [jid],
   ): void {
+    this.away?.open(jids);
     const { opened } = this;
     if (opened && jids.includes(opened.jid) && !opened.messageId && !messageId)
       return;
@@ -691,33 +781,3 @@ export function matching<Row extends Pick<ChatRow, 'title' | 'phone'>>(
       (number && !!digits && !!phone?.replace(/\D/g, '').includes(digits)),
   );
 }
-
-type Place = Pick<ListModel, 'items' | 'cursor' | 'opened' | 'searchText'>;
-
-/** Where the arrows are in a list, else its open chat. */
-export function activeIn({ items, cursor, opened, searchText }: Place): number {
-  // A row's own address can change to the person's other one.
-  const at = (key: string) =>
-    items.findIndex((item) =>
-      item.type === 'chat'
-        ? item.chat.jids.some((jid) => chatKey(jid, item.account) === key)
-        : item.key === key,
-    );
-  const index = cursor === null ? -1 : at(cursor);
-  if (index >= 0 || !opened || searchText) return index;
-  return at(chatKey(opened.jid, opened.account));
-}
-
-/** Where that many chats and results from there is, or -1 without any. */
-export function moved(list: Place, steps: number): number {
-  const real = list.items.flatMap((item, index) =>
-    item.type === 'chat' || item.type === 'found' ? [index] : [],
-  );
-  const from = real.indexOf(activeIn(list));
-  // The first arrow only shows where the keyboard is.
-  const to = from < 0 && Number.isFinite(steps) ? 0 : from + steps;
-  return real[Math.max(0, Math.min(to, real.length - 1))] ?? -1;
-}
-
-export const chatKey = (jid: string, account = ''): string =>
-  `chat:${account}${account && ':'}${jid}`;

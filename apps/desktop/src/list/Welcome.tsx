@@ -28,7 +28,10 @@ export function Welcome({
   const unread = unreadIn(parts.map(({ account }) => account));
   const chats = model.items
     .flatMap((item) => {
-      const part = item.type === 'chat' && partOf(parts, item);
+      const part =
+        item.type === 'chat' &&
+        item.snoozed === undefined &&
+        partOf(parts, item);
       return part && item.chat.unread === true && item.chat.archived !== true
         ? [{ key: item.key, chat: item.chat, part }]
         : [];

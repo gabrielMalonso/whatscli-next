@@ -11,7 +11,7 @@ use support::{App, Directory, local, options};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
 use whatscli_bridge::settings::Detail;
-use whatscli_bridge::{Hour, Lasts, News, Notice, Options, Preferences};
+use whatscli_bridge::{Hour, Lasts, News, Notice, Options, Preferences, Until};
 
 const ONE: &str = "12025550100";
 /// Read, and with nobody's name but the saved one.
@@ -307,6 +307,49 @@ async fn the_settings_of_the_app_say_what_notifies_in_every_account() {
     assert!(matches!(desktop.next().await, News::Badge(Some(_))));
     set(&desktop, usual);
     desktop.nothing_before("on again").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snoozed_chat_does_not_count_until_its_time_or_until_someone_writes() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    async fn number(desktop: &mut Desktop) -> i64 {
+        loop {
+            if let News::Badge(Some(text)) = desktop.next().await {
+                return text.parse().unwrap();
+            }
+        }
+    }
+    let snooze = |desktop: &Desktop, lasts: i64| {
+        let ask = json!({ "command": "chat", "jid": PERSON, "expectAccount": ONE });
+        let world = desktop.world.lock().unwrap();
+        let incoming = &world.answer(&ask.to_string())["data"]["latestIncoming"]["id"];
+        let now = std::time::SystemTime::now();
+        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+        let until = Until {
+            until: now.as_millis() as i64 + lasts,
+            incoming: Some(incoming.as_str().unwrap().to_owned()),
+            activity: None,
+        };
+        let bridge = &desktop.app.bridge;
+        let kept = bridge.snooze(ONE, vec![PERSON.to_owned()], Some(until));
+        assert_eq!(kept.unwrap(), bridge.snoozed());
+    };
+    let bring = |text: &str| {
+        let content = json!({ "text": text });
+        move |world: &mut World| world.bring(PERSON, content, "notify")
+    };
+    desktop.act(bring("Oi"));
+    let unread = number(&mut desktop).await;
+    snooze(&desktop, 3_600_000);
+    assert_eq!(number(&mut desktop).await, unread - 1);
+    // It comes back at once, and is heard as any other.
+    desktop.act(bring("Ainda está aí?"));
+    assert_eq!(desktop.shown().await.body, "Ainda está aí?");
+    assert_eq!(number(&mut desktop).await, unread);
+    snooze(&desktop, 1_000);
+    assert_eq!(number(&mut desktop).await, unread - 1);
+    // Its time comes without anything new in the journal.
+    assert_eq!(number(&mut desktop).await, unread);
 }
 
 #[tokio::test(flavor = "multi_thread")]

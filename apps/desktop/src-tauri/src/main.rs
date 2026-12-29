@@ -22,7 +22,7 @@ use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuild
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
-    Progress, Sent, copies, links, saved, settings,
+    Progress, Sent, Snooze, Until, copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -43,6 +43,8 @@ enum Message {
         accounts: Vec<AccountState>,
         /// The chats that the owner muted here, in all of them.
         muted: Vec<Mute>,
+        /// The chats that the owner snoozed here.
+        snoozed: Vec<Snooze>,
     },
     /// The window was asked to close while an action is on its way.
     Closing {
@@ -127,6 +129,7 @@ fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), S
         r#type: "accounts",
         accounts: bridge.states(),
         muted: bridge.muted(),
+        snoozed: bridge.snoozed(),
     };
     channel.send(first).map_err(|error| error.to_string())?;
     // A new page has nothing open.
@@ -295,6 +298,17 @@ fn preferences(shell: State<'_, Shell>) -> Result<Preferences, Failure> {
 #[tauri::command]
 fn set_preferences(shell: State<'_, Shell>, preferences: Preferences) -> Result<(), Failure> {
     Ok(shell.bridge()?.set_preferences(preferences)?)
+}
+
+/// Takes a chat out of the list of this app alone, or brings it back. Returns every snoozed one.
+#[tauri::command]
+fn set_snoozed(
+    shell: State<'_, Shell>,
+    account: &str,
+    jids: Vec<String>,
+    until: Option<Until>,
+) -> Result<Vec<Snooze>, Failure> {
+    Ok(shell.bridge()?.snooze(account, jids, until)?)
 }
 
 /// Lets a frame go to this document, which the page is about to show. None when it was closed.
@@ -549,6 +563,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 // Beside the accounts, each in a file of its own.
                 muted: Some(path.with_file_name("muted.json")),
                 preferences: Some(path.with_file_name("preferences.json")),
+                snoozed: Some(path.with_file_name("snoozed.json")),
                 ..Options::default()
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
@@ -650,6 +665,7 @@ fn main() {
             set_muted,
             preferences,
             set_preferences,
+            set_snoozed,
             set_visible,
             set_waiting,
             set_open_chat

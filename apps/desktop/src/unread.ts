@@ -1,5 +1,6 @@
 import type { ReadCommand } from './bridge.ts';
-import { record } from './json.ts';
+import { readPage } from './list/rows.ts';
+import type { ChatRow } from './list/rows.ts';
 
 const page = 100;
 
@@ -36,14 +37,16 @@ export const unreadQuery: ReadCommand = {
  * Counts what the list would show: not chats with only system notices, nor status posts.
  * Null when the answer is not a page of chats.
  */
-export function countUnread(data: unknown): Unread | null {
-  if (!Array.isArray(data)) return null;
-  const shown = new Set<string>();
-  for (const item of data) {
-    const row = record(item);
-    if (typeof row?.jid !== 'string') return null;
-    if (record(row.lastMessage) && row.jid !== 'status@broadcast')
-      shown.add(row.jid);
+export function countUnread(
+  data: unknown,
+  /** Out of the list for now, so it does not count. */
+  isAway: (chat: ChatRow) => boolean = () => false,
+): Unread | null {
+  try {
+    const { rows, size } = readPage(data);
+    const shown = rows.filter((chat) => !isAway(chat)).map(({ jid }) => jid);
+    return { count: new Set(shown).size, more: size >= page };
+  } catch {
+    return null;
   }
-  return { count: shown.size, more: data.length >= page };
 }

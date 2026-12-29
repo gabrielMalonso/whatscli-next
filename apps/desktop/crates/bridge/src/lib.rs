@@ -7,6 +7,7 @@ mod action;
 pub mod copies;
 mod help;
 mod journal;
+mod kept;
 pub mod links;
 mod media;
 mod muted;
@@ -16,6 +17,7 @@ mod private;
 mod protocol;
 pub mod saved;
 pub mod settings;
+mod snoozed;
 mod telling;
 pub mod transcription;
 mod tunnel;
@@ -46,6 +48,8 @@ pub use news::{News, NewsSink, Notice};
 pub use preferences::{Color, Hour, Preferences};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
+use snoozed::Snoozed;
+pub use snoozed::{Snooze, Until};
 pub use upload::Progress;
 use upload::Upload;
 
@@ -89,6 +93,8 @@ pub struct Options {
     /// The file with what the person chose in the settings. Without it, that lasts as long as
     /// the app.
     pub preferences: Option<PathBuf>,
+    /// The same with the chats that the owner snoozed.
+    pub snoozed: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -107,6 +113,7 @@ impl Default for Options {
             news: None,
             muted: None,
             preferences: None,
+            snoozed: None,
         }
     }
 }
@@ -122,6 +129,7 @@ pub struct Bridge {
     newsroom: Option<Arc<Newsroom>>,
     muted: Arc<Muted>,
     preferences: preferences::Kept,
+    snoozed: Arc<Snoozed>,
     /// The files on their way, by the ticket the interface gave each.
     media: Lock<HashMap<String, oneshot::Sender<()>>>,
     /// The last tickets given up without a file on its way: one to send can still be coming
@@ -149,12 +157,13 @@ impl Bridge {
         }
         let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
         let muted = Arc::new(Muted::open(options.muted.clone(), &numbers));
+        let snoozed = Arc::new(Snoozed::open(options.snoozed.clone(), &numbers));
         let preferences = preferences::Kept::open(options.preferences.clone());
         let newsroom = options.news.clone().map(|news| {
             let numbers = numbers.into_iter();
             Arc::new(Newsroom::new(
                 numbers,
-                muted.clone(),
+                (muted.clone(), snoozed.clone()),
                 preferences.get(),
                 news,
             ))
@@ -198,6 +207,7 @@ impl Bridge {
             newsroom,
             muted,
             preferences,
+            snoozed,
             media: Lock::default(),
             given_up: Lock::default(),
         }
@@ -356,7 +366,24 @@ impl Bridge {
         lasts: Option<Lasts>,
     ) -> Result<Vec<Mute>, Fault> {
         self.find(account)?;
-        self.muted.set(account, jids, lasts, muted::now())
+        self.muted.set(account, jids, lasts, kept::now())
+    }
+
+    /// The chats that the owner snoozed here, in every account.
+    pub fn snoozed(&self) -> Vec<Snooze> {
+        self.snoozed.all()
+    }
+
+    /// Takes a chat out of this app's list until a time, or brings it back with `None`. As
+    /// [`Self::mute`], it asks no runtime.
+    pub fn snooze(
+        &self,
+        account: &str,
+        jids: Vec<String>,
+        until: Option<Until>,
+    ) -> Result<Vec<Snooze>, Fault> {
+        self.find(account)?;
+        self.snoozed.set(account, jids, until, kept::now())
     }
 
     /// What the person chose in the settings.

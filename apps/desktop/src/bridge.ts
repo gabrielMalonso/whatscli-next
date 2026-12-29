@@ -16,7 +16,12 @@ export type AccountState = {
   command: string | null;
 };
 export type BridgeEvent =
-  | { type: 'accounts'; accounts: AccountState[]; muted: Mute[] }
+  | {
+      type: 'accounts';
+      accounts: AccountState[];
+      muted: Mute[];
+      snoozed: Snooze[];
+    }
   | ({ type: 'state' } & AccountState)
   | { type: 'changed'; account: string };
 
@@ -303,6 +308,26 @@ export const readPreferences = (): Promise<PreferenceValues> =>
 /** Rejects when they could not be kept, and then nothing changed. */
 export const keepPreferences = (preferences: PreferenceValues): Promise<void> =>
   invoke('set_preferences', { preferences });
+
+/** A chat that is out of the list of this app until a time. Only this app knows. */
+export type Snooze = {
+  account: string;
+  /** Every address of the chat. */
+  jids: string[];
+  /** In milliseconds. */
+  until: number;
+  /** The newest message that had come. With another one, someone wrote. */
+  incoming: string | null;
+  /** The activity of the chat, in seconds. */
+  activity: number | null;
+};
+
+/** Snoozes a chat, or brings it back with null. Resolves to every snoozed one. */
+export const setSnoozed = (
+  account: string,
+  jids: readonly string[],
+  until: Pick<Snooze, 'until' | 'incoming' | 'activity'> | null,
+): Promise<Snooze[]> => invoke('set_snoozed', { account, jids, until });
 
 /** Must be done before a frame goes to that address, each time; and with null once it is closed. */
 export const openDocument = (url: string | null): Promise<void> =>

@@ -79,6 +79,7 @@ export class World {
   private readonly root: string;
   private readonly processes: Processes;
   private window: Page | null = null;
+  private driver = '';
   private display = '';
   /** Where the system's dialog saves, unless the person goes elsewhere. */
   private readonly folder: string;
@@ -146,6 +147,11 @@ export class World {
     return existsSync(this.groqKey);
   }
 
+  /** Where the app keeps the chats that were snoozed. */
+  get snoozed(): string {
+    return join(this.root, 'snoozed.json');
+  }
+
   /** The addresses that the app gave to the browser. */
   get opened(): string[] {
     const file = join(this.root, 'opened');
@@ -211,9 +217,21 @@ export class World {
       undefined,
       /fetch failed/,
     );
-    this.window = await Page.open(url, app);
+    this.driver = url;
+    return this.show();
+  }
+
+  private async show(): Promise<Page> {
+    this.window = await Page.open(this.driver, app);
     await this.window.find('option', /./);
     return this.window;
+  }
+
+  /** Closes the app and opens it again, with something done in between. */
+  async reopen(meanwhile: () => void): Promise<Page> {
+    await this.window?.close();
+    meanwhile();
+    return this.show();
   }
 
   private settings(stopped: string, alone: boolean): string {

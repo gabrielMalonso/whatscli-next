@@ -8,7 +8,7 @@ const now = new Date(2026, 11, 29, 9, 0);
 const chat = (
   key: string,
   day: number | null,
-  place?: 'pinned' | 'waiting',
+  place?: 'pinned' | 'back' | 'waiting',
 ): Chat =>
   ({
     type: 'chat',
@@ -28,6 +28,7 @@ test('chats stand under the heading of their day, after the pinned ones and thos
   assert.deepEqual(
     said(
       chat('pinned', 1, 'pinned'),
+      chat('back', 1, 'back'),
       chat('waiting', 24, 'waiting'),
       // The clock of another computer can be ahead.
       chat('tomorrow', 30),
@@ -41,6 +42,8 @@ test('chats stand under the heading of their day, after the pinned ones and thos
     [
       'Fixadas',
       'pinned',
+      'De volta',
+      'back',
       'Esperando você',
       'waiting',
       'Hoje',

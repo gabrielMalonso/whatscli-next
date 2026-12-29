@@ -20,7 +20,7 @@ const state = (
 const chats = (count: number) =>
   Array.from({ length: count }, (_, index) => ({
     jid: `${index}@lid`,
-    lastMessage: {},
+    lastMessage: { id: 'x' },
   }));
 
 /** Answers in the order the test says. */
@@ -46,6 +46,7 @@ test('each account is read when connected and when it changes, and only it', asy
   accounts.receive({
     type: 'accounts',
     muted: [],
+    snoozed: [],
     accounts: [state('1'), state('2', 'connecting')],
   });
   assert.deepEqual(
@@ -74,7 +75,12 @@ test('the read receipts of an account follow its changes, and unknown is not off
     await settle();
     return accounts.snapshot()[0]!.readReceipts;
   };
-  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  accounts.receive({
+    type: 'accounts',
+    accounts: [state('1')],
+    muted: [],
+    snoozed: [],
+  });
   asked[0]!.answer(chats(1));
   await settle();
   assert.equal(await told({ readReceipts: false }), false);
@@ -92,7 +98,12 @@ test('the read receipts of an account follow its changes, and unknown is not off
 test('the count of unread chats does not wait for the status', async () => {
   const { asked, accounts, counts, status } = setup();
   status.data = new Promise(() => {});
-  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  accounts.receive({
+    type: 'accounts',
+    accounts: [state('1')],
+    muted: [],
+    snoozed: [],
+  });
   asked[0]!.answer(chats(3));
   await settle();
   assert.deepEqual(counts(), [3]);
@@ -100,7 +111,12 @@ test('the count of unread chats does not wait for the status', async () => {
 
 test('changes during a read cause one more read', async () => {
   const { asked, accounts, counts } = setup();
-  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  accounts.receive({
+    type: 'accounts',
+    accounts: [state('1')],
+    muted: [],
+    snoozed: [],
+  });
   for (let index = 0; index < 5; index++)
     accounts.receive({ type: 'changed', account: '1' });
   assert.equal(asked.length, 1);
@@ -115,7 +131,12 @@ test('changes during a read cause one more read', async () => {
 
 test('a lost account shows no count, even from a late answer', async () => {
   const { asked, accounts, counts } = setup();
-  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  accounts.receive({
+    type: 'accounts',
+    accounts: [state('1')],
+    muted: [],
+    snoozed: [],
+  });
   accounts.receive({ type: 'state', ...state('1', 'wrong-account') });
   asked[0]!.answer(chats(9));
   await settle();

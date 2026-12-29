@@ -140,6 +140,7 @@ pub fn options() -> Options {
         news: None,
         muted: None,
         preferences: None,
+        snoozed: None,
     }
 }
 

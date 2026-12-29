@@ -16,6 +16,7 @@ fn main() {
         "set_muted",
         "preferences",
         "set_preferences",
+        "set_snoozed",
         "set_visible",
         "set_waiting",
         "set_open_chat",
