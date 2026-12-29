@@ -84,6 +84,10 @@ impl World {
         if let Some(mentions) = row.get("mentions") {
             taken["mentions"] = mentions.clone();
         }
+        // Like the runtime: an own message goes on without the mark, unless it had it.
+        if row["fromMe"] != true || row["forwarded"] == true {
+            taken["forwarded"] = json!(true);
+        }
         Ok(taken)
     }
 }

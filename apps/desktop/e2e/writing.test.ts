@@ -4,11 +4,13 @@ import {
   draft,
   inConversation,
   messageWith,
+  newestOwn,
   openChat,
   search,
   seesMessage,
   wordsOf,
 } from './support/conversation.ts';
+import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -131,6 +133,93 @@ scenario(
     // Its button has the keyboard again.
     await page.type('k');
     await holds('Guarde istok');
+  },
+);
+
+scenario(
+  'a photo without words is answered with its thumbnail, and an older runtime that refuses is told',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Mostruário de Mensagens');
+    // What the runtime does not tell comes from the quoted message.
+    for (const [answer, told] of [
+      ['Resposta a um áudio', /\d:\d\d Áudio/],
+      ['Resposta a um PDF', /\.pdf/],
+    ] as const) {
+      const row = await messageWith(page, answer);
+      assert.match(
+        await page.run(
+          (row) => (row as HTMLElement).querySelector('.quoted')!.textContent!,
+          row as unknown,
+        ),
+        told,
+      );
+    }
+
+    await search(page, 'Uma foto com');
+    await page.click('option', /Uma foto com/);
+    await seesMessage(page, 'Uma foto com');
+    // The first of the two forwarded ones. On its mark: the right button of the driver, unlike
+    // a mouse, also opens the photo.
+    const photo = await page.run(
+      (row) =>
+        (row as HTMLElement).querySelector('.forwarded') as unknown as object,
+      (await messageWith(page, 'Encaminhada')) as unknown,
+    );
+    await page.rightClick(photo as Element);
+    await page.click('menuitem', 'Responder');
+    const quoted = (within: string, text: string) =>
+      page.run(
+        (within, text) =>
+          [...document.querySelectorAll<HTMLElement>(within)].some(
+            (part) =>
+              part.innerText.includes(text) &&
+              part.querySelector('.quote img') &&
+              part.querySelector('.quoted')!.textContent.includes('Foto'),
+          ),
+        within,
+        text,
+      );
+    await until('the photo in the box', () => quoted('.composer', ''));
+
+    await account.order('older');
+    await page.type('que linda');
+    await page.press('Enter');
+    await page.see('é antigo e só cita texto');
+    assert.equal(await draft(page), 'que linda');
+    assert.ok(await quoted('.composer', ''));
+
+    await account.order('normal');
+    await page.press('Enter');
+    await until('the answer in the messages', () =>
+      quoted('[data-key]', 'que linda'),
+    );
+  },
+  { actions: ['send'] },
+);
+
+scenario(
+  'a message deleted while it is being answered shows so, and its answer does not leave',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Clube do Balão');
+    await page.rightClick(await newestOwn(page));
+    await page.click('menuitem', 'Responder');
+    await page.type('guarde');
+    await account.order('unsend');
+    await until('the deletion in the box', () =>
+      page.run(
+        () =>
+          document.querySelector('.composer .quoted')?.textContent ===
+          'Mensagem apagada',
+      ),
+    );
+    await page.press('Enter');
+    await page.see('não pode mais ser citada');
+    assert.equal(await draft(page), 'guarde');
+    assert.deepEqual(account.actions, []);
   },
 );
 

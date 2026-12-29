@@ -19,6 +19,7 @@ export function Composer({
   jid,
   box,
   authorOf,
+  latest,
   onSend,
   onFiles,
   behind,
@@ -30,6 +31,8 @@ export function Composer({
   /** For whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
   authorOf: (message: Message) => Author;
+  /** The message as it is now. */
+  latest: (message: Message) => Message;
   onSend: () => void;
   /** Null until the chat is read, because nobody knows yet whom a file would go to. */
   onFiles: OnFiles | null;
@@ -45,7 +48,7 @@ export function Composer({
     useCallback(() => writing.notice(jid), [writing, jid]),
   );
   const text = draft?.text ?? '';
-  const quote = draft?.quote ?? null;
+  const quote = draft?.quote ? latest(draft.quote) : null;
   const cancel = () => {
     writing.quote(jid, null);
     box.current?.focus();
@@ -90,9 +93,11 @@ export function Composer({
           aria-label={`Respondendo a ${authorOf(quote).name}`}
         >
           <QuoteBox
+            original={quote}
             quote={{
+              id: quote.id,
               participant: null,
-              deleted: false,
+              deleted: quote.deletion !== null,
               text: quote.text,
               mentions: quote.mentions,
               contentType: quote.contentType,

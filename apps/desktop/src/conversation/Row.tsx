@@ -4,10 +4,12 @@ import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
+import { Thumbnail } from '../media/scene.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import { parseInline } from './format.ts';
 import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
+import { quotedOf } from './quoted.ts';
 import { Text, inline, useNames } from './Text.tsx';
 
 /** Quotes show two lines, so there is no reason to read more. */
@@ -57,37 +59,44 @@ export type Author = { name: string; tone: number | null };
 
 export function QuoteBox({
   quote,
+  original,
   author,
 }: {
   quote: NonNullable<Message['quote']>;
+  /** The quoted message, when it is loaded. */
+  original: Message | null;
   author: Author;
 }) {
-  const text = quote.deleted
-    ? 'Mensagem apagada'
-    : (quote.text ??
-      mediaKind(quote.contentType)?.[1] ??
-      'Mensagem indisponível');
+  const { icon, text, line, thumbnail } = quotedOf(quote, original);
   const short = useMemo(
     // Without half a mention at the cut, which would show as a number.
     () =>
-      parseInline(
-        safeText(
-          text.length > quotedLength
-            ? text.slice(0, quotedLength).replace(/@\d*$/, '')
-            : text,
-        ),
-      ),
-    [text],
+      text === null
+        ? [line]
+        : parseInline(
+            safeText(
+              text.length > quotedLength
+                ? text.slice(0, quotedLength).replace(/@\d*$/, '')
+                : text,
+            ),
+          ),
+    [text, line],
   );
   const named = useNames(quote.mentions);
   return (
     <div
       className={`quote ${author.tone === null ? '' : `tone-${author.tone}`}`}
     >
+      {thumbnail && <Thumbnail base64={thumbnail} />}
       <div className="author">
         <bdi>{author.name}</bdi>
       </div>
       <div className="quoted" dir="auto">
+        {icon && (
+          <>
+            <Icon name={icon} />{' '}
+          </>
+        )}
         {inline(short, named, false)}
       </div>
     </div>
@@ -144,6 +153,8 @@ type RowProps = {
   author: string | null;
   quoted: string | null;
   quotedTone: number | null;
+  /** The message it quotes, when it is loaded. */
+  original: Message | null;
   target: boolean;
   onLanded: () => void;
   /** Sent from here, and nobody knows whether it arrived. */
@@ -187,15 +198,21 @@ export const Row = memo(function Row(props: RowProps) {
               <bdi>{author}</bdi>
             </div>
           )}
+          {message.forwarded && (
+            <div className="aside forwarded">
+              <Icon name="share" /> Encaminhada
+            </div>
+          )}
           {quoted !== null && !message.deletion && (
             <QuoteBox
               quote={message.quote!}
+              original={props.original}
               author={{ name: quoted, tone: quotedTone }}
             />
           )}
           <Body message={message} />
           <span className="meta">
-            {message.edit && <span>editada</span>}
+            {message.edited && <span>Editada</span>}
             {sender === 'agent' && <span className="by">agente</span>}
             <time
               title={

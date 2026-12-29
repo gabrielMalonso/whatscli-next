@@ -10,6 +10,8 @@
 - **Mentions** show a name in blue, in place of the number or LID the text carries, also in quotes, in the list, in a search and in what "Copiar" copies. Who is mentioned comes from the message's `mentions`; other numbers stay as written. Without a name it is the phone number, when one is known, or "@Contato sem nome", and the account itself is "@Você". An older runtime does not say who is mentioned: there, 14 digits or more after an `@`, longer than a phone number, count as a LID.
 - **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. A click on a link (`http` or `https`) opens it in the system's browser, and pointing at it shows the whole address. The app asks that address for nothing, so there are no previews, and the Rust side checks it again (`crates/bridge/src/links.rs`). In a quote a link is text, because the quote can cut it short.
 - **Media**: photos, stickers, audio, videos and documents ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
+- **Marks**: "Encaminhada" above a forwarded message, and "Editada" before the time of an edited one, with its current text. The text before the edit is not shown.
+- **Quotes** show the text of the quoted message, or what it is: "0:04 Áudio", the name of a file or contact, "Foto" with its thumbnail (`quoted.ts`). What is to be seen once has no thumbnail.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
 
 Message text is untrusted: it is parsed to a tree and drawn as text, never as HTML, and characters that are invisible or reorder text are removed.
@@ -40,7 +42,7 @@ What the runtime does not give is not there: photos of people, groups in common,
 
 - **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed. So does coming back to an account whose chat stayed open. A kept draft is continued from its end.
 - **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys. After Tab to something else, such as the button of a message, or a click on the play button of an audio, a letter still goes to the box, but an accent typed as two keys arrives without its first one: click on the messages or on the box before it.
-- **Answers**: "Responder" in the menu of a message. It is offered only for text and captions, stored where the answer will go; the runtime can also quote media and contacts without text, which this app does not offer yet. Esc or the X cancels it.
+- **Answers**: "Responder" in the menu of a message. It is offered for text, photos, videos, audio, documents, stickers and contacts, stored where the answer will go. An older runtime quotes only what has text: it refuses the rest, the app says so, and the text stays in the box. Esc or the X cancels it.
 - **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
 
@@ -92,7 +94,7 @@ The files stay in memory only. Those that wait in line end with the app, unsent,
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
 
-- **A message**: six emoji, then "Dados da mensagem" ([the panel](#the-panel)), for one of yours in a group, "Responder", "Copiar", which copies the selected part when there is one, and ["Encaminhar"](#forwarding). A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A message**: six emoji, then "Dados da mensagem" ([the panel](#the-panel)), for one of yours in a group, "Responder", "Copiar", which copies the selected part when there is one, and ["Encaminhar"](#forwarding). The order is that of WhatsApp Web. A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
 - **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
 - **What became of it** shows below the list: a passing word when it was done, and a notice that stays until it is closed when it was refused or not confirmed, also if something else is done meanwhile. Nothing is tried again.
@@ -107,7 +109,8 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 - WhatsApp keeps drafts when it is closed; this app does not.
 - A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
 - A group where only administrators write is not known before sending.
-- **Edited messages** show their current text without a mark. The runtime says that a message was edited only when it does not have the original.
+- An older runtime does not say that a message was forwarded, and says that it was edited only when it does not have the original.
+- The runtime tells only the text and the kind of a quoted message. The length of an audio, the name of a file or contact and the thumbnail of a photo show only while the quoted message itself is loaded.
 - The content of polls, places and events is not there: the runtime does not give it.
 - "Hoje" and "Ontem" change with the next message or change, not at midnight.
 - Messages that a history sync adds in the middle of what is already loaded, neither among the newest nor near what is on screen, show only when the chat is opened again.

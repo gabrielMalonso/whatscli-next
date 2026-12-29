@@ -36,6 +36,7 @@ import { itemsOf } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
 import { isPerson } from './people.ts';
 import type { People } from './people.ts';
+import { originals } from './quoted.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import { LinkContext, PeopleContext } from './Text.tsx';
@@ -260,6 +261,7 @@ function Open({
         saidWithNames(message.text, message.mentions, people.mentioned));
     return [
       ...reactions,
+      // In the order of WhatsApp Web.
       ...(group && message.fromMe && message.id && !message.deletion
         ? [
             {
@@ -328,11 +330,14 @@ function Open({
     [doing],
   );
   const scroller = useRef<Scroller>(null);
+  /** A draft keeps the message it answers, which can have been deleted meanwhile. */
+  const latest = (message: Message) =>
+    messages.find(({ key }) => key === message.key) ?? message;
   const onSend = () => {
     // Until it is read, nobody knows whether the draft is still for this address.
     if (
       loaded &&
-      writing.send(jid, online, (message) => quotable(message, chat))
+      writing.send(jid, online, (message) => quotable(latest(message), chat))
     )
       scroller.current?.toEnd();
   };
@@ -346,7 +351,10 @@ function Open({
   const onShip = () => {
     if (!loaded) return;
     const message = writing.draft(jid)?.quote ?? null;
-    const quote = message && { message, selector: quotable(message, chat) };
+    const quote = message && {
+      message,
+      selector: quotable(latest(message), chat),
+    };
     if (!shipping.send(holder, joinedNow, online, quote)) return;
     // The first file took the answer; the text that waits stays.
     if (quote) writing.quote(jid, null);
@@ -363,6 +371,7 @@ function Open({
           name: people.name(participant ?? jid),
           tone: hue(participant ?? jid),
         };
+  const loadedById = useMemo(() => originals(messages), [messages]);
   const row = (item: Item) => {
     const { message } = item;
     const quoted = message?.quote?.participant ?? null;
@@ -390,6 +399,9 @@ function Open({
                 : 'Mensagem'
         }
         quotedTone={quoted && !own ? hue(quoted) : null}
+        original={
+          (message?.quote?.id && loadedById.get(message.quote.id)) || null
+        }
         target={item.key === view.target?.key}
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}
@@ -577,6 +589,7 @@ function Open({
           jid={jid}
           box={box}
           authorOf={authorOf}
+          latest={latest}
           onSend={onSend}
           onFiles={loaded ? onFiles : null}
           behind={tray !== null}
