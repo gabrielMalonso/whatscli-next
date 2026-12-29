@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import icon from '../../src-tauri/icons/icon.png';
+// The icon of the app, `src-tauri/icons/icon.png`, in the size it has here on a dense screen.
+import icon from './icon.png';
 import { partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { unreadIn, unreadInWords } from '../unread.ts';
