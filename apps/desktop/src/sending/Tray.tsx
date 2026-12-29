@@ -206,8 +206,8 @@ export function TrayView({
               return;
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
-            // Holding the key is one press.
-            if (!event.repeat) onSend();
+            // Holding the key is one press. Under the question, the key is not to send.
+            if (!event.repeat && !leaving) onSend();
           }}
         />
       )}

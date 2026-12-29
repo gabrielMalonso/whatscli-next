@@ -33,11 +33,13 @@ export const pastedFiles = (data: Transfer | null) =>
     : { files: [], folders: 0 };
 
 /** By an open photo, or by the panel in a small window: the files would wait behind it, unseen. */
-const covered = (): boolean =>
-  !!document.querySelector('dialog[open]') ||
-  !document
-    .querySelector('.conversation')
-    ?.checkVisibility({ visibilityProperty: true });
+const covered = (): boolean => {
+  const chat = document.querySelector('.conversation');
+  return (
+    !!document.querySelector('dialog[open]') ||
+    (!!chat && getComputedStyle(chat).visibility === 'hidden')
+  );
+};
 
 /** A file dropped where nothing takes it does nothing, instead of opening in the window. */
 export function refuseStrayFiles(): void {
