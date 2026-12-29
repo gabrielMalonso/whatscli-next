@@ -23,6 +23,8 @@ export class Stars {
   private wantsMore = false;
   private outdated = false;
   private reading = false;
+  /** The page that runs is a new one, so the screen asks again when it sees it. */
+  private paging = false;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   /** Whether anyone still looks at them. */
   private readonly wanted: () => boolean;
@@ -47,8 +49,7 @@ export class Stars {
   }
 
   more(): void {
-    // The screen asks again with each answer.
-    if (this.complete || this.reading || this.failed !== null) return;
+    if (this.complete || this.paging || this.failed !== null) return;
     this.wantsMore = true;
     void this.read();
   }
@@ -65,28 +66,32 @@ export class Stars {
     this.reading = true;
     while (this.wanted() && (this.stale || this.wantsMore)) {
       const again = this.stale;
+      const more = this.wantsMore;
       this.stale = this.wantsMore = false;
+      this.paging = !again || !this.offset;
       try {
-        await this.readTo(again);
+        await this.readTo(again, more);
       } catch (error) {
         // What changed meanwhile is asked for anyway.
         if (!this.stale) {
           this.failed = this.explain(error);
           this.stale = again;
-          this.wantsMore = !again;
+          this.wantsMore = more;
           break;
         }
       }
       if (this.wanted()) this.changed();
     }
-    this.reading = false;
+    this.reading = this.paging = false;
     if (this.wanted()) this.changed();
   }
 
-  /** The next page, or all that were read, which show together. */
-  private async readTo(again: boolean): Promise<void> {
+  /** The next page, or all that were read, and one more if asked for, which show together. */
+  private async readTo(again: boolean, more: boolean): Promise<void> {
     let offset = again ? 0 : this.offset;
     let rows = again ? [] : this.rows;
+    // All were read before: go to the end, which only a page that is not full shows.
+    const end = this.complete ? Infinity : this.offset + (more ? 1 : 0);
     for (;;) {
       const data = await this.call({
         command: 'starred',
@@ -97,7 +102,7 @@ export class Stars {
       rows = page.rows;
       offset += page.size;
       const complete = page.size < pageSize;
-      if (!complete && offset < this.offset && this.wanted()) continue;
+      if (!complete && offset < end && this.wanted()) continue;
       Object.assign(this, { rows, offset, complete });
       this.failed = null;
       return;

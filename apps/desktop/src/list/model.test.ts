@@ -550,6 +550,38 @@ test('a change reads the starred messages again, and nobody loses their place', 
   assert.deepEqual(texts(model), ['Nenhuma mensagem favorita.']);
 });
 
+test('a full last page is no unfinished list, and changes do not hold the next page', async () => {
+  const { model, state, look } = setup(many(5));
+  state.starred = 100;
+  model.show();
+  model.showStarred();
+  await rest();
+  await look(90, 100);
+  assert.deepEqual(texts(model), []);
+  const seen = new Set<string>();
+  model.subscribe(() => seen.add(texts(model).join()));
+  model.change();
+  await rest();
+  assert.deepEqual([...seen], ['']);
+
+  state.starred = 350;
+  model.change();
+  await rest();
+  assert.equal(found(model).length, 350);
+
+  const other = setup(many(5));
+  other.state.starred = 350;
+  other.model.show();
+  other.model.showStarred();
+  await rest();
+  // At the end, with one more change behind each read.
+  other.model.change();
+  other.model.look(90, 100);
+  other.model.change();
+  await rest();
+  assert.equal(found(other.model).length, 200);
+});
+
 test('a read of the starred messages that fails is not the last word', async () => {
   const { model, state, take } = setup(many(5));
   state.starred = 2;
