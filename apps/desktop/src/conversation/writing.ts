@@ -531,11 +531,11 @@ const asMessage = (item: Outgoing, account: string): Message => ({
         height: item.file.picture?.height ?? null,
         seconds: item.file.seconds,
         pages: null,
-        voice: false,
+        voice: item.file.voice !== null,
         animated: false,
         viewOnce: false,
         thumbnail: null,
-        waveform: null,
+        waveform: item.file.voice,
       }
     : null,
   mentions: [],

@@ -281,6 +281,69 @@ async fn an_old_runtime_and_a_change_of_mind_send_nothing() {
     assert_eq!(*ended.lock().unwrap(), Some(false));
 }
 
+fn voice(last: u32) -> Value {
+    json!({
+        "key": key(last), "jid": JID, "kind": "audio", "seconds": 3, "voice": true,
+        "waveform": format!("{}==", "A".repeat(86)),
+    })
+}
+
+fn spoken(channels: u8) -> Vec<u8> {
+    let mut bytes = b"OggS".to_vec();
+    bytes.resize(28, 0);
+    bytes.extend(b"OpusHead\x01");
+    bytes.push(channels);
+    bytes.resize(4000, 7);
+    bytes
+}
+
+#[tokio::test]
+async fn a_voice_message_goes_as_one_or_not_at_all() {
+    let root = Directory::new();
+    let (app, world) = start(&root).await;
+    send(&app, voice(1), &spoken(1)).await.0.unwrap();
+    let row = newest(&app).await;
+    assert_eq!(
+        (&row["media"]["voice"], &row["media"]["mimetype"]),
+        (&json!(true), &json!("audio/ogg; codecs=opus"))
+    );
+    let without = |field: &str| {
+        let mut request = voice(2);
+        request.as_object_mut().unwrap().remove(field);
+        request
+    };
+    for (request, bytes, code) in [
+        (voice(2), spoken(2), "SEND_TYPE"),
+        (voice(2), b"ID3 fictional".to_vec(), "SEND_TYPE"),
+        (without("seconds"), spoken(1), "NOT_ALLOWED"),
+        (without("waveform"), spoken(1), "NOT_ALLOWED"),
+        (without("voice"), spoken(1), "NOT_ALLOWED"),
+        (
+            with(voice(2), "kind", json!("video")),
+            spoken(1),
+            "NOT_ALLOWED",
+        ),
+    ] {
+        let failed = send(&app, request.clone(), &bytes).await.0.unwrap_err();
+        assert_eq!(
+            (failed.fault.code(), failed.sent),
+            (code, Sent::No),
+            "{request}"
+        );
+    }
+    // An older runtime would send it as a sound file.
+    world.lock().unwrap().set_mood(Mood::Older);
+    let (result, told) = send(&app, voice(3), &spoken(1)).await;
+    let failed = result.unwrap_err();
+    assert_eq!(
+        (failed.fault.code(), failed.sent, told),
+        ("SEND_VOICE_OUTDATED", Sent::No, vec![])
+    );
+    assert_eq!(newest(&app).await, row);
+    // It still sends a file.
+    send(&app, photo(4), PHOTO).await.0.unwrap();
+}
+
 #[tokio::test]
 async fn a_file_given_up_before_it_comes_never_leaves() {
     let directory = Directory::new();

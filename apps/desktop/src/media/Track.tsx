@@ -1,0 +1,93 @@
+import type { PointerEvent } from 'react';
+import { duration } from './look.ts';
+
+/** The bars from one position to another, as one drawing. */
+const draw = (levels: readonly number[], from: number, to: number): string =>
+  levels
+    .slice(from, to)
+    .map((level, at) => {
+      const half = 1 + level * 10;
+      return `M${(from + at) * 4 + 2} ${12 - half}v${half * 2}`;
+    })
+    .join('');
+
+/** How loud an audio is along its length. `done` bars were heard. */
+export const Bars = ({
+  levels,
+  done = 0,
+}: {
+  levels: readonly number[];
+  done?: number;
+}) => (
+  <svg viewBox={`0 0 ${levels.length * 4} 24`} preserveAspectRatio="none">
+    <path className="played" d={draw(levels, 0, done)} />
+    <path d={draw(levels, done, levels.length)} />
+  </svg>
+);
+
+/** More than the widest text box shows. */
+const passing = 240;
+
+/** The same while it is recorded: the bars keep their width, and the newest one is at the end. */
+export function Passing({ levels }: { levels: readonly number[] }) {
+  const last = levels.slice(-passing);
+  const from = (last.length - passing) * 4;
+  return (
+    <svg
+      viewBox={`${from} 0 ${passing * 4} 24`}
+      preserveAspectRatio="xMaxYMid slice"
+      aria-hidden
+    >
+      <path d={draw(last, 0, last.length)} />
+    </svg>
+  );
+}
+
+/** The bars of an audio, to go to another place in it. In seconds. */
+export function Track({
+  levels,
+  time,
+  length,
+  disabled,
+  onSeek,
+}: {
+  levels: readonly number[];
+  time: number;
+  length: number;
+  disabled: boolean;
+  onSeek: (time: number) => void;
+}) {
+  // The slider stops half its thumb before each end, so a click on it would miss.
+  const seek = (event: PointerEvent<HTMLElement>) => {
+    if (disabled || !(event.buttons & 1)) return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const part = (event.clientX - left) / width;
+    onSeek(Math.min(1, Math.max(0, part)) * length);
+  };
+  return (
+    <div
+      className="track"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        seek(event);
+      }}
+      onPointerMove={seek}
+    >
+      <Bars
+        levels={levels}
+        done={length ? Math.round((time / length) * levels.length) : 0}
+      />
+      <input
+        type="range"
+        aria-label="Posição no áudio"
+        aria-valuetext={duration(time)}
+        min={0}
+        max={length || 1}
+        step="any"
+        value={Math.min(time, length || 1)}
+        disabled={disabled}
+        onChange={(event) => onSeek(event.target.valueAsNumber)}
+      />
+    </div>
+  );
+}

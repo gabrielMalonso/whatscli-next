@@ -35,6 +35,7 @@ const keys = {
   ArrowRight: '\uE014',
   PageUp: '\uE00E',
   End: '\uE010',
+  Delete: '\uE017',
   Control: '\uE009',
   Shift: '\uE008',
 } as const;

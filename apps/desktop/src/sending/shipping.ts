@@ -9,7 +9,8 @@ import { isListed, outcomeOf, sentNames } from '../conversation/writing.ts';
 import type { KeyOf, Outgoing } from '../conversation/writing.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
-import { attach, describe } from './attached.ts';
+import type { Voice } from '../recording/recordings.ts';
+import { attach, describe, spoken } from './attached.ts';
 import type { Attached, Camera } from './attached.ts';
 
 /** As many as WhatsApp takes at once. */
@@ -38,6 +39,24 @@ export type Shipment = Outgoing & {
   /** Why it was not sent, when that is proven. */
   readonly refusal: string | null;
 };
+
+/** What is answered, and how to name it to the runtime. Null when it cannot be answered. */
+type Answered = { message: Message; selector: Selector | null } | null;
+
+/** Why what waits in a chat cannot leave now, or null. */
+export const whyNotNow = (
+  moved: boolean,
+  online: boolean,
+  quote: Answered,
+  stays: string,
+): string | null =>
+  moved
+    ? 'Os endereços desta pessoa mudaram. Confira para quem é e envie de novo.'
+    : !online
+      ? `Sem conexão com o WhatsApp. ${stays}`
+      : quote && !quote.selector
+        ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
+        : null;
 
 const reasonOf = (error: unknown): string | null => {
   const refusal = refusalOf(error);
@@ -95,6 +114,18 @@ export class Shipping {
     for (const listener of this.listeners) listener();
   }
 
+  /** Whether a voice message is only here: it waits its turn, or was refused. */
+  readonly keepsVoice = (): boolean =>
+    this.shipments.some(
+      ({ file, step, refusal }) =>
+        file.voice !== null && (step !== 'done' || refusal !== null),
+    );
+  /** Whether one of a chat was refused, for the list to say so. */
+  readonly refusedVoice = (jids: readonly string[]): boolean =>
+    this.shipments.some(
+      ({ file, from, refusal }) =>
+        file.voice !== null && refusal !== null && jids.includes(from),
+    );
   /** Everything on its way, oldest first. The same array until something changes. */
   readonly outbox = (): readonly Shipment[] => this.shipments;
   readonly find = (key: string): Shipment | null =>
@@ -207,27 +238,41 @@ export class Shipping {
     jid: string,
     joined: boolean,
     online: boolean,
-    quote: { message: Message; selector: Selector | null } | null,
+    quote: Answered,
   ): boolean {
     const tray = this.trays.get(jid);
     if (!tray?.items.length || tray.preparing) return false;
     // First, because it is said only once.
-    const problem =
-      tray.joined !== joined
-        ? 'Os endereços desta pessoa mudaram. Confira para quem é e envie de novo.'
-        : !online
-          ? 'Sem conexão com o WhatsApp. Os arquivos continuam aqui.'
-          : quote && !quote.selector
-            ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
-            : null;
+    const problem = whyNotNow(
+      tray.joined !== joined,
+      online,
+      quote,
+      'Os arquivos continuam aqui.',
+    );
     if (problem) {
       this.set(jid, { problem, joined });
       return false;
     }
+    this.trays.delete(jid);
+    this.queue(jid, joined, tray.items, quote);
+    return true;
+  }
+
+  /** Sends a voice message, which was already heard to be of this chat. */
+  speak(jid: string, joined: boolean, voice: Voice, quote: Answered): void {
+    this.queue(jid, joined, [{ file: spoken(voice), caption: '' }], quote);
+  }
+
+  private queue(
+    jid: string,
+    joined: boolean,
+    items: Tray['items'],
+    quote: Answered,
+  ): void {
     const at = Math.floor(this.now() / 1000);
     this.shipments = [
       ...this.shipments,
-      ...tray.items.map(({ file, caption }, index): Shipment => {
+      ...items.map(({ file, caption }, index): Shipment => {
         // Only the first one answers.
         const answered = index === 0 ? quote : null;
         return {
@@ -250,10 +295,8 @@ export class Shipping {
         };
       }),
     ];
-    this.trays.delete(jid);
     this.changed();
     void this.run();
-    return true;
   }
 
   private async run(): Promise<void> {
@@ -421,15 +464,30 @@ export class Shippings {
   private readonly accounts = new Map<string, Shipping>();
   private readonly ports: ConstructorParameters<typeof Shipping>[0];
 
-  constructor(ports: ConstructorParameters<typeof Shipping>[0]) {
+  /** Holds the closing of the app: a voice message is nowhere else, unlike a file. */
+  private readonly hold: (waits: boolean) => void;
+  private kept = false;
+
+  constructor(
+    ports: ConstructorParameters<typeof Shipping>[0],
+    hold: (waits: boolean) => void,
+  ) {
     this.ports = ports;
+    this.hold = hold;
   }
+
+  /** Whether closing the app would lose a voice message. */
+  readonly holds = (): boolean => this.kept;
 
   of(account: string): Shipping {
     const known = this.accounts.get(account);
     if (known) return known;
     const shipping = new Shipping(this.ports, account);
     this.accounts.set(account, shipping);
+    shipping.subscribe(() => {
+      const kept = [...this.accounts.values()].some((one) => one.keepsVoice());
+      if (kept !== this.kept) this.hold((this.kept = kept));
+    });
     return shipping;
   }
 

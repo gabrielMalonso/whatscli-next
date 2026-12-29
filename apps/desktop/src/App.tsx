@@ -21,6 +21,7 @@ import { Finder } from './finder/Finder.tsx';
 import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import type { Mutes } from './muting/mutes.ts';
+import { recordings } from './recording/all.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
@@ -535,7 +536,9 @@ export function App({
       )}
       {asked && (
         <p className="closing" popover="manual" ref={showAbove} role="alert">
-          Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.
+          {recordings.holds() || shippings.holds()
+            ? 'Há um áudio que não foi enviado. Feche de novo para sair sem ele.'
+            : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.'}
         </p>
       )}
     </div>

@@ -24,6 +24,12 @@ fn content(request: &Value) -> Option<Value> {
         return None;
     }
     request["sha256"].as_str().filter(|hash| hash.len() == 64)?;
+    let voice = request["voice"] == true;
+    let bars = request["waveform"].as_str().map(str::len);
+    let spoken = request["mime"] == "audio/ogg; codecs=opus" && request["seconds"].is_u64();
+    if voice != bars.is_some() || (voice && !(spoken && kind == "audio" && bars == Some(88))) {
+        return None;
+    }
     Some(json!({
         "contentType": format!("{kind}Message"),
         "text": request["caption"],
@@ -31,6 +37,7 @@ fn content(request: &Value) -> Option<Value> {
             "mimetype": request["mime"].as_str()?, "fileName": request["fileName"], "bytes": bytes,
             "width": request["width"], "height": request["height"], "seconds": request["seconds"],
             "gif": request["gif"], "thumbnail": request["thumbnail"], "sent": true,
+            "voice": voice, "waveform": request["waveform"],
         },
     }))
 }
@@ -64,9 +71,13 @@ pub async fn receive(stream: &mut UnixStream, request: &Value, world: &Shared) -
         .await;
     };
     content["quote"] = quote;
-    say(stream, json!({ "id": id, "ok": true, "ready": true })).await?;
-
     let mood = lock().mood;
+    let mut ready = json!({ "id": id, "ok": true, "ready": true });
+    if request["voice"] == true && mood != Mood::Older {
+        ready["voice"] = json!(true);
+    }
+    say(stream, ready).await?;
+
     let mut bytes = Vec::new();
     loop {
         let length = stream.read_u32().await? as usize;

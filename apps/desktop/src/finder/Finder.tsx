@@ -13,6 +13,7 @@ import { underName } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { listTime } from '../list/text.ts';
 import { Muting } from '../muting/Muting.tsx';
+import { recordings } from '../recording/all.ts';
 import { besides, chosenIn, findingOf } from './finding.ts';
 import type { Action, Group, Hit, Row } from './finding.ts';
 import './finder.css';
@@ -47,7 +48,8 @@ export function Finder(props: Props) {
       )
         return;
       event.preventDefault();
-      if (event.repeat) return;
+      // Over the conversation, the window would stop what is being recorded there.
+      if (event.repeat || recordings.live()) return;
       if (dialog.current) dialog.current.close();
       else if (!document.querySelector('dialog[open]')) setOpen(true);
     };

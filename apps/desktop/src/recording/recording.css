@@ -1,0 +1,77 @@
+/* Over the columns of the text box, whichever sheet comes last. */
+.composer .writing.recording {
+  grid-template-columns: minmax(0, 1fr) auto;
+  outline: none;
+
+  .field {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    padding: 0 calc((var(--writing) - var(--chip)) / 2);
+  }
+
+  /* That of the text box makes its height. */
+  .field::after {
+    content: none;
+  }
+
+  .tool {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--chip);
+    height: var(--chip);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: var(--text-soft);
+  }
+
+  .tool:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .live {
+    flex: none;
+    width: var(--mark);
+    height: var(--mark);
+    margin: 0 calc((var(--chip) - var(--mark)) / 2);
+    border-radius: var(--radius-mark);
+    background: var(--bad);
+    animation: recording 1.3s infinite;
+  }
+
+  .waits {
+    background: var(--text-soft);
+  }
+
+  time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .track {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+}
+
+.composer .send.record {
+  background: var(--incoming);
+  color: var(--text);
+}
+
+@keyframes recording {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer .writing.recording .live {
+    animation: none;
+  }
+}

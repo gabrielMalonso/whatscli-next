@@ -93,6 +93,29 @@ test('the interface has only the permissions listed here', () => {
   );
 });
 
+test('the page can ask for the microphone, and for nothing else that the system guards', () => {
+  const shell = readFileSync('src-tauri/src/main.rs', 'utf8');
+  const [, answers] =
+    /\.on_permission_request\(\|_, kind\| match kind \{([^}]*)\}\)/.exec(
+      shell,
+    ) ?? [];
+  assert.deepEqual(
+    answers
+      ?.trim()
+      .split('\n')
+      .map((line) => line.trim()),
+    [
+      'PermissionKind::Microphone => PermissionResponse::Allow,',
+      '_ => PermissionResponse::Deny,',
+    ],
+  );
+  // Without the reason, macOS gives the page no microphone.
+  const uses = readFileSync('src-tauri/Info.plist', 'utf8').match(
+    /NS\w+UsageDescription/g,
+  );
+  assert.deepEqual(uses, ['NSMicrophoneUsageDescription']);
+});
+
 const theme = readFileSync('src/theme.css', 'utf8');
 /** Every style sheet but the theme, without its comments: lines keep their numbers. */
 const sheets = globSync('src/**/*.css')

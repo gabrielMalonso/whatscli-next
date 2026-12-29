@@ -6,7 +6,7 @@ import { nameOf } from './attached.ts';
 import { filesOf, pastedFiles } from './given.ts';
 import { bare } from './jpeg.ts';
 import { fit } from './picture.ts';
-import { Shipping } from './shipping.ts';
+import { Shipping, Shippings } from './shipping.ts';
 
 const chat = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
@@ -458,4 +458,69 @@ test('a photo is made smaller, never larger', () => {
   assert.deepEqual(fit(4000, 3000, 1600), { width: 1600, height: 1200 });
   assert.deepEqual(fit(800, 600, 1600), { width: 800, height: 600 });
   assert.deepEqual(fit(1, 9000, 100), { width: 1, height: 100 });
+});
+
+test('a voice message goes as one, answers, and waits for a click when an older runtime refuses', async () => {
+  const { shipping, asked } = start();
+  const voice = {
+    blob: new Blob(['OggS'], { type: 'audio/ogg; codecs=opus' }),
+    seconds: 3,
+    waveform: 'MjIy',
+  };
+  shipping.speak(chat, false, voice, null);
+  const { key, ...request } = asked[0]!.request;
+  assert.deepEqual(request, {
+    jid: chat,
+    kind: 'audio',
+    seconds: 3,
+    voice: true,
+    waveform: 'MjIy',
+  });
+  assert.equal(asked[0]!.blob, voice.blob);
+  asked[0]!.fail({
+    code: 'SEND_VOICE_OUTDATED',
+    message: 'Atualize o runtime desta conta para enviar mensagens de voz.',
+    sent: 'no',
+  });
+  await settled();
+  assert.equal(
+    shipping.find(key)!.refusal,
+    'atualize o runtime desta conta para enviar mensagens de voz.',
+  );
+  assert.equal(asked.length, 1);
+  shipping.retry(shipping.outbox()[0]!.key);
+  await settled();
+  assert.equal(asked[1]!.blob, voice.blob);
+});
+
+test('a voice message holds the closing until it left or was thrown away', async () => {
+  let fail: (error: unknown) => void = () => {};
+  const held: boolean[] = [];
+  const shippings = new Shippings(
+    {
+      ship: () => new Promise((_, reject) => (fail = reject)),
+      stop: () => {},
+      call: () => Promise.resolve(null),
+      camera: {
+        remake: () => Promise.reject(new Error()),
+        film: () => Promise.reject(new Error()),
+        listen: () => Promise.reject(new Error()),
+        toUrl: () => '',
+        dropUrl: () => {},
+      },
+    },
+    (waits) => held.push(waits),
+  );
+  const shipping = shippings.of('+1');
+  const blob = new Blob(['OggS'], { type: 'audio/ogg; codecs=opus' });
+  shipping.speak(chat, false, { blob, seconds: 3, waveform: 'MjIy' }, null);
+  assert.deepEqual(held, [true]);
+  fail({ code: 'NOT_RUNNING', sent: 'no' });
+  await settled();
+  // It is nowhere else, so a refusal does not let it go.
+  assert.deepEqual([held, shippings.holds()], [[true], true]);
+  assert.ok(shipping.refusedVoice([chat]));
+  assert.ok(!shipping.refusedVoice([other]));
+  shipping.discard(shipping.outbox()[0]!.key);
+  assert.deepEqual([held, shippings.holds()], [[true, false], false]);
 });
