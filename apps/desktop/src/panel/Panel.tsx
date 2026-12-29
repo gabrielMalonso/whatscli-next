@@ -189,7 +189,7 @@ function About({
   const { text, mentions, contentType, timestamp, deletion } = message;
   return (
     <Frame name="Dados da mensagem" whose={whose} onClose={onClose}>
-      {/* The keys scroll it. */}
+      {/* The conversation gives it the keyboard as it opens, and the keys scroll it. */}
       <div className="body" role="group" aria-label="Detalhes" tabIndex={0}>
         <div className="about said">
           <p dir="auto">

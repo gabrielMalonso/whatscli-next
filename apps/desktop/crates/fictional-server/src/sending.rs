@@ -239,6 +239,7 @@ impl World {
                 row[gone] = Value::Null;
             }
             row["reactions"] = json!([]);
+            crate::phone::unmark(row);
         }
         let kind = if everyone { "delete" } else { "delete-for-me" };
         let operation = json!({ "kind": kind, "jid": jid });
