@@ -18,6 +18,7 @@ use serde_json::value::RawValue;
 #[cfg(target_os = "macos")]
 use tauri::AppHandle;
 use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
@@ -583,6 +584,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     && document
                         .take_if(|expected| expected == url.as_str())
                         .is_some())
+        })
+        // Without this the web view would give the page the camera too. The system still asks the
+        // person for the microphone, where it does so.
+        .on_permission_request(|_, kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Deny,
         })
         // WebKit's menus and, on Linux, its PDF viewer have buttons that write to the disk.
         .on_download(|_, _| false)

@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { chooseAccount, lastRow, openChat } from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** This screen has no microphone. In its place, a tone that goes up and down. */
+const giveMicrophone = (page: Page): Promise<void> =>
+  page.run(() => {
+    const given: MediaStreamTrack[] = [];
+    Object.assign(window, { given });
+    navigator.mediaDevices.getUserMedia = () => {
+      const context = new AudioContext();
+      const end = context.createMediaStreamDestination();
+      const loud = new GainNode(context, { gain: 0.3 });
+      const waves = new OscillatorNode(context, { frequency: 2 });
+      waves.connect(loud.gain);
+      waves.start();
+      const tone = new OscillatorNode(context, { frequency: 330 });
+      tone.connect(loud).connect(end);
+      tone.start();
+      given.push(...end.stream.getTracks());
+      return Promise.resolve(end.stream);
+    };
+  });
+/** Of each time that it was asked for: whether it still listens. */
+const microphones = (page: Page): Promise<boolean[]> =>
+  page.run(() =>
+    (window as unknown as { given: MediaStreamTrack[] }).given.map(
+      ({ readyState }) => readyState === 'live',
+    ),
+  );
+/** What the bar says, in seconds. */
+const time = (page: Page): Promise<number> =>
+  page.run(() => {
+    const [minutes, seconds] = document
+      .querySelector('.recording time')!
+      .textContent.split(':')
+      .map(Number);
+    return minutes! * 60 + seconds!;
+  });
+const reaches = (page: Page, seconds: number) =>
+  until(`${seconds} s of sound`, async () => (await time(page)) >= seconds);
+
+scenario(
+  'a voice message is recorded, waits in its own chat, is heard, and goes once',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    const sent = () => account.actions;
+    await giveMicrophone(page);
+    await openChat(page, 'Capitão Cenoura');
+    // With something written, the button sends it.
+    await page.type('Oi');
+    await page.find('button', 'Enviar');
+    await page.gone('button', 'Gravar áudio');
+    await page.press('Control', 'a');
+    await page.press('Delete');
+
+    await page.click('button', 'Gravar áudio');
+    await reaches(page, 1);
+    await page.gone('textbox', 'Mensagem');
+    assert.deepEqual(await microphones(page), [true]);
+
+    // Nothing is recorded, or sent, out of its chat and its account.
+    await openChat(page, 'Clube do Balão');
+    assert.deepEqual(await microphones(page), [false]);
+    await page.find('button', 'Gravar áudio');
+    await page.find('option', /^Capitão Cenoura.*Rascunho:.*Áudio/);
+    await chooseAccount(page, other.name);
+    await page.find('option', /./);
+    await chooseAccount(page, account.name);
+    await openChat(page, 'Capitão Cenoura');
+    const before = await time(page);
+    assert.ok(before >= 1);
+
+    await page.click('button', 'Continuar gravando');
+    await reaches(page, before + 1);
+    await page.click('button', 'Pausar');
+    assert.deepEqual(await microphones(page), [false, false]);
+    await page.click('button', 'Ouvir');
+    await page.find('button', 'Parar de ouvir');
+    // To its end, and it can be heard again.
+    await page.find('button', 'Ouvir');
+    assert.deepEqual(sent(), []);
+
+    // The first request to close is held, so it is not lost unseen.
+    await world.pressClose();
+    await page.see('Há um áudio que não foi enviado.');
+
+    await page.click('button', 'Enviar');
+    await until('the voice message to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.tick === 'Entregue';
+    });
+    await page.find('textbox', 'Mensagem');
+    const [voice, ...more] = sent();
+    assert.deepEqual(more, []);
+    assert.deepEqual(
+      [voice!.kind, voice!.mime, voice!.voice, voice!.caption],
+      ['audio', 'audio/ogg; codecs=opus', true, undefined],
+    );
+    assert.ok(Number(voice!.seconds) >= 2 && Number(voice!.seconds) <= 6);
+    const waveform = Buffer.from(String(voice!.waveform), 'base64');
+    assert.equal(waveform.length, 64);
+    assert.ok(Math.max(...waveform) > 30, 'it was not silence');
+    assert.deepEqual(other.actions, []);
+
+    // It can be thrown away, and the box is back with the keyboard.
+    await page.click('button', 'Gravar áudio');
+    await reaches(page, 1);
+    await page.click('button', 'Descartar');
+    await page.find('textbox', 'Mensagem');
+    await page.type('Oi');
+    assert.equal(
+      await page.run(() => (document.activeElement as HTMLInputElement).value),
+      'Oi',
+    );
+    assert.deepEqual(await microphones(page), [false, false, false]);
+    assert.equal(sent().length, 1);
+  },
+  { actions: ['send-media'] },
+);
+
+scenario(
+  'without a microphone, or with an older runtime, it says so and loses nothing',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    // The real one: this screen has none.
+    await page.click('button', 'Gravar áudio');
+    await page.see('Nenhum microfone encontrado.');
+    await page.find('textbox', 'Mensagem');
+
+    await giveMicrophone(page);
+    await account.order('older');
+    await page.click('button', 'Gravar áudio');
+    await reaches(page, 1);
+    await page.click('button', 'Enviar');
+    await page.see(
+      'Não enviada: atualize o runtime desta conta para enviar mensagens de voz.',
+    );
+    assert.equal(account.actions.length, 1);
+    await account.order('normal');
+    await page.click('button', 'Tentar de novo');
+    await until('the voice message to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.tick === 'Entregue';
+    });
+    assert.equal(account.actions.length, 2);
+  },
+  { actions: ['send-media'] },
+);

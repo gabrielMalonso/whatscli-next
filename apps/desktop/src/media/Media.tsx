@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
 import { clock } from '../conversation/message.ts';
@@ -26,6 +26,7 @@ import {
   useNear,
   useScene,
 } from './scene.tsx';
+import { Track } from './Track.tsx';
 import { Transcript } from './Transcript.tsx';
 import type { Scene } from './scene.tsx';
 import { Video } from './Video.tsx';
@@ -201,15 +202,6 @@ function Sticker({ message }: { message: Message }) {
 }
 
 const bars = 48;
-/** The bars from one position to another, as one drawing. */
-const draw = (levels: readonly number[], from: number, to: number): string =>
-  levels
-    .slice(from, to)
-    .map((level, at) => {
-      const half = 1 + level * 10;
-      return `M${(from + at) * 4 + 2} ${12 - half}v${half * 2}`;
-    })
-    .join('');
 
 function Sound({ message }: { message: Message }) {
   const { files, messages } = useScene();
@@ -228,17 +220,9 @@ function Sound({ message }: { message: Message }) {
   const toggle = () => player.toggle(files, message, next);
   const length = playing?.length ?? seconds ?? 0;
   const time = playing?.time ?? 0;
-  const done = length ? Math.round((time / length) * bars) : 0;
   const failed = file?.state === 'failed';
   const loading = playing?.playing && file?.state === 'waiting';
-  const fixed = !playing || loading;
-  // The slider stops half its thumb before each end, so a click on it would miss.
-  const seek = (event: PointerEvent<HTMLElement>) => {
-    if (fixed || !(event.buttons & 1)) return;
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    const part = (event.clientX - left) / width;
-    player.seek(Math.min(1, Math.max(0, part)) * length);
-  };
+  const fixed = !playing || !!loading;
   return (
     <div ref={box} className="audio">
       <button
@@ -266,30 +250,13 @@ function Sound({ message }: { message: Message }) {
           }}
         />
       ) : (
-        <div
-          className="track"
-          onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            seek(event);
-          }}
-          onPointerMove={seek}
-        >
-          <svg viewBox={`0 0 ${bars * 4} 24`} preserveAspectRatio="none">
-            <path className="played" d={draw(levels, 0, done)} />
-            <path d={draw(levels, done, bars)} />
-          </svg>
-          <input
-            type="range"
-            aria-label="Posição no áudio"
-            aria-valuetext={duration(time)}
-            min={0}
-            max={length || 1}
-            step="any"
-            value={Math.min(time, length || 1)}
-            disabled={fixed}
-            onChange={(event) => player.seek(event.target.valueAsNumber)}
-          />
-        </div>
+        <Track
+          levels={levels}
+          time={time}
+          length={length}
+          disabled={fixed}
+          onSeek={(time) => player.seek(time)}
+        />
       )}
       <span className="length">
         {loading

@@ -39,10 +39,13 @@ import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
 import { quotable } from './writing.ts';
 import type { Writing } from './writing.ts';
+import { recordings } from '../recording/all.ts';
+import { player } from '../media/scene.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
 import { ShippingContext } from '../sending/Shipment.tsx';
 import { useGiven } from '../sending/given.ts';
 import { TrayView } from '../sending/Tray.tsx';
+import { whyNotNow } from '../sending/shipping.ts';
 import type { Shipping } from '../sending/shipping.ts';
 import './conversation.css';
 
@@ -202,18 +205,46 @@ function Open({
   const joinedNow = jids.length > 1;
   const onFiles: OnFiles = (files, as, folders) =>
     void shipping.add(holder, joinedNow, files, as, folders);
+  const recording = recordings.of(id, jids);
+  const speaking = useSyncExternalStore(
+    recordings.subscribe,
+    () => recording.snapshot().state !== 'empty',
+  );
+  const onRecord = () => {
+    // It would hear what plays here; and what plays next stops it.
+    player.give({ pause: () => void recording.pause() });
+    void recording.start(joinedNow);
+  };
   const { dropping, ...drop } = useGiven(
-    // While messages are being chosen, the text box and its files are out of the way.
-    loaded && !chosen && writable(jid) ? onFiles : null,
+    // The text box and its files are out of the way while messages are chosen or a voice message is here.
+    loaded && !chosen && !speaking && writable(jid) ? onFiles : null,
     shown,
   );
+  const answered = () => {
+    const message = writing.draft(jid)?.quote ?? null;
+    return message && { message, selector: quotable(latest(message), chat) };
+  };
+  const onSendVoice = () => {
+    if (!loaded) return;
+    // All of it as it was at the click: the end of the sound takes a moment to come.
+    const quote = answered();
+    const problem = whyNotNow(
+      recording.snapshot().joined !== joinedNow,
+      online,
+      quote,
+      'O áudio continua aqui.',
+    );
+    if (problem) return recording.refuse(problem, joinedNow);
+    void recording.leave((voice) => {
+      shipping.speak(jid, joinedNow, voice, quote);
+      if (quote && writing.draft(jid)?.quote?.key === quote.message.key)
+        writing.quote(jid, null);
+      scroller.current?.toEnd();
+    });
+  };
   const onShip = () => {
     if (!loaded) return;
-    const message = writing.draft(jid)?.quote ?? null;
-    const quote = message && {
-      message,
-      selector: quotable(latest(message), chat),
-    };
+    const quote = answered();
     if (!shipping.send(holder, joinedNow, online, quote)) return;
     // The first file took the answer; the text that waits stays.
     if (quote) writing.quote(jid, null);
@@ -309,12 +340,14 @@ function Open({
   // still gives it the keys.
   useLayoutEffect(() => {
     const look = () => {
-      if (covered()) takeAway(section.current!);
+      if (!covered()) return;
+      takeAway(section.current!);
+      void recording.pause();
     };
     look();
     window.addEventListener('resize', look);
     return () => window.removeEventListener('resize', look);
-  }, [panel, shown]);
+  }, [panel, shown, recording]);
   return (
     <div className="split">
       <section
@@ -413,6 +446,9 @@ function Open({
             latest={latest}
             onSend={onSend}
             onFiles={loaded ? onFiles : null}
+            recording={recording}
+            onRecord={loaded ? onRecord : null}
+            onSendVoice={onSendVoice}
             behind={tray !== null}
           />
         )}

@@ -9,5 +9,8 @@
 	<array>
 		<string>pt-BR</string>
 	</array>
+	<!-- Without this the page has no microphone at all. macOS shows it when it asks. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Para gravar as mensagens de voz que você envia.</string>
 </dict>
 </plist>

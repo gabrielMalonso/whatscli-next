@@ -30,6 +30,7 @@ import type { Filter, Item, ListModel, Opened } from './model.ts';
 import type { Found as FoundRow } from './results.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone, listTime, oneLine } from './text.ts';
+import { recordings } from '../recording/all.ts';
 import { unreadIn, unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
@@ -707,15 +708,25 @@ function Chat({
   const muted = useSyncExternalStore(mutes.subscribe, () =>
     mutes.has(account.account, chat.jids),
   );
+  const recorded = useSyncExternalStore(recordings.subscribe, () =>
+    recordings.waits(account.account, chat.jids),
+  );
   // The open chat shows its own text box.
-  const draft = opened && chat.jids.includes(opened.jid) ? null : left;
+  const open = !!opened && chat.jids.includes(opened.jid);
+  const draft = open ? null : left;
   const unread = chat.unread === true;
   return (
     <>
       <Avatar jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time>{listTime(chat.shownAt, model.now)}</time>
-      {draft ? (
+      {recorded && !open ? (
+        <span className="preview">
+          <span className="draft">Rascunho:</span>
+          <Icon name="audio" />
+          <bdi>Áudio</bdi>
+        </span>
+      ) : draft ? (
         <span className="preview">
           <span className={draft.refused ? 'draft bad' : 'draft'}>
             {draft.refused ? 'Não enviada:' : 'Rascunho:'}

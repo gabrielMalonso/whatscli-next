@@ -1,8 +1,11 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { Icon } from '../list/icons.tsx';
+import { recordings } from '../recording/all.ts';
+import { RecordingBar, Tool } from '../recording/RecordingBar.tsx';
+import type { Recording } from '../recording/recordings.ts';
 import { Add } from '../sending/Add.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
 import type { Message } from './message.ts';
@@ -13,7 +16,7 @@ import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
 
-/** The text box of one chat. Only Enter or the button sends, once for each press. */
+/** The text box of one chat, or its voice message. Only Enter or the button sends, once a press. */
 export function Composer({
   whose,
   writing,
@@ -23,6 +26,9 @@ export function Composer({
   latest,
   onSend,
   onFiles,
+  recording,
+  onRecord,
+  onSendVoice,
   behind,
 }: {
   /** The account that answers, when it has to be said. It is that of the chat, always. */
@@ -37,6 +43,11 @@ export function Composer({
   onSend: () => void;
   /** Null until the chat is read, because nobody knows yet whom a file would go to. */
   onFiles: OnFiles | null;
+  /** The voice message of this chat, which can have begun before. */
+  recording: Recording;
+  /** Null until the chat is read. */
+  onRecord: (() => void) | null;
+  onSendVoice: () => void;
   /** Something covers it. */
   behind: boolean;
 }) {
@@ -48,6 +59,18 @@ export function Composer({
     writing.subscribe,
     useCallback(() => writing.notice(jid), [writing, jid]),
   );
+  const voice = useSyncExternalStore(recordings.subscribe, recording.snapshot);
+  const speaking = voice.state !== 'empty';
+  const bar = useRef<HTMLDivElement>(null);
+  const before = useRef(false);
+  // The button that had the keyboard is gone: the bar takes it, and gives it back to the box.
+  useEffect(() => {
+    if (speaking !== before.current && document.activeElement === document.body)
+      (speaking ? bar : box).current?.focus({ preventScroll: true });
+    before.current = speaking;
+  }, [speaking, box]);
+  // Nobody is recorded out of sight: another chat, another account, or messages being chosen.
+  useEffect(() => () => void recording.pause(), [recording]);
   const text = draft?.text ?? '';
   const quote = draft?.quote ? latest(draft.quote) : null;
   const cancel = () => {
@@ -86,6 +109,14 @@ export function Composer({
           </button>
         </div>
       )}
+      {voice.problem && (
+        <div className="refusal" role="alert">
+          <span>{voice.problem}</span>
+          <button type="button" onClick={() => recording.warn(null)}>
+            Fechar
+          </button>
+        </div>
+      )}
       {quote && (
         <div
           className="answering"
@@ -119,38 +150,57 @@ export function Composer({
           Responder por <Whose part={whose} number />
         </p>
       )}
-      <div className="writing">
-        <Add
-          label="Anexar"
-          disabled={!onFiles}
-          onFiles={(files, as) => onFiles?.(files, as)}
+      {speaking ? (
+        <RecordingBar
+          recording={recording}
+          view={voice}
+          bar={bar}
+          onRecord={() => onRecord?.()}
+          onSend={onSendVoice}
         />
-        {/* The copy gives the box its height: measuring it would move the messages. */}
-        <div className="field" data-text={`${text}\n`}>
-          <textarea
-            ref={box}
-            rows={1}
-            dir="auto"
-            aria-label="Mensagem"
-            aria-describedby={whose ? 'answers' : undefined}
-            placeholder="Digite uma mensagem"
-            value={text}
-            onChange={(event) => writing.write(jid, event.target.value)}
-            onKeyDown={onKeyDown}
+      ) : (
+        <div className="writing">
+          <Add
+            label="Anexar"
+            disabled={!onFiles}
+            onFiles={(files, as) => onFiles?.(files, as)}
           />
+          {/* The copy gives the box its height: measuring it would move the messages. */}
+          <div className="field" data-text={`${text}\n`}>
+            <textarea
+              ref={box}
+              rows={1}
+              dir="auto"
+              aria-label="Mensagem"
+              aria-describedby={whose ? 'answers' : undefined}
+              placeholder="Digite uma mensagem"
+              value={text}
+              onChange={(event) => writing.write(jid, event.target.value)}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+          {text.trim() ? (
+            <button
+              type="button"
+              className="send"
+              aria-label="Enviar"
+              // The box keeps the keyboard.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onSend}
+            >
+              <Icon name="send" />
+            </button>
+          ) : (
+            <Tool
+              icon="audio"
+              label="Gravar áudio"
+              className="send record"
+              disabled={!onRecord}
+              onClick={() => onRecord?.()}
+            />
+          )}
         </div>
-        <button
-          type="button"
-          className="send"
-          aria-label="Enviar"
-          disabled={!text.trim()}
-          // The box keeps the keyboard.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onSend}
-        >
-          <Icon name="send" />
-        </button>
-      </div>
+      )}
     </footer>
   );
 }

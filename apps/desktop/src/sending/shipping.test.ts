@@ -459,3 +459,36 @@ test('a photo is made smaller, never larger', () => {
   assert.deepEqual(fit(800, 600, 1600), { width: 800, height: 600 });
   assert.deepEqual(fit(1, 9000, 100), { width: 1, height: 100 });
 });
+
+test('a voice message goes as one, answers, and waits for a click when an older runtime refuses', async () => {
+  const { shipping, asked } = start();
+  const voice = {
+    blob: new Blob(['OggS'], { type: 'audio/ogg; codecs=opus' }),
+    seconds: 3,
+    waveform: 'MjIy',
+  };
+  shipping.speak(chat, false, voice, null);
+  const { key, ...request } = asked[0]!.request;
+  assert.deepEqual(request, {
+    jid: chat,
+    kind: 'audio',
+    seconds: 3,
+    voice: true,
+    waveform: 'MjIy',
+  });
+  assert.equal(asked[0]!.blob, voice.blob);
+  asked[0]!.fail({
+    code: 'SEND_VOICE_OUTDATED',
+    message: 'Atualize o runtime desta conta para enviar mensagens de voz.',
+    sent: 'no',
+  });
+  await settled();
+  assert.equal(
+    shipping.find(key)!.refusal,
+    'atualize o runtime desta conta para enviar mensagens de voz.',
+  );
+  assert.equal(asked.length, 1);
+  shipping.retry(shipping.outbox()[0]!.key);
+  await settled();
+  assert.equal(asked[1]!.blob, voice.blob);
+});

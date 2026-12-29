@@ -1,5 +1,6 @@
 import type { FileRequest } from '../bridge.ts';
 import { oneLine } from '../list/text.ts';
+import type { Voice } from '../recording/recordings.ts';
 import type { Film, Picture } from './picture.ts';
 
 /** What the runtime takes, in bytes. */
@@ -22,6 +23,8 @@ export type Attached = {
     readonly height: number;
     readonly thumbnail: string;
   } | null;
+  /** Of a voice message, its waveform. Any other audio goes as a sound file. */
+  readonly voice: string | null;
   /** What the person should know before sending it. */
   readonly note: string | null;
 };
@@ -73,6 +76,7 @@ export async function attach(
     blob: file,
     picture: null,
     seconds: null,
+    voice: null,
   };
   const photo = isImage(file);
   const video = file.type.startsWith('video/');
@@ -154,9 +158,22 @@ export async function attach(
   return document(null);
 }
 
+/** What was recorded here. */
+export const spoken = ({ blob, seconds, waveform }: Voice): Attached => ({
+  id: crypto.randomUUID(),
+  name: 'Mensagem de voz',
+  kind: 'audio',
+  mimetype: blob.type,
+  blob,
+  seconds,
+  picture: null,
+  voice: waveform,
+  note: null,
+});
+
 /** What the Rust side needs to know, which the bytes do not say. */
 export const describe = (
-  { kind, name, mimetype, picture, seconds }: Attached,
+  { kind, name, mimetype, picture, seconds, voice }: Attached,
   caption: string,
 ): Omit<FileRequest, 'key' | 'jid'> => ({
   kind,
@@ -165,6 +182,7 @@ export const describe = (
     ? { fileName: name, ...(mimetype ? { mimetype } : {}) }
     : {}),
   ...(seconds !== null ? { seconds } : {}),
+  ...(voice !== null ? { voice: true, waveform: voice } : {}),
   ...(picture
     ? {
         width: picture.width,
