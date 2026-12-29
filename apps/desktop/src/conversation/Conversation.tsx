@@ -352,10 +352,16 @@ function Open({
   }, [box, onPanel]);
   const covered = () =>
     getComputedStyle(section.current!).visibility === 'hidden';
+  // Nobody writes in a box they cannot see: the panel or the list can be over it. WebKit alone
+  // still gives it the keys.
   useLayoutEffect(() => {
-    // Nobody writes in a box they cannot see.
-    if (panel && covered()) takeAway(box);
-  }, [panel, box]);
+    const look = () => {
+      if (covered()) takeAway(box);
+    };
+    look();
+    window.addEventListener('resize', look);
+    return () => window.removeEventListener('resize', look);
+  }, [panel, shown, box]);
   const onHeader = (event: MouseEvent) => {
     const button =
       event.target instanceof Element && event.target.closest('button');

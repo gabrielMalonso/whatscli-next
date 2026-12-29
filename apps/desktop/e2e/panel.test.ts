@@ -53,11 +53,28 @@ scenario(
     assert.equal(await page.sees('O farol verde', panel), false);
     assert.equal(await draft(page), 'Rascunho');
 
-    // Without room for both, the message is what stays.
-    await page.click('button', 'Limpar busca');
-    await page.type('Outro assunto');
+    // What is no longer on screen takes no keys, whatever covers it.
+    await page.click('button', 'Fechar painel');
+    await page.type(' novo');
+    await page.click('button', 'Capitão Cenoura');
+    await page.find('region', 'Dados do contato');
+    await page.run(() => document.querySelector('textarea')!.focus());
     await page.resize(900, 800);
-    await page.click('button', /Outro assunto/, panel);
+    await page.type('x');
+    await page.click('button', 'Fechar painel');
+    await page.resize(1300, 800);
+    await page.type('s');
+    assert.equal(await draft(page), 'Rascunho novos');
+    await page.click('button', 'Buscar na conversa');
+    await page.type('Outro assunto');
+
+    // Without room for both, the message is what stays.
+    await page.resize(900, 800);
+    await page.click(
+      'button',
+      /Outro assunto/,
+      await page.find('region', 'Buscar na conversa'),
+    );
     await page.gone('region', 'Buscar na conversa');
     await seesMessage(page, 'Outro assunto');
 
@@ -69,6 +86,6 @@ scenario(
     await page.gone('region', 'Dados do contato');
     await seesMessage(page, 'O farol azul apagou');
     await page.type('k');
-    assert.equal(await draft(page), 'Rascunhok');
+    assert.equal(await draft(page), 'Rascunho novosk');
   },
 );
