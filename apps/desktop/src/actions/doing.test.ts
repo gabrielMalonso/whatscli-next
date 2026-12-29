@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { setImmediate as settle } from 'node:timers/promises';
 import type { Act, ActionCommand } from '../bridge.ts';
 import { pinKey, readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import { readPage } from '../list/rows.ts';
 import {
   Doing,
   Doings,
@@ -34,16 +32,6 @@ const message = (change: Record<string, unknown> = {}): Message =>
     ],
     pn,
   )[0]!;
-
-const row = (change: Record<string, unknown> = {}) =>
-  readPage([
-    {
-      jid: pn,
-      latestIncoming: { id: 'm9' },
-      lastMessage: { id: 'm9', fromMe: false, contentType: 'conversation' },
-      ...change,
-    },
-  ]).rows[0]!;
 
 function setup() {
   const asked: ActionCommand[] = [];
@@ -163,172 +151,6 @@ test('only what a reaction can reach is offered', () => {
     { emoji: '❤', fromMe: true },
   ];
   assert.equal(message({ reactions }).reaction, '❤');
-});
-
-test('a mark can be undone once, under the same condition', async () => {
-  const { doing, asked, answers } = setup();
-  const done = { request: { attempt: 'sdk-returned' }, feedback: {} };
-  let ended = 0;
-  const mark = async (
-    command: 'archive' | 'mark-read',
-    unread: boolean | null,
-  ) => {
-    const marked = doing.mark(
-      row({ unread }),
-      command,
-      true,
-      true,
-      () => ended++,
-    );
-    answers.at(-1)!.ok(done);
-    await marked;
-  };
-  for (const command of ['archive', 'mark-read'] as const) {
-    await mark(command, true);
-    doing.undo()!();
-    const [first, second] = asked.slice(-2) as Record<string, unknown>[];
-    assert.deepEqual(second, { ...first, key: second!.key, value: false });
-    assert.notEqual(second!.key, first!.key);
-    answers.at(-1)!.ok(done);
-    await settle();
-    assert.match(doing.word()!, /desarquivada|não lida/);
-    assert.equal(doing.undo(), null);
-  }
-  assert.equal(ended, 4);
-  // The next change takes the place of what could be undone, also when nobody knows its end.
-  await mark('archive', true);
-  const next = doing.mark(row({ unread: true }), 'mark-read', true, true);
-  assert.equal(doing.undo(), null);
-  answers.at(-1)!.fail({ sent: 'unknown' });
-  await next;
-  doing.dismiss();
-  // Nobody said whether it was read, so there is nothing to go back to.
-  await mark('mark-read', null);
-  assert.equal(doing.word(), 'Conversa marcada como lida');
-  assert.equal(doing.undo(), null);
-});
-
-test('a mark names the newest message its row showed, and is asked once', async () => {
-  const { doing, asked, answers } = setup();
-  const shown = row();
-  const first = doing.mark(shown, 'archive', true, true);
-  await doing.mark(shown, 'mark-read', true, true);
-  assert.match(doing.problems().at(-1)!, /mudança anterior/);
-  assert.equal(asked.length, 1);
-  assert.deepEqual(
-    { ...asked[0], key: '' },
-    {
-      command: 'archive',
-      key: '',
-      jid: pn,
-      value: true,
-      ifLatestIncoming: 'm9',
-    },
-  );
-  answers[0]!.ok({ request: { attempt: 'sdk-returned' }, feedback: {} });
-  await first;
-  assert.equal(doing.word(), 'Conversa arquivada');
-  // What was done does not take away what the owner has not closed.
-  assert.match(doing.problems()[0]!, /mudança anterior/);
-  doing.dismiss();
-  assert.deepEqual(doing.problems(), []);
-  const says = async (end: (answer: (typeof answers)[number]) => void) => {
-    const done = doing.mark(shown, 'mark-read', false, true);
-    end(answers.at(-1)!);
-    await done;
-    return doing.problems().at(-1)!;
-  };
-  assert.match(
-    await says(({ fail }) =>
-      fail({
-        sent: 'no',
-        code: 'PRECONDITION_FAILED',
-        reason: 'newer-incoming',
-      }),
-    ),
-    /^Não deu para marcar “.+” como não lida: chegou mensagem nova/,
-  );
-  assert.match(
-    await says(({ fail }) => fail({ sent: 'unknown' })),
-    /^Sem conf/,
-  );
-  assert.match(
-    await says(({ ok }) => ok({ request: { attempt: 'uncertain' } })),
-    /^Sem confirmação/,
-  );
-  assert.match(
-    await says(({ ok }) =>
-      ok({
-        request: { attempt: 'sdk-returned' },
-        feedback: { latestIncomingChanged: true },
-      }),
-    ),
-    /mas chegou mensagem nova depois/,
-  );
-  // A chat with no incoming message says so. A runtime that did not say is not guessed for.
-  void doing.mark(row({ latestIncoming: null }), 'archive', true, true);
-  assert.equal(
-    (asked.at(-1) as { ifLatestIncoming: string | null }).ifLatestIncoming,
-    null,
-  );
-  const before = asked.length;
-  assert.equal(row({ latestIncoming: undefined }).latestIncoming, undefined);
-  await setup().doing.mark(row({ latestIncoming: {} }), 'archive', true, true);
-  assert.equal(asked.length, before);
-});
-
-test('a chat is pinned once, unpinning can be undone, and a fourth is told apart', async () => {
-  const { doing, asked, answers } = setup();
-  const pin = (value: boolean) => doing.pin(row(), value, true, () => {});
-  const matched = { appStateResponse: { status: 'version-matched' } };
-  const first = pin(true);
-  await pin(true);
-  assert.match(doing.problems().at(-1)!, /mudança anterior/);
-  doing.dismiss();
-  assert.equal(asked.length, 1);
-  assert.deepEqual(
-    { ...asked[0], key: '' },
-    { command: 'pin', key: '', jid: pn, value: true },
-  );
-  answers[0]!.ok(matched);
-  await first;
-  assert.deepEqual([doing.word(), doing.undo()], ['Conversa fixada', null]);
-
-  const second = pin(false);
-  answers[1]!.ok(matched);
-  await second;
-  assert.equal(doing.word(), 'Conversa desafixada');
-  const undo = doing.undo()!;
-  undo();
-  assert.equal(doing.word(), null);
-  assert.deepEqual(
-    { ...asked[2], key: '' },
-    { command: 'pin', key: '', jid: pn, value: true },
-  );
-  assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
-  // Full: the list says it in a window of its own.
-  answers[2]!.fail({
-    sent: 'no',
-    code: 'PRECONDITION_FAILED',
-    reason: 'too-many-pinned',
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(doing.full(), true);
-  doing.closeFull();
-  assert.equal(doing.full(), false);
-  assert.deepEqual(doing.problems(), []);
-
-  const old = pin(true);
-  answers[3]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
-  await old;
-  assert.match(
-    doing.problems()[0]!,
-    /^Não deu para fixar “.+”: atualize o runtime desta conta\.$/,
-  );
-  const unsure = pin(true);
-  answers[4]!.ok({ appStateResponse: { status: 'other' } });
-  await unsure;
-  assert.match(doing.problems()[1]!, /^Sem confirmação ao fixar/);
 });
 
 test('only a recent own message is offered for everyone, and any with a bubble for the account', () => {

@@ -6,6 +6,9 @@ import { text as string } from '../list/rows.ts';
 /** Why nothing was done, for the owner: the runtime's reason, or else the kind of failure. */
 const refusals: Record<string, string> = {
   'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
+  'state-changed': 'a conversa mudou em outro aparelho.',
+  superseded: 'outra mudança veio depois.',
+  refused: 'o WhatsApp recusou.',
   'unavailable-incoming':
     'uma mensagem recebida ainda está sem conteúdo. Espere ela chegar.',
   'no-timestamped-message':

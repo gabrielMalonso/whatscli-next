@@ -103,7 +103,11 @@ export type ActionCommand = { key: string; jid: string } & (
     }
   /** To a chat of the same account, from any chat of it. */
   | { command: 'forward'; source: Selector & { jid: string } }
-  | { command: 'pin'; value: boolean }
+  /**
+   * This and the marks below are answered once they are saved, before WhatsApp has them, with
+   * `queued`. A runtime from before that ignores it, and answers at the end.
+   */
+  | { command: 'pin'; value: boolean; queued: true }
   /** For everyone, only an own message, and it waits for WhatsApp to accept it. */
   | {
       command: 'delete';
@@ -128,6 +132,7 @@ export type ActionCommand = { key: string; jid: string } & (
       value: boolean;
       /** The newest incoming message on screen; null when there was none. */
       ifLatestIncoming: string | null;
+      queued: true;
     }
 );
 

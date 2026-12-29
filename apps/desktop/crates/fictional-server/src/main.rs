@@ -77,6 +77,10 @@ async fn main() -> Result<(), Failure> {
     println!("Only @ is the newest chat.");
     println!("Start it with ! to change how the account answers: 1 !normal, 1 !slow 5 (seconds),");
     println!("!refuse, !uncertain, !lost (sent, but no answer),");
+    println!(
+        "!refuse-later 1 (WhatsApp refuses an archive, read or pin after the answer, in seconds),"
+    );
+    println!("!no-queue (from before those were queued: the answer comes at their end), !queue,");
     println!("!not-uploaded (a file does not get to WhatsApp), !offline, !online,");
     println!("!read (everything, on the phone), !seen (everyone read yours),");
     println!("!reads-off, !reads-on (the account's read receipts),");
@@ -131,6 +135,9 @@ fn obey(world: &mut World, order: &str) -> bool {
         "slow" => world.set_mood(Mood::Slow(rest.parse().unwrap_or(5))),
         "refuse" => world.set_mood(Mood::Refuse),
         "uncertain" => world.set_mood(Mood::Uncertain),
+        "refuse-later" => world.set_mood(Mood::RefuseLater(rest.parse().unwrap_or(1))),
+        "no-queue" => world.set_queue(false),
+        "queue" => world.set_queue(true),
         "lost" => world.set_mood(Mood::Lost),
         "not-uploaded" => world.set_mood(Mood::NotUploaded),
         "older" => world.set_mood(Mood::Older),

@@ -8,6 +8,7 @@ mod notices;
 mod phone;
 mod pictures;
 mod pinning;
+mod queue;
 mod sending;
 mod starring;
 mod uploading;
@@ -80,6 +81,9 @@ pub struct World {
     /// The files that were sent, by the ID of their message.
     sent: Vec<(String, &'static [u8])>,
     mood: Mood,
+    /// The changes of chats that WhatsApp did not answer yet, and whether the runtime has them.
+    waiting: Vec<queue::Change>,
+    queue: bool,
     /// Whether the account shows and sees who read, in direct chats.
     read_receipts: bool,
     online: bool,
@@ -151,6 +155,8 @@ impl World {
             requests: Vec::new(),
             sent: Vec::new(),
             mood: Mood::Normal,
+            waiting: Vec::new(),
+            queue: true,
             read_receipts: true,
             online: true,
             face: (base == 100).then_some(0),
@@ -900,22 +906,6 @@ impl World {
             .unwrap_or(chat)
     }
 
-    fn joined(&self, chat: &Chat) -> Option<Value> {
-        let mut jids = [&chat.jid, &self.other(chat)?.jid];
-        jids.sort_by_key(|jid| !jid.ends_with("@lid"));
-        Some(json!({ "jid": jids[0], "jids": jids }))
-    }
-
-    /// A row of `chats`, and the answer of `chat`, under the JID the list uses.
-    fn view(&self, chat: &Chat) -> Value {
-        let mut row = self.active(chat).view();
-        if let Some(joined) = self.joined(chat) {
-            row["jid"] = joined["jid"].clone();
-            row["joined"] = joined;
-        }
-        row
-    }
-
     fn linked_peer(&self, jid: &str) -> Option<Value> {
         if !is_person(jid) {
             return None;
@@ -1072,13 +1062,19 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
     let answer = if sending::is_action(&request) {
         let mood = lock().mood;
         // A sent message is listed before its answer; a reaction or mark shows once accepted.
+        // One that is queued is answered at once.
+        let queued = request["queued"] == true && lock().queue;
         if let Mood::Slow(seconds) = mood
             && !sends
+            && !queued
         {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
         }
         let answer = lock().act(&request);
         sending::follow(world);
+        if queued {
+            queue::follow(world, &request, mood);
+        }
         if let Mood::Slow(seconds) = mood
             && sends
         {

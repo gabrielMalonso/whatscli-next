@@ -17,6 +17,7 @@ import {
 } from './bridge.ts';
 import type { PreferenceValues } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
+import { Markings } from './actions/marking.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
@@ -34,6 +35,7 @@ import { followKeyboard } from './keyboard.ts';
 import { pictures } from './list/Avatar.tsx';
 import { beTitleBar } from './titlebar.ts';
 import { Lists } from './list/lists.ts';
+import { Pendings } from './list/pending.ts';
 import { Choices } from './notifications.ts';
 import { drawScrollbars } from './scrollbar.ts';
 import { dress, Preferences } from './settings/preferences.ts';
@@ -44,9 +46,10 @@ import './list/list.css';
 
 const root = createRoot(document.getElementById('root')!);
 const snoozes = new Snoozes(setSnoozed);
-const accounts = new Accounts(call, snoozes);
+const pendings = new Pendings();
+const accounts = new Accounts(call, snoozes, pendings);
 const everyone = new Everyone(call);
-const lists = new Lists(call, everyone, snoozes);
+const lists = new Lists(call, everyone, snoozes, pendings);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
 refuseStrayFiles();
@@ -70,6 +73,20 @@ const shippings = new Shippings(
   holdClosing('voice'),
 );
 const doings = new Doings(act, holdClosing('delete'));
+const markings = new Markings(
+  {
+    act,
+    call,
+    doings,
+    pendings,
+    reread: (account) => {
+      const event = { type: 'changed', account } as const;
+      accounts.receive(event);
+      lists.receive(event);
+    },
+  },
+  holdClosing('mark'),
+);
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const mutes = new Mutes(setMuted);
 const closing = new Closing();
@@ -98,6 +115,7 @@ subscribe(
     everyone.receive(event);
     lists.receive(event);
     writings.receive(event);
+    markings.receive(event);
     forwardings.receive(event);
     shippings.receive(event);
     mutes.receive(event);
@@ -106,7 +124,10 @@ subscribe(
   },
   closing.show,
   choices.open,
-  accounts.remove,
+  (account) => {
+    accounts.remove(account);
+    markings.forget(account);
+  },
 )
   .then(readPreferences)
   .then(
@@ -123,6 +144,7 @@ subscribe(
                 writings={writings}
                 shippings={shippings}
                 doings={doings}
+                markings={markings}
                 forwardings={forwardings}
                 mutes={mutes}
                 snoozes={snoozes}

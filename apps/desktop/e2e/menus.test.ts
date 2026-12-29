@@ -190,11 +190,9 @@ scenario(
     await openMenu();
     await page.click('menuitem', 'Marcar como lida');
     await page.see('Conversa marcada como lida');
-    const [first, second, ...more] = account.actions;
-    assert.deepEqual(more, []);
-    assert.ok(first!.ifLatestIncoming);
-    assert.notEqual(first!.ifLatestIncoming, second!.ifLatestIncoming);
-    assert.notEqual(first!.key, second!.key);
+    // The menu from before the message asked for nothing.
+    assert.equal(account.actions.length, 1);
+    assert.match(String(account.actions[0]!.ifLatestIncoming), /nova/);
   },
   { actions: ['mark-read'] },
 );

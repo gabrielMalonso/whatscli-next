@@ -19,6 +19,29 @@ pub(crate) fn is_newer(request: &Value) -> bool {
 }
 
 impl World {
+    pub(crate) fn joined(&self, chat: &Chat) -> Option<Value> {
+        let mut jids = [&chat.jid, &self.other(chat)?.jid];
+        jids.sort_by_key(|jid| !jid.ends_with("@lid"));
+        Some(json!({ "jid": jids[0], "jids": jids }))
+    }
+
+    /// A row of `chats`, and the answer of `chat`, under the JID the list uses.
+    pub(crate) fn view(&self, chat: &Chat) -> Value {
+        let mut row = self.active(chat).view();
+        if let Some(joined) = self.joined(chat) {
+            row["jid"] = joined["jid"].clone();
+            row["joined"] = joined;
+        }
+        for (kind, field) in [("archive", "archived"), ("mark-read", "unread")] {
+            if let Some(change) = self.asked(&chat.jid, kind) {
+                let value = change.value == (kind == "archive");
+                row["pending"][field] = json!({ "key": change.key, "value": value });
+                row[field] = Value::Null;
+            }
+        }
+        row
+    }
+
     /// One page of the chats that the request's filters keep, newest first,
     /// or the last one pinned first.
     pub(crate) fn list(&self, request: &Value) -> Value {
@@ -30,8 +53,13 @@ impl World {
             .filter(|chat| chat.jid.ends_with("@lid") || self.other(chat).is_none())
             .filter(|chat| {
                 let active = self.active(chat);
-                matches(&request["unread"], active.unread)
-                    && matches(&request["archived"], active.archived)
+                // What waits counts as asked for.
+                let state = |kind, now| {
+                    self.asked(&chat.jid, kind)
+                        .map_or(now, |change| Some(change.value == (kind == "archive")))
+                };
+                matches(&request["unread"], state("mark-read", active.unread))
+                    && matches(&request["archived"], state("archive", active.archived))
                     && (request["pinned"] != true || active.pinned.is_some())
                     && (request["withMessages"] != true || active.talked())
             })
