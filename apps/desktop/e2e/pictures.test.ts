@@ -93,7 +93,7 @@ scenario(
 const rowsOf = (page: Page) =>
   page.run(() =>
     [...document.querySelectorAll<HTMLElement>('.entry')].map((row) => {
-      const [face, bubble] = ['.avatar', '.bubble'].map((part) =>
+      const [face, bubble] = ['.portrait', '.bubble'].map((part) =>
         row.querySelector(`:scope > ${part}`)?.getBoundingClientRect(),
       );
       const { top, height } = row.getBoundingClientRect();
@@ -105,7 +105,7 @@ const rowsOf = (page: Page) =>
         // No face comes from the page as null.
         face: face && {
           alike:
-            row.querySelector(':scope > .avatar')!.classList[1] ===
+            row.querySelector('.portrait > .avatar')!.classList[1] ===
             row.querySelector('.author')!.classList[1],
           x: face.left + face.width / 2,
           y: face.top + face.height / 2,
@@ -160,14 +160,6 @@ scenario(
           [true, true, true],
         );
     await fits(page);
-
-    // Two clicks on it are beside the message.
-    const { x, y } = rows.findLast(({ face }) => face)!.face!;
-    await page.clickAt(Math.round(x), Math.round(y), 2);
-    await page.see(
-      'Que horas a loja fecha hoje?',
-      await page.find('group', 'Respondendo a Astronauta Pipoca'),
-    );
 
     await page.click('button', 'Voltar');
     await openChat(page, 'Capitão Cenoura');

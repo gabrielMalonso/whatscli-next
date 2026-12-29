@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
 import { Histories, History } from './history.ts';
-import { People } from './people.ts';
+import { Everyone, People } from './people.ts';
 
 const jid = '12025550101@s.whatsapp.net';
 type Row = Record<string, unknown> & { id: string };
@@ -319,6 +319,47 @@ test('a proven person is one open chat under either identifier, read once', asyn
     view.messages.map((message) => message.jid),
     [jid, jid, jid, jid, lid],
   );
+});
+
+test('what is done in a LID that takes nothing yet names the number', async () => {
+  const lid = '90000000000001@lid';
+  const chats: Record<string, object> = {
+    [jid]: { joined: { jid: lid, jids: [lid, jid] } },
+    [lid]: { existence: { routeFrom: jid } },
+  };
+  const call: Call = (_account, command) =>
+    Promise.resolve(command.command === 'chat' ? chats[command.jid] : []);
+  const everyone = new Everyone(call);
+  const named: string[] = [];
+  const act = everyone.reached((_account, { jid }) => {
+    named.push(jid);
+    return Promise.resolve();
+  });
+  const reaches = async (open: string) => {
+    void new History(call, everyone.of('1'), '1', open).refresh();
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+    await act('1', {
+      command: 'mark-read',
+      key: 'k',
+      jid: lid,
+      value: true,
+      ifLatestIncoming: null,
+      allowUnavailable: true,
+      queued: true,
+    });
+    return named.at(-1);
+  };
+  // Asked for under the number, the runtime says it only of the other half.
+  assert.equal(await reaches(jid), jid);
+  assert.equal(await reaches(lid), jid);
+  // The number may be someone else's by now: nothing goes there by itself.
+  chats[jid] = {};
+  assert.equal(await reaches(lid), lid);
+  // The person answered.
+  chats[jid] = { joined: { jid: lid, jids: [lid, jid] } };
+  assert.equal(await reaches(lid), jid);
+  chats[lid] = {};
+  assert.equal(await reaches(jid), lid);
 });
 
 test('each account keeps its open chat, and a message is sought once', async () => {

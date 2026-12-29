@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,11 +18,13 @@ import type { Way } from '../list/way.ts';
 import { copyText } from '../actions/copy.ts';
 import { sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
+import type { MenuPlace } from '../actions/Floating.tsx';
 import type { Marking } from '../actions/marking.ts';
 import { ChoiceBar, Windows } from './Windows.tsx';
 import { Editing } from '../editing/Editing.tsx';
 import type { Forwarding } from '../forward/forwarding.ts';
 import { PinnedBar } from '../pinning/PinnedBar.tsx';
+import { ContactCard } from '../panel/Contact.tsx';
 import { growSearch } from '../panel/moves.ts';
 import { Panel } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
@@ -199,7 +202,20 @@ function Open({
     onReply,
   });
   const { acting, chosen, picks, edited } = acts;
+  /** Whose card is open, and where. */
+  const [author, setAuthor] = useState<{ jid: string; at: MenuPlace } | null>(
+    null,
+  );
+  const onAuthor = useCallback(
+    (jid: string, at: MenuPlace) => setAuthor({ jid, at }),
+    [],
+  );
+  const closeAuthor = useCallback(() => setAuthor(null), []);
   const { changing, pinned } = acting;
+  // Also when it is chosen again, from a message under one address alone.
+  useEffect(() => {
+    if (loaded) list.settle(jids);
+  }, [list, loaded, jids, turn]);
   const group = jid.endsWith('@g.us');
   const reacting = useSyncExternalStore(doing.subscribe, doing.reacting);
   const reactingIn = ({ key, reaction }: Message): string | null => {
@@ -255,7 +271,7 @@ function Open({
     // All of it as it was at the click: the end of the sound takes a moment to come.
     const quote = answered();
     const problem = whyNotNow(
-      recording.snapshot().joined !== joinedNow,
+      recording.snapshot().joined && !joinedNow,
       online,
       quote,
       'O áudio continua aqui.',
@@ -321,6 +337,7 @@ function Open({
         joined={item.joined}
         sender={message ? senderOf(message) : 'other'}
         author={author && people.name(author)}
+        onAuthor={onAuthor}
         account={id}
         named={author && people.known(author)}
         quoted={
@@ -474,7 +491,8 @@ function Open({
                         'Carregando mensagens mais antigas…'
                       : items.length
                         ? 'Não há mensagens mais antigas guardadas.'
-                        : 'Nenhuma mensagem guardada nesta conversa.'}
+                        : view.chat &&
+                          'Nenhuma mensagem guardada nesta conversa.'}
                   </p>
                 }
                 row={row}
@@ -483,6 +501,9 @@ function Open({
                 onPlace={onPlace}
                 onRows={onRows}
               />
+              {!view.chat && !items.length && (
+                <p className="top new">Diga oi</p>
+              )}
               {edited && (
                 <Editing
                   message={edited}
@@ -527,6 +548,20 @@ function Open({
           />
         )}
         {dropping && <p className="dropping">Solte aqui para anexar</p>}
+        {author && (
+          <ContactCard
+            {...author}
+            account={account}
+            people={people}
+            doing={doing}
+            onChat={onChat}
+            onMore={() => {
+              closeAuthor();
+              openPanel({ person: author.jid }, 'header button');
+            }}
+            onClose={closeAuthor}
+          />
+        )}
         <Windows
           acts={acts}
           account={account}
@@ -540,7 +575,7 @@ function Open({
       {panel && (
         <Panel
           kind={
-            typeof panel === 'object'
+            typeof panel === 'object' && 'key' in panel
               ? // As it is now: more people can have read it.
                 (messages.find(({ key }) => key === panel.key) ?? panel)
               : panel

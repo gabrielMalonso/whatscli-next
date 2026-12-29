@@ -56,6 +56,35 @@ const settle = async () => {
   for (let turn = 0; turn < 50; turn++) await Promise.resolve();
 };
 
+test('the number of a LID is only one that the runtime is sure of', async () => {
+  const { state, people } = setup();
+  const numberWith = async (status: string, phone: string | null) => {
+    state.contacts.set(lid, contact({}, { jid: lid, status, phone }));
+    people.reread(lid);
+    await settle();
+    return people.number(lid);
+  };
+  assert.equal(await numberWith('known', '+12025550101'), pn);
+  assert.equal(await numberWith('conflict', null), null);
+  // A row of the list says the same, and goes by the number only while that is sure.
+  const row = (mapping: string, more: object) =>
+    readPage([
+      {
+        jid: lid,
+        contact: {
+          mapping,
+          phone: mapping === 'known' ? '+12025550101' : null,
+        },
+        lastMessage: { id: 'm' },
+        ...more,
+      },
+    ]).rows[0]!;
+  const existence = { routeFrom: pn };
+  assert.deepEqual(row('known', { existence }).jids, [pn, lid]);
+  assert.deepEqual(row('known', {}).jids, [lid, pn]);
+  assert.deepEqual(row('conflict', { existence }).jids, [lid]);
+});
+
 const sent = (sequence: number, sender = 'agente'): Event => ({
   sequence,
   data: { key: `${sender}-${sequence}`, messageId: `m${sequence}` },

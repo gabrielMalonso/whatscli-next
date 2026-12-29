@@ -17,6 +17,8 @@ type Row = {
   /** The last message was deleted only for the account, and this is the text of the one before. */
   before?: string;
   joined?: string[];
+  /** The number that a message was sent to, while only that proves the chat. */
+  through?: string;
   pinnedAt?: number;
 };
 const agent = 'agent-message';
@@ -72,13 +74,17 @@ function setup(rows: Row[], clock?: () => number) {
             name,
             deleted,
             joined,
+            through,
             pinnedAt,
           }) => ({
             jid,
             ...(pinnedAt && !state.old && { pinnedAt }),
             name: name ?? null,
             ...(joined && { joined: { jid, jids: joined } }),
-            contact: null,
+            ...(through && { existence: { routeFrom: through } }),
+            contact: through
+              ? { mapping: 'known', phone: `+${through.split('@')[0]}` }
+              : null,
             unread: unread ?? false,
             pending: {},
             activity: { timestamp: at },
@@ -395,6 +401,7 @@ test('filters and search have their own place, and leaving the search returns to
   model.pick(found.key);
   assert.deepEqual(model.opened, {
     jid: '3@lid',
+    jids: ['3@lid'],
     title: 'Capitão Farol',
     messageId: 'm',
     turn: 1,
@@ -465,6 +472,39 @@ test('an open chat stays the same one when the runtime joins it under its other 
   model.search('ol');
   await rest();
   assert.equal(model.chatOf(jids[1]!).title, 'Dona Marmota');
+});
+
+test('a chat started here is the same one in the list, before and after the answer comes under the LID', async () => {
+  const number = '12025550101@s.whatsapp.net';
+  const rows: Row[] = [{ jid: '1@g.us', at: 100 }];
+  const { model, state } = setup(rows);
+  model.show();
+  await rest();
+  // Nothing was sent: the list knows nothing of it.
+  model.openChat(number, null, 'Dona Marmota');
+  assert.deepEqual([model.active, model.rowOf(number)], [-1, undefined]);
+  // It goes by the number, which alone takes a message.
+  state.rows = [{ jid: '9@lid', at: 200, own: true, through: number }, ...rows];
+  model.change();
+  await rest();
+  assert.equal(model.rowOf(number)?.jid, number);
+  assert.equal(model.active, 1);
+  model.openChat('1@g.us');
+  // Also from a message that is found under the LID.
+  model.openChat('9@lid', 'last');
+  assert.equal(model.opened?.jid, number);
+  const { turn } = model.opened!;
+
+  model.settle(['9@lid', number]);
+  state.rows = [{ jid: '9@lid', at: 300, unread: true }, ...rows];
+  model.change();
+  await rest();
+  assert.equal(model.rowOf(number)?.jid, '9@lid');
+  assert.equal(model.active, 1);
+  assert.deepEqual([model.opened?.jid, model.opened?.turn], [number, turn]);
+  // The addresses of another chat change nothing.
+  model.settle(['8@lid']);
+  assert.deepEqual(model.opened?.jids, ['9@lid', number]);
 });
 
 test('at midnight the chats go under the headings of the new day', async () => {

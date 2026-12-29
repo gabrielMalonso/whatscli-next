@@ -2,6 +2,7 @@ import type { Call, ReadCommand } from '../bridge.ts';
 import { queries } from './filters.ts';
 import { Pages } from './pages.ts';
 import type { Pending } from './pending.ts';
+import { isOpen as isOpened } from './opened.ts';
 import type { ChatRow } from './rows.ts';
 
 type Rows = readonly ChatRow[];
@@ -59,13 +60,13 @@ export class Kept {
    * there and is read by now.
    */
   among(
-    opened: { jid: string } | null,
+    opened: Pick<ChatRow, 'jids'> | null,
     first: Rows,
     rest: Rows,
     /** Every pinned one, also read. */
     pinned: Rows,
   ): [first: Rows, rest: Rows] {
-    const isOpen = ({ jids }: ChatRow) => !!opened && jids.includes(opened.jid);
+    const isOpen = (chat: ChatRow) => isOpened(chat, opened);
     const chat = first.find(isOpen) ?? rest.find(isOpen);
     if (chat) {
       this.last = { chat, turn: this.pending.turn };

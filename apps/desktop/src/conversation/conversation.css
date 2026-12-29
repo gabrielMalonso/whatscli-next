@@ -167,7 +167,7 @@
     animation: conversation-rise var(--time-message) var(--ease);
   }
 
-  [data-arrives] > :is(.bubble, .event, .avatar) {
+  [data-arrives] > :is(.bubble, .event, .portrait) {
     transform-origin: 0 100%;
     animation:
       conversation-arrives var(--time-message) var(--ease),
@@ -212,6 +212,14 @@
   .top {
     grid-row: messages;
     padding: var(--space-large);
+  }
+
+  /* A chat that begins now, over where its messages will be. */
+  .top.new {
+    position: relative;
+    grid-area: messages / 1;
+    place-self: center;
+    font-size: var(--font-size);
   }
 
   /* The shape of messages, until they are read. Not at once: most chats are quicker. */
@@ -286,14 +294,34 @@
     padding-top: var(--between-same);
   }
 
-  /* From where the bubble begins, and out of the flow: the row is as high without it. Two clicks
-     go through it to the line, which they answer. */
-  .entry > .avatar {
+  /* From where the bubble begins, and out of the flow: the row is as high without it. */
+  .portrait {
     position: absolute;
-    width: var(--avatar-message);
-    height: var(--avatar-message);
-    pointer-events: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: none;
+    font: inherit;
     user-select: none;
+    cursor: pointer;
+    transition: scale var(--time-over);
+
+    &:is(:hover, [aria-expanded='true']) {
+      scale: calc(2 - var(--grow));
+    }
+
+    > .avatar {
+      width: var(--avatar-message);
+      height: var(--avatar-message);
+    }
+  }
+
+  .author[role='button'] {
+    cursor: pointer;
+
+    &:is(:hover, [aria-expanded='true']) {
+      text-decoration: underline;
+    }
   }
 
   .day {

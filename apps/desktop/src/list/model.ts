@@ -11,6 +11,8 @@ import { Kept } from './kept.ts';
 import { Lines } from './lines.ts';
 import { matching } from './matching.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
+import { isOpen, opening, settled } from './opened.ts';
+import type { Opened } from './opened.ts';
 import { Pages, reason } from './pages.ts';
 import { Pending } from './pending.ts';
 import type { Preview, Saying } from './previews.ts';
@@ -50,24 +52,12 @@ export type Item =
   | { type: 'away'; key: string; count: number; open: boolean }
   /** `waiting` while there can still be more, and not that there is nothing. */
   | { type: 'note'; key: string; text: string; waiting: boolean };
-/** What the conversation shows. `turn` changes when the same message is chosen again. */
-export type Opened = {
-  /** As in `Item`. */
-  account?: string;
-  jid: string;
-  title: string;
-  messageId: string | null;
-  turn: number;
-};
-
 /** Shorter text matches almost every message. */
 export const searchMinimum = 2;
 export const searchDelayMs = 250;
 const foundPage = 50;
 /** Rows read beyond the screen, so scrolling rarely waits. */
 const ahead = 20;
-/** Of every list, because two of them can open the same chat. */
-let turns = 0;
 
 /**
  * The list of one account. It reads only while shown, only what the screen needs, and again
@@ -706,6 +696,8 @@ export class ListModel {
   /** What is known of a chat, if it was read. */
   rowOf(jid: string): ChatRow | undefined {
     if (this.filter === 'unread') void this.items;
+    const { opened } = this;
+    const wanted = opened?.jids.includes(jid) ? opened.jids : [jid];
     return [
       ...(this.pool?.rows ?? []),
       // Elsewhere they are not read again.
@@ -714,7 +706,15 @@ export class ListModel {
       ...this.asking,
       ...(this.kept.row ? [this.kept.row] : []),
       ...(this.sought?.rows ?? []),
-    ].find(({ jids }) => jids.includes(jid));
+    ].find(({ jids }) => jids.some((one) => wanted.includes(one)));
+  }
+
+  /** The runtime says which addresses the open chat has by now. */
+  settle(jids: readonly string[]): void {
+    const opened = settled(this.opened, jids);
+    if (opened === this.opened) return;
+    this.opened = opened;
+    this.emit();
   }
 
   /** Reads as far as it takes to find a chat, as an archived one, among all or those of `query`. */
@@ -760,14 +760,12 @@ export class ListModel {
   private start(
     { jid, title }: { jid: string; title: string },
     messageId: string | null,
-    jids: readonly string[] = [jid],
+    jids: readonly string[] = this.rowOf(jid)?.jids ?? [jid],
   ): void {
     this.away?.open(jids);
-    const { opened } = this;
-    if (opened && jids.includes(opened.jid) && !opened.messageId && !messageId)
-      return;
-    if (!opened || !jids.includes(opened.jid)) this.sought = null;
-    this.opened = { jid, title, messageId, turn: ++turns };
+    if (!isOpen({ jids }, this.opened)) this.sought = null;
+    const row = this.rowOf(jid);
+    this.opened = opening({ jid, title }, messageId, jids, row, this.opened);
   }
 
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */

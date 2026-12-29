@@ -1,3 +1,4 @@
+import { isLid, isPn } from '../conversation/address.ts';
 import { record } from '../json.ts';
 import type { Unread } from '../unread.ts';
 import {
@@ -120,6 +121,44 @@ function unreadOf(value: unknown): Unread | null {
     : null;
 }
 
+/**
+ * The number to write to, while the LID of a chat is only known because what was sent to that
+ * number went there. The runtime takes nothing to such a LID until the person answers.
+ */
+const sentThrough = (chat: Record<string, unknown>): string | null =>
+  text(record(chat.existence)?.routeFrom);
+
+export const joinedOf = (chat: Record<string, unknown>): string[] =>
+  strings(record(chat.joined)?.jids);
+
+/**
+ * The number that takes what is for the LID half of a chat, given what the runtime says of the
+ * chat under `jid`, or null when the LID takes it. Asked for under the number, only the other half
+ * says it; and a number that is not proven to be of that LID any more can be someone else's.
+ */
+export async function throughOf(
+  read: (jid: string) => Promise<Record<string, unknown> | null>,
+  jid: string,
+  chat: Record<string, unknown>,
+): Promise<string | null> {
+  const lid = isLid(jid) ? jid : isPn(jid) && joinedOf(chat).find(isLid);
+  const half = lid && (lid === jid ? chat : await read(lid));
+  const number = half ? sentThrough(half) : null;
+  if (!number || !lid) return null;
+  const other = number === jid ? chat : await read(number);
+  return other && joinedOf(other).includes(lid) ? number : null;
+}
+
+/** The address of the number that the runtime gives beside a LID, only while it is sure of it. */
+export const numberOfLid = (
+  jid: string,
+  sure: boolean,
+  phone: string | null,
+): string | null =>
+  isLid(jid) && sure && phone
+    ? `${phone.replace(/\D/g, '')}@s.whatsapp.net`
+    : null;
+
 /** Null for what WhatsApp Web does not list: chats with only system notices, status posts. */
 function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
   const last = record(row.lastMessage);
@@ -136,14 +175,22 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
   );
   const known =
     name ?? (phone ? formatPhone(oneLine(phone)) : addressPhone(jid));
-  const joined = strings(record(row.joined)?.jids);
   const unread = asked(pending?.unread) ?? flag(row.unread);
   const timestamp = number(record(row.activity)?.timestamp);
   const contentType = text(last.contentType);
   const pinned = contentType === pinType ? number(last.timestamp) : null;
+  const phoneJid = numberOfLid(jid, contact?.mapping === 'known', phone);
+  const named = phoneJid && sentThrough(row) === phoneJid ? phoneJid : jid;
   return {
-    jid,
-    jids: [...new Set([jid, ...joined])],
+    jid: named,
+    jids: [
+      ...new Set([
+        named,
+        jid,
+        ...joinedOf(row),
+        ...(phoneJid ? [phoneJid] : []),
+      ]),
+    ],
     title: known ?? unnamed(jid),
     named: known !== null,
     phone,

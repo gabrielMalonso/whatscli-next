@@ -5,6 +5,7 @@ mod agents;
 mod forwarding;
 mod listing;
 mod media;
+mod meeting;
 mod notices;
 mod phone;
 mod pictures;
@@ -95,6 +96,8 @@ pub struct World {
     pid: u32,
     /// Its own picture: one of the faces.
     face: Option<usize>,
+    /// The numbers that WhatsApp confirmed, which take a first message.
+    confirmed: Vec<String>,
 }
 
 struct Chat {
@@ -107,6 +110,8 @@ struct Chat {
     archived: Option<bool>,
     /// When, in milliseconds.
     pinned: Option<u64>,
+    /// The number that a message was sent to, while only that proves the chat.
+    through: Option<String>,
     /// Newest first.
     messages: Vec<Value>,
 }
@@ -170,6 +175,7 @@ impl World {
             stopping: false,
             pid: std::process::id(),
             face: (base == 100).then_some(0),
+            confirmed: Vec::new(),
         };
         for (index, person) in NAMES.iter().enumerate() {
             let jid = pn(base + 1 + index as u32);
@@ -595,6 +601,7 @@ impl World {
             by_hand: false,
             archived: None,
             pinned: None,
+            through: None,
             messages,
         });
     }
@@ -728,6 +735,7 @@ impl World {
         chat.messages.insert(0, message);
         chat.unread = Some(true);
         chat.by_hand = false;
+        chat.through = None;
         let jid = chat.jid.clone();
         self.log(
             "messages.upsert",
@@ -757,7 +765,7 @@ impl World {
         }
         let text = |field: &str| request[field].as_str().unwrap_or_default();
         let number = |field: &str, or: u64| request[field].as_u64().unwrap_or(or) as usize;
-        let chat = |jid: &str| self.chats.iter().find(|chat| chat.jid == jid);
+        let chat = |jid: &str| self.named(jid);
         let page = |rows: Vec<Value>| -> Value {
             rows.into_iter()
                 .skip(number("offset", 0))
@@ -770,7 +778,7 @@ impl World {
             "status" => self.status(),
             "chat" => {
                 peer = self.linked_peer(text("jid"));
-                chat(text("jid")).map_or(Value::Null, |chat| self.view(chat))
+                chat(text("jid")).map_or(Value::Null, |chat| self.view(chat, text("jid")))
             }
             "contact" => self.contact(text("jid")),
             _ if self.mood == Mood::Older && listing::is_newer(&request) => {
@@ -780,7 +788,7 @@ impl World {
             "messages" => {
                 peer = self.linked_peer(text("jid"));
                 let named = chat(text("jid"));
-                joined = named.and_then(|chat| self.joined(chat));
+                joined = named.and_then(|chat| self.joined(chat, text("jid")));
                 self.messages(&request, named)
             }
             "pinned-messages" => self.pinned_messages(text("jid")),
@@ -885,7 +893,11 @@ impl World {
             .iter()
             .filter(known)
             .find(|chat| chat.jid == jid)?;
-        self.chats.iter().filter(known).find(|chat| chat.jid != jid)
+        let phone = &self.chats.iter().find(|chat| chat.jid == jid)?.contact["phone"];
+        self.chats
+            .iter()
+            .filter(known)
+            .find(|chat| chat.jid != jid && chat.contact["phone"] == *phone)
     }
 
     /// The other half of a proven person, whose chats the runtime answers as one.
@@ -927,7 +939,7 @@ impl World {
             .chats
             .iter()
             .find(|chat| chat.jid == jid)
-            .map_or(Value::Null, |chat| chat.contact.clone());
+            .map_or_else(|| self.stranger(jid), |chat| chat.contact.clone());
         let contacts: Vec<Value> = summary["labels"]
             .as_array()
             .into_iter()

@@ -49,6 +49,8 @@ pub(crate) fn is_action(request: &Value) -> bool {
         "pin-message",
         "archive",
         "mark-read",
+        // It changes what the runtime takes.
+        "resolve",
     ];
     names.iter().any(|name| request["command"] == *name)
 }
@@ -93,6 +95,7 @@ impl World {
             Some("delete") => self.delete_asked(request),
             Some("edit") => self.edit_asked(request),
             Some("star") => self.star(request),
+            Some("resolve") => self.resolve(request),
             _ => self.mark(request),
         }
     }
@@ -100,10 +103,7 @@ impl World {
     /// What every action is refused for before anything is recorded: code and reason.
     pub(crate) fn refusal(&self, request: &Value) -> Option<(&'static str, Value)> {
         let key = request["key"].as_str().unwrap_or_default();
-        let known = self
-            .chats
-            .iter()
-            .any(|chat| request["jid"] == chat.jid.as_str());
+        let known = self.takes(request);
         if request["expectAccount"] != self.number.as_str() {
             Some(("ACCOUNT_MISMATCH", Value::Null))
         } else if key.is_empty() {
@@ -160,6 +160,7 @@ impl World {
         }
         let jid = request["jid"].as_str().unwrap_or_default().to_owned();
         let moved = jid.ends_with("@s.whatsapp.net") && self.peer(&jid).is_some();
+        let jid = self.stored_at(&jid);
         if moved {
             return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
         }
@@ -197,7 +198,7 @@ impl World {
         if let Some((code, reason)) = self.refusal(request) {
             return refuse(request, code, &reason);
         }
-        let (jid, target) = (&request["jid"], &request["target"]);
+        let (jid, target) = (&json!(self.stored_at_of(request)), &request["target"]);
         let everyone = request["for"] == "everyone";
         let named = jid.as_str().unwrap_or_default();
         if everyone && named.ends_with("@s.whatsapp.net") && self.peer(named).is_some() {
@@ -263,7 +264,7 @@ impl World {
         if let Some((code, reason)) = self.refusal(request) {
             return refuse(request, code, &reason);
         }
-        let (jid, target) = (&request["jid"], &request["target"]);
+        let (jid, target) = (&json!(self.stored_at_of(request)), &request["target"]);
         let named = jid.as_str().unwrap_or_default();
         if named.ends_with("@s.whatsapp.net") && self.peer(named).is_some() {
             return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
@@ -336,8 +337,8 @@ impl World {
             return refuse(request, "INVALID_ARGUMENT", &Value::Null);
         }
         let jid = request["jid"].as_str().unwrap_or_default();
-        let named = self.chats.iter().find(|chat| chat.jid == jid)?;
-        let newest = &self.view(named)["latestIncoming"]["id"];
+        let named = self.named(jid)?;
+        let newest = &self.view(named, jid)["latestIncoming"]["id"];
         if *newest != request["ifLatestIncoming"] {
             return refuse(request, "PRECONDITION_FAILED", &json!("newer-incoming"));
         }
@@ -397,7 +398,8 @@ impl World {
             return Some(Value::Null);
         }
         let jid = request["jid"].as_str().unwrap_or_default();
-        let chat = self.chats.iter().find(|chat| chat.jid == jid)?;
+        // A person's number also names what is stored under their LID.
+        let chat = self.named(jid)?;
         // The account is known without its device, and an own message needs no author.
         let named = request["quote"]["participant"].as_str().unwrap_or_default();
         if request["quote"]["fromMe"] == true && named.contains(':') {
@@ -422,7 +424,7 @@ impl World {
             quoted["participant"].as_str().unwrap_or(jid).to_owned()
         };
         let mut quote = json!({
-            "reference": { "jid": jid, "id": quoted["id"], "participant": author },
+            "reference": { "jid": chat.jid, "id": quoted["id"], "participant": author },
             "source": "embedded", "state": "available",
             "text": quoted["text"], "contentType": quoted["contentType"],
         });
@@ -434,7 +436,9 @@ impl World {
 
     /// Where a message to `jid` is stored, and its number there.
     pub(crate) fn next_sent(&mut self, jid: &str) -> (String, String) {
-        let named = self.chats.iter().find(|chat| chat.jid == jid);
+        self.meet(jid);
+        let jid = &self.stored_at(jid);
+        let named = self.chats.iter().find(|chat| chat.jid == *jid);
         let to = match named.and_then(|chat| self.other(chat)) {
             Some(other) if jid.ends_with("@s.whatsapp.net") => other.jid.clone(),
             _ => jid.to_owned(),

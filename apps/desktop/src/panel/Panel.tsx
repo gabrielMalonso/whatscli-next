@@ -24,13 +24,15 @@ import { Author, Frame } from './Frame.tsx';
 import { Description, GroupLine, Members, useGroup } from './Group.tsx';
 import type { Member } from './group.ts';
 import { Person } from './Person.tsx';
+import { someoneOf } from './someone.ts';
 import { Shared, sharedName } from './Shared.tsx';
 import { Seen } from './Seen.tsx';
 import { ChatSearch } from './search.ts';
 import './panel.css';
 
-/** Or the message that the panel is about. */
-export type PanelKind = 'details' | 'search' | 'shared' | Message;
+/** Or who wrote a message, or the message that the panel is about. */
+export type PanelKind =
+  'details' | 'search' | 'shared' | { person: string } | Message;
 
 type Props = {
   account: AccountView;
@@ -60,7 +62,8 @@ export const detailsName = (jid: string): string =>
 
 /** Beside the conversation, or over it when there is no room. It only reads. */
 export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
-  const { onClose } = props;
+  const { onClose, people } = props;
+  useSyncExternalStore(people.subscribe, people.snapshot);
   useEffect(() => {
     // After whoever has a use for the key: the text box, the list, a menu.
     const onKey = (event: KeyboardEvent) => {
@@ -77,6 +80,14 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
   if (kind === 'search') return <Search {...props} />;
   if (kind === 'shared')
     return <Shared {...props} onBack={() => props.onKind('details')} />;
+  if ('person' in kind)
+    return (
+      <Person
+        key={kind.person}
+        {...props}
+        someone={someoneOf(people, kind.person)}
+      />
+    );
   return <About key={kind.key} {...props} message={kind} />;
 }
 
@@ -113,7 +124,7 @@ function Details({
   if (chosen && open)
     return (
       <Person
-        member={chosen}
+        someone={chosen}
         account={account}
         whose={whose}
         people={people}

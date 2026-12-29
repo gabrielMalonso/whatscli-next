@@ -1,20 +1,15 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
-import { copyText } from '../actions/copy.ts';
 import type { Doing } from '../actions/doing.ts';
-import { call } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
-import { Avatar } from '../list/Avatar.tsx';
-import { Icon } from '../list/icons.tsx';
-import { unnamed } from '../list/text.ts';
+import { Contact } from './Contact.tsx';
 import { Frame } from './Frame.tsx';
-import { chatWith } from './group.ts';
-import type { Member } from './group.ts';
+import type { Someone } from './someone.ts';
 
-/** Who a member of a group is. */
+/** Who someone is: a member of the group, or who wrote a message. */
 export function Person({
-  member,
+  someone,
   account,
   whose,
   people,
@@ -23,35 +18,20 @@ export function Person({
   onBack,
   onClose,
 }: {
-  member: Member;
+  someone: Someone;
   account: AccountView;
   whose: Named | null;
   people: People;
   doing: Doing;
   onChat: (jid: string) => void;
-  onBack: () => void;
+  /** To the group it was opened from. */
+  onBack?: (() => void) | undefined;
   onClose: () => void;
 }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
-  const { jid, name, title, phone, conflict, addresses } = member;
-  const id = account.account;
-  /** Where the chat with them is, once known. */
-  const [chat, setChat] = useState<{ jid: string | null } | 'failed' | null>(
-    null,
-  );
-  const { status } = account;
-  useEffect(() => {
-    let wanted = true;
-    people.want(addresses);
-    chatWith(call, id, addresses).then(
-      (jid) => wanted && setChat({ jid }),
-      () => wanted && setChat((known) => known ?? 'failed'),
-    );
-    return () => {
-      wanted = false;
-    };
-  }, [people, id, addresses, status]);
-  const place = typeof chat === 'object' ? chat?.jid : null;
+  const { addresses } = someone;
+  const named = addresses.join(' ');
+  useEffect(() => people.want(named.split(' ')), [people, named]);
   const about = addresses.map((address) => people.about(address)).find(Boolean);
   return (
     <Frame
@@ -61,38 +41,12 @@ export function Person({
       onClose={onClose}
     >
       <div className="body">
-        <div className="card">
-          <Avatar account={id} jid={jid} name={name} />
-          <h3
-            className={title === unnamed(jid) ? 'unnamed' : undefined}
-            dir="auto"
-          >
-            {title}
-          </h3>
-          {conflict ? (
-            <p>Número em conflito: há provas diferentes sobre quem é.</p>
-          ) : (
-            phone && phone !== title && <p>{phone}</p>
-          )}
-          {typeof chat === 'object' && chat?.jid === null && (
-            <p>Ainda não há conversa com este contato nesta conta.</p>
-          )}
-          {chat === 'failed' && (
-            <p>Não foi possível saber se há conversa com este contato.</p>
-          )}
-        </div>
-        <div className="acts">
-          {place && (
-            <button type="button" onClick={() => onChat(place)}>
-              <Icon name="chat" /> Conversar
-            </button>
-          )}
-          {phone && !conflict && (
-            <button type="button" onClick={() => void copyText(phone, doing)}>
-              <Icon name="copy" /> Copiar número
-            </button>
-          )}
-        </div>
+        <Contact
+          someone={someone}
+          account={account}
+          doing={doing}
+          onChat={onChat}
+        />
         {about && (
           <div className="about">
             <h4>Recado</h4>

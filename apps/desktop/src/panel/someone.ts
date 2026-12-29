@@ -1,0 +1,101 @@
+import type { Call } from '../bridge.ts';
+import { isPn } from '../conversation/address.ts';
+import { kindOf, readMessages } from '../conversation/message.ts';
+import type { Message } from '../conversation/message.ts';
+import type { People } from '../conversation/people.ts';
+import { record } from '../json.ts';
+import { text, throughOf } from '../list/rows.ts';
+import { addressPhone } from '../list/text.ts';
+
+/** Someone as one account knows them: who wrote a message, or a member of a group. */
+export type Someone = {
+  /** Empty when WhatsApp did not say it. */
+  jid: string;
+  /** Null when `title` is only a number, or says that there is no name. */
+  name: string | null;
+  /** What to show. */
+  title: string;
+  /** Only one that WhatsApp or the runtime gave: the digits of a LID are not one. */
+  phone: string | null;
+  /** The evidence for the number contradicts itself. */
+  conflict: boolean;
+  /** Where a chat with them can be: also the number that WhatsApp gives beside a LID. */
+  addresses: readonly string[];
+  self: boolean;
+};
+
+/** Who wrote a message, as the runtime knows them now. */
+export const someoneOf = (people: People, jid: string): Someone => ({
+  jid,
+  name: people.known(jid),
+  title: people.name(jid),
+  phone: people.phone(jid) ?? addressPhone(jid),
+  conflict: people.conflict(jid),
+  addresses: [jid],
+  self: people.isSelf(jid),
+});
+
+/** The number that a new chat can go to, as the runtime takes it, or null. */
+export function numberOf({ phone, conflict, self }: Someone): string | null {
+  const number = `+${(phone ?? '').replace(/\D/g, '')}`;
+  return !conflict && !self && /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
+}
+
+/** WhatsApp's notices of a missed call, which also put a chat in the list. */
+const missedCalls = new Set<number | null>([40, 41, 45, 46]);
+const talks = (message: Message): boolean =>
+  ['normal', 'waiting'].includes(kindOf(message)) ||
+  missedCalls.has(message.stubType);
+
+/** The address that takes what is written in the chat under `jid`, or null without a chat. */
+async function writtenTo(
+  call: Call,
+  account: string,
+  jid: string,
+): Promise<string | null> {
+  const read = async (jid: string) =>
+    record(await call(account, { command: 'chat', jid }));
+  let chat = await read(jid);
+  const named = text(record(chat?.joined)?.jid) ?? jid;
+  if (named !== jid) chat = await read(named);
+  return chat && ((await throughOf(read, named, chat)) ?? named);
+}
+
+/** The address of a chat of this account with a message of a person or a missed call. */
+export async function chatWith(
+  call: Call,
+  account: string,
+  addresses: readonly string[],
+): Promise<string | null> {
+  const limit = 100;
+  for (const jid of addresses) {
+    // Reactions and notices take rows too.
+    for (let offset = 0, full = true; full; offset += limit) {
+      const page = { command: 'messages', jid, limit, offset } as const;
+      const messages = readMessages(await call(account, page), jid);
+      if (messages.some(talks)) {
+        const place = await writtenTo(call, account, jid);
+        if (place) return place;
+        break;
+      }
+      full = messages.length === limit;
+    }
+  }
+  return null;
+}
+
+/**
+ * Where a first message to this number goes, once WhatsApp confirms it, or null when it does not.
+ * It asks WhatsApp, so it is only for a click of the person. Nothing is sent, and no chat is made.
+ */
+export async function newChat(
+  call: Call,
+  account: string,
+  phone: string,
+): Promise<string | null> {
+  const answer = record(await call(account, { command: 'resolve', phone }));
+  const jid = text(answer?.jid);
+  if (answer?.status !== 'confirmed' || !jid || !isPn(jid)) return null;
+  // WhatsApp can write the number in another way, under which there is a chat.
+  return (await chatWith(call, account, [jid])) ?? jid;
+}

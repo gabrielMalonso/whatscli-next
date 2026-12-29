@@ -13,6 +13,9 @@ type Visit = {
  */
 function personOf(account: string, jid: unknown): unknown {
   const base = account.slice(-3);
+  // Who got a first message has the chat under a LID with the number in it.
+  const [, met] = /^9000(1202555\d{4})@lid$/.exec(String(jid)) ?? [];
+  if (met) return `${met}@s.whatsapp.net`;
   return jid === `9000${base}002@lid`
     ? `12025550${Number(base) + 1}@s.whatsapp.net`
     : jid;

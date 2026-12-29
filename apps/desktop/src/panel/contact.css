@@ -1,0 +1,61 @@
+/* Who wrote a message: a small box beside their name or picture. */
+.menu-box.contact {
+  width: var(--reactors-width);
+  max-width: 100vw;
+  padding: var(--space-large);
+  border-radius: var(--radius-pane);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+
+  .card {
+    display: grid;
+    justify-items: center;
+    color: var(--text-soft);
+    user-select: text;
+  }
+
+  .avatar {
+    width: calc(2 * var(--avatar-small));
+    height: calc(2 * var(--avatar-small));
+    margin-bottom: var(--space);
+    border-radius: var(--radius-large);
+    font-size: var(--font-size-emoji);
+  }
+
+  h3 {
+    color: var(--text);
+    font-size: var(--font-size-name);
+    font-weight: var(--font-weight-strong);
+  }
+
+  h3.unnamed {
+    color: var(--text-soft);
+    font-weight: var(--font-weight);
+  }
+
+  .acts {
+    display: flex;
+    gap: var(--space);
+    justify-content: center;
+    margin-top: var(--space-large);
+  }
+
+  .acts > button {
+    justify-content: center;
+    width: var(--control);
+    height: var(--control);
+    padding: 0;
+  }
+
+  .acts > .go {
+    flex: 1;
+    background: var(--main);
+    color: var(--on-main);
+    font-weight: var(--font-weight-strong);
+
+    &:is(:hover, :focus, [aria-busy='true']) {
+      background: var(--main-over);
+    }
+  }
+}
