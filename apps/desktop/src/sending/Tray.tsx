@@ -147,7 +147,11 @@ export function TrayView({
       )}
       <div className="shown">
         {item?.file.picture ? (
-          <img src={item.file.picture.url} alt={item.file.name} />
+          <img
+            draggable={false}
+            src={item.file.picture.url}
+            alt={item.file.name}
+          />
         ) : (
           item && (
             <div className="sheet">
@@ -198,7 +202,7 @@ export function TrayView({
                 onClick={() => choose(file.id)}
               >
                 {file.picture ? (
-                  <img src={file.picture.url} alt="" />
+                  <img draggable={false} src={file.picture.url} alt="" />
                 ) : (
                   <Icon name={iconOf(file)} />
                 )}

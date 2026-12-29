@@ -9,7 +9,7 @@ type Transfer = Pick<DataTransfer, 'types' | 'files'> & {
 const hasFiles = (data: Pick<Transfer, 'types'> | null): boolean =>
   !!data?.types.includes('Files');
 
-/** The files dropped, without the folders, which come as files that cannot be read. */
+/** The files given, without the folders, which come as files that cannot be read. */
 export function filesOf({ files, items }: Transfer): {
   files: File[];
   folders: number;
@@ -27,8 +27,13 @@ export function filesOf({ files, items }: Transfer): {
  * What is pasted, when it is files. An app can give the same thing as words and as a picture of
  * them; then the words are what a text box gets.
  */
-export const pastedFiles = (data: Pick<Transfer, 'types' | 'files'> | null) =>
-  hasFiles(data) && !data!.types.includes('text/plain') ? [...data!.files] : [];
+export const pastedFiles = (data: Transfer | null) =>
+  hasFiles(data) && !data!.types.includes('text/plain')
+    ? filesOf(data!)
+    : { files: [], folders: 0 };
+
+/** An open photo, for one: the files would wait behind it, unseen. */
+const covered = (): boolean => !!document.querySelector('dialog[open]');
 
 /** A file dropped where nothing takes it does nothing, instead of opening in the window. */
 export function refuseStrayFiles(): void {
@@ -53,13 +58,13 @@ export function useGiven(onFiles: OnFiles | null, shown: boolean) {
       !onFiles ||
       !shown ||
       (target instanceof Element && target.closest('input, dialog')) ||
-      document.querySelector('dialog[open]')
+      covered()
     )
       return;
-    const files = pastedFiles(event.clipboardData);
-    if (!files.length) return;
+    const { files, folders } = pastedFiles(event.clipboardData);
+    if (!files.length && !folders) return;
     event.preventDefault();
-    onFiles(files, 'media');
+    onFiles(files, 'media', folders);
   });
   useEffect(() => {
     const listener = (event: ClipboardEvent) => onPaste(event);
@@ -67,7 +72,7 @@ export function useGiven(onFiles: OnFiles | null, shown: boolean) {
     return () => window.removeEventListener('paste', listener);
   }, []);
   const take = (event: DragEvent): boolean => {
-    if (!onFiles || !hasFiles(event.dataTransfer)) return false;
+    if (!onFiles || !hasFiles(event.dataTransfer) || covered()) return false;
     event.preventDefault();
     return true;
   };

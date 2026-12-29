@@ -8,8 +8,8 @@ import { bare } from './jpeg.ts';
 import { fit } from './picture.ts';
 import { Shipping } from './shipping.ts';
 
-const chat = '5511900000001@s.whatsapp.net';
-const other = '5511900000002@s.whatsapp.net';
+const chat = '12025550101@s.whatsapp.net';
+const other = '12025550102@s.whatsapp.net';
 
 type Asked = {
   request: FileRequest;
@@ -71,7 +71,7 @@ function start() {
         dropUrl: (url) => assert.ok(urls.delete(url)),
       },
     },
-    '5511900000000',
+    '12025550100',
     () => 1_000_000,
   );
   return { shipping, asked, stopped, consulted, urls, records };
@@ -192,11 +192,12 @@ test('what this system or WhatsApp does not play goes as a document', async () =
   assert.equal(items.at(-1)!.file.note, null);
 });
 
+const entry = (isDirectory: boolean) => ({
+  webkitGetAsEntry: () => ({ isDirectory }) as FileSystemEntry,
+});
+
 test('a folder that is dropped stays out, and the files beside it come', async () => {
   const { shipping } = start();
-  const entry = (isDirectory: boolean) => ({
-    webkitGetAsEntry: () => ({ isDirectory }) as FileSystemEntry,
-  });
   const dropped = [pdf('1.pdf'), new File([], 'pasta'), pdf('2.pdf')];
   const { files, folders } = filesOf({
     types: ['Files'],
@@ -213,12 +214,16 @@ test('a folder that is dropped stays out, and the files beside it come', async (
 
 test('files are pasted, and what is also words is left to the text box', () => {
   const files = [photo()] as unknown as FileList;
-  const paste = (types: string[]) => pastedFiles({ types, files }).length;
+  const items = [entry(false)];
+  const paste = (types: string[]) =>
+    pastedFiles({ types, files, items }).files.length;
   assert.equal(paste(['Files']), 1);
   assert.equal(paste(['text/html', 'Files']), 1);
   assert.equal(paste(['text/plain', 'Files']), 0);
   assert.equal(paste(['text/plain']), 0);
-  assert.deepEqual(pastedFiles(null), []);
+  assert.equal(pastedFiles(null).files.length, 0);
+  const folder = { types: ['Files'], files, items: [entry(true)] };
+  assert.deepEqual(pastedFiles(folder), { files: [], folders: 1 });
 });
 
 test('an empty or too large file stays out, and the others stay', async () => {
