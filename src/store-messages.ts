@@ -6,6 +6,7 @@ import {
 } from 'baileys';
 import type { AuthenticationCreds, WAMessage, WAMessageKey } from 'baileys';
 import { CommandError } from './errors.js';
+import { ownJids } from './own-jids.js';
 import { isLid, isPn } from './identity.js';
 import { HAS_FILE, HAS_LINK, hasContent } from './message-has.js';
 import {
@@ -535,9 +536,7 @@ export class StoredMessages {
       'auth',
       'creds',
     )?.me;
-    const self = [me?.id, me?.lid]
-      .filter((jid): jid is string => Boolean(jid))
-      .map(jidNormalizedUser);
+    const self = ownJids(me);
     // In an inbound 1:1 the sender's remoteJid can name us. Accept that perspective
     // only against authenticated self identities; the local target stays in this exact chat.
     const addressedToSelf =

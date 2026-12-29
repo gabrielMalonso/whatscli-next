@@ -1,5 +1,7 @@
 import { jidNormalizedUser, toNumber } from 'baileys';
-import type { BaileysEventMap, Contact, WAMessageKey } from 'baileys';
+import type { BaileysEventMap, WAMessageKey } from 'baileys';
+import { ownJids } from './own-jids.js';
+import type { Account } from './own-jids.js';
 
 type ReadReceipt = BaileysEventMap['message-receipt.update'][number];
 
@@ -8,14 +10,12 @@ type ReadReceipt = BaileysEventMap['message-receipt.update'][number];
  * anyone else's receipt or one without a read time.
  */
 export function ownRead(
-  me: Pick<Contact, 'id' | 'lid'> | undefined,
+  me: Account,
   { key, receipt }: ReadReceipt,
 ): { key: WAMessageKey; readAt: number } | null {
   if (!receipt.userJid || receipt.readTimestamp == null) return null;
   const isSelf = (jid: string): boolean =>
-    [me?.id, me?.lid].some(
-      (self) => self && jidNormalizedUser(self) === jidNormalizedUser(jid),
-    );
+    ownJids(me).includes(jidNormalizedUser(jid));
   if (!isSelf(receipt.userJid)) return null;
   // In a group the SDK puts the reading device in participant; only
   // another author's JID there narrows which message was read.

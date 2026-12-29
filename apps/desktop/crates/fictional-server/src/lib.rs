@@ -751,6 +751,7 @@ impl World {
                     })
                     .collect()
             }
+            "pinned-messages" => self.pinned_messages(text("jid")),
             "search" | "starred" => page(self.found(&request)),
             "group" => match self.group(text("jid")) {
                 Some(group) => group,

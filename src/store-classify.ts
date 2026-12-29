@@ -2,6 +2,7 @@ import { decodeMessage } from './store-codec.js';
 import { normalizeMessageContent, proto, toNumber } from 'baileys';
 import type { Chat, ChatUpdate, WAMessage } from 'baileys';
 import { isMessageEdit } from './message-edits.js';
+import { isUnaccepted } from './output.js';
 
 /**
  * SQL for the LID of chat `c` when its PN/LID mapping is known (each endpoint
@@ -165,15 +166,10 @@ export function isLastMessage(message: WAMessage): boolean {
   const pin = normalizeMessageContent(message.message)?.pinInChatMessage;
   if (!pin) return isPersonMessage(message);
   const { PinInChatMessage } = proto.Message;
-  const { Status } = proto.WebMessageInfo;
   return (
     // A stored one can have the name of the kind.
     PinInChatMessage.fromObject(pin).type ===
-      PinInChatMessage.Type.PIN_FOR_ALL &&
-    !(
-      message.key.fromMe &&
-      (message.status === Status.PENDING || message.status === Status.ERROR)
-    )
+      PinInChatMessage.Type.PIN_FOR_ALL && !isUnaccepted(message)
   );
 }
 

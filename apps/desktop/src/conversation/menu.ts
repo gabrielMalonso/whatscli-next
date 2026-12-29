@@ -12,6 +12,7 @@ import type { MenuItem } from '../actions/Menu.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import { inPlace } from '../media/look.ts';
 import type { ChatAddress } from './address.ts';
+import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
 import { quotable } from './writing.ts';
 
@@ -21,6 +22,8 @@ type Acting = {
   online: boolean;
   doing: Doing;
   changing: ReadonlyMap<string, Change>;
+  /** The `pinKey` of each pinned message. */
+  pinned: ReadonlySet<string>;
   reread: (key: string) => Promise<void>;
 };
 
@@ -48,6 +51,33 @@ export function starring(
   };
 }
 
+/** What the bar of the pinned messages offers for one. */
+export function pinnedMenu(
+  message: Message,
+  { chat, online, doing, changing, reread }: Acting,
+  onOpen: (id: string) => void,
+): MenuItem[] {
+  const target =
+    !changing.has(message.key) &&
+    !doing.isUnsurePin(message, false) &&
+    reactable(message, chat);
+  const { id } = message;
+  const items: (MenuItem | false)[] = [
+    !!target && {
+      label: 'Desafixar',
+      icon: 'unpin',
+      run: () =>
+        void doing.pinMessage({ message, target }, null, online, reread),
+    },
+    id !== null && {
+      label: 'Ir para a mensagem',
+      icon: 'forward',
+      run: () => onOpen(id),
+    },
+  ];
+  return items.filter((item) => !!item);
+}
+
 /** The menu of a message, in the order of WhatsApp Web: only what the runtime would do. */
 export function menuOf(
   message: Message,
@@ -59,6 +89,7 @@ export function menuOf(
     onReply: () => void;
     onForward: () => void;
     onKey: () => void;
+    onPin: () => void;
     onEdit: () => void;
     onDelete: () => void;
   },
@@ -66,9 +97,10 @@ export function menuOf(
   const { chat, online, doing, changing, reread } = acting;
   const { copied } = on;
   const target = reactable(message, chat);
-  const star = starring([message], acting);
-  const group = message.jid.endsWith('@g.us');
   const free = !changing.has(message.key);
+  const star = starring([message], acting);
+  const pinned = acting.pinned.has(pinKey(message));
+  const group = message.jid.endsWith('@g.us');
   const items: (MenuItem | false | null)[] = [
     ...(target
       ? quickEmoji.map((emoji) => {
@@ -117,6 +149,16 @@ export function menuOf(
         label: 'Chave do Groq',
         icon: 'key',
         run: on.onKey,
+      },
+    free &&
+      target !== null &&
+      !doing.isUnsurePin(message, !pinned) && {
+        label: pinned ? 'Desafixar' : 'Fixar',
+        icon: pinned ? 'unpin' : 'pin',
+        run: pinned
+          ? () =>
+              void doing.pinMessage({ message, target }, null, online, reread)
+          : on.onPin,
       },
     star,
     free &&

@@ -8,6 +8,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-history.ts`: what is built from them: message views, search, arrivals, and mutation ranges.
 - `store-evidence.ts`: what the journal and the stored messages prove, or leave in doubt, about what was read and archived. It writes nothing.
 - `store-chats.ts`: what is answered about a chat: the half that answers, its pending or accepted state, and the `chats` list. It writes nothing.
+- `store-cli-reads.ts`: the reads this CLI asks for: the range one covers, its acceptance by the server, and what ends it.
 - `store-unread.ts`, `store-unread-journal.ts`: the number of unread messages, and what an older build's journal says about it.
 - `store-own-send.ts`: the activity of this CLI's own sends.
 - `store-stars.ts`: the messages the account starred.

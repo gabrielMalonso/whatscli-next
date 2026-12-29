@@ -80,6 +80,15 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     let star = json!({
         "command": "star", "key": key(9), "jid": JID, "target": target, "value": true,
     });
+    let unpin = json!({
+        "command": "pin-message", "key": key(9), "jid": JID, "target": target, "value": false,
+        "waitAckMs": 5000,
+    });
+    let pinned = with(
+        with(unpin.clone(), "value", json!(true)),
+        "duration",
+        json!("7d"),
+    );
     let good = [
         send("oi"),
         with(send("oi"), "quote", target.clone()),
@@ -98,6 +107,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         here.clone(),
         edit.clone(),
         star.clone(),
+        unpin.clone(),
+        pinned.clone(),
     ];
     for request in &good {
         assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
@@ -147,6 +158,10 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(here, "waitAckMs", json!(5000)),
         without(star.clone(), "value"),
         without(star, "target"),
+        // It ends some day or never, but somebody says so.
+        without(pinned.clone(), "duration"),
+        with(pinned, "duration", json!("30d")),
+        with(unpin, "duration", json!("7d")),
         // Nor edits it, or leaves it without words.
         with(edit.clone(), "target", target),
         with(edit.clone(), "text", json!(" ")),

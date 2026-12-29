@@ -322,7 +322,7 @@ test('chats equals chatView for every person, filter and page, over random pairs
             () => {},
             async () => {
               if (kind === 'mark-read' && value)
-                store.trackReadRange(key, half, {
+                store.cliReads.trackReadRange(key, half, {
                   lastMessageTimestamp: base + 20,
                   ids: [],
                 });
