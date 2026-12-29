@@ -210,7 +210,7 @@ export class Page {
     });
   }
 
-  /** Types into what has the keyboard, one key at a time. */
+  /** Types into what has the keyboard, one key at a time. In CI, `ç` does not come out. */
   async type(text: string): Promise<void> {
     await this.act({
       type: 'key',
@@ -244,7 +244,10 @@ export class Page {
     });
   }
 
-  /** Clicks the middle of an element with the right button. */
+  /**
+   * Clicks the middle of an element with the right button. In CI, the driver then typed a capital
+   * as a small letter, which a real keyboard does not: type small ones after it.
+   */
   async rightClick(over: Element): Promise<void> {
     // Unlike a click, the pointer does not bring what is out of sight.
     await this.run((element) => {

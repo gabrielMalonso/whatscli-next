@@ -1,0 +1,54 @@
+/* The box and its button are those of the conversation: composer.css. */
+.editing {
+  width: min(var(--reading-width), 100% - 2 * var(--space-large));
+  max-width: none;
+  max-height: calc(100% - 2 * var(--space-large));
+  margin: auto;
+  padding: 0;
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  > header {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    height: var(--bar);
+    padding: 0 var(--space-large);
+  }
+
+  > header button {
+    display: flex;
+    padding: var(--space);
+    border-color: transparent;
+    background: none;
+  }
+
+  /* A long message scrolls, and the box stays. */
+  .before {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
+    padding-top: var(--space-large);
+    background: var(--background);
+  }
+
+  > p:not(:empty) {
+    padding: var(--space) var(--space-large) 0;
+    color: var(--waiting);
+  }
+
+  /* Without the button that adds files. It must win over composer.css. */
+  &[open] .writing {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: calc(var(--space) * 1.5);
+  }
+}

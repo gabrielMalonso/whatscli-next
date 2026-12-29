@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import type { Change } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
@@ -162,8 +163,8 @@ type RowProps = {
   unconfirmed: boolean;
   /** The emoji on its way, or one being removed, until the runtime reports it. */
   reacting: string | null;
-  /** Asked for, and still here until the runtime reports it. */
-  deleting: boolean;
+  /** What was asked for it, which shows only when the runtime reports it. */
+  changing: Change | null;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
   /** Whether it is chosen, or null while nothing is being chosen. */
@@ -237,9 +238,9 @@ export const Row = memo(function Row(props: RowProps) {
               {clock(message.timestamp)}
             </time>
             {message.fromMe && <Tick status={message.status} />}
-            {props.deleting && (
+            {props.changing && (
               <span role="status">
-                <Icon name="clock" /> Apagando…
+                <Icon name="clock" /> {props.changing}
               </span>
             )}
             {props.unconfirmed && (

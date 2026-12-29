@@ -19,10 +19,17 @@ const refusals: Record<string, string> = {
   'target-not-reactable': 'esta mensagem não aceita reação.',
   'cross-domain-route':
     'a conversa mudou de endereço no WhatsApp, e isso não chegaria a esta mensagem antiga. Faça no celular.',
-  'not-own-message': 'só dá para apagar para todos o que você enviou.',
+  'not-own-message': 'só dá para fazer isso com o que você enviou.',
   'not-deletable': 'esta mensagem não pode ser apagada daqui.',
   'too-old-to-delete':
     'passou de 2 dias, e ela pode não sumir para as outras pessoas.',
+  'not-editable':
+    'só dá para editar um texto, ou a legenda de uma foto ou vídeo.',
+  'forwarded-message': 'uma mensagem encaminhada não pode ser editada.',
+  'same-text': 'a mensagem já tem esse texto.',
+  'edited-later':
+    'ela foi editada em outro aparelho com um horário à frente do deste. Tente mais tarde.',
+  'too-old-to-edit': 'já passaram 15 minutos do envio.',
   'community-announcement-group':
     'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
   'group-not-verified':

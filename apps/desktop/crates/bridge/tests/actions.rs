@@ -72,6 +72,10 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     let here = json!({
         "command": "delete", "key": key(7), "jid": JID, "target": target, "for": "me",
     });
+    let edit = json!({
+        "command": "edit", "key": key(8), "jid": JID, "target": { "id": "M2", "fromMe": true },
+        "text": "Corrigido", "waitAckMs": 5000,
+    });
     let good = [
         send("oi"),
         with(send("oi"), "quote", target.clone()),
@@ -87,6 +91,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         ),
         everyone.clone(),
         here.clone(),
+        edit.clone(),
     ];
     for request in &good {
         assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
@@ -128,10 +133,15 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(forward.clone(), "text", json!("oi")),
         with(forward, "jid", json!("status@broadcast")),
         // Nobody deletes for others what another person wrote, or without saying for whom.
-        with(everyone.clone(), "target", target),
+        with(everyone.clone(), "target", target.clone()),
         without(everyone.clone(), "for"),
         with(everyone, "for", json!("all")),
         with(here, "waitAckMs", json!(5000)),
+        // Nor edits it, or leaves it without words.
+        with(edit.clone(), "target", target),
+        with(edit.clone(), "text", json!(" ")),
+        with(edit.clone(), "text", json!(long)),
+        without(edit, "waitAckMs"),
     ] {
         let failed = app.act(ONE, request.clone()).await.unwrap_err();
         assert_eq!(failed.fault.code(), "NOT_ALLOWED", "{request}");
