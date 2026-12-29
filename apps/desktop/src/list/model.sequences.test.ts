@@ -57,6 +57,12 @@ const step = fc.oneof(
       text: fc.constantFrom('', 'p', 'pessoa', 'pessoa 1', 'nada'),
     }),
   },
+  { weight: 2, arbitrary: fc.record({ do: fc.constant('starred' as const) }) },
+  // The star of a message goes, or comes, and the account says so.
+  {
+    weight: 3,
+    arbitrary: fc.record({ do: fc.constant('star' as const), at: fc.nat() }),
+  },
   { weight: 2, arbitrary: fc.record({ do: fc.constant('rest' as const) }) },
   {
     weight: 4,
@@ -112,6 +118,12 @@ async function play(
     .map(({ jids, name, at }) => ({ jid: jids[0]!, id: 'm0', name, at }))
     .toReversed();
   let searched: string[] = [];
+  /** Enough of the first messages for more than one page. */
+  const stars = new Set(
+    history.filter((_, index) => index % 5 < 3).map(({ jid }) => jid),
+  );
+  const starred = () =>
+    history.filter(({ jid, id }) => id === 'm0' && stars.has(jid));
   const found = (query: string) =>
     history.filter(({ name }) => name.toLowerCase().includes(query));
   const listed = (filter: Filter | null) =>
@@ -168,8 +180,8 @@ async function play(
     });
     if (command.command === 'messages')
       return chats.filter(({ jids }) => jids.includes(command.jid)).map(row);
-    if (command.command === 'search')
-      return found(command.query)
+    if (command.command === 'search' || command.command === 'starred')
+      return (command.command === 'search' ? found(command.query) : starred())
         .slice(command.offset, command.offset + command.limit)
         .map(({ jid, id, name, at }) => ({
           jid,
@@ -217,9 +229,13 @@ async function play(
     for (const item of items)
       if (item.type === 'found')
         assert.ok(
-          query && item.found.query === query,
+          model.starred
+            ? item.found.query === ''
+            : query && item.found.query === query,
           'a result of another search',
         );
+      else if (item.type === 'chat' && model.starred)
+        assert.fail('a chat among the starred messages');
       else if (item.type === 'chat' && query)
         assert.ok(item.chat.title.toLowerCase().includes(query));
   };
@@ -270,6 +286,12 @@ async function play(
         chats = chats
           .with(at, { ...chat, jids: [...chat.jids, ...other.jids] })
           .toSpliced(at + 1, 1);
+    } else if (action.do === 'starred') {
+      if (shown) model.showStarred();
+    } else if (action.do === 'star') {
+      const { jid } = history.at(-1 - (action.at % 200)) ?? {};
+      if (jid && !stars.delete(jid)) stars.add(jid);
+      model.change();
     } else if (action.do === 'change') model.change();
     else if (action.do === 'filter') model.choose(action.filter);
     else if (action.do === 'search') {
@@ -302,6 +324,16 @@ async function play(
   const compare = (when: string) => {
     assert.equal(model.problem, null);
     const query = model.searchText;
+    if (model.starred) {
+      assert.deepEqual(
+        model.items.flatMap((item) =>
+          item.type === 'found' ? [item.found.jid] : [],
+        ),
+        starred().map(({ jid }) => jid),
+        when,
+      );
+      return;
+    }
     const expected = query
       ? matching(query, listed(null))
       : listed(model.filter);

@@ -32,10 +32,28 @@
 .list > header {
   display: flex;
   flex: none;
-  flex-direction: column;
-  justify-content: center;
+  gap: var(--space);
+  align-items: center;
   height: var(--bar);
   padding: 0 calc(var(--space) * 2.5);
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  button {
+    display: flex;
+    padding: var(--space);
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: var(--text-soft);
+  }
+
+  button:hover {
+    color: var(--text);
+  }
 }
 
 .list h1 {

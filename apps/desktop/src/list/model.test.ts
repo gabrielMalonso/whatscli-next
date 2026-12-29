@@ -31,6 +31,10 @@ function setup(rows: Row[]) {
     old: false,
     /** What the page of all the chats waits for; the pinned ones do not. */
     held: Promise.resolve(),
+    /** How many messages have a star. */
+    starred: 0,
+    /** The code their read fails with. */
+    starsFail: null as string | null,
   };
   const call = async (command: ReadCommand): Promise<unknown> => {
     asked.push(
@@ -124,6 +128,18 @@ function setup(rows: Row[]) {
       return command.after
         ? []
         : [{ sequence: 4, data: { key: 'agente', messageId: agent } }];
+    if (command.command === 'starred') {
+      if (state.starsFail)
+        throw Object.assign(new Error('Demorou.'), { code: state.starsFail });
+      return Array.from({ length: state.starred }, (_, index) => ({
+        id: `s${index}`,
+        jid: index ? '3@lid' : 'g@g.us',
+        fromMe: index === 1,
+        participant: index ? null : '7@lid',
+        timestamp: 1000 - index,
+        text: `Guardada ${index}`,
+      })).slice(command.offset, command.offset + command.limit);
+    }
     return [
       { id: 'm', jid: '3@lid', fromMe: false, timestamp: 9, text: 'O farol' },
     ];
@@ -463,4 +479,148 @@ test('an old chat that comes to the end of exactly one full page shows', async (
   model.change();
   await settle();
   assert.equal(model.items.length, 101);
+});
+
+const found = (model: ListModel) =>
+  model.items.flatMap((item) => (item.type === 'found' ? [item.found] : []));
+
+test('the starred messages take the place of the chats, and open their own', async () => {
+  const { model, state, take, look } = setup(many(5));
+  state.rows[3]!.name = 'Capitão Farol';
+  state.starred = 120;
+  const hide = model.show();
+  await rest();
+  model.scrolled(300);
+  model.showStarred();
+  assert.deepEqual(texts(model), ['Carregando mensagens…']);
+  await rest();
+  await look(0, 10);
+  assert.deepEqual([found(model).length, model.scroll], [100, 0]);
+  assert.deepEqual(
+    found(model)
+      .slice(0, 3)
+      .map((one) => model.authorOf(one)),
+    ['Fada: ', 'Você: ', ''],
+  );
+  await look(90, 100);
+  assert.deepEqual([found(model).length, texts(model)], [120, []]);
+  model.pick(model.items[1]!.key);
+  assert.deepEqual(
+    [model.opened?.jid, model.opened?.title, model.opened?.messageId],
+    ['3@lid', 'Capitão Farol', 's1'],
+  );
+
+  // A search or a filter leaves them, an empty search to the same place in the list.
+  model.search('');
+  assert.deepEqual([model.starred, model.scroll], [false, 300]);
+  assert.equal(jids(model).length, 5);
+  model.showStarred();
+  model.choose('all');
+  assert.deepEqual([model.starred, model.scroll], [false, 0]);
+  model.showStarred();
+  hide();
+  take();
+  model.change();
+  await rest();
+  assert.deepEqual([model.starred, take()], [false, []]);
+});
+
+test('a change reads the starred messages again, and nobody loses their place', async () => {
+  const { model, state, look } = setup(many(5));
+  state.starred = 250;
+  model.show();
+  model.showStarred();
+  await rest();
+  await look(90, 100);
+  await look(190, 200);
+  await look(0, 250);
+  assert.equal(found(model).length, 250);
+  model.pick(model.items[240]!.key);
+  // What is on screen meanwhile is what was there, without a word about it.
+  const seen = new Set<string>();
+  model.subscribe(() => seen.add(`${model.items.length} ${model.active}`));
+  model.change();
+  model.change();
+  await rest();
+  assert.deepEqual([...seen], ['250 240']);
+
+  state.starred = 0;
+  model.change();
+  await rest();
+  assert.deepEqual(texts(model), ['Nenhuma mensagem favorita.']);
+});
+
+test('a full last page is no unfinished list, and changes do not hold the next page', async () => {
+  const { model, state, look } = setup(many(5));
+  state.starred = 100;
+  model.show();
+  model.showStarred();
+  await rest();
+  await look(90, 100);
+  assert.deepEqual(texts(model), []);
+  const seen = new Set<string>();
+  model.subscribe(() => seen.add(texts(model).join()));
+  model.change();
+  await rest();
+  assert.deepEqual([...seen], ['']);
+
+  state.starred = 350;
+  model.change();
+  await rest();
+  assert.equal(found(model).length, 350);
+
+  const other = setup(many(5));
+  other.state.starred = 350;
+  other.model.show();
+  other.model.showStarred();
+  await rest();
+  // At the end, with one more change behind each read.
+  other.model.change();
+  other.model.look(90, 100);
+  other.model.change();
+  await rest();
+  assert.equal(found(other.model).length, 200);
+});
+
+test('a read of the starred messages that fails is not the last word', async () => {
+  const { model, state, take } = setup(many(5));
+  state.starred = 2;
+  model.show();
+  model.showStarred();
+  await rest();
+  // They stay, and the problem says that they can be old.
+  state.starsFail = 'TIMEOUT';
+  model.change();
+  await rest();
+  assert.match(model.problem!, /mensagens favoritas. Demorou/);
+  assert.equal(found(model).length, 2);
+  state.starsFail = null;
+  state.starred = 1;
+  model.retry();
+  await rest();
+  assert.deepEqual([found(model).length, model.problem], [1, null]);
+
+  // One more change while the read that fails is on its way.
+  state.starsFail = 'TIMEOUT';
+  model.change();
+  state.starsFail = null;
+  state.starred = 3;
+  model.change();
+  await rest();
+  assert.deepEqual([found(model).length, model.problem], [3, null]);
+
+  // A runtime without the command hears it again only from the person.
+  state.starsFail = 'INVALID_ARGUMENT';
+  model.change();
+  await rest();
+  assert.match(model.problem!, /Atualize o runtime desta conta/);
+  take();
+  model.change();
+  await rest();
+  assert.ok(!take().includes('starred'));
+  assert.match(model.problem!, /Atualize o runtime/);
+  state.starsFail = null;
+  model.retry();
+  await rest();
+  assert.equal(model.problem, null);
 });
