@@ -120,26 +120,35 @@ textarea + scroll-bar > i {
 
 /* What is alone in it keeps its margin inside, so the strip above that drags the window too. */
 #root {
-  position: relative;
   display: flow-root;
 }
 
-/* One line under the strip, from edge to edge, over everything in the window. */
-#root:not(:empty)::before {
-  position: absolute;
-  inset: var(--strip) 0 auto;
-  z-index: 2;
-  height: var(--separator);
-  background: var(--line);
-  pointer-events: none;
-  content: '';
-}
-
 .layout {
+  position: relative;
   display: grid;
   grid-template-columns: var(--accounts-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
+}
+
+/* Under the strip and beside the accounts, over everything: the two lines meet in one corner, and
+   nothing parts the buttons of the window from what is under and beside them. */
+.layout::before,
+.layout::after {
+  position: absolute;
+  inset: var(--strip) 0 auto var(--accounts-width);
+  z-index: 2;
+  /* As the other lines, never thicker than they are with a zoom. */
+  border-top: var(--separator) solid var(--line);
+  pointer-events: none;
+  content: '';
+}
+
+.layout::after {
+  inset: var(--strip) auto 0 calc(var(--accounts-width) - var(--separator));
+  width: var(--separator);
+  border: 0;
+  background: var(--line);
 }
 
 /* At the top, clear of the text box, and never in the way of a click. */
@@ -347,13 +356,6 @@ textarea + scroll-bar > i {
 
 .bad {
   --tone: var(--bad);
-}
-
-/* On its left, on the last px of the accounts, the line that parts them from it, as high as the
-   window. */
-.place,
-.settings {
-  box-shadow: calc(-1 * var(--separator)) 0 var(--line);
 }
 
 /* What the settings cover keeps its place and size, so its scrolling stays. */
