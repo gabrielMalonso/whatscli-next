@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
@@ -19,7 +20,10 @@ import { afterEach, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { proto } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
+import { commandOf } from '../src/cli-command.js';
+import type { CommandError } from '../src/errors.js';
 import { linkExpiry } from '../src/media-keeper.js';
+import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { encrypted, image, mediaKey } from './fixtures/media-files.js';
@@ -446,7 +450,7 @@ test('media stored by a build that did not keep them is found at the start', asy
   store.close();
   const db = new DatabaseSync(join(directory, 'probe.sqlite'));
   db.exec(
-    'DROP TRIGGER media_noted_insert; DROP TRIGGER media_noted_update; DROP TABLE media_messages; DROP TABLE media_files;',
+    'DROP TRIGGER media_noted_insert; DROP TRIGGER media_changed; DROP TABLE media_messages; DROP TABLE media_files;',
   );
   db.close();
   mkdirSync(join(directory, 'media'));
@@ -482,6 +486,14 @@ test('a backup says how many kept files it leaves out', async () => {
     bytes: body('a').length,
   });
   assert.ok((result.excluded as string[]).includes('kept-media'));
+  assert.equal(result.scope, 'sqlite-only');
+  assert.equal('media' in result, false);
+  assert.equal(existsSync(join(String(result.directory), 'media')), false);
+  // Compact output, the only one there is, shows all of it.
+  assert.deepEqual(
+    formatResponse('backup', { ok: true, data: result }).data,
+    result,
+  );
 });
 
 test('the totals carry no identity, name or hash', async () => {
@@ -792,4 +804,214 @@ test('media without a link are given up without asking', async () => {
   const live = runtime({ messages: [message('a', content)] });
   await live.until({ failed: 1, queued: 0 });
   assert.deepEqual(live.asked, []);
+});
+
+const deleteAll = (
+  runtime: ReturnType<typeof createRuntime>,
+  confirmFiles: number,
+) => runtime.execute({ command: 'media', action: 'delete-all', confirmFiles });
+
+test('deleting every kept file needs their exact number, and they do not come back', async () => {
+  const first = runtime({ messages: [message('a'), message('b')] });
+  await first.until({ files: 2 });
+  writeFileSync(join(first.directory, 'media', 'notes'), 'not a kept file');
+  await assert.rejects(deleteAll(first.live, 1), (error: CommandError) => {
+    assert.equal(error.code, 'PRECONDITION_FAILED');
+    assert.deepEqual(error.details, { reason: 'confirm-files', files: 2 });
+    return true;
+  });
+  await first.until({ files: 2, keeping: true });
+  const result = (await deleteAll(first.live, 2)) as Record<string, unknown>;
+  assert.equal(result.deletedFiles, 2);
+  assert.equal(result.deletedBytes, body('a').length * 2);
+  await first.until({ files: 0, bytes: 0, deleted: 2, keeping: false });
+  assert.equal(existsSync(kept(first.directory, body('a'))), false);
+  const away = join(first.directory, 'media-deleted');
+  const [folder] = readdirSync(away);
+  assert.deepEqual(readdirSync(join(away, folder!)), ['notes']);
+  // The messages stay, and WhatsApp still has the file.
+  assert.equal(await first.download('a'), body('a'));
+  await first.close();
+
+  const live = runtime({ directory: first.directory });
+  await live.live.execute({ command: 'media', action: 'on' });
+  live.receive(message('c'));
+  await live.until({ files: 1, deleted: 2, queued: 0 });
+  assert.deepEqual(live.asked, ['c']);
+});
+
+test('a file on its way when everything is deleted is not kept', async () => {
+  let release = () => {};
+  const live = runtime({
+    messages: [message('a')],
+    answer: () =>
+      new Promise((resolve) => (release = () => resolve(undefined))),
+  });
+  await settled(() => live.asked.length === 1);
+  const download = live.download('a');
+  await settled(() => live.asked.length === 2);
+  await deleteAll(live.live, 0);
+  release();
+  assert.equal(await download, body('a'));
+  await live.until({ files: 0, keeping: false });
+  assert.equal(existsSync(kept(live.directory, body('a'))), false);
+});
+
+test('a deletion that failed ends later, and never takes what was kept after it', async () => {
+  const first = runtime({ messages: [message('a'), message('b')] });
+  await first.until({ files: 2 });
+  // A folder in place of a file cannot be unlinked; the other file goes all the same.
+  const path = kept(first.directory, body('a'));
+  rmSync(path);
+  mkdirSync(path);
+  writeFileSync(join(path, 'inside'), '');
+  await assert.rejects(deleteAll(first.live, 2), (error: CommandError) => {
+    assert.equal(error.code, 'LOCAL_STATE');
+    assert.ok(!error.message.includes(first.directory));
+    return true;
+  });
+  const away = join(first.directory, 'media-deleted');
+  const left = () =>
+    readdirSync(away, { recursive: true, withFileTypes: true })
+      .filter((entry) => /^[0-9a-f]{64}$/.test(entry.name))
+      .map((entry) => entry.name);
+  assert.deepEqual(left(), [digest(body('a')).digest('hex')]);
+  await first.live.execute({ command: 'media', action: 'on' });
+  first.receive(message('precious'));
+  await first.until({ files: 1 });
+  const copy = join(temporary(), 'copy');
+  await first.live.execute({ command: 'backup', path: copy, withMedia: true });
+  await first.close();
+  const obstacle = readdirSync(away)[0]!;
+  rmSync(join(away, obstacle, left()[0]!.slice(0, 2), left()[0]!, 'inside'));
+  rmSync(join(away, obstacle, left()[0]!.slice(0, 2), left()[0]!), {
+    recursive: true,
+  });
+
+  for (const directory of [first.directory, copy]) {
+    if (directory === copy) rmSync(join(copy, 'backup.pending.json'));
+    const live = runtime({ directory, connect: false });
+    await delay(50);
+    await live.until({ files: 1 });
+    assert.equal(await live.download('precious'), body('precious'));
+    await live.close();
+  }
+  assert.equal(existsSync(away), false);
+});
+
+test('a deleted file does not come back with a new link', async () => {
+  const live = runtime({ messages: [message('a')] });
+  await live.until({ files: 1 });
+  await deleteAll(live.live, 1);
+  await live.live.execute({ command: 'media', action: 'on' });
+  live.events.emit('messages.update', [
+    { key: message('a').key, update: { message: picture('new-link') } },
+  ]);
+  await delay(30);
+  await live.until({ files: 0, deleted: 1, queued: 0 });
+  assert.deepEqual(live.asked, ['a']);
+});
+
+test('a backup whose directory goes away during the copy is not complete', async () => {
+  const names = Array.from({ length: 30 }, (_, index) => `many-${index}`);
+  const live = runtime({ messages: names.map((name) => message(name)) });
+  await live.until({ files: 30 });
+  const directory = join(temporary(), 'copy');
+  const work = live.live.execute({
+    command: 'backup',
+    path: directory,
+    withMedia: true,
+  });
+  const refused = assert.rejects(work, /did not complete/);
+  while (!existsSync(join(directory, 'media'))) await delay(0);
+  renameSync(directory, `${directory}-moved`);
+  await refused;
+  assert.equal(existsSync(join(directory, 'backup.json')), false);
+});
+
+test('a backup with media has a checked copy of each file, and restores whole', async () => {
+  const live = runtime({
+    messages: [message('a'), message('b'), message('c')],
+  });
+  await live.until({ files: 3 });
+  // One unreadable and one damaged: the backup says so instead of failing.
+  rmSync(kept(live.directory, body('b')));
+  mkdirSync(kept(live.directory, body('b')));
+  writeFileSync(kept(live.directory, body('c')), 'damaged');
+  const directory = join(temporary(), 'copy');
+  const run = () =>
+    live.live.execute({ command: 'backup', path: directory, withMedia: true });
+  live.state.free = 1024 ** 3;
+  await assert.rejects(run(), /free disk space/);
+  assert.equal(existsSync(directory), false);
+  live.state.free = 100 * 1024 ** 3;
+  const result = (await run()) as Record<string, unknown>;
+  assert.equal(result.scope, 'sqlite-and-media');
+  const bytes = body('a').length;
+  assert.deepEqual(result.media, { files: 1, bytes });
+  assert.deepEqual(result.mediaNotIncluded, { files: 2, bytes: bytes * 2 });
+  assert.ok(!(result.excluded as string[]).includes('kept-media'));
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(directory, 'backup.json'), 'utf8')),
+    result,
+  );
+  const copy = kept(directory, body('a'));
+  assert.equal(readFileSync(copy, 'utf8'), body('a'));
+  assert.equal(statSync(copy).mode & 0o777, 0o600);
+  assert.equal(existsSync(kept(directory, body('c'))), false);
+  await live.close();
+
+  const target = join(temporary(), 'recovered');
+  const guide = readFileSync('docs/operations/backup.md', 'utf8');
+  const script = /<<'JS'\n([\s\S]*?)\nJS\n/.exec(guide)![1]!;
+  const node = (...args: string[]) =>
+    execFileSync(process.execPath, ['--input-type=module', '-', ...args], {
+      input: script,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  node(directory, target);
+  const restored = runtime({ directory: target, connect: false });
+  assert.equal(await restored.download('a'), body('a'));
+  // A copy that went bad is refused.
+  writeFileSync(copy, 'damaged');
+  assert.throws(() => node(directory, join(temporary(), 'other')), /mismatch/);
+});
+
+test('a stop ends a backup with media, which stays incomplete', async () => {
+  const live = runtime({ messages: [message('a')] });
+  await live.until({ files: 1 });
+  const directory = join(temporary(), 'copy');
+  const work = live.live.execute({
+    command: 'backup',
+    path: directory,
+    withMedia: true,
+  });
+  const refused = assert.rejects(work, /did not complete/);
+  await assert.rejects(deleteAll(live.live, 1), /backup is copying/);
+  await live.close();
+  await refused;
+  assert.equal(existsSync(join(directory, 'backup.json')), false);
+});
+
+test('the command line passes the number to delete as it was written, or refuses', () => {
+  const words = ['media', 'delete-all'];
+  assert.deepEqual(commandOf('media', words, { 'confirm-files': '97' }), {
+    command: 'media',
+    action: 'delete-all',
+    confirmFiles: 97,
+  });
+  for (const value of [undefined, '', '-1', '1.5', 'all'])
+    assert.throws(
+      () =>
+        commandOf(
+          'media',
+          words,
+          value === undefined ? {} : { 'confirm-files': value },
+        ),
+      /requires --confirm-files/,
+    );
+  assert.deepEqual(
+    commandOf('backup', ['backup'], { out: '/x', 'with-media': true }),
+    { command: 'backup', path: '/x', withMedia: true },
+  );
 });
