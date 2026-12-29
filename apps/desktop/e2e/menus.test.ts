@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  findChat,
   draft,
   lastRow,
   newestOwn,
@@ -125,7 +126,7 @@ scenario(
     await page.resize(960, 900);
     const [account] = world.accounts;
     const openMenu = async () =>
-      page.rightClick(await page.find('option', /^Dona Marmota/));
+      page.rightClick(await findChat(page, /^Dona Marmota/));
     await openMenu();
     await page.find('menuitem', 'Marcar como lida');
     await account.receive('Dona', 'Espere');
@@ -152,7 +153,7 @@ scenario(
     const page = await world.open();
     await page.resize(960, 900);
     const [account] = world.accounts;
-    const row = () => page.find('option', /^Dona Marmota/);
+    const row = () => findChat(page, /^Dona Marmota/);
     /** What stands at the end of the first line of the row. */
     const button = async (label: string) => {
       await page.hover(await row());
@@ -180,7 +181,7 @@ scenario(
     const read = await button('Marcar como lida');
     assert.equal(await wide(), before, 'the second line gets no shorter');
     // The name of the row, for a screen reader, keeps the time.
-    await page.find('option', /^Dona Marmota \d\d:\d\d /);
+    await findChat(page, /^Dona Marmota \d\d:\d\d /);
     await page.clickOn(read);
     await page.see('Conversa marcada como lida');
     assert.deepEqual(await page.all('region', 'Dona Marmota'), []);
@@ -201,8 +202,17 @@ scenario(
         ),
       );
     });
-    await page.press('Tab');
-    await page.press('Tab');
+    // They come with the next frame, and before it Tab would pass them by.
+    await until('its buttons', () =>
+      page.run(
+        () =>
+          document
+            .querySelector('.row.active .acts button')
+            ?.checkVisibility({ visibilityProperty: true }) === true,
+      ),
+    );
+    // After "Adiar" and "Marcar como lida".
+    for (let count = 0; count < 3; count++) await page.press('Tab');
     await page.press('Enter');
     await page.see('Conversa arquivada');
     await page.gone('option', /^Dona Marmota/);
@@ -261,7 +271,7 @@ scenario(
     await seesLast(page, 'Mensagem apagada');
     // Neither in the chat nor in the list has it ticks.
     assert.ok(!(await lastRow(page))!.tick);
-    await page.find('option', /^Capitão Cenoura \d\d:\d\d Mensagem apagada/);
+    await findChat(page, /^Capitão Cenoura \d\d:\d\d Mensagem apagada/);
     const chat = '12025550103@s.whatsapp.net';
     assert.deepEqual(deletions(), [[chat, 'everyone']]);
 

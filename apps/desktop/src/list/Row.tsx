@@ -8,6 +8,7 @@ import { unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
+import { Files, Sign } from './Signs.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { ListModel, Opened } from './model.ts';
@@ -77,6 +78,7 @@ export function Chat({
   number,
   opened,
   waiting,
+  whose,
 }: {
   chat: ChatRow;
   part: Part;
@@ -89,6 +91,8 @@ export function Chat({
   opened: Opened | null;
   /** The person waits for an answer. */
   waiting: boolean;
+  /** The account, in a list of several: on a line of its own, which then has the marks too. */
+  whose: ReactNode;
 }) {
   const { jid, title, named } = chat;
   const line = model.previewOf(chat);
@@ -115,6 +119,27 @@ export function Chat({
   const open = !!opened && chat.jids.includes(opened.jid);
   const draft = open ? null : left;
   const unread = chat.unread === true;
+  const marks = (waiting ||
+    until !== null ||
+    back ||
+    line.files ||
+    line.agent ||
+    chat.pinnedAt !== null ||
+    muted ||
+    unread) && (
+    <span className="marks">
+      {waiting && <Wait since={chat.saidAt!} />}
+      {until !== null && <Sign icon="clock" label="Adiada" tone="snoozed" />}
+      {back && <Sign icon="clock" label="De volta" tone="returned" />}
+      {line.files && <Files files={line.files} />}
+      {line.agent && (
+        <Sign icon="agent" label="Enviada por um agente" tone="agent" />
+      )}
+      {chat.pinnedAt !== null && <Sign icon="pin" label="Fixada" />}
+      {muted && <Sign icon="muted" label="Silenciada" />}
+      {unread && <UnreadMark messages={chat.unreadMessages} />}
+    </span>
+  );
   return (
     <>
       <Avatar account={account.account} jid={jid} name={named ? title : null} />
@@ -134,48 +159,43 @@ export function Chat({
           </time>
         </span>
       </span>
-      {(recorded || refused) && !open ? (
-        <span className="preview">
-          <span className={refused ? 'draft bad' : 'draft'}>
-            {refused ? 'Não enviada:' : 'Rascunho:'}
+      <span className="said">
+        {(recorded || refused) && !open ? (
+          <span className="preview">
+            <span>
+              <span className={refused ? 'draft bad' : 'draft'}>
+                {refused ? 'Não enviada:' : 'Rascunho:'}
+              </span>{' '}
+              <Icon name="audio" />
+              <bdi>Áudio</bdi>
+            </span>
           </span>
-          <Icon name="audio" />
-          <bdi>Áudio</bdi>
-        </span>
-      ) : draft ? (
-        <span className="preview">
-          <span className={draft.refused ? 'draft bad' : 'draft'}>
-            {draft.refused ? 'Não enviada:' : 'Rascunho:'}
+        ) : draft ? (
+          <span className="preview">
+            <span>
+              <span className={draft.refused ? 'draft bad' : 'draft'}>
+                {draft.refused ? 'Não enviada:' : 'Rascunho:'}
+              </span>{' '}
+              <bdi>{oneLine(draft.text)}</bdi>
+            </span>
           </span>
-          <bdi>{oneLine(draft.text)}</bdi>
-        </span>
-      ) : (
-        <span className={line.note ? 'preview note-text' : 'preview'}>
-          {line.agent && (
-            <Icon name="agent" label="Enviada por um agente" tone="agent" />
-          )}
-          <Tick status={tickOf(line.status, jid, account.readReceipts)} />
-          {line.icon && <Icon name={line.icon} />}
-          <bdi>
-            <Spans spans={line.text} />
-          </bdi>
-        </span>
-      )}
-      {(waiting ||
-        unread ||
-        muted ||
-        until !== null ||
-        back ||
-        chat.pinnedAt !== null) && (
-        <span className="marks">
-          {waiting && <Wait since={chat.saidAt!} />}
-          {until !== null && (
-            <Icon name="clock" label="Adiada" tone="snoozed" />
-          )}
-          {back && <Icon name="clock" label="De volta" tone="returned" />}
-          {muted && <Icon name="muted" label="Silenciada" />}
-          {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
-          {unread && <UnreadMark messages={chat.unreadMessages} />}
+        ) : (
+          <span className={line.note ? 'preview note-text' : 'preview'}>
+            <span>
+              <Tick status={tickOf(line.status, jid, account.readReceipts)} />
+              {line.icon && <Icon name={line.icon} />}
+              <bdi>
+                <Spans spans={line.text} />
+              </bdi>
+            </span>
+          </span>
+        )}
+        {!whose && marks}
+      </span>
+      {whose && (
+        <span className="last-line">
+          {whose}
+          {marks}
         </span>
       )}
     </>

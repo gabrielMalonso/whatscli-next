@@ -110,6 +110,16 @@ pub fn wide() -> Value {
     })
 }
 
+/// Makes photos without words of these messages.
+pub fn photos(messages: &mut [Value]) {
+    for message in messages {
+        message["text"] = Value::Null;
+        for (field, value) in wide().as_object().into_iter().flatten() {
+            message[field] = value.clone();
+        }
+    }
+}
+
 pub fn sticker() -> Value {
     json!({
         "contentType": "stickerMessage",

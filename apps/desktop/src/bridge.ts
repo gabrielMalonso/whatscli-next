@@ -31,7 +31,8 @@ export type ReadCommand =
       command: 'chats';
       limit: number;
       offset: number;
-      include?: ('contact' | 'last-message')[];
+      /** `last-message-text` also says what it has. An older runtime refuses it as wrong. */
+      include?: ('contact' | 'last-message' | 'last-message-text')[];
       unread?: boolean | 'unknown' | 'not-true';
       archived?: boolean | 'unknown' | 'not-true';
       /** Only chats where a person wrote. An older runtime ignores it. */

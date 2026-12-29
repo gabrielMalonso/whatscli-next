@@ -4,10 +4,10 @@ import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
-/** What has an outline that a person sees. */
+/** What has an outline that a person sees, besides the chosen account, which always has one. */
 const outlined = (page: Page): Promise<string[]> =>
   page.run(() =>
-    [...document.querySelectorAll('body *')]
+    [...document.querySelectorAll('body *:not(.tile)')]
       .filter((element) => {
         const { outlineStyle, outlineWidth, outlineColor } =
           getComputedStyle(element);

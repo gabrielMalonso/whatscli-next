@@ -44,7 +44,7 @@ const groups: Group[] = [
     chat: 'Baronesa Abacate',
     actions: [
       { icon: 'archive', label: 'Arquivar', run: () => {} },
-      { icon: 'opened', label: 'Marcar como não lida', run: () => {} },
+      { icon: 'unread', label: 'Marcar como não lida', run: () => {} },
     ],
   },
   {

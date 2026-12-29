@@ -39,7 +39,13 @@ export type ChatRow = {
   shownAt: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
   latestIncoming: string | null | undefined;
-  last: { id: string; fromMe: boolean; contentType: string | null };
+  last: {
+    id: string;
+    fromMe: boolean;
+    contentType: string | null;
+    /** The message with the start of its text, or null when the runtime does not say it. */
+    said: Record<string, unknown> | null;
+  };
 };
 
 /** What tells two chats of the same name apart. */
@@ -159,6 +165,7 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
       id,
       fromMe: last.fromMe === true,
       contentType,
+      said: last.text === undefined ? null : last,
     },
   };
 }

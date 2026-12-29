@@ -43,12 +43,10 @@ const paths = {
   attach:
     'M16 6l-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551',
   copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-10a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
-  // These two are ours, chosen by the owner, and not of Lucide: the mark that the list has for an
-  // unread chat, which `Icon` fills in the color of the app, or a check in its place.
-  opened:
-    'M9.5 4h5a5.5 5.5 0 0 1 5.5 5.5v5a5.5 5.5 0 0 1-5.5 5.5h-5A5.5 5.5 0 0 1 4 14.5v-5A5.5 5.5 0 0 1 9.5 4zM8.5 12.3l2.5 2.5 4.7-5',
-  unopened:
-    'M9.5 4h5a5.5 5.5 0 0 1 5.5 5.5v5a5.5 5.5 0 0 1-5.5 5.5h-5A5.5 5.5 0 0 1 4 14.5v-5A5.5 5.5 0 0 1 9.5 4z',
+  // The owner chose the eye for what marks a chat as read, and the crossed one for the reverse.
+  read: 'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  unread:
+    'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20',
   unarchive:
     'M12 13v8M20 8v11a2 2 0 0 1-2 2h-2M4 8v11a2 2 0 0 0 2 2h2M9 16l3-3 3 3M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-18a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z',
   trash:
@@ -108,16 +106,6 @@ export function Icon({
         : { 'aria-hidden': true })}
     >
       <path d={paths[name]} />
-      {name === 'unopened' && (
-        <rect
-          className="dot"
-          x="8.3"
-          y="8.3"
-          width="7.4"
-          height="7.4"
-          rx="2.4"
-        />
-      )}
     </svg>
   );
 }

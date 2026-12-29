@@ -7,7 +7,7 @@ They are for all the accounts together, only in this app, on this computer. Noth
 | Section          | What it has                                                                                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Aparência**    | [The colors](#a-color-for-each-account), among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue                               |
-| **Lista**        | Comfortable or compact rows                                                                                                                                            |
+| **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                               |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                 |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play |
 | **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below                                                            |

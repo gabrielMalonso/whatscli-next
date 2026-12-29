@@ -16,16 +16,16 @@ async function hasButtons(
   name: RegExp,
   clock: string,
 ): Promise<void> {
-  await page.hover(await page.find('option', name));
+  await page.hover(await findChat(page, name));
   await until('the buttons beside the clock', async () =>
     page.run(
       (row, clock) => {
         const element = row as unknown as HTMLElement;
         const mark = element.querySelector(`[aria-label="${clock}"]`);
         const buttons = [...element.querySelectorAll('.acts button')];
-        if (!mark?.checkVisibility() || buttons.length !== 2) return false;
+        if (!mark?.checkVisibility() || buttons.length !== 4) return false;
         const { top, left, right, height } = mark.getBoundingClientRect();
-        // Nothing lies over any part of it, such as the arrow of the menu.
+        // Nothing lies over any part of it.
         for (const x of [left + 1, right - 1])
           if (
             !document.elementFromPoint(x, top + height / 2)?.closest('.marks')
@@ -33,11 +33,11 @@ async function hasButtons(
             return false;
         return buttons.every(
           (button) =>
-            button.checkVisibility() &&
+            getComputedStyle(button).visibility === 'visible' &&
             button.getBoundingClientRect().bottom <= top + 1,
         );
       },
-      await page.find('option', name),
+      await findChat(page, name),
       clock,
     ),
   );
@@ -50,7 +50,7 @@ scenario(
     const [account] = world.accounts;
     await page.resize(960, 900);
     const choose = async (...items: (string | RegExp)[]) => {
-      await page.rightClick(await page.find('option', /^Dona Marmota/));
+      await page.rightClick(await findChat(page, /^Dona Marmota/));
       for (const item of items) await page.click('menuitem', item);
     };
     const kept = () =>
@@ -72,7 +72,7 @@ scenario(
     assert.ok(!/Marmota/.test(readFileSync(world.snoozed, 'utf8')));
 
     await page.click('button', 'Desfazer');
-    await page.find('option', /^Dona Marmota/);
+    await findChat(page, /^Dona Marmota/);
     await page.gone('button', away);
 
     // Open, it says when each one comes back.
@@ -92,10 +92,43 @@ scenario(
     await page.gone('button', away);
     assert.deepEqual(kept(), []);
 
-    // It is found meanwhile, and in the list of all the accounts it is away too.
+    // The buttons of a row go below the bar, like the row.
     await choose('Adiar', /^Amanhã/);
+    // Closed, it leaves more of the list.
+    await page.click('button', away);
+    await page.gone('group', 'Adiadas');
+    await page.resize(960, 480);
+    await page.run(() =>
+      document.querySelector<HTMLElement>('#chats')!.focus(),
+    );
+    await until('a chat reached further down', async () => {
+      await page.press('ArrowDown');
+      return page.run(
+        () => document.querySelector('.away')!.parentElement!.scrollTop > 100,
+      );
+    });
+    const over = await page.run(() => {
+      const bar = document.querySelector('.away > button')!;
+      const buttons = document.querySelector('.reached > .acts')!;
+      const middle = (element: Element) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { x: (left + right) / 2, y: (top + bottom) / 2 };
+      };
+      bar.closest('.away')!.parentElement!.scrollTop +=
+        middle(buttons).y - middle(bar).y;
+      const { x, y } = middle(buttons);
+      return {
+        apart: Math.abs(y - middle(bar).y),
+        bar: !!document.elementFromPoint(x, y)?.closest('.away'),
+      };
+    });
+    assert.ok(over.apart < 2, 'the buttons are where the bar is');
+    assert.ok(over.bar, 'the bar is over them');
+    await page.resize(960, 900);
+
+    // It is found meanwhile, and in the list of all the accounts it is away too.
     await search(page, 'marmota');
-    await page.find('option', /^Dona Marmota .*Adiada/);
+    await findChat(page, /^Dona Marmota .*Adiada/);
     await page.press('Escape');
     await chooseAccount(page, 'Todas as contas');
     await page.find('button', away);
@@ -118,7 +151,7 @@ scenario(
     let page = await world.open();
     await page.resize(960, 900);
     const old = /^Capitão Cenoura/;
-    await page.rightClick(await page.find('option', old));
+    await page.rightClick(await findChat(page, old));
     await page.click('menuitem', 'Adiar');
     await page.click('menuitem', /^Daqui a 1 hora/);
     await page.gone('option', old);
@@ -132,6 +165,7 @@ scenario(
       snoozed[0]!.until = Date.now() - 60_000;
       writeFileSync(world.snoozed, JSON.stringify({ snoozed }));
     });
+    await page.resize(960, 900);
     // The name says the clock only when it is on screen.
     await page.find(
       'option',

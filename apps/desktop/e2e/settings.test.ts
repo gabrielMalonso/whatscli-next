@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import {
+  findChat,
   chooseAccount,
   draft,
   fits,
@@ -85,11 +86,11 @@ scenario(
         selector,
       );
     const tall = await height();
-    await page.rightClick(await page.find('option', /^Clube do Balão/));
+    await page.rightClick(await findChat(page, /^Clube do Balão/));
     await page.click('menuitem', 'Silenciar notificações');
     await page.find('radio', '8 horas');
     await page.press('Enter');
-    await page.find('option', /^Clube do Balão .*Silenciada/);
+    await findChat(page, /^Clube do Balão .*Silenciada/);
 
     await page.click('button', 'Configurações');
     const green = await colorOf('.sample .own');
@@ -120,7 +121,7 @@ scenario(
     await keeps('reduceNoise', true);
 
     await page.press('Escape');
-    await page.find('option', /^Clube do Balão/);
+    await findChat(page, /^Clube do Balão/);
     assert.deepEqual(await page.all('option', /Silenciada/), []);
     await until('lower rows', async () => (await height()) < tall);
     // Nothing of a chat is in the file, and no runtime heard of it.
@@ -238,7 +239,7 @@ scenario(
     ] as const) {
       await page.click(
         'option',
-        new RegExp(`^Vera dos Dois Balcões .*${name}$`),
+        new RegExp(`^Vera dos Dois Balcões .*${name}\\b`),
       );
       await until(
         `the color of ${name}`,

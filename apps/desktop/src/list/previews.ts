@@ -46,8 +46,26 @@ export type Latest = {
   last: string | null;
   message: Brief | null;
   reaction: Reaction | null;
+  /** The files that a person sent since the last own message. */
+  files: Files | null;
+};
+/** `more` when there can be others from before what was read. */
+export type Files = {
+  counts: Partial<Record<FileIcon, number>>;
+  more: boolean;
+};
+type FileIcon = Extract<MediaIcon, 'image' | 'video' | 'audio' | 'file'>;
+/** Of each type that counts: a sticker is no photo. */
+const fileTypes: Record<string, FileIcon> = {
+  imageMessage: 'image',
+  videoMessage: 'video',
+  ptvMessage: 'video',
+  audioMessage: 'audio',
+  documentMessage: 'file',
 };
 
+/** Messages read of each chat. */
+export const latestRead = 20;
 const kept = 300;
 
 function readBrief(value: unknown): Brief {
@@ -157,6 +175,7 @@ function latestReaction(
   };
 }
 
+const isGroup = ({ jid }: ChatRow): boolean => jid.endsWith('@g.us');
 const isDeletedHere = (row: Record<string, unknown> | undefined): boolean =>
   record(row?.deletion)?.source === deletedHere;
 
@@ -165,6 +184,30 @@ const isShown = (row: Record<string, unknown>): boolean => {
   const kind = kindOf(readMessages([row], '')[0]!);
   return kind === 'normal' || kind === 'waiting';
 };
+
+/** Only in a direct chat: in a group, which many only read, most rows would have some. */
+function filesOf(
+  rows: readonly Record<string, unknown>[],
+  chat: ChatRow,
+  /** What the row says anyway. */
+  shown: Brief | null,
+): Files | null {
+  if (isGroup(chat)) return null;
+  const messages = rows.filter(isShown);
+  const own = messages.findIndex(({ fromMe }) => fromMe === true);
+  const counts: Files['counts'] = {};
+  const since = messages.slice(0, own < 0 ? undefined : own);
+  const found = since.filter((row) => {
+    const type = text(row.contentType);
+    const icon = type === null ? undefined : fileTypes[type];
+    if (!icon || record(row.deletion)?.source) return false;
+    counts[icon] = (counts[icon] ?? 0) + 1;
+    return true;
+  });
+  if (!found.length || (found.length === 1 && found[0]!.id === shown?.id))
+    return null;
+  return { counts, more: own < 0 && rows.length >= latestRead };
+}
 
 /** Reads a chat's newest messages, newest first. */
 export function readLatest(data: unknown, chat: ChatRow): Latest {
@@ -178,11 +221,14 @@ export function readLatest(data: unknown, chat: ChatRow): Latest {
   const gone = isDeletedHere(rows[last]);
   const message = gone ? rows.slice(last).find(isShown) : rows[last];
   const reaction = latestReaction(rows, chat);
+  const brief = message ? readBrief(message) : null;
+  // It can be one to the message that is gone.
+  const known = gone && !reaction?.target ? null : reaction;
   return {
     last: chat.last.id,
-    message: message ? readBrief(message) : null,
-    // It can be one to the message that is gone.
-    reaction: gone && !reaction?.target ? null : reaction,
+    message: brief,
+    reaction: known,
+    files: filesOf(rows, chat, known ? null : brief),
   };
 }
 
@@ -207,7 +253,21 @@ export type Preview = {
   /** Said by the app, not by the message. */
   note: boolean;
   text: Span[];
+  files: Files | null;
 };
+
+/** The last message as the list of chats has it: without who wrote it, or its ticks. */
+function listed({ last }: ChatRow): Brief | null {
+  if (
+    !last.said ||
+    // One without a type is unknown, a pin can be an unpin, and one deleted only here is not shown.
+    (last.contentType === null && !record(last.said.deletion)?.source) ||
+    last.contentType === pinType ||
+    isDeletedHere(last.said)
+  )
+    return null;
+  return readBrief(last.said);
+}
 
 export function preview(
   chat: ChatRow,
@@ -215,7 +275,7 @@ export function preview(
   personName: (jid: string) => string,
   isAgent: (id: string) => boolean,
 ): Preview {
-  const group = chat.jid.endsWith('@g.us');
+  const group = isGroup(chat);
   const reaction = latest?.reaction;
   const line: Preview = {
     agent: false,
@@ -223,6 +283,7 @@ export function preview(
     icon: null,
     note: false,
     text: [],
+    files: latest?.files ?? null,
   };
   if (reaction) {
     const { fromMe, participant, emoji, target } = reaction;
@@ -247,7 +308,7 @@ export function preview(
       : [{ text: say('atualizou uma reação') }];
     return line;
   }
-  const message = latest?.last === chat.last.id ? latest.message : null;
+  const message = latest?.last === chat.last.id ? latest.message : listed(chat);
   if (chat.last.contentType === pinType) {
     // Until it is read, it can also be an unpin, which an older runtime lists too.
     if (!message) return line;
@@ -279,3 +340,48 @@ export function preview(
   line.text = [...author, ...spansOf(message, personName)];
   return line;
 }
+
+/** What a row says, for its height: how many icons come first, and the words after them. */
+export type Saying = { icons: number; text: readonly Span[] };
+/** More than fits in one line, and no more than the list of chats has of a text. */
+const enough = 140;
+/**
+ * The start of `preview`, with a name of the usual length for each person. A name is read later
+ * than the message, or changes, and the list must not move for it.
+ */
+export function saying(
+  chat: ChatRow,
+  latest: Latest | undefined,
+): Saying | null {
+  const line = preview(
+    chat,
+    latest,
+    () => 'Francisco de Tal',
+    () => false,
+  );
+  if (!line.text.length) return null;
+  const message = latest?.last === chat.last.id ? latest.message : null;
+  // The list of chats does not say who wrote it.
+  const author =
+    !message && !latest?.reaction && !chat.last.fromMe && isGroup(chat)
+      ? [{ text: 'Francisco: ' }]
+      : [];
+  const tick = chat.last.fromMe && !latest?.reaction;
+  let left = enough;
+  const start = [...author, ...line.text].flatMap((span) => {
+    const text = span.text.slice(0, left);
+    left -= text.length;
+    return text ? [{ ...span, text }] : [];
+  });
+  return {
+    icons: (line.icon ? 1 : 0) + (tick ? 1 : 0),
+    text: start,
+  };
+}
+export const sameSaying = (one: Saying | null, other: Saying | null): boolean =>
+  one?.icons === other?.icons &&
+  one?.text.length === other?.text.length &&
+  (one?.text ?? []).every(
+    ({ text, style }, index) =>
+      other!.text[index]!.text === text && other!.text[index]!.style === style,
+  );

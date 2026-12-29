@@ -13,6 +13,11 @@ pub(crate) fn includes(request: &Value, what: &str) -> bool {
     include.is_some_and(|include| include.iter().any(|one| one == what))
 }
 
+/// Whether an older runtime refuses to include what this asks for.
+pub(crate) fn is_newer(request: &Value) -> bool {
+    includes(request, "receipt-people") || includes(request, "last-message-text")
+}
+
 impl World {
     /// One page of the chats that the request's filters keep, newest first,
     /// or the last one pinned first.
@@ -50,7 +55,9 @@ impl World {
                 if includes("contact") {
                     row["contact"] = chat.contact.clone();
                 }
-                if includes("last-message") {
+                if includes("last-message-text") {
+                    row["lastMessage"] = self.active(chat).last_text();
+                } else if includes("last-message") {
                     row["lastMessage"] = self.active(chat).last_message();
                 }
                 row
@@ -250,18 +257,46 @@ impl Chat {
         row
     }
 
-    pub(crate) fn last_message(&self) -> Value {
+    fn last(&self) -> Option<&Value> {
         self.messages
             .iter()
             .find(|message| message["stubType"].is_null() && pins(message) != Some(false))
-            .map_or(Value::Null, |message| {
-                json!({
-                    "id": message["id"],
-                    "fromMe": message["fromMe"],
-                    "timestamp": message["timestamp"],
-                    "contentType": message["contentType"],
-                })
+    }
+
+    /// The last message with the start of its text, or with why it has none.
+    fn last_text(&self) -> Value {
+        const KEPT: usize = 160;
+        let mut last = self.last_message();
+        let Some(message) = self.last() else {
+            return last;
+        };
+        // Not the caption of what is seen once, nor an empty one.
+        let text = message["text"]
+            .as_str()
+            .filter(|text| !text.is_empty() && message["media"]["viewOnce"] != true);
+        last["text"] = text
+            .map(|text| text.chars().take(KEPT).collect::<String>())
+            .into();
+        if text.is_some_and(|text| text.chars().count() > KEPT) {
+            last["textTruncated"] = json!(true);
+        }
+        if message["mentions"].is_array() {
+            last["mentions"] = message["mentions"].clone();
+        }
+        last["deletion"] = message["deletion"].clone();
+        last["media"] = message["media"].clone();
+        last
+    }
+
+    pub(crate) fn last_message(&self) -> Value {
+        self.last().map_or(Value::Null, |message| {
+            json!({
+                "id": message["id"],
+                "fromMe": message["fromMe"],
+                "timestamp": message["timestamp"],
+                "contentType": message["contentType"],
             })
+        })
     }
 
     /// Whether a person wrote something here, as WhatsApp Web lists chats.

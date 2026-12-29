@@ -9,11 +9,6 @@
   stroke-width: 2;
 }
 
-.icon .dot {
-  fill: var(--main);
-  stroke: none;
-}
-
 .icon.read {
   color: var(--read);
 }
@@ -239,35 +234,6 @@
   font-size: var(--font-size-small);
 }
 
-/* Over the end of the row and its mark, only while pointing at it. */
-.row .more {
-  position: absolute;
-  right: calc(var(--space) / 2);
-  top: 50%;
-  display: flex;
-  padding: calc(var(--space) / 2);
-  border: 0;
-  border-radius: var(--radius-small);
-  background: var(--surface);
-  color: var(--text);
-  opacity: 0;
-}
-
-/* The words of a row that says its account begin higher. */
-.row:has(> .whose) .more {
-  top: auto;
-  bottom: var(--space);
-}
-
-.row:hover .more {
-  opacity: 1;
-}
-
-/* It leaves in sight the clock of a chat that was put off or came back. */
-.row:hover:not(:has(> .whose)) > .marks:has(> .snoozed, > .returned) {
-  margin-right: calc(var(--icon) + var(--space));
-}
-
 /* Closer to its block than to the one above. */
 .heading {
   align-items: flex-end;
@@ -285,7 +251,11 @@
 }
 
 .row {
+  /* The color of the row, also behind its buttons. */
+  --under: var(--pane);
+
   position: absolute;
+  background: var(--under);
   right: 0;
   left: 0;
   /* Its place is inside the border of the block, which counts in the height of the rows. */
@@ -323,33 +293,44 @@
   column-gap: calc(var(--space) * 1.5);
 }
 
-/* Last, below the preview or the found message. */
+/* Below what a chat says: its account, and its marks, which stay whole. */
+.last-line {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: calc(var(--space) * 1.25);
+  align-items: center;
+  min-width: 0;
+  height: var(--row-whose);
+
+  .whose {
+    flex: 1;
+    overflow: hidden;
+  }
+}
+
+/* Last, below the found message. */
 .row > .whose {
   grid-column: 1 / -1;
   height: var(--row-whose);
-}
-
-.row:has(> .avatar) > .whose {
-  grid-column: 2 / -1;
 }
 
 .row > .avatar {
   align-self: center;
 }
 
-.row:has(> .whose) > .avatar {
+.row:has(> .last-line) > .avatar {
   grid-row: 1 / 4;
 }
 
 .row:hover {
-  background-color: var(--hover);
+  --under: var(--pane-hover);
 }
 
 .row[aria-selected='true'] {
-  background-color: var(--chosen);
+  --under: var(--chosen);
 }
 
-.row[aria-selected='true'] > .whose {
+.row[aria-selected='true'] .whose {
   color: var(--text-calm);
 }
 
@@ -386,9 +367,10 @@
   object-fit: cover;
 }
 
-/* The name, and the time or the buttons. The line below does not get shorter with them. */
+/* The name, and the time or the buttons, which are higher: with a height of its own, nothing moves. */
 .first-line {
   display: flex;
+  height: var(--row-line);
   grid-column: 2 / -1;
   gap: var(--space);
   align-items: center;
@@ -400,26 +382,43 @@
   }
 }
 
-.when,
-.when > .acts {
-  display: flex;
+.when {
+  position: relative;
   flex: none;
-  align-items: center;
+  /* Its buttons stay below what stands over the list. */
+  isolation: isolate;
 }
 
+/* Over the time and the end of a long name, which keep their places. */
 .when > .acts {
-  display: none;
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: calc(var(--space) / -2);
+  display: flex;
+  gap: calc(var(--space) / 4);
+  align-items: center;
+  transform: translateY(-50%);
+  background: var(--under);
+
+  /* The name goes away little by little below them. */
+  &::before {
+    position: absolute;
+    top: 0;
+    right: 100%;
+    bottom: 0;
+    width: var(--space-large);
+    background: linear-gradient(to left, var(--under), transparent);
+    content: '';
+  }
 
   button {
     display: flex;
-    gap: calc(var(--space) * 0.75);
-    align-items: center;
-    padding: calc(var(--space) / 4) calc(var(--space) * 0.75);
+    padding: calc(var(--space) / 2);
     border: 0;
     border-radius: var(--radius-small);
     background: none;
     color: var(--text-calm);
-    font: inherit;
   }
 
   button:hover {
@@ -428,28 +427,29 @@
   }
 }
 
-/* The time is on the line of the name; the buttons, in the middle of its height. */
-.first-line > :is(.title, .when) {
-  align-self: baseline;
+/* The next line starts sooner, and they cover none of it. */
+:root.compact .when > .acts button {
+  padding-block: calc(var(--space) * 0.375);
 }
 
-.row:hover .when:has(> .acts),
-.list:focus-within .reached {
-  align-self: center;
+/* One goes while the other comes. The time is always there for a screen reader. */
+.when > .acts,
+.acts + time {
+  transition:
+    opacity var(--passing),
+    visibility var(--passing);
 }
 
-.row:hover .when > .acts,
-.list:focus-within .reached > .acts {
-  display: flex;
-  margin-right: calc(var(--space) * -0.75);
-}
-
-/* A screen reader still says it with the row. It lies over the buttons, and leaves them the click. */
-.row:hover .acts + time,
-.list:focus-within .reached .acts + time {
-  position: absolute;
+.row:not(:hover) .when:not(.reached) > .acts,
+.list:not(:focus-within) .row:not(:hover) .when > .acts {
+  visibility: hidden;
   opacity: 0;
   pointer-events: none;
+}
+
+.row:hover .acts + time,
+.list:focus-within .reached > .acts + time {
+  opacity: 0;
 }
 
 .title,
@@ -534,13 +534,67 @@
   gap: calc(var(--space) / 2);
 }
 
-/* At the end of the preview: that it is pinned, and what is unread. */
+/* What a chat says: one line or two, and its marks at the end of the last one, unless they have a
+   line with the account. */
+.said {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: calc(var(--space) * 1.25);
+  align-items: flex-end;
+  min-width: 0;
+  line-height: var(--row-line);
+}
+
+.said > .preview {
+  display: block;
+  flex: 1;
+  /* A short draft, where the last message has two lines. */
+  align-self: flex-start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .icon {
+    margin-right: calc(var(--space) / 2);
+    vertical-align: text-bottom;
+  }
+
+  bdi {
+    overflow: visible;
+    white-space: inherit;
+  }
+}
+
+/* The second of its rows has two lines. */
+.row.tall {
+  grid-template-rows: var(--row-line) calc(2 * var(--row-line));
+}
+
+/* Its child has all the words and icons: each child would be a box of its own. */
+.row.tall .said > .preview {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* As high as a line, so they stand in the middle of the last one. */
 .marks {
+  display: flex;
+  flex: none;
+  gap: calc(var(--space) * 1.25);
+  align-items: center;
+  height: var(--row-line);
+  color: var(--text-soft);
+}
+
+.fact {
   display: flex;
   gap: calc(var(--space) / 2);
   align-items: center;
-  justify-self: end;
-  color: var(--text-soft);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
 }
 
 .wait {

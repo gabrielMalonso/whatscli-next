@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
 import {
+  findChat,
   chooseAccount,
   inConversation,
   openChat,
@@ -13,7 +14,7 @@ import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
 async function choose(page: Page, chat: string, item: string): Promise<void> {
-  await page.rightClick(await page.find('option', new RegExp(`^${chat}`)));
+  await page.rightClick(await findChat(page, new RegExp(`^${chat}`)));
   await page.click('menuitem', item);
 }
 
@@ -23,6 +24,11 @@ async function choose(page: Page, chat: string, item: string): Promise<void> {
  */
 const top = (page: Page, count: number) =>
   until(`${count} rows`, async () => {
+    // Looking for a chat can have scrolled it.
+    await page.run(() => {
+      document.querySelector('#chats')!.scrollTop = 0;
+    });
+    await page.drawn();
     const rows = await page.run(
       (count) =>
         [...document.querySelectorAll('[role=option] .title')]
@@ -51,7 +57,7 @@ scenario(
     await stands(page, ['Dona Marmota', 'Astronauta Pipoca']);
     await choose(page, 'Capitão Cenoura', 'Fixar conversa');
     await stands(page, ['Capitão Cenoura', 'Dona Marmota']);
-    await page.find('option', /^Capitão Cenoura .*Fixada/);
+    await findChat(page, /^Capitão Cenoura .*Fixada/);
 
     // A new message, in one of them or in another chat, moves none.
     await account.receive('Dona', 'Cheguei');
@@ -99,9 +105,9 @@ scenario(
     await second.receive('Vera', 'Oi, oficina!');
     await chooseAccount(page, 'Todas as contas');
     const vera = 'Vera dos Dois Balcões';
-    await choose(page, `${vera} .*${first.name}$`, 'Fixar conversa');
+    await choose(page, `${vera} .*${first.name}\\b`, 'Fixar conversa');
     await page.see(`${first.name}: Conversa fixada`);
-    await choose(page, `${vera} .*${second.name}$`, 'Fixar conversa');
+    await choose(page, `${vera} .*${second.name}\\b`, 'Fixar conversa');
     await page.see(`${second.name}: Conversa fixada`);
     await first.receive('Astronauta', 'Reunião hoje');
     await page.see('Reunião hoje');
@@ -228,8 +234,8 @@ scenario(
     const club =
       /^Clube do Balão \d\d:\d\d .*Baronesa Abacate fixou uma mensagem\./;
     const captain = /^Capitão Cenoura \d\d:\d\d .*Você fixou uma mensagem\./;
-    await page.find('option', club);
-    await page.find('option', captain);
+    await findChat(page, club);
+    await findChat(page, captain);
     assert.deepEqual(await top(page, 6), before);
 
     await openChat(page, 'Capitão Cenoura');

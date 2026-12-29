@@ -29,12 +29,25 @@ export function marksOf(
       run: mark('archive', archive),
     },
     read: {
-      icon: read ? 'opened' : 'unopened',
+      icon: read ? 'read' : 'unread',
       label: read ? 'Marcar como lida' : 'Marcar como não lida',
       run: mark('mark-read', read),
     },
   };
 }
+
+/** What brings back a chat that is away. */
+export const returnOf = (
+  chat: ChatRow,
+  { account, doing, snoozes }: Part,
+): MarkItem | null =>
+  snoozes.until(account.account, chat) === null
+    ? null
+    : {
+        icon: 'undo',
+        label: 'Trazer de volta',
+        run: () => void snoozes.set(account.account, chat, null, doing),
+      };
 
 /** Until when a chat can be put off. */
 export function snoozeItems(
@@ -61,7 +74,7 @@ export function chatItems(
   /** What puts it off: the times, or what asks for one. */
   later: readonly MenuItem[],
 ): MenuItem[] {
-  const { account, model, doing, mutes, snoozes } = part;
+  const { account, model, doing, mutes } = part;
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
@@ -93,23 +106,13 @@ export function chatItems(
         },
       ]
     : [];
-  const away = snoozes.until(account.account, chat) !== null;
+  const back = returnOf(chat, part);
   const marks = marksOf(chat, part);
   if (marks) {
     items.push(
       marks.archive,
       // An archived chat is not in the list.
-      ...(chat.archived === true
-        ? []
-        : away
-          ? [
-              {
-                icon: 'undo' as const,
-                label: 'Trazer de volta',
-                run: () => void snoozes.set(account.account, chat, null, doing),
-              },
-            ]
-          : later),
+      ...(chat.archived === true ? [] : back ? [back] : later),
       ...pins,
       ...sounds,
       marks.read,

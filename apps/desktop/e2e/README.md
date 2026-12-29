@@ -8,7 +8,7 @@ pnpm e2e                 # all of them
 pnpm e2e send.test.ts    # one file
 ```
 
-Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The tests of audio and video need GStreamer's `base` and `good` plugins, which play them without a sound. Those do not decode H.264, and the tests turn off what does, so no MP4 plays: a test that plays a video uses the WebM one, of the video message. In CI they run after the app is built, with that same build, three files at a time. Only the link step of that build is lighter than the one people use, because it takes a minute less.
+Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The app is drawn with DejaVu Sans, the letters of CI, which are wide: what fits, and which rows are drawn, is then the same on every machine. It must be installed (`fonts-dejavu-core`). The tests of audio and video need GStreamer's `base` and `good` plugins, which play them without a sound. Those do not decode H.264, and the tests turn off what does, so no MP4 plays: a test that plays a video uses the WebM one, of the video message. In CI they run after the app is built, with that same build, three files at a time. Only the link step of that build is lighter than the one people use, because it takes a minute less.
 
 ## Rules
 
@@ -16,6 +16,7 @@ Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-
 - **Never the real Groq.** Before a test keeps an invented key, `Groq.pretend` of `support/groq.ts` takes the place of the command that sends an audio.
 - **No action by surprise.** Between the app and the server, `support/account.ts` writes down every command. A command that does not only read fails the test, unless the test announces it.
 - **No fixed waits.** `until` waits for a condition, and `page.find`, `page.see` and `page.click` use it. To prove that something did not happen, wait first for something that comes later.
+- **The list draws only the rows near the screen.** `findChat` scrolls to a chat, and `openChat` uses it.
 - **By role and name**, as a screen reader finds things. An element that cannot be found so needs a name in the app.
 - **An unstable test shows.** A failure is tried once more from the start. If it then passes, the run says "Instável", in CI also in its summary. The screen and the log of each failure are in `.tmp/e2e`, and in the `desktop-e2e` artifact of CI.
 
