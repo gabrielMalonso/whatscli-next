@@ -88,6 +88,7 @@ export type Operation =
       target: MessageSelector;
     } & ReactionChoice)
   | { kind: 'delete'; jid: string; target: MessageSelector; for: 'everyone' }
+  | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
 
@@ -133,7 +134,7 @@ export type RequestRecord = {
   /** Present only with proof that the message never left; `attempt` stays `uncertain`. */
   notSent?: 'upload-failed';
   appStateResponse?: {
-    collection: 'regular_low';
+    collection: 'regular_low' | 'regular_high';
     version: number;
     receivedAt: number;
   } & (

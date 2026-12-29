@@ -23,12 +23,23 @@ type Source = {
   /** The linked account, whose receipts are its own reads. */
   me: () => Contact | undefined;
   observability: Observability;
+  withDeletionAuthors: (
+    event: BaileysEventMap['messages.delete'],
+  ) => BaileysEventMap['messages.delete'];
 };
 
 /** Stores what one socket says about chats, messages, contacts and receipts. */
 export function recordChatEvents(
   current: Pick<WASocket, 'ev' | 'ws'>,
-  { store, persist, issue, isOwner, me, observability }: Source,
+  {
+    store,
+    persist,
+    issue,
+    isOwner,
+    me,
+    observability,
+    withDeletionAuthors,
+  }: Source,
 ): void {
   const persistAll = (action: () => void): void =>
     persist(() => store.transaction(action));
@@ -265,7 +276,7 @@ export function recordChatEvents(
     store.groupReceipts.observe(key, receipt, me());
   }
   current.ev.on('messages.delete', (event) =>
-    persist(() => store.deleteMessages(event)),
+    persist(() => store.deleteMessages(withDeletionAuthors(event))),
   );
   function observeMessageKey(
     key: {
