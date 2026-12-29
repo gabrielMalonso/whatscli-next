@@ -15,7 +15,6 @@ import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import type { Writing } from '../conversation/writing.ts';
-import { unreadText } from '../unread.ts';
 import { Avatar } from './Avatar.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
@@ -30,6 +29,8 @@ import {
 } from './text.ts';
 import { spansOf } from './previews.ts';
 import type { Span } from './text.ts';
+import { unreadText } from '../unread.ts';
+import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
 
@@ -463,6 +464,23 @@ function Tick({ status }: { status: number | null }) {
   return <Icon name={name} label={label} tone={tone} />;
 }
 
+/** How many messages are unread, or only that some are. */
+function UnreadMark({ messages }: { messages: Unread | null }) {
+  if (!messages)
+    return <span className="mark" role="img" aria-label="Não lida" />;
+  const { count, more } = messages;
+  const words = count > 1 || more ? 'mensagens não lidas' : 'mensagem não lida';
+  return (
+    <span
+      className="mark counted"
+      role="img"
+      aria-label={`${count}${more ? ' ou mais' : ''} ${words}`}
+    >
+      {unreadText(messages)}
+    </span>
+  );
+}
+
 function Chat({
   chat,
   model,
@@ -507,7 +525,7 @@ function Chat({
           </bdi>
         </span>
       )}
-      {unread && <span className="mark" role="img" aria-label="Não lida" />}
+      {unread && <UnreadMark messages={chat.unreadMessages} />}
     </>
   );
 }
