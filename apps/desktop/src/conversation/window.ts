@@ -23,6 +23,23 @@ export function rangeOf(items: Items, window: Window): [number, number] {
   return [first < 0 || first >= end ? Math.max(0, end - initial) : first, end];
 }
 
+/** The row itself, or, when it is gone, the nearest one that is not. */
+export function survivor(
+  before: Items,
+  now: Items,
+  key: string | null,
+): string | null {
+  // Nothing at all is a chat being read again, which can still have it.
+  if (key === null || !now.length || positionOf(now, key) >= 0) return key;
+  const at = positionOf(before, key);
+  const kept = new Set(now.map((item) => item.key));
+  const isKept = (item: Item) => kept.has(item.key);
+  const near =
+    before.slice(0, Math.max(0, at)).findLast(isKept) ??
+    before.slice(at + 1).find(isKept);
+  return near?.key ?? key;
+}
+
 const between = (items: Items, start: number, end: number): Window => ({
   first: items[Math.max(0, start)]?.key ?? null,
   last: end >= items.length ? null : items[end - 1]!.key,

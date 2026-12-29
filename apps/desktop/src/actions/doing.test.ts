@@ -248,6 +248,8 @@ test('only a recent own message is offered for everyone, and any with a bubble f
     can({ jid: group, participant: lid }, { ...chat, jids: [group] })?.target,
     { id: 'm1', fromMe: false, participant: lid },
   );
+  const byNumber = { jid: group, participant: pn };
+  assert.equal(can(byNumber, { ...chat, jids: [group] }), null);
   for (const change of [
     { timestamp: null },
     { id: null },
@@ -308,6 +310,11 @@ test('messages are deleted one at a time, each asked once, and marked until the 
   await all;
   assert.match(doing.problems()[1]!, /^Sem confirmação ao apagar/);
   assert.deepEqual([doing.deleting().size, asked.length, read], [0, 3, 3]);
+  doing.dismiss();
+  const unknown = doing.delete(some.slice(0, 1), 'me', true, again);
+  answers.at(-1)!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
+  await unknown;
+  assert.match(doing.problems()[0]!, /atualize o runtime/);
   doing.dismiss();
 
   // For the account alone it is the account's own devices that answer.

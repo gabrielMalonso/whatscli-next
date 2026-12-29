@@ -1,5 +1,5 @@
 import type { Act, ActionCommand } from '../bridge.ts';
-import { selectorIn, writable } from '../conversation/address.ts';
+import { isLid, selectorIn, writable } from '../conversation/address.ts';
 import type { ChatAddress, Selector } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
@@ -67,8 +67,11 @@ export function deletable(
   chat: ChatAddress,
   now = Date.now(),
 ): Deletable | null {
-  const { jid, fromMe, timestamp } = message;
+  const { jid, fromMe, participant, timestamp } = message;
   if (!timestamp || !chat.jids.includes(jid)) return null;
+  // The runtime names the author of another person's group message only by LID.
+  if (jid.endsWith('@g.us') && !fromMe && !isLid(participant ?? ''))
+    return null;
   // The account's own devices find it under either address of the person.
   const alone = { ...chat, jids: [jid], movedOn: () => false };
   const target = reactable(message, alone);
@@ -151,7 +154,17 @@ export class Doing {
       return fields(await this.act(this.account, command)) ?? {};
     } catch (error) {
       const refusal = refusalOf(error);
-      const why = refusal && explain(refusal, 'o runtime recusou o pedido.');
+      // The request is right, so a runtime that finds it wrong does not know it yet.
+      const old =
+        command.command === 'delete' && refusal?.code === 'INVALID_ARGUMENT';
+      const why =
+        refusal &&
+        explain(
+          refusal,
+          old
+            ? 'atualize o runtime desta conta.'
+            : 'o runtime recusou o pedido.',
+        );
       this.warn(why ? `Não deu para ${verb}: ${why}` : unconfirmed);
       return null;
     }

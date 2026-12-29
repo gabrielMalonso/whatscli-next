@@ -33,8 +33,6 @@ const refusals: Record<string, string> = {
   'upload-stalled': 'o envio parou no meio.',
   'upload-mismatch': 'o arquivo não chegou inteiro ao runtime.',
   'unsupported-media-type': 'o runtime não envia este tipo de arquivo.',
-  INVALID_ARGUMENT:
-    'este runtime não conhece o pedido. Atualize o runtime desta conta.',
   NOT_CONNECTED: 'esta conta não está conectada.',
   NOT_RUNNING: 'o runtime não está rodando.',
   ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',

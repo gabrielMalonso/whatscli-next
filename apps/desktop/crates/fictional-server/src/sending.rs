@@ -164,13 +164,22 @@ impl World {
         }
         let (jid, target) = (&request["jid"], &request["target"]);
         let everyone = request["for"] == "everyone";
+        let named = jid.as_str().unwrap_or_default();
+        if everyone && named.ends_with("@s.whatsapp.net") && self.peer(named).is_some() {
+            return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
+        }
         let certain = self.mood != Mood::Uncertain;
         let found = self
             .chats
             .iter_mut()
             .filter(|chat| *jid == chat.jid.as_str())
             .flat_map(|chat| &mut chat.messages)
-            .find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"]);
+            .find(|row| {
+                row["id"] == target["id"]
+                    && row["fromMe"] == target["fromMe"]
+                    && (target["participant"].is_null()
+                        || row["participant"] == target["participant"])
+            });
         let Some(row) = found.filter(|row| row["deletion"]["source"].is_null()) else {
             return refuse(request, "PRECONDITION_FAILED", &Value::Null);
         };
@@ -178,18 +187,29 @@ impl World {
         if everyone && row["fromMe"] != true {
             return refuse(request, "PRECONDITION_FAILED", &json!("not-own-message"));
         }
+        let by_lid = row["participant"]
+            .as_str()
+            .is_some_and(|author| author.ends_with("@lid"));
+        if !everyone && named.ends_with("@g.us") && row["fromMe"] != true && !by_lid {
+            return refuse(
+                request,
+                "PRECONDITION_FAILED",
+                &json!("incomplete-message-key"),
+            );
+        }
         if everyone && age > 2 * 24 * 60 * 60 {
             return refuse(request, "PRECONDITION_FAILED", &json!("too-old-to-delete"));
         }
         if certain {
             row["deletion"] = json!({
-                "status": if everyone { "deleted" } else { "unknown" },
+                "status": "deleted",
                 "source": if everyone { "revoke" } else { "messages.delete" },
                 "observedAt": now() * 1000,
             });
             for gone in ["text", "contentType", "media", "quote"] {
                 row[gone] = Value::Null;
             }
+            row["reactions"] = json!([]);
         }
         let kind = if everyone { "delete" } else { "delete-for-me" };
         let operation = json!({ "kind": kind, "jid": jid });

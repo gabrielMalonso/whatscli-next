@@ -63,6 +63,16 @@ test('says who, the kind and the text, as text', () => {
   ];
   assert.equal(line([message(here), ...older]).text, 'Dona: Antes');
   assert.equal(line([message(here)]).text, '');
+  const reaction = {
+    id: 'r',
+    contentType: 'reactionMessage',
+    text: null,
+    timestamp: 100,
+  };
+  assert.equal(
+    line([message(reaction), message(here), ...older]).text,
+    'Dona: Antes',
+  );
   assert.equal(
     line([message({ contentType: null, text: null, stubType: 2 })]).text,
     'Dona: Aguardando esta mensagem',

@@ -61,8 +61,10 @@ const previewKey = ({ last, timestamp }: ChatRow) =>
   `${last.id} ${last.contentType} ${timestamp}`;
 
 /** Whether a message can still change without a newer one: a tick, an edit, a deletion. */
-function settled({ message }: Latest, now: number): boolean {
+function settled({ last, message }: Latest, now: number): boolean {
   if (!message) return true;
+  // The last one is not shown, and nothing in the row tells when this one changes.
+  if (message.id !== last) return false;
   if (message.fromMe && message.status !== null && message.status < 4)
     return false;
   return now - (message.timestamp ?? 0) * 1000 > hourMs;

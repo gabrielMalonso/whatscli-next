@@ -164,13 +164,14 @@ export function readLatest(data: unknown, chat: ChatRow): Latest {
   });
   const last = rows.findIndex(({ id }) => id === chat.last.id);
   // One deleted only for the account is not there, so the row shows the one before.
-  const message = isDeletedHere(rows[last])
-    ? rows.slice(last).find(isShown)
-    : rows[last];
+  const gone = isDeletedHere(rows[last]);
+  const message = gone ? rows.slice(last).find(isShown) : rows[last];
+  const reaction = latestReaction(rows, chat);
   return {
     last: chat.last.id,
     message: message ? readBrief(message) : null,
-    reaction: latestReaction(rows, chat),
+    // It can be one to the message that is gone.
+    reaction: gone && !reaction?.target ? null : reaction,
   };
 }
 
