@@ -6,11 +6,19 @@ import type { Use } from './controls.tsx';
 
 const colors: readonly [Color, string][] = [
   ['green', 'Verde'],
-  ['turquoise', 'Turquesa'],
-  ['violet', 'Violeta'],
-  ['pink', 'Rosa'],
+  ['lime', 'Limão'],
+  ['yellow', 'Amarelo'],
   ['orange', 'Laranja'],
-  ['sand', 'Areia'],
+  ['coral', 'Coral'],
+  ['red', 'Vermelho'],
+  ['pink', 'Rosa'],
+  ['magenta', 'Magenta'],
+  ['violet', 'Violeta'],
+  ['blue', 'Azul'],
+  ['sky', 'Céu'],
+  ['cyan', 'Ciano'],
+  ['turquoise', 'Turquesa'],
+  ['white', 'Branco'],
 ];
 
 const backgrounds: readonly [Background, string][] = [

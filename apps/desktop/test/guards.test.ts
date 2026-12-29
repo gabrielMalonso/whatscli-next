@@ -392,11 +392,11 @@ function light(names: readonly string[], known: Colors): number {
 
 test('every text of the theme can be read on what is behind it, in each color of the app and on each background', () => {
   const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
-  // With a box in them, such as a quote.
+  // With a box in them, such as a quote. That of an agent has the color of what is behind it.
   const bubbles = [
     ['incoming', 'shade'],
     ['own', 'shade'],
-    ['by-agent', 'shade'],
+    ['background', 'light'],
   ];
   const pairs: [behind: string[], texts: string[]][] = [
     // The last two are a row under the mouse, and the open one.
@@ -420,6 +420,7 @@ test('every text of the theme can be read on what is behind it, in each color of
     ]),
     [['chosen'], ['text', 'main-text']],
     [['main'], ['on-main']],
+    [['main-over'], ['on-main']],
     [['incoming'], [...people, 'text-soft']],
     ...bubbles.map(([bubble]): [string[], string[]] => [
       [bubble!],
@@ -431,7 +432,7 @@ test('every text of the theme can be read on what is behind it, in each color of
     ]),
     [['incoming'], ['waiting']],
     [['own'], ['waiting']],
-    [['by-agent'], ['agent']],
+    [['background'], ['agent-text']],
     ...['pdf', 'text', 'sheet', 'slides', 'archive', 'image', 'other'].map(
       (kind): [string[], string[]] => [[`kind-${kind}`], ['on-kind']],
     ),
@@ -474,7 +475,7 @@ test('every text of the theme can be read on what is behind it, in each color of
 
 test('the colors of the app come from one, which is the first of those to choose', () => {
   assert.equal(values.get('main'), mains[0]![1]);
-  assert.equal(theme.split(mains[0]![1]).length, 4);
+  assert.equal(theme.split(mains[0]![1]).length, 3);
 });
 
 test('what can be chosen is the same in the theme, in the settings and on the Rust side', () => {

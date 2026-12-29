@@ -296,7 +296,7 @@
   }
 
   .audio.unheard .play:not(:disabled):hover {
-    background: var(--main-text);
+    background: var(--main-over);
   }
 
   .audio.unheard .track svg {

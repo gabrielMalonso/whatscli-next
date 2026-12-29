@@ -6,7 +6,7 @@ But for **Contas**, they are for all the accounts together, only in this app, on
 
 | Section          | What it has                                                                                                                                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | [The color](#a-color-for-each-account), among six, the [background](#background), the drawing behind the messages, with a sample, the [pace](motion.md) of what moves, and the [zoom](#zoom).      |
+| **Aparência**    | [The color](#a-color-for-each-account), among fourteen, the [background](#background), the drawing behind the messages, with a sample, the [pace](motion.md) of what moves, and the [zoom](#zoom). |
 | **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                                                           |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                                             |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play                             |
@@ -29,6 +29,8 @@ Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not y
 The state of a connection stays green, yellow or red. The color is never the only sign: the name of the account stays wherever [it has to be](../../../docs/decisions.md).
 
 In the code, `AccountColor` in `src/settings/Colors.tsx` is the choice of one account; `src/tint.tsx` gives a color to a part of the screen, and the end of `src/theme.css` lists what comes from it.
+
+The colors are bright ones, chosen by the owner on the same day in place of the six softer ones that there were. The bubbles of the owner and the signs are as dark in every color, and words in that color are never too dark to read. A color that the app no longer has, such as "Areia", is as no choice.
 
 ## Background
 

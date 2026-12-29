@@ -113,9 +113,9 @@
 
   /*
    * The color of the app. Every color of the app's own comes from it, just below and nowhere else.
-   * The bubble of an agent and the state of an account do not.
+   * The state of an account does not.
    */
-  --main: #21c063;
+  --main: #12d46a;
 
   /* Other colors. */
   --selected: rgb(255 255 255 / 10%);
@@ -137,18 +137,24 @@
   --waiting: #d9b566;
   --bad: #f0928a;
   --read: #85ccf5;
-  --agent: #8fd0f0;
   --focus: #a9c9ea;
   /* The colors of the app to choose from, in the settings: each takes the place of --main. */
-  --choice-green: #21c063;
-  --choice-turquoise: #22b8b0;
-  --choice-violet: #a78bfa;
-  --choice-pink: #f472a8;
-  --choice-orange: #f59e4b;
-  --choice-sand: #d6c7a1;
+  --choice-green: #12d46a;
+  --choice-lime: #a2e81c;
+  --choice-yellow: #ffd000;
+  --choice-orange: #ff8c1a;
+  --choice-coral: #ff6242;
+  --choice-red: #ff3b4e;
+  --choice-pink: #ff4593;
+  --choice-magenta: #ec4bf7;
+  --choice-violet: #9d63ff;
+  --choice-blue: #2f6bff;
+  --choice-sky: #2ba6ff;
+  --choice-cyan: #0fcbf2;
+  --choice-turquoise: #08d1b5;
+  --choice-white: #ffffff;
 
-  /* Messages: sent by an agent, and what is less than their words. */
-  --by-agent: #06478f;
+  /* Messages: what is less than their words. */
   --message-soft: rgb(255 255 255 / 70%);
   /* The part of an audio that was not played yet. */
   --wave: rgb(255 255 255 / 34%);
@@ -260,6 +266,7 @@
   --separator: 1px;
   --ring: 2px;
   --stripe: 4px;
+  --outline: 1.5px;
 
   /* A scroll bar: how thick, and with the mouse on it; how far from the edge; how short. */
   --scroll-width: 5px;
@@ -399,14 +406,19 @@
  */
 :root,
 .tint {
-  /* Words in that color, and what is written over it. */
-  --main-text: color-mix(in oklab, var(--main) 72%, #ffffff);
+  /* Words in that color, never too dark to read, and what is written over it. */
+  --main-text: oklch(from var(--main) max(l, 0.7) c h);
   --on-main: color-mix(in oklab, var(--main) 18%, #000000);
   /* The filter in use in its menu, the reaction already given; behind the initials of an account.
      What is in it is in --main-text. */
-  --chosen: color-mix(in oklab, var(--main) 22%, var(--raised));
-  /* What the owner sent. */
-  --own: color-mix(in oklab, var(--main) 30%, var(--raised));
+  --chosen: oklch(from var(--main) 0.27 calc(c * 0.4) h);
+  /* What is full of that color, under the mouse. */
+  --main-over: color-mix(in oklab, var(--main) 80%, #ffffff);
+  /* What the owner sent: as dark in every color. */
+  --own: oklch(from var(--main) 0.37 calc(c * 0.52) h);
+  /* What an agent sent has no color of its own: a line around it, and its hour. */
+  --agent-line: oklch(from var(--main) 0.5 calc(c * 0.7) h);
+  --agent-text: oklch(from var(--main) max(l, 0.72) calc(c * 0.8) h);
 }
 
 /*

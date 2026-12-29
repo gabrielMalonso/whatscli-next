@@ -135,9 +135,7 @@ export function Chat({
       {until !== null && <Sign icon="clock" label="Adiada" tone="snoozed" />}
       {back && <Sign icon="clock" label="De volta" tone="returned" />}
       {line.files && <Files files={line.files} />}
-      {line.agent && (
-        <Sign icon="agent" label="Enviada por um agente" tone="agent" />
-      )}
+      {line.agent && <Sign icon="agent" label="Enviada por um agente" />}
       {chat.pinnedAt !== null && <Sign icon="pin" label="Fixada" />}
       {muted && <Sign icon="muted" label="Silenciada" />}
       {unread && <UnreadMark messages={chat.unreadMessages} />}

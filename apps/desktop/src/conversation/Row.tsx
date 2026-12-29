@@ -222,6 +222,8 @@ type RowProps = {
   onChoose: (message: Message) => void;
 };
 
+const byAgent = 'Enviada por um agente';
+
 /** Drawn again only when its own message, names or sender change. */
 export const Row = memo(function Row(props: RowProps) {
   const { message, day, joined, sender, author, quoted, quotedTone, target } =
@@ -288,7 +290,11 @@ export const Row = memo(function Row(props: RowProps) {
           <Body message={message} />
           <span className="meta">
             {message.edited && <span>Editada</span>}
-            {sender === 'agent' && <span className="by">agente</span>}
+            {sender === 'agent' && (
+              <span className="by" title={byAgent}>
+                <Icon name="agent" label={byAgent} />
+              </span>
+            )}
             {props.pinned && <Icon name="pin" label="Fixada" />}
             {message.starred && <Icon name="star" label="Favorita" />}
             <time

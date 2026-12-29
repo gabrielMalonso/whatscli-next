@@ -18,10 +18,6 @@
   color: var(--main-text);
 }
 
-.icon.agent {
-  color: var(--agent);
-}
-
 .icon.bad {
   color: var(--bad);
 }
