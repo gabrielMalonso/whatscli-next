@@ -1,6 +1,6 @@
 import { setOpenChat } from './bridge.ts';
 import type { Accounts } from './accounts.ts';
-import type { Lists } from './list/model.ts';
+import type { Lists } from './list/lists.ts';
 
 /** Chosen in place of an account, for the list of all of them. */
 export const everyAccount = 'all';

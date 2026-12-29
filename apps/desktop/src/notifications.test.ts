@@ -4,7 +4,7 @@ import { setImmediate as settle } from 'node:timers/promises';
 import { Accounts } from './accounts.ts';
 import type { AccountState } from './bridge.ts';
 import { Everyone } from './conversation/people.ts';
-import { Lists } from './list/model.ts';
+import { Lists } from './list/lists.ts';
 import { Choices, everyAccount, watcher } from './notifications.ts';
 
 const [one, two] = ['12025550100', '12025550150'];

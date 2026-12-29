@@ -4,7 +4,8 @@ import type { TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import type { Call } from '../bridge.ts';
 import { Everyone } from '../conversation/people.ts';
-import { Lists, searchDelayMs } from './model.ts';
+import { Lists } from './lists.ts';
+import { searchDelayMs } from './model.ts';
 
 const [one, two] = ['12025550100', '12025550150'];
 const vera = '12025550190@s.whatsapp.net';
