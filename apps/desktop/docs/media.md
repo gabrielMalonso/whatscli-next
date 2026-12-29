@@ -4,7 +4,7 @@
 
 ## What it does
 
-- **Photos** take their place from the size the sender declared, before the file comes, so nothing moves while reading. Meanwhile the tiny preview that came with the message is there, blurred. A click opens the photo over the window; the arrows go through the photos of the messages already loaded, and Esc closes it. From [the list of what was sent](conversation.md#the-panel), videos open there too, and the arrows go through both.
+- **Photos** take their place from the size the sender declared, before the file comes, so nothing moves while reading. Meanwhile the tiny preview that came with the message is there, blurred. A click opens the photo over the window; the arrows go through the photos of the messages already loaded, and Esc closes it. It can be [enlarged](#an-enlarged-photo). From [the list of what was sent](conversation.md#the-panel), videos open there too, and the arrows go through both.
 - **Stickers** have no bubble and do not open. Animated stickers of the newer kind (`lottieStickerMessage`) stay a line of words: the runtime cannot download them.
 - **Audio**: a card with the wave as wide as it is, and one line under it: play, the [words](#voice-messages-in-words) of a voice message, the time and the hour (owner's request, 2026-12-29; text not reviewed by the owner yet). While it plays, the speed (1×, 1.5× or 2×), which begins at the one in [the settings](settings.md), takes the place of the words, and words that are open can still be closed, beside the time. A click on the wave plays from there. Nothing in the card moves as it loads, plays, fails or opens its words. An audio that is not a voice message has the same card with its own icon, and low bars for the wave that it does not bring. One plays at a time, and it stops on leaving the conversation.
 - **Not heard**: a received voice message that was not listened to has the color of the account on its play button and its wave, and its name for a screen reader says it. The runtime tells it in the message's `heard`. Without that field, as from an older runtime, nobody knows, so it looks as any other. One that plays here is heard at once, in the memory of the app only: neither the runtime nor the sender is told. `src/media/heard.ts` is the only place that decides it.
@@ -14,6 +14,17 @@
 - **View-once messages** say "Abra no celular para ver", and their file is never asked for.
 
 Photos, stickers and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents show how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
+
+## An enlarged photo
+
+Asked for by the owner on 2026-12-29; the owner has not reviewed this text yet. `src/media/enlarge.ts` does it, only for a photo open over the window: a video, a PDF and a photo in the conversation stay as they are.
+
+- **⌘ and the wheel** (Ctrl on Linux; a Mac takes both, because there Ctrl can be of the system's own zoom), or **a pinch** on the trackpad of a Mac, enlarge around the pointer. **Two clicks** take it to 2.5 times around that point, and back. **⌘+, ⌘− and ⌘0** go around the middle.
+- It goes from the size that fits, which is 100%, to five times that, or to all the pixels of the file when they are more. The percentage shows for a moment. It is drawn from the whole file that is already here, never from the small preview.
+- Enlarged, a drag, the wheel or two fingers move it. Its edges stop at the room between the buttons, so nothing of it can only be seen behind them; the date and the caption give their place meanwhile.
+- **Esc** goes back to the size that fits, and the next one closes. Another photo starts at the size that fits. A closed one goes back to the conversation from the size it had. A drag is not a click, so it closes nothing.
+- The keys are heard on the window before anything else, with `preventDefault`, so another zoom only has to leave what was already taken.
+- **On Linux a pinch is not of the photo.** WebKitGTK sends the page no event of it, and enlarges the whole window by itself, as it did before. The wheel, the two clicks and the keys work there.
 
 ## The card of a file
 

@@ -89,9 +89,10 @@ export function goBack(
   let small: HTMLElement | null = null;
   if (large?.complete) {
     if (key !== undefined) small = smallOf(key, inPanel);
-    // It can still be growing: it goes on from there.
+    // It can still be growing, or be enlarged: it goes on from there.
     const { transform, clipPath, borderRadius } = getComputedStyle(large);
     large.classList.remove('grows');
+    large.style.transform = '';
     const at = large.getBoundingClientRect();
     const image = large.cloneNode() as HTMLImageElement;
     Object.assign(image.style, {
