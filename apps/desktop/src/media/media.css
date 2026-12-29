@@ -106,6 +106,12 @@
 /* Also in the list of what was sent. */
 .conversation,
 .panel {
+  .size {
+    flex: none;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+  }
+
   .arriving {
     position: relative;
     display: grid;

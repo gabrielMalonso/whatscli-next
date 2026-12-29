@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
@@ -15,7 +16,7 @@ import { duration, inPlace } from '../media/look.ts';
 import { SharedScene } from '../media/Media.tsx';
 import { Thumbnail, useScene } from '../media/scene.tsx';
 import { Author, Frame, authorOf } from './Frame.tsx';
-import { SharedMessages, linksOf } from './shared.ts';
+import { SharedMessages, carries, linksOf, touched } from './shared.ts';
 import type { SharedKind } from './shared.ts';
 
 export const sharedName = 'Mídia, links e docs';
@@ -70,10 +71,6 @@ export function Shared({
   );
 }
 
-/** Changes when a message arrives, is deleted or is edited, and not with each tick. */
-const signOf = (messages: readonly Message[]): string =>
-  `${messages[0]?.key} ${messages.filter(({ deletion, edited }) => deletion || edited).length}`;
-
 function Pages({
   tab: { kind, name, none },
   account: { account, status },
@@ -91,14 +88,39 @@ function Pages({
     shared.snapshot,
   );
   const connected = status === 'connected';
-  const sign = useSyncExternalStore(history.subscribe, () =>
-    signOf(history.snapshot().messages),
-  );
+  const body = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!connected) return;
     shared.refresh();
-    return shared.stop;
-  }, [shared, connected, sign]);
+    let before = history.snapshot();
+    const unsubscribe = history.subscribe(() => {
+      const after = history.snapshot();
+      const what =
+        before.loaded && before.messages !== after.messages
+          ? touched(before.messages, after.messages, kind)
+          : null;
+      before = after;
+      if (what === 'all') shared.refresh();
+      else if (what === 'top') shared.arrived();
+    });
+    return () => {
+      unsubscribe();
+      shared.stop();
+    };
+  }, [shared, connected, history, kind]);
+  // Made again after each page: one that did not fill the panel moves nothing.
+  useEffect(() => {
+    if (state !== 'more') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)!.isIntersecting) shared.more();
+      },
+      { root: body.current, rootMargin: '0px 0px 100%' },
+    );
+    observer.observe(end.current!);
+    return () => observer.disconnect();
+  }, [shared, state, messages]);
   useEffect(
     () =>
       people.want(
@@ -108,6 +130,7 @@ function Pages({
       ),
     [people, messages],
   );
+  const found = messages.filter((message) => carries(message, kind));
   const now = new Date();
   const author = (message: Message) => (
     <button
@@ -129,18 +152,8 @@ function Pages({
       messages={messages}
       onGo={onOpen}
     >
-      <div
-        className="body"
-        role="tabpanel"
-        aria-label={name}
-        onScroll={({
-          currentTarget: { scrollHeight, scrollTop, clientHeight },
-        }) => {
-          if (scrollHeight - scrollTop - clientHeight < clientHeight)
-            shared.more();
-        }}
-      >
-        <Months messages={messages.filter(({ id }) => id !== null)}>
+      <div ref={body} className="body" role="tabpanel" aria-label={name}>
+        <Months messages={found}>
           {(group) =>
             kind === 'media' ? (
               <div className="stills">
@@ -155,26 +168,27 @@ function Pages({
             ) : (
               <ul>
                 {group.map((message) =>
-                  kind === 'documents'
-                    ? inPlace(message) === 'document' && (
-                        <li key={message.key}>
-                          <Document message={message} />
-                          {author(message)}
-                        </li>
-                      )
-                    : linksOf(message).map((link) => (
-                        <li key={`${message.key} ${link}`}>
-                          <p dir="ltr">
-                            <Link text={link} />
-                          </p>
-                          {author(message)}
-                        </li>
-                      )),
+                  kind === 'documents' ? (
+                    <li key={message.key}>
+                      <Document message={message} />
+                      {author(message)}
+                    </li>
+                  ) : (
+                    linksOf(message).map((link) => (
+                      <li key={`${message.key} ${link}`}>
+                        <p dir="ltr">
+                          <Link text={link} />
+                        </p>
+                        {author(message)}
+                      </li>
+                    ))
+                  ),
                 )}
               </ul>
             )
           }
         </Months>
+        <div ref={end} />
         <p className="note" role="status">
           {!connected
             ? 'Aguardando a conexão da conta'
@@ -182,7 +196,7 @@ function Pages({
               ? 'Carregando…'
               : state === 'failed'
                 ? problem
-                : !messages.length && none}
+                : !found.length && none}
         </p>
         {connected && state === 'failed' && (
           <button type="button" className="again" onClick={shared.refresh}>
@@ -224,8 +238,7 @@ function Months({
 /** Only the few pixels that came with the message. The file comes when it is opened. */
 function Still({ message, from }: { message: Message; from: string }) {
   const { open } = useScene();
-  const shows = inPlace(message);
-  if (shows !== 'photo' && shows !== 'video') return null;
+  const video = inPlace(message) === 'video';
   const { thumbnail, seconds, animated } = message.media!;
   const length = animated ? 'GIF' : seconds !== null && duration(seconds);
   return (
@@ -233,14 +246,15 @@ function Still({ message, from }: { message: Message; from: string }) {
       type="button"
       className="still"
       aria-label={`${mediaKind(message.contentType)![1]} de ${from}`}
-      onClick={() => open(message)}
+      // Now, so that a video has its player while the click lasts.
+      onClick={() => flushSync(() => open(message))}
     >
       {thumbnail ? (
         <Thumbnail base64={thumbnail} />
       ) : (
-        <Icon name={shows === 'photo' ? 'image' : 'video'} />
+        <Icon name={video ? 'video' : 'image'} />
       )}
-      {shows === 'video' && (
+      {video && (
         <span className="size">
           <Icon name="play" /> {length}
         </span>

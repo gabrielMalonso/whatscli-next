@@ -188,6 +188,9 @@ scenario(
     await until('the browser', () => world.opened.length > 0);
     assert.deepEqual(world.opened, ['https://example.com/balao']);
 
+    await account.receive(chat, 'Olhe https://example.com/barco');
+    await page.see('https://example.com/barco', panel);
+
     // It would give every message as if it had a link.
     await account.order('older');
     await page.click('tab', 'Mídia', panel);

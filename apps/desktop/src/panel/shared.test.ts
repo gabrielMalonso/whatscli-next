@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadCommand } from '../bridge.ts';
+import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import { SharedMessages, linksOf } from './shared.ts';
+import { SharedMessages, linksOf, touched } from './shared.ts';
 
 const jid = '12025550101@s.whatsapp.net';
 const row = (id: number) => ({
@@ -84,17 +85,85 @@ test('it reads again as far as it had come, and keeps what is on screen until th
   assert.equal(shared.snapshot().messages[1], before[0]);
 });
 
-test('only the last reading counts, and nothing after it stops', async () => {
-  const { asked, shared, answer, count } = setup();
+test('one reading at a time, and nothing after it stops', async () => {
+  const { asked, shared, answer, count, state } = setup();
   shared.refresh();
   shared.refresh();
-  asked[0]!.answer({ messages: rowsFrom(9, 9), next: null });
+  assert.equal(asked.length, 1);
+  await answer({ messages: rowsFrom(9, 9), next: null });
   await answer({ messages: rowsFrom(200, 2), next: null });
-  assert.equal(count(), 2);
+  assert.deepEqual([count(), state(), asked.length], [2, 'done', 2]);
   shared.refresh();
   shared.stop();
-  await answer({ messages: [], next: null });
-  assert.equal(count(), 2);
+  // The account is back before the old answer.
+  shared.refresh();
+  asked[2]!.answer({ messages: [], next: null });
+  await answer({ messages: rowsFrom(200, 3), next: null });
+  assert.deepEqual([count(), state(), asked.length], [3, 'done', 4]);
+});
+
+test('what arrives costs one page, and does not cut a long reading short', async () => {
+  const { asked, shared, answer, count, state } = setup();
+  shared.refresh();
+  await answer({ messages: rowsFrom(200, 5), next: 'a' });
+  shared.arrived();
+  shared.arrived();
+  await answer({ messages: rowsFrom(195, 5), next: 'b' });
+  assert.equal(asked.at(-1)!.command.beforeId, 'b');
+  await answer({ messages: rowsFrom(190, 60), next: 'c' });
+  assert.equal(asked.length, 4);
+  assert.equal(asked[3]!.command.beforeId, undefined);
+  await answer({ messages: rowsFrom(202, 60), next: 'x' });
+  assert.deepEqual([count(), state(), asked.length], [72, 'more', 4]);
+  // Its place is still the end of the list.
+  shared.more();
+  assert.equal(asked.at(-1)!.command.beforeId, 'c');
+  await answer({ messages: rowsFrom(130, 1), next: null });
+  // More arrived than a page has.
+  shared.arrived();
+  await answer({ messages: rowsFrom(900, 60), next: 'y' });
+  assert.equal(count(), 73);
+  await answer({ messages: rowsFrom(900, 132), next: null });
+  assert.deepEqual([count(), state()], [132, 'done']);
+});
+
+test('only a change of what the tab shows is read again', () => {
+  const messages = (...rows: object[]) =>
+    readMessages(
+      rows.map((row) => ({ jid, fromMe: false, ...row })),
+      jid,
+    );
+  const link = 'https://example.com/a';
+  const [oldest, plain, linked] = messages(
+    { id: 'a', timestamp: 10, text: 'oi' },
+    { id: 'b', timestamp: 20, text: 'oi' },
+    { id: 'c', timestamp: 30, text: link, edited: true },
+  ) as [Message, Message, Message];
+  const now = [linked, plain, oldest];
+  const [arrived, late, older, chat, gone, edited] = messages(
+    { id: 'd', timestamp: 40, text: link },
+    { id: 'e', timestamp: 25, text: link },
+    { id: 'f', timestamp: 5, text: link },
+    { id: 'g', timestamp: 40, text: 'oi' },
+    { id: 'c', timestamp: 30, text: null, deletion: { source: 'revoke' } },
+    { id: 'b', timestamp: 20, text: link, edited: true },
+  ) as [Message, Message, Message, Message, Message, Message];
+  const cases: [string, Message[], ReturnType<typeof touched>][] = [
+    ['nothing', [...now], null],
+    ['a link arrives', [arrived, ...now], 'top'],
+    ['words arrive', [chat, ...now], null],
+    ['older ones are loaded', [...now, older], null],
+    ['a link comes late', [linked, late, plain, oldest], 'all'],
+    ['an edited link is deleted', [gone, plain, oldest], 'all'],
+    ['a link is deleted for the account', [plain, oldest], 'all'],
+    ['words are deleted for the account', [linked, oldest], null],
+    ['a link comes with an edit', [linked, edited, oldest], 'all'],
+    ['a tick', [{ ...linked, status: 4 }, plain, oldest], null],
+  ];
+  for (const [what, after, wanted] of cases)
+    assert.equal(touched(now, after, 'links'), wanted, what);
+  assert.equal(touched(now, [arrived, ...now], 'media'), null);
+  assert.equal(touched([], [arrived], 'links'), 'top');
 });
 
 test('an older runtime gives every message, and none of them is shown', async () => {

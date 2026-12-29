@@ -161,7 +161,7 @@ function Playing({
       if (
         start &&
         !gif &&
-        document.activeElement?.matches('body, .area') &&
+        document.activeElement?.matches('body, .area, .viewer *') &&
         getSelection()?.isCollapsed !== false
       ) {
         video.focus({ preventScroll: true });

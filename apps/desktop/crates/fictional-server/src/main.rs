@@ -81,7 +81,7 @@ async fn main() -> Result<(), Failure> {
     println!("!read (everything, on the phone), !seen (everyone in the groups read yours),");
     println!("!unsend (your newest message in each group is deleted),");
     println!("!mention (your newest message of now in each chat mentions someone),");
-    println!("!older (quotes only what has text),");
+    println!("!older (quotes only what has text, and does not know --has),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {

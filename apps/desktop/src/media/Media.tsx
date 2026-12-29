@@ -344,6 +344,12 @@ export function Media({ message }: { message: Message }) {
 function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
   const { messages, go } = useScene();
   const [key, setKey] = useState(first);
+  /** The click that opened it starts a video, and only that one. */
+  const [moved, setMoved] = useState(false);
+  const goTo = (key: string) => {
+    setKey(key);
+    setMoved(true);
+  };
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -364,13 +370,18 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
   // On the window: a click on a photo or a button can take the focus out of the dialog.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // They are of its controls there.
+      if (event.target instanceof HTMLVideoElement) return;
       const to =
         event.key === 'ArrowLeft'
           ? before
           : event.key === 'ArrowRight'
             ? after
             : undefined;
-      if (to !== undefined) setKey(to);
+      if (to !== undefined) {
+        setKey(to);
+        setMoved(true);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -418,14 +429,14 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         className="before"
         aria-label={go ? 'Anterior' : 'Foto anterior'}
         disabled={before === undefined}
-        onClick={() => setKey(before!)}
+        onClick={() => goTo(before!)}
       >
         <Icon name="back" />
       </button>
       {message ? (
         <figure key={key}>
           {name === 'Vídeo' ? (
-            <Video message={message} start={key === first} />
+            <Video message={message} start={!moved} />
           ) : (
             <Large message={message} />
           )}
@@ -443,7 +454,7 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         className="after"
         aria-label={go ? 'Próxima' : 'Próxima foto'}
         disabled={after === undefined}
-        onClick={() => setKey(after!)}
+        onClick={() => goTo(after!)}
       >
         <Icon name="forward" />
       </button>
