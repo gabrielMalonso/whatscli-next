@@ -3,7 +3,7 @@ import { record as fields } from '../json.ts';
 import { mediaKinds } from '../list/kinds.ts';
 import type { MediaIcon } from '../list/kinds.ts';
 import { list, mentionsOf, number, text as string } from '../list/rows.ts';
-import { safeText } from '../list/text.ts';
+import { pinType, safeText } from '../list/text.ts';
 
 export type Fields = Record<string, unknown>;
 
@@ -80,6 +80,8 @@ export type Message = {
   reactions: { emoji: string; count: number }[];
   /** The emoji this account reacted with. */
   reaction: string | null;
+  /** Whether it pins another message or unpins it, or null when nobody said. */
+  pins: boolean | null;
 };
 
 /** A list from the runtime, or an error when the answer is something else. */
@@ -134,6 +136,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
     const fromMe = row.fromMe === true;
     const participant = string(row.participant) || null;
     const media = fields(row.media);
+    const pin = fields(row.pin);
     return {
       key: [jid, fromMe, participant, id ?? row.timestamp].join(' '),
       jid,
@@ -173,6 +176,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       },
       reactions: reactionsOf(row.reactions),
       reaction: ownReactionIn(row.reactions),
+      pins: typeof pin?.value === 'boolean' ? pin.value : null,
     };
   });
 
@@ -247,6 +251,12 @@ export function kindOf(
   if (message.stubType === 2) return 'waiting';
   if (message.stubType) return 'system';
   if (message.contentType === null) return 'waiting';
+  // An unpin leaves no notice, nor does a pin of the account before WhatsApp accepts it.
+  if (message.contentType === pinType)
+    return message.pins === false ||
+      (message.fromMe && message.status !== null && message.status < 2)
+      ? 'hidden'
+      : 'system';
   return hiddenTypes.has(message.contentType) ? 'hidden' : 'normal';
 }
 
@@ -290,6 +300,8 @@ export type Item = {
   joined: boolean;
   /** Null for a system notice. */
   message: Message | null;
+  /** The notice that someone pinned a message, which says who. */
+  pin?: Message;
 };
 export type Sender = 'other' | 'own' | 'agent';
 
@@ -314,8 +326,10 @@ export function itemsOf(
         run = '';
       }
     }
-    const next =
-      kind === 'system'
+    const pin = kind === 'system' && message.pins === true;
+    const next = pin
+      ? message.key
+      : kind === 'system'
         ? 'system'
         : `${sender(message)} ${message.fromMe ? '' : message.participant}`;
     const joined = next === run;
@@ -328,6 +342,7 @@ export function itemsOf(
         day: label,
         joined,
         message: kind === 'system' ? null : message,
+        ...(pin && { pin: message }),
       });
   }
   return items;

@@ -148,6 +148,8 @@ type RowProps = {
   /** Names the row for the scroller. */
   id: string;
   message: Item['message'];
+  /** What a notice says. */
+  notice: string;
   day: Item['day'];
   joined: Item['joined'];
   sender: Sender;
@@ -282,7 +284,9 @@ export const Row = memo(function Row(props: RowProps) {
           )}
         </div>
       ) : (
-        <p className="event">Atualização da conversa</p>
+        <p className="event" dir="auto">
+          {safeText(props.notice)}
+        </p>
       )}
     </li>
   );
