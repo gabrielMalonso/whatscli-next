@@ -82,7 +82,7 @@ Outside a Mac, Ctrl+1 to Ctrl+9 open the first nine chats. They count from the t
 
 An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
 
-A click on a quote goes to [its message](docs/conversation.md#reading).
+Two clicks beside a message answer it, and one on a quote goes to [its message](docs/conversation.md#reading).
 
 In a narrow window the list and the conversation take turns on screen.
 

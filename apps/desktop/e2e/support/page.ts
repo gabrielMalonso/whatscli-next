@@ -405,16 +405,18 @@ export class Page {
     });
   }
 
-  /** Clicks a place of the window, whatever is there. */
-  async clickAt(x: number, y: number): Promise<void> {
+  /** Clicks a place of the window, whatever is there, once or more in a row. */
+  async clickAt(x: number, y: number, times = 1): Promise<void> {
     await this.act({
       type: 'pointer',
       id: 'mouse',
       parameters: { pointerType: 'mouse' },
       actions: [
         { type: 'pointerMove', x, y, duration: 0 },
-        { type: 'pointerDown', button: 0 },
-        { type: 'pointerUp', button: 0 },
+        ...Array.from({ length: times }, () => [
+          { type: 'pointerDown', button: 0 },
+          { type: 'pointerUp', button: 0 },
+        ]).flat(),
       ],
     });
   }

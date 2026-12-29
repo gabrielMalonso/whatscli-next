@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { RefObject } from 'react';
+import type { MouseEvent, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Doing } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
@@ -22,6 +22,7 @@ import { kindOf, pinKey } from './message.ts';
 import type { Message } from './message.ts';
 import type { People } from './people.ts';
 import { giveBack } from './typing.ts';
+import { quotable } from './writing.ts';
 
 type Selected = { key: string | undefined; text: string };
 
@@ -35,6 +36,25 @@ function readSelected(): Selected | null {
   return row instanceof HTMLElement && row.contains(selection!.focusNode)
     ? { key: row.dataset.key, text: selection!.toString() }
     : null;
+}
+
+/** The key of the message whose line the pointer is on, beside its bubble and never over it. */
+function besideOf({ target, clientY }: MouseEvent): string | null {
+  const area =
+    target instanceof Element &&
+    target.matches('.area, .entries, .entry') &&
+    target.closest('.area');
+  if (!area) return null;
+  // The line goes on past the row, which is not as wide as the window can be.
+  const { left, width } = area
+    .querySelector('.entries')!
+    .getBoundingClientRect();
+  const row = document
+    .elementFromPoint(left + width / 2, clientY)
+    ?.closest<HTMLElement>('.entry');
+  // The day over a message is not of its line.
+  const day = row?.querySelector('.day')?.getBoundingClientRect();
+  return (!(day && clientY < day.bottom) && row?.dataset.key) || null;
 }
 
 export type Acts = ReturnType<typeof useActing>;
@@ -110,6 +130,8 @@ export function useActing({
   const changing = useSyncExternalStore(doing.subscribe, doing.changing);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
+  /** Beside which message the first of two clicks was: the messages can move between them. */
+  const pressed = useRef<string | null>(null);
   const pinned = useMemo(
     () => new Set(pinnedMessages.map(pinKey)),
     [pinnedMessages],
@@ -125,6 +147,14 @@ export function useActing({
     changing,
     pinned,
     reread: history.refresh,
+  };
+  /** What two clicks beside a message answer, if its menu would. */
+  const answered = (event: MouseEvent): Message | null => {
+    const key = chosen ? null : besideOf(event);
+    const message = messages.find((one) => one.key === key);
+    return message && key === pressed.current && quotable(message, chat)
+      ? message
+      : null;
   };
   const itemsFor = (message: Message): MenuItem[] => {
     const picked = selected.current;
@@ -171,8 +201,15 @@ export function useActing({
     reacting,
     endReacting,
     /** Before anything else a press does. */
-    onPress: () => {
+    onPress: (event: MouseEvent) => {
       selected.current = readSelected();
+      if (event.detail < 2) pressed.current = besideOf(event);
+      // Or the web view would select the word that is nearest.
+      else if (answered(event)) event.preventDefault();
+    },
+    onDoubleClick: (event: MouseEvent) => {
+      const message = answered(event);
+      if (message) onReply(message);
     },
     chosen,
     picks,

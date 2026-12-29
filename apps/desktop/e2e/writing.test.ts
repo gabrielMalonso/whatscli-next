@@ -166,6 +166,70 @@ scenario(
 );
 
 scenario(
+  'two clicks beside a message answer that one, and leave the draft and the place alone',
+  async (world) => {
+    const page = await world.open();
+    // Wider than the rows: the line goes on to both edges.
+    await page.resize(1600, 800);
+    const [account] = world.accounts;
+    await openChat(page, 'Clube do Balão');
+    await scrollUp(page);
+    await page.type('guarde');
+    const reading = (await position(page))!;
+    /** A message on screen, of the account or of somebody else, and a place beside it. */
+    const line = (own: boolean) =>
+      page.run((own) => {
+        const area = document.querySelector('.conversation .area')!;
+        const { left, top, right, bottom } = area.getBoundingClientRect();
+        const bubble = [
+          ...area.querySelectorAll<HTMLElement>(
+            own ? '.own > .bubble' : '.other > .bubble:has(.text)',
+          ),
+        ].find((bubble) => {
+          const place = bubble.getBoundingClientRect();
+          return place.top > top && place.bottom < bottom - 80;
+        })!;
+        const place = bubble.getBoundingClientRect();
+        const words = bubble.querySelector('.text')?.getClientRects()[0];
+        return {
+          key: bubble.closest<HTMLElement>('.entry')!.dataset.key!,
+          words: words && {
+            x: Math.round(words.left + 6),
+            y: Math.round(words.top + words.height / 2),
+          },
+          x: Math.round(own ? left + 12 : right - 24),
+          y: Math.round(place.top + place.height / 2),
+        };
+      }, own);
+    // On its words, they are selected.
+    const { words } = await line(false);
+    await page.clickAt(words!.x, words!.y, 2);
+    const selected = () => page.run(() => getSelection()!.toString().trim());
+    assert.notEqual(await selected(), '');
+    assert.deepEqual(await page.all('group', /^Respondendo a/), []);
+    for (const own of [true, false]) {
+      const { x, y } = await line(own);
+      await page.clickAt(x, y, 2);
+      await page.find('group', own ? /a Você$/ : /^Respondendo a (?!Você)/);
+      assert.equal(await selected(), '');
+      await staysAt(page, reading);
+    }
+    await page.type(' o mapa');
+    assert.equal(await draft(page), 'guarde o mapa');
+    const { key } = await line(false);
+    await page.press('Enter');
+    await until('the answer to leave', () => account.actions.length === 1);
+    const { quote, text } = account.actions[0] as unknown as {
+      quote: { id: string };
+      text: string;
+    };
+    assert.equal(text, 'guarde o mapa');
+    assert.ok(key.endsWith(` ${quote.id}`), `${quote.id} is not of ${key}`);
+  },
+  { actions: ['send'] },
+);
+
+scenario(
   'a text that grows moves nothing that is read, and a click between its buttons is one on it',
   async (world) => {
     const page = await world.open();
