@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   inConversation,
+  openChat,
   search,
   seesLast,
   seesMessage,
@@ -86,4 +87,51 @@ scenario(
     await page.press('End');
     await seesLast(page, 'Outro assunto');
   },
+);
+
+scenario(
+  'the starred messages stand in place of the list, and each opens in its chat',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [account, other] = world.accounts;
+    const star = async (chat: string, text: string) => {
+      await openChat(page, chat);
+      await account.receive(chat.split(' ')[0]!, text);
+      await page.rightClick(await wordsOf(page, text));
+      await page.click('menuitem', 'Favoritar');
+      await page.see('Mensagem favoritada: 1');
+    };
+    const starred = async () => {
+      await page.click('button', 'Mais opções');
+      await page.click('menuitem', 'Mensagens favoritas');
+      await page.find('button', 'Voltar às conversas');
+    };
+    await starred();
+    await page.see('Nenhuma mensagem favorita.');
+    await page.press('Escape');
+    // The search is not there among them, and its keys bring it back.
+    await starred();
+    await search(page, 'marmota');
+    await page.find('option', /^Dona Marmota/);
+    await page.press('Escape');
+    await star('Capitão Cenoura', 'Guarde isto');
+    await star('Dona Marmota', 'E isto também');
+
+    await starred();
+    await page.find('option', /^Dona Marmota .*E isto também/);
+    await page.click('option', /^Capitão Cenoura .*Guarde isto/);
+    await inConversation(page, 'Capitão Cenoura');
+
+    // It goes from there when the star goes.
+    await page.rightClick(await wordsOf(page, 'Guarde isto'));
+    await page.click('menuitem', 'Desfavoritar');
+    await page.gone('option', /^Capitão Cenoura/);
+    await page.click('button', 'Desfazer');
+    await page.click('option', /^Capitão Cenoura .*Guarde isto/);
+    await page.click('button', 'Voltar às conversas');
+    await page.find('option', /^Astronauta Pipoca/);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['star'] },
 );

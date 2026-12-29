@@ -55,6 +55,8 @@ export type ReadCommand =
       limit: number;
       offset: number;
     }
+  /** The newest message first. An older runtime refuses it as wrong. */
+  | { command: 'starred'; limit: number; offset: number }
   | { command: 'events'; after: number; tail?: number; kind: string }
   | { command: 'request'; key: string };
 

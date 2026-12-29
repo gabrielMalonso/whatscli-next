@@ -203,3 +203,46 @@ scenario(
     assert.deepEqual(account.actions, []);
   },
 );
+
+scenario(
+  'a video of the list plays with the click that opens it, and has the keys',
+  async (world) => {
+    const page = await world.open();
+    const chat = 'Mostruário de Mensagens';
+    await openChat(page, chat);
+    await page.click('button', chat);
+    await page.click('button', 'Mídia, links e docs');
+    const panel = await page.find('region', 'Mídia, links e docs');
+    await page.find('button', /^Vídeo de/, panel);
+    // As in the conversation: WebKit starts alone only a player that was there at the click.
+    await page.run(() =>
+      addEventListener('click', () =>
+        Object.assign(window, { atClick: document.querySelector('video') }),
+      ),
+    );
+    // The first ones do not open, or repeat in silence.
+    const videos = await page.all('button', /^Vídeo de/, panel);
+    await page.clickOn(videos.at(-1)!);
+    const plays = (paused: boolean) =>
+      page.run((paused) => {
+        const { atClick } = window as unknown as { atClick: object | null };
+        const video = document.querySelector('video');
+        return (
+          video !== null &&
+          video === atClick &&
+          video.currentTime > 0 &&
+          video.paused === paused
+        );
+      }, paused);
+    await until('the video to play', () => plays(false));
+    await page.type(' ');
+    await until('the video to stop', () => plays(true));
+    // Its own controls have the arrows, also when Tab went to them.
+    await page.press('Tab');
+    await page.press('ArrowRight');
+    await page.drawn();
+    assert.ok(await plays(true));
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+  },
+);

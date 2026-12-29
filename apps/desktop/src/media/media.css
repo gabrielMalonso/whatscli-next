@@ -63,6 +63,10 @@
     object-fit: cover;
   }
 
+  .photo video[hidden] {
+    display: none;
+  }
+
   .photo .thumbnail {
     position: absolute;
     inset: 0;

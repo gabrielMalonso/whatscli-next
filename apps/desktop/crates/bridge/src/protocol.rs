@@ -78,6 +78,11 @@ pub enum ReadCommand {
         limit: u32,
         offset: u64,
     },
+    /// The messages with a star, newest first.
+    Starred {
+        limit: u32,
+        offset: u64,
+    },
     Request {
         key: String,
     },
