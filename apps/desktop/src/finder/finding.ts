@@ -70,8 +70,8 @@ export function findingOf(
     name,
     rows: hits.slice(0, most).map((hit) => ({ key: hit.key, hit })),
     note:
-      wanted && hits.length > most
-        ? 'Há mais'
+      hits.length > most
+        ? null
         : key === 'found' && short
           ? `${searchMinimum} letras ou mais`
           : waiting.has(`note:${key}`)

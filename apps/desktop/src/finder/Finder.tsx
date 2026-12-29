@@ -259,6 +259,7 @@ function Window({
       </div>
       {finding.more && onList && (
         <footer>
+          <span role="status">Há mais</span>
           <button
             type="button"
             aria-label="Ver todos os resultados na lista"

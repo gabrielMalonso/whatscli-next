@@ -82,7 +82,7 @@ test('actions are found without accents, and those of the open chat by its name'
   assert.deepEqual(actions('xyz'), []);
 });
 
-test('what does not fit is said, and the names read are only of the messages shown', () => {
+test('what does not fit is known, and the names read are only of the messages shown', () => {
   const items = [
     heading,
     ...many(mostChats, (key) => chat(`c${key}`, 1)),
@@ -95,7 +95,7 @@ test('what does not fit is said, and the names read are only of the messages sho
     finding.sections.map(({ rows, note }) => [rows.length, note]),
     [
       [mostChats, null],
-      [mostMessages, 'Há mais'],
+      [mostMessages, null],
     ],
   );
   assert.equal(finding.more, true);

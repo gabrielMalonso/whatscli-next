@@ -19,6 +19,18 @@ async function openFinder(page: Page) {
   return page.find('dialog', name);
 }
 
+/** Waits for what Enter does. No action is chosen until the messages are searched too. */
+const chosen = (page: Page, label: string) =>
+  until(`"${label}" to be chosen`, () =>
+    page.run(
+      (label) =>
+        document
+          .querySelector('.finder [aria-selected=true]')
+          ?.textContent.trim() === label,
+      label,
+    ),
+  );
+
 scenario(
   'the search window finds chats and messages, and gives the keyboard back with the draft',
   async (world) => {
@@ -103,14 +115,7 @@ scenario(
 
     await openFinder(page);
     await page.type('marcar como lida');
-    // Not chosen until the messages are searched too.
-    await until('the action to be chosen', () =>
-      page.run(() =>
-        document
-          .querySelector('.finder [aria-selected=true]')
-          ?.textContent.includes('Marcar como lida'),
-      ),
-    );
+    await chosen(page, 'Marcar como lida');
     await page.press('Enter');
     await page.see(`${second.name}: Conversa marcada como lida`);
     assert.deepEqual(
@@ -130,9 +135,9 @@ scenario(
     window = await openFinder(page);
     await page.click('option', world.stopped, window);
     await page.gone('dialog', name);
-    window = await openFinder(page);
+    await openFinder(page);
     await page.type(first.name);
-    await page.find('option', first.name, window);
+    await chosen(page, first.name);
     await page.press('Enter');
     await page.find('option', new RegExp(`^${vera}`));
     // Another account searches only its own.

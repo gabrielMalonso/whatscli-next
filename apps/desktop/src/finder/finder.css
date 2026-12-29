@@ -16,6 +16,10 @@
     flex-direction: column;
   }
 
+  &::backdrop {
+    background: var(--shade);
+  }
+
   .question {
     display: flex;
     flex: none;
@@ -171,14 +175,19 @@
   }
 
   > footer {
+    display: flex;
     flex: none;
-    padding: var(--space);
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space) var(--space) var(--space) var(--space-large);
     border-top: var(--separator) solid var(--line);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
   }
 
   > footer button {
-    width: 100%;
     height: var(--chip);
+    padding: 0 calc(var(--space) * 1.5);
     border: 0;
     border-radius: var(--radius-full);
     background: none;
