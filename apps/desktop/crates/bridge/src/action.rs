@@ -77,6 +77,17 @@ pub enum ActionCommand {
         target: Selector,
         value: bool,
     },
+    /// Pins a stored message for everyone in the chat, or unpins it.
+    PinMessage {
+        key: String,
+        jid: String,
+        target: Selector,
+        value: bool,
+        /// Only of a pin.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration: Option<PinDuration>,
+        wait_ack_ms: u32,
+    },
     Archive {
         key: String,
         jid: String,
@@ -91,6 +102,16 @@ pub enum ActionCommand {
         #[serde(deserialize_with = "required")]
         if_latest_incoming: Option<String>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum PinDuration {
+    #[serde(rename = "24h")]
+    Day,
+    #[serde(rename = "7d")]
+    Week,
+    #[serde(rename = "forever")]
+    Forever,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -190,6 +211,18 @@ impl ActionCommand {
             Self::Star {
                 key, jid, target, ..
             } => (key, jid, target.valid()),
+            Self::PinMessage {
+                key,
+                jid,
+                target,
+                value,
+                duration,
+                wait_ack_ms,
+            } => (
+                key,
+                jid,
+                target.valid() && *value == duration.is_some() && *wait_ack_ms <= MAX_WAIT_MS,
+            ),
             Self::Archive {
                 key,
                 jid,
@@ -319,7 +352,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 38] = [
+const REASONS: [&str; 41] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -353,6 +386,9 @@ const REASONS: [&str; 38] = [
     "not-deletable",
     "too-old-to-delete",
     "not-starrable",
+    "not-pinnable",
+    "too-many-pinned-messages",
+    "only-admins-can-pin",
     "not-editable",
     "forwarded-message",
     "same-text",

@@ -1,6 +1,7 @@
-import type { Act, ActionCommand } from '../bridge.ts';
+import type { Act, ActionCommand, PinDuration } from '../bridge.ts';
 import { isLid, selectorIn, writable } from '../conversation/address.ts';
 import type { ChatAddress, Selector } from '../conversation/address.ts';
+import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
@@ -125,7 +126,12 @@ export function editable(
 export type Mark = 'archive' | 'mark-read';
 /** What is being done to a message, in the words that show in it. */
 export type Change =
-  'Apagando…' | 'Editando…' | 'Favoritando…' | 'Desfavoritando…';
+  | 'Apagando…'
+  | 'Editando…'
+  | 'Favoritando…'
+  | 'Desfavoritando…'
+  | 'Fixando…'
+  | 'Desafixando…';
 /** A message and how the runtime names it. */
 export type Named = { message: Message; target: Selector };
 
@@ -138,6 +144,10 @@ export type Unsaved = { text: string | null; uncertain: boolean };
 /** The server has the account's own record of it. */
 const isRecorded = ({ appStateResponse }: Record<string, unknown>): boolean =>
   fields(appStateResponse)?.status === 'version-matched';
+
+/** The server took what goes to everyone. */
+const isAccepted = ({ acceptance }: Record<string, unknown>): boolean =>
+  acceptance === 'server-ack';
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -155,6 +165,11 @@ export class Doing {
   private readonly drafts = new Map<
     string,
     Unsaved & { over: string | null }
+  >();
+  /** Pins and unpins that were not confirmed, by `pinKey`. */
+  private readonly unsurePins = new Map<
+    string,
+    { jid: string; value: boolean }
   >();
   private readonly marking = new Set<string>();
   private said: { readonly text: string; readonly undo?: () => void } | null =
@@ -261,8 +276,9 @@ export class Doing {
       if (more === null) return null;
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        ['pin', 'delete', 'edit', 'star'].includes(command.command) &&
-        refusal?.code === 'INVALID_ARGUMENT';
+        ['pin', 'pin-message', 'delete', 'edit', 'star'].includes(
+          command.command,
+        ) && refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
         explain(
@@ -397,6 +413,8 @@ export class Doing {
     reread: (key: string) => Promise<void>,
     command: (named: Named) => ActionCommand,
     accepted: (answer: Record<string, unknown>) => boolean,
+    /** Told of each that nobody knows whether it was done. */
+    onUnsure: (named: Named) => void = () => {},
   ): Promise<Named[]> {
     if (!online) {
       this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
@@ -415,9 +433,16 @@ export class Doing {
     this.onWaiting();
     for (const named of mine) {
       const { key } = named.message;
-      const answer = await this.ask(command(named), verb, unconfirmed);
+      let refused = false;
+      const answer = await this.ask(command(named), verb, unconfirmed, () => {
+        refused = true;
+        return '';
+      });
       if (answer && accepted(answer)) done.push(named);
-      else if (answer) this.warn(unconfirmed);
+      else if (!refused) {
+        onUnsure(named);
+        if (answer) this.warn(unconfirmed);
+      }
       await reread(key);
       this.setChange([key], null);
     }
@@ -445,7 +470,7 @@ export class Doing {
         for: whom,
         ...(everyone ? { waitAckMs: ackMs } : {}),
       }),
-      everyone ? ({ acceptance }) => acceptance === 'server-ack' : isRecorded,
+      everyone ? isAccepted : isRecorded,
     );
     // These leave nothing in their place.
     if (!everyone && length)
@@ -454,6 +479,73 @@ export class Doing {
           ? 'Mensagem apagada para mim'
           : `${length} mensagens apagadas para mim`,
       );
+  }
+
+  /** Pins a message for everyone in the chat, or unpins it without a duration. */
+  async pinMessage(
+    named: Named,
+    duration: PinDuration | null,
+    online: boolean,
+    reread: (key: string) => Promise<void>,
+    /** The pinned one that gives it its place, which has to be out before. */
+    over: Named | null = null,
+  ): Promise<void> {
+    const busy = [named, over].some(
+      (one) => one && this.changes.has(one.message.key),
+    );
+    if (busy)
+      return this.warn(
+        'A mudança anterior de uma destas mensagens ainda está a caminho.',
+      );
+    const set = (one: Named, duration: PinDuration | null) =>
+      this.forEach(
+        [one],
+        {
+          change: duration ? 'Fixando…' : 'Desafixando…',
+          verb: `${duration ? 'fixar' : 'desafixar'} a mensagem`,
+          online,
+        },
+        reread,
+        ({ message: { jid }, target }) => ({
+          command: 'pin-message',
+          key: newKey(),
+          jid,
+          target,
+          value: duration !== null,
+          ...(duration && { duration }),
+          waitAckMs: ackMs,
+        }),
+        isAccepted,
+        ({ message }) =>
+          this.unsurePins.set(pinKey(message), {
+            jid: message.jid,
+            value: duration !== null,
+          }),
+      );
+    // What was asked stays undone, and the word says why.
+    if (over) {
+      // Nothing else is done to it meanwhile, or the other would leave for nothing.
+      const { key } = named.message;
+      this.setChange([key], 'Fixando…');
+      const { length } = await set(over, null);
+      this.setChange([key], null);
+      if (!length) return;
+    }
+    if ((await set(named, duration)).length)
+      this.confirm(duration ? 'Mensagem fixada' : 'Mensagem desafixada');
+    else if (over) this.warn('A mensagem mais antiga já foi desafixada.');
+  }
+
+  /** Whether that was asked for the message and nobody knows if it was done: not again, then. */
+  isUnsurePin(message: Message, value: boolean): boolean {
+    return this.unsurePins.get(pinKey(message))?.value === value;
+  }
+
+  /** The runtime said which messages of a chat are pinned, which can prove what was asked. */
+  pinsSeen(jids: readonly string[], pinned: ReadonlySet<string>): void {
+    for (const [key, { jid, value }] of this.unsurePins)
+      if (jids.includes(jid) && pinned.has(key) === value)
+        this.unsurePins.delete(key);
   }
 
   /** Stars the messages, or unstars them, which can be undone for a moment. Nobody else knows. */
