@@ -26,7 +26,7 @@ The [approved design](../decisions.md#sdk-and-fork-maintenance) has four layers:
 
 Logic in the CLI:
 
-- **App-state evidence** (`src/app-state.ts`, `observeAppState` and `sendChatPatch` in `src/runtime.ts`): notices are raw SDK data, so two pure projections decide what may be stored. `chatAppStateAction` is the allowlist (chat, action, times, message keys); `patchResponse` turns the raw reply into `version-matched`, `response-received` or nothing. A patch is matched to its command by the identity of the patch object, never by content.
+- **App-state evidence** (`src/app-state.ts`, `observeAppState` and `sendChatPatch` in `src/runtime-app-state.ts`): notices are raw SDK data, so two pure projections decide what may be stored. `chatAppStateAction` is the allowlist (chat, action, times, message keys); `patchResponse` turns the raw reply into `version-matched`, `response-received` or nothing. A patch is matched to its command by the identity of the patch object, never by content.
 - **An SDK that resolves is not enough**: without a usable reply (none, or one carrying an error) the command stays `uncertain`.
 - **Encrypted edits** (`src/message-edits.ts`): `messageSecretCrypto.decryptAddon` with the `Message Edit` use case, once per author pair. The higher-level `decryptMessageAddon` is not used: it is asynchronous, resolves authors by itself and enforces an edit window, so it would change which edits apply.
 - **Archive and read ranges** (`src/store-history.ts`): both are ready `SyncActionMessageRange` objects. The SDK checks and normalizes only a message list, so the CLI refuses a missing timestamp or group author and normalizes `participant` itself. See [read/unread](read-unread.md).
@@ -103,7 +103,7 @@ Most tests build SDK objects by hand, so they keep passing when the SDK changes 
 **When the snapshot changes** (usually an SDK-update PR, red on `Lint, format, types, tests and build`):
 
 1. Check out the update, install, and run `pnpm sdk:shapes`. It prints a summary to stdout and the changed lines to stderr, by fixture (`-` committed, `+` new).
-2. For each changed line, find the CLI code that reads that field (`src/store-classify.ts`, `src/message-edits.ts`, `src/store.ts` and its parts (`src/store-*.ts`), `src/app-state.ts`, `src/runtime.ts`) and decide whether its branch still holds. Check 2 often fails too and points at the branch.
+2. For each changed line, find the CLI code that reads that field (`src/store-classify.ts`, `src/message-edits.ts`, `src/store.ts` and its parts (`src/store-*.ts`), `src/app-state.ts`, `src/runtime.ts` and its parts (`src/runtime-*.ts`)) and decide whether its branch still holds. Check 2 often fails too and points at the branch.
 3. Fix the CLI if needed, then run `pnpm sdk:shapes --update` and commit the snapshot with the pin and the fix in a PR a person reviews. The bot's PR may change only the pin files, so it never carries a snapshot update and never lands a shape change by itself. After merging yours, close the bot's PR and the attention issue: the update run has nothing left to rebuild.
 
 Adding a fixture: add a scenario to `fixtures.ts` and its CLI check to `ingestion` in `test/sdk-shapes.test.ts`, then run `pnpm sdk:shapes --update`. The test fails if a fixture has no CLI check or a snapshot entry has no fixture.
