@@ -29,6 +29,8 @@
   --selected: rgb(255 255 255 / 10%);
   --hover: rgb(255 255 255 / 6%);
   --line: rgb(255 255 255 / 8%);
+  /* Around the text box while it has the keyboard. */
+  --line-strong: rgb(255 255 255 / 20%);
   --text: #fafafa;
   /* A name already read, and the words of an unread message. */
   --text-calm: rgb(255 255 255 / 86%);
@@ -155,6 +157,9 @@
   --bar: 64px;
   --control: 40px;
   --chip: 32px;
+  /* A button of the text box, and the room around everything in it. */
+  --tool: 36px;
+  --edge: 7px;
   --writing: 52px;
   /* Six lines; then it scrolls. */
   --writing-max: 152px;
@@ -187,6 +192,8 @@
   --menu-width: 184px;
   --reactors-width: 288px;
   --menu-item: 36px;
+  /* How long a color takes to become another. */
+  --passing: 160ms;
   --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);
 
   /* The drawing behind the messages, and the side of the square that repeats. */
@@ -250,6 +257,13 @@
   :root {
     --bar: 48px;
     --writing: 40px;
+    --edge: 2px;
     --avatar-small: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --passing: 0s;
   }
 }

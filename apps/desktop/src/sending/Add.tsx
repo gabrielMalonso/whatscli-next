@@ -24,7 +24,7 @@ const choices = [
   { label: 'Áudio', icon: 'audio', as: 'media', accept: 'audio/*' },
 ] as const;
 
-/** The "+": asks what to attach, then for the files. The system never tells the page where they are. */
+/** The paper clip: asks what to attach, then for the files. The system never tells the page where they are. */
 export function Add({
   label,
   disabled = false,
@@ -50,6 +50,7 @@ export function Add({
         type="button"
         className="add"
         aria-label={label}
+        title={label}
         aria-haspopup="menu"
         disabled={disabled}
         onClick={(event) => {
@@ -57,7 +58,7 @@ export function Add({
           setAt({ x: left, y: top });
         }}
       >
-        <Icon name="add" />
+        <Icon name="attach" />
       </button>
       <span ref={box} hidden>
         {choices.map(({ label, as, accept }) => (
