@@ -5,6 +5,7 @@ mod forwarding;
 mod listing;
 mod media;
 mod phone;
+mod pinning;
 mod sending;
 mod uploading;
 
@@ -87,6 +88,8 @@ struct Chat {
     /// Marked unread, so the runtime gives no number.
     by_hand: bool,
     archived: Option<bool>,
+    /// When, in milliseconds.
+    pinned: Option<u64>,
     /// Newest first.
     messages: Vec<Value>,
 }
@@ -563,6 +566,7 @@ impl World {
             unread: None,
             by_hand: false,
             archived: None,
+            pinned: None,
             messages,
         });
     }
@@ -941,51 +945,6 @@ impl World {
             "verification": { "status": "unknown", "source": null, "observedAt": null },
             "contacts": contacts,
         })
-    }
-}
-
-impl Chat {
-    fn timestamp(&self) -> Option<u64> {
-        self.messages[0]["timestamp"].as_u64()
-    }
-
-    fn view(&self) -> Value {
-        let incoming = self
-            .messages
-            .iter()
-            .find(|message| message["fromMe"] == false && message["stubType"].is_null());
-        let mut row = json!({
-            "jid": self.jid,
-            "name": self.name,
-            "archived": self.archived,
-            "unread": self.unread,
-            // The runtime only knows this number when it is zero.
-            "unreadCount": (self.unread == Some(false)).then_some(0),
-            "pending": {},
-            "latestIncoming": incoming.map(|message| json!({
-                "id": message["id"], "timestamp": message["timestamp"], "available": true,
-            })),
-            "observedAt": self.timestamp().map(|at| at * 1000),
-            "activity": { "timestamp": self.timestamp(), "source": "message.messageTimestamp" },
-        });
-        if let Some(count) = self.unread_messages() {
-            row["unreadMessages"] = count;
-        }
-        row
-    }
-
-    fn last_message(&self) -> Value {
-        self.messages
-            .iter()
-            .find(|message| message["stubType"].is_null())
-            .map_or(Value::Null, |message| {
-                json!({
-                    "id": message["id"],
-                    "fromMe": message["fromMe"],
-                    "timestamp": message["timestamp"],
-                    "contentType": message["contentType"],
-                })
-            })
     }
 }
 

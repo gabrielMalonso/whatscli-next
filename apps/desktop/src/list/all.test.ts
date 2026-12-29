@@ -15,6 +15,7 @@ type Row = {
   unread?: boolean;
   archived?: boolean;
   name?: string;
+  pinnedAt?: number;
 };
 
 /** Two runtimes with these chats, and what each was asked. */
@@ -24,25 +25,31 @@ function setup(chats: Record<string, Row[]>) {
   const call: Call = async (account, command) => {
     if (down.has(account)) throw new Error('Esta conta não está conectada.');
     if (command.command === 'chats') {
-      asked.push(`${account} ${command.offset}`);
+      if (!command.pinned) asked.push(`${account} ${command.offset}`);
       return chats[account]!.filter(
         (row) =>
           (command.unread !== true || row.unread) &&
+          (!command.pinned || row.pinnedAt) &&
           (command.archived === undefined ||
             !!row.archived === (command.archived === true)),
       )
-        .toSorted((a, b) => b.at - a.at)
+        .toSorted((a, b) =>
+          command.pinned ? b.pinnedAt! - a.pinnedAt! : b.at - a.at,
+        )
         .slice(command.offset, command.offset + command.limit)
-        .map(({ jid, at, name, unread = false, archived = false }) => ({
-          jid,
-          name: name ?? null,
-          contact: null,
-          unread,
-          archived,
-          pending: {},
-          activity: { timestamp: at },
-          lastMessage: { id: 'last', fromMe: false, contentType: 'x' },
-        }));
+        .map(
+          ({ jid, at, name, pinnedAt, unread = false, archived = false }) => ({
+            jid,
+            ...(pinnedAt && { pinnedAt }),
+            name: name ?? null,
+            contact: null,
+            unread,
+            archived,
+            pending: {},
+            activity: { timestamp: at },
+            lastMessage: { id: 'last', fromMe: false, contentType: 'x' },
+          }),
+        );
     }
     if (command.command === 'search' && command.offset === 0)
       return chats[account]!.map(({ jid, at }) => ({
@@ -104,6 +111,24 @@ test('chats of every account stand by time, and one person in two stays two chat
   list.pick(keys[0]!);
   assert.deepEqual([list.opened?.account, list.active], [one, 0]);
   assert.equal(list.move(1), 1);
+  hide();
+});
+
+test('the pinned chats of every account stand first, the last one pinned at the top', async () => {
+  const { list } = setup({
+    [one]: [
+      { jid: '1@g.us', at: 90 },
+      { jid: '2@g.us', at: 10, pinnedAt: 3 },
+      { jid: '3@g.us', at: 20, pinnedAt: 1 },
+    ],
+    [two]: [
+      { jid: '1@g.us', at: 95 },
+      { jid: '2@g.us', at: 30, pinnedAt: 2 },
+    ],
+  });
+  const hide = list.show();
+  await settle();
+  assert.deepEqual(shown(list), ['1 10', '2 30', '1 20', '2 95', '1 90']);
   hide();
 });
 

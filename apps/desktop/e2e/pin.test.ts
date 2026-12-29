@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import type { Account } from './support/account.ts';
+import { chooseAccount } from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+async function choose(page: Page, chat: string, item: string): Promise<void> {
+  await page.rightClick(await page.find('option', new RegExp(`^${chat}`)));
+  await page.click('menuitem', item);
+}
+
+/** The first rows of the list, from the top. */
+const top = (page: Page, count: number) =>
+  page.run(
+    (count) =>
+      [...document.querySelectorAll('[role=option] .title')]
+        .slice(0, count)
+        .map((title) => title.textContent),
+    count,
+  );
+const stands = (page: Page, names: string[]) =>
+  until(`${names.join(', ')} at the top`, async () => {
+    const now = await top(page, names.length);
+    return names.every((name, index) => now[index] === name);
+  });
+const pins = (account: Account) =>
+  account.actions.map(({ command, value }) => [command, value]);
+
+scenario(
+  'pinned chats stay at the top, a fourth is refused, and an unpin can be undone',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [account, other] = world.accounts;
+    await choose(page, 'Dona Marmota', 'Fixar conversa');
+    await page.see('Conversa fixada');
+    await stands(page, ['Dona Marmota', 'Astronauta Pipoca']);
+    await choose(page, 'Capitão Cenoura', 'Fixar conversa');
+    await stands(page, ['Capitão Cenoura', 'Dona Marmota']);
+    await page.find('option', /^Capitão Cenoura .*Fixada/);
+
+    // A new message, in one of them or in another chat, moves none.
+    await account.receive('Dona', 'Cheguei');
+    await account.receive('Clube', 'Reunião hoje');
+    await page.see('Reunião hoje');
+    await stands(page, ['Capitão Cenoura', 'Dona Marmota', 'Clube do Balão']);
+
+    await choose(page, 'Clube do Balão', 'Fixar conversa');
+    await stands(page, ['Clube do Balão', 'Capitão Cenoura', 'Dona Marmota']);
+    await choose(page, 'Astronauta Pipoca', 'Fixar conversa');
+    await page.see('Você pode fixar até 3 conversas.');
+    await page.press('Escape');
+    await page.gone('dialog', /./);
+    await stands(page, ['Clube do Balão', 'Capitão Cenoura', 'Dona Marmota']);
+
+    await choose(page, 'Capitão Cenoura', 'Desafixar conversa');
+    await page.see('Conversa desafixada');
+    await stands(page, ['Clube do Balão', 'Dona Marmota']);
+    await page.click('button', 'Desfazer');
+    await stands(page, ['Capitão Cenoura', 'Clube do Balão', 'Dona Marmota']);
+    assert.deepEqual(pins(account), [
+      ['pin', true],
+      ['pin', true],
+      ['pin', true],
+      ['pin', true],
+      ['pin', false],
+      ['pin', true],
+    ]);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['pin'] },
+);
+
+scenario(
+  'in the list of all accounts, the pinned chats of each stand together at the top',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Oi, livraria!');
+    await second.receive('Vera', 'Oi, oficina!');
+    await chooseAccount(page, 'Todas as contas');
+    const vera = 'Vera dos Dois Balcões';
+    await choose(page, `${vera} .*${first.name}$`, 'Fixar conversa');
+    await page.see(`${first.name}: Conversa fixada`);
+    await choose(page, `${vera} .*${second.name}$`, 'Fixar conversa');
+    await page.see(`${second.name}: Conversa fixada`);
+    await first.receive('Clube', 'Reunião hoje');
+    await page.see('Reunião hoje');
+    await stands(page, [vera, vera, 'Clube do Balão']);
+    const whose = await page.run(() =>
+      [...document.querySelectorAll('[role=option]')]
+        .slice(0, 2)
+        .map((row) => row.querySelector('.whose bdi')!.textContent),
+    );
+    assert.deepEqual(whose, [second.name, first.name]);
+    assert.deepEqual(
+      [pins(first), pins(second)],
+      [[['pin', true]], [['pin', true]]],
+    );
+  },
+  { actions: ['pin'] },
+);

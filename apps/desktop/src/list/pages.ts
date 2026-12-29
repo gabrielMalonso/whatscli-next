@@ -5,7 +5,7 @@ import type { ChatRow, RawPage } from './rows.ts';
 export const pageSize = 100;
 type Query = Pick<
   Extract<ReadCommand, { command: 'chats' }>,
-  'unread' | 'archived'
+  'unread' | 'archived' | 'pinned'
 >;
 type Page = RawPage & {
   /** Something changed since it was read. */
