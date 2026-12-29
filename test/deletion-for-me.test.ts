@@ -96,7 +96,7 @@ function running(t: Parameters<typeof tempDir>[0], seeds: WAMessage[]) {
             offset: 0,
           })) as { id: string; participant: string | null; text: string }[]
         ).map(({ id, text, participant }) => [
-          id === 'twice' ? `${id} ${participant}` : id,
+          ['twice', 'number'].includes(id) ? `${id} ${participant}` : id,
           text,
         ]),
       ),
@@ -159,7 +159,8 @@ test('the author is matched with the stored one, and never guessed', async (t) =
     assert.deepEqual(await f.texts(group), {
       device: null,
       history: null,
-      number: null,
+      [`number ${authorPn}`]: null,
+      [`number ${author}`]: null,
       [`twice ${author}`]: null,
       [`twice ${other}`]: 'Fictional twice',
       stranger: 'Fictional stranger',
