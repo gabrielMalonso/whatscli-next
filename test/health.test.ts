@@ -9,6 +9,7 @@ import {
   reaches,
   runtimeImports,
   testNames,
+  unmapped,
   type Graph,
 } from '../scripts/health.js';
 import { judge, readTap } from '../scripts/prove.js';
@@ -37,6 +38,16 @@ test('links need their file and heading', () => {
     'README.md: gone.md does not exist',
     'README.md: #other has no such heading',
   ]);
+});
+
+test('the source map names every module', () => {
+  const map = '[store.ts](../../src/store.ts), `src/named.ts`';
+  assert.deepEqual(
+    unmapped(['src/store.ts', 'src/named.ts'], map).map(
+      (problem) => problem.split(' ')[1],
+    ),
+    ['src/named.ts'],
+  );
 });
 
 test('boundaries and cycles follow only imports that run', () => {

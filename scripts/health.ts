@@ -18,7 +18,7 @@ import ts from 'typescript';
 /**
  * Checks that no compiler or linter makes: node scripts/health.ts CHECK...
  *
- *   docs      cited tests and relative links in the documentation exist
+ *   docs      cited tests and relative links in the documentation exist, and the source map is whole
  *   imports   module boundaries hold and there are no import cycles
  *   lines     source files stay under their size limit
  *   tokens    help and compact responses stay under their token limit (after `pnpm build`)
@@ -133,6 +133,18 @@ export function brokenLinks(path: string, text = read(path)): string[] {
   return problems;
 }
 
+const sourceMap = 'docs/internals/overview.md';
+
+/** The modules that the source map does not link to. */
+export function unmapped(modules: readonly string[], map: string): string[] {
+  return modules
+    .filter((path) => !map.includes(`](../../${path})`))
+    .map(
+      (path) =>
+        `${sourceMap}: ${path} is not in the source map. Add it to the list of its area`,
+    );
+}
+
 function docs(): string[] {
   const files = globSync(['test/*.test.ts', 'apps/tui/test/*.test.ts']);
   const tests = new Map(
@@ -152,6 +164,7 @@ function docs(): string[] {
   }
   for (const page of globSync(['*.md', 'docs/**/*.md', 'apps/*/*.md']))
     problems.push(...brokenLinks(page));
+  problems.push(...unmapped(globSync('src/**/*.ts'), read(sourceMap)));
   return problems;
 }
 
