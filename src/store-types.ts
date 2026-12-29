@@ -27,7 +27,11 @@ export type StoreRecords = {
  * the latest locally stored incoming user message the caller saw, or null when
  * it saw none. Absent means unguarded.
  */
-type IncomingGuard = { ifLatestIncoming?: string | null };
+type IncomingGuard = {
+  ifLatestIncoming?: string | null;
+  /** The messages without content that were already there do not refuse it. */
+  allowUnavailable?: true;
+};
 
 /** available: false while the content could still arrive (undecrypted or missing, not deleted). */
 export type LatestIncoming = {

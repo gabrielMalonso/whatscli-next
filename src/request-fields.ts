@@ -74,6 +74,32 @@ export function exactMessage(value: unknown, label: string): MessageSelector {
   };
 }
 
+export function messageSelector(value: unknown, label: string): string | null {
+  if (
+    value !== null &&
+    (typeof value !== 'string' || value.length === 0 || value.length > 200)
+  )
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${label} must be a message ID (up to 200 characters) or null`,
+    );
+  return value;
+}
+
+/** Part of the intent, like the guard that it loosens. */
+export function unavailableAllowed({
+  allowUnavailable,
+  ifLatestIncoming,
+}: Record<string, unknown>): { allowUnavailable?: true } {
+  if (allowUnavailable === undefined) return {};
+  if (allowUnavailable !== true || ifLatestIncoming === undefined)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'allowUnavailable must be true, with ifLatestIncoming',
+    );
+  return { allowUnavailable };
+}
+
 /** Response option only, like `waitAckMs`: a key repeated without it is the same change. */
 export function queuedAnswer({ queued }: Record<string, unknown>): {
   queued?: true;

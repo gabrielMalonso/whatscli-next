@@ -96,6 +96,8 @@ pub enum ActionCommand {
         value: bool,
         #[serde(deserialize_with = "required")]
         if_latest_incoming: Option<String>,
+        /// Messages without content do not refuse it. An older runtime ignores it.
+        allow_unavailable: bool,
         /// As in a pin.
         queued: bool,
     },
@@ -105,6 +107,8 @@ pub enum ActionCommand {
         value: bool,
         #[serde(deserialize_with = "required")]
         if_latest_incoming: Option<String>,
+        /// As in an archive.
+        allow_unavailable: bool,
         /// As in a pin.
         queued: bool,
     },
@@ -235,6 +239,7 @@ impl ActionCommand {
                 key,
                 jid,
                 if_latest_incoming,
+                allow_unavailable,
                 queued,
                 ..
             }
@@ -242,12 +247,13 @@ impl ActionCommand {
                 key,
                 jid,
                 if_latest_incoming,
+                allow_unavailable,
                 queued,
                 ..
             } => (
                 key,
                 jid,
-                *queued && if_latest_incoming.as_deref().is_none_or(valid_id),
+                *queued && *allow_unavailable && if_latest_incoming.as_deref().is_none_or(valid_id),
             ),
         };
         if valid && valid_key(key) && valid_chat(jid) {

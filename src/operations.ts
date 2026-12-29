@@ -102,7 +102,8 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
       return (
         operation.kind === prior.kind &&
         prior.value === operation.value &&
-        prior.ifLatestIncoming === operation.ifLatestIncoming
+        prior.ifLatestIncoming === operation.ifLatestIncoming &&
+        prior.allowUnavailable === operation.allowUnavailable
       );
   }
 }

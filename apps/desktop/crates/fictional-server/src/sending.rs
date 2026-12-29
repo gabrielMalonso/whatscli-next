@@ -327,7 +327,7 @@ impl World {
     }
 
     /// `archive` or `mark-read`, for both halves of a person, unless something arrived after
-    /// the message the caller named.
+    /// the message the caller named, or one without content is there and was not allowed.
     fn mark(&mut self, request: &Value) -> Option<Value> {
         if let Some((code, reason)) = self.refusal(request) {
             return refuse(request, code, &reason);
@@ -340,6 +340,15 @@ impl World {
         let newest = &self.view(named)["latestIncoming"]["id"];
         if *newest != request["ifLatestIncoming"] {
             return refuse(request, "PRECONDITION_FAILED", &json!("newer-incoming"));
+        }
+        // A runtime from before the field ignores it.
+        let allowed = request["allowUnavailable"] == true && self.mood != Mood::Older;
+        if !allowed && named.waits_for_content() {
+            return refuse(
+                request,
+                "PRECONDITION_FAILED",
+                &json!("unavailable-incoming"),
+            );
         }
         let jids = self.addresses(named);
         let record = self.take(request, jids);

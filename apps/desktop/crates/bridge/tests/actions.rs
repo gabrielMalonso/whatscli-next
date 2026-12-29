@@ -57,11 +57,11 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     });
     let archive = json!({
         "command": "archive", "key": key(3), "jid": "120363000000001000@g.us", "value": true,
-        "ifLatestIncoming": "M1", "queued": true,
+        "ifLatestIncoming": "M1", "allowUnavailable": true, "queued": true,
     });
     let mark = json!({
         "command": "mark-read", "key": key(4), "jid": "900000001@lid", "value": false,
-        "ifLatestIncoming": null, "queued": true,
+        "ifLatestIncoming": null, "allowUnavailable": true, "queued": true,
     });
     let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
     let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
@@ -138,7 +138,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(without(react, "emoji"), "remove", json!(false)),
         // Without the guard, a message nobody saw could be archived or marked.
         without(archive.clone(), "ifLatestIncoming"),
-        with(archive, "queued", json!(false)),
+        with(archive.clone(), "queued", json!(false)),
+        with(archive, "allowUnavailable", json!(false)),
         without(mark, "ifLatestIncoming"),
         // A message of nowhere, of the status posts, or with words of the app's own.
         with(forward.clone(), "source", without(source.clone(), "jid")),

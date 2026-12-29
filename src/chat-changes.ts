@@ -21,6 +21,8 @@ type Asked = {
   /** Counts its age from here instead, since the clock went back to before `at`. */
   agesFrom?: number;
   latestIncoming: string | null;
+  /** The change allowed that one without content, which with it keeps its ID and its place. */
+  isUnavailable?: true;
   /** Incoming messages announced and not stored yet. */
   arriving: string[];
   /** Where the chat's own state stood, just after the intent. */
@@ -130,10 +132,16 @@ export class ChatChanges {
   /** Before the intent is saved, which replaces what is in effect. */
   before({ key, operation }: Change, at: number): void {
     const { jid } = operation;
+    const latest = this.store.latestIncoming(jid);
     this.store.set('chat-change', key, {
       sequence: (this.store.get<number>('chat-change-last', 'all') ?? 0) + 1,
       at,
-      latestIncoming: this.store.latestIncoming(jid)?.id ?? null,
+      latestIncoming: latest?.id ?? null,
+      ...(operation.kind !== 'pin' &&
+      operation.allowUnavailable &&
+      latest?.available === false
+        ? { isUnavailable: true }
+        : {}),
       arriving: this.arriving(jid),
       state: '',
       replaced: this.isUnobserved(operation, this.target(operation)),
@@ -157,11 +165,13 @@ export class ChatChanges {
     } satisfies Asked);
   }
 
-  /** Whether a message came after the intent, stored or only announced. */
+  /** Whether a message came after the intent, stored or only announced, or the content of one that it allowed without. */
   hasNewIncoming({ key, operation: { jid } }: Change): boolean {
     const asked = this.asked(key);
+    const latest = this.store.latestIncoming(jid);
     return (
-      (this.store.latestIncoming(jid)?.id ?? null) !== asked.latestIncoming ||
+      (latest?.id ?? null) !== asked.latestIncoming ||
+      Boolean(asked.isUnavailable && latest?.available) ||
       this.arriving(jid).some((id) => !asked.arriving.includes(id))
     );
   }

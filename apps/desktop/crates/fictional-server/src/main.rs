@@ -89,7 +89,8 @@ async fn main() -> Result<(), Failure> {
     println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
     println!("person does), !unpin Name,");
     println!("!face 0 to 3 (another picture of the account), !face (none),");
-    println!("!older (quotes only what has text, and knows neither --has nor the texts of chats),");
+    println!("!older (quotes only what has text, knows neither --has nor the texts of chats, and");
+    println!("refuses to archive or read a chat with a message without content),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {

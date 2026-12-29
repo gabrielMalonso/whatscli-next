@@ -4,7 +4,12 @@ import { cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initAuthCreds, makeEventBuffer, processSyncAction } from 'baileys';
+import {
+  initAuthCreds,
+  makeEventBuffer,
+  processSyncAction,
+  proto,
+} from 'baileys';
 import type { ChatMutation, WAPatchCreate, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { parseCommand } from '../src/protocol.js';
@@ -231,7 +236,11 @@ function fixture(options: {
       jid: string,
       value: boolean,
       key: string,
-      extra: { queued?: true; ifLatestIncoming?: string } = {},
+      extra: {
+        queued?: true;
+        ifLatestIncoming?: string;
+        allowUnavailable?: true;
+      } = {},
     ) {
       const answer = await runtime.execute({
         command,
@@ -1039,6 +1048,57 @@ test('decision: the guard holds when the patch leaves, not only when the change 
     assert.equal((await f.chat(ana)).archived, false);
     f.ev().flush();
   });
+});
+
+test('decision: a change that allows what had no content waits with it, also over a restart, and ends when something comes', async () => {
+  const empty = {
+    message: null,
+    messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
+  };
+  const ask = (ifLatestIncoming: string) =>
+    ({ ...queued, ifLatestIncoming, allowUnavailable: true }) as const;
+  const directory = await run(
+    async (f) => {
+      f.does('dropped');
+      for (const [jid, id] of [
+        [ana, 'last'],
+        [bia, 'last'],
+        [caio, 'later'],
+        [davi, 'later'],
+      ] as const)
+        await f.change('archive', jid, true, jid, ask(id));
+      await settle();
+    },
+    (store) => {
+      // The last one of two chats has no content, and an earlier one of the others.
+      for (const jid of [ana, bia])
+        store.observeMessage(text(jid, 'last', {}, empty), false);
+      for (const jid of [caio, davi]) {
+        store.observeMessage(text(jid, 'early', {}, empty), false);
+        store.observeMessage(text(jid, 'later'), false);
+      }
+    },
+  );
+  const f = fixture({ directory });
+  try {
+    f.open();
+    // The content of the last one, which keeps its place, and a new one without any.
+    f.receive(bia, 'last');
+    f.receive(davi, 'new', empty);
+    await f.settled();
+    for (const jid of [ana, caio])
+      assert.equal(
+        (await f.request(jid)).appStateResponse?.status,
+        'version-matched',
+      );
+    for (const jid of [bia, davi]) {
+      const { queue } = await f.request(jid);
+      assert.equal(queue?.status, 'stopped');
+      assert.equal(queue.reason, 'newer-incoming');
+    }
+  } finally {
+    await f.close();
+  }
 });
 
 test('a change made on another device after the intent ends it', async () => {
