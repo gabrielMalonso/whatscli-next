@@ -36,7 +36,7 @@ System Settings › Notifications decides the rest: whether the app may notify, 
 
 "Silenciar notificações", in the menu of a chat, asks for how long: 8 hours, 1 week or always. "Reativar som das notificações" ends it. **It is of this app alone, on this computer**: WhatsApp, the phone and the runtime never hear of it, and a chat muted on the phone still notifies here.
 
-- A muted chat has no notification, and a crossed bell on its row. It still counts as unread, in the list and on the icon.
+- What arrives in a muted chat does not notify, and its row has a crossed bell. A notification that was already there stays until the chat is read, and follows an edit without a sound. It still counts as unread, in the list and on the icon.
 - It is for the whole chat: both addresses of a person, in that account only.
 - It works while the account is down, and nothing is asked of its runtime.
 - `muted.json`, beside the accounts file and readable only by you, keeps the number of the account, the addresses of the chat and until when. What is over, and what is of an account that is no longer in the accounts file, goes when the app opens. A file that the app does not understand is left as it is: then nothing is muted, and muting says that it could not be kept.

@@ -28,6 +28,10 @@ export function Muting({
       onClose={onClose}
     >
       <form
+        // The Enter that opened this window, still held, does not answer it.
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           onMute(lasts);
