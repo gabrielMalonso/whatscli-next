@@ -61,6 +61,8 @@ const BROKEN_CLIP: &[u8] = b"\0\0\0\x20ftyp and nothing that follows";
 const TALL_THUMB: &str = include_str!("../media/tall-thumb.txt");
 const WIDE_THUMB: &str = include_str!("../media/wide-thumb.txt");
 const CLIP_THUMB: &str = include_str!("../media/clip-thumb.txt");
+/// A drawn first page.
+const PAPER_THUMB: &str = include_str!("../media/paper-thumb.txt");
 
 /// How a file fails, to try what the app does.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -199,6 +201,38 @@ pub fn long_sheet() -> Value {
     document("caixas-de-muitos-anos.csv", "text/csv", &LONG_SHEET, None)
 }
 
+/// Only its name and type matter: the bytes are those of a sheet.
+fn other(name: &str, mimetype: &str) -> Value {
+    document(name, mimetype, SHEET, None)
+}
+
+/// Its type says PDF, and it would open as a program.
+pub fn program() -> Value {
+    other("fatura.pdf.exe", "application/pdf")
+}
+
+pub fn invitation() -> Value {
+    other(
+        "Convite do clube.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+}
+
+pub fn slides() -> Value {
+    other(
+        "Desfile dos balões.pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+}
+
+pub fn archive() -> Value {
+    other("Fotos da feira.zip", "application/zip")
+}
+
+pub fn drawing() -> Value {
+    other("Planta do farol.png", "image/png")
+}
+
 fn is(message: &Value, kind: &str) -> bool {
     message["contentType"] == kind && message["media"]["viewOnce"].is_null()
 }
@@ -246,6 +280,15 @@ pub fn preview(message: &mut Value) {
         message["media"]["thumbnail"] = json!(thumbnail.trim_end());
     } else if is(message, "videoMessage") && message["media"]["width"] == 640 {
         message["media"]["thumbnail"] = json!(CLIP_THUMB.trim_end());
+    } else if message["media"]["fileName"]
+        .as_str()
+        .is_some_and(|name| name.starts_with("relatorio"))
+    {
+        // The others come without one, as most do.
+        message["media"]["thumbnail"] = json!(PAPER_THUMB.trim_end());
+    } else if message["media"]["fileName"] == "parece-um.pdf" {
+        // Base64 of words, not of an image.
+        message["media"]["thumbnail"] = json!("bmFkYQ==");
     } else if is(message, "audioMessage") && message["media"]["voice"] == true {
         // Base64 of 64 levels from 0 to 63, which rise and fall.
         let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

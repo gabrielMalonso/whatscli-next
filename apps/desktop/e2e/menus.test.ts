@@ -293,7 +293,6 @@ scenario(
     await page.see('Não deu para editar:');
     await until('the end of it', async () => !(await page.sees('Editando…')));
     await account.order('normal');
-    // A document of the conversation has a button of that name too.
     await page.click('button', 'Salvar', await open());
     await seesLast(page, 'em ponto @Astronauta Pipoca na praia');
     const mentioned = edits().slice(1);

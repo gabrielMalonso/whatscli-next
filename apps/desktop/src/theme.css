@@ -70,6 +70,17 @@
   --shade: rgb(0 0 0 / 22%);
   /* Behind words over a photo. */
   --over-photo: rgb(22 23 23 / 80%);
+  /* A file as a small page: its paper, what is drawn on it, and the band with its type. */
+  --paper: #f4f4f1;
+  --paper-line: #c4c7c1;
+  --kind-pdf: #c73e36;
+  --kind-text: #2f6bc4;
+  --kind-sheet: #1f7a48;
+  --kind-slides: #b1500f;
+  --kind-archive: #6b6a5c;
+  --kind-image: #7d52c1;
+  --kind-other: #56636f;
+  --on-kind: #ffffff;
   /* Behind and on the initials of a chat without a photo. */
   --person-0: #123d2b;
   --person-0-text: #5fd69a;
@@ -89,7 +100,7 @@
   /* Letters. */
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
-  /* Initials in the small sign of an account, which its name follows. */
+  /* Initials in the small sign of an account, which its name follows; the type on a small page. */
   --font-size-sign: 9px;
   /* Hours and other details; messages and most text; names; whose list it is; emoji to choose. */
   --font-size-small: 12px;
@@ -109,6 +120,7 @@
   --radius-small: 10px;
   --radius-medium: 16px;
   --radius-inside: 13px;
+  --radius-paper: 5px;
   /* A row of a list; what is loose over the window; the text box; and as much as fits: photos
      of people, buttons, filters. */
   --radius-row: 18px;
@@ -166,6 +178,7 @@
   --still: 96px;
   --sticker-size: 190px;
   --audio-width: 318px;
+  --paper-width: 40px;
   --progress-width: 220px;
   --dialog-height: 640px;
   --menu-width: 184px;

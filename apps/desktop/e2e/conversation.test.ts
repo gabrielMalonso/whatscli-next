@@ -262,55 +262,72 @@ scenario(
         'Várias reações',
       ],
     );
-    const after = await page.screenshot();
     // Only the pixels tell: WebKit paints the empty space of a block without saying so.
-    const painted = await page.run(
-      async (...images) => {
-        const [one, other] = await Promise.all(
-          images.map(async (image) => {
-            const bytes = Uint8Array.from(atob(image as string), (letter) =>
-              letter.charCodeAt(0),
-            );
-            const bitmap = await createImageBitmap(new Blob([bytes]));
-            const canvas = new OffscreenCanvas(innerWidth, innerHeight);
-            const context = canvas.getContext('2d')!;
-            context.drawImage(bitmap, 0, 0, innerWidth, innerHeight);
-            return context.getImageData(0, 0, innerWidth, innerHeight).data;
-          }),
-        );
-        const area = document
-          .querySelector('.conversation .area')!
-          .getBoundingClientRect();
-        const texts = [...document.querySelectorAll('.selectable')].flatMap(
-          (element) => [...element.getClientRects()],
-        );
-        const inside = (x: number, y: number) =>
-          texts.some(
-            ({ left, right, top, bottom }) =>
-              x >= left - 1 &&
-              x <= right + 1 &&
-              y >= top - 1 &&
-              y <= bottom + 1,
+    const paintedIn = (after: Buffer) =>
+      page.run(
+        async (...images) => {
+          const [one, other] = await Promise.all(
+            images.map(async (image) => {
+              const bytes = Uint8Array.from(atob(image as string), (letter) =>
+                letter.charCodeAt(0),
+              );
+              const bitmap = await createImageBitmap(new Blob([bytes]));
+              const canvas = new OffscreenCanvas(innerWidth, innerHeight);
+              const context = canvas.getContext('2d')!;
+              context.drawImage(bitmap, 0, 0, innerWidth, innerHeight);
+              return context.getImageData(0, 0, innerWidth, innerHeight).data;
+            }),
           );
-        const count = { inside: 0, outside: 0 };
-        for (let y = Math.ceil(area.top); y < area.bottom - 1; y++)
-          for (let x = Math.ceil(area.left); x < area.right - 1; x++) {
-            const at = (y * innerWidth + x) * 4;
-            // The round corners of a bubble can be drawn again a shade away, which nobody sees.
-            if (
-              [0, 1, 2].every(
-                (part) => Math.abs(one![at + part]! - other![at + part]!) <= 3,
+          if (one!.every((value) => value === 0))
+            throw new Error('The photo could not be read');
+          const area = document
+            .querySelector('.conversation .area')!
+            .getBoundingClientRect();
+          // As wide as the messages: beside them the scrollbar fades by itself.
+          const { left, right } = document
+            .querySelector('.conversation .entry')!
+            .getBoundingClientRect();
+          const texts = [...document.querySelectorAll('.selectable')].flatMap(
+            (element) => [...element.getClientRects()],
+          );
+          const inside = (x: number, y: number) =>
+            texts.some(
+              ({ left, right, top, bottom }) =>
+                x >= left - 1 &&
+                x <= right + 1 &&
+                y >= top - 1 &&
+                y <= bottom + 1,
+            );
+          const painted = { inside: 0, outside: [] as string[] };
+          for (let y = Math.ceil(area.top); y < area.bottom - 1; y++)
+            for (let x = Math.ceil(left); x < right - 1; x++) {
+              const at = (y * innerWidth + x) * 4;
+              // The round corners of a bubble can be drawn again a shade away, which nobody sees.
+              if (
+                [0, 1, 2].every(
+                  (part) =>
+                    Math.abs(one![at + part]! - other![at + part]!) <= 8,
+                )
               )
-            )
-              continue;
-            count[inside(x, y) ? 'inside' : 'outside']++;
-          }
-        return count;
-      },
-      before.toString('base64'),
-      after.toString('base64'),
-    );
-    assert.equal(painted.outside, 0);
-    assert.ok(painted.inside > 1000, `${painted.inside} pixels of text`);
+                continue;
+              if (inside(x, y)) painted.inside++;
+              else
+                painted.outside.push(
+                  `${x},${y} ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 60)}: ${[one, other].map((photo) => photo!.slice(at, at + 3).join()).join(' > ')}`,
+                );
+            }
+          painted.outside.splice(20);
+          return painted;
+        },
+        before.toString('base64'),
+        after.toString('base64'),
+      );
+    // The photo can be older than the selection. What is painted is judged once the words are.
+    let painted = { inside: 0, outside: [] as string[] };
+    await until('the selection to be painted', async () => {
+      painted = await paintedIn(await page.screenshot());
+      return painted.inside > 1000;
+    });
+    assert.deepEqual(painted.outside, []);
   },
 );

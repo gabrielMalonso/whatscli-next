@@ -493,6 +493,17 @@ impl World {
                 false,
                 answer("Resposta a algo que não está aqui", 9999, "videoMessage"),
             ),
+            (false, media::program()),
+            (true, media::invitation()),
+            (false, media::slides()),
+            (true, media::archive()),
+            (
+                false,
+                captioned(
+                    media::drawing(),
+                    "O farol de chocolate, agora com três andares e uma varanda",
+                ),
+            ),
             (
                 false,
                 forwarded(json!({ "text": "Uma notícia *fictícia*" })),

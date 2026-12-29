@@ -2,15 +2,24 @@
   /* As wide as the photo, so a caption wraps under it. */
   .bubble.photo-in,
   .bubble.video-in,
+  .bubble.document-in,
   .bubble.sticker-in {
     position: relative;
     width: min-content;
   }
 
-  :is(.photo-in, .video-in, .sticker-in) :is(.author, .quoted) {
+  :is(.photo-in, .video-in, .document-in, .sticker-in) :is(.author, .quoted) {
     /* A long name must not make it wider. */
     width: 0;
     min-width: 100%;
+  }
+
+  .photo,
+  .document {
+    /* Closer to the edge of the bubble than words are. */
+    --beside: calc(var(--bubble-side) - var(--bubble-edge));
+    max-width: calc(100% + 2 * var(--beside));
+    margin: 0 calc(-1 * var(--beside));
   }
 
   .photo {
@@ -19,22 +28,18 @@
     /* Not wider than itself, whatever stands in it. */
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
-    /* Closer to the edge of the bubble than words are. */
-    --beside: calc(var(--bubble-side) - var(--bubble-edge));
     width: calc(var(--photo-size) * min(1, var(--ratio)));
-    max-width: calc(100% + 2 * var(--beside));
-    margin: 0 calc(-1 * var(--beside));
     aspect-ratio: var(--ratio);
     overflow: hidden;
     border-radius: var(--radius-inside);
     background: var(--shade);
   }
 
-  .photo:first-child {
+  :is(.photo, .document):first-child {
     margin-top: calc(var(--bubble-edge) - var(--bubble-top));
   }
 
-  .photo:has(+ *:not(.meta)) {
+  :is(.photo, .document):has(+ *:not(.meta)) {
     margin-bottom: calc(var(--space) / 2);
   }
 
@@ -164,50 +169,6 @@
 
   .arriving button {
     grid-area: 1 / 2 / span 2;
-  }
-
-  .document {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0 var(--space);
-    align-items: center;
-    width: var(--audio-width);
-    max-width: 100%;
-    user-select: none;
-  }
-
-  .document > .icon {
-    grid-row: span 2;
-    width: calc(var(--icon) * 2);
-    height: calc(var(--icon) * 2);
-  }
-
-  .document .file {
-    user-select: text;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .document .actions {
-    display: flex;
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-    gap: var(--space);
-    align-items: center;
-    padding: var(--space) 0;
-  }
-
-  .save {
-    display: inline-flex;
-    gap: var(--space);
-    align-items: center;
-  }
-
-  .save button {
-    display: inline-flex;
-    gap: calc(var(--space) / 2);
-    align-items: center;
   }
 
   .trouble {
