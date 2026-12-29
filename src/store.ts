@@ -2151,6 +2151,7 @@ export class Store {
         request.errorObserved = true;
       if (status >= proto.WebMessageInfo.Status.SERVER_ACK)
         request.acceptance = 'server-ack';
+      if (request.acceptance === 'server-ack') delete request.notSent;
       if (status >= proto.WebMessageInfo.Status.DELIVERY_ACK)
         request.delivery = 'delivered';
       if (status >= proto.WebMessageInfo.Status.READ) request.read = 'read';

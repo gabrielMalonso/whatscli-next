@@ -50,6 +50,7 @@ const ACTIONS = new Set([
   'search',
   'send',
   'send-file',
+  'send-media',
   'send-contact',
   'react',
   'download',

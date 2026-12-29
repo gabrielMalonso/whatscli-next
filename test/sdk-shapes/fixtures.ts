@@ -806,7 +806,7 @@ const scenarios: Scenario[] = [
 ];
 
 /** The server's answers to device (usync) and prekey (encrypt) queries. */
-function keyServer(
+export function keyServer(
   sdk: Sdk,
   users: Record<string, { devices: number[]; device: Device }>,
 ) {
