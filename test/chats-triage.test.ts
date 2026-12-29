@@ -518,6 +518,151 @@ test('lastMessage skips own reactions, protocol rows and stubs; own deletions ke
   }
 });
 
+test('chats --include last-message-text adds how the text begins, or why there is none', () => {
+  const store = new Store(temporary());
+  try {
+    seed(store);
+    let at = 1000;
+    /** The row's last message once this content arrives in the group. */
+    const last = (content: proto.IMessage, id = `text-${at}`) => {
+      store.observeMessage({
+        key: {
+          remoteJid: group,
+          id,
+          fromMe: false,
+          participant: pnOther,
+        },
+        messageTimestamp: at++,
+        message: content,
+      });
+      const [row] = store.chats(1, 0, { kinds: ['group'] }, [
+        'last-message-text',
+      ]) as Row[];
+      const full = row!.lastMessage as Record<string, unknown>;
+      const [stored] = store.messageViews(store.messages(group, 1));
+      // The same fields as the row of `messages`.
+      assert.deepEqual(
+        [full.id, full.contentType, full.deletion, full.media],
+        [stored!.id, stored!.contentType, stored!.deletion, stored!.media],
+      );
+      return full;
+    };
+    const compact = (maxText?: number) =>
+      (
+        formatResponse(
+          'chats',
+          publicResponse(
+            store.chats(1, 0, { kinds: ['group'] }, ['last-message-text']),
+          ),
+          { maxText },
+        ).data as Row[]
+      )[0]!.lastMessage;
+
+    const whole = last({ conversation: 'a'.repeat(160) });
+    assert.equal(whole.text, 'a'.repeat(160));
+    assert.equal('textTruncated' in whole, false);
+    // The family is seven code points: all of it, or none of it.
+    const family = '👨‍👩‍👧‍👦';
+    const cut = last({ conversation: 'a'.repeat(155) + family + ' end' });
+    assert.equal(cut.text, 'a'.repeat(155));
+    assert.equal(cut.textTruncated, true);
+    assert.equal(
+      last({ conversation: 'a'.repeat(153) + family + ' end' }).text,
+      'a'.repeat(153) + family,
+    );
+    // One character without an end does not leave the text empty, nor whole.
+    assert.equal(
+      [...String(last({ conversation: 'e' + '\u0301'.repeat(400) }).text)]
+        .length,
+      160,
+    );
+
+    const mention = last(
+      {
+        extendedTextMessage: {
+          text: '@12025550101 hello',
+          contextInfo: { mentionedJid: [pnJoao] },
+        },
+      },
+      'mention',
+    );
+    assert.deepEqual(mention.mentions, [pnJoao]);
+    assert.deepEqual(compact(5), {
+      id: 'mention',
+      fromMe: false,
+      timestamp: at - 1,
+      text: '@1202',
+      textTruncated: true,
+      mentions: [pnJoao],
+    });
+
+    const image = { mimetype: 'image/jpeg', caption: 'A caption' };
+    assert.equal(last({ imageMessage: image }).text, 'A caption');
+    const bare = last({ imageMessage: { mimetype: 'image/jpeg' } });
+    assert.deepEqual([bare.text, bare.contentType], [null, 'imageMessage']);
+    // Some senders write an empty caption: there is no text to show.
+    const blank = { mimetype: 'image/jpeg', caption: '' };
+    assert.equal(last({ imageMessage: blank }).text, null);
+    const once = last({
+      viewOnceMessageV2: { message: { imageMessage: image } },
+    });
+    assert.equal(once.text, null);
+    assert.equal((once.media as Row).viewOnce, true);
+    assert.doesNotMatch(JSON.stringify(once), /caption/);
+    const other = last({ locationMessage: { degreesLatitude: 1 } });
+    assert.deepEqual(
+      [other.text, other.contentType],
+      [null, 'locationMessage'],
+    );
+
+    last({ conversation: 'before' }, 'edited');
+    const edited = last(
+      {
+        protocolMessage: {
+          type: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT,
+          key: {
+            remoteJid: group,
+            id: 'edited',
+            fromMe: false,
+            participant: pnOther,
+          },
+          editedMessage: { conversation: 'after' },
+          timestampMs: at * 1000,
+        },
+      },
+      'edit-envelope',
+    );
+    assert.equal(edited.text, 'after');
+
+    last({ conversation: 'PRIVATE_DELETED' }, 'gone');
+    store.deleteMessages({
+      keys: [
+        {
+          remoteJid: group,
+          id: 'gone',
+          fromMe: false,
+          participant: pnOther,
+        },
+      ],
+    });
+    const [row] = store.chats(1, 0, { kinds: ['group'] }, [
+      'last-message',
+      'last-message-text',
+    ]) as Row[];
+    const gone = row!.lastMessage as Record<string, unknown>;
+    assert.deepEqual(
+      [gone.id, gone.text, gone.contentType],
+      ['gone', null, null],
+    );
+    assert.ok((gone.deletion as Row).source);
+    assert.doesNotMatch(JSON.stringify(row), /PRIVATE_DELETED/);
+    // Asking for the text changes no state.
+    assert.equal(row!.unread, true);
+  } finally {
+    store.close();
+  }
+});
+
 test('direct kind is only an exact PN or LID; device-suffixed and malformed ids are other', () => {
   assert.equal(chatKind(pnJoao), 'direct');
   assert.equal(chatKind(lidJoao), 'direct');

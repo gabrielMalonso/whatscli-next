@@ -44,6 +44,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 - `archived` is the archive answer. With `archivedBasis`, it is in effect from your accepted `archive`/`unarchive` or your acknowledged send; no observation will follow, so do not re-check or repeat it. `archived: null` with `pending.archived` is an unresolved intent: inspect `request --key`, do not repeat ([archive answer](chat-state.md#archive-answer)).
 - `unread` is the read answer. With `unreadBasis`, `unread: false` is in effect from your accepted `read`; a later message ends it, so do not re-check or repeat it. `unread: null` with `pending.unread` is an unresolved intent: do not repeat it ([read answer](chat-state.md#read-answer)).
 - `unreadMessages: {count, atLeast?}` says how many messages are unread; with `atLeast: true` there may be more, and without the field the number is unknown, not zero ([details](chat-state.md#how-many-unread-messages)). To read them, use `messages` or `incoming`; do not use the number as a guard.
+- To see how the last message of each chat begins, use `--include last-message-text` in place of `last-message`. It is at most 160 characters and marks nothing read: with `textTruncated: true`, or before you answer, read the chat with `messages`.
 - Add `--observed-only` to `chats` to exclude pending intents, accepted reads and accepted or derived archive state.
 
 ## 4. Send safely
