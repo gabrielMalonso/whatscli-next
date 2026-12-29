@@ -65,7 +65,7 @@ The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-taur
 - **Only those on screen are asked for**, once they stay there for a moment, up to 50 in one [`profile-pictures`](../../../docs/internals/overview.md#profile-pictures). The runtime answers at once with what it has, and asks WhatsApp slowly for the others: while it does, the app asks again every 2 seconds.
 - **A change** shows within 5 minutes on screen. Nobody tells the app of it, so it asks the runtime again, which has its own copy and knows. Nothing is asked while the window is hidden.
 - **Each account has its own**: the same person can show a picture to one and not to another.
-- **In memory only**, up to 8 MB for all accounts, without what is drawn. Those that are not drawn leave with the account's connection.
+- **In memory only**, up to 8 MB for all accounts, without what is drawn. When an account disconnects, those of it that are not drawn leave.
 - **What reaches the page** is a JPEG by its first bytes, as a `blob:` address. Anything else leaves the initials.
 - **An older runtime** refuses the request: the initials stay, and it is not asked again until it reconnects.
 
