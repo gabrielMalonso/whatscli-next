@@ -20,12 +20,13 @@ function refuse(reason: string, message: string): never {
   });
 }
 
-/** Select one stored message a person can see in this exact chat, never by guess. */
+/** Select one stored message a person can see in this chat, never by guess. */
 export function reactionTarget(
   store: Store,
-  jid: string,
+  named: string,
   ref: MessageSelector,
 ): ReactionTarget {
+  const jid = store.citedChat(named, ref.id);
   const message = store.locateMessage({ jid, ...ref });
   if (!isReactable(message))
     refuse(
