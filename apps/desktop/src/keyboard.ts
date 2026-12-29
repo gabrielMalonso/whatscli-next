@@ -1,5 +1,9 @@
 import { composing } from './conversation/typing.ts';
 
+/** Something is over the list and the conversation, and the keys are for it. */
+export const covered = (): boolean =>
+  document.querySelector('dialog[open], .menu') !== null;
+
 /**
  * Whether a key goes from one thing to another. In a text it moves only the caret, and in a video
  * the time, but Up and Down leave a box of one line for the list below it.

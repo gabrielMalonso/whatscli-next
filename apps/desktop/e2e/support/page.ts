@@ -227,6 +227,18 @@ export class Page {
     });
   }
 
+  /** Presses a key and keeps it down, until the returned function runs. */
+  async hold(name: keyof typeof keys): Promise<() => Promise<void>> {
+    const turn = (type: 'keyDown' | 'keyUp') =>
+      this.act({
+        type: 'key',
+        id: 'keyboard',
+        actions: [{ type, value: keys[name] }],
+      });
+    await turn('keyDown');
+    return () => turn('keyUp');
+  }
+
   /** Types into what has the keyboard, one key at a time. In CI, `ç` does not come out. */
   async type(text: string): Promise<void> {
     if (this.rightClicked && /[^ -~]/.test(text))

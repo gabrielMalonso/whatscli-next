@@ -24,6 +24,7 @@ import type { Mutes } from './muting/mutes.ts';
 import { recordings } from './recording/all.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
 import type { Shippings } from './sending/shipping.ts';
+import { covered as isCovered } from './keyboard.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import { Welcome } from './list/Welcome.tsx';
@@ -37,6 +38,7 @@ import type { Preferences } from './settings/preferences.ts';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
 import { unreadIn, unreadInWords, unreadText } from './unread.ts';
+import { Visits } from './visits.ts';
 
 /** How many chats are unread, in the mark and in words. Nothing at zero. */
 function countOf({ status, unread }: AccountView): [string, string] | null {
@@ -162,6 +164,36 @@ const onNarrow = (listener: () => void): (() => void) => {
 /** Over everything, also an open photo. */
 const showAbove = (notice: HTMLElement | null): void => notice?.showPopover();
 
+/** Ctrl+Tab, also on a Mac: the chat before this one, also of another account. */
+function Before({
+  visits,
+  parts,
+  onChat,
+  onOther,
+}: {
+  visits: Visits;
+  parts: readonly Part[];
+  onChat: Choices['open'];
+  /** For a chat of an account that is not on screen. */
+  onOther: Choices['open'];
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { key, ctrlKey, shiftKey, altKey, metaKey } = event;
+      if (key !== 'Tab' || !ctrlKey || shiftKey || altKey || metaKey) return;
+      event.preventDefault();
+      const { before } = visits;
+      if (!before || event.repeat || isCovered()) return;
+      const { account, jid, title } = before;
+      const here = parts.some((part) => part.account.account === account);
+      (here ? onChat : onOther)(account, jid, title);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visits, parts, onChat, onOther]);
+  return null;
+}
+
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
 function Chats({
   parts,
@@ -170,6 +202,8 @@ function Chats({
   places,
   clicked,
   covered,
+  visits,
+  onOther,
   onKey,
 }: {
   /** One account, or all of them for the list of all. */
@@ -182,6 +216,8 @@ function Chats({
   clicked: boolean;
   /** The settings are over it. */
   covered: boolean;
+  visits: Visits;
+  onOther: Choices['open'];
   /** Goes to where the key of Groq is kept. Always the same function. */
   onKey: () => void;
 }) {
@@ -202,9 +238,17 @@ function Chats({
   // The open chat stays with the account it is in, and so does all that is done there.
   const part = partOf(parts, opened);
   const [number, jid] = [part?.account.account, opened?.jid];
+  const title = opened?.title ?? '';
   useEffect(
     () => (shown && number && jid ? watch(number, jid) : undefined),
     [shown, number, jid],
+  );
+  useEffect(
+    () =>
+      shown && number && jid
+        ? visits.enter({ account: number, jid, title })
+        : undefined,
+    [visits, shown, number, jid, title],
   );
   useEffect(() => {
     if (!shown) return;
@@ -289,6 +333,12 @@ function Chats({
         places={places}
         onChat={goTo}
         onList={toList}
+      />
+      <Before
+        visits={visits}
+        parts={parts}
+        onChat={(account, jid, title) => goTo(account, jid, null, title)}
+        onOther={onOther}
       />
       <div className="words">
         {parts.map(({ account, called, doing }) => (
@@ -412,6 +462,7 @@ export function App({
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
   const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
+  const [visits] = useState(() => new Visits());
   const { settings } = choice;
   const { place, onSettings, onClose, onKey } = useSettings(choices, settings);
   const several = views.length > 1;
@@ -505,6 +556,8 @@ export function App({
             finder={finder}
             places={places}
             covered={settings}
+            visits={visits}
+            onOther={choices.open}
             onKey={onKey}
           />
         ) : (
@@ -521,6 +574,12 @@ export function App({
                 goTo(account);
               }}
               onList={null}
+            />
+            <Before
+              visits={visits}
+              parts={parts}
+              onChat={choices.open}
+              onOther={choices.open}
             />
           </>
         )}

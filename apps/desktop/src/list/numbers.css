@@ -1,0 +1,15 @@
+/* In the place of the time, while the key of the numbers is held. */
+.when > kbd {
+  padding: 0 calc(var(--space) * 0.75);
+  border-radius: var(--radius-small);
+  background: var(--selected);
+  color: var(--text);
+  font: var(--font-size-small) / var(--line-height) var(--font);
+}
+
+/* What is there keeps its name and the keyboard. */
+.when.numbered > :not(kbd) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}

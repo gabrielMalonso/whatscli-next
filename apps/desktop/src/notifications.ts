@@ -8,9 +8,9 @@ export const everyAccount = 'all';
 export type Choice = {
   /** Null until one is chosen: then the first is on screen. */
   account: string | null;
-  /** One more for each notification clicked, which shows its chat in place of the list. */
+  /** One more for each chat asked for from outside the list, as by a notification. */
   clicks: number;
-  /** The chat came from a notification, and no account was chosen since. */
+  /** The chat was asked for so, and shows in place of the list. No account was chosen since. */
   clicked: boolean;
   /** The settings are over it, and it waits as it was. */
   settings: boolean;
@@ -58,13 +58,13 @@ export class Choices {
     section: string | null = null,
   ): void => this.set({ settings, section });
 
-  /** A notification can be older than the accounts file. The list of all stays on screen. */
-  readonly open = (account: string, jid: string): void => {
+  /** A chat of any account. A notification can be older than the accounts file. The list of all stays on screen. */
+  readonly open = (account: string, jid: string, title?: string): void => {
     const accounts = this.accounts.snapshot().map((view) => view.account);
     if (!accounts.includes(account)) return;
     const all = this.choice.account === everyAccount;
-    if (all) this.lists.all(accounts).openChat(account, jid);
-    else this.lists.of(account).openChat(jid);
+    if (all) this.lists.all(accounts).openChat(account, jid, null, title);
+    else this.lists.of(account).openChat(jid, null, title);
     this.set({
       account: all ? everyAccount : account,
       clicks: this.choice.clicks + 1,
