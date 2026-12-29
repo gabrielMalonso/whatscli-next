@@ -34,7 +34,7 @@ export function starring(
     return target ? [{ message, target }] : [];
   });
   if (named.length < messages.length) return null;
-  const value = messages.some(({ starred }) => !starred);
+  const value = !messages.length || messages.some(({ starred }) => !starred);
   return {
     label: value ? 'Favoritar' : 'Desfavoritar',
     icon: value ? ('star' as const) : ('unstar' as const),

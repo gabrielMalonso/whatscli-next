@@ -80,4 +80,6 @@ test('several are starred, and unstarred only when all of them are', async () =>
   );
   assert.equal(starring([starred], acting)!.label, 'Desfavoritar');
   assert.equal(starring([starred, waiting], acting), null);
+  // Nothing is chosen yet.
+  assert.equal(starring([], acting)!.label, 'Favoritar');
 });

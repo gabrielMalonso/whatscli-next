@@ -142,12 +142,12 @@ export class Doing {
   private readonly act: Act;
   private readonly account: string;
   private readonly onWaiting: () => void;
-  /** How many deletions have messages that can still wait for their turn. */
+  /** How many deletions and stars have messages that can still wait for their turn. */
   waiting = 0;
   private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
-  /** The messages being deleted or edited, by their key. */
+  /** What is being done to messages, by their key. */
   private changes: ReadonlyMap<string, Change> = new Map();
   /** Edits that did not surely go, by message, and the text each was for. */
   private readonly drafts = new Map<

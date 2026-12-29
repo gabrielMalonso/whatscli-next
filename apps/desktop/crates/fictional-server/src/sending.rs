@@ -25,6 +25,14 @@ pub enum Mood {
     Older,
 }
 
+/// What is recorded only for the account names the author of a group message by LID.
+pub(crate) fn lacks_author(chat: &str, row: &Value) -> bool {
+    let by_lid = row["participant"]
+        .as_str()
+        .is_some_and(|author| author.ends_with("@lid"));
+    chat.ends_with("@g.us") && row["fromMe"] != true && !by_lid
+}
+
 /// Whether the request does something, which `World::act` takes.
 pub(crate) fn is_action(request: &Value) -> bool {
     let names = [
@@ -207,10 +215,7 @@ impl World {
         if everyone && row["fromMe"] != true {
             return refuse(request, "PRECONDITION_FAILED", &json!("not-own-message"));
         }
-        let by_lid = row["participant"]
-            .as_str()
-            .is_some_and(|author| author.ends_with("@lid"));
-        if !everyone && named.ends_with("@g.us") && row["fromMe"] != true && !by_lid {
+        if !everyone && lacks_author(named, row) {
             return refuse(
                 request,
                 "PRECONDITION_FAILED",

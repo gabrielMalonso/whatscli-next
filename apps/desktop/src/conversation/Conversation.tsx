@@ -589,11 +589,13 @@ function Open({
               {
                 label: 'Favoritar',
                 icon: 'star',
-                problem: starAll ? null : 'Nem todas podem ser favoritadas.',
+                // What takes no star is not deleted either, and that button says so.
+                problem: starAll ? null : '',
                 ...starAll,
                 run: () => {
                   starAll?.run();
-                  endChoice();
+                  // Without a connection they stay chosen.
+                  if (online) endChoice();
                 },
               },
               {

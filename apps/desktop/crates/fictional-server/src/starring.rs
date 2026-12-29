@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::sending::refusal_line;
+use crate::sending::{lacks_author, refusal_line};
 use crate::{Mood, World};
 
 impl World {
@@ -30,6 +30,9 @@ impl World {
         };
         if row["contentType"].is_null() {
             return refuse("PRECONDITION_FAILED", json!("not-starrable"));
+        }
+        if lacks_author(jid.as_str().unwrap_or_default(), row) {
+            return refuse("PRECONDITION_FAILED", json!("incomplete-message-key"));
         }
         if certain && let Some(row) = row.as_object_mut() {
             // Without the field it is not starred, or nobody said.

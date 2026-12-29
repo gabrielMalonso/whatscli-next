@@ -317,8 +317,15 @@ scenario(
         (await wordsOf(page, text)) as unknown,
       );
 
+    // The app also hears of it from the journal, and would read the messages again.
+    const release = account.holdAnswersTo(
+      ({ command }) => command === 'star' || command === 'messages',
+    );
     await page.rightClick(await wordsOf(page, 'Guarde isto'));
     await page.click('menuitem', 'Favoritar');
+    await page.see('Favoritando…');
+    assert.ok(!(await starred('Guarde isto')));
+    release();
     await page.see('Mensagem favoritada: 1');
     assert.ok(await starred('Guarde isto'));
     assert.ok(!(await starred('E isto também')));
@@ -341,6 +348,13 @@ scenario(
     await page.see('Mensagens desfavoritadas: 2');
     assert.ok(!(await starred('Guarde isto')));
     assert.deepEqual(stars(), [true, true, false, false]);
+
+    // Nobody knows whether the server has it, so there is no star.
+    await account.order('uncertain');
+    await page.rightClick(await wordsOf(page, 'Guarde isto'));
+    await page.click('menuitem', 'Favoritar');
+    await page.see('Sem confirmação ao favoritar.');
+    assert.ok(!(await starred('Guarde isto')));
     assert.deepEqual(other.actions, []);
   },
   { actions: ['star'] },
