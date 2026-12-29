@@ -40,6 +40,7 @@ import { Pendings } from './list/pending.ts';
 import { Choices } from './notifications.ts';
 import { drawScrollbars } from './scrollbar.ts';
 import { dress, Preferences } from './settings/preferences.ts';
+import { followZoom } from './zoom.ts';
 import './theme.css';
 import './app.css';
 import './motion.css';
@@ -149,6 +150,10 @@ subscribe(
   .then(
     (values) => {
       const preferences = new Preferences(values, keepPreferences, prefer);
+      followZoom(
+        () => preferences.snapshot().zoom,
+        (zoom) => void preferences.set({ zoom }),
+      );
       root.render(
         <StrictMode>
           <WithAdding onAdded={choices.choose}>

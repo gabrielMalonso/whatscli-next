@@ -69,6 +69,7 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | `1` to `4`              | Choose a filter, in the list                          |
 | Tab                     | From the chosen chat to the buttons of its row        |
 | Ctrl+, or Cmd+,         | Open [the settings](docs/settings.md)                 |
+| Ctrl or Cmd with +, −   | [Zoom](docs/settings.md#zoom) in or out; with 0, back |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                  |
 | Enter, Shift+Enter      | In the text box: send, break the line                 |
 | Esc                     | In the text box: cancel the answer                    |

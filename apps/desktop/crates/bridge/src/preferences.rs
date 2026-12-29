@@ -39,6 +39,36 @@ pub enum Pace {
     Loose,
 }
 
+/// How large the window draws everything, in hundredths: one of the steps of `src/zoom.ts`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct Zoom(u8);
+
+impl Zoom {
+    /// Of the sizes that the style sheets say.
+    pub fn factor(self) -> f64 {
+        f64::from(self.0) / 100.0
+    }
+}
+
+impl TryFrom<u8> for Zoom {
+    type Error = &'static str;
+
+    fn try_from(zoom: u8) -> Result<Self, Self::Error> {
+        if [80, 90, 100, 110, 125, 150].contains(&zoom) {
+            Ok(Self(zoom))
+        } else {
+            Err("not a step")
+        }
+    }
+}
+
+impl From<Zoom> for u8 {
+    fn from(zoom: Zoom) -> Self {
+        zoom.0
+    }
+}
+
 /// An hour of the day, from 0 to 23.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
@@ -171,6 +201,7 @@ pub struct Preferences {
     /// Lower rows in the list.
     pub compact: bool,
     pub pace: Pace,
+    pub zoom: Zoom,
     pub notify: bool,
     /// What was written, and not only who wrote.
     pub text: bool,
@@ -204,6 +235,7 @@ impl Default for Preferences {
             } else {
                 Pace::Calm
             },
+            zoom: Zoom(100),
             notify: true,
             text: true,
             sound: true,
@@ -326,6 +358,7 @@ mod tests {
         let wanted = Preferences {
             color: Color::Violet,
             colors: BTreeMap::from([("12025550100".to_owned(), Color::Orange)]),
+            zoom: Zoom(125),
             text: false,
             quiet: true,
             quiet_from: Hour(22),
@@ -372,7 +405,7 @@ mod tests {
             ),
             (r#"{ "text": false }"#, &quieter),
             (
-                r#"{ "color": "plaid", "pace": "wild", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "color": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {

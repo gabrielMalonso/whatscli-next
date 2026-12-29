@@ -10,6 +10,7 @@ const usual: PreferenceValues = {
   pattern: true,
   compact: false,
   pace: 'natural',
+  zoom: 100,
   notify: true,
   text: true,
   sound: true,

@@ -55,7 +55,7 @@ use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
 pub use pairing::Step;
 use power::Power;
-pub use preferences::{Color, Hour, Preferences};
+pub use preferences::{Color, Hour, Preferences, Zoom};
 pub use protocol::{Fault, ReadCommand};
 use roster::Roster;
 use settings::{AccountSettings, Place, account_label};

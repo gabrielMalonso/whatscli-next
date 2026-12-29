@@ -6,7 +6,7 @@ But for **Contas**, they are for all the accounts together, only in this app, on
 
 | Section          | What it has                                                                                                                                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | [The colors](#a-color-for-each-account), among six, the drawing behind the messages, with a sample, and the [pace](motion.md) of what moves. An agent's bubble is always blue                      |
+| **Aparência**    | [The colors](#a-color-for-each-account), among six, the drawing behind the messages, with a sample, the [pace](motion.md) of what moves, and the [zoom](#zoom). An agent's bubble is always blue   |
 | **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                                                           |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                                             |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play                             |
@@ -29,6 +29,14 @@ Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not y
 The state of a connection stays green, yellow or red. The color is never the only sign: the name of the account stays wherever [it has to be](../../../docs/decisions.md).
 
 In the code, `AccountColor` in `src/settings/Colors.tsx` is the choice of one account; `src/tint.tsx` gives a color to a part of the screen, and the end of `src/theme.css` lists what comes from it.
+
+## Zoom
+
+Asked for by the owner on 2026-12-29, who has not reviewed this text yet. Cmd and +, − or 0 (Ctrl on Linux) make everything in the window larger, smaller, or as it was, from anywhere; "Zoom", in **Aparência**, does the same. The steps are 80, 90, 100, 110, 125 and 150%. It is kept with the other choices, and the window opens with it.
+
+It is the zoom of the web view itself, the same on both systems. So letters and photos stay sharp, a large zoom in a small window shows one pane at a time, and what the page measures stays in its own pixels. The Rust side sets it: before the page is drawn, and as it keeps the choice. The page needs no permission for it. The list and the conversation stay where they were.
+
+The buttons of the window on macOS are of the system, and never grow. The Rust side tells the zoom to the style sheets there, in `--zoom`, so that their place in the page keeps its size.
 
 ## Where they are kept
 
