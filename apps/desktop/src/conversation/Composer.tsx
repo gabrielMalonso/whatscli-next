@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
-import type { Part } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
@@ -20,7 +20,7 @@ export function Composer({
   onSend,
 }: {
   /** The account that answers, when it has to be said. It is that of the chat, always. */
-  whose: Pick<Part, 'account' | 'index'> | null;
+  whose: Named | null;
   writing: Writing;
   jid: string;
   /** For whoever opens the chat to give it the keyboard. */

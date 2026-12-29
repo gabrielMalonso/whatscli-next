@@ -52,11 +52,18 @@ function Everything({
 }) {
   const unread = unreadIn(views);
   const count = unread.count ? inWords(unread) : null;
-  const missing = views.flatMap(({ name, online }) => (online ? [] : [name]));
+  const names = (which: (view: AccountView) => boolean) =>
+    views
+      .filter(which)
+      .map(({ name }) => name)
+      .join(', ');
+  const uncounted = names(({ unread }) => !unread);
+  const late = names(({ unread, online }) => !!unread && !online);
   const words = [
     'Todas as contas',
     count?.[1],
-    missing.length > 0 && `sem contar ${missing.join(', ')}`,
+    uncounted && `sem contar ${uncounted}`,
+    late && `talvez faltem novas de ${late}`,
   ];
   return (
     <button
@@ -318,6 +325,7 @@ export function App({
   const partFor = (account: AccountView): Part => ({
     account,
     index: views.indexOf(account),
+    alike: views.some((view) => view !== account && view.name === account.name),
     model: everything?.of(account.account) ?? lists.of(account.account),
     writing: writings.of(account.account),
     doing: doings.of(account.account),

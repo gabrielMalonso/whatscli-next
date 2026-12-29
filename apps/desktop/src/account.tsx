@@ -10,10 +10,15 @@ export type Part = {
   account: AccountView;
   /** Its place in the accounts file, which gives its color. */
   index: number;
+  /** Another account has the same name, so the number tells them apart. */
+  alike: boolean;
   model: ListModel;
   writing: Writing;
   doing: Doing;
 };
+
+/** What it takes to say which account it is. */
+export type Named = Pick<Part, 'account' | 'index' | 'alike'>;
 
 /** Whose a row or chat is. In a list of one account they do not say it. */
 export const partOf = (
@@ -53,10 +58,10 @@ export const initialsOf = ({ name, account }: AccountView): string =>
 
 /** Which account something is from: its initials, its name and, to write, its number. */
 export function Whose({
-  part: { account, index },
+  part: { account, index, alike },
   number = false,
 }: {
-  part: Pick<Part, 'account' | 'index'>;
+  part: Named;
   number?: boolean;
 }) {
   return (
@@ -65,7 +70,7 @@ export function Whose({
         {initialsOf(account)}
       </span>
       <bdi title={account.name}>{account.name}</bdi>
-      {number && (
+      {(number || alike) && (
         <span className="whose-number">
           {formatPhone(`+${account.account}`)}
         </span>

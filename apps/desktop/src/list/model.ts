@@ -55,6 +55,8 @@ type Known = {
   failed: boolean;
   latest: Latest;
 };
+/** Of every list, because two of them can open the same chat. */
+let turns = 0;
 const nothing: Latest = { message: null, reaction: null };
 /** The type goes when the message is deleted, and comes when its content does. */
 const previewKey = ({ last, timestamp }: ChatRow) =>
@@ -450,7 +452,7 @@ export class ListModel {
     const { opened } = this;
     if (opened && jids.includes(opened.jid) && !opened.messageId && !messageId)
       return;
-    this.opened = { jid, title, messageId, turn: (opened?.turn ?? 0) + 1 };
+    this.opened = { jid, title, messageId, turn: ++turns };
   }
 
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */

@@ -9,7 +9,7 @@ import {
 } from 'react';
 import type { RefObject } from 'react';
 import { Whose } from '../account.tsx';
-import type { Part } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
@@ -41,7 +41,7 @@ import './conversation.css';
 type Props = {
   account: AccountView;
   /** Says the account in the header and by the text box, when others are in the same list. */
-  whose: Pick<Part, 'account' | 'index'> | null;
+  whose: Named | null;
   people: People;
   writing: Writing;
   doing: Doing;
@@ -63,7 +63,7 @@ const histories = new Histories(call);
 /** One chat. Opening it marks nothing read; it sends only what the person writes in it. */
 export function Conversation({ jid, ...props }: Props) {
   const id = props.account.account;
-  const history = histories.of(props.people, id, jid);
+  const history = histories.of(props.people, id, jid, props.whose !== null);
   return (
     <PeopleContext value={props.people}>
       <Open key={`${id} ${history.jid}`} {...props} history={history} />

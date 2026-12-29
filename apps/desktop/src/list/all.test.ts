@@ -216,3 +216,14 @@ test('a search finds chats and messages of every account', async (t: TestContext
   assert.deepEqual(shown(list), ['1 50', '2 40', '1 30']);
   hide();
 });
+
+test('the same chat opened by two lists is asked for twice', async () => {
+  const { lists, list } = setup({
+    [one]: [{ jid: vera, at: 50 }],
+    [two]: [],
+  });
+  // The conversation goes to a message once for each turn.
+  lists.of(one).openChat(vera);
+  list.openChat(one, vera);
+  assert.notEqual(list.opened?.turn, lists.of(one).opened?.turn);
+});

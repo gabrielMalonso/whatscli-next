@@ -65,9 +65,9 @@
   /* Letters. */
   --font: system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
-  /* Hours and other details; messages and most text; names; emoji to choose. */
   /* Initials in the small sign of an account, which its name follows. */
   --font-size-sign: 9px;
+  /* Hours and other details; messages and most text; names; emoji to choose. */
   --font-size-small: 12px;
   --font-size: 14px;
   --font-size-name: 16px;
