@@ -216,27 +216,27 @@ scenario(
     await seesLast(page, 'as cinco em ponto @Astronauta Pipoca');
     await account.order('refuse');
     await open();
-    await page.type(' na praça');
+    await page.type(' na praia');
     await page.press('Enter');
     await page.see('Não deu para editar:');
     await until('the end of it', async () => !(await page.sees('Editando…')));
     await account.order('normal');
-    await open();
-    await page.click('button', 'Salvar');
-    await seesLast(page, 'em ponto @Astronauta Pipoca na praça');
+    // A document of the conversation has a button of that name too.
+    await page.click('button', 'Salvar', await open());
+    await seesLast(page, 'em ponto @Astronauta Pipoca na praia');
     const mentioned = edits().slice(1);
     assert.equal(mentioned.length, 2);
     for (const [, text] of mentioned)
-      assert.match(String(text), /^as cinco em ponto @\d+ na praça$/);
+      assert.match(String(text), /^as cinco em ponto @\d+ na praia$/);
     // The box of the conversation has the keyboard again, and it is empty.
-    await page.type('até');
+    await page.type('oi');
     const box = await page.find('textbox', 'Mensagem');
     assert.equal(
       await page.run(
         (box) => (box as HTMLTextAreaElement).value,
         box as unknown,
       ),
-      'até',
+      'oi',
     );
     assert.deepEqual(other.actions, []);
   },
