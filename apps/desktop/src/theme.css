@@ -141,10 +141,10 @@
   --font-size-sign: 9px;
   /* Hours in the list and other details; the hour of a message; messages and most text; names;
      whose list it is; emoji to choose. */
-  --font-size-small: 12px;
-  --font-size-time: 11px;
-  --font-size: 14px;
-  --font-size-name: 15px;
+  --font-size-small: 13px;
+  --font-size-time: 12px;
+  --font-size: 15px;
+  --font-size-name: 16px;
   --font-size-title: 20px;
   --font-size-emoji: 22px;
   /* An emoji in the panel; and alone in a message, or with one or two others. A drawing is wider
@@ -155,7 +155,7 @@
   --font-size-alone-three: 24px;
   --font-weight: 400;
   --font-weight-strong: 600;
-  --line-height: 1.43;
+  --line-height: 1.4;
 
   /* Corners. What turns must be a circle; nothing else is. */
   --corner: squircle;
@@ -220,8 +220,10 @@
   --tool: 36px;
   --edge: 7px;
   --writing: 52px;
-  /* Six lines, or seven in the text box; then it scrolls. */
-  --writing-max: 152px;
+  /* Seven lines and the room over and under them, or six where a message is edited; then it
+     scrolls. */
+  --writing-max: calc(7lh + 1.5 * var(--space));
+  --editing-max: calc(5lh + var(--writing));
   --accounts-width: 64px;
   /* The corner of the window that its own buttons are over: see .window-buttons, below. */
   --buttons-width: 0px;
@@ -316,16 +318,16 @@
   --far-page: 12px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
-  --row-chat: 68px;
+  --row-chat: 70px;
   /* With two lines of what it says. As high as the other, every chat has one. */
-  --row-chat-tall: 88px;
-  --row-found: 68px;
+  --row-chat-tall: 91px;
+  --row-found: 70px;
   /* What a chat or found message gets higher by, to say its account. */
-  --row-whose: 20px;
-  --row-heading: 44px;
+  --row-whose: 21px;
+  --row-heading: 45px;
   --row-note: 44px;
   /* Each line of a row, and between its parts. */
-  --row-line: 20px;
+  --row-line: 21px;
   --row-gap: 4px;
   /* How they slide to another place, in --time-row. */
   --row-ease: ease-out;
@@ -372,10 +374,10 @@
 
 :root.compact {
   --avatar: 36px;
-  --row-chat: 52px;
-  --row-chat-tall: 52px;
-  --row-found: 52px;
-  --row-heading: 36px;
+  --row-chat: 54px;
+  --row-chat-tall: 54px;
+  --row-found: 54px;
+  --row-heading: 37px;
   --row-gap: 0px;
 }
 
