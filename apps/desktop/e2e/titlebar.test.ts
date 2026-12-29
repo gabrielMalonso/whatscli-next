@@ -137,22 +137,33 @@ const apart = (page: Page, strip: number): Promise<string[]> =>
       off(`${name} corner`, parseFloat(look.borderTopRightRadius), 0);
       off(`${name} outline`, 2 * parseFloat(look.borderTopWidth), 0);
     }
-    const root = document.querySelector('#root')!;
-    const line = getComputedStyle(root, '::before');
-    off('line top', parseFloat(line.top), strip);
-    off('line left', parseFloat(line.left), 0);
-    off('line right', parseFloat(line.right), 0);
-    // As much room on each side of the rows, between the two lines that are as high as the window.
+    // One line under the strip and one beside the accounts. They meet, and neither goes further.
     const accounts = document
       .querySelector('.accounts')!
       .getBoundingClientRect();
+    for (const [name, wanted] of [
+      ['::before', [strip, 0, null, accounts.right]],
+      ['::after', [strip, null, 0, accounts.right - 1]],
+    ] as const) {
+      const line = getComputedStyle(document.querySelector('.layout')!, name);
+      const sides = [line.top, line.right, line.bottom, line.left];
+      wanted.forEach((far, side) => {
+        const value = parseFloat(sides[side]!);
+        if (far !== null && !(Math.abs(value - far) < 0.1))
+          found.push(`${name} ${side}: ${value}, not ${far}`);
+      });
+      // One px of the screen, which is from 0.67 to 1.25 of the page with a zoom.
+      const thick = parseFloat(
+        name === '::before' ? line.borderTopWidth : line.width,
+      );
+      if (!(thick > 0.6 && thick < 1.3))
+        found.push(`${name} is ${thick} px thick`);
+    }
+    // As much room on each side of the rows.
     const side =
       document.querySelector('.settings') ?? document.querySelector('.place')!;
-    const { left, top, bottom } = side.getBoundingClientRect();
-    off('second line', left, accounts.right);
-    off('second line top', top, 0);
-    off('second line bottom', bottom, innerHeight);
-    if (getComputedStyle(side).boxShadow === 'none') found.push('no line');
+    const { left } = side.getBoundingClientRect();
+    off('what is beside the accounts', left, accounts.right);
     const row = document.querySelector('.settings nav, .list .block');
     if (row?.checkVisibility({ visibilityProperty: true })) {
       const { left: from, right: to } = row.getBoundingClientRect();
