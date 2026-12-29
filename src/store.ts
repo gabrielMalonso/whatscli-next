@@ -43,6 +43,7 @@ import {
   isMissing,
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
+import { GroupReceipts } from './group-receipts.js';
 import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
@@ -133,8 +134,13 @@ export class Store {
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     halves: (jid) => this.contacts.halves(jid),
   });
+  readonly groupReceipts = new GroupReceipts({
+    statement: (sql) => this.statement(sql),
+    knownPeer: (jid) => this.contacts.knownPeer(jid),
+  });
   private readonly history = new MessageHistory({
     ...this.records,
+    groupReceipts: (key) => this.groupReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     orphanEditRows: (jid, id) => this.stored.orphanEditRows(jid, id),

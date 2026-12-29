@@ -394,7 +394,7 @@ function Open({
     <div className="split">
       <section
         ref={section}
-        className="conversation"
+        className={panel ? 'conversation with-panel' : 'conversation'}
         aria-label={title}
         onMouseDownCapture={() => {
           selected.current = readSelected();
@@ -505,7 +505,15 @@ function Open({
           authorOf={authorOf}
           onSend={onSend}
         />
-        {key && <GroqKey known={key} onClose={() => askKey(null)} />}
+        {key && (
+          <GroqKey
+            known={key}
+            onClose={() => {
+              askKey(null);
+              giveBack(box);
+            }}
+          />
+        )}
         {menu && (
           <Menu
             label="Mensagem"
