@@ -1,0 +1,181 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { RefObject } from 'react';
+import { flushSync } from 'react-dom';
+import type { Doing } from '../actions/doing.ts';
+import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import type { Source } from '../forward/forwarding.ts';
+import { saidWithNames } from '../list/text.ts';
+import type { ChatAddress } from './address.ts';
+import type { History, HistoryView } from './history.ts';
+import { menuOf, pinnedMenu } from './menu.ts';
+import type { Acting } from './menu.ts';
+import { kindOf, pinKey } from './message.ts';
+import type { Message } from './message.ts';
+import type { People } from './people.ts';
+import { giveBack } from './typing.ts';
+
+type Selected = { key: string | undefined; text: string };
+
+/** The text selected inside one message, which is then what is copied. */
+function readSelected(): Selected | null {
+  const selection = getSelection();
+  const node = selection?.anchorNode;
+  const row = (node instanceof Element ? node : node?.parentElement)?.closest(
+    '[data-key]',
+  );
+  return row instanceof HTMLElement && row.contains(selection!.focusNode)
+    ? { key: row.dataset.key, text: selection!.toString() }
+    : null;
+}
+
+export type Acts = ReturnType<typeof useActing>;
+
+/**
+ * What the person is doing to the messages of an open chat: the menu, those being chosen, and
+ * the window that is open. `Windows.tsx` draws it.
+ */
+export function useActing({
+  chat,
+  online,
+  doing,
+  history,
+  view: { messages, loaded, pinned: pinnedMessages },
+  people,
+  section,
+  onInfo,
+  onReply,
+}: {
+  chat: ChatAddress;
+  online: boolean;
+  doing: Doing;
+  history: History;
+  view: HistoryView;
+  people: People;
+  /** The conversation, whose text box gets the keyboard back. */
+  section: RefObject<HTMLElement | null>;
+  onInfo: (message: Message) => void;
+  onReply: (message: Message) => void;
+}) {
+  const { jids } = chat;
+  const [menu, setMenu] = useState<{
+    items: readonly MenuItem[];
+    at: MenuPlace;
+  } | null>(null);
+  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), [setMenu]);
+  /** The keys of the messages being chosen, or null while none are. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const onChoose = useCallback(
+    ({ key }: Message) =>
+      setChosen((before) => {
+        const now = new Set(before);
+        if (!now.delete(key)) now.add(key);
+        return now;
+      }),
+    [],
+  );
+  // As they are now, oldest first: one can be deleted while others are being chosen.
+  const picks =
+    chosen &&
+    messages
+      // One deleted for the account is not drawn, so nobody could take it out.
+      .filter((one) => chosen.has(one.key) && kindOf(one) !== 'hidden')
+      .reverse();
+  const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
+  const endChoice = useCallback(() => {
+    // The text box is back before it gets the keyboard.
+    flushSync(() => setChosen(null));
+    giveBack(section.current!);
+  }, [section]);
+  const [unwanted, setUnwanted] = useState<readonly Message[] | null>(null);
+  const [pinning, setPinning] = useState<Message | null>(null);
+  const [editing, setEdited] = useState<Message | null>(null);
+  const edited =
+    editing && (messages.find(({ key }) => key === editing.key) ?? editing);
+  const changing = useSyncExternalStore(doing.subscribe, doing.changing);
+  // As the button went down: on macOS, the right button then selects the word under it.
+  const selected = useRef<Selected | null>(null);
+  const pinned = useMemo(
+    () => new Set(pinnedMessages.map(pinKey)),
+    [pinnedMessages],
+  );
+  useEffect(() => {
+    if (loaded) doing.pinsSeen(jids, pinned);
+    // Also as a change ends: a pin can show before nobody confirms it.
+  }, [doing, loaded, jids, pinned, changing]);
+  const acting: Acting = {
+    chat,
+    online,
+    doing,
+    changing,
+    pinned,
+    reread: history.refresh,
+  };
+  const itemsFor = (message: Message): MenuItem[] => {
+    const picked = selected.current;
+    return menuOf(message, acting, {
+      copied:
+        (picked?.key === message.key && picked.text) ||
+        (message.text &&
+          saidWithNames(message.text, message.mentions, people.mentioned)),
+      onInfo: () => onInfo(message),
+      onReply: () => onReply(message),
+      onForward: () => setChosen(new Set([message.key])),
+      onKey: () => askKey('kept'),
+      onPin: () => setPinning(message),
+      onEdit: () => setEdited(message),
+      onDelete: () => setUnwanted([message]),
+    });
+  };
+  // The rows are drawn again only for what they show, so they get one function for ever.
+  const latestItems = useRef(itemsFor);
+  useLayoutEffect(() => {
+    latestItems.current = itemsFor;
+  });
+  const openMenu = useCallback(
+    (message: Message, at: MenuPlace) => {
+      const items = latestItems.current(message);
+      if (items.length) setMenu({ items, at });
+    },
+    [setMenu],
+  );
+  return {
+    acting,
+    menu,
+    openMenu,
+    openPinnedMenu: (message: Message, at: MenuPlace) =>
+      setMenu({ items: pinnedMenu(message, acting, history.go), at }),
+    closeMenu,
+    /** Before anything else a press does. */
+    onPress: () => {
+      selected.current = readSelected();
+    },
+    chosen,
+    picks,
+    onChoose,
+    endChoice,
+    key,
+    askKey,
+    forwarded,
+    setForwarded,
+    unwanted,
+    setUnwanted,
+    pinning,
+    setPinning,
+    edited,
+    endEditing: () => {
+      setEdited(null);
+      giveBack(section.current!);
+    },
+    /** A window that had the keyboard is gone. */
+    back: () => giveBack(section.current!),
+  };
+}
