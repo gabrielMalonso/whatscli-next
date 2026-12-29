@@ -153,6 +153,9 @@ export function TrayView({
           // Even with the longest letters, what the runtime takes.
           maxLength={20_000}
           dir="auto"
+          // With a correction waiting, macOS keeps the click on another file to itself, and what
+          // comes next would go in the caption of this one.
+          autoCorrect="off"
           aria-label="Legenda"
           placeholder="Adicione uma legenda"
           value={item.caption}

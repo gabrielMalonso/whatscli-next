@@ -22,6 +22,11 @@ scenario(
     // Choosing sent nothing, and it was seen on screen before the click.
     assert.deepEqual(sent(), []);
     await page.click('textbox', 'Legenda');
+    // On macOS a correction waiting here takes the click that chooses another file.
+    assert.equal(
+      await page.run(() => document.activeElement?.getAttribute('autocorrect')),
+      'off',
+    );
     await page.type('A ilha');
     await page.click('button', 'Enviar 2');
     await until('the document to be delivered', async () => {
