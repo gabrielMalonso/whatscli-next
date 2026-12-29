@@ -15,6 +15,7 @@ import type { Mark } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
+import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
@@ -163,11 +164,15 @@ export function List({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
+    null,
+  );
   /** Opening it changes nothing. It names what the row shows now, not later. */
   const openMenu = (item: Item | undefined, at: MenuPlace) => {
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
-    const items = chatItems(item.chat, part);
+    const { chat } = item;
+    const items = chatItems(chat, part, () => setMuting({ chat, part }));
     if (items.length) setMenu({ items, at });
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -242,156 +247,173 @@ export function List({
         item.found.jid === opened?.jid &&
         item.found.brief.id === opened.messageId;
   return (
-    <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
-      <Heading parts={parts} />
-      <div className="search">
-        <Icon name="search" />
-        <input
-          ref={search}
-          type="text"
-          role="combobox"
-          aria-label="Pesquisar conversas e mensagens"
-          aria-controls="chats"
-          aria-expanded="true"
-          aria-autocomplete="list"
-          aria-activedescendant={activeId}
-          placeholder="Pesquisar"
-          autoComplete="off"
-          spellCheck={false}
-          value={model.query}
-          onChange={(event) => model.search(event.target.value)}
-        />
-        {model.query && (
-          <button
-            type="button"
-            aria-label="Limpar pesquisa"
-            onClick={() => {
-              model.search('');
-              search.current?.focus();
-            }}
-          >
-            <Icon name="close" />
-          </button>
+    <>
+      <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
+        <Heading parts={parts} />
+        <div className="search">
+          <Icon name="search" />
+          <input
+            ref={search}
+            type="text"
+            role="combobox"
+            aria-label="Pesquisar conversas e mensagens"
+            aria-controls="chats"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-activedescendant={activeId}
+            placeholder="Pesquisar"
+            autoComplete="off"
+            spellCheck={false}
+            value={model.query}
+            onChange={(event) => model.search(event.target.value)}
+          />
+          {model.query && (
+            <button
+              type="button"
+              aria-label="Limpar pesquisa"
+              onClick={() => {
+                model.search('');
+                search.current?.focus();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          )}
+        </div>
+        <div className="filters" role="group" aria-label="Filtros">
+          {filters.map(([filter, name]) => (
+            <button
+              key={filter}
+              type="button"
+              aria-pressed={!model.searchText && model.filter === filter}
+              onClick={() => model.choose(filter)}
+            >
+              {name}
+              {filter === 'unread' && unread.count > 0 && (
+                <span className="number">{unreadText(unread)}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <Missing parts={parts} />
+        {problems.length > 0 && (
+          <p className="notice" role="alert">
+            {problems.join(' ')}{' '}
+            <button type="button" onClick={() => model.retry()}>
+              Tentar de novo
+            </button>
+          </p>
         )}
-      </div>
-      <div className="filters" role="group" aria-label="Filtros">
-        {filters.map(([filter, name]) => (
-          <button
-            key={filter}
-            type="button"
-            aria-pressed={!model.searchText && model.filter === filter}
-            onClick={() => model.choose(filter)}
-          >
-            {name}
-            {filter === 'unread' && unread.count > 0 && (
-              <span className="number">{unreadText(unread)}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      <Missing parts={parts} />
-      {problems.length > 0 && (
-        <p className="notice" role="alert">
-          {problems.join(' ')}{' '}
-          <button type="button" onClick={() => model.retry()}>
-            Tentar de novo
-          </button>
-        </p>
-      )}
-      <div
-        ref={box}
-        id="chats"
-        className="rows"
-        role="listbox"
-        aria-label={model.searchText ? 'Resultados' : 'Conversas'}
-        aria-activedescendant={activeId}
-        tabIndex={0}
-        onScroll={(event) => {
-          model.scrolled(event.currentTarget.scrollTop);
-          setTop(floor(event.currentTarget.scrollTop));
-        }}
-      >
-        <div className="all" style={{ height: layout.tops.at(-1) }}>
-          {items.slice(first, end).map((item, offset) => {
-            const index = first + offset;
-            const place = {
-              top: layout.tops[index],
-              height: heights[item.type],
-            };
-            if (item.type === 'heading' || item.type === 'note')
+        <div
+          ref={box}
+          id="chats"
+          className="rows"
+          role="listbox"
+          aria-label={model.searchText ? 'Resultados' : 'Conversas'}
+          aria-activedescendant={activeId}
+          tabIndex={0}
+          onScroll={(event) => {
+            model.scrolled(event.currentTarget.scrollTop);
+            setTop(floor(event.currentTarget.scrollTop));
+          }}
+        >
+          <div className="all" style={{ height: layout.tops.at(-1) }}>
+            {items.slice(first, end).map((item, offset) => {
+              const index = first + offset;
+              const place = {
+                top: layout.tops[index],
+                height: heights[item.type],
+              };
+              if (item.type === 'heading' || item.type === 'note')
+                return (
+                  <div
+                    key={item.key}
+                    className={item.type}
+                    role="presentation"
+                    style={place}
+                  >
+                    {item.text}
+                  </div>
+                );
+              const part = partOf(parts, item);
+              if (!part) return null;
               return (
                 <div
                   key={item.key}
-                  className={item.type}
-                  role="presentation"
+                  id={`item-${index}`}
+                  className={`row ${index === active ? 'active' : ''}`}
+                  role="option"
+                  aria-selected={isOpened(item)}
+                  aria-setsize={items.length}
+                  aria-posinset={index + 1}
                   style={place}
+                  onClick={() => pick(item)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openMenu(item, { x: event.clientX, y: event.clientY });
+                  }}
                 >
-                  {item.text}
+                  {item.type === 'chat' ? (
+                    <>
+                      <Chat
+                        chat={item.chat}
+                        part={part}
+                        opened={
+                          item.account === opened?.account ? opened : null
+                        }
+                      />
+                      {several && <Whose part={part} />}
+                      {/* Only for the mouse: its name would join the name of the row. */}
+                      <button
+                        type="button"
+                        className="more"
+                        tabIndex={-1}
+                        title="Abrir menu da conversa"
+                        aria-hidden="true"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const { left, bottom } =
+                            event.currentTarget.getBoundingClientRect();
+                          openMenu(item, { x: left, y: bottom });
+                        }}
+                      >
+                        <Icon name="menu" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <FoundMessage found={item.found} model={part.model} />
+                      {several && <Whose part={part} />}
+                    </>
+                  )}
                 </div>
               );
-            const part = partOf(parts, item);
-            if (!part) return null;
-            return (
-              <div
-                key={item.key}
-                id={`item-${index}`}
-                className={`row ${index === active ? 'active' : ''}`}
-                role="option"
-                aria-selected={isOpened(item)}
-                aria-setsize={items.length}
-                aria-posinset={index + 1}
-                style={place}
-                onClick={() => pick(item)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  openMenu(item, { x: event.clientX, y: event.clientY });
-                }}
-              >
-                {item.type === 'chat' ? (
-                  <>
-                    <Chat
-                      chat={item.chat}
-                      part={part}
-                      opened={item.account === opened?.account ? opened : null}
-                    />
-                    {several && <Whose part={part} />}
-                    {/* Only for the mouse: its name would join the name of the row. */}
-                    <button
-                      type="button"
-                      className="more"
-                      tabIndex={-1}
-                      title="Abrir menu da conversa"
-                      aria-hidden="true"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        const { left, bottom } =
-                          event.currentTarget.getBoundingClientRect();
-                        openMenu(item, { x: left, y: bottom });
-                      }}
-                    >
-                      <Icon name="menu" />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <FoundMessage found={item.found} model={part.model} />
-                    {several && <Whose part={part} />}
-                  </>
-                )}
-              </div>
-            );
-          })}
+            })}
+          </div>
         </div>
-      </div>
-      {menu && (
-        <Menu
-          label="Conversa"
-          items={menu.items}
-          at={menu.at}
-          onClose={closeMenu}
+        {menu && (
+          <Menu
+            label="Conversa"
+            items={menu.items}
+            at={menu.at}
+            onClose={closeMenu}
+          />
+        )}
+      </section>
+      {/* Outside the list, whose keys are not for it. */}
+      {muting && (
+        <Muting
+          onMute={(lasts) => {
+            const { account, mutes, doing } = muting.part;
+            void mutes.set(account.account, muting.chat.jids, lasts, doing);
+          }}
+          onClose={() => {
+            setMuting(null);
+            box.current?.focus();
+          }}
         />
       )}
-    </section>
+    </>
   );
 }
 
@@ -435,7 +457,12 @@ function Missing({ parts }: { parts: readonly Part[] }) {
   );
 }
 
-function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
+function chatItems(
+  chat: ChatRow,
+  { account, model, doing, mutes }: Part,
+  /** Asks for how long. */
+  onMute: () => void,
+): MenuItem[] {
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
@@ -455,6 +482,21 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
           },
         ]
       : [];
+  const muted = mutes.has(account.account, chat.jids);
+  // Of this app alone, so it needs no connection.
+  const sounds: MenuItem[] = writable(chat.jid)
+    ? [
+        {
+          icon: muted ? 'bell' : 'muted',
+          label: muted
+            ? 'Reativar som das notificações'
+            : 'Silenciar notificações',
+          run: muted
+            ? () => void mutes.set(account.account, chat.jids, null, doing)
+            : onMute,
+        },
+      ]
+    : [];
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -466,13 +508,14 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
         run: mark('archive', archive),
       },
       ...pins,
+      ...sounds,
       {
         icon: read ? 'opened' : 'unopened',
         label: read ? 'Marcar como lida' : 'Marcar como não lida',
         run: mark('mark-read', read),
       },
     );
-  } else items.push(...pins);
+  } else items.push(...pins, ...sounds);
   if (phone && !chat.conflict)
     items.push({
       icon: 'copy',
@@ -537,7 +580,7 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 
 function Chat({
   chat,
-  part: { model, writing },
+  part: { account, model, writing, mutes },
   opened,
 }: {
   chat: ChatRow;
@@ -549,6 +592,9 @@ function Chat({
   const line = model.previewOf(chat);
   const left = useSyncExternalStore(writing.subscribe, () =>
     writing.left(chat.jids),
+  );
+  const muted = useSyncExternalStore(mutes.subscribe, () =>
+    mutes.has(account.account, chat.jids),
   );
   // The open chat shows its own text box.
   const draft = opened && chat.jids.includes(opened.jid) ? null : left;
@@ -579,8 +625,9 @@ function Chat({
           </bdi>
         </span>
       )}
-      {(unread || chat.pinnedAt !== null) && (
+      {(unread || muted || chat.pinnedAt !== null) && (
         <span className="marks">
+          {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
           {unread && <UnreadMark messages={chat.unreadMessages} />}
         </span>

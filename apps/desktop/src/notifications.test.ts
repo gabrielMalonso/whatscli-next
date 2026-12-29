@@ -16,6 +16,7 @@ function setup() {
   const lists = new Lists(call, new Everyone(call));
   accounts.receive({
     type: 'accounts',
+    muted: [],
     accounts: [one, two].map((account): AccountState => ({
       account,
       name: account,

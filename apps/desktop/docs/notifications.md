@@ -32,18 +32,28 @@ It counts the unread chats of the main list, in all the accounts. When something
 
 System Settings › Notifications decides the rest: whether the app may notify, sounds, and whether the text shows while the screen is locked.
 
+## Muting a chat
+
+"Silenciar notificações", in the menu of a chat, asks for how long: 8 hours, 1 week or always. "Reativar som das notificações" ends it. **It is of this app alone, on this computer**: WhatsApp, the phone and the runtime never hear of it, and a chat muted on the phone still notifies here.
+
+- A muted chat has no notification, and a crossed bell on its row. It still counts as unread, in the list and on the icon.
+- It is for the whole chat: both addresses of a person, in that account only.
+- It works while the account is down, and nothing is asked of its runtime.
+- `muted.json`, beside the accounts file and readable only by you, keeps the number of the account, the addresses of the chat and until when. What is over, and what is of an account that is no longer in the accounts file, goes when the app opens. A file that the app does not understand is left as it is: then nothing is muted, and muting says that it could not be kept.
+
 ## How it works
 
 - `crates/bridge/src/news.rs` decides, from what `journal.rs` reads, and `wording.rs` says it. It is on the Rust side because the page of a hidden window can be stopped by the system. It uses the journal read that each account already does, and reads more only when the journal moved.
 - `src-tauri/src/notify.rs` talks to macOS (`UNUserNotificationCenter`). It has all the code that Rust cannot check. Tauri's own plugin cannot replace, group or withdraw a notification there.
-- The page only says which chat is on screen (`set_open_chat`), and hears which one to open. It has no permission over notifications.
+- `muted.rs` keeps the muted chats, and `news.rs` asks it before it reads what arrived, so it holds while the window is hidden.
+- The page only says which chat is on screen (`set_open_chat`) and which one to mute (`set_muted`), and hears which one to open. It has no permission over notifications.
 
 A hidden window reads the journal every 10 seconds, so a notification can take that long.
 
 ## Limits
 
 - **Only an `.app` notifies**: macOS ends any other program that asks for it. `pnpm app` and the plain executable of `pnpm app:build` still show the number, not notifications. No command here makes the `.app`: put the executable in `Contents/MacOS` of one, with an `Info.plist` that names it and an identifier, and sign it with `codesign --force -s -`. Keep it out of temporary folders such as `/private/tmp`, where macOS refuses its notifications without a word. The permission stays when a new build with the same identifier replaces it.
-- **Muted chats notify too, for now.** The runtime does not know which chats are muted. When it does, `notifies` in `news.rs` is the place to leave them out.
+- **A mention or an answer to you in a muted group does not notify**, though WhatsApp makes an exception for a mention. The app does not tell those from other messages of a group.
 - Before macOS 12, a silent change shows a banner too.
 - **Linux** has neither notifications nor the number yet. A click there probably needs an installed `.desktop` file.
 - WhatsApp's marks, such as `*bold*`, show as they were typed.
