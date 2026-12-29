@@ -506,6 +506,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
     item.state
   ],
   forwarded: false,
+  starred: false,
   edited: false,
   edit: false,
   quote: item.quote && {
