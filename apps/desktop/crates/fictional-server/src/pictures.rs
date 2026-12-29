@@ -11,22 +11,22 @@ const FACES: [&str; 4] = [
 ];
 const TENT: &str = include_str!("../media/tent.txt");
 
-/// Always the same for a JID, and one in four has none.
-pub fn of(jids: &Value) -> Value {
+/// Always the same for a person, whom `person` names by one JID, and one in four has none.
+pub fn of<'a>(jids: &'a Value, person: impl Fn(&'a str) -> &'a str) -> Value {
     let rows: Vec<Value> = jids
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .map(|jid| {
-            let sum: usize = jid.bytes().map(usize::from).sum();
+            let sum: usize = person(jid).bytes().map(usize::from).sum();
             if sum.is_multiple_of(4) {
                 return json!({ "jid": jid, "state": "none", "at": 1_700_000_000_000_u64 });
             }
             let picture = if jid.ends_with("@g.us") {
                 TENT
             } else {
-                FACES[sum / 4 % FACES.len()]
+                FACES[(sum + sum / 4) % FACES.len()]
             };
             json!({
                 "jid": jid, "state": "kept", "at": 1_700_000_000_000_u64,

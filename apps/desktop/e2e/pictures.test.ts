@@ -52,10 +52,13 @@ scenario(
         ),
       ),
     );
-    await page.run(() => {
-      document.querySelector('#chats')!.scrollTop = 1e6;
-    });
+    const scroll = (to: number) =>
+      page.run((to) => {
+        document.querySelector('#chats')!.scrollTop = to;
+      }, to);
+    await scroll(1e6);
     await until('the last ones', () => asked().size > first);
+    await scroll(0);
 
     await openChat(page, 'Clube do Balão');
     await until(
