@@ -66,7 +66,7 @@ Naming the number also reaches a message stored in the LID chat, when the route 
 ## Files, contact cards, routes, and downloads
 
 - **`send-file`**: sent as WhatsApp document preserving filename; default MIME `application/octet-stream`; limit 64 MiB. Size/SHA-256 manifest committed before send.
-- **Photos, videos and audio** are sent by clients of the runtime's socket, such as the desktop app, with [`send-media`](../internals/overview.md#sending-a-file); the CLI has no command for it. Its record has `operation.kind: "send-media"`. They can also [forward](../internals/overview.md#forwarding-a-message) a message (`"forward"`).
+- **Photos, videos, audio and voice messages** are sent by clients of the runtime's socket, such as the desktop app, with [`send-media`](../internals/overview.md#sending-a-file); the CLI has no command for it. Its record has `operation.kind: "send-media"`. They can also [forward](../internals/overview.md#forwarding-a-message) a message (`"forward"`).
 - **Editing** a text of the account is only for clients of the socket too ([`edit`](../internals/overview.md#editing-a-message)). It is a send, with the same evidence, and is never repeated.
 - **Deleting for everyone** is also only for clients of the socket ([`delete`](../internals/overview.md#deleting-a-message)). It is a send: it has the same evidence and is never repeated. Deleting only for the account is not a send, and the other person does not see it.
 - **`send-contact`**: one explicit vCard (`--phone` `+` + 8–15 digits; `--name` nonblank `<= 256` UTF-8 bytes). Never verifies membership or creates identity mappings.

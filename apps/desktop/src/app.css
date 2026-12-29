@@ -106,6 +106,14 @@ strong {
   font: inherit;
 }
 
+/* Always in sight, also when the accounts do not fit. */
+.gear {
+  position: sticky;
+  bottom: calc(var(--space) * -0.75);
+  margin-top: auto;
+  background: var(--background);
+}
+
 /* Outside, where the number does not cover it. */
 .account:focus-visible {
   outline-offset: 0;
@@ -258,6 +266,18 @@ strong {
   --tone: var(--bad);
 }
 
+/* What the settings cover keeps its place and size, so its scrolling stays. */
+.place {
+  display: grid;
+  grid-area: 1 / 2;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.place[inert] {
+  visibility: hidden;
+}
+
 .chats {
   display: grid;
   grid-template-columns: var(--list-width) minmax(0, 1fr);
@@ -267,7 +287,7 @@ strong {
 
 /* Loose over the window. */
 .reading-pane,
-.layout > .details {
+.place > .details {
   margin: var(--space) var(--space) var(--space) 0;
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-pane);

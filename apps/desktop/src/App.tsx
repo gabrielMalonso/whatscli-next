@@ -29,6 +29,8 @@ import { AllChats } from './list/all.ts';
 import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
 import type { PanelKind } from './panel/Panel.tsx';
+import { Settings } from './settings/Settings.tsx';
+import type { Preferences } from './settings/preferences.ts';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
 import { unreadIn, unreadInWords, unreadText } from './unread.ts';
@@ -167,6 +169,7 @@ function Chats({
   finder,
   places,
   clicked,
+  covered,
 }: {
   /** One account, or all of them for the list of all. */
   parts: readonly Part[];
@@ -176,6 +179,8 @@ function Chats({
   places: readonly Action[];
   /** Starts at the conversation, which came from a notification. */
   clicked: boolean;
+  /** The settings are over it. */
+  covered: boolean;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(clicked);
@@ -190,7 +195,7 @@ function Chats({
     if (box.current && (clicked || !narrow.matches)) write(box.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as it appears.
   }, []);
-  const shown = reading || !onePane;
+  const shown = (reading || !onePane) && !covered;
   // The open chat stays with the account it is in, and so does all that is done there.
   const part = partOf(parts, opened);
   const [number, jid] = [part?.account.account, opened?.jid];
@@ -330,6 +335,50 @@ function LastWords({ doing, name }: { doing: Doing; name: string | null }) {
   );
 }
 
+/** Opens and closes the settings, and gives the keyboard back to where it was. */
+function useSettings(choices: Choices, settings: boolean) {
+  const place = useRef<HTMLDivElement>(null);
+  const before = useRef<Element | null>(null);
+  const onSettings = useCallback(
+    (open: boolean) => {
+      if (open) before.current = document.activeElement;
+      choices.showSettings(open);
+    },
+    [choices],
+  );
+  const onClose = useCallback(() => onSettings(false), [onSettings]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== ',' || !(event.metaKey || event.ctrlKey)) return;
+      if (event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      // What is open over the window comes first, also the settings themselves.
+      if (!document.querySelector('dialog[open], .menu')) onSettings(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onSettings]);
+  const covered = useRef(false);
+  // Not as the settings go: React then gives the keyboard back to what had it, the button.
+  useLayoutEffect(() => {
+    const opened = covered.current;
+    covered.current = settings;
+    const behind = place.current;
+    // Another account that was chosen gave the keyboard to its own chat.
+    if (settings || !opened || !behind) return;
+    if (behind.contains(document.activeElement)) return;
+    const last = before.current;
+    if (last instanceof HTMLElement && behind.contains(last))
+      return last.focus({ preventScroll: true });
+    // It was in the bar, or nowhere.
+    const conversation = behind.querySelector<HTMLElement>('.conversation');
+    if (conversation) giveBack(conversation);
+    if (!behind.contains(document.activeElement))
+      behind.querySelector<HTMLElement>('.rows')?.focus();
+  }, [settings]);
+  return { place, onSettings, onClose };
+}
+
 export function App({
   accounts,
   lists,
@@ -339,6 +388,7 @@ export function App({
   doings,
   forwardings,
   mutes,
+  preferences,
   closing,
 }: {
   accounts: Accounts;
@@ -349,11 +399,14 @@ export function App({
   doings: Doings;
   forwardings: Forwardings;
   mutes: Mutes;
+  preferences: Preferences;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
   const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
+  const { settings } = choice;
+  const { place, onSettings, onClose } = useSettings(choices, settings);
   const several = views.length > 1;
   const all = several && choice.account === everyAccount;
   const current =
@@ -399,6 +452,7 @@ export function App({
         label: nameIn(views, view),
         run: () => goTo(view.account),
       })),
+    { icon: 'gear', label: 'Configurações', run: () => onSettings(true) },
   ];
   return (
     <div className="layout">
@@ -406,7 +460,7 @@ export function App({
         {several && (
           <Everything
             views={views}
-            current={all}
+            current={all && !settings}
             onChoose={() => choices.choose(everyAccount)}
           />
         )}
@@ -416,37 +470,60 @@ export function App({
             account={view}
             called={nameIn(views, view)}
             index={index}
-            current={!all && view === current}
+            current={!all && !settings && view === current}
             onChoose={() => choices.choose(view.account)}
           />
         ))}
+        <button
+          type="button"
+          className="account gear"
+          title="Configurações"
+          aria-current={settings}
+          // The keyboard stays where it was, to go back there.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onSettings(!settings)}
+        >
+          <Icon name="gear" />
+        </button>
       </nav>
-      {/* An open conversation stays, and says itself why the account is down. */}
-      {all || current.status === 'connected' || model.opened ? (
-        <Chats
-          key={`${all ? everyAccount : current.account} ${choice.clicks}`}
-          clicked={choice.clicked}
-          parts={parts}
-          model={model}
-          finder={finder}
-          places={places}
-        />
-      ) : (
-        <>
-          <Details account={current} />
-          {/* Its account has nothing to show, but there are the others. */}
-          <Finder
+      <div ref={place} className="place" inert={settings}>
+        {/* An open conversation stays, and says itself why the account is down. */}
+        {all || current.status === 'connected' || model.opened ? (
+          <Chats
+            key={`${all ? everyAccount : current.account} ${choice.clicks}`}
+            clicked={choice.clicked}
             parts={parts}
             model={model}
             finder={finder}
             places={places}
-            onChat={(account, ...chat) => {
-              parts[0]!.model.openChat(...chat);
-              goTo(account);
-            }}
-            onList={null}
+            covered={settings}
           />
-        </>
+        ) : (
+          <>
+            <Details account={current} />
+            {/* Its account has nothing to show, but there are the others. */}
+            <Finder
+              parts={parts}
+              model={model}
+              finder={finder}
+              places={places}
+              onChat={(account, ...chat) => {
+                parts[0]!.model.openChat(...chat);
+                goTo(account);
+              }}
+              onList={null}
+            />
+          </>
+        )}
+      </div>
+      {settings && (
+        <Settings
+          preferences={preferences}
+          mutes={mutes}
+          views={views}
+          lists={lists}
+          onClose={onClose}
+        />
       )}
       {asked && (
         <p className="closing" popover="manual" ref={showAbove} role="alert">

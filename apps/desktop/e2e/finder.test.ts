@@ -7,7 +7,7 @@ import {
   openChat,
   seesMessage,
 } from './support/conversation.ts';
-import type { Page } from './support/page.ts';
+import type { Element, Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -160,6 +160,12 @@ scenario(
     await page.press('Escape');
     await page.gone('dialog', 'Silenciar notificações');
 
+    window = await openFinder(page);
+    await page.click('option', 'Configurações', window);
+    await page.find('dialog', 'Configurações');
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+
     // An account without a runtime has no list, and the way out of it is still there.
     window = await openFinder(page);
     await page.click('option', world.stopped, window);
@@ -195,11 +201,12 @@ scenario(
         const { top, bottom } = document
           .querySelector(over)!
           .getBoundingClientRect();
+        // Clear of the corners.
         return [
-          Math.floor(list.right) - 12,
-          Math.ceil(Math.max(top, list.top)) + 2,
+          Math.floor(list.right) - 7,
+          Math.ceil(Math.max(top, list.top)) + 20,
           Math.floor(list.right),
-          Math.floor(Math.min(bottom, list.bottom)) - 2,
+          Math.floor(Math.min(bottom, list.bottom)) - 20,
         ] as [number, number, number, number];
       }, over);
       const shot = async (hidden: boolean) => {
@@ -221,7 +228,12 @@ scenario(
     assert.equal(await bar('.finder'), 0);
     await page.press('Escape');
     await page.gone('dialog', name);
-    await page.rightClick(await page.find('option', /^Astronauta/));
+    // By the end of the row, so that the menu goes past the bar.
+    await page.rightClick(
+      await page.run(
+        () => document.querySelector('.row time') as unknown as Element,
+      ),
+    );
     await page.find('menuitem', 'Arquivar');
     assert.equal(await bar('.menu'), 0);
   },

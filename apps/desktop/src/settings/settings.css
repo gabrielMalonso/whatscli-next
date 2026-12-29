@@ -1,0 +1,366 @@
+/* Over the list and the conversation, in the same two places. */
+.settings {
+  /* Also over the scroll bars of what is behind. */
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 2;
+  display: grid;
+  grid-template-columns: var(--list-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: var(--background);
+  color: var(--text);
+
+  .sections,
+  .options {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  header {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    height: var(--bar);
+    padding: 0 var(--space-large);
+  }
+
+  h1,
+  h2 {
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-strong);
+  }
+
+  small {
+    display: block;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  header button {
+    display: flex;
+    padding: var(--space);
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: var(--text-soft);
+  }
+
+  header button:hover {
+    color: var(--text);
+  }
+
+  /* Loose over the window, as the conversation. */
+  .options {
+    margin: var(--space) var(--space) var(--space) 0;
+    overflow: clip;
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-pane);
+    background: var(--pane);
+  }
+
+  .to-sections {
+    display: none;
+  }
+
+  nav,
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+  }
+
+  nav {
+    flex: none;
+    max-height: calc(100% - var(--bar) - var(--space));
+    margin: 0 var(--space);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-pane);
+    background: var(--pane);
+  }
+
+  nav button {
+    display: flex;
+    gap: calc(var(--space) * 1.5);
+    align-items: center;
+    width: 100%;
+    min-height: var(--writing);
+    padding: 0 var(--space-large);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  nav button + button {
+    border-top: var(--separator) solid var(--line);
+  }
+
+  nav button:hover {
+    background: var(--hover);
+  }
+
+  nav button[aria-current='true'] {
+    background: var(--chosen);
+  }
+
+  nav .icon {
+    color: var(--text-soft);
+  }
+
+  .body {
+    padding: 0 var(--space-large) var(--space-page);
+  }
+
+  /* It has the keyboard as it opens, and shows that by scrolling. */
+  .body:focus {
+    outline: none;
+  }
+
+  .body > * {
+    max-width: var(--reading-width);
+    margin-right: auto;
+    margin-left: auto;
+  }
+
+  h3 {
+    padding: var(--space-large) var(--space) var(--space);
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .box {
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-pane);
+    background: var(--incoming);
+  }
+
+  .box + .box {
+    margin-top: var(--space-large);
+  }
+
+  .option {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space) var(--space-large);
+    align-items: center;
+    min-height: var(--writing);
+    padding: var(--space) var(--space-large);
+  }
+
+  .option + .option {
+    border-top: var(--separator) solid var(--line);
+  }
+
+  .option > .icon {
+    color: var(--text-soft);
+  }
+
+  .named {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  /* On a line of its own only when it does not fit beside. */
+  .option:has(> .avatar) .named {
+    min-width: 0;
+  }
+
+  .avatar {
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+  }
+
+  .aside {
+    margin-bottom: var(--space);
+    color: var(--text-soft);
+  }
+
+  .problem {
+    margin: 0 var(--space-large) var(--space);
+    color: var(--bad);
+  }
+
+  /* The same as the switch of a phone: the mark goes to the side that is on. */
+  [role='switch'] {
+    display: flex;
+    flex: none;
+    align-items: center;
+    width: calc(var(--control) - var(--ring));
+    height: calc(var(--icon) * 1.5);
+    margin: 0;
+    padding: calc(var(--ring) * 1.5);
+    border-radius: var(--radius-small);
+    background: var(--selected);
+    appearance: none;
+  }
+
+  [role='switch']::before {
+    content: '';
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius-small);
+    background: var(--text);
+  }
+
+  [role='switch']:checked {
+    justify-content: flex-end;
+    background: var(--main);
+  }
+
+  [role='switch']:disabled,
+  select:disabled {
+    opacity: 0.4;
+  }
+
+  input:focus-visible,
+  select:focus-visible {
+    outline: var(--ring) solid var(--focus);
+    outline-offset: var(--ring);
+  }
+
+  .colors {
+    display: flex;
+    gap: calc(var(--space) * 1.5);
+  }
+
+  .colors input {
+    width: calc(var(--icon) * 1.5);
+    height: calc(var(--icon) * 1.5);
+    margin: 0;
+    border-radius: var(--radius-small);
+    background: currentcolor;
+    appearance: none;
+  }
+
+  .colors input:checked {
+    box-shadow:
+      0 0 0 var(--ring) var(--incoming),
+      0 0 0 calc(2 * var(--ring)) currentcolor;
+  }
+
+  .either {
+    display: flex;
+    padding: var(--ring);
+    border-radius: var(--radius-small);
+    background: var(--selected);
+  }
+
+  .either label {
+    position: relative;
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+    border-radius: var(--radius-small);
+    color: var(--text-soft);
+  }
+
+  .either label:has(:checked) {
+    background: var(--selected);
+    color: var(--text);
+  }
+
+  .either label:has(:focus-visible) {
+    outline: var(--ring) solid var(--focus);
+  }
+
+  /* The whole label is the choice, for the mouse too. */
+  .either input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+  }
+
+  .hours {
+    display: flex;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    color: var(--text-soft);
+  }
+
+  select,
+  .option button {
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .option button:hover {
+    background: var(--hover);
+  }
+
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2);
+  }
+
+  kbd {
+    padding: 0 var(--space);
+    border-radius: var(--radius-small);
+    background: var(--selected);
+    font: var(--font-size-small) / var(--line-height) var(--font);
+  }
+
+  .sample {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space);
+    align-items: flex-start;
+    margin-bottom: var(--space-large);
+    padding: var(--space-large);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-pane);
+  }
+
+  .sample p {
+    padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
+    border-radius: var(--radius-medium);
+    background: var(--incoming);
+  }
+
+  .sample .own,
+  .sample .agent {
+    align-self: flex-end;
+    background: var(--own);
+  }
+
+  .sample .agent {
+    background: var(--by-agent);
+  }
+}
+
+@media (max-width: 760px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+
+    .sections,
+    .options {
+      grid-area: 1 / 1;
+    }
+
+    .to-sections {
+      display: flex;
+    }
+  }
+
+  .settings:not(.reading) .options,
+  .settings.reading .sections {
+    visibility: hidden;
+  }
+}
