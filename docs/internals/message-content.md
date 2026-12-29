@@ -41,6 +41,8 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 
 A `deleteMessageForMe` record of the app state names the message by `[action, chat, id, fromMe, author]`. The author is a LID (or a number) only for another person's message in a group, and `"0"` otherwise. The SDK's `messages.delete` event leaves it out, so `runtime-app-state.ts` reads it from the notice that comes before the event and puts it back. `StoredMessages.asStored` then finds the stored author: the same person with a device, or under the other JID of a `known` pair. When only other people wrote the stored messages with that ID, or the record names nobody, nothing is deleted and `message-deletion-unknown` is journaled.
 
+- **Limits**: a message that arrives after its deletion is recognized only under the author's JID that the record names. A deletion still in the SDK's buffer when the connection closes is lost, because the SDK already saved the version of the collection. Messages deleted before this rule are not repaired.
+
 ## Changes that arrive under the other JID
 
 For a `known` PN/LID pair, a change can arrive under one JID for a message stored under the other.

@@ -35,12 +35,18 @@ function running(t: Parameters<typeof tempDir>[0], seeds: WAMessage[]) {
   store.observeMapping(authorPn, author, 'lid-mapping.update');
   for (const seed of seeds) store.observeMessage(seed);
   store.close();
-  const ev = makeEventBuffer(pino({ level: 'silent' }));
-  const appState = appStateSeam();
+  const open = () => ({
+    ev: makeEventBuffer(pino({ level: 'silent' })),
+    appState: appStateSeam(),
+  });
+  const sockets: ReturnType<typeof open>[] = [];
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
     (config) => {
-      appState.connect(config);
+      const socket = open();
+      const { ev } = socket;
+      sockets.push(socket);
+      socket.appState.connect(config);
       return {
         ev,
         ws: { isClosed: true },
@@ -48,25 +54,37 @@ function running(t: Parameters<typeof tempDir>[0], seeds: WAMessage[]) {
       } as unknown as WASocket;
     },
   );
+  const online = () =>
+    sockets.at(-1)!.ev.emit('connection.update', { connection: 'open' });
   runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
-  return {
-    ev,
-    /** The notice, then the event the pinned SDK makes of the same record. */
-    remove(...index: string[]) {
-      const mutation = {
-        index: ['deleteMessageForMe', ...index],
-        syncAction: {
-          value: {
-            deleteMessageForMeAction: {
-              deleteMedia: false,
-              messageTimestamp: 1700000000,
-            },
+  online();
+  const record = (index: string[]) =>
+    ({
+      index: ['deleteMessageForMe', ...index],
+      syncAction: {
+        value: {
+          deleteMessageForMeAction: {
+            deleteMedia: false,
+            messageTimestamp: 1700000000,
           },
         },
-      } as ChatMutation;
-      appState.sync(1, [mutation]);
-      processSyncAction(mutation, ev, { id: authorPn });
+      },
+    }) as ChatMutation;
+  /** Only the notice; the SDK's event may never come. */
+  const announce = (...index: string[]) =>
+    sockets.at(-1)!.appState.sync(1, [record(index)]);
+  return {
+    announce,
+    /** The notice, then the event the pinned SDK makes of the same record. */
+    remove(...index: string[]) {
+      announce(...index);
+      processSyncAction(record(index), sockets.at(-1)!.ev, { id: authorPn });
+    },
+    receive: (...messages: WAMessage[]) =>
+      sockets.at(-1)!.ev.emit('messages.upsert', { type: 'notify', messages }),
+    async reconnect() {
+      await runtime.execute({ command: 'reconnect' });
+      online();
     },
     texts: async (jid: string) =>
       Object.fromEntries(
@@ -88,7 +106,7 @@ function running(t: Parameters<typeof tempDir>[0], seeds: WAMessage[]) {
       ),
     async close() {
       await runtime.close();
-      ev.destroy();
+      for (const { ev } of sockets) ev.destroy();
     },
   };
 }
@@ -135,10 +153,9 @@ test('the author is matched with the stored one, and never guessed', async (t) =
     f.remove(group, 'nobody', '0', '0');
     // It can also come before the message itself.
     f.remove(group, 'late', '0', author);
-    f.ev.emit('messages.upsert', {
-      type: 'notify',
-      messages: [message(group, 'late', { participant: author })],
-    });
+    f.receive(message(group, 'late', { participant: author }));
+    // A later copy under the author's other form does not bring it back.
+    f.receive(message(group, 'number', { participant: author }));
     assert.deepEqual(await f.texts(group), {
       device: null,
       history: null,
@@ -151,6 +168,21 @@ test('the author is matched with the stored one, and never guessed', async (t) =
     });
     const unknown = (await f.events()).match(/message-deletion-unknown/g);
     assert.equal(unknown?.length, 2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('an author announced on a closed connection does not answer for a later record', async (t) => {
+  const f = running(t, [message(group, 'theirs', { participant: author })]);
+  try {
+    f.announce(group, 'theirs', '0', author);
+    await f.reconnect();
+    f.remove(group, 'theirs', '0', '0');
+    assert.deepEqual(await f.texts(group), { theirs: 'Fictional theirs' });
+    assert.match(await f.events(), /message-deletion-unknown/);
+    f.remove(group, 'theirs', '0', author);
+    assert.deepEqual(await f.texts(group), { theirs: null });
   } finally {
     await f.close();
   }

@@ -664,7 +664,7 @@ export function createRuntime(
       isOwner: () => owner === token,
       me: () => auth.state.creds.me,
       observability,
-      withDeletionAuthors,
+      withDeletionAuthors: (event) => withDeletionAuthors(token, event),
     });
     current.ev.on('creds.update', (update) =>
       persist(() => {

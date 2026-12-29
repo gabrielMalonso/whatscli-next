@@ -35,19 +35,21 @@ export function appStateEvidence({
     WAPatchCreate,
     { key: string; response?: AppStatePatchResponse }
   >();
-  /** Authors of the group deletions announced, until the SDK's event for each. */
-  const deletionAuthors = new Map<string, Set<string>>();
+  /** Authors of the group deletions a socket announced, until its event for each. */
+  const deletionAuthors = new WeakMap<object, Map<string, Set<string>>>();
   /** The SDK's deletion event, with the authors it left out. */
   function withDeletionAuthors(
+    token: object,
     event: BaileysEventMap['messages.delete'],
   ): BaileysEventMap['messages.delete'] {
-    if (!('keys' in event)) return event;
+    const announced = deletionAuthors.get(token);
+    if (!('keys' in event) || !announced) return event;
     return {
       keys: event.keys.flatMap((key) => {
         const message = `${key.remoteJid} ${key.id}`;
-        const authors = deletionAuthors.get(message);
+        const authors = announced.get(message);
         if (key.fromMe !== false || key.participant || !authors) return [key];
-        deletionAuthors.delete(message);
+        announced.delete(message);
         return [...authors].map((participant) => ({ ...key, participant }));
       }),
     };
@@ -73,9 +75,11 @@ export function appStateEvidence({
     for (const mutation of mutations) {
       const deleted = deletedGroupMessage(mutation);
       if (!deleted) continue;
+      const announced = deletionAuthors.get(token) ?? new Map();
+      deletionAuthors.set(token, announced);
       const message = `${deleted.remoteJid} ${deleted.id}`;
-      const authors = deletionAuthors.get(message) ?? new Set();
-      deletionAuthors.set(message, authors.add(deleted.participant!));
+      const authors = announced.get(message) ?? new Set();
+      announced.set(message, authors.add(deleted.participant!));
     }
     const context = {
       source: 'sync',
