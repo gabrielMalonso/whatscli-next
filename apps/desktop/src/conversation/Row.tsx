@@ -4,6 +4,7 @@ import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
+import { ShipmentBody } from '../sending/Shipment.tsx';
 import { parseInline } from './format.ts';
 import { clock, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
@@ -12,6 +13,10 @@ import { Text, inline } from './Text.tsx';
 /** Quotes show two lines, so there is no reason to read more. */
 const quotedLength = 300;
 
+/** A file sent from here, which the runtime does not list yet. */
+const onItsWay = ({ id, media }: Message): boolean =>
+  id === null && media !== null;
+
 /**
  * What a message carries besides text: the photo, sticker, audio, video or document itself,
  * or a line of words.
@@ -19,6 +24,7 @@ const quotedLength = 300;
 function Attachment({ message }: { message: Message }) {
   const kind = mediaKind(message.contentType);
   if (!kind) return null;
+  if (onItsWay(message)) return <ShipmentBody message={message} />;
   if (inPlace(message)) return <Media message={message} />;
   const [icon, label] = kind;
   const name = oneLine(message.media?.fileName ?? message.cards.join(', '));
@@ -107,7 +113,11 @@ function Body({ message }: { message: Message }) {
 
 /** The bubble around a photo, sticker or audio. */
 function bubbleOf(message: Message): string {
-  const kind = inPlace(message);
+  const kind = onItsWay(message)
+    ? message.contentType === 'imageMessage'
+      ? 'photo'
+      : 'document'
+    : inPlace(message);
   if (!kind) return 'bubble';
   const alone = kind === 'photo' && !message.text;
   return `bubble ${kind}-in ${alone ? 'photo-only' : ''}`;

@@ -1,4 +1,4 @@
-//! The window. It gives the interface eleven commands, and nothing else.
+//! The window. It gives the interface twelve commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -11,16 +11,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 #[cfg(target_os = "macos")]
 use tauri::AppHandle;
-use tauri::ipc::{Channel, Response};
-use tauri::{Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
+use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
-    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Sent, saved, settings,
+    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Progress, Sent, saved,
+    settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -272,6 +273,17 @@ struct ActionFailure {
     reason: Option<&'static str>,
 }
 
+impl From<Failed> for ActionFailure {
+    fn from(failed: Failed) -> Self {
+        Self {
+            code: failed.fault.code(),
+            message: failed.fault.message(),
+            sent: failed.sent,
+            reason: failed.reason,
+        }
+    }
+}
+
 /// Does one action in one account, at most once. The bridge refuses anything that is not in
 /// its list of actions.
 #[tauri::command]
@@ -280,16 +292,61 @@ async fn act(
     account: String,
     command: Value,
 ) -> Result<Box<RawValue>, ActionFailure> {
-    let result = match &shell.bridge {
-        Ok(bridge) => bridge.act(&account, command).await,
-        Err(_) => Err(Failed::unsent(Fault::UnknownAccount)),
+    match &shell.bridge {
+        Ok(bridge) => Ok(bridge.act(&account, command).await?),
+        Err(_) => Err(Failed::unsent(Fault::UnknownAccount).into()),
+    }
+}
+
+/// What comes before the bytes of a file to send.
+#[derive(Deserialize)]
+struct SendHead {
+    account: String,
+    ticket: String,
+    request: Value,
+    progress: String,
+}
+
+/// The length of the head, the head, and the file. In one body, because only a whole body
+/// arrives as bytes.
+fn parts(body: &InvokeBody) -> Option<(SendHead, &[u8])> {
+    let InvokeBody::Raw(body) = body else {
+        return None;
     };
-    result.map_err(|failed| ActionFailure {
-        code: failed.fault.code(),
-        message: failed.fault.message(),
-        sent: failed.sent,
-        reason: failed.reason,
-    })
+    let (length, rest) = body.split_first_chunk::<4>()?;
+    let (head, file) = rest.split_at_checked(u32::from_be_bytes(*length) as usize)?;
+    Some((serde_json::from_slice(head).ok()?, file))
+}
+
+/// Sends one file that the person chose, at most once. `cancel_media` with its ticket gives it
+/// up until its last byte leaves.
+#[tauri::command]
+async fn send_media(
+    webview: Webview,
+    shell: State<'_, Shell>,
+    request: Request<'_>,
+) -> Result<Box<RawValue>, ActionFailure> {
+    let refused = || ActionFailure::from(Failed::unsent(Fault::NotAllowed));
+    let (head, file) = parts(request.body()).ok_or_else(refused)?;
+    let progress: JavaScriptChannelId = head.progress.parse().map_err(|_| refused())?;
+    let progress: Channel<Value> = progress.channel_on(webview);
+    let tell = |now| {
+        let _ = progress.send(match now {
+            Progress::Left(bytes) => bytes.into(),
+            Progress::Whole => "whole".into(),
+            Progress::Uploaded => "uploaded".into(),
+        });
+    };
+    let bridge = shell.bridge.as_ref();
+    let bridge = bridge.map_err(|_| Failed::unsent(Fault::UnknownAccount))?;
+    let sent = bridge.send_media(
+        &head.account,
+        head.ticket,
+        head.request,
+        file.to_vec(),
+        tell,
+    );
+    Ok(sent.await?)
 }
 
 #[tauri::command]
@@ -509,6 +566,7 @@ fn main() {
             subscribe,
             call,
             act,
+            send_media,
             media,
             cancel_media,
             save_media,

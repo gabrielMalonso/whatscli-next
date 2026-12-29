@@ -29,7 +29,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 1. **Base**: project, checks, bridge, fictional server, connection state and unread count of each account.
 2. **Reading**: chat list, filters, conversation, search.
 3. **Acting**: first text, answers and drafts, then reactions, archive, read and unread, with the same guards and wording as the terminal interface.
-4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click.
+4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click. Then [sending photos and documents](conversation.md#photos-and-documents); dropping, pasting, videos and audio files come after.
 5. **Audio transcription** on a click.
 6. **[Notifications](notifications.md)**, on macOS, and customization: colors, font size, spacing.
 

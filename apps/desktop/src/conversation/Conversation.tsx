@@ -30,12 +30,17 @@ import { Scroller } from './Scroller.tsx';
 import type { ChatAddress } from './address.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
+import type { OnFiles } from '../sending/Add.tsx';
+import { ShippingContext } from '../sending/Shipment.tsx';
+import { TrayView } from '../sending/Tray.tsx';
+import type { Shipping } from '../sending/shipping.ts';
 import './conversation.css';
 
 type Props = {
   account: AccountView;
   people: People;
   writing: Writing;
+  shipping: Shipping;
   doing: Doing;
   /** The text box, for whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
@@ -85,6 +90,7 @@ function Open({
   account,
   people,
   writing,
+  shipping,
   doing,
   box,
   history,
@@ -128,9 +134,21 @@ function Open({
   const named = (joined.includes(jid) ? joined : [jid]).join(' ');
   const jids = useMemo(() => named.split(' '), [named]);
   const outbox = useSyncExternalStore(writing.subscribe, writing.outbox);
+  const shipments = useSyncExternalStore(shipping.subscribe, shipping.outbox);
   const outgoing = useMemo(
-    () => outbox.filter((item) => jids.includes(item.jid)),
-    [outbox, jids],
+    () =>
+      [...outbox, ...shipments]
+        .filter((item) => jids.includes(item.jid))
+        .sort((one, other) => one.at - other.at),
+    [outbox, shipments, jids],
+  );
+  // The files chosen under the other address of a person are also for this chat.
+  const holder = useSyncExternalStore(
+    shipping.subscribe,
+    () => jids.find((one) => shipping.tray(one)) ?? jid,
+  );
+  const tray = useSyncExternalStore(shipping.subscribe, () =>
+    shipping.tray(holder),
   );
   const { messages, hasOlder, loaded } = view;
   const keyOf = useCallback(
@@ -154,8 +172,10 @@ function Open({
     people.reread(jid);
   }, [writing, people, loaded, jid, jids]);
   useEffect(() => {
-    if (loaded) writing.listed(jids, messages, keyOf);
-  }, [writing, loaded, jids, messages, outgoing, keyOf]);
+    if (!loaded) return;
+    writing.listed(jids, messages, keyOf);
+    shipping.listed(jids, messages, keyOf);
+  }, [writing, shipping, loaded, jids, messages, outgoing, keyOf]);
   // The runtime has it, and the next look at the journal can be a second away.
   const arrived = outgoing.some(({ messageId }) => messageId !== null);
   useEffect(() => {
@@ -250,6 +270,18 @@ function Open({
       writing.send(jid, online, (message) => quotable(message, chat))
     )
       scroller.current?.toEnd();
+  };
+  const joinedNow = jids.length > 1;
+  const onFiles: OnFiles = (files, as) =>
+    void shipping.add(holder, joinedNow, files, as);
+  const onShip = () => {
+    if (!loaded) return;
+    const message = writing.draft(jid)?.quote ?? null;
+    const quote = message && { message, selector: quotable(message, chat) };
+    if (!shipping.send(holder, joinedNow, online, quote)) return;
+    // The first file took the answer; the text that waits stays.
+    if (quote) writing.quote(jid, null);
+    scroller.current?.toEnd();
   };
 
   const uncertain = new Set(
@@ -383,28 +415,31 @@ function Open({
           shown={shown}
           onCopy={onCopy}
         >
-          <Scroller
-            ref={scroller}
-            items={items}
-            target={view.target}
-            hasOlder={view.hasOlder}
-            top={
-              <p className="top">
-                {view.hasOlder
-                  ? connected &&
-                    !view.problem &&
-                    'Carregando mensagens mais antigas…'
-                  : items.length
-                    ? 'Não há mensagens mais antigas guardadas.'
-                    : 'Nenhuma mensagem guardada nesta conversa.'}
-              </p>
-            }
-            row={row}
-            onOlder={history.older}
-            place={history.place}
-            onPlace={history.keep}
-            onRows={onRows}
-          />
+          <ShippingContext value={shipping}>
+            <Scroller
+              ref={scroller}
+              behind={tray !== null}
+              items={items}
+              target={view.target}
+              hasOlder={view.hasOlder}
+              top={
+                <p className="top">
+                  {view.hasOlder
+                    ? connected &&
+                      !view.problem &&
+                      'Carregando mensagens mais antigas…'
+                    : items.length
+                      ? 'Não há mensagens mais antigas guardadas.'
+                      : 'Nenhuma mensagem guardada nesta conversa.'}
+                </p>
+              }
+              row={row}
+              onOlder={history.older}
+              place={history.place}
+              onPlace={history.keep}
+              onRows={onRows}
+            />
+          </ShippingContext>
         </MediaScene>
       ) : (
         <p className="top">
@@ -417,7 +452,21 @@ function Open({
         box={box}
         authorOf={authorOf}
         onSend={onSend}
+        onFiles={loaded ? onFiles : null}
+        behind={tray !== null}
       />
+      {tray && (
+        <TrayView
+          key={holder}
+          tray={tray}
+          shipping={shipping}
+          jid={holder}
+          title={title}
+          onFiles={onFiles}
+          onSend={onShip}
+          back={box}
+        />
+      )}
       {menu && (
         <Menu
           label="Mensagem"

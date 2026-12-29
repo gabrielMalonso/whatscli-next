@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
+import { size } from '../conversation/message.ts';
+import { Icon } from '../list/icons.tsx';
+import { Add } from './Add.tsx';
+import type { OnFiles } from './Add.tsx';
+import type { Shipping, Tray } from './shipping.ts';
+import './sending.css';
+
+const summary = ({ items }: Tray): string => {
+  const photos = items.filter(({ file }) => file.kind === 'image').length;
+  const documents = items.length - photos;
+  return [
+    photos && `${photos} ${photos === 1 ? 'foto' : 'fotos'}`,
+    documents && `${documents} ${documents === 1 ? 'documento' : 'documentos'}`,
+  ]
+    .filter(Boolean)
+    .join(' e ');
+};
+
+/** What was chosen for a chat, before anything leaves: each file, its caption, and for whom. */
+export function TrayView({
+  tray,
+  shipping,
+  jid,
+  title,
+  onFiles,
+  onSend,
+  back,
+}: {
+  tray: Tray;
+  shipping: Shipping;
+  jid: string;
+  /** The name of the chat it goes to. */
+  title: string;
+  onFiles: OnFiles;
+  onSend: () => void;
+  /** What gets the keyboard once this closes. */
+  back: RefObject<HTMLElement | null>;
+}) {
+  const [chosen, choose] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const { items, preparing, problem } = tray;
+  const at = Math.max(
+    0,
+    items.findIndex(({ file }) => file.id === chosen),
+  );
+  const item = items[at];
+  const id = item?.file.id;
+  const whole = useRef<HTMLDivElement>(null);
+  // Without a caption to write yet, Esc must still be heard.
+  useEffect(() => (field.current ?? whole.current)?.focus(), [id]);
+  useEffect(() => {
+    const box = back.current;
+    return () => box?.focus();
+  }, [back]);
+  const leave = () => (items.length ? setLeaving(true) : shipping.empty(jid));
+  const onKeyDown = (event: KeyboardEvent) => {
+    // No key reaches the chat behind.
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (leaving) setLeaving(false);
+      else leave();
+    }
+  };
+  return (
+    <div
+      ref={whole}
+      className="tray"
+      tabIndex={-1}
+      role="dialog"
+      aria-label={`Enviar para ${title}`}
+      onKeyDown={onKeyDown}
+    >
+      <header>
+        <button type="button" aria-label="Voltar" onClick={leave}>
+          <Icon name="close" />
+        </button>
+        <div>
+          <strong>
+            Enviar para <bdi>{title}</bdi>
+          </strong>
+          <span className="size">
+            {preparing ? 'Preparando…' : summary(tray)}
+          </span>
+        </div>
+      </header>
+      {leaving ? (
+        <div className="choices" role="alert">
+          <span>
+            Descartar{' '}
+            {items.length === 1 ? 'o arquivo' : `os ${items.length} arquivos`}?
+          </span>
+          <button type="button" onClick={() => shipping.empty(jid)}>
+            Descartar
+          </button>
+          <button type="button" autoFocus onClick={() => setLeaving(false)}>
+            Continuar
+          </button>
+        </div>
+      ) : (
+        problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )
+      )}
+      <div className="shown">
+        {item?.file.picture ? (
+          <img src={item.file.picture.url} alt={item.file.name} />
+        ) : (
+          item && (
+            <div className="sheet">
+              <Icon name="file" />
+              <span dir="auto">{item.file.name}</span>
+              <span className="size">{size(item.file.blob.size)}</span>
+            </div>
+          )
+        )}
+      </div>
+      {item?.file.note && <p className="size">{item.file.note}</p>}
+      {item && (
+        <textarea
+          ref={field}
+          key={id}
+          rows={2}
+          // Even with the longest letters, what the runtime takes.
+          maxLength={20_000}
+          dir="auto"
+          aria-label="Legenda"
+          placeholder="Adicione uma legenda"
+          value={item.caption}
+          onChange={(event) => shipping.caption(jid, id!, event.target.value)}
+          onKeyDown={(event) => {
+            const { key, shiftKey, ctrlKey, altKey, metaKey } = event;
+            if (key !== 'Enter' || shiftKey || ctrlKey || altKey || metaKey)
+              return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            // Holding the key is one press.
+            if (!event.repeat) onSend();
+          }}
+        />
+      )}
+      <footer>
+        <div className="strip-of-files">
+          {items.map(({ file }) => (
+            <span key={file.id} className="one">
+              <button
+                type="button"
+                aria-label={file.name}
+                aria-current={file.id === id}
+                onClick={() => choose(file.id)}
+              >
+                {file.picture ? (
+                  <img src={file.picture.url} alt="" />
+                ) : (
+                  <Icon name="file" />
+                )}
+              </button>
+              <button
+                type="button"
+                className="take-out"
+                aria-label={`Tirar ${file.name}`}
+                onClick={() => shipping.remove(jid, file.id)}
+              >
+                <Icon name="close" />
+              </button>
+            </span>
+          ))}
+          <Add label="Adicionar mais" onFiles={onFiles} />
+        </div>
+        <button
+          type="button"
+          className="send"
+          aria-label={`Enviar ${items.length}`}
+          disabled={!items.length || preparing > 0}
+          onClick={onSend}
+        >
+          <Icon name="send" />
+        </button>
+      </footer>
+    </div>
+  );
+}

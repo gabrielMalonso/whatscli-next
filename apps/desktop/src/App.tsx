@@ -12,6 +12,7 @@ import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import type { Writing, Writings } from './conversation/writing.ts';
+import type { Shipping, Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { ListModel, Lists } from './list/model.ts';
@@ -109,12 +110,14 @@ function Chats({
   account,
   model,
   writing,
+  shipping,
   clicked,
   doing,
 }: {
   account: AccountView;
   model: ListModel;
   writing: Writing;
+  shipping: Shipping;
   /** Starts at the conversation, which came from a notification. */
   clicked: boolean;
   doing: Doing;
@@ -180,6 +183,7 @@ function Chats({
             shown={shown}
             people={model.people}
             writing={writing}
+            shipping={shipping}
             doing={doing}
             box={box}
           />
@@ -224,6 +228,7 @@ export function App({
   lists,
   choices,
   writings,
+  shippings,
   doings,
   closing,
 }: {
@@ -231,6 +236,7 @@ export function App({
   lists: Lists;
   choices: Choices;
   writings: Writings;
+  shippings: Shippings;
   doings: Doings;
   closing: Closing;
 }) {
@@ -270,6 +276,7 @@ export function App({
           account={current}
           model={model}
           writing={writings.of(current.account)}
+          shipping={shippings.of(current.account)}
           doing={doings.of(current.account)}
         />
       ) : (

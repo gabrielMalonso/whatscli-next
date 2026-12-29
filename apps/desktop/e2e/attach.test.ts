@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { lastRow, openChat } from './support/conversation.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+/** The system's dialog cannot be used from here, so the files come as if it had given them. */
+const choose = (page: Page, input: string, files: readonly string[]) =>
+  page.run(
+    (input, files) => {
+      const canvas = document.createElement('canvas');
+      Object.assign(canvas, { width: 2000, height: 1000 });
+      const photo = atob(canvas.toDataURL('image/png').split(',')[1]!);
+      const bytes = Uint8Array.from(photo, (byte) => byte.charCodeAt(0));
+      const given = new DataTransfer();
+      for (const name of files)
+        given.items.add(
+          name.endsWith('.png')
+            ? new File([bytes], name, { type: 'image/png' })
+            : new File([`de ${name}`], name, { type: 'text/plain' }),
+        );
+      const box = document.querySelector<HTMLInputElement>(
+        `input[aria-label="${input}"]`,
+      )!;
+      box.files = given.files;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    input,
+    files,
+  );
+
+scenario(
+  'a photo and a document leave on a click, with their captions, and a failure waits',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    const sent = () => account.actions;
+    await openChat(page, 'Capitão Cenoura');
+
+    await page.click('button', 'Anexar');
+    await page.find('menuitem', 'Fotos');
+    await page.press('Escape');
+    await choose(page, 'Escolher fotos', ['ilha.png']);
+    await page.see('Enviar para Capitão Cenoura');
+    await choose(page, 'Escolher documentos', ['mapa.txt']);
+    await page.see('1 foto e 1 documento');
+    // Choosing sent nothing, and it was seen on screen before the click.
+    assert.deepEqual(sent(), []);
+    await page.click('textbox', 'Legenda');
+    await page.type('A ilha');
+    await page.click('button', 'Enviar 2');
+    await until('the document to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.text.includes('mapa.txt') && row.tick === 'Entregue';
+    });
+    const [photo, document, ...more] = sent();
+    assert.deepEqual(more, []);
+    assert.deepEqual(
+      [photo!.kind, photo!.mime, photo!.caption, photo!.width, photo!.height],
+      ['image', 'image/jpeg', 'A ilha', 1600, 800],
+    );
+    assert.deepEqual(
+      [document!.kind, document!.fileName, document!.caption],
+      ['document', 'mapa.txt', undefined],
+    );
+
+    // WhatsApp does not get the next one: it goes again only on a click, as a new one.
+    await account.order('not-uploaded');
+    await choose(page, 'Escolher documentos', ['bilhete.txt']);
+    await page.click('button', 'Enviar 1');
+    await page.see('Não enviada:');
+    assert.equal(sent().length, 3);
+    await page.click('button', 'Descartar');
+    await page.gone('button', 'Descartar');
+    assert.equal(sent().length, 3);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['send-media'] },
+);

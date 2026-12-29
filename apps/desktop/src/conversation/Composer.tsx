@@ -1,6 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Icon } from '../list/icons.tsx';
+import { Add } from '../sending/Add.tsx';
+import type { OnFiles } from '../sending/Add.tsx';
 import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
@@ -15,6 +17,8 @@ export function Composer({
   box,
   authorOf,
   onSend,
+  onFiles,
+  behind,
 }: {
   writing: Writing;
   jid: string;
@@ -22,6 +26,10 @@ export function Composer({
   box: RefObject<HTMLTextAreaElement | null>;
   authorOf: (message: Message) => Author;
   onSend: () => void;
+  /** Null until the chat is read, because nobody knows yet whom a file would go to. */
+  onFiles: OnFiles | null;
+  /** Something covers it. */
+  behind: boolean;
 }) {
   const draft = useSyncExternalStore(
     writing.subscribe,
@@ -61,7 +69,7 @@ export function Composer({
       </footer>
     );
   return (
-    <footer className="composer">
+    <footer className="composer" inert={behind}>
       {notice && (
         <div className="refusal" role="alert">
           <span>{notice}</span>
@@ -96,6 +104,11 @@ export function Composer({
         </div>
       )}
       <div className="writing">
+        <Add
+          label="Anexar"
+          disabled={!onFiles}
+          onFiles={(files, as) => onFiles?.(files, as)}
+        />
         {/* The copy gives the box its height: measuring it would move the messages. */}
         <div className="field" data-text={`${text}\n`}>
           <textarea
