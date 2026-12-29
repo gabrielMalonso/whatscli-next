@@ -18,6 +18,8 @@ The rules are the terminal interface's ([its guide](../../tui/README.md)), with 
 
 It counts the unread chats of the main list, in all the accounts. When something is not known, such as an account that is down or more than 100 unread chats, `3+` means at least three, and `?` that none is known. It waits for every account when the app opens.
 
+A chat [put off in this app](snoozing.md) does not count while it is away.
+
 ## Choosing what it says
 
 `notifications` in the [accounts file](accounts.md), for each account:

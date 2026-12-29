@@ -80,6 +80,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-transcribe',
         'allow-set-groq-key',
         'allow-set-muted',
+        'allow-set-snoozed',
         'allow-set-visible',
         'allow-set-waiting',
         'allow-set-open-chat',

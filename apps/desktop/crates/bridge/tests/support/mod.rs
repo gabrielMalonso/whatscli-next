@@ -139,6 +139,7 @@ pub fn options() -> Options {
         open: Duration::from_secs(5),
         news: None,
         muted: None,
+        snoozed: None,
     }
 }
 

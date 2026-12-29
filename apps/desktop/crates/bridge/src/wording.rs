@@ -22,6 +22,12 @@ pub struct Row {
     joined: Option<Joined>,
     contact: Option<Contact>,
     last_message: Option<IgnoredAny>,
+    latest_incoming: Option<Incoming>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Incoming {
+    id: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -87,6 +93,11 @@ impl Row {
             }
         }
         jids
+    }
+
+    /// The newest message that came.
+    pub fn incoming(&self) -> Option<&str> {
+        self.latest_incoming.as_ref()?.id.as_deref()
     }
 
     /// WhatsApp Web lists no chat that holds only system notices, and no status posts.

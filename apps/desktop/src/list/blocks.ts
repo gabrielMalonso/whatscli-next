@@ -5,6 +5,7 @@ import { daysSince } from './text.ts';
 type Chat = Extract<Item, { type: 'chat' }>;
 type Heading = Extract<Item, { type: 'heading' }>;
 
+export const awayName = 'Adiadas';
 /** As far as a row says only the day of the week. */
 const recentDays = 7;
 const names = [
@@ -81,7 +82,7 @@ export function blocksOf(items: readonly Item[]): Block[] {
   let open: Block | null = null;
   let before = 0;
   for (const [index, { type }] of items.entries()) {
-    if (type === 'heading' || type === 'note') {
+    if (type === 'heading' || type === 'away' || type === 'note') {
       open = null;
       continue;
     }
@@ -89,7 +90,12 @@ export function blocksOf(items: readonly Item[]): Block[] {
       const above = items[index - 1];
       open = {
         key: above ? `block:${above.key}` : 'block',
-        name: above?.type === 'heading' ? above.text : null,
+        name:
+          above?.type === 'heading'
+            ? above.text
+            : above?.type === 'away'
+              ? awayName
+              : null,
         from: index,
         end: index,
         before,

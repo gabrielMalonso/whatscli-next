@@ -132,6 +132,11 @@ export class World {
     return join(this.root, 'muted.json');
   }
 
+  /** Where the app keeps the chats that were snoozed. */
+  get snoozed(): string {
+    return join(this.root, 'snoozed.json');
+  }
+
   /** The addresses that the app gave to the browser. */
   get opened(): string[] {
     const file = join(this.root, 'opened');

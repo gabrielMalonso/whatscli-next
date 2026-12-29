@@ -7,6 +7,7 @@ mod action;
 pub mod copies;
 mod help;
 mod journal;
+mod kept;
 pub mod links;
 mod media;
 mod muted;
@@ -15,6 +16,7 @@ mod private;
 mod protocol;
 pub mod saved;
 pub mod settings;
+mod snoozed;
 pub mod transcription;
 mod tunnel;
 mod upload;
@@ -43,6 +45,8 @@ use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
+use snoozed::Snoozed;
+pub use snoozed::{Snooze, Until};
 pub use upload::Progress;
 use upload::Upload;
 
@@ -83,6 +87,8 @@ pub struct Options {
     pub news: Option<NewsSink>,
     /// The file with the chats that the owner muted. Without it they last as long as the app.
     pub muted: Option<PathBuf>,
+    /// The same with the chats that the owner snoozed.
+    pub snoozed: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -100,6 +106,7 @@ impl Default for Options {
             open: Duration::from_secs(15),
             news: None,
             muted: None,
+            snoozed: None,
         }
     }
 }
@@ -114,6 +121,7 @@ pub struct Bridge {
     acting: AtomicUsize,
     newsroom: Option<Arc<Newsroom>>,
     muted: Arc<Muted>,
+    snoozed: Arc<Snoozed>,
     /// The files on their way, by the ticket the interface gave each.
     media: Lock<HashMap<String, oneshot::Sender<()>>>,
     /// The last tickets given up without a file on its way: one to send can still be coming
@@ -141,9 +149,11 @@ impl Bridge {
         }
         let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
         let muted = Arc::new(Muted::open(options.muted.clone(), &numbers));
+        let snoozed = Arc::new(Snoozed::open(options.snoozed.clone(), &numbers));
         let newsroom = options.news.clone().map(|news| {
             let numbers = numbers.into_iter();
-            Arc::new(Newsroom::new(numbers, muted.clone(), news))
+            let chosen = (muted.clone(), snoozed.clone());
+            Arc::new(Newsroom::new(numbers, chosen, news))
         });
         let sink: Sink = match newsroom.clone() {
             None => sink,
@@ -183,6 +193,7 @@ impl Bridge {
             acting: AtomicUsize::new(0),
             newsroom,
             muted,
+            snoozed,
             media: Lock::default(),
             given_up: Lock::default(),
         }
@@ -341,7 +352,24 @@ impl Bridge {
         lasts: Option<Lasts>,
     ) -> Result<Vec<Mute>, Fault> {
         self.find(account)?;
-        self.muted.set(account, jids, lasts, muted::now())
+        self.muted.set(account, jids, lasts, kept::now())
+    }
+
+    /// The chats that the owner snoozed here, in every account.
+    pub fn snoozed(&self) -> Vec<Snooze> {
+        self.snoozed.all()
+    }
+
+    /// Takes a chat out of this app's list until a time, or brings it back with `None`. As
+    /// [`Self::mute`], it asks no runtime.
+    pub fn snooze(
+        &self,
+        account: &str,
+        jids: Vec<String>,
+        until: Option<Until>,
+    ) -> Result<Vec<Snooze>, Fault> {
+        self.find(account)?;
+        self.snoozed.set(account, jids, until, kept::now())
     }
 
     /// Closes every tunnel. A crash or a kill does the same through the kernel. A request that

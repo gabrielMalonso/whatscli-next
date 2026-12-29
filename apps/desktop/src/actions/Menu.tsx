@@ -8,7 +8,14 @@ import type { MenuPlace } from './Floating.tsx';
 export type MenuItem = { label: string; run: () => void } &
   /** `apart` puts a line above it. */
   (
-    | { icon: IconName; apart?: true }
+    | {
+        icon: IconName;
+        apart?: true;
+        /** At its end, such as an hour. */
+        detail?: string;
+        /** Shown only when pointing at it, and said by a screen reader. */
+        hint?: string;
+      }
     /** In a row above the others. `mine` is the account's reaction now. */
     | { emoji: string; mine: boolean }
   );
@@ -61,8 +68,11 @@ export function Menu({
       className={'apart' in item ? 'apart' : undefined}
       role={'emoji' in item ? 'menuitemradio' : 'menuitem'}
       aria-checked={'emoji' in item ? item.mine : undefined}
-      aria-label={item.label}
-      title={'emoji' in item ? item.label : undefined}
+      aria-label={
+        'detail' in item ? `${item.label}, ${item.detail}` : item.label
+      }
+      title={'emoji' in item ? item.label : item.hint}
+      aria-description={'hint' in item ? item.hint : undefined}
       tabIndex={-1}
       onKeyDown={(event) => {
         // Holding the key that opened the menu, or that chose, is one press.
@@ -81,6 +91,7 @@ export function Menu({
       ) : (
         <>
           <Icon name={item.icon} /> {item.label}
+          {item.detail && <small>{item.detail}</small>}
         </>
       )}
     </button>

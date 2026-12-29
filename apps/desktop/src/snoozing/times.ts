@@ -1,0 +1,40 @@
+/** What is offered: when each one is, in the time of this computer. */
+export type Time = { label: string; at: Date };
+
+const tonight = 20;
+const morning = 9;
+const monday = 1;
+
+/** Only what is still to come, and each moment once. */
+export function timesFrom(now: Date): Time[] {
+  const on = (days: number, hour: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour);
+  const toMonday = (monday - now.getDay() + 7) % 7 || 7;
+  const night = on(0, tonight);
+  return [
+    { label: 'Daqui a 1 hora', at: new Date(now.getTime() + 3_600_000) },
+    ...(night > now ? [{ label: 'Hoje à noite', at: night }] : []),
+    { label: 'Amanhã', at: on(1, morning) },
+    // On a Sunday it is tomorrow.
+    ...(toMonday > 1 ? [{ label: 'Segunda', at: on(toMonday, morning) }] : []),
+  ];
+}
+
+export const hourOf = (at: Date): string =>
+  `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`;
+
+const day = (at: Date) =>
+  Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / 86_400_000;
+
+/** When a chat comes back, as short as its row needs. */
+export function backAt(at: Date, now: Date): string {
+  const days = day(at) - day(now);
+  if (days <= 0) return hourOf(at);
+  const name =
+    days === 1
+      ? 'amanhã'
+      : days < 7
+        ? at.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
+        : at.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  return `${name}, ${hourOf(at)}`;
+}

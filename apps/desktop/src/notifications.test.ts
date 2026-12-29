@@ -17,6 +17,7 @@ function setup() {
   accounts.receive({
     type: 'accounts',
     muted: [],
+    snoozed: [],
     accounts: [one, two].map((account): AccountState => ({
       account,
       name: account,

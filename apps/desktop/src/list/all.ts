@@ -11,11 +11,24 @@ const isRow = (item: Item): item is Row =>
 const timeOf = (row: Row): number =>
   (row.type === 'found'
     ? row.found.brief.timestamp
-    : row.pinned
-      ? row.chat.pinnedAt
-      : row.chat.timestamp) ?? -Infinity;
+    : row.snoozed !== undefined
+      ? // The first one to come back first.
+        -row.snoozed
+      : row.pinned
+        ? row.chat.pinnedAt
+        : row.chat.timestamp) ?? -Infinity;
+const isSnoozed = (row: Row): boolean =>
+  row.type === 'chat' && row.snoozed !== undefined;
 const placeOf = (row: Row): number =>
-  row.type === 'found' ? 0 : row.pinned ? 0 : row.waiting ? 1 : 2;
+  row.type === 'found'
+    ? 0
+    : row.snoozed !== undefined
+      ? 3
+      : row.pinned
+        ? 0
+        : row.waiting
+          ? 1
+          : 2;
 /**
  * The pinned chats of every account come first, the last one pinned at the top, and then the
  * ones that wait for an answer.
@@ -35,6 +48,8 @@ export class AllChats {
   /** As in the list of each account. */
   starred = false;
   opened: Opened | null = null;
+  /** As in the list of each account. */
+  unfolded = false;
   cursor: string | null = null;
   scroll = 0;
   place = 0;
@@ -96,6 +111,12 @@ export class AllChats {
     this.cursor = null;
     this.scroll = scroll;
     this.place++;
+    this.emit();
+  }
+
+  unfold(open: boolean): void {
+    this.unfolded = open;
+    this.each((model) => model.unfold(open));
     this.emit();
   }
 
@@ -165,13 +186,16 @@ export class AllChats {
     );
     const built: Item[] = [];
     const origins: (Origin | null)[] = [];
+    const snoozed: { row: Row; origin: Origin }[] = [];
     const add = (type: Row['type'], section: string) => {
       const heading = all.find(({ item }) => item.key === `heading:${section}`);
       if (heading) {
         built.push(heading.item);
         origins.push(null);
       }
-      const rows = this.merged(type);
+      const every = this.merged(type);
+      const rows = every.filter(({ row }) => !isSnoozed(row));
+      snoozed.push(...every.filter(({ row }) => isSnoozed(row)));
       // A search has headings of its own, and each account's are of its chats alone.
       const chats = rows.flatMap(({ row, origin }) =>
         row.type === 'chat' && !heading ? [{ row, origin }] : [],
@@ -207,6 +231,18 @@ export class AllChats {
     };
     add('chat', 'chats');
     add('found', 'found');
+    const away = all.flatMap(({ item }) =>
+      item.type === 'away' ? [item] : [],
+    );
+    if (away[0]) {
+      const count = away.reduce((sum, { count }) => sum + count, 0);
+      built.push({ ...away[0], count });
+      origins.push(null);
+    }
+    for (const { row, origin } of snoozed) {
+      built.push(row);
+      origins.push(origin);
+    }
     this.built = built;
     this.origins = origins;
   }

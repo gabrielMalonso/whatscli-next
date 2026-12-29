@@ -20,6 +20,7 @@ test('a chat is muted in its account, under any address, until its time', (t: Te
   mutes.receive({
     type: 'accounts',
     accounts: [],
+    snoozed: [],
     muted: [
       mute('1', ['7@lid', '12025550101@s.whatsapp.net'], 8 * hour),
       mute('1', ['8@lid'], null),

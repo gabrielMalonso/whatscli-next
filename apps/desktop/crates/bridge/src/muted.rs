@@ -1,20 +1,10 @@
-//! The chats that the owner muted in this app. Only its own notifications look here: neither
-//! WhatsApp nor a runtime ever hears about it.
-
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+//! The chats that the owner muted in this app. Only its own notifications look here.
 
 use serde::{Deserialize, Serialize};
 
-use crate::journal::is_chat;
-use crate::private::{self, Unread};
+use crate::kept::{Choice, Kept};
 use crate::protocol::Fault;
-use crate::saved;
 
-const MAX_BYTES: usize = 256 * 1024;
-/// A person has two at most.
-const MAX_ADDRESSES: usize = 4;
 const HOUR_MS: i64 = 3_600_000;
 
 /// As WhatsApp offers it.
@@ -39,9 +29,15 @@ pub struct Mute {
     pub until: Option<i64>,
 }
 
-impl Mute {
-    fn is_of(&self, account: &str, jids: &[String]) -> bool {
-        self.account == account && self.jids.iter().any(|jid| jids.contains(jid))
+impl Choice for Mute {
+    const NAME: &'static str = "muted";
+
+    fn account(&self) -> &str {
+        &self.account
+    }
+
+    fn jids(&self) -> &[String] {
+        &self.jids
     }
 
     fn lasts(&self, now: i64) -> bool {
@@ -49,73 +45,10 @@ impl Mute {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Kept {
-    muted: Vec<Mute>,
-}
-
-pub(crate) struct Muted {
-    /// `None` keeps them only while the app runs.
-    path: Option<PathBuf>,
-    /// `None` when there is a file that cannot be understood, which is then left as it is.
-    mutes: Mutex<Option<Vec<Mute>>>,
-}
-
-pub(crate) fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_millis() as i64)
-}
+pub(crate) type Muted = Kept<Mute>;
 
 impl Muted {
-    /// Lets go of what is over, and of accounts that the app no longer has.
-    pub fn open(path: Option<PathBuf>, accounts: &[String]) -> Self {
-        let mutes = match path.as_ref() {
-            None => Some(Vec::new()),
-            Some(path) => match private::read(path, MAX_BYTES as u64) {
-                Ok(text) => serde_json::from_str::<Kept>(&text)
-                    .ok()
-                    .map(|kept| kept.muted),
-                Err(Unread::Missing) => Some(Vec::new()),
-                Err(_) => None,
-            },
-        };
-        let muted = Self {
-            path,
-            mutes: Mutex::new(None),
-        };
-        if let Some(before) = mutes {
-            let mut kept = before.clone();
-            let now = now();
-            kept.retain(|mute| accounts.contains(&mute.account) && mute.lasts(now));
-            if kept.len() < before.len() {
-                // Not written, it is let go again the next time.
-                let _ = muted.write(&kept);
-            }
-            *muted.lock() = Some(kept);
-        }
-        muted
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Option<Vec<Mute>>> {
-        self.mutes.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn write(&self, mutes: &[Mute]) -> Result<(), Fault> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-        let muted = mutes.to_vec();
-        let text = serde_json::to_vec_pretty(&Kept { muted }).map_err(|_| Fault::NotKept)?;
-        if text.len() > MAX_BYTES {
-            return Err(Fault::NotKept);
-        }
-        saved::write_private(path, &text).map_err(|_| Fault::NotKept)
-    }
-
-    /// Mutes a chat from now on, or unmutes it with `None`. Nothing changes when it cannot be
-    /// kept. Returns what is muted now, in every account.
+    /// Mutes a chat from now on, or unmutes it with `None`.
     pub fn set(
         &self,
         account: &str,
@@ -123,36 +56,20 @@ impl Muted {
         lasts: Option<Lasts>,
         now: i64,
     ) -> Result<Vec<Mute>, Fault> {
-        if jids.is_empty() || jids.len() > MAX_ADDRESSES || !jids.iter().all(|jid| is_chat(jid)) {
-            return Err(Fault::NotAllowed);
-        }
-        let mut mutes = self.lock();
-        let mut kept = mutes.clone().ok_or(Fault::NotKept)?;
-        kept.retain(|mute| mute.lasts(now) && !mute.is_of(account, &jids));
-        if let Some(lasts) = lasts {
-            kept.push(Mute {
-                account: account.to_owned(),
-                jids,
-                until: match lasts {
-                    Lasts::Hours => Some(now + 8 * HOUR_MS),
-                    Lasts::Week => Some(now + 7 * 24 * HOUR_MS),
-                    Lasts::Always => None,
-                },
-            });
-        }
-        self.write(&kept)?;
-        *mutes = Some(kept.clone());
-        Ok(kept)
-    }
-
-    pub fn all(&self) -> Vec<Mute> {
-        self.lock().clone().unwrap_or_default()
+        let mute = lasts.map(|lasts| Mute {
+            account: account.to_owned(),
+            jids: jids.clone(),
+            until: match lasts {
+                Lasts::Hours => Some(now + 8 * HOUR_MS),
+                Lasts::Week => Some(now + 7 * 24 * HOUR_MS),
+                Lasts::Always => None,
+            },
+        });
+        self.put(account, &jids, mute, now)
     }
 
     pub fn has(&self, account: &str, jids: &[String], now: i64) -> bool {
-        let mutes = self.lock();
-        let mut mutes = mutes.iter().flatten();
-        mutes.any(|mute| mute.lasts(now) && mute.is_of(account, jids))
+        self.of(account, jids, now).is_some()
     }
 }
 
@@ -162,6 +79,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::kept::now;
     use crate::private::TemporaryDirectory;
 
     const ONE: &str = "12025550100";

@@ -9,6 +9,7 @@ import {
   holdClosing,
   sendMedia,
   setMuted,
+  setSnoozed,
   setVisible,
   subscribe,
 } from './bridge.ts';
@@ -18,6 +19,7 @@ import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
 import { Mutes } from './muting/mutes.ts';
+import { Snoozes } from './snoozing/snoozes.ts';
 import { openFiles } from './media/scene.tsx';
 import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
@@ -30,9 +32,10 @@ import './app.css';
 import './list/list.css';
 
 const root = createRoot(document.getElementById('root')!);
-const accounts = new Accounts(call);
+const snoozes = new Snoozes(setSnoozed);
+const accounts = new Accounts(call, snoozes);
 const everyone = new Everyone(call);
-const lists = new Lists(call, everyone);
+const lists = new Lists(call, everyone, snoozes);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
 refuseStrayFiles();
@@ -64,6 +67,8 @@ document.addEventListener('visibilitychange', () => {
 });
 subscribe(
   (event) => {
+    // First, for what the others count and show.
+    snoozes.receive(event);
     accounts.receive(event);
     everyone.receive(event);
     lists.receive(event);
@@ -88,6 +93,7 @@ subscribe(
           doings={doings}
           forwardings={forwardings}
           mutes={mutes}
+          snoozes={snoozes}
           closing={closing}
         />
       </StrictMode>,

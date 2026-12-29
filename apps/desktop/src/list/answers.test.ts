@@ -5,6 +5,7 @@ import type { ReadCommand } from '../bridge.ts';
 import { People } from '../conversation/people.ts';
 import { AllChats } from './all.ts';
 import { ListModel } from './model.ts';
+import type { ChatRow } from './rows.ts';
 
 const now = new Date(2026, 11, 29, 12, 0);
 const day = 86_400;
@@ -31,7 +32,11 @@ const pin: Said = { by: 'owner', type: 'pinInChatMessage' };
 const reaction: Said = { by: 'person', type: 'reactionMessage' };
 
 /** An account with these chats, whose reads of messages and of what agents sent can fail. */
-function account(rows: Row[]) {
+function account(
+  rows: Row[],
+  /** When each chat that is away comes back. */
+  away: ReadonlyMap<string, number> = new Map(),
+) {
   /** `holds`: the second page of the chats is refused. */
   const state = { refuses: '', reads: 0, holds: false };
   const id = (row: Row, index: number) =>
@@ -101,7 +106,17 @@ function account(rows: Row[]) {
     return {};
   };
   const people = new People((_account, command) => call(command), '1');
-  return { model: new ListModel(call, people, () => +now), state };
+  return {
+    model: new ListModel(call, people, () => +now, {
+      until: ({ jids }: Pick<ChatRow, 'jids'>) => away.get(jids[0]!) ?? null,
+      oldest: () =>
+        Math.min(
+          ...rows.filter(({ jid }) => away.has(jid)).map(({ at }) => at ?? 0),
+        ),
+      subscribe: () => () => {},
+    }),
+    state,
+  };
 }
 
 /** What stands on screen once everything it asks for came. */
@@ -115,7 +130,9 @@ async function shown(list: ListModel | AllChats) {
       ? `${item.account ?? ''}${item.chat.jid.split('@')[0]}`
       : 'text' in item
         ? `# ${item.text}`
-        : '',
+        : item.type === 'away'
+          ? `# Adiadas ${item.count}`
+          : '',
   );
 }
 
@@ -297,4 +314,68 @@ test('the heading counts who waits, and says when there can be more', async () =
   model.change();
   await shown(model);
   assert.deepEqual(count(), { count: 75, more: false });
+});
+
+test('a chat that is away leaves the list, also from the pinned ones, and stands folded at the end', async () => {
+  const rows: Row[] = [
+    { jid: '1@lid', at: ago(0), said: [me] },
+    { jid: '2@lid', at: ago(0.1), said: [them] },
+    { jid: '3@lid', at: ago(1), said: [agent], pinnedAt: 1 },
+    // Far below what the screen needs.
+    ...Array.from({ length: 150 }, (_, index) => ({
+      jid: `${100 + index}@g.us`,
+      at: ago(20 + index),
+      said: [them],
+    })),
+    { jid: '4@lid', at: ago(300), said: [them] },
+  ];
+  const away = new Map([
+    ['2@lid', 30],
+    ['3@lid', 10],
+    ['4@lid', 20],
+  ]);
+  const { model } = account(rows, away);
+  const other = account(
+    [{ jid: '5@lid', at: ago(2), said: [them] }],
+    new Map([['5@lid', 25]]),
+  );
+  model.show();
+  const folded = await shown(model);
+  assert.deepEqual(folded.slice(0, 3), ['# Hoje', '1', '# Mais antigas']);
+  assert.equal(folded.at(-1), '# Adiadas 3');
+  model.unfold(true);
+  assert.deepEqual((await shown(model)).slice(-4), [
+    '# Adiadas 3',
+    '3',
+    '4',
+    '2',
+  ]);
+  for (const filter of ['unread', 'agent'] as const) {
+    model.choose(filter);
+    const listed = await shown(model);
+    assert.ok(!listed.some((row) => ['2', '3', '4'].includes(row)), filter);
+  }
+  // It is still there to be found.
+  model.search('sem nome');
+  assert.ok((await shown(model)).includes('2'));
+  model.search('');
+
+  const list = new AllChats(
+    new Map([
+      ['a', model],
+      ['b', other.model],
+    ]),
+  );
+  list.show();
+  list.choose('all');
+  list.unfold(true);
+  assert.deepEqual((await shown(list)).slice(-5), [
+    '# Adiadas 4',
+    'a3',
+    'a4',
+    'b5',
+    'a2',
+  ]);
+  list.unfold(false);
+  assert.equal((await shown(list)).at(-1), '# Adiadas 4');
 });
