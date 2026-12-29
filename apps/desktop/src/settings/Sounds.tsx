@@ -85,11 +85,6 @@ export function Sounds(use: Use) {
   const lit = Math.round(level * steps.length);
   return (
     <>
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
       <div className="box">
         <Option icon="audio" label="Microfone" full="Microfone que grava">
           <select
@@ -149,6 +144,12 @@ export function Sounds(use: Use) {
           ]}
         />
       </div>
+      {/* It comes when the microphone answers: at the end, it moves nothing under the mouse. */}
+      {problem && (
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+      )}
     </>
   );
 }

@@ -265,5 +265,24 @@ scenario(
     await page.find('button', 'Atalhos');
     await fits(page);
     await until('nothing to listen', async () => (await live()) === 0);
+
+    // Why there is no microphone comes late, and moves nothing that can be clicked meanwhile.
+    await page.click('button', 'Áudio');
+    await until('it to listen again', async () => (await live()) === 1);
+    const places = () =>
+      page.run(() =>
+        [...document.querySelectorAll('.body .option')].map(
+          (option) => option.getBoundingClientRect().top,
+        ),
+      );
+    const before = await places();
+    assert.equal(before.length, 4);
+    await page.run(() => {
+      MediaDevices.prototype.getUserMedia = () =>
+        Promise.reject(new DOMException('', 'NotFoundError'));
+    });
+    await choose('Microfone da Mesa');
+    await page.see('Nenhum microfone encontrado.');
+    assert.deepEqual(await places(), before);
   },
 );
