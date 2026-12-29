@@ -92,6 +92,14 @@ test('forwarded and edited are told only when the runtime says so', () => {
   ]);
 });
 
+test('a deleted message has no ticks', () => {
+  const ticks = read(
+    { id: 'a', fromMe: true, status: 3 },
+    { id: 'b', fromMe: true, status: 3, deletion: { source: 'revoke' } },
+  ).map(({ status }) => status);
+  assert.deepEqual(ticks, [3, null]);
+});
+
 test('kinds follow the terminal interface', () => {
   const kinds = read(
     { id: 'a' },
