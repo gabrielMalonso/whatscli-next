@@ -560,7 +560,8 @@ type MarkOperation = Extract<
 
 /**
  * read/unread cite WhatsApp Web's range, or it discards the mark
- * (docs/decisions.md). Archive has its boundary at the newest second.
+ * (docs/decisions.md). Archive has its boundary at the newest
+ * second with something other than a system notice.
  */
 const messageRange = (store: Store, kind: MarkOperation['kind'], jid: string) =>
   (kind === 'mark-read' ? store.chatReadRange(jid) : null) ??

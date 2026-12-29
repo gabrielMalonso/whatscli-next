@@ -587,3 +587,94 @@ test('archive names a history-sync author too, and refuses an unusable one befor
     }
   }
 });
+
+const ana = '200000000000301@lid';
+const joined = (id: string, time: number) =>
+  text(id, false, time, {
+    message: null,
+    messageStubType: proto.WebMessageInfo.StubType.GROUP_PARTICIPANT_ADD,
+    messageStubParameters: [ana],
+  });
+const said = (id: string, time: number, participant?: string) =>
+  text(id, false, time, {
+    key: { id, fromMe: false, ...(participant ? { participant } : {}) },
+  });
+
+for (const [when, time] of [
+  ['after', T + 60],
+  ['in the second of', T],
+] as const)
+  test(`a group archives, unarchives and is marked with a system notice without an author ${when} its last message`, async () => {
+    const f = fixture(group, [
+      said('older', T - 30, ana),
+      text('reply', true, T - 1),
+      said('last', T, ana),
+      joined('notice', time),
+    ]);
+    try {
+      for (const value of [true, false])
+        assert.deepEqual(await f.mark('archive', value), {
+          last: T,
+          messages: [
+            { id: 'last', fromMe: false, timestamp: T, participant: ana },
+            { id: 'reply', fromMe: true, timestamp: T - 1 },
+          ],
+        });
+      for (const value of [true, false]) {
+        const range = await f.mark('mark-read', value);
+        assert.equal(range.last, T);
+        assert.deepEqual(ids(range), ['last', 'reply']);
+      }
+    } finally {
+      await f.close();
+    }
+  });
+
+test('a group with only system notices archives and is marked at the time of the newest, citing nothing', async () => {
+  const f = fixture(group, [joined('one', T - 5), joined('two', T)]);
+  try {
+    for (const command of ['archive', 'mark-read'] as const)
+      for (const value of [true, false])
+        assert.deepEqual(await f.mark(command, value), {
+          last: T,
+          messages: [],
+        });
+  } finally {
+    await f.close();
+  }
+});
+
+test('a system notice does not hide that the last message of a group has no author', async () => {
+  const f = fixture(group, [said('last', T), joined('notice', T + 60)]);
+  try {
+    await assert.rejects(
+      f.mark('archive', true),
+      (error) =>
+        error instanceof CommandError &&
+        error.details?.reason === 'incomplete-message-key',
+    );
+    assert.equal(f.sent.length, 0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a system notice after the whole chat was deleted does not bring its messages back into an archive', async () => {
+  const f = fixture(group, [said('gone', T)], (store) => {
+    store.observeChatDeletion(group);
+    const notice = joined('notice', T + 60);
+    store.observeMessage({
+      ...notice,
+      key: { remoteJid: group, ...notice.key },
+    });
+  });
+  try {
+    for (const value of [true, false])
+      assert.deepEqual(await f.mark('archive', value), {
+        last: T + 60,
+        messages: [],
+      });
+  } finally {
+    await f.close();
+  }
+});
