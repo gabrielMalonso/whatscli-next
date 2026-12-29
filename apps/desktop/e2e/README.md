@@ -8,7 +8,7 @@ pnpm e2e                 # all of them
 pnpm e2e send.test.ts    # one file
 ```
 
-Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The test of audio needs GStreamer's `base` and `good` plugins, which play it without a sound. In CI they run after the app is built, with that same build.
+Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The test of audio needs GStreamer's `base` and `good` plugins, which play it without a sound. In CI they run after the app is built, with that same build, three files at a time. Only the link step of that build is lighter than the one people use, because it takes a minute less.
 
 ## Rules
 
