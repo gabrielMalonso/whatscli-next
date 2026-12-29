@@ -110,7 +110,7 @@ scenario(
 
     // The same person in the other account has no file waiting.
     await openHers(page, first.name);
-    assert.equal(await page.sees('conserto.txt', await hers()), false);
+    assert.equal(await page.sees('conserto', await hers()), false);
     assert.deepEqual(await page.all('button', 'Enviar 1'), []);
 
     await openHers(page, second.name);
@@ -133,7 +133,7 @@ scenario(
       new RegExp(`^${vera} .*conserto\\.txt.*${second.name}$`),
     );
     await openHers(page, first.name);
-    assert.equal(await page.sees('conserto.txt', await hers()), false);
+    assert.equal(await page.sees('conserto', await hers()), false);
     assert.deepEqual(first.actions, []);
     assert.equal(second.actions.length, 1);
   },
@@ -200,30 +200,34 @@ scenario(
     second.holdAnswersTo('send-media', 1);
     await choose(page, 'Escolher: Documento', ['conserto.txt', 'recibo.txt']);
     await page.click('button', 'Enviar 2');
-    const repair = await messageWith(page, 'conserto.txt');
-    const receipt = await messageWith(page, 'recibo.txt');
-    await page.see('Enviando ao WhatsApp…', repair);
-    await page.see('Na fila', receipt);
+    const repair = await messageWith(page, 'conserto');
+    const receipt = await messageWith(page, 'recibo');
+    await page.find('progressbar', 'Enviando ao WhatsApp', repair);
+    await page.find('progressbar', 'Na fila', receipt);
 
     await openHers(page, first.name);
     await choose(page, 'Escolher: Documento', ['livro.txt']);
     await page.click('button', 'Enviar 1');
     await until('the file of the other account to be delivered', async () => {
       const row = await lastRow(page);
-      return row?.text.includes('livro.txt') && row.tick === 'Entregue';
+      return row?.text.includes('livro') && row.tick === 'Entregue';
     });
     // Meanwhile the first one still hangs, and the one behind it still waits.
     assert.deepEqual(names(second), hung);
 
     await openHers(page, second.name);
-    await page.see('Na fila', await messageWith(page, 'recibo.txt'));
+    await page.find(
+      'progressbar',
+      'Na fila',
+      await messageWith(page, 'recibo'),
+    );
     await second.down();
     await page.see(
       'Não confirmada. Confira no celular.',
-      await messageWith(page, 'conserto.txt'),
+      await messageWith(page, 'conserto'),
     );
     // Nothing of this one left, so it can go again, but only on a click.
-    const waiting = await messageWith(page, 'recibo.txt');
+    const waiting = await messageWith(page, 'recibo');
     await page.see('Não enviada:', waiting);
     await page.find('button', 'Tentar de novo', waiting);
 
@@ -243,13 +247,13 @@ scenario(
     await page.see('E o conserto?', await page.find('region', vera));
     await page.see(
       'Não confirmada. Confira no celular.',
-      await messageWith(page, 'conserto.txt'),
+      await messageWith(page, 'conserto'),
     );
-    await page.see('Não enviada:', await messageWith(page, 'recibo.txt'));
+    await page.see('Não enviada:', await messageWith(page, 'recibo'));
     assert.deepEqual(names(second), hung);
     assert.deepEqual(names(first), [['send-media', 'livro.txt']]);
     await openHers(page, first.name);
-    for (const name of ['conserto.txt', 'recibo.txt'])
+    for (const name of ['conserto', 'recibo'])
       assert.equal(
         await page.sees(name, await page.find('region', vera)),
         false,

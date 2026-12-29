@@ -12,6 +12,9 @@ export type Save =
   | { state: 'saved' }
   | Failed;
 
+/** For how long it says that it is done, in milliseconds. */
+const doneFor = 2000;
+
 type Entry = { ticket: string; save: Save };
 
 /**
@@ -72,6 +75,7 @@ export class Saves {
         },
       );
       put(saved ? { state: 'saved' } : null);
+      if (saved) setTimeout(() => put(null), doneFor);
     } catch (error) {
       put(failureOf(error));
     }

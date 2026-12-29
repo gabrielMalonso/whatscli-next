@@ -9,10 +9,20 @@
 - **Audio**: play, pause, a waveform to click on, and, for a voice message, the speeds 1×, 1.5× and 2×. One plays at a time, and it stops on leaving the conversation.
 - **A voice message in words**: "Transcrever", in the line of the audio, sends it to Groq, and the words stay under it. See [below](#voice-messages-in-words).
 - **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. After a click on a video or its controls, the space bar plays and pauses it, and the left and right arrows go 5 seconds back and forward; what is typed then goes nowhere. Reached with Tab, each control has its own keys. Over the window it is the same: while a video has the keyboard, the arrows do not leave it. After a click on the play button of an audio, the space bar plays and pauses it. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
-- **Documents** show their name, type, pages and size. "Abrir", for a PDF, shows it over the window. "Salvar" asks for a place with the system's dialog. Neither happens by itself, and the app never opens a saved file.
+- **Documents** are [a card](#the-card-of-a-file). A click opens a PDF over the window, and saves anything else. The arrow at its end always saves: it asks for a place with the system's dialog. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Abra no celular para ver", and their file is never asked for.
 
-Photos, stickers and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents say how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
+Photos, stickers and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents show how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
+
+## The card of a file
+
+`Card.tsx` draws it, in the conversation, in the list of what was sent, and while a file is sent (`src/sending/Shipment.tsx`), so nothing moves when it arrives.
+
+- **A small page** at the start: its first page, when the message brought a thumbnail, or a drawn one with a band in the color of its type. Both have the same size. The kinds are PDF, text, sheet, slides, archive, image and other (`paperOf` in `look.ts`).
+- **The name**, in up to two lines, and whole under the mouse. The band says how the name ends, because a saved file opens as that, not as the type that the sender declared. The name leaves its end out only when the app knows it, the declared type agrees, and what is left does not end as another file: `conta.pdf.exe` stays whole. A PDF with its first page has no band; anything else with a thumbnail keeps it, because a picture proves nothing about a file.
+- **Pages and size**, and nothing else.
+- **At its end**, the arrow, and in its place a ring while the file comes or goes. A click on the ring cancels. A tick stays for two seconds.
+- **Two buttons**, side by side, never one inside the other: the card and the arrow. Their names have the whole name of the file. When both save, Tab stops only at the arrow.
 
 ## When a file does not come
 

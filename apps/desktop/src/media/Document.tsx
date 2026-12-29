@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { cancelMedia, openDocument, saveMedia } from '../bridge.ts';
-import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
-import { oneLine } from '../list/text.ts';
-import { isPdf, typeOf } from './look.ts';
+import { Card, End } from './Card.tsx';
+import { fileNameOf, inPlace, isPdf } from './look.ts';
 import { Saves } from './saves.ts';
-import { Arriving, Failure, closeOver, useFile, useScene } from './scene.tsx';
+import {
+  Arriving,
+  Failure,
+  canRetry,
+  closeOver,
+  useFile,
+  useScene,
+} from './scene.tsx';
 
 const saves = new Saves(saveMedia, cancelMedia);
 
-const nameOf = (message: Message): string =>
-  oneLine(message.media!.fileName ?? '') || 'Documento';
-
-/** The button that saves, or how it goes. */
-export function SaveFile({ message }: { message: Message }) {
+function useSave(message: Message) {
   const { account, connected } = useScene();
   const save = useSyncExternalStore(saves.subscribe, () =>
     saves.get(account, message),
@@ -29,60 +31,78 @@ export function SaveFile({ message }: { message: Message }) {
     const name = media.fileName ?? plain;
     void saves.start(account, message, name, reupload);
   };
-  if (save?.state === 'saving')
-    return (
-      <Arriving
-        arrived={save.arrived}
-        message={message}
-        onCancel={() => saves.cancel(account, message)}
-      />
-    );
-  if (save?.state === 'failed')
-    return <Failure failed={save} onRetry={start} />;
+  return {
+    save,
+    start,
+    cancel: () => saves.cancel(account, message),
+    able: connected && !(save?.state === 'failed' && !canRetry(save)),
+  };
+}
+
+/** The arrow that saves, and in its place how that goes. Under it, why it could not. */
+export function SaveFile({ message }: { message: Message }) {
+  const { save, start, cancel, able } = useSave(message);
+  const media = message.media!;
+  const what = inPlace(message) === 'video' ? 'o vídeo' : fileNameOf(media);
+  // Said by the sender, so it can be wrong.
+  const total = Math.max(media.bytes ?? 0, 1);
   return (
-    <span className="save">
-      {save?.state === 'writing' && <span role="status">Gravando…</span>}
-      {save?.state === 'saved' && <span role="status">Salvo</span>}
-      <button
-        type="button"
-        disabled={!connected || (save !== null && save.state !== 'saved')}
-        onClick={() => start()}
-      >
-        <Icon name="save" /> Salvar
-      </button>
-    </span>
+    <>
+      <End
+        going={
+          save?.state === 'saving'
+            ? {
+                label: 'Salvando',
+                part: save.arrived ? Math.min(1, save.arrived / total) : null,
+              }
+            : save?.state === 'writing'
+              ? { label: 'Gravando', part: null }
+              : null
+        }
+        done={save?.state === 'saved'}
+        button={
+          save?.state === 'saving'
+            ? {
+                name: `Cancelar ${what}`,
+                title: 'Cancelar',
+                icon: 'close',
+                act: cancel,
+              }
+            : {
+                name: `Salvar ${what}`,
+                title: 'Salvar',
+                icon:
+                  save?.state === 'writing' || save?.state === 'saved'
+                    ? null
+                    : 'save',
+                disabled: !able,
+                act: () => start(),
+              }
+        }
+      />
+      {save?.state === 'failed' && <Failure failed={save} onRetry={start} />}
+    </>
   );
 }
 
-/** What it is, and what can be done with it. Nothing comes before a click. */
+/** What it is. A click opens a PDF and saves the rest: nothing comes before it. */
 export function Document({ message }: { message: Message }) {
   const { open } = useScene();
+  const { start, able } = useSave(message);
   const media = message.media!;
-  const { pages, bytes } = media;
-  const details = [
-    typeOf(media),
-    pages !== null && `${pages} ${pages === 1 ? 'página' : 'páginas'}`,
-    size(bytes),
-  ].filter(Boolean);
-  const name = (
-    <span className="file" dir="auto">
-      <span className="selectable">{nameOf(message)}</span>
-    </span>
-  );
+  const opens = isPdf(media);
   return (
-    <div className="document">
-      <Icon name="file" label="Documento" />
-      {name}
-      <span className="size">{details.join(' · ')}</span>
-      <div className="actions">
-        {isPdf(media) && (
-          <button type="button" onClick={() => open(message)}>
-            Abrir
-          </button>
-        )}
-        <SaveFile message={message} />
-      </div>
-    </div>
+    <Card
+      media={media}
+      act={
+        opens
+          ? { verb: 'Abrir', run: () => open(message) }
+          : // The arrow does the same, so the keyboard stops only there.
+            { verb: 'Salvar', run: () => start(), again: true, disabled: !able }
+      }
+    >
+      <SaveFile message={message} />
+    </Card>
   );
 }
 
@@ -106,7 +126,7 @@ export function DocumentViewer({
     void openDocument(url).then(() => allow(url));
     return () => void openDocument(null);
   }, [url]);
-  const name = nameOf(message);
+  const name = fileNameOf(message.media!);
   return (
     <dialog
       ref={dialog}

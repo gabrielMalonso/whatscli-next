@@ -251,7 +251,7 @@ scenario(
     const old = await goTo(page, chat, 'Só o celular ainda tem este');
     const paper = await messageWith(page, 'relatorio-ficticio');
     assert.equal(await downloads(page, paper, account.commands), 0);
-    await page.click('button', 'Abrir', paper);
+    await page.click('button', /^Abrir relatorio/, paper);
     await page.find('dialog', /^relatorio-ficticio/);
     // The viewer of the system is a page in a page.
     await until('the words of the PDF', () =>
@@ -260,7 +260,7 @@ scenario(
     await page.click('button', 'Fechar');
     await page.gone('dialog', /./);
 
-    await page.click('button', 'Abrir', old);
+    await page.click('button', /^Abrir antigo/, old);
     const viewer = await page.find('dialog', 'antigo.pdf');
     await page.see('Não está mais no servidor.', viewer);
     await page.find('button', 'Pedir ao celular', viewer);
@@ -268,8 +268,10 @@ scenario(
     await page.gone('dialog', /./);
 
     // Its name says PDF, and its bytes say HTML.
-    const pretender = await messageWith(page, 'parece-um.pdf');
-    await page.click('button', 'Abrir', pretender);
+    const pretender = await messageWith(page, 'parece-um');
+    // Neither is its first page an image, so one is drawn, with its type.
+    await page.see('PDF', pretender);
+    await page.click('button', /^Abrir parece-um\.pdf/, pretender);
     const refused = await page.find('dialog', 'parece-um.pdf');
     await page.see('Este formato não abre aqui.', refused);
     assert.deepEqual(await page.all('button', 'Tentar de novo', refused), []);
@@ -286,12 +288,20 @@ scenario(
     const [account] = world.accounts;
     // It has no words to search for, so the way to it is a message nearby.
     await goTo(page, chat, 'Só o celular ainda tem este');
-    const sheet = await messageWith(page, 'vsc.csv');
-    await page.click('button', 'Salvar', sheet);
+    const sheet = await messageWith(page, 'caixasvsc');
+    // The whole card saves what the app does not open, and so does the arrow.
+    await page.click('button', /^Salvar .*caixasvsc\.csv, 1 kB$/, sheet);
     await world.answerSave('Escape');
-    await page.click('button', 'Salvar', sheet);
+    await page.click('button', /^Salvar .*caixasvsc\.csv$/, sheet);
     await world.answerSave('Enter');
-    await page.see('Salvo', sheet);
+    await until('the file to be saved', () => world.saved.length > 0);
+    // The arrow was a ring meanwhile, and it still has the keyboard.
+    assert.match(
+      await page.run(
+        () => document.activeElement?.getAttribute('aria-label') ?? '',
+      ),
+      /^Salvar .*caixasvsc\.csv$/,
+    );
     // Its declared name tries to leave the folder and to hide how it ends.
     const saved = [
       {
@@ -305,23 +315,23 @@ scenario(
     assert.equal(await downloads(page, sheet, account.commands), 1);
 
     // This one stops half way until the test lets it go on, so only the app can end it.
-    const long = () => messageWith(page, 'caixas-de-muitos-anos.csv');
+    const long = () => messageWith(page, 'caixas-de-muitos-anos');
     const rest = account.holdAnswersTo(
       await isFor(page, await long()),
       2_000_000,
     );
-    await page.click('button', 'Salvar', await long());
+    await page.click('button', /^Salvar .*csv$/, await long());
     await world.answerSave('Enter');
-    await page.see(' de 40,0 MB', await long());
+    await page.find('progressbar', 'Salvando', await long());
     // It goes on in another chat, and stops when asked to.
     await page.click('button', 'Limpar pesquisa');
     await openChat(page, 'Clube do Balão');
     await openChat(page, chat);
-    await page.see(' de 40,0 MB', await long());
+    await page.find('progressbar', 'Salvando', await long());
     const coming = async () => downloads(page, await long(), account.pending);
     assert.equal(await coming(), 1);
-    await page.click('button', 'Cancelar', await long());
-    await page.find('button', 'Salvar', await long());
+    await page.click('button', /^Cancelar caixas/, await long());
+    await page.find('button', /^Salvar .*csv$/, await long());
     await until('the app to let go of it', async () => (await coming()) === 0);
     rest();
     assert.deepEqual(world.saved, saved);

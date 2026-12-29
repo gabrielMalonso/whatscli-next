@@ -37,7 +37,7 @@ scenario(
     await page.click('button', 'Enviar 2');
     await until('the document to be delivered', async () => {
       const row = await lastRow(page);
-      return row?.text.includes('mapa.txt') && row.tick === 'Entregue';
+      return row?.text.includes('mapa') && row.tick === 'Entregue';
     });
     const [photo, paper, ...more] = sent();
     assert.deepEqual(more, []);
