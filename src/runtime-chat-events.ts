@@ -1,4 +1,4 @@
-import { proto } from 'baileys';
+import { getBinaryNodeChild, proto } from 'baileys';
 import type {
   BaileysEventMap,
   BinaryNode,
@@ -243,9 +243,11 @@ export function recordChatEvents(
   // The SDK reports only an acknowledgment with an error; the plain one says that the server
   // took the message, and is the only such evidence while nobody received it.
   if (typeof current.ws?.on === 'function')
-    current.ws.on('CB:ack,class:message', ({ attrs }: BinaryNode) => {
-      const { from, id, error } = attrs;
-      if (!isOwner() || error || !from || !id) return;
+    current.ws.on('CB:ack,class:message', (node: BinaryNode) => {
+      const { from, id, error } = node.attrs;
+      // The SDK knows a refusal in both forms.
+      const refused = error || getBinaryNodeChild(node, 'error');
+      if (!isOwner() || refused || !from || !id) return;
       const key = { remoteJid: from, id, fromMe: true };
       const status = proto.WebMessageInfo.Status.SERVER_ACK;
       persist(() => {

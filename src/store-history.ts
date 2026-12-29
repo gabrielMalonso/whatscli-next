@@ -614,7 +614,7 @@ export class MessageHistory {
             },
           }
         : {}),
-      // Reactions follow the body: deletion evidence withholds them too.
+      // Reactions and receipts follow the body: deletion evidence withholds them too.
       ...(options.reactions === false || deletion
         ? {}
         : {
@@ -623,7 +623,7 @@ export class MessageHistory {
               ...(orphan ? this.reactionEnvelopes({ key: orphan.target }) : []),
             ]),
           }),
-      receipts: this.store.groupReceipts(message.key),
+      receipts: deletion ? undefined : this.store.groupReceipts(message.key),
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
   }

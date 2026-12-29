@@ -54,15 +54,16 @@ export class GroupReceipts {
         .map((row) => [String(row.person), row.read === 1]),
     );
     if (!people.size) return undefined;
+    // One person can answer under the number and under the LID. The smaller side is enough
+    // to find the pairs, and most groups have only one.
+    const lids = [...people.keys()].filter(isLid);
     const numbers = [...people.keys()].filter((person) => !isLid(person));
-    // One person can answer under the number and under the LID.
-    if (numbers.length < people.size)
-      for (const number of numbers) {
-        const peer = this.store.knownPeer(number);
-        if (!peer || !people.has(peer)) continue;
-        if (people.get(number)) people.set(peer, true);
-        people.delete(number);
-      }
+    for (const person of lids.length < numbers.length ? lids : numbers) {
+      const peer = this.store.knownPeer(person);
+      if (!peer || !people.has(peer)) continue;
+      if (people.get(person)) people.set(peer, true);
+      people.delete(person);
+    }
     return {
       delivered: people.size,
       read: [...people.values()].filter(Boolean).length,

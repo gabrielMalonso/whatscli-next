@@ -67,6 +67,14 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
 }
 
 /** A return from the SDK is not a server acknowledgment or a phone-side verification. */
+/** The strongest evidence about a sent message, as the status of its row. */
+function observedStatus({ acceptance, delivery, read }: RequestRecord) {
+  const { SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
+  if (read === 'read') return { status: READ };
+  if (delivery === 'delivered') return { status: DELIVERY_ACK };
+  return acceptance === 'server-ack' ? { status: SERVER_ACK } : {};
+}
+
 export async function perform(
   store: Store,
   key: string,
@@ -257,20 +265,16 @@ export async function perform(
   // body, request outcome and journal together, preserving earlier independent receipts.
   try {
     return store.transaction(() => {
+      let latest = store.request(key) ?? record;
       // An SDK return is local outgoing evidence, not an independently observed conversation.
       if (outcome.returned && outcome.message)
         store.observeMessage(
           // The server's answer or a receipt can precede the SDK's return, which
           // always says pending. In a group nothing else may come to correct it.
-          store.request(key)?.acceptance === 'server-ack'
-            ? {
-                ...outcome.message,
-                status: proto.WebMessageInfo.Status.SERVER_ACK,
-              }
-            : outcome.message,
+          { ...outcome.message, ...observedStatus(latest) },
           false,
         );
-      const latest = store.request(key) ?? record;
+      latest = store.request(key) ?? record;
       if (outcome.returned) latest.attempt = 'sdk-returned';
       else latest.errorObserved = true;
       // Any sign that the message is out there is worth more than this proof.
