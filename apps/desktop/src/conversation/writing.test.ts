@@ -305,12 +305,9 @@ test('only what the runtime can quote is offered', () => {
     // The answer would go on to the LID, which does not have it.
     [{}, { ...chat, jids: both }],
     [{}, { ...chat, movedOn: () => true }],
-    [
-      { jid: lid, fromMe: true },
-      { ...chat, jids: both },
-    ],
+    [{ fromMe: true }, { ...chat, jids: both }],
+    [{ fromMe: true }, { ...chat, movedOn: () => true }],
     [{ jid: group }, inGroup],
-    [{ jid: group, fromMe: true, participant: lid }, inGroup],
   ] as const)
     assert.equal(
       quotable(message(change), where),
@@ -319,13 +316,59 @@ test('only what the runtime can quote is offered', () => {
     );
 });
 
+test('an own message is quoted under any identity of the account, whatever it is', () => {
+  const chat = { account, jids: [pn], movedOn: () => false };
+  const own = `${account}@s.whatsapp.net`;
+  const inLid = { ...chat, jids: both };
+  const inGroup = { ...chat, jids: [group] };
+  for (const [change, where, participant] of [
+    [{}, chat, undefined],
+    [{ jid: lid }, inLid, undefined],
+    [{ jid: lid }, { ...chat, jids: [lid] }, undefined],
+    [{ jid: group, participant: own }, inGroup, own],
+    // The runtime takes the account only without the device that sent it.
+    [
+      { jid: group, participant: `${account}:39@s.whatsapp.net` },
+      inGroup,
+      undefined,
+    ],
+    [{ jid: group, participant: '900000000@lid' }, inGroup, undefined],
+    [{ jid: group, participant: '900000000:7@lid' }, inGroup, undefined],
+    [{ jid: group }, inGroup, undefined],
+  ] as const)
+    for (const contentType of [
+      'conversation',
+      'imageMessage',
+      'audioMessage',
+      'documentMessage',
+      'stickerMessage',
+      'contactMessage',
+    ])
+      assert.deepEqual(
+        quotable(
+          message({
+            ...change,
+            fromMe: true,
+            contentType,
+            text: contentType === 'conversation' ? 'Oi' : null,
+          }),
+          where,
+        ),
+        { id: 'm1', fromMe: true, ...(participant ? { participant } : {}) },
+        JSON.stringify([change, contentType]),
+      );
+});
+
 test('an older runtime that refuses to quote a photo is told, and the text stays', async () => {
   const { writing, answers, rest, send } = setup();
   for (const [text, reason] of [
     [null, /apagada, ou o runtime desta conta é antigo/],
     ['Legenda', /não pode ser citada\. Cancele/],
   ] as const) {
-    writing.quote(pn, message({ text, contentType: 'imageMessage' }));
+    writing.quote(
+      pn,
+      message({ text, contentType: 'imageMessage', fromMe: true }),
+    );
     writing.write(pn, 'Que linda');
     send();
     await rest();
