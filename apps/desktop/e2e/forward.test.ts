@@ -165,7 +165,6 @@ scenario('what cannot be forwarded does not offer it', async (world) => {
     return found.length > 0;
   };
   assert.equal(await offered('Várias reações'), true);
-  assert.equal(await offered('Robô Limonada'), false);
   // Beside another it can be chosen, but then nothing is forwarded.
   await page.rightClick(await wordsOf(page, 'Várias reações'));
   await page.click('menuitem', 'Encaminhar');
@@ -180,6 +179,9 @@ scenario('what cannot be forwarded does not offer it', async (world) => {
     ),
     true,
   );
+  await page.press('Escape');
+  await page.find('textbox', 'Mensagem');
+  assert.equal(await offered('Robô Limonada'), false);
 });
 
 scenario(
