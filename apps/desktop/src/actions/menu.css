@@ -84,6 +84,7 @@
 
 .reactors {
   width: var(--reactors-width);
+  padding: 0;
   max-height: 40vh;
   overflow-y: auto;
   list-style: none;
