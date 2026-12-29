@@ -116,3 +116,27 @@ test('a conversation opened from the page of the agents leads back to it, until 
   choices.open(one, jid);
   assert.equal(choices.snapshot().agents, null);
 });
+
+test('another order of the accounts keeps the one on screen, and the list of all as it was', () => {
+  const { accounts, lists, choices } = setup();
+  const all = lists.all([one, two]);
+  const finder = lists.finder([one, two]);
+  choices.showSettings(true);
+  const before = choices.snapshot();
+  choices.stay(one);
+  accounts.arrange([two, one]);
+  assert.deepEqual(
+    accounts.snapshot().map(({ account }) => account),
+    [two, one],
+  );
+  assert.deepEqual(choices.snapshot(), { ...before, account: one });
+  assert.equal(lists.all([two, one]), all);
+  assert.equal(lists.finder([two, one]), finder);
+  // One that came meanwhile stays the last.
+  accounts.arrange([one]);
+  assert.deepEqual(
+    accounts.snapshot().map(({ account }) => account),
+    [one, two],
+  );
+  assert.notEqual(lists.all([one]), all);
+});

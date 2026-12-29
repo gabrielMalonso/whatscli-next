@@ -5,6 +5,7 @@ fn main() {
         "call",
         "act",
         "manage_account",
+        "arrange_accounts",
         "choose_cli",
         "pair",
         "pairing_code",

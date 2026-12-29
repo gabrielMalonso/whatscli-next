@@ -40,6 +40,10 @@ const shortcuts = (
     ],
   ],
   [
+    'Barra das contas',
+    [['Mudar de lugar', [mac ? '⌥' : 'Alt', '↑'], [mac ? '⌥' : 'Alt', '↓']]],
+  ],
+  [
     'Conversa',
     [
       ['Enviar', enterSends ? ['Enter'] : [command, 'Enter']],

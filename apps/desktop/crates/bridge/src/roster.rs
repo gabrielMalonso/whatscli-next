@@ -26,7 +26,7 @@ impl Roster {
     }
 
     /// Nothing changes when the file is not as the app can read it, before or after.
-    fn edit(&self, change: impl FnOnce(&mut Vec<Value>)) -> Result<(), Fault> {
+    fn edit(&self, change: impl FnOnce(&mut Vec<Value>) -> Result<(), Fault>) -> Result<(), Fault> {
         let Some(path) = &self.path else {
             return Ok(());
         };
@@ -40,7 +40,7 @@ impl Roster {
             Err(_) => return Err(Fault::NotKept),
         };
         let rows = root["accounts"].as_array_mut().ok_or(Fault::NotKept)?;
-        change(rows);
+        change(rows)?;
         let text = serde_json::to_string_pretty(&root).map_err(|_| Fault::NotKept)?;
         parse(&text).map_err(|_| Fault::NotAllowed)?;
         saved::write_private(path, text.as_bytes()).map_err(|_| Fault::NotKept)
@@ -53,16 +53,41 @@ impl Roster {
             if let Some(row) = row.and_then(Value::as_object_mut) {
                 put(row, field, value);
             }
+            Ok(())
         })
     }
 
     /// Puts a new account after the others.
     pub fn add(&self, row: Value) -> Result<(), Fault> {
-        self.edit(|rows| rows.push(row))
+        self.edit(|rows| {
+            rows.push(row);
+            Ok(())
+        })
     }
 
     pub fn remove(&self, number: &str) -> Result<(), Fault> {
-        self.edit(|rows| rows.retain(|row| !is_of(row, number)))
+        self.edit(|rows| {
+            rows.retain(|row| !is_of(row, number));
+            Ok(())
+        })
+    }
+
+    /// Puts the accounts in this order, each as it is written. Nothing changes unless these are
+    /// all the accounts of the file, each one once.
+    pub fn arrange(&self, numbers: &[String]) -> Result<(), Fault> {
+        self.edit(|rows| {
+            let mut left = rows.clone();
+            let mut arranged = Vec::with_capacity(left.len());
+            for number in numbers {
+                let place = left.iter().position(|row| is_of(row, number));
+                arranged.push(left.remove(place.ok_or(Fault::NotAllowed)?));
+            }
+            if !left.is_empty() {
+                return Err(Fault::NotAllowed);
+            }
+            *rows = arranged;
+            Ok(())
+        })
     }
 }
 
@@ -123,5 +148,43 @@ mod tests {
         fs::write(&path, "{ \"accounts\": [").unwrap();
         assert_eq!(roster.remove(ONE), Err(Fault::NotKept));
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"accounts\": [");
+    }
+
+    #[test]
+    fn the_accounts_take_another_order_only_when_all_of_them_are_named() {
+        let directory = TemporaryDirectory::new().unwrap();
+        let path = directory.path().join("accounts.json");
+        let mut before: Value = serde_json::from_str(EXAMPLE).unwrap();
+        // One that is off, and what only the file says of it, go with it.
+        before["accounts"][1]["active"] = false.into();
+        let text = before.to_string();
+        fs::write(&path, &text).unwrap();
+        fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+        let roster = Roster::new(Some(path.clone()));
+        let arrange = |numbers: &[&str]| {
+            let numbers: Vec<_> = numbers.iter().map(|&number| number.to_owned()).collect();
+            roster.arrange(&numbers)
+        };
+        const TWO: &str = "12025550150";
+        const THREE: &str = "12025550199";
+
+        for wrong in [
+            &[TWO, ONE][..],
+            &[TWO, ONE, ONE],
+            &[TWO, ONE, "12025550111"],
+            &[TWO, ONE, THREE, THREE],
+            &[TWO, ONE, THREE, "12025550111"],
+            &[],
+        ] {
+            assert_eq!(arrange(wrong), Err(Fault::NotAllowed), "{wrong:?}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+
+        arrange(&[THREE, ONE, TWO]).unwrap();
+        let after: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let row = |index: usize| before["accounts"][index].clone();
+        assert_eq!(after, json!({ "accounts": [row(2), row(0), row(1)] }));
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

@@ -456,6 +456,8 @@
   --row-gap: 4px;
   /* How they slide to another place, in --time-row. */
   --row-ease: ease-out;
+  /* How much larger an account is while it is dragged in the bar. */
+  --lift: 1.08;
 }
 
 /* The theme that the person chose. */
@@ -596,6 +598,7 @@
   --time-search: 140ms;
   --time-finder: 80ms;
   --time-row: 100ms;
+  --lift: 1.04;
   --time-chat: 80ms;
   --time-page: 90ms;
   --time-page-back: 60ms;
@@ -638,6 +641,7 @@
   --time-finder: 200ms;
   --time-row: 230ms;
   --row-ease: var(--ease-pop);
+  --lift: 1.14;
   --time-chat: 150ms;
   --time-page: 210ms;
   --time-page-back: 150ms;
@@ -680,6 +684,7 @@
     --time-search: 80ms;
     --time-finder: 80ms;
     --time-row: 80ms;
+    --lift: 1;
     --time-chat: 80ms;
     --time-page: 80ms;
     --time-page-back: 80ms;

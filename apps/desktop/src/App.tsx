@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { describe, partOf } from './account.tsx';
-import { AccountPicture } from './AccountPicture.tsx';
 import type { Part } from './account.tsx';
 import { allInWords, isOn, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
@@ -19,7 +18,10 @@ import { Page as AgentsPage } from './agents/Page.tsx';
 import type { Doing, Doings } from './actions/doing.ts';
 import { Full } from './actions/Full.tsx';
 import type { Markings } from './actions/marking.ts';
+import { BarAccounts } from './bar/BarAccounts.tsx';
+import type { Order } from './bar/order.ts';
 import type { Color } from './bridge.ts';
+import { showAbove } from './closing.ts';
 import type { Closing } from './closing.ts';
 import { isLid } from './conversation/address.ts';
 import { Conversation } from './conversation/Conversation.tsx';
@@ -50,16 +52,8 @@ import type { Preferences } from './settings/preferences.ts';
 import { Tint, tinted } from './tint.tsx';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
-import { unreadIn, unreadInWords, unreadText } from './unread.ts';
+import { unreadIn, unreadText } from './unread.ts';
 import { Visits } from './visits.ts';
-
-/** How many chats are unread, in the mark and in words. Nothing at zero. */
-function countOf({ status, unread }: AccountView): [string, string] | null {
-  if (status !== 'connected' || unread?.count === 0) return null;
-  // A connected account's count can still not be known.
-  if (!unread) return ['?', 'conversas não lidas: não se sabe'];
-  return [unreadText(unread), unreadInWords(unread)];
-}
 
 /** Every account in one list. Its count is only of those that say theirs. */
 function Everything({
@@ -86,43 +80,6 @@ function Everything({
         <Icon name="all" />
         {unread.count > 0 && (
           <span className="unread">{unreadText(unread)}</span>
-        )}
-      </span>
-    </button>
-  );
-}
-
-/** One account in the bar: its picture or initials. All the rest is in its name and in the hint. */
-function Account({
-  account,
-  called,
-  color,
-  current,
-  onChoose,
-}: {
-  account: AccountView;
-  called: string;
-  color: Color;
-  current: boolean;
-  onChoose: () => void;
-}) {
-  const [state, tone, sign] = describe(account);
-  const count = countOf(account);
-  const words = [called, state, count?.[1]].filter(Boolean).join(', ');
-  return (
-    <button
-      type="button"
-      className={isOn(account) ? 'account' : 'account faded'}
-      // Also its name: what is drawn inside is hidden, so nothing is said twice.
-      title={words}
-      aria-current={current}
-      onClick={onChoose}
-    >
-      <span {...tinted(color, 'tile')} aria-hidden="true">
-        <AccountPicture account={account} />
-        {count && <span className="unread">{count[0]}</span>}
-        {isOn(account) && (
-          <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
         )}
       </span>
     </button>
@@ -206,9 +163,6 @@ const onNarrow = (listener: () => void): (() => void) => {
   narrow.addEventListener('change', listener);
   return () => narrow.removeEventListener('change', listener);
 };
-
-/** Over everything, also an open photo. */
-const showAbove = (notice: HTMLElement | null): void => notice?.showPopover();
 
 /** Ctrl+Tab, also on a Mac: the chat before this one, also of another account. */
 function Before({
@@ -537,6 +491,7 @@ export function App({
   preferences,
   snoozes,
   closing,
+  order,
   onAdd,
 }: {
   accounts: Accounts;
@@ -552,6 +507,7 @@ export function App({
   preferences: Preferences;
   snoozes: Snoozes;
   closing: Closing;
+  order: Order;
   onAdd: () => void;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
@@ -665,16 +621,17 @@ export function App({
             onChoose={() => choices.choose(everyAccount)}
           />
         )}
-        {views.map((view) => (
-          <Account
-            key={view.account}
-            account={view}
-            called={nameIn(views, view)}
-            color={colorOf(values, views, view)}
-            current={!all && !settings && !amongAgents && view === current}
-            onChoose={() => choices.choose(view.account)}
-          />
-        ))}
+        <BarAccounts
+          views={views}
+          values={values}
+          current={all || settings || amongAgents ? null : current}
+          order={order}
+          onChoose={choices.choose}
+          // The first one is on screen until one is chosen, and another can be the first now.
+          onArrange={() => {
+            if (choice.account !== everyAccount) choices.stay(current.account);
+          }}
+        />
         <Robot
           agents={agents}
           current={amongAgents && !settings}

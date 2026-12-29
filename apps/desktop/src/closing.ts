@@ -24,3 +24,7 @@ export class Closing {
     for (const listener of this.listeners) listener();
   }
 }
+
+/** Over everything, also an open photo. */
+export const showAbove = (notice: HTMLElement | null): void =>
+  notice?.showPopover();

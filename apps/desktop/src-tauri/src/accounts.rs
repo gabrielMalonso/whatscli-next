@@ -22,6 +22,16 @@ pub async fn manage_account(
     Ok(shell.bridge()?.manage(&account, change).await?)
 }
 
+/// Puts the accounts in another order, by their numbers. No account is turned on, off or connected
+/// again for it.
+#[tauri::command]
+pub async fn arrange_accounts(
+    shell: State<'_, Shell>,
+    accounts: Vec<String>,
+) -> Result<(), Failure> {
+    Ok(shell.bridge()?.arrange(&accounts)?)
+}
+
 /// Asks the person for the folder of whatscli-next. False when they chose none. The page never
 /// learns the path.
 #[tauri::command]

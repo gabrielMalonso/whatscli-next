@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
 import { Agents } from './agents/agents.ts';
 import { App, Problem } from './App.tsx';
+import { Order } from './bar/order.ts';
 import {
   act,
+  arrangeAccounts,
   call,
   cancelMedia,
   holdClosing,
@@ -114,6 +116,7 @@ const markings = new Markings(
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const mutes = new Mutes(setMuted);
 const closing = new Closing();
+const order = new Order(accounts, arrangeAccounts);
 /** Puts in use what the person chose in the settings. */
 const prefer = (values: PreferenceValues): void => {
   dress(values);
@@ -187,6 +190,7 @@ subscribe(
                   snoozes={snoozes}
                   preferences={preferences}
                   closing={closing}
+                  order={order}
                   onAdd={add}
                 />
               </PreferencesContext>

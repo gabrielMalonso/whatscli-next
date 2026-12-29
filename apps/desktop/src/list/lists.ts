@@ -6,6 +6,10 @@ import { ListModel } from './model.ts';
 import type { Snoozes } from '../snoozing/snoozes.ts';
 import { Pendings } from './pending.ts';
 
+/** The same in any order: the list stays as it is when the person arranges the accounts. */
+const namesOf = (accounts: readonly string[]): string =>
+  accounts.toSorted().join(' ');
+
 /** One list per account, so each keeps its filter, chosen chat and place. */
 export class Lists {
   private readonly models = new Map<string, ListModel>();
@@ -58,7 +62,7 @@ export class Lists {
 
   /** It has lists of its own, so a filter or search there changes nothing in each account. */
   all(accounts: readonly string[]): AllChats {
-    const names = accounts.join(' ');
+    const names = namesOf(accounts);
     if (this.mixed?.accounts !== names)
       this.mixed = { accounts: names, list: this.together(accounts) };
     return this.mixed.list;
@@ -66,7 +70,7 @@ export class Lists {
 
   /** For the search window, also of one account alone: the list behind it keeps its own search. */
   finder(accounts: readonly string[]): AllChats {
-    const names = accounts.join(' ');
+    const names = namesOf(accounts);
     let finder = this.finders.get(names);
     if (!finder) {
       finder = this.together(accounts);

@@ -245,6 +245,13 @@ export class World {
     return this.window;
   }
 
+  /** Closes the window, which ends the app, and opens it again as it was left. */
+  async reopen(): Promise<Page> {
+    await this.window!.close();
+    this.window = await Page.open(this.driver, app);
+    return this.window;
+  }
+
   /**
    * Before any other in `PATH`, so that no test starts a real runtime. Its `start` only waits for
    * the one that the test plays.
