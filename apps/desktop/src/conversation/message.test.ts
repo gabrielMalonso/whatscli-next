@@ -7,6 +7,7 @@ import {
   place,
   readMessages,
   size,
+  whenLabel,
 } from './message.ts';
 import type { Message } from './message.ts';
 import { safeText } from '../list/text.ts';
@@ -210,4 +211,26 @@ test('a mention keeps its address, also from a runtime that does not tell them',
     '12345678901234@lid',
     '12345678901236@lid',
   ]);
+});
+
+test('the times of a direct chat and the counts of a group are told apart', () => {
+  const [direct, group, none] = readMessages(
+    [
+      { id: 'a', receipts: { readAt: 1_800_000_060_000 } },
+      { id: 'b', receipts: { delivered: 3, read: 1 } },
+      { id: 'c' },
+    ],
+    '1@g.us',
+  );
+  const unknown = { delivered: null, read: null, played: null };
+  assert.equal(direct!.receipts, null);
+  assert.deepEqual(direct!.times, { ...unknown, read: 1_800_000_060_000 });
+  assert.deepEqual(group!.receipts, { delivered: 3, read: 1 });
+  assert.deepEqual(group!.times, unknown);
+  assert.deepEqual([none!.receipts, none!.times], [null, unknown]);
+  const now = new Date(2026, 11, 29, 12);
+  const at = (day: number) => new Date(2026, 11, day, 1, 39).getTime();
+  assert.equal(whenLabel(at(29), now), 'Hoje às 01:39');
+  assert.equal(whenLabel(at(28), now), 'Ontem às 01:39');
+  assert.equal(whenLabel(at(9), now), '09/12/2026 às 01:39');
 });

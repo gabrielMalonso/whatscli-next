@@ -26,15 +26,19 @@ const chats = (count: number) =>
 /** Answers in the order the test says. */
 function setup() {
   const asked: { account: string; answer: (data: unknown) => void }[] = [];
-  const accounts = new Accounts(
-    (account) =>
-      new Promise((answer) => {
-        asked.push({ account, answer });
-      }),
+  const status: { data: unknown } = { data: {} };
+  const accounts = new Accounts((account, { command }) =>
+    command === 'status'
+      ? status.data instanceof Error
+        ? Promise.reject(status.data)
+        : Promise.resolve(status.data)
+      : new Promise((answer) => {
+          asked.push({ account, answer });
+        }),
   );
   const counts = () =>
     accounts.snapshot().map(({ unread }) => unread?.count ?? null);
-  return { asked, accounts, counts };
+  return { asked, accounts, counts, status };
 }
 
 test('each account is read when connected and when it changes, and only it', async () => {
@@ -59,6 +63,39 @@ test('each account is read when connected and when it changes, and only it', asy
   asked[2]!.answer(chats(4));
   await settle();
   assert.deepEqual(counts(), [4, 5]);
+});
+
+test('the read receipts of an account follow its changes, and unknown is not off', async () => {
+  const { asked, accounts, status } = setup();
+  const told = async (data: unknown) => {
+    status.data = data;
+    accounts.receive({ type: 'changed', account: '1' });
+    asked.at(-1)!.answer(chats(1));
+    await settle();
+    return accounts.snapshot()[0]!.readReceipts;
+  };
+  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  asked[0]!.answer(chats(1));
+  await settle();
+  assert.equal(await told({ readReceipts: false }), false);
+  assert.equal(await told(new Error('no answer')), false);
+  accounts.receive({ type: 'state', ...state('1', 'offline') });
+  assert.equal(accounts.snapshot()[0]!.readReceipts, false);
+  accounts.receive({ type: 'state', ...state('1') });
+  asked.at(-1)!.answer(chats(1));
+  await settle();
+  assert.equal(await told({ readReceipts: true }), true);
+  // An older runtime does not say it.
+  assert.equal(await told({}), null);
+});
+
+test('the count of unread chats does not wait for the status', async () => {
+  const { asked, accounts, counts, status } = setup();
+  status.data = new Promise(() => {});
+  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  asked[0]!.answer(chats(3));
+  await settle();
+  assert.deepEqual(counts(), [3]);
 });
 
 test('changes during a read cause one more read', async () => {
@@ -100,6 +137,7 @@ test('all accounts say which is not counted, which can be late, and which of two
     reason: null,
     command: null,
     unread: count === null ? null : { count, more: false },
+    readReceipts: null,
   });
   const [shop, other] = [
     view('12025550100', 'Loja', true, 2),
