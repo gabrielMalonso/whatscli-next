@@ -64,6 +64,26 @@ test('an own message in a direct chat has when it was delivered, read and played
       messages: [text(lid, 'phone', { fromMe: true }, { userReceipt })],
     });
     assert.deepEqual(await receipts('phone'), { deliveredAt: at(60) });
+
+    // While the SDK buffers, as after a reconnection, the first times stay too.
+    const buffered = text(lid, 'buffered', { fromMe: true });
+    const upsert = () =>
+      f.ev.emit('messages.upsert', { type: 'append', messages: [buffered] });
+    f.ev.buffer();
+    upsert();
+    for (const id of ['buffered', 'phone']) {
+      seen(id, { receiptTimestamp: base + 40 });
+      seen(id, { receiptTimestamp: base + 4000 });
+      seen(id, { readTimestamp: base + 90 });
+      seen(id, { readTimestamp: base + 5000 });
+    }
+    upsert();
+    f.ev.flush();
+    for (const id of ['buffered', 'phone'])
+      assert.deepEqual(await receipts(id), {
+        deliveredAt: at(40),
+        readAt: at(90),
+      });
   } finally {
     await f.close();
   }
