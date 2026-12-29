@@ -1403,9 +1403,7 @@ export function createRuntime(
             'PRECONDITION_FAILED',
             'Runtime is stopping or another backup is in progress',
           );
-        backupWork = command.withMedia
-          ? media.backup(store.db, command.path)
-          : backupDatabase(store.db, command.path);
+        backupWork = media.backup(command, backupDatabase);
         try {
           return await backupWork;
         } finally {

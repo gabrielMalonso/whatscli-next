@@ -108,8 +108,17 @@ export class MediaService {
     return this.keeper.status();
   }
 
-  /** The SQLite backup, with a checked copy of every kept file it names beside it. */
-  async backup(source: DatabaseSync, directory: string) {
+  /** The SQLite backup, when asked with a checked copy of every kept file it names beside it. */
+  backup(
+    { path, withMedia }: Extract<Command, { command: 'backup' }>,
+    databaseOnly: typeof createBackup,
+  ): ReturnType<typeof createBackup> {
+    return withMedia
+      ? this.backupWithMedia(this.store.db, path)
+      : databaseOnly(this.store.db, path);
+  }
+
+  private async backupWithMedia(source: DatabaseSync, directory: string) {
     const size = source
       .prepare(
         'SELECT page_count*page_size AS bytes FROM pragma_page_count, pragma_page_size',
