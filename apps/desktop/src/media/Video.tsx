@@ -173,6 +173,8 @@ function Playing({
         return () => {};
       }
       video.src = url;
+      // Before it plays: later, it would be heard from its start for an instant.
+      video.currentTime = timeRef.current;
       // The button that started it had the keyboard, and is gone. Who went on to write keeps it,
       // and so does a selected text, which the focus would clear.
       if (
@@ -193,7 +195,7 @@ function Playing({
         video.load();
       };
     },
-    [url, gif, start],
+    [url, gif, start, timeRef],
   );
   return (
     <video
