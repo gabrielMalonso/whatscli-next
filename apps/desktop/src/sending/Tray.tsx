@@ -54,6 +54,8 @@ export function TrayView({
   const item = items[at];
   const id = item?.file.id;
   const whole = useRef<HTMLDivElement>(null);
+  /** Whether the mouse was pressed here since the last key. */
+  const pressed = useRef(false);
   // Without a caption to write yet, Esc must still be heard.
   useEffect(() => {
     const tray = whole.current!;
@@ -77,6 +79,7 @@ export function TrayView({
   const onKeyDown = (event: KeyboardEvent) => {
     // No key reaches the chat behind.
     event.stopPropagation();
+    pressed.current = false;
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -92,6 +95,9 @@ export function TrayView({
       role="dialog"
       aria-label={`Enviar para ${title}${whose ? ` por ${whose.called}` : ''}`}
       onKeyDown={onKeyDown}
+      onMouseDownCapture={() => {
+        pressed.current = true;
+      }}
     >
       <header>
         <button type="button" aria-label="Voltar" onClick={leave}>
@@ -177,6 +183,12 @@ export function TrayView({
                 aria-label={file.name}
                 aria-current={file.id === id}
                 onClick={() => choose(file.id)}
+                // With a correction waiting in the caption, macOS keeps the press to itself, so
+                // there is no click, and what comes next would go in the caption of another file.
+                // A release whose press did come may end a selection of text instead.
+                onMouseUp={({ button }) => {
+                  if (button === 0 && !pressed.current) choose(file.id);
+                }}
               >
                 {file.picture ? (
                   <img src={file.picture.url} alt="" />
