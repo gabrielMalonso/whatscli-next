@@ -641,6 +641,26 @@
     opacity: 1;
   }
 
+  /* Below the menu, and as it. */
+  .bubble > .heart {
+    position: absolute;
+    top: calc(var(--icon) + 2 * var(--space));
+    left: 100%;
+    margin-left: calc(var(--space) / 2);
+    padding: var(--space);
+  }
+
+  .own .bubble > .heart,
+  .agent .bubble > .heart {
+    right: 100%;
+    left: auto;
+    margin: 0 calc(var(--space) / 2) 0 0;
+  }
+
+  .entry:hover .bubble > .heart {
+    opacity: 1;
+  }
+
   /* Over the lower edge of the bubble, with room for it before the next one. */
   .reacted {
     padding-bottom: calc(var(--space) * 2);

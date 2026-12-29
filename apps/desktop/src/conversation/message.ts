@@ -37,6 +37,11 @@ export type MediaInfo = {
   /** Base64: a tiny JPEG, and one level per byte. */
   thumbnail: string | null;
   waveform: string | null;
+  /**
+   * Of a sticker that can be a favorite in WhatsApp: null is that nobody knows whether it is.
+   * Without it, there is nothing to offer, also with an older runtime.
+   */
+  sticker: { sha256: string; favorite: boolean | null } | null;
 };
 export type Quote = {
   /** The chat it is in, which can be another one. Null when nobody said. */
@@ -155,6 +160,14 @@ export function countsOf(
   return [...counts];
 }
 
+function stickerOf(value: unknown): MediaInfo['sticker'] {
+  const sticker = fields(value);
+  const sha256 = string(sticker?.sha256);
+  if (!sha256) return null;
+  const { favorite } = sticker!;
+  return { sha256, favorite: typeof favorite === 'boolean' ? favorite : null };
+}
+
 function timesOf(value: unknown): Times {
   const receipts = fields(value);
   return {
@@ -221,6 +234,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         viewOnce: media.viewOnce === true,
         thumbnail: string(media.thumbnail),
         waveform: string(media.waveform),
+        sticker: stickerOf(media.sticker),
       },
       reactions,
       reaction: reactions.find(({ fromMe }) => fromMe)?.emoji ?? null,

@@ -292,3 +292,22 @@ test('a runtime from before says so, and is not read to its end', async () => {
   assert.equal(missing(view!, one.agents.of(account)), 'old');
   assert.equal(one.asked('events'), 1);
 });
+
+test('a favorite sticker that was named alone is of no conversation, and no chat is asked for it', async () => {
+  const one = setup();
+  one.log('operation-attempt', Date.now(), {
+    key: 'agente-figurinha',
+    kind: 'favorite-sticker',
+  });
+  one.open();
+  await settle();
+  const fields = one.agents.fields(null);
+  assert.deepEqual(
+    fields.map(({ jid, acts }) => [jid, acts.map(({ kind }) => kind)]),
+    [['', ['favorite-sticker']]],
+  );
+  one.agents.show(fields);
+  await settle();
+  assert.equal(one.agents.of(account)!.nameOf(''), 'Figurinhas');
+  assert.equal(one.asked('chat') + one.asked('contact'), 0);
+});

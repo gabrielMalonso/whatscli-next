@@ -13,6 +13,7 @@ import type { OnFiles } from '../sending/Add.tsx';
 import { takesText } from '../sending/attached.ts';
 import { Files } from '../sending/Files.tsx';
 import { StickerButton } from '../stickers/StickerButton.tsx';
+import type { Favoring } from '../stickers/favoring.ts';
 import type { OnSticker } from '../stickers/StickerButton.tsx';
 import type { Shipping, Tray } from '../sending/shipping.ts';
 import { Answering } from './Answering.tsx';
@@ -39,6 +40,7 @@ export function Composer({
   onRecord,
   onSendVoice,
   onSticker,
+  favoring,
   tray,
   shipping,
   holder,
@@ -64,6 +66,7 @@ export function Composer({
   onSendVoice: () => void;
   /** Null until the chat is read. */
   onSticker: OnSticker | null;
+  favoring: Favoring;
   /** The files that wait here, and the address they were chosen under. */
   tray: Tray | null;
   shipping: Shipping;
@@ -226,7 +229,12 @@ export function Composer({
             </div>
             {suggestions.strip}
             {account}
-            <StickerButton account={id} box={box} onSticker={onSticker} />
+            <StickerButton
+              account={id}
+              box={box}
+              onSticker={onSticker}
+              favoring={favoring}
+            />
             {waits || text.trim() ? (
               // Two buttons: with one, the key that sends could go on and record.
               <Tool

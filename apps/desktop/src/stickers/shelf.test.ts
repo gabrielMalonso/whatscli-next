@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  arranged,
   emptyWords,
   joined,
-  mayGrow,
   moreWords,
   shelfOf,
   step,
@@ -56,8 +56,6 @@ test('only a list that is known and empty is said to be empty', () => {
       favorites({ items: [item('a')], coming: 2, reason: 'not-connected' }),
     ),
   );
-  assert.ok(mayGrow(favorites(nothing)));
-  assert.ok(!mayGrow(favorites({ unavailable: 1 })));
 });
 
 test('an answer of another form is no list, and a wrong row is left out', () => {
@@ -71,15 +69,28 @@ test('an answer of another form is no list, and a wrong row is left out', () => 
   ]);
 });
 
+const letters = (stickers: readonly { sha256: string }[]) =>
+  stickers.map(({ sha256 }) => sha256[0]).join('');
+const shelf = (names: string) =>
+  favorites({ items: [...names].map(item) }).stickers;
+
 test('what comes later goes after those on screen, which stay in their places', () => {
-  const before = favorites({ items: [item('a'), item('b')], known: false });
-  const now = favorites({ items: [item('c'), item('b'), item('d')] });
-  const shelf = joined(before, now);
-  assert.deepEqual(
-    shelf.stickers.map(({ sha256 }) => sha256[0]),
-    ['a', 'b', 'c', 'd'],
-  );
-  assert.ok(shelf.known);
+  const before = shelf('ab');
+  assert.equal(letters(joined(before, shelf('cbd'))), 'abcd');
+  // One that is out keeps its place too.
+  assert.equal(joined(before, shelf('b')), before);
+});
+
+test('one just asked for goes first, and one that goes out has no place', () => {
+  const marks = new Map([
+    [hash('b'), { value: false, at: '' }],
+    [hash('f'), { value: true, at: '' }],
+    [hash('c'), { value: true, at: '' }],
+    // Of no list, so nobody can draw it yet.
+    [hash('e'), { value: true, at: '' }],
+  ]);
+  const now = favorites({ items: [...'abcd'].map(item) });
+  assert.equal(letters(arranged(now, marks, shelf('fb'))), 'cfad');
 });
 
 test('the arrows go through the grid, and out of it only by the top', () => {

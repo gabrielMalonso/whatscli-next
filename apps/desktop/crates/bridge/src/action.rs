@@ -54,6 +54,18 @@ pub enum ActionCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<Selector>,
     },
+    /// Puts a sticker among the favorites of WhatsApp, or takes it out. It is `sticker`, the SHA-256
+    /// of its file, or that of one message, `jid` with `target`.
+    FavoriteSticker {
+        key: String,
+        value: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sticker: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jid: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Selector>,
+    },
     /// At the top of the list of the account, or no longer there.
     Pin {
         key: String,
@@ -208,6 +220,25 @@ impl ActionCommand {
                 jid,
                 valid_hash(sticker) && quote.as_ref().is_none_or(Selector::valid),
             ),
+            // The only one that can be of no chat.
+            Self::FavoriteSticker {
+                key,
+                sticker,
+                jid,
+                target,
+                ..
+            } => {
+                let named = match (sticker, jid, target) {
+                    (Some(hash), None, None) => valid_hash(hash),
+                    (None, Some(jid), Some(target)) => valid_chat(jid) && target.valid(),
+                    _ => false,
+                };
+                return if named && valid_key(key) {
+                    Ok(())
+                } else {
+                    Err(Fault::NotAllowed)
+                };
+            }
             Self::Pin {
                 key, jid, queued, ..
             } => (key, jid, *queued),
@@ -398,7 +429,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 42] = [
+const REASONS: [&str; 45] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -418,6 +449,9 @@ const REASONS: [&str; 42] = [
     "unsupported-media-type",
     "not-forwardable",
     "sticker-not-kept",
+    "not-a-sticker",
+    "unsupported-sticker",
+    "sticker-link-missing",
     "view-once",
     "source-changed",
     "media-not-brought",

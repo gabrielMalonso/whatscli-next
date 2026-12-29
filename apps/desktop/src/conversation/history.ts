@@ -154,6 +154,17 @@ export class History {
     return this.work();
   };
 
+  /** WhatsApp has this now, also for the messages that are not read again. */
+  readonly favored = (sha256: string, favorite: boolean): void =>
+    this.show({
+      messages: this.view.messages.map((message) => {
+        const { media } = message;
+        return media?.sticker?.sha256 === sha256
+          ? { ...message, media: { ...media, sticker: { sha256, favorite } } }
+          : message;
+      }),
+    });
+
   readonly older = (): void => {
     const { hasOlder, problem, reading } = this.view;
     if (!hasOlder || problem || reading) return;

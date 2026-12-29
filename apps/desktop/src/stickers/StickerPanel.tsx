@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Floating } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
@@ -6,6 +6,8 @@ import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { Nothing } from '../list/Nothing.tsx';
 import { Cell } from './Cell.tsx';
+import { lookOf, panel } from './favoring.ts';
+import type { Favoring, Look } from './favoring.ts';
 import { filesOf } from './files.ts';
 import { emptyWords, moreWords, shelfNames, step } from './shelf.ts';
 import type { ShelfName } from './shelf.ts';
@@ -32,26 +34,30 @@ const Waiting = () => (
 
 /**
  * The stickers of the account: the favorites of WhatsApp, and those sent of late. A click, or
- * Enter, sends one, once, and whoever opened it closes it. Esc and a click elsewhere only close it.
+ * Enter, sends one, once, and whoever opened it closes it. Esc and a click elsewhere only close it,
+ * and the heart of one only changes whether it is a favorite.
  */
 export function StickerPanel({
   account,
+  favoring,
   at,
   onSend,
   onClose,
 }: {
   account: string;
+  favoring: Favoring;
   at: MenuPlace;
   onSend: (sha256: string, url: string, picture: Element) => void;
   onClose: () => void;
 }) {
-  const { shelves, retry } = useShelves(account);
+  const grid = useRef<HTMLDivElement>(null);
+  const { shelves, settle, retry } = useShelves(account, favoring);
+  const wishes = useSyncExternalStore(favoring.subscribe, favoring.snapshot);
   const [picked, setPicked] = useState(lastShelf);
   /** The list that was gone to comes from its side. */
   const [way, setWay] = useState<'left' | 'right'>();
   const [cursor, setCursor] = useState(0);
   const whole = useRef<HTMLDivElement>(null);
-  const grid = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const files = filesOf(account);
   const { favorites, recent } = shelves;
@@ -61,21 +67,33 @@ export function StickerPanel({
   // would change it under the mouse.
   if (!picked && favorites && recent) setPicked(tab);
   const shown = picked ? shelves[tab] : null;
+  const known = favorites && !isTrouble(favorites) ? favorites : null;
+  const lookAt = (sha256: string): Look | null =>
+    known &&
+    lookOf(
+      wishes,
+      sha256,
+      panel,
+      known.stickers.some((one) => one.sha256 === sha256),
+    );
 
   const open = (name: ShelfName) => {
     if (name === picked) return;
     if (name !== tab) setWay(name === 'recent' ? 'right' : 'left');
+    if (name === 'favorites') settle();
     keepShelf(name);
     setPicked(name);
     setCursor(0);
   };
   const cells = () =>
     whole.current!.querySelectorAll<HTMLButtonElement>('.cell');
+  const seen = (stop: HTMLElement | undefined) => {
+    stop?.focus({ preventScroll: true });
+    stop?.scrollIntoView({ block: 'nearest' });
+  };
   const goTo = (place: number) => {
     setCursor(place);
-    const cell = cells()[place];
-    cell?.focus({ preventScroll: true });
-    cell?.scrollIntoView({ block: 'nearest' });
+    seen(cells()[place]);
   };
   const goToTab = (name: ShelfName) => {
     const all = whole.current!.querySelectorAll<HTMLElement>('[role=tab]');
@@ -87,13 +105,22 @@ export function StickerPanel({
     // Holding the key that opened it, or that sent one, is one press.
     if (repeat && /^(Enter| )$/.test(key)) return event.preventDefault();
     const target = event.target as HTMLElement;
-    const place = [...cells()].indexOf(target as HTMLButtonElement);
+    /** The one it is in, also from its heart. */
+    const own = target.closest('.keeps');
+    const place = [...cells()].findIndex((cell) => own?.contains(cell));
     if (key === 'Tab') {
       event.preventDefault();
-      if (place < 0 && cells().length) goTo(cursor);
-      else if (target.role === 'tab')
-        whole.current!.querySelector<HTMLElement>('.nothing button')?.focus();
-      else goToTab(tab);
+      const at = place < 0 ? cursor : place;
+      // The list, one sticker and its heart, and around again.
+      const stops = [
+        ...whole.current!.querySelectorAll<HTMLElement>(
+          `[aria-selected=true], .nothing button, .keeps:nth-child(${at + 1}) > button`,
+        ),
+      ];
+      const from = stops.indexOf(target);
+      const to = from < 0 ? 1 : from + (event.shiftKey ? -1 : 1);
+      setCursor(at);
+      seen(stops.at(to % stops.length)!);
       return;
     }
     if (!/^Arrow/.test(key)) return;
@@ -112,6 +139,12 @@ export function StickerPanel({
     } else if (key !== 'ArrowUp') goTo(cursor);
   };
 
+  const stickers =
+    !shown || isTrouble(shown)
+      ? []
+      : tab === 'favorites'
+        ? shelves.placed
+        : shown.stickers;
   let content;
   if (!shown) content = <Waiting />;
   else if (isTrouble(shown))
@@ -132,7 +165,7 @@ export function StickerPanel({
         )}
       </div>
     );
-  else if (!shown.stickers.length) {
+  else if (!stickers.length) {
     const words = emptyWords(tab, shown);
     content = words ? (
       <div className="nothing" role="status">
@@ -152,21 +185,28 @@ export function StickerPanel({
         aria-label={tabs[tab].title}
         data-side={way}
       >
-        {shown.stickers.map((sticker, place) => (
-          <Cell
-            key={sticker.sha256}
-            sticker={sticker}
-            place={place}
-            files={files}
-            grid={grid}
-            chosen={place === cursor}
-            onSend={(...sent) => {
-              if (done.current) return;
-              done.current = true;
-              onSend(...sent);
-            }}
-          />
-        ))}
+        {stickers.map((sticker, place) => {
+          const { sha256 } = sticker;
+          const look = lookAt(sha256);
+          return (
+            <Cell
+              key={sha256}
+              sticker={sticker}
+              place={place}
+              files={files}
+              grid={grid}
+              chosen={place === cursor}
+              heart={look}
+              out={tab === 'favorites' && look === 'off'}
+              onHeart={() => favoring.set(sha256, look === 'off')}
+              onSend={(...sent) => {
+                if (done.current) return;
+                done.current = true;
+                onSend(...sent);
+              }}
+            />
+          );
+        })}
         {more && <p className="more">{more}</p>}
       </div>
     );

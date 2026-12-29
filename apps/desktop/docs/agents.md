@@ -12,6 +12,7 @@ One reader, `src/agents/journal.ts`, goes through the journal once for each acco
 
 - **A field for each visit**: what agents did in one conversation without a pause of more than an hour. Both addresses of a person are one conversation, as soon as the runtime tells that they are.
 - **Each message in its own balloon**, with its hour and what is known of it, by the same ticks as the conversation. Of more than three, the last two, and "+3 antes" opens the others.
+- **A favorite sticker** that an agent changed by its hash is of no conversation: it stands under "Figurinhas", with a heart, and opens nothing.
 - **The rest is only an icon**: archived, read, reacted, pinned and so on, with the name for screen readers and under the mouse. The runtime keeps with the request whether it archived or unarchived; until that is read, and in the totals, the name says neither.
 - **The day**, along the top: its totals, and a bar for each hour. A click on a bar leaves only that hour, and another brings the page back to where it was. It follows the day being read. The days before come as the page scrolls.
 - **Three filters**: everything, only messages, only what needs the person.

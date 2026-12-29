@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
+import type { Favoring } from './favoring.ts';
 import { blobOf } from './files.ts';
 import { dropSecondClick, fly } from './leaving.ts';
 import { StickerPanel } from './StickerPanel.tsx';
@@ -18,11 +19,13 @@ export function StickerButton({
   account,
   box,
   onSticker,
+  favoring,
 }: {
   account: string;
   box: RefObject<HTMLTextAreaElement | null>;
   /** Null until the chat is read, because nobody knows yet whom it would go to. */
   onSticker: OnSticker | null;
+  favoring: Favoring;
 }) {
   const [at, setAt] = useState<MenuPlace | null>(null);
   const onClose = useCallback(() => {
@@ -59,6 +62,7 @@ export function StickerButton({
         <StickerPanel
           account={account}
           at={at}
+          favoring={favoring}
           onSend={(sha256, url, picture) => {
             const blob = blobOf(url);
             const from = picture.getBoundingClientRect();

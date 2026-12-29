@@ -5,7 +5,7 @@ import { isMessage } from './told.ts';
 export type Field = {
   key: string;
   account: string;
-  /** The address of the last act, as the agent named it. */
+  /** The address of the last act, as the agent named it. Empty for no conversation: see `Act`. */
   jid: string;
   /** The oldest first. */
   acts: readonly Act[];

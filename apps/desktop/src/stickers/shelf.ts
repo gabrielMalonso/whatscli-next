@@ -1,5 +1,6 @@
 import { record } from '../json.ts';
 import { list, number, text } from '../list/rows.ts';
+import type { Wishes } from './favoring.ts';
 
 export type ShelfName = 'favorites' | 'recent';
 /** The tabs, in their order. */
@@ -59,18 +60,34 @@ export function shelfOf(answer: unknown): Shelf | null {
 }
 
 /**
- * What came later, in a panel that is open. Those on screen stay where they are, or a click could
- * send the one that took the place of another.
+ * The favorites as they are placed, the newest first, with what the person just asked for: one that
+ * goes in is the first one, and one that goes out is not there. `others` are from the other list.
  */
-export function joined(before: Shelf | null, now: Shelf): Shelf {
-  if (!before) return now;
-  const there = new Set(before.stickers.map(({ sha256 }) => sha256));
-  const more = now.stickers.filter(({ sha256 }) => !there.has(sha256));
-  return { ...now, stickers: [...before.stickers, ...more] };
+export function arranged(
+  { stickers }: Shelf,
+  wishes: Wishes,
+  others: readonly Sticker[],
+): readonly Sticker[] {
+  const known = [...stickers, ...others];
+  const added = [...wishes].reverse().flatMap(([sha256, { value }]) => {
+    const sticker = value && known.find((one) => one.sha256 === sha256);
+    return sticker ? [sticker] : [];
+  });
+  return [...added, ...stickers.filter(({ sha256 }) => !wishes.has(sha256))];
 }
 
-/** Whether it is worth asking again: something may still come. */
-export const mayGrow = ({ known, coming }: Shelf): boolean => !known || coming;
+/**
+ * The same with what came later, in a list on screen. Those there stay where they are, also one that
+ * is no longer a favorite, or a click could be for the one that took the place of another.
+ */
+export function joined(
+  before: readonly Sticker[],
+  now: readonly Sticker[],
+): readonly Sticker[] {
+  const there = new Set(before.map(({ sha256 }) => sha256));
+  const more = now.filter(({ sha256 }) => !there.has(sha256));
+  return more.length ? [...before, ...more] : before;
+}
 
 const reasons: Record<string, string> = {
   'not-connected': 'Sem conexão com o WhatsApp para ler as favoritas.',

@@ -16,10 +16,11 @@ import type { Source } from '../forward/forwarding.ts';
 import { saidWithNames } from '../list/text.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import type { History, HistoryView } from './history.ts';
-import { menuOf, pinnedMenu, unreact } from './menu.ts';
+import { hearting, menuOf, pinnedMenu, unreact } from './menu.ts';
 import type { Acting } from './menu.ts';
 import { kindOf, pinKey } from './message.ts';
 import type { Message } from './message.ts';
+import type { Favoring } from '../stickers/favoring.ts';
 import type { People } from './people.ts';
 import { giveBack } from './typing.ts';
 import { quotable } from './writing.ts';
@@ -92,6 +93,7 @@ export function useActing({
   chat,
   online,
   doing,
+  favoring,
   history,
   view: { messages, loaded, pinned: pinnedMessages },
   people,
@@ -101,6 +103,7 @@ export function useActing({
   chat: ChatAddress;
   online: boolean;
   doing: Doing;
+  favoring: Favoring;
   history: History;
   view: HistoryView;
   people: People;
@@ -179,6 +182,7 @@ export function useActing({
     chat,
     online,
     doing,
+    favoring,
     changing,
     pinned,
     reread: history.refresh,
@@ -218,6 +222,10 @@ export function useActing({
     (message: Message) => unreact(message, latestActing.current),
     [],
   );
+  const onHeart = useCallback(
+    (message: Message) => hearting(message, latestActing.current)?.run(),
+    [],
+  );
   const openMenu = useCallback(
     (message: Message, at: MenuPlace) => {
       const items = latestItems.current(message);
@@ -233,6 +241,7 @@ export function useActing({
     openAbout,
     closeAbout,
     unreactOf,
+    onHeart,
     openPinnedMenu: (message: Message, at: MenuPlace) =>
       setMenu({ items: pinnedMenu(message, acting, history.go), at }),
     closeMenu,

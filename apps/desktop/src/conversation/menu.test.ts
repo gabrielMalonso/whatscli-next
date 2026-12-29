@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ActionCommand } from '../bridge.ts';
-import { Doing } from '../actions/doing.ts';
-import { menuOf, pinnedMenu, starring, unreact } from './menu.ts';
+import type { Act, ActionCommand } from '../bridge.ts';
+import { Doings } from '../actions/doing.ts';
+import { newFavoring } from '../stickers/favoring.ts';
+import { hearting, menuOf, pinnedMenu, starring, unreact } from './menu.ts';
 import { pinKey, readMessages } from './message.ts';
 
 const jid = '12025550101@s.whatsapp.net';
@@ -23,14 +24,19 @@ const [plain, starred, waiting] = readMessages(
 
 function setup() {
   const asked: ActionCommand[] = [];
-  const doing = new Doing(async (_account, command) => {
+  const account = '12025550100';
+  const act: Act = async (_account, command) => {
     asked.push(command);
     return { appStateResponse: { status: 'version-matched' } };
-  }, '12025550100');
+  };
+  const doings = new Doings(act);
+  const doing = doings.of(account);
+  const call = async () => null;
   const acting = {
     chat: { account: '12025550100', jids: [jid], movedOn: () => false },
     online: true,
     doing,
+    favoring: newFavoring(account, doing, call),
     changing: doing.changing(),
     pinned: new Set<string>(),
     reread: async () => {},
@@ -236,4 +242,35 @@ test('a reaction is taken off once, and never where the runtime would refuse', a
     asked.map((command) => 'remove' in command && command.remove),
     [true],
   );
+});
+
+test('the sticker of a message goes to the favorites from its menu, in words apart from the star', () => {
+  const { acting } = setup();
+  const label = (media: object | null, change: object = {}) => {
+    const [message] = readMessages(
+      [
+        {
+          id: 'a',
+          contentType: 'stickerMessage',
+          timestamp: 1,
+          media,
+          ...change,
+        },
+      ],
+      jid,
+    );
+    return hearting(message!, acting)?.label ?? null;
+  };
+  const sticker = (favorite: unknown) => ({
+    sticker: { sha256: 'a'.repeat(64), favorite },
+  });
+  const add = 'Adicionar figurinha às favoritas';
+  assert.equal(label(sticker(false)), add);
+  assert.equal(label(sticker(true)), 'Tirar figurinha das favoritas');
+  // Nobody knows, and to add it again does no harm.
+  assert.equal(label(sticker(null)), add);
+  // An older runtime, or a sticker that can be none.
+  assert.equal(label({}), null);
+  assert.equal(label(null), null);
+  assert.equal(label(sticker(true), { deletion: { source: 'revoke' } }), null);
 });
