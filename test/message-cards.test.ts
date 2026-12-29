@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WAMessage } from 'baileys';
-import { withinAnswer } from '../src/message-cards.js';
 import { messageOutput } from '../src/output.js';
-import { received } from './fixtures/media-daemon.js';
+import { Store } from '../src/store.js';
+import { received, temporary } from './fixtures/media-daemon.js';
 
 type Content = NonNullable<WAMessage['message']>;
 type Options = NonNullable<Parameters<typeof messageOutput>[1]>;
@@ -108,7 +108,16 @@ test('a link preview never opens another site than the one that is read', () => 
     ['meubanco.example', 'banco.example'],
     ['eu@banco.example', 'banco.example'],
     ['banco.example-outro.example', 'banco.example'],
+    // Invisible inside, it reads as one address.
+    ['https://banco.example.co\ufeffm/x', 'https://banco.example.co'],
+    ['meu\ufeffbanco.example', 'banco.example'],
+    ['https://banco.example.co\u200am', 'https://banco.example.co'],
+    // Another one stands before it.
+    ['https://a.example/ \n\n https://b.example/', 'https://b.example/'],
     // What is not of the web, or hides how it reads.
+    ['https://banco.example@b.example/x', 'https://banco.example@b.example/x'],
+    ['https://:banco@b.example/x', 'https://:banco@b.example/x'],
+    ['\u202e https://b.example//elpmaxe', 'https://b.example//elpmaxe'],
     ['oi', 'oi'],
     ['3.50', '3.50'],
     ['eu@banco.example', 'eu@banco.example'],
@@ -192,14 +201,21 @@ test('a poll says its question and options, never its key or its answer', () => 
 test('a page that its texts almost fill comes without cards, as before them', () => {
   const text = `${link.text} ${'a'.repeat(65_000)}`;
   const jpegThumbnail = Buffer.alloc(16 * 1024, 1);
+  const store = new Store(temporary());
   const rows = (length: number) =>
-    Array.from({ length }, () =>
-      row({ extendedTextMessage: { ...link, text, jpegThumbnail } }),
+    store.messageViews(
+      Array.from({ length }, () =>
+        received('x', {
+          extendedTextMessage: { ...link, text, jpegThumbnail },
+        }),
+      ),
+      { mediaPreview: true },
     );
-  assert.ok(withinAnswer(rows(50)).every((one) => one.linkPreview));
-  const full = withinAnswer(rows(100));
+  assert.ok(rows(50).every((one) => one.linkPreview));
+  const full = rows(100);
   assert.ok(full.every((one) => one.text === text && !one.linkPreview));
   assert.ok(Buffer.byteLength(JSON.stringify(full)) < 7 * 1024 * 1024);
+  store.close();
 });
 
 test('a full page of cards at their limits is far from the 8 MiB of an answer', () => {

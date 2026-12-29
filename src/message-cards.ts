@@ -73,25 +73,32 @@ const present = <T extends object>(fields: T) =>
 function isWebAddress(address: string): boolean {
   if (address.length > 2048 || /[\p{C}\p{Z}]/u.test(address)) return false;
   const whole = /^https?:\/\//i.test(address);
-  const { hostname = '', username } =
-    URL.parse(whole ? address : `https://${address}`) ?? {};
-  // Without a scheme, a mail address and a number are not sites.
-  return whole ? hostname !== '' : !username && /\.\p{L}[^.]*$/u.test(hostname);
+  const url = URL.parse(whole ? address : `https://${address}`);
+  // What stands before an @ reads as the site, and is not.
+  if (!url || url.username || url.password) return false;
+  // Without a scheme, a number is not a site.
+  return whole || /\.\p{L}[^.]*$/u.test(url.hostname);
 }
 
 /**
  * Whether the text has this address between spaces, but for the marks around it. A part of a
- * longer one can be another site: `banco.example.co` of `banco.example.com`.
+ * longer one can be another site: `banco.example.co` of `banco.example.com`. It is the
+ * first address too: the text must not show another site before the one that opens.
  */
-const isWritten = (text: string, address: string): boolean =>
-  text.split(/\s+/).some((word) => {
+function isWritten(text: string, address: string): boolean {
+  // These change the order in which the text around them reads.
+  if (/[\u202a-\u202e\u2066-\u2069]/.test(text)) return false;
+  // Only what is seen as a space: \s also has an invisible character.
+  for (const word of text.split(/[ \t\r\n]+/)) {
     const start = word.replace(/^[("'`“‘<[{*_~]+/, '');
-    return (
-      start === address ||
-      (start.startsWith(address) &&
-        /^[.,;:!?)\]}'"`>”’»…*_~]+$/.test(start.slice(address.length)))
-    );
-  });
+    if (start.startsWith(address)) {
+      const after = start.slice(address.length);
+      if (/^[.,;:!?)\]}'"`>”’»…*_~]*$/.test(after)) return true;
+    }
+    if (/^https?:\/\//i.test(start)) return false;
+  }
+  return false;
+}
 
 function linkPreview(
   message: proto.Message.IExtendedTextMessage,
