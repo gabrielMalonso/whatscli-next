@@ -100,7 +100,7 @@ function httpStatus(error: unknown): number | undefined {
  * Keeps the account's media before WhatsApp loses them: downloads each once, stores it in the
  * library and remembers in the database which message has which file. A trigger notes new media
  * in the transaction that stores their message, so nothing here runs while receiving. It never
- * asks the phone, and never deletes a kept file.
+ * asks the phone, and deletes a kept file only in `deleteAll`.
  */
 export class MediaKeeper {
   private readonly running = new Map<number, 'recent' | 'expiring'>();
@@ -115,7 +115,7 @@ export class MediaKeeper {
   private trouble = NO_TROUBLE;
   /** Deletions of everything, so that a copy on its way knows of one. */
   private erasures = 0;
-  private erasing: Promise<void> | undefined;
+  private erasing: Promise<void> = Promise.resolve();
   private timer: { at: number; cancel: () => void } | undefined;
   /** The last file compared with the disk at this start; undefined when all were. */
   private checked: string | undefined = '';
@@ -140,7 +140,7 @@ export class MediaKeeper {
       // The runtime starts all the same; keeping the next file reports the trouble.
     }
     // A deletion that a stop or a disk interrupted.
-    if (this.store.get('media', 'deleting')) void this.erase().catch(() => {});
+    void this.erase().catch(() => {});
     this.wake();
   }
 
@@ -161,8 +161,7 @@ export class MediaKeeper {
     };
   }
 
-  async switch(on: boolean): Promise<void> {
-    if (on) await this.erasing;
+  switch(on: boolean): void {
     this.store.set('media', 'off', on ? null : true);
     this.trouble = NO_TROUBLE;
     this.diskPause = NO_PAUSE;
@@ -182,42 +181,37 @@ export class MediaKeeper {
         'The number of kept files is not the confirmed one; nothing was deleted. Turn the keeping off so that it stops changing, and have the person confirm the number again',
         { details: { reason: 'confirm-files', files } },
       );
-    this.store.transaction(() => {
-      this.store.set('media', 'deleting', true);
-      // Without its hash a message is not looked for again.
-      this.store.db.exec(
-        "UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL; DELETE FROM media_files",
-      );
-      this.store.set('media', 'off', true);
-    });
-    await this.switch(false);
+    const undo = this.library.discardAll();
+    try {
+      this.store.transaction(() => {
+        // Without its hash a message is not looked for again.
+        this.store.db.exec(
+          "UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL; DELETE FROM media_files",
+        );
+        this.store.set('media', 'off', true);
+      });
+    } catch (error) {
+      undo();
+      throw error;
+    }
+    this.erasures++;
+    this.switch(false);
     try {
       await this.erase();
     } catch (cause) {
       throw new CommandError(
         'LOCAL_STATE',
-        'Some kept files could not be deleted. The runtime tries again at its next start, or now with --confirm-files 0',
+        'Some files could not be deleted from media-deleted in the data directory. The runtime tries again at its next start, or now with --confirm-files 0',
         { cause, details: { reason: 'media-not-deleted' } },
       );
     }
     return { deletedFiles: files, deletedBytes: bytes };
   }
 
+  /** One at a time, and never cut by a stop: it is short. */
   private erase(): Promise<void> {
-    this.erasures++;
-    const work = (async () => {
-      await this.erasing;
-      await this.library.erase();
-      if (!this.closed) this.store.set('media', 'deleting', null);
-    })();
-    const done = work
-      .catch(() => {})
-      .then(() => {
-        this.work.delete(done);
-        if (this.erasing === done) this.erasing = undefined;
-      });
-    this.erasing = done;
-    this.work.add(done);
+    const work = this.erasing.then(() => this.library.erase());
+    this.erasing = work.catch(() => {});
     return work;
   }
 
@@ -225,7 +219,7 @@ export class MediaKeeper {
     this.closed = true;
     this.timer?.cancel();
     this.stop.abort();
-    await Promise.all(this.work);
+    await Promise.all([...this.work, this.erasing]);
   }
 
   summary() {
@@ -285,8 +279,9 @@ export class MediaKeeper {
     }
     let file: Awaited<ReturnType<MediaLibrary['read']>>;
     try {
+      const { erasures } = this;
       file = await this.library.read(sha256);
-      if (this.closed) return file;
+      if (this.closed || erasures !== this.erasures) return file;
       if (file && !current) this.record(rowid, sha256, file.bytes);
       if (!file && current) this.lost(sha256);
     } catch {
@@ -336,10 +331,8 @@ export class MediaKeeper {
         )
           return;
         const file = await copy.publish(declaredHash(media));
-        if (file && erasures !== this.erasures) {
-          await this.library.remove(file.sha256);
-          return;
-        }
+        // A deletion of everything took it too.
+        if (erasures !== this.erasures) return;
         if (file && !this.closed && this.unchanged(rowid!, media))
           this.record(rowid!, file.sha256, file.bytes);
       });

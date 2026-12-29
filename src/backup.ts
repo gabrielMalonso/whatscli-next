@@ -66,8 +66,8 @@ export async function createBackup(
   directory: string,
   copy = backup,
   inspect: (path: string) => Stats = lstatSync,
-  /** Copies one kept file beside the database; false when it is missing or damaged. */
-  copyMedia?: (sha256: string) => Promise<boolean>,
+  /** Copies kept files beside the database, and says which are there. */
+  copyMedia?: (names: readonly string[]) => Promise<ReadonlySet<string>>,
 ): Promise<BackupResult> {
   if (
     !isAbsolute(directory) ||
@@ -169,19 +169,22 @@ export async function createBackup(
     } finally {
       await file.close();
     }
-    const copied = { files: 0, bytes: 0 };
-    const missed = { files: 0, bytes: 0 };
-    const queue = files.values();
-    const work = async () => {
-      for (const media of queue) {
-        const total = (await copyMedia?.(media.sha256)) ? copied : missed;
-        total.files++;
-        total.bytes += media.bytes;
-      }
-    };
-    // A few at once: most of the time is waiting for the disk to confirm each file.
-    const ended = await Promise.allSettled([work(), work(), work(), work()]);
-    for (const one of ended) if (one.status === 'rejected') throw one.reason;
+    const there = await copyMedia?.(files.map(({ sha256 }) => sha256));
+    const totals = (part: typeof files) => ({
+      files: part.length,
+      bytes: part.reduce((sum, file) => sum + file.bytes, 0),
+    });
+    // The copy of media can take minutes; what was verified must still be here.
+    const directoryNow = privatePath(directory, 'directory');
+    const databaseNow = privatePath(path, 'file');
+    if (
+      directoryNow.ino !== ownedDirectory.ino ||
+      directoryNow.dev !== ownedDirectory.dev ||
+      databaseNow.ino !== reserved.ino ||
+      databaseNow.dev !== reserved.dev ||
+      databaseNow.size !== bytes
+    )
+      throw new Error('Backup output changed');
     const result: BackupResult = {
       state: 'complete',
       scope: copyMedia ? 'sqlite-and-media' : 'sqlite-only',
@@ -203,8 +206,12 @@ export async function createBackup(
         'external-files',
         ...(copyMedia ? [] : ['kept-media']),
       ],
-      ...(copyMedia ? { media: copied } : {}),
-      mediaNotIncluded: missed,
+      ...(there
+        ? { media: totals(files.filter(({ sha256 }) => there.has(sha256))) }
+        : {}),
+      mediaNotIncluded: totals(
+        files.filter(({ sha256 }) => !there?.has(sha256)),
+      ),
     };
     const pending = join(directory, 'backup.pending.json');
     const manifest = createPrivateFile(pending);

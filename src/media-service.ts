@@ -17,7 +17,7 @@ import { byteCount, isViewOnce } from './output.js';
 import type { Command } from './protocol.js';
 import type { Store } from './store.js';
 
-/** Left free by a backup with media, for the database and everything else. */
+/** Left free by a backup with media. */
 const SPARE_BYTES = 1024 ** 3;
 
 type Media = {
@@ -104,27 +104,33 @@ export class MediaService {
       return { ...deleted, ...this.keeper.status() };
     }
     if (command.action !== 'status')
-      await this.keeper.switch(command.action === 'on');
+      this.keeper.switch(command.action === 'on');
     return this.keeper.status();
   }
 
   /** The SQLite backup, with a checked copy of every kept file it names beside it. */
   async backup(source: DatabaseSync, directory: string) {
-    const { bytes } = this.keeper.summary();
+    const size = source
+      .prepare(
+        'SELECT page_count*page_size AS bytes FROM pragma_page_count, pragma_page_size',
+      )
+      .get()!;
+    const needed =
+      this.keeper.summary().bytes + Number(size.bytes) + SPARE_BYTES;
     let free = Infinity;
     try {
       free = this.io.freeBytes(dirname(directory));
     } catch {
       // The backup itself says what is wrong with the path.
     }
-    if (free < bytes + SPARE_BYTES)
+    if (free < needed)
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Not enough free disk space for a backup with media; nothing was written. Free some space or choose another disk',
         {
           details: {
             reason: 'low-disk',
-            neededBytes: bytes + SPARE_BYTES,
+            neededBytes: needed,
             freeBytes: free,
           },
         },
@@ -136,10 +142,7 @@ export class MediaService {
         directory,
         undefined,
         undefined,
-        async (sha256) => {
-          this.ending.signal.throwIfAborted();
-          return this.library.copy(sha256, directory, this.ending.signal);
-        },
+        (names) => this.library.copyAll(names, directory, this.ending.signal),
       );
     } finally {
       this.copying = false;

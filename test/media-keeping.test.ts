@@ -450,7 +450,7 @@ test('media stored by a build that did not keep them is found at the start', asy
   store.close();
   const db = new DatabaseSync(join(directory, 'probe.sqlite'));
   db.exec(
-    'DROP TRIGGER media_noted_insert; DROP TRIGGER media_noted_update; DROP TABLE media_messages; DROP TABLE media_files;',
+    'DROP TRIGGER media_noted_insert; DROP TRIGGER media_changed; DROP TABLE media_messages; DROP TABLE media_files;',
   );
   db.close();
   mkdirSync(join(directory, 'media'));
@@ -826,7 +826,9 @@ test('deleting every kept file needs their exact number, and they do not come ba
   assert.equal(result.deletedBytes, body('a').length * 2);
   await first.until({ files: 0, bytes: 0, deleted: 2, keeping: false });
   assert.equal(existsSync(kept(first.directory, body('a'))), false);
-  assert.ok(existsSync(join(first.directory, 'media', 'notes')));
+  const away = join(first.directory, 'media-deleted');
+  const [folder] = readdirSync(away);
+  assert.deepEqual(readdirSync(join(away, folder!)), ['notes']);
   // The messages stay, and WhatsApp still has the file.
   assert.equal(await first.download('a'), body('a'));
   await first.close();
@@ -855,25 +857,76 @@ test('a file on its way when everything is deleted is not kept', async () => {
   assert.equal(existsSync(kept(live.directory, body('a'))), false);
 });
 
-test('an interrupted deletion ends at the next start', async () => {
+test('a deletion that failed ends later, and never takes what was kept after it', async () => {
   const first = runtime({ messages: [message('a'), message('b')] });
   await first.until({ files: 2 });
-  // A folder in place of a file cannot be unlinked.
+  // A folder in place of a file cannot be unlinked; the other file goes all the same.
   const path = kept(first.directory, body('a'));
   rmSync(path);
   mkdirSync(path);
+  writeFileSync(join(path, 'inside'), '');
   await assert.rejects(deleteAll(first.live, 2), (error: CommandError) => {
     assert.equal(error.code, 'LOCAL_STATE');
-    assert.ok(!JSON.stringify(error.message).includes(first.directory));
+    assert.ok(!error.message.includes(first.directory));
     return true;
   });
+  const away = join(first.directory, 'media-deleted');
+  const left = () =>
+    readdirSync(away, { recursive: true, withFileTypes: true })
+      .filter((entry) => /^[0-9a-f]{64}$/.test(entry.name))
+      .map((entry) => entry.name);
+  assert.deepEqual(left(), [digest(body('a')).digest('hex')]);
+  await first.live.execute({ command: 'media', action: 'on' });
+  first.receive(message('precious'));
+  await first.until({ files: 1 });
+  const copy = join(temporary(), 'copy');
+  await first.live.execute({ command: 'backup', path: copy, withMedia: true });
   await first.close();
-  rmSync(path, { recursive: true });
-  writeFileSync(path, body('a'));
-  runtime({ directory: first.directory });
-  await settled(
-    () => !existsSync(path) && !existsSync(kept(first.directory, body('b'))),
-  );
+  const obstacle = readdirSync(away)[0]!;
+  rmSync(join(away, obstacle, left()[0]!.slice(0, 2), left()[0]!, 'inside'));
+  rmSync(join(away, obstacle, left()[0]!.slice(0, 2), left()[0]!), {
+    recursive: true,
+  });
+
+  for (const directory of [first.directory, copy]) {
+    if (directory === copy) rmSync(join(copy, 'backup.pending.json'));
+    const live = runtime({ directory, connect: false });
+    await delay(50);
+    await live.until({ files: 1 });
+    assert.equal(await live.download('precious'), body('precious'));
+    await live.close();
+  }
+  assert.equal(existsSync(away), false);
+});
+
+test('a deleted file does not come back with a new link', async () => {
+  const live = runtime({ messages: [message('a')] });
+  await live.until({ files: 1 });
+  await deleteAll(live.live, 1);
+  await live.live.execute({ command: 'media', action: 'on' });
+  live.events.emit('messages.update', [
+    { key: message('a').key, update: { message: picture('new-link') } },
+  ]);
+  await delay(30);
+  await live.until({ files: 0, deleted: 1, queued: 0 });
+  assert.deepEqual(live.asked, ['a']);
+});
+
+test('a backup whose directory goes away during the copy is not complete', async () => {
+  const names = Array.from({ length: 30 }, (_, index) => `many-${index}`);
+  const live = runtime({ messages: names.map((name) => message(name)) });
+  await live.until({ files: 30 });
+  const directory = join(temporary(), 'copy');
+  const work = live.live.execute({
+    command: 'backup',
+    path: directory,
+    withMedia: true,
+  });
+  const refused = assert.rejects(work, /did not complete/);
+  while (!existsSync(join(directory, 'media'))) await delay(0);
+  renameSync(directory, `${directory}-moved`);
+  await refused;
+  assert.equal(existsSync(join(directory, 'backup.json')), false);
 });
 
 test('a backup with media has a checked copy of each file, and restores whole', async () => {
@@ -881,8 +934,9 @@ test('a backup with media has a checked copy of each file, and restores whole', 
     messages: [message('a'), message('b'), message('c')],
   });
   await live.until({ files: 3 });
-  // One lost and one damaged: the backup says so instead of failing.
+  // One unreadable and one damaged: the backup says so instead of failing.
   rmSync(kept(live.directory, body('b')));
+  mkdirSync(kept(live.directory, body('b')));
   writeFileSync(kept(live.directory, body('c')), 'damaged');
   const directory = join(temporary(), 'copy');
   const run = () =>
