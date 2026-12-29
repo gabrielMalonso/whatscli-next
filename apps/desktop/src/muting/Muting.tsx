@@ -26,12 +26,14 @@ export function Muting({
       aria-labelledby="muting-title"
       aria-describedby="muting-where"
       onClose={onClose}
+      onKeyDown={(event) => {
+        // The keys of the list around it are not for this window.
+        event.stopPropagation();
+        // The Enter that opened it, still held, does not answer it.
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      }}
     >
       <form
-        // The Enter that opened this window, still held, does not answer it.
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && event.repeat) event.preventDefault();
-        }}
         onSubmit={(event) => {
           event.preventDefault();
           onMute(lasts);

@@ -247,160 +247,155 @@ export function List({
         item.found.jid === opened?.jid &&
         item.found.brief.id === opened.messageId;
   return (
-    <>
-      <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
-        <Heading parts={parts} />
-        <div className="search">
-          <Icon name="search" />
-          <input
-            ref={search}
-            type="text"
-            role="combobox"
-            aria-label="Pesquisar conversas e mensagens"
-            aria-controls="chats"
-            aria-expanded="true"
-            aria-autocomplete="list"
-            aria-activedescendant={activeId}
-            placeholder="Pesquisar"
-            autoComplete="off"
-            spellCheck={false}
-            value={model.query}
-            onChange={(event) => model.search(event.target.value)}
-          />
-          {model.query && (
-            <button
-              type="button"
-              aria-label="Limpar pesquisa"
-              onClick={() => {
-                model.search('');
-                search.current?.focus();
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          )}
-        </div>
-        <div className="filters" role="group" aria-label="Filtros">
-          {filters.map(([filter, name]) => (
-            <button
-              key={filter}
-              type="button"
-              aria-pressed={!model.searchText && model.filter === filter}
-              onClick={() => model.choose(filter)}
-            >
-              {name}
-              {filter === 'unread' && unread.count > 0 && (
-                <span className="number">{unreadText(unread)}</span>
-              )}
-            </button>
-          ))}
-        </div>
-        <Missing parts={parts} />
-        {problems.length > 0 && (
-          <p className="notice" role="alert">
-            {problems.join(' ')}{' '}
-            <button type="button" onClick={() => model.retry()}>
-              Tentar de novo
-            </button>
-          </p>
-        )}
-        <div
-          ref={box}
-          id="chats"
-          className="rows"
-          role="listbox"
-          aria-label={model.searchText ? 'Resultados' : 'Conversas'}
+    <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
+      <Heading parts={parts} />
+      <div className="search">
+        <Icon name="search" />
+        <input
+          ref={search}
+          type="text"
+          role="combobox"
+          aria-label="Pesquisar conversas e mensagens"
+          aria-controls="chats"
+          aria-expanded="true"
+          aria-autocomplete="list"
           aria-activedescendant={activeId}
-          tabIndex={0}
-          onScroll={(event) => {
-            model.scrolled(event.currentTarget.scrollTop);
-            setTop(floor(event.currentTarget.scrollTop));
-          }}
-        >
-          <div className="all" style={{ height: layout.tops.at(-1) }}>
-            {items.slice(first, end).map((item, offset) => {
-              const index = first + offset;
-              const place = {
-                top: layout.tops[index],
-                height: heights[item.type],
-              };
-              if (item.type === 'heading' || item.type === 'note')
-                return (
-                  <div
-                    key={item.key}
-                    className={item.type}
-                    role="presentation"
-                    style={place}
-                  >
-                    {item.text}
-                  </div>
-                );
-              const part = partOf(parts, item);
-              if (!part) return null;
+          placeholder="Pesquisar"
+          autoComplete="off"
+          spellCheck={false}
+          value={model.query}
+          onChange={(event) => model.search(event.target.value)}
+        />
+        {model.query && (
+          <button
+            type="button"
+            aria-label="Limpar pesquisa"
+            onClick={() => {
+              model.search('');
+              search.current?.focus();
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        )}
+      </div>
+      <div className="filters" role="group" aria-label="Filtros">
+        {filters.map(([filter, name]) => (
+          <button
+            key={filter}
+            type="button"
+            aria-pressed={!model.searchText && model.filter === filter}
+            onClick={() => model.choose(filter)}
+          >
+            {name}
+            {filter === 'unread' && unread.count > 0 && (
+              <span className="number">{unreadText(unread)}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      <Missing parts={parts} />
+      {problems.length > 0 && (
+        <p className="notice" role="alert">
+          {problems.join(' ')}{' '}
+          <button type="button" onClick={() => model.retry()}>
+            Tentar de novo
+          </button>
+        </p>
+      )}
+      <div
+        ref={box}
+        id="chats"
+        className="rows"
+        role="listbox"
+        aria-label={model.searchText ? 'Resultados' : 'Conversas'}
+        aria-activedescendant={activeId}
+        tabIndex={0}
+        onScroll={(event) => {
+          model.scrolled(event.currentTarget.scrollTop);
+          setTop(floor(event.currentTarget.scrollTop));
+        }}
+      >
+        <div className="all" style={{ height: layout.tops.at(-1) }}>
+          {items.slice(first, end).map((item, offset) => {
+            const index = first + offset;
+            const place = {
+              top: layout.tops[index],
+              height: heights[item.type],
+            };
+            if (item.type === 'heading' || item.type === 'note')
               return (
                 <div
                   key={item.key}
-                  id={`item-${index}`}
-                  className={`row ${index === active ? 'active' : ''}`}
-                  role="option"
-                  aria-selected={isOpened(item)}
-                  aria-setsize={items.length}
-                  aria-posinset={index + 1}
+                  className={item.type}
+                  role="presentation"
                   style={place}
-                  onClick={() => pick(item)}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    openMenu(item, { x: event.clientX, y: event.clientY });
-                  }}
                 >
-                  {item.type === 'chat' ? (
-                    <>
-                      <Chat
-                        chat={item.chat}
-                        part={part}
-                        opened={
-                          item.account === opened?.account ? opened : null
-                        }
-                      />
-                      {several && <Whose part={part} />}
-                      {/* Only for the mouse: its name would join the name of the row. */}
-                      <button
-                        type="button"
-                        className="more"
-                        tabIndex={-1}
-                        title="Abrir menu da conversa"
-                        aria-hidden="true"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          const { left, bottom } =
-                            event.currentTarget.getBoundingClientRect();
-                          openMenu(item, { x: left, y: bottom });
-                        }}
-                      >
-                        <Icon name="menu" />
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <FoundMessage found={item.found} model={part.model} />
-                      {several && <Whose part={part} />}
-                    </>
-                  )}
+                  {item.text}
                 </div>
               );
-            })}
-          </div>
+            const part = partOf(parts, item);
+            if (!part) return null;
+            return (
+              <div
+                key={item.key}
+                id={`item-${index}`}
+                className={`row ${index === active ? 'active' : ''}`}
+                role="option"
+                aria-selected={isOpened(item)}
+                aria-setsize={items.length}
+                aria-posinset={index + 1}
+                style={place}
+                onClick={() => pick(item)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  openMenu(item, { x: event.clientX, y: event.clientY });
+                }}
+              >
+                {item.type === 'chat' ? (
+                  <>
+                    <Chat
+                      chat={item.chat}
+                      part={part}
+                      opened={item.account === opened?.account ? opened : null}
+                    />
+                    {several && <Whose part={part} />}
+                    {/* Only for the mouse: its name would join the name of the row. */}
+                    <button
+                      type="button"
+                      className="more"
+                      tabIndex={-1}
+                      title="Abrir menu da conversa"
+                      aria-hidden="true"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const { left, bottom } =
+                          event.currentTarget.getBoundingClientRect();
+                        openMenu(item, { x: left, y: bottom });
+                      }}
+                    >
+                      <Icon name="menu" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <FoundMessage found={item.found} model={part.model} />
+                    {several && <Whose part={part} />}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
-        {menu && (
-          <Menu
-            label="Conversa"
-            items={menu.items}
-            at={menu.at}
-            onClose={closeMenu}
-          />
-        )}
-      </section>
-      {/* Outside the list, whose keys are not for it. */}
+      </div>
+      {menu && (
+        <Menu
+          label="Conversa"
+          items={menu.items}
+          at={menu.at}
+          onClose={closeMenu}
+        />
+      )}
       {muting && (
         <Muting
           onMute={(lasts) => {
@@ -410,7 +405,7 @@ export function List({
           onClose={() => setMuting(null)}
         />
       )}
-    </>
+    </section>
   );
 }
 
