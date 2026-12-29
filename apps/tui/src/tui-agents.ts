@@ -63,6 +63,11 @@ function describe(
       ];
     case 'delete-for-me':
       return [icon.deleted, 'Apagou uma mensagem para mim'];
+    case 'pin':
+      return [
+        icon.pin,
+        operation?.kind === 'pin' && !operation.value ? 'Desafixou' : 'Fixou',
+      ];
     case 'archive': {
       const undo = operation?.kind === 'archive' && !operation.value;
       return [

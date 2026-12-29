@@ -3,6 +3,7 @@ import {
   chatAppStateAction,
   deletedGroupMessage,
   patchResponse,
+  pinAction,
 } from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import type { Store } from './store.js';
@@ -10,7 +11,10 @@ import type { Store } from './store.js';
 type Source = {
   store: Pick<
     Store,
-    'transaction' | 'recordAppStateResponse' | 'recordAppStateChatAction'
+    | 'transaction'
+    | 'recordAppStateResponse'
+    | 'recordAppStateChatAction'
+    | 'pins'
   >;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
@@ -20,8 +24,15 @@ type Source = {
   owner: () => object | undefined;
 };
 
+type OwnPatch = {
+  key: string;
+  response?: AppStatePatchResponse;
+  /** For a patch that goes along with that of the request, whose answer is not its own. */
+  accepted?: ((response: AppStatePatchResponse) => void) | undefined;
+};
+
 /**
- * Sends the CLI's read, archive and deletion patches, and keeps the server's answers to
+ * Sends the CLI's read, archive, pin and deletion patches, and keeps the server's answers to
  * them and every read or archive action that syncs, from any device.
  */
 export function appStateEvidence({
@@ -31,10 +42,7 @@ export function appStateEvidence({
   owner,
 }: Source) {
   /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
-  const ownPatches = new WeakMap<
-    WAPatchCreate,
-    { key: string; response?: AppStatePatchResponse }
-  >();
+  const ownPatches = new WeakMap<WAPatchCreate, OwnPatch>();
   /** Authors of the group deletions a socket announced, until its event for each. */
   const deletionAuthors = new WeakMap<object, Map<string, Set<string>>>();
   /** The SDK's deletion event, with the authors it left out. */
@@ -67,7 +75,11 @@ export function appStateEvidence({
       if (!response) return;
       sent.response = response;
       persistAs(token, () =>
-        store.transaction(() => store.recordAppStateResponse(response)),
+        store.transaction(() => {
+          if (!sent.accepted) store.recordAppStateResponse(response);
+          else if (response.status === 'version-matched')
+            sent.accepted(response);
+        }),
       );
       return;
     }
@@ -91,24 +103,32 @@ export function appStateEvidence({
     const actions = mutations.flatMap(
       (mutation) => chatAppStateAction(mutation, context) ?? [],
     );
+    // The versions of another collection do not compare with these.
+    const pins =
+      collection === 'regular_low'
+        ? mutations.flatMap((mutation) => pinAction(mutation) ?? [])
+        : [];
     persistAs(token, () =>
       store.transaction(() => {
         for (const action of actions) store.recordAppStateChatAction(action);
+        for (const { jid, pinned, timestamp } of pins)
+          store.pins.changed(jid, pinned, version, timestamp);
       }),
     );
   }
   /**
-   * Sends one read, archive or deletion patch. The SDK resolving is not enough: without a
+   * Sends one read, archive, pin or deletion patch. The SDK resolving is not enough: without a
    * usable server reply the outcome is uncertain, so this rejects. Then the
    * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
    */
   async function sendChatPatch(
     key: string,
     patch: WAPatchCreate,
-  ): Promise<void> {
+    accepted?: OwnPatch['accepted'],
+  ): Promise<AppStatePatchResponse> {
     const current = connected();
     const token = owner();
-    const sent: { key: string; response?: AppStatePatchResponse } = { key };
+    const sent: OwnPatch = { key, accepted };
     ownPatches.set(patch, sent);
     await current.appPatch(patch);
     const { response } = sent;
@@ -126,6 +146,7 @@ export function appStateEvidence({
       persistAs(token, () =>
         store.transaction(() => store.recordAppStateChatAction(echo)),
       );
+    return response;
   }
   return { observeAppState, sendChatPatch, withDeletionAuthors };
 }
