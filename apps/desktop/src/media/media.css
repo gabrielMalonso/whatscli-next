@@ -272,16 +272,63 @@
   }
 
   .viewer header {
+    position: relative;
     display: flex;
     grid-column: 1 / -1;
-    gap: var(--space-large);
+    gap: var(--space);
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     padding-left: var(--buttons-width);
     color: var(--text-soft);
   }
 
-  .viewer :is(time, figcaption) {
+  .viewer header > button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--chip);
+    height: var(--chip);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+  }
+
+  /* Why it was not saved, under the button that did not. */
+  .viewer header .trouble {
+    position: absolute;
+    z-index: 1;
+    top: 100%;
+    right: var(--space-large);
+  }
+
+  .viewer .from {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 calc(var(--space) * 1.5);
+    align-content: center;
+    align-items: center;
+    min-width: 0;
+    margin-right: auto;
+    line-height: 1.25;
+
+    .avatar {
+      width: var(--avatar-small);
+      height: var(--avatar-small);
+    }
+
+    bdi {
+      overflow: hidden;
+      color: var(--text);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    time {
+      font-size: var(--font-size-small);
+    }
+  }
+
+  .viewer :is(.from, figcaption) {
     transition: opacity var(--time-photo-back);
   }
 
@@ -289,11 +336,81 @@
     position: relative;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space);
     place-items: center;
     height: 100%;
     min-height: 0;
     margin: 0;
+  }
+
+  .viewer figure > :is(img, .room) {
+    grid-area: 1 / 1;
+  }
+
+  .viewer .room {
+    container-type: size;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+
+    > * {
+      grid-area: 1 / 1;
+    }
+  }
+
+  .viewer .frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--radius-small);
+  }
+
+  /* As large as the photo will be, which is never larger than its file. */
+  .viewer .frame.sized {
+    width: min(var(--wide), 100cqw, 100cqh * var(--ratio));
+    height: auto;
+    aspect-ratio: var(--ratio);
+    background: var(--light);
+  }
+
+  .viewer .frame .thumbnail {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  /* What is blurred fades at its edges: the same, as it is, fills them from below. */
+  .viewer .frame .thumbnail + .thumbnail {
+    filter: blur(var(--space-large));
+    clip-path: inset(0);
+  }
+
+  .viewer .frame.sized .thumbnail {
+    object-fit: cover;
+  }
+
+  /* Once the preview is in its place, and not at all for a photo that comes before. */
+  .viewer .room > .loading {
+    animation:
+      media-loading 1s linear infinite,
+      motion-show var(--time-photo) var(--time-photo) backwards;
+  }
+
+  .viewer figure > img {
+    position: relative;
+  }
+
+  .viewer img[data-shows='later'] {
+    opacity: 0;
+  }
+
+  .viewer img[data-shows='now'] {
+    animation: motion-show var(--time-photo) ease-out;
   }
 
   .viewer figure img {
@@ -319,7 +436,7 @@
       --plate: var(--over-photo);
     }
 
-    time,
+    .from,
     figcaption {
       opacity: 0;
       pointer-events: none;
@@ -402,7 +519,7 @@
     display: block;
   }
 
-  .viewer:not(.reading) button:disabled {
+  .viewer > button:disabled {
     visibility: hidden;
   }
 }

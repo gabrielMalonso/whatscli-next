@@ -4,7 +4,7 @@ import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { Card, End } from './Card.tsx';
 import { fileNameOf, inPlace, isPdf } from './look.ts';
-import { Saves } from './saves.ts';
+import { Saves, saveNameOf } from './saves.ts';
 import {
   Arriving,
   Failure,
@@ -21,16 +21,8 @@ function useSave(message: Message) {
   const save = useSyncExternalStore(saves.subscribe, () =>
     saves.get(account, message),
   );
-  const start = (reupload = false) => {
-    const media = message.media!;
-    const plain = isPdf(media)
-      ? 'documento.pdf'
-      : /^video\/mp4\b/i.test(media.mimetype ?? '')
-        ? 'video.mp4'
-        : '';
-    const name = media.fileName ?? plain;
-    void saves.start(account, message, name, reupload);
-  };
+  const start = (reupload = false) =>
+    void saves.start(account, message, saveNameOf(message), reupload);
   return {
     save,
     start,
@@ -43,7 +35,13 @@ function useSave(message: Message) {
 export function SaveFile({ message }: { message: Message }) {
   const { save, start, cancel, able } = useSave(message);
   const media = message.media!;
-  const what = inPlace(message) === 'video' ? 'o vídeo' : fileNameOf(media);
+  const kind = inPlace(message);
+  const what =
+    kind === 'photo'
+      ? 'a foto'
+      : kind === 'video'
+        ? 'o vídeo'
+        : fileNameOf(media);
   return (
     <>
       <End

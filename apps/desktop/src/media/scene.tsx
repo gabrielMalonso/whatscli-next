@@ -38,8 +38,12 @@ export type Scene = {
   /** Goes to the settings of the transcription, for a key of Groq. */
   askKey: () => void;
   copy: (text: string) => void;
-  /** Goes to a message of the chat, from a list apart from it. */
-  go?: (messageId: string) => void;
+  /** Goes to a message of the chat. */
+  go: (messageId: string) => void;
+  /** What the chat calls itself, if it does. */
+  title: () => string | null;
+  /** Whether this is a list apart from the conversation, which has photos and videos together. */
+  apart: boolean;
 };
 export const SceneContext = createContext<Scene | null>(null);
 export const useScene = (): Scene => useContext(SceneContext)!;
