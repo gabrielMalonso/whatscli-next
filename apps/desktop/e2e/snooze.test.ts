@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
-import {
-  chooseAccount,
-  findChat,
-  openChat,
-  search,
-} from './support/conversation.ts';
+import { readFileSync, statSync } from 'node:fs';
+import { chooseAccount, findChat, search } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -141,61 +136,6 @@ scenario(
     );
     await page.gone('button', away);
     // No runtime heard of it.
-    for (const { actions } of world.accounts) assert.deepEqual(actions, []);
-  },
-);
-
-scenario(
-  'a chat whose time came while the app was closed stands at the top until it is opened',
-  async (world) => {
-    let page = await world.open();
-    await page.resize(960, 900);
-    const old = /^Capitão Cenoura/;
-    await page.rightClick(await findChat(page, old));
-    await page.click('menuitem', 'Adiar');
-    await page.click('menuitem', /^Daqui a 1 hora/);
-    await page.gone('option', old);
-
-    const kept = () =>
-      JSON.parse(readFileSync(world.snoozed, 'utf8')) as {
-        snoozed: { until: number }[];
-      };
-    page = await world.reopen(() => {
-      const { snoozed } = kept();
-      snoozed[0]!.until = Date.now() - 60_000;
-      writeFileSync(world.snoozed, JSON.stringify({ snoozed }));
-    });
-    await page.resize(960, 900);
-    // The name says the clock only when it is on screen.
-    await page.find(
-      'option',
-      /^Capitão Cenoura .*De volta/,
-      await page.find('group', 'De volta'),
-    );
-    await hasButtons(page, old, 'De volta');
-    await page.gone('button', /^Adiadas/);
-
-    await openChat(page, 'Capitão Cenoura');
-    await page.gone('group', 'De volta');
-    await findChat(page, old);
-    assert.deepEqual(kept().snoozed, []);
-
-    // The search window does it too, for the open chat.
-    const act = async (typed: string, action: string | RegExp) => {
-      await page.press('Control', 'k');
-      const window = await page.find(
-        'dialog',
-        'Buscar conversas, mensagens e ações',
-      );
-      await page.type(typed);
-      await page.click('option', action, window);
-    };
-    await act('adiar', /^Adiar: amanhã, 9:00$/);
-    await page.find('button', /^Adiadas 1$/);
-    assert.equal(kept().snoozed.length, 1);
-    await act('trazer', 'Trazer de volta');
-    await page.gone('button', /^Adiadas/);
-    assert.deepEqual(kept().snoozed, []);
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
   },
 );

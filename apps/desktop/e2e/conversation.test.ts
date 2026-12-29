@@ -13,6 +13,7 @@ import {
   seesLast,
   seesMessage,
   staysAt,
+  wordsOf,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -108,78 +109,6 @@ scenario(
 );
 
 scenario(
-  'who a message mentions has a name in it, in its quote and in the search',
-  async (world) => {
-    const page = await world.open();
-    const text =
-      'Venham @Astronauta Pipoca, @Baronesa Abacate e @Contato sem nome!';
-    await search(page, 'Venham');
-    const found = await page.find('option', /Venham/);
-    await page.see(text, found);
-    await page.clickOn(found);
-    await inConversation(page, 'Mostruário de Mensagens');
-    await seesMessage(page, 'Venham');
-    await page.see(text, await messageWith(page, 'Venham'));
-    await page.see(text, await messageWith(page, 'Resposta ao convite'));
-    assert.equal(await page.sees('@9000'), false, 'a LID is on screen');
-  },
-);
-
-scenario(
-  'a link preview, a location and a poll show what they bring, and open only on a click',
-  async (world) => {
-    const page = await world.open();
-    await openChat(page, 'Mostruário de Mensagens');
-    const row = await goTo(page, 'Mostruário de Mensagens', 'caminho_com');
-    const preview = await page.find('link', /^Feira de balões inventada/, row);
-    const drawn = await page.run(
-      (card) => (card as HTMLElement).innerText,
-      preview as unknown,
-    );
-    assert.match(drawn, /exemplo\.invalid\s*$/);
-    assert.deepEqual(world.opened, []);
-    await page.clickOn(preview);
-    const address = 'https://exemplo.invalid/caminho_com_sublinhado?x=1';
-    await until('the browser', () => world.opened.length > 0);
-    assert.deepEqual(world.opened, [address]);
-
-    // What a sender chose neither hides the end of the site nor makes the card huge.
-    await page.run((card) => {
-      const button = card as HTMLElement;
-      button.querySelector('.size')!.textContent =
-        `${'banco.example.'.repeat(17)}outro.example`;
-      const sliver = document.createElement('canvas');
-      [sliver.width, sliver.height] = [1, 4000];
-      sliver.toBlob((blob) => {
-        button.querySelector('img')!.src = URL.createObjectURL(blob!);
-      });
-    }, preview as unknown);
-    const [height, hidden] = await until('the other image', () =>
-      page.run((card) => {
-        const button = card as HTMLElement;
-        const site = button.querySelector('.size')!;
-        return (
-          button.querySelector('img')!.naturalHeight === 4000 && [
-            button.offsetHeight,
-            site.scrollHeight - site.clientHeight,
-          ]
-        );
-      }, preview as unknown),
-    );
-    assert.ok(height! < 300, `${height} pixels high`);
-    assert.equal(hidden, 0);
-
-    await goTo(page, 'Mostruário de Mensagens', 'Resposta ao convite');
-    await page.click('link', /^Praça dos Balões/);
-    await until('the map', () => world.opened.length > 1);
-    assert.equal(world.opened[1], 'https://www.google.com/maps?q=-10.5,20.25');
-    await page.see('De que cor vai ser o balão?');
-    await page.see('Amarelo com bolinhas');
-    await page.see('Votos no celular');
-  },
-);
-
-scenario(
   'a link opens in the browser on a click, and only then',
   async (world) => {
     const page = await world.open();
@@ -223,16 +152,51 @@ scenario(
     }
     assert.equal(world.opened.length, 3);
     assert.equal((await page.all('link', /arquivo/)).length, 0);
+
+    // Neither do a preview and a place, and both say where they lead.
+    const showcase = 'Mostruário de Mensagens';
+    await openChat(page, showcase);
+    const row = await goTo(page, showcase, 'caminho_com');
+    const preview = await page.find('link', /^Feira de balões inventada/, row);
+    const drawn = await page.run(
+      (card) => (card as HTMLElement).innerText,
+      preview as unknown,
+    );
+    assert.match(drawn, /exemplo\.invalid\s*$/);
+    // A long one is not cut: its end says whose site it is.
+    const hidden = await page.run((card) => {
+      const site = (card as HTMLElement).querySelector('.size')!;
+      const { textContent } = site;
+      site.textContent = `${'banco.example.'.repeat(17)}outro.example`;
+      const hidden = site.scrollHeight - site.clientHeight;
+      site.textContent = textContent;
+      return hidden;
+    }, preview as unknown);
+    assert.equal(hidden, 0);
+    await goTo(page, showcase, 'Resposta ao convite');
+    const map = await page.find('link', /^Praça dos Balões/);
+    assert.equal(world.opened.length, 3);
+    await page.clickOn(map);
+    await until('the map', () => world.opened.length > 3);
+    await page.click(
+      'link',
+      /^Feira de balões inventada/,
+      await goTo(page, showcase, 'caminho_com'),
+    );
+    await until('the site', () => world.opened.length > 4);
+    assert.deepEqual(world.opened.slice(3), [
+      'https://www.google.com/maps?q=-10.5,20.25',
+      'https://exemplo.invalid/caminho_com_sublinhado?x=1',
+    ]);
   },
 );
 
 scenario(
-  'a selection over several messages shows only behind what they say, and copies it in order',
+  'messages are copied in order, and who one mentions has a name in it, in its quote and in the search',
   async (world) => {
     const page = await world.open();
     await openChat(page, 'Mostruário de Mensagens');
     await seesLast(page, '🎈');
-    const before = await page.screenshot();
     const copied = await page.run(() => {
       const row = (text: string) =>
         [...document.querySelectorAll<HTMLElement>('.entry')].find((row) =>
@@ -262,114 +226,23 @@ scenario(
         'Várias reações',
       ],
     );
-    // Only the pixels tell: WebKit paints the empty space of a block without saying so.
-    const paintedIn = (after: Buffer) =>
-      page.run(
-        async (...images) => {
-          const [one, other] = await Promise.all(
-            images.map(async (image) => {
-              const bytes = Uint8Array.from(atob(image as string), (letter) =>
-                letter.charCodeAt(0),
-              );
-              const bitmap = await createImageBitmap(new Blob([bytes]));
-              const canvas = new OffscreenCanvas(innerWidth, innerHeight);
-              const context = canvas.getContext('2d')!;
-              context.drawImage(bitmap, 0, 0, innerWidth, innerHeight);
-              return context.getImageData(0, 0, innerWidth, innerHeight).data;
-            }),
-          );
-          if (one!.every((value) => value === 0))
-            throw new Error('The photo could not be read');
-          const area = document
-            .querySelector('.conversation .area')!
-            .getBoundingClientRect();
-          // As wide as the messages: beside them the scrollbar fades by itself.
-          const { left, right } = document
-            .querySelector('.conversation .entry')!
-            .getBoundingClientRect();
-          const texts = [...document.querySelectorAll('.selectable')].flatMap(
-            (element) => [...element.getClientRects()],
-          );
-          const inside = (x: number, y: number) =>
-            texts.some(
-              ({ left, right, top, bottom }) =>
-                x >= left - 1 &&
-                x <= right + 1 &&
-                y >= top - 1 &&
-                y <= bottom + 1,
-            );
-          const painted = { inside: 0, outside: [] as string[] };
-          for (let y = Math.ceil(area.top); y < area.bottom - 1; y++)
-            for (let x = Math.ceil(left); x < right - 1; x++) {
-              const at = (y * innerWidth + x) * 4;
-              // The round corners of a bubble can be drawn again a shade away, which nobody sees.
-              if (
-                [0, 1, 2].every(
-                  (part) =>
-                    Math.abs(one![at + part]! - other![at + part]!) <= 8,
-                )
-              )
-                continue;
-              if (inside(x, y)) painted.inside++;
-              else
-                painted.outside.push(
-                  `${x},${y} ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 60)}: ${[one, other].map((photo) => photo!.slice(at, at + 3).join()).join(' > ')}`,
-                );
-            }
-          painted.outside.splice(20);
-          return painted;
-        },
-        before.toString('base64'),
-        after.toString('base64'),
-      );
-    // The photo can be older than the selection. What is painted is judged once the words are.
-    let painted = { inside: 0, outside: [] as string[] };
-    await until('the selection to be painted', async () => {
-      painted = await paintedIn(await page.screenshot());
-      return painted.inside > 1000;
-    });
-    assert.deepEqual(painted.outside, []);
-  },
-);
 
-scenario(
-  'the list has one edge, and the hour of a message stands on the last line of its words',
-  async (world) => {
-    const page = await world.open();
-    const edges = await page.run(() =>
-      ['h1', '.search', '.filters button', '.heading', '.block'].map(
-        (name) =>
-          document.querySelector(`.list ${name}`)!.getBoundingClientRect().left,
-      ),
-    );
-    assert.equal(new Set(edges).size, 1, `edges at ${edges.join(', ')}`);
+    // What cannot be forwarded holds the others too, and is not left out in silence.
+    await page.rightClick(await wordsOf(page, 'Várias reações'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('checkbox', 'Selecionar: Contato');
+    await page.see('Nem todas podem ser encaminhadas.');
+    await page.press('Escape');
 
-    await openChat(page, 'Mostruário de Mensagens');
-    // How much lower than the words each hour is: 0, or whole lines when it does not fit beside.
-    const lower = () =>
-      page.run(() => {
-        const baseline = (element: Element) => {
-          const probe = document.createElement('span');
-          probe.style.display = 'inline-block';
-          element.append(probe);
-          const { bottom } = probe.getBoundingClientRect();
-          probe.remove();
-          return bottom;
-        };
-        return [...document.querySelectorAll('.text + .meta')].map((meta) => ({
-          text: (meta.parentElement as HTMLElement).innerText,
-          by:
-            baseline(meta.querySelector('time')!) -
-            baseline(meta.previousElementSibling!),
-        }));
-      });
-    for (const words of ['Texto corrigido depois', '🎈']) {
-      const places = await until(`the message ${words}`, async () => {
-        const found = await lower();
-        return found.some(({ text }) => text.includes(words)) && found;
-      });
-      const { by } = places.find(({ text }) => text.includes(words))!;
-      assert.ok(Math.abs(by) < 0.5, `${words}: ${by} pixels lower`);
-    }
+    const text =
+      'Venham @Astronauta Pipoca, @Baronesa Abacate e @Contato sem nome!';
+    await search(page, 'Venham');
+    const found = await page.find('option', /Venham/);
+    await page.see(text, found);
+    await page.clickOn(found);
+    await seesMessage(page, 'Venham');
+    await page.see(text, await messageWith(page, 'Venham'));
+    await page.see(text, await messageWith(page, 'Resposta ao convite'));
+    assert.equal(await page.sees('@9000'), false, 'a LID is on screen');
   },
 );

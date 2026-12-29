@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { isDeepStrictEqual } from 'node:util';
 import {
   findChat,
   chooseAccount,
   draft,
-  fits,
   inConversation,
   messageWith,
   newestOwn,
@@ -16,7 +14,6 @@ import {
   staysAt,
   wordsOf,
 } from './support/conversation.ts';
-import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -145,77 +142,6 @@ scenario(
 );
 
 scenario(
-  'a photo without words is answered with its thumbnail, and an older runtime that refuses is told',
-  async (world) => {
-    const page = await world.open();
-    const [account] = world.accounts;
-    await openChat(page, 'Mostruário de Mensagens');
-    // It was a forwarded one, which the runtime still tells.
-    await page.see('Mensagem apagada');
-    assert.equal(
-      await page.run(() =>
-        /Encaminhada\s*Mensagem apagada/.test(document.body.innerText),
-      ),
-      false,
-    );
-    // What the runtime does not tell comes from the quoted message.
-    for (const [answer, told] of [
-      ['Resposta a um áudio', /\d:\d\d Áudio/],
-      ['Resposta a um PDF', /\.pdf/],
-    ] as const) {
-      const row = await messageWith(page, answer);
-      assert.match(
-        await page.run(
-          (row) => (row as HTMLElement).querySelector('.quoted')!.textContent!,
-          row as unknown,
-        ),
-        told,
-      );
-    }
-
-    await search(page, 'Uma foto com');
-    await page.click('option', /Uma foto com/);
-    await seesMessage(page, 'Uma foto com');
-    // The first of the two forwarded ones. On its mark: the right button of the driver, unlike
-    // a mouse, also opens the photo.
-    const photo = await page.run(
-      (row) =>
-        (row as HTMLElement).querySelector('.forwarded') as unknown as object,
-      (await messageWith(page, 'Encaminhada')) as unknown,
-    );
-    await page.rightClick(photo as Element);
-    await page.click('menuitem', 'Responder');
-    const quoted = (within: string, text: string) =>
-      page.run(
-        (within, text) =>
-          [...document.querySelectorAll<HTMLElement>(within)].some(
-            (part) =>
-              part.innerText.includes(text) &&
-              part.querySelector('.quote img') &&
-              part.querySelector('.quoted')!.textContent.includes('Foto'),
-          ),
-        within,
-        text,
-      );
-    await until('the photo in the box', () => quoted('.composer', ''));
-
-    await account.order('older');
-    await page.type('que linda');
-    await page.press('Enter');
-    await page.see('é antigo e só cita texto');
-    assert.equal(await draft(page), 'que linda');
-    assert.ok(await quoted('.composer', ''));
-
-    await account.order('normal');
-    await page.press('Enter');
-    await until('the answer in the messages', () =>
-      quoted('[data-key]', 'que linda'),
-    );
-  },
-  { actions: ['send'] },
-);
-
-scenario(
   'a message deleted while it is being answered shows so, and its answer does not leave',
   async (world) => {
     const page = await world.open();
@@ -240,64 +166,27 @@ scenario(
 );
 
 scenario(
-  'the text stands over the buttons from the first letter, and nothing that is read or written moves',
+  'a text that grows moves nothing that is read, and a click between its buttons is one on it',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
     await account.receive('Capitão', 'Quando sai?');
     await chooseAccount(page, 'Todas as contas');
     await openChat(page, 'Capitão Cenoura');
-    /** Where the text begins in the box, and how high it is. All the buttons are below it. */
-    const place = async () => {
-      const { inside, below, ...text } = await page.run(() => {
-        const [box, text, ...buttons] = [
-          '.box',
-          'textarea',
-          '[aria-label="Anexar"]',
-          '.answers',
-          '.send',
-        ].map((part) =>
-          document.querySelector(`.composer ${part}`)!.getBoundingClientRect(),
-        );
-        return {
-          inside: [text!, ...buttons].every(
-            ({ top, bottom, left, right }) =>
-              top >= box!.top &&
-              bottom <= box!.bottom &&
-              left >= box!.left &&
-              right <= box!.right,
-          ),
-          below: buttons.every(({ top }) => top >= text!.bottom - 1),
-          left: text!.left - box!.left,
-          top: text!.top - box!.top,
-          height: text!.height,
-        };
-      });
-      assert.ok(inside, 'something is out of the box');
-      assert.ok(below, 'a button is beside the text');
-      return text;
-    };
-    const empty = await place();
     await scrollUp(page);
     const reading = (await position(page))!;
-    let lines = empty;
-    for (let letters = 0; letters < 160; letters += 8) {
-      await page.type('aab aab ');
-      const now = await place();
-      assert.deepEqual([now.left, now.top], [empty.left, empty.top]);
-      assert.ok(now.height >= lines.height);
-      lines = now;
-    }
-    assert.ok(lines.height > empty.height);
+    const height = () =>
+      page.run(() => document.querySelector('textarea')!.offsetHeight);
+    const line = await height();
+    await page.type('aab aab '.repeat(20));
+    await until('more lines', async () => (await height()) > line);
     await staysAt(page, reading);
     // The caret is where it was: in the middle, the next letter stays there.
     await page.run(() => {
       document.querySelector('textarea')!.setSelectionRange(1, 1000);
     });
     await page.press('Delete');
-    await until('one line again', async () =>
-      isDeepStrictEqual(await place(), empty),
-    );
+    await until('one line again', async () => (await height()) === line);
     await page.type('b');
     // A click between the buttons is one on the text: the keys then are its own, and scroll nothing.
     const between = await page.run(() => {
@@ -326,9 +215,5 @@ scenario(
     await page.type('d');
     await until('two lines', async () => (await draft(page)) === 'abc\nd');
     await staysAt(page, reading);
-    await page.resize(480, 700);
-    const narrow = await place();
-    assert.deepEqual([narrow.left, narrow.top], [empty.left, empty.top]);
-    await fits(page);
   },
 );

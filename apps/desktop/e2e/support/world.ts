@@ -133,11 +133,6 @@ export class World {
     }
   }
 
-  /** Where the app keeps the chats that were muted. */
-  get muted(): string {
-    return join(this.root, 'muted.json');
-  }
-
   /** Where the app keeps what was chosen in the settings. */
   get preferences(): string {
     return join(this.root, 'preferences.json');
@@ -246,7 +241,9 @@ export class World {
       /fetch failed/,
     );
     this.driver = url;
-    return this.show();
+    this.window = await Page.open(this.driver, app);
+    await this.window.find('option', /./);
+    return this.window;
   }
 
   /**
@@ -272,19 +269,6 @@ echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
 `,
       { mode: 0o755 },
     );
-  }
-
-  private async show(): Promise<Page> {
-    this.window = await Page.open(this.driver, app);
-    await this.window.find('option', /./);
-    return this.window;
-  }
-
-  /** Closes the app and opens it again, with something done in between. */
-  async reopen(meanwhile: () => void): Promise<Page> {
-    await this.window?.close();
-    meanwhile();
-    return this.show();
   }
 
   private settings(stopped: string, alone: boolean): string {

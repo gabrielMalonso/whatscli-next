@@ -154,17 +154,19 @@ scenario(
 );
 
 scenario(
-  'a video does not go back when WebKit tells late that it is there',
+  'a video that went out of sight goes on from where it was',
   async (world) => {
     const page = await world.open();
     await openChat(page, chat);
-    // The app hears of nothing before: neither that it is there nor how far it is.
+    // At first the app hears of nothing: neither that it is there nor how far it is.
     await page.run(() => {
+      document.body.dataset.deaf = '';
       for (const name of ['loadedmetadata', 'timeupdate'])
         addEventListener(
           name,
           (event) => {
-            if (event.isTrusted) event.stopImmediatePropagation();
+            if (event.isTrusted && document.body.dataset.deaf !== undefined)
+              event.stopImmediatePropagation();
           },
           true,
         );
@@ -175,25 +177,17 @@ scenario(
       'the video to play',
       async () => (await played(page, video)) > 1,
     );
+    // WebKit can tell late that it is there, and then it does not go back.
     const [before, after] = await page.run((row) => {
       const video = (row as HTMLElement).querySelector('video')!;
       const before = video.currentTime;
       video.dispatchEvent(new Event('loadedmetadata'));
+      delete document.body.dataset.deaf;
       return [before, video.currentTime] as const;
     }, video as unknown);
     assert.ok(after >= before, `from ${before} to ${after}`);
-  },
-);
-
-scenario(
-  'a video that went out of sight goes on from where it was',
-  async (world) => {
-    const page = await world.open();
-    await openChat(page, chat);
-    const video = await messageWith(page, '0:12 · 200 kB');
-    await page.click('button', /^Tocar o vídeo/, video);
     await until(
-      'the video to play',
+      'the video to go on',
       async () => (await played(page, video)) > 2,
     );
     const region = await page.find('region', 'Mensagens');

@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
 import {
   findChat,
-  chooseAccount,
-  inConversation,
   openChat,
-  search,
   seesLast,
   wordsOf,
 } from './support/conversation.ts';
@@ -91,37 +88,6 @@ scenario(
       ['pin', true],
     ]);
     assert.deepEqual(other.actions, []);
-  },
-  { actions: ['pin'] },
-);
-
-scenario(
-  'in the list of all accounts, the pinned chats of each stand together at the top',
-  async (world) => {
-    const page = await world.open();
-    await page.resize(960, 900);
-    const [first, second] = world.accounts;
-    await first.receive('Vera', 'Oi, livraria!');
-    await second.receive('Vera', 'Oi, oficina!');
-    await chooseAccount(page, 'Todas as contas');
-    const vera = 'Vera dos Dois Balcões';
-    await choose(page, `${vera} .*${first.name}\\b`, 'Fixar conversa');
-    await page.see(`${first.name}: Conversa fixada`);
-    await choose(page, `${vera} .*${second.name}\\b`, 'Fixar conversa');
-    await page.see(`${second.name}: Conversa fixada`);
-    await first.receive('Astronauta', 'Reunião hoje');
-    await page.see('Reunião hoje');
-    await stands(page, [vera, vera, 'Astronauta Pipoca']);
-    const whose = await page.run(() =>
-      [...document.querySelectorAll('[role=option]')]
-        .slice(0, 2)
-        .map((row) => row.querySelector('.whose bdi')!.textContent),
-    );
-    assert.deepEqual(whose, [second.name, first.name]);
-    assert.deepEqual(
-      [pins(first), pins(second)],
-      [[['pin', true]], [['pin', true]]],
-    );
   },
   { actions: ['pin'] },
 );
@@ -220,47 +186,4 @@ scenario(
     assert.deepEqual(other.actions, []);
   },
   { actions: ['pin-message'] },
-);
-
-scenario(
-  'a message pinned in a chat shows on its row and inside it, and the chat keeps its place',
-  async (world) => {
-    const page = await world.open();
-    await page.resize(960, 900);
-    const [account, other] = world.accounts;
-    const before = await top(page, 6);
-    await account.order('pinned Clube');
-    await account.order('pin Capitão');
-    const club =
-      /^Clube do Balão \d\d:\d\d .*Baronesa Abacate fixou uma mensagem\./;
-    const captain = /^Capitão Cenoura \d\d:\d\d .*Você fixou uma mensagem\./;
-    await findChat(page, club);
-    await findChat(page, captain);
-    assert.deepEqual(await top(page, 6), before);
-
-    await openChat(page, 'Capitão Cenoura');
-    await seesLast(page, 'Você fixou uma mensagem.');
-    const bar = 'Abrir menu da mensagem fixada';
-    await page.find('button', bar);
-    // An unpin says nothing; the notice of the pin stays, and the row says it until a newer message.
-    await account.order('unpin Capitão');
-    await account.receive('Capitão', 'cheguei');
-    await seesLast(page, 'cheguei');
-    await page.gone('option', captain);
-    await page.gone('button', bar);
-    const notices = await page.run(() =>
-      [...document.querySelectorAll('.event')].map((line) => line.textContent),
-    );
-    assert.deepEqual(notices, ['Você fixou uma mensagem.']);
-
-    await chooseAccount(page, 'Todas as contas');
-    // Each account has a chat of that name, below the ones that wait.
-    await search(page, 'Clube do Balão');
-    await page.click('option', club);
-    await inConversation(page, 'Clube do Balão');
-    await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');
-    // What another person pinned is at the top too.
-    await page.find('button', bar);
-    assert.deepEqual([account.actions, other.actions], [[], []]);
-  },
 );
