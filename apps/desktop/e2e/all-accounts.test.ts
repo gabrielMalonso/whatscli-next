@@ -3,7 +3,6 @@ import type { Page } from './support/page.ts';
 import {
   chooseAccount,
   draft,
-  findChat,
   inConversation,
   fits,
   lastRow,
@@ -89,53 +88,6 @@ scenario(
 );
 
 scenario(
-  'a file chosen for a person in one account waits there and leaves only from it',
-  async (world) => {
-    const [first, second] = world.accounts;
-    await first.receive('Vera', 'Oi, livraria!');
-    await second.receive('Vera', 'Oi, oficina!');
-    const page = await world.open();
-    // The list says the name of a file that was sent too.
-    const hers = () => page.find('region', vera);
-    await chooseAccount(page, all);
-    await openHers(page, second.name);
-    await choose(page, 'Escolher: Documento', ['conserto.txt']);
-    await page.find('button', 'Tirar conserto.txt');
-    await fits(page);
-
-    // The same person in the other account has no file waiting.
-    await openHers(page, first.name);
-    assert.equal(await page.sees('conserto', await hers()), false);
-    assert.deepEqual(await page.all('button', 'Enviar'), []);
-
-    await openHers(page, second.name);
-    await page.see('conserto', await hers());
-    await page.click('button', 'Enviar');
-    await until('the file to leave', () => second.actions.length === 1);
-    await page.gone('button', 'Enviar');
-    assert.deepEqual(
-      second.actions.map(({ command, jid, fileName, expectAccount }) => [
-        command,
-        jid,
-        fileName,
-        expectAccount,
-      ]),
-      [['send-media', jid, 'conserto.txt', '12025550150']],
-    );
-    // Answered, her chat goes below everyone who waits, where the list may not draw it yet.
-    await findChat(
-      page,
-      new RegExp(`^${vera} .*conserto\\.txt.*${second.name}\\b`),
-    );
-    await openHers(page, first.name);
-    assert.equal(await page.sees('conserto', await hers()), false);
-    assert.deepEqual(first.actions, []);
-    assert.equal(second.actions.length, 1);
-  },
-  { actions: ['send-media'] },
-);
-
-scenario(
   'an account that goes away in the middle of a send hides nothing of the others',
   async (world) => {
     const [first, second] = world.accounts;
@@ -195,6 +147,14 @@ scenario(
     second.holdAnswersTo('send-media', 1);
     await choose(page, 'Escolher: Documento', ['conserto.txt', 'recibo.txt']);
     await page.find('button', 'Tirar recibo.txt');
+    // The same person in the other account has no file waiting.
+    await openHers(page, first.name);
+    assert.equal(
+      await page.sees('conserto', await page.find('region', vera)),
+      false,
+    );
+    assert.deepEqual(await page.all('button', 'Enviar'), []);
+    await openHers(page, second.name);
     await page.click('button', 'Enviar');
     const repair = await messageWith(page, 'conserto');
     const receipt = await messageWith(page, 'recibo');
@@ -247,6 +207,10 @@ scenario(
     );
     await page.see('Não enviada:', await messageWith(page, 'recibo'));
     assert.deepEqual(names(second), hung);
+    assert.partialDeepStrictEqual(second.actions[0], {
+      jid,
+      expectAccount: '12025550150',
+    });
     assert.deepEqual(names(first), [['send-media', 'livro.txt']]);
     await openHers(page, first.name);
     for (const name of ['conserto', 'recibo'])
@@ -309,9 +273,3 @@ scenario(
     assert.deepEqual([opened(first), opened(second)], [false, true]);
   },
 );
-
-scenario('one account alone has no list of all', async (world) => {
-  const page = await world.open({ alone: true });
-  await page.find('button', new RegExp(`^${world.accounts[0].name}`));
-  assert.deepEqual(await page.all('button', new RegExp(all)), []);
-});

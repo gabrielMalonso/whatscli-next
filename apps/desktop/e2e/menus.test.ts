@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import {
   findChat,
+  inConversation,
   draft,
   lastRow,
   newestOwn,
@@ -265,15 +266,6 @@ scenario(
         ),
       );
     });
-    // They come with the next frame, and before it Tab would pass them by.
-    await until('its buttons', () =>
-      page.run(
-        () =>
-          document
-            .querySelector('.row.active .acts button')
-            ?.checkVisibility({ visibilityProperty: true }) === true,
-      ),
-    );
     // After "Adiar" and "Marcar como lida".
     for (let count = 0; count < 3; count++) await page.press('Tab');
     await page.press('Enter');
@@ -283,6 +275,24 @@ scenario(
     await page.click('button', 'Arquivadas');
     await page.clickOn(await button('Desarquivar'));
     await page.see('Conversa desarquivada');
+
+    // The last row, which was not drawn yet, comes whole to the screen.
+    await page.click('button', 'Tudo');
+    await findChat(page, /^Dona Marmota/);
+    await page.run(() =>
+      document.querySelector<HTMLElement>('#chats')!.focus(),
+    );
+    await page.press('End');
+    await until('the last row', () =>
+      page.run(() => {
+        const box = document.querySelector('#chats')!.getBoundingClientRect();
+        const active = document.querySelector('.row.active');
+        if (!active || active.closest('.block')?.nextElementSibling)
+          return false;
+        const { top, bottom } = active.getBoundingClientRect();
+        return top >= box.top - 1 && bottom <= box.bottom + 1;
+      }),
+    );
     assert.deepEqual(
       account.actions.map(({ command, value }) => [command, value]),
       [
@@ -574,12 +584,22 @@ scenario(
     assert.ok(await starred('Guarde isto'));
     assert.deepEqual(stars(), [true, true, false, false, true, true]);
 
+    // The list of the starred ones leads to each in its chat.
+    await openChat(page, 'Dona Marmota');
+    await page.click('button', 'Mais opções');
+    await page.click('menuitem', 'Mensagens favoritas');
+    await page.click('option', /^Capitão Cenoura .*Guarde isto/);
+    await inConversation(page, 'Capitão Cenoura');
+    await page.click('button', 'Voltar às conversas');
+
     // Nobody knows whether the server took the star out, so it stays.
     await account.order('uncertain');
     await page.rightClick(await wordsOf(page, 'Guarde isto'));
     await page.click('menuitem', 'Desfavoritar');
     await page.see('Sem confirmação ao desfavoritar.');
     assert.ok(await starred('Guarde isto'));
+    // It stays until then, over the list.
+    await page.click('button', 'Fechar');
 
     // Its star goes with a message that is deleted for everyone.
     await account.order('normal');

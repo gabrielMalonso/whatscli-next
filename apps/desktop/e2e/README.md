@@ -1,6 +1,12 @@
 # End-to-end tests
 
-They open the built app on a virtual screen, over the [fictional server](../crates/fictional-server), and use it as a person does: click, type, scroll and resize. They are for what unit tests cannot see: places, sizes, focus, and what really reaches a runtime. Keep them few, each one a whole path.
+They open the built app on a virtual screen, over the [fictional server](../crates/fictional-server), and use it as a person does: click, type, scroll and resize. Keep them few, each one a whole path. One earns its place when a break would do harm and no unit test can see it:
+
+- what reaches a runtime: once, from the right account, to the right person, and never by surprise;
+- what the person wrote or was reading: no draft is lost, and the messages being read do not move;
+- the keyboard, the smallest window, and what WebKit alone does with audio, video, files and focus.
+
+Colors, animations, the place of a part to the pixel and the order of small things are not tested here, unless something would be covered or out of reach: they change with taste, and the owner sees them. A rule that can be told apart from the screen goes in a unit test. Before a new scenario, look for one that already takes that path.
 
 ```sh
 pnpm e2e:build           # the app and the fictional server, after each change to either

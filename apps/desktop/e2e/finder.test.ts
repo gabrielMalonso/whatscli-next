@@ -7,7 +7,7 @@ import {
   openChat,
   seesMessage,
 } from './support/conversation.ts';
-import type { Element, Page } from './support/page.ts';
+import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -187,62 +187,4 @@ scenario(
     );
   },
   { actions: ['mark-read', 'archive'] },
-);
-
-scenario(
-  'the scrollbar of the list is not drawn over a window or a menu',
-  async (world) => {
-    const page = await world.open();
-    await page.resize(1000, 700);
-    /** What the bar changes on its own column, inside this element. */
-    const bar = async (over: string) => {
-      const box = await page.run((over) => {
-        const list = document.querySelector('.rows')!.getBoundingClientRect();
-        const { top, bottom } = document
-          .querySelector(over)!
-          .getBoundingClientRect();
-        // Clear of the corners.
-        return [
-          Math.floor(list.right) - 7,
-          Math.ceil(Math.max(top, list.top)) + 20,
-          Math.floor(list.right),
-          Math.floor(Math.min(bottom, list.bottom)) - 20,
-        ] as [number, number, number, number];
-      }, over);
-      const shot = async (hidden: boolean) => {
-        // It shows only for a moment after a scroll.
-        await until('the bar of the list', () =>
-          page.run((hidden) => {
-            const rows = document.querySelector('.rows')!;
-            rows.dispatchEvent(new Event('scroll'));
-            const bar = rows.parentElement!.querySelector<HTMLElement>(
-              ':scope > scroll-bar',
-            );
-            if (bar) bar.style.visibility = hidden ? 'hidden' : '';
-            return !!bar && getComputedStyle(bar).opacity === '1';
-          }, hidden),
-        );
-        await page.drawn();
-        return page.screenshot();
-      };
-      const shown = await shot(false);
-      return page.changed(shown, await shot(true), box);
-    };
-    assert.ok((await bar('.rows')) > 0, 'the list has a bar');
-    const window = await openFinder(page);
-    // Its rows do not change any more.
-    await page.find('option', /^Capitão Cenoura/, window);
-    assert.equal(await bar('.finder'), 0);
-    await page.press('Escape');
-    await page.gone('dialog', name);
-    // By the end of the row, so that the menu goes past the bar, but not on its buttons: the
-    // driver sends a click of the left button with that of the right one, which no mouse does.
-    await page.rightClick(
-      await page.run(
-        () => document.querySelector('.row .wait') as unknown as Element,
-      ),
-    );
-    await page.find('menuitem', 'Arquivar');
-    assert.equal(await bar('.menu'), 0);
-  },
 );

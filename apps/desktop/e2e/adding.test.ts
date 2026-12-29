@@ -8,6 +8,9 @@ scenario('an account comes in by its QR, or by its number', async (world) => {
   const page = await world.open({ alone: true });
   const [first, second] = world.accounts;
   const newcomer = world.newcomer;
+  // One account alone has no list of all.
+  await page.find('button', new RegExp(`^${first.name}`));
+  assert.deepEqual(await page.all('button', /^Todas as contas/), []);
 
   // Given up, nothing stays on and nothing is listed.
   await page.click('button', 'Configurações');

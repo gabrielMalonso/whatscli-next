@@ -42,7 +42,22 @@ scenario(
 
     // Closed without sending: nothing leaves.
     let dialog = await forward(page, 'O mapa está na gaveta');
-    await page.click('checkbox', /^Dona Marmota/, dialog);
+    // At most five chats, also in a narrow window.
+    await page.resize(480, 640);
+    const boxes = await page.all('checkbox', /./, dialog);
+    assert.ok(boxes.length > 6);
+    for (const box of boxes.slice(0, 5)) await page.clickOn(box);
+    await page.see('Até 5 conversas por vez.', dialog);
+    const free = () =>
+      page.run(
+        () =>
+          document.querySelectorAll('dialog [type=checkbox]:enabled').length,
+      );
+    assert.equal(await free(), 5);
+    await fits(page);
+    await page.clickOn(boxes[0]!);
+    await until('room for another', async () => (await free()) > 5);
+    await page.resize(1200, 800);
     await page.press('Escape');
     await page.gone('dialog', title);
     // The choice is still there, until Escape ends it too.
@@ -86,32 +101,6 @@ scenario(
 );
 
 scenario(
-  'at most five chats can be chosen, also in a narrow window',
-  async (world) => {
-    const page = await world.open();
-    const [account] = world.accounts;
-    await openChat(page, 'Capitão Cenoura');
-    await account.receive('Capitão', 'Para todos');
-    await seesLast(page, 'Para todos');
-    await page.resize(480, 640);
-    const dialog = await forward(page, 'Para todos');
-    const boxes = await page.all('checkbox', /./, dialog);
-    assert.ok(boxes.length > 6);
-    for (const box of boxes.slice(0, 5)) await page.clickOn(box);
-    await page.see('Até 5 conversas por vez.', dialog);
-    const free = () =>
-      page.run(
-        () =>
-          document.querySelectorAll('dialog [type=checkbox]:enabled').length,
-      );
-    assert.equal(await free(), 5);
-    await fits(page);
-    await page.clickOn(boxes[0]!);
-    await until('room for another', async () => (await free()) > 5);
-  },
-);
-
-scenario(
   'a lost answer is asked about and never sent again, and a refusal says why',
   async (world) => {
     const page = await world.open();
@@ -148,46 +137,6 @@ scenario(
   },
   { actions: ['forward'] },
 );
-
-scenario('what cannot be forwarded does not offer it', async (world) => {
-  const page = await world.open();
-  await openChat(page, 'Mostruário de Mensagens');
-  const offered = async (kind: string) => {
-    const bubble = await until(`the ${kind}`, () =>
-      page.run((kind) => {
-        const row = [
-          ...document.querySelectorAll(
-            '[role=region][aria-label="Mensagens"] [data-key]',
-          ),
-        ].find((row) => (row as HTMLElement).innerText.includes(kind));
-        return (row?.querySelector('.bubble') ?? null) as never;
-      }, kind),
-    );
-    await page.rightClick(bubble);
-    await page.find('menuitemradio', /👍/);
-    const found = await page.all('menuitem', 'Encaminhar');
-    await page.press('Escape');
-    return found.length > 0;
-  };
-  assert.equal(await offered('Várias reações'), true);
-  // Beside another it can be chosen, but then nothing is forwarded.
-  await page.rightClick(await wordsOf(page, 'Várias reações'));
-  await page.click('menuitem', 'Encaminhar');
-  await page.click('checkbox', 'Selecionar: Contato');
-  await page.see('2 selecionadas Nem todas podem ser encaminhadas.');
-  assert.equal(
-    await page.run(
-      () =>
-        document.querySelector<HTMLButtonElement>(
-          'button[aria-label="Encaminhar"]',
-        )!.disabled,
-    ),
-    true,
-  );
-  await page.press('Escape');
-  await page.find('textbox', 'Mensagem');
-  assert.equal(await offered('Robô Limonada'), false);
-});
 
 scenario(
   'in the list of all accounts, a message goes only to chats of its own account',

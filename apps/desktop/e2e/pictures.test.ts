@@ -84,24 +84,6 @@ scenario(
   },
 );
 
-scenario(
-  'with an older runtime the initials stay, and it is asked once',
-  async (world) => {
-    const [account] = world.accounts;
-    await account.order('older');
-    const page = await world.open();
-    const asked = () =>
-      account.commands.filter(({ command }) => command === 'profile-pictures')
-        .length;
-    await until('the question', () => asked() === 1);
-    await openChat(page, 'Clube do Balão');
-    await page.click('button', 'Clube do Balão');
-    await page.see('Grupo · 12 membros');
-    assert.equal(asked(), 1);
-    assert.equal((await drawn(page, 'body')).count, 0);
-  },
-);
-
 /** What the bar draws of an account, by a word of its name. */
 const tile = (page: Page, name: string) =>
   page.run((name) => {

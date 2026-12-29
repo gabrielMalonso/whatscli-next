@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import {
   findChat,
+  fits,
   chooseAccount,
   draft,
-  fits,
   openChat,
   position,
   scrollUp,
@@ -153,171 +153,6 @@ scenario(
   },
 );
 
-/** The color that a part of the screen has, as it is drawn. */
-const paint = (page: Page, selector: string): Promise<string> =>
-  page.run(
-    (selector) =>
-      getComputedStyle(document.querySelector(selector)!).backgroundColor,
-    selector,
-  );
-
-/** The color that a part of the screen has for its own things. */
-const mainOf = (page: Page, selector: string): Promise<string | null> =>
-  page.run((selector) => {
-    const probe = document.createElement('i');
-    probe.style.color = 'var(--main)';
-    document.querySelector(selector)?.append(probe);
-    const { color } = getComputedStyle(probe);
-    probe.remove();
-    return color || null;
-  }, selector);
-
-scenario(
-  'each account has its color, and in "Todas" the open chat has that of its account',
-  async (world) => {
-    const [first, second] = world.accounts;
-    await first.receive('Vera', 'Oi, livraria!');
-    await second.receive('Vera', 'Oi, oficina!');
-    // One color is of an account that the app does not have.
-    writeFileSync(
-      world.preferences,
-      JSON.stringify({ color: 'green', colors: { '12025550177': 'sand' } }),
-      { mode: 0o600 },
-    );
-    const page = await world.open();
-    await page.resize(1100, 900);
-    const [green, pink, violet] = [
-      'rgb(33, 192, 99)',
-      'rgb(244, 114, 168)',
-      'rgb(167, 139, 250)',
-    ];
-    const choose = async (name: string, color: string) => {
-      const settings = await page.find('dialog', 'Configurações');
-      await page.click('button', new RegExp(`^${name}`), settings);
-      const colors = await page.find('radiogroup', `Cor de ${name}`);
-      await page.click('radio', color, colors);
-    };
-    await page.click('button', 'Configurações');
-    await page.click('button', 'Contas');
-    await choose(first.name, 'Rosa');
-    await choose(second.name, 'Violeta');
-    await until('both to be kept', () => {
-      try {
-        const { colors } = JSON.parse(
-          readFileSync(world.preferences, 'utf8'),
-        ) as { colors: Record<string, string> };
-        return Object.values(colors).sort().join() === 'pink,sand,violet';
-      } catch {
-        return false;
-      }
-    });
-    await page.press('Escape');
-
-    // The whole app has the color of the account, from the moment it is chosen.
-    await openChat(page, 'Clube do Balão');
-    assert.equal(await mainOf(page, '.conversation'), pink);
-    const at = await page.run(async (name) => {
-      const button = [
-        ...document.querySelectorAll<HTMLElement>('.account'),
-      ].find(({ title }) => title.startsWith(name))!;
-      button.click();
-      // What React does before anything is drawn.
-      await Promise.resolve();
-      const { backgroundColor } = getComputedStyle(
-        document.querySelector('.filters [aria-pressed=true]')!,
-      );
-      const { outlineColor } = getComputedStyle(button.querySelector('.tile')!);
-      return { backgroundColor, outlineColor };
-    }, second.name);
-    assert.equal(at.outlineColor, violet);
-    const chosen = at.backgroundColor;
-
-    // All of them: the color of the app, but in the open chat and what opens over it.
-    await chooseAccount(page, 'Todas as contas');
-    await until(
-      'the color of the app',
-      async () =>
-        (await paint(page, '.filters [aria-pressed=true]')) !== chosen,
-    );
-    const ofApp = await paint(page, '.filters [aria-pressed=true]');
-    assert.equal(await paint(page, '.account-all .unread'), green);
-    for (const [{ name }, color] of [
-      [first, pink],
-      [second, violet],
-    ] as const) {
-      await page.click(
-        'option',
-        new RegExp(`^Vera dos Dois Balcões .*${name}\\b`),
-      );
-      await until(
-        `the color of ${name}`,
-        async () => (await mainOf(page, '.conversation')) === color,
-      );
-      assert.notEqual(await paint(page, '.row[aria-selected=true]'), ofApp);
-      assert.equal(await paint(page, '.filters [aria-pressed=true]'), ofApp);
-      await page.click('button', 'Anexar');
-      await page.find('menuitem', /./);
-      assert.equal(await mainOf(page, '.menu'), color);
-      await page.press('Escape');
-    }
-    assert.equal(await paint(page, '.row[aria-selected=true]'), chosen);
-
-    // Back to the color of the app, which it then follows.
-    await page.click('button', 'Configurações');
-    await page.click('button', 'Contas');
-    await choose(second.name, 'Igual a Todas');
-    await page.press('Escape');
-    await until(
-      'the color of the app in the chat',
-      async () => (await mainOf(page, '.conversation')) === green,
-    );
-  },
-);
-
-scenario(
-  'an account alone has the color of the app, and one line to choose it',
-  async (world) => {
-    const [{ number }] = world.accounts;
-    writeFileSync(
-      world.preferences,
-      JSON.stringify({ colors: { [number.replace(/\D/g, '')]: 'pink' } }),
-      { mode: 0o600 },
-    );
-    const page = await world.open({ alone: true });
-    await page.click('button', 'Configurações');
-    await page.find('radiogroup', 'Cor do app');
-    assert.equal((await page.all('radio', 'Rosa')).length, 1);
-    await page.click('radio', 'Violeta');
-    await until(
-      'the app to be violet',
-      async () =>
-        (await page.run(() =>
-          document.documentElement.style.getPropertyValue('--main'),
-        )) === 'var(--choice-violet)',
-    );
-  },
-);
-
-scenario(
-  'in the smallest window, the settings show the sections or one of them',
-  async (world) => {
-    const page = await world.open();
-    await page.resize(480, 640);
-    await page.click('button', 'Configurações');
-    await page.find('button', 'Atalhos');
-    assert.deepEqual(await page.all('region', 'Aparência'), []);
-    await fits(page);
-    await page.click('button', 'Notificações');
-    await page.find('region', 'Notificações');
-    assert.deepEqual(await page.all('button', 'Atalhos'), []);
-    await fits(page);
-    await page.click('button', 'Voltar');
-    await page.find('button', 'Atalhos');
-    await page.press('Escape');
-    await page.find('option', /./);
-  },
-);
-
 scenario(
   'the settings of the sound listen only while they are on screen, and keep the microphone by its name',
   async (world) => {
@@ -423,7 +258,10 @@ scenario(
     await page.click('button', 'Áudio');
     await until('it to listen again', async () => (await live()) === 1);
     await page.resize(480, 640);
+    await fits(page);
     await page.click('button', 'Voltar');
+    await page.find('button', 'Atalhos');
+    await fits(page);
     await until('nothing to listen', async () => (await live()) === 0);
   },
 );
