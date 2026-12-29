@@ -216,11 +216,15 @@
 
 /*
  * macOS draws the buttons of the window over the page, but not in full screen. The Rust side says
- * so with this class. Their place is in tauri.conf.json, in the middle of the bar of accounts, which
- * is wider here (owner, 2026-12-29).
+ * both with these classes. The place of the buttons is in tauri.conf.json, in the middle of the bar
+ * of accounts, which is wider on macOS, also in full screen: the list keeps its width (owner,
+ * 2026-12-29).
  */
-:root.window-buttons {
+:root.macos {
   --accounts-width: 80px;
+}
+
+:root.window-buttons {
   --buttons-width: var(--accounts-width);
   --buttons-height: 40px;
 }

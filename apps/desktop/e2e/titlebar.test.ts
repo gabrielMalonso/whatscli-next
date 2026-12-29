@@ -13,7 +13,9 @@ import { until } from './support/until.ts';
 /** As the Rust side does on macOS, where the system draws the buttons of the window over the page. */
 const showButtons = (page: Page, over: boolean) =>
   page.run((over) => {
-    document.documentElement.classList.toggle('window-buttons', over);
+    const { classList } = document.documentElement;
+    classList.add('macos');
+    classList.toggle('window-buttons', over);
   }, over);
 
 /** What is written or can be clicked where the buttons of the window are: 80 by 40 px. */
@@ -47,7 +49,7 @@ const sizes = [
 ] as const;
 
 scenario(
-  'on macOS, nothing is under the buttons of the window, and full screen gives their place back',
+  'on macOS, nothing is under the buttons of the window, and full screen takes only their place away',
   async (world) => {
     const [account] = world.accounts;
     await account.receive('Clube', 'Quem vem?');
@@ -125,8 +127,13 @@ scenario(
     await clear('the notice of closing');
     answer();
 
+    // Full screen.
+    const width = () =>
+      page.run(() => document.querySelector<HTMLElement>('.list')!.offsetWidth);
+    const before = await width();
     await showButtons(page, false);
     assert.equal(await firstTop(), system);
+    assert.equal(await width(), before);
   },
   { actions: ['send'] },
 );
@@ -167,7 +174,7 @@ scenario(
     await page.find('region', 'Dados do contato');
     await page.click('button', 'Fechar painel');
 
-    // With the title bar of the system, as on Linux, the page never takes it.
+    // Without the buttons, as in full screen and on Linux, the page never takes it.
     await showButtons(page, false);
     assert.equal(await press(40), false);
     await page.find('region', 'Dados do contato');

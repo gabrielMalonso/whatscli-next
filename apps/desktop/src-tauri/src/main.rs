@@ -586,7 +586,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     // Before anything is drawn, so nothing moves.
     #[cfg(target_os = "macos")]
-    let window = window.initialization_script(say_buttons(true));
+    let window = window
+        .initialization_script("document.documentElement.classList.add('macos')")
+        .initialization_script(say_buttons(true));
     window
         // The window shows only the app itself, wherever a link points.
         .on_navigation(move |url| {
