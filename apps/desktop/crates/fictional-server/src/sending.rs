@@ -398,6 +398,11 @@ impl World {
         }
         let jid = request["jid"].as_str().unwrap_or_default();
         let chat = self.chats.iter().find(|chat| chat.jid == jid)?;
+        // The account is known without its device, and an own message needs no author.
+        let named = request["quote"]["participant"].as_str().unwrap_or_default();
+        if request["quote"]["fromMe"] == true && named.contains(':') {
+            return None;
+        }
         let quoted = chat.messages.iter().find(|row| {
             row["id"] == request["quote"]["id"] && row["fromMe"] == request["quote"]["fromMe"]
         });
@@ -440,7 +445,10 @@ impl World {
 
     pub(crate) fn list_sent(&mut self, to: &str, number: &str, mut content: Value) {
         content["status"] = json!(1);
-        let author = to.ends_with("@g.us").then(|| pn(self.base));
+        // As the SDK keeps what it sent to a group: with the device.
+        let author = to
+            .ends_with("@g.us")
+            .then(|| pn(self.base).replace('@', ":1@"));
         let sent = message(to, number, true, author, now(), content);
         if let Some(chat) = self.chats.iter_mut().find(|chat| chat.jid == to) {
             chat.messages.insert(0, sent);

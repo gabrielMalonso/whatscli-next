@@ -626,9 +626,14 @@ impl World {
     /// The `index`-th message of a chat: mostly text, with one of each kind now and then.
     fn message(&self, jid: &str, index: usize, at: u64, before: &[Value]) -> Value {
         let own = index % 3 == 1;
-        let author = jid
-            .ends_with("@g.us")
-            .then(|| pn(self.base + if own { 0 } else { 1 + index as u32 % 7 }));
+        let author = jid.ends_with("@g.us").then(|| {
+            if own {
+                // As the phone's own messages come to a group.
+                format!("9000{}000@lid", self.base)
+            } else {
+                pn(self.base + 1 + index as u32 % 7)
+            }
+        });
         let content = match index % 17 {
             4 => {
                 let mut photo = if index.is_multiple_of(2) {

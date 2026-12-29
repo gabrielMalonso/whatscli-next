@@ -207,7 +207,7 @@ scenario(
     const selected = () => page.run(() => getSelection()!.toString().trim());
     assert.notEqual(await selected(), '');
     assert.deepEqual(await page.all('group', /^Respondendo a/), []);
-    for (const own of [true, false]) {
+    for (const own of [false, true]) {
       const { x, y } = await line(own);
       await page.clickAt(x, y, 2);
       await page.find('group', own ? /a Você$/ : /^Respondendo a (?!Você)/);
@@ -216,7 +216,7 @@ scenario(
     }
     await page.type(' o mapa');
     assert.equal(await draft(page), 'guarde o mapa');
-    const { key } = await line(false);
+    const { key } = await line(true);
     await page.press('Enter');
     await until('the answer to leave', () => account.actions.length === 1);
     const { quote, text } = account.actions[0] as unknown as {
