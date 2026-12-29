@@ -15,6 +15,7 @@ import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
 import {
   ackWait,
+  eventsWait,
   exactMessage,
   integer,
   queuedAnswer,
@@ -124,7 +125,14 @@ export type Command =
   | { command: 'profile-pictures'; jids: string[] }
   /** `members` also tells who is in it. */
   | { command: 'group'; jid: string; members?: true }
-  | { command: 'events'; after: number; tail?: number; kind?: string }
+  | {
+      command: 'events';
+      after: number;
+      tail?: number;
+      kind?: string;
+      /** Over the socket only: with nothing to answer yet, how long to wait for it. */
+      waitMs?: number;
+    }
   | { command: 'request'; key: string }
   | { command: 'backup'; path: string; withMedia?: boolean }
   | { command: 'media'; action: 'status' | 'on' | 'off' }
@@ -499,6 +507,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         after: integer(value.after ?? 0, 0, Number.MAX_SAFE_INTEGER),
         ...(tail === undefined ? {} : { tail }),
         ...(kind === undefined ? {} : { kind }),
+        ...eventsWait(value),
       };
     }
     case 'request':

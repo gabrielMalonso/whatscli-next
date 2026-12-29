@@ -4,11 +4,13 @@ import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import { groupView } from './group-view.js';
 import {
   CLIENT_VERSION_REJECTED,
+  disconnectCode,
   disconnectReason,
   HANDSHAKE_TIMEOUT_MS,
   issueOrigin,
   reconnectDelay,
   retryDelay,
+  transportClosed,
 } from './health.js';
 import { writeDiagnostic } from './diagnostics.js';
 import type { LogValue } from './diagnostics.js';
@@ -32,11 +34,16 @@ import { appStateEvidence } from './runtime-app-state.js';
 import { recordChatEvents } from './runtime-chat-events.js';
 import { chatWrites } from './runtime-writes.js';
 import { ackWaits } from './runtime-ack-waits.js';
+import { eventWaits } from './runtime-event-waits.js';
 import { issueHistory } from './runtime-issues.js';
 import { sdkLogger } from './runtime-sdk-log.js';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
-import { commandFields, resultFields } from './observability-context.js';
+import {
+  commandFields,
+  resultFields,
+  timing,
+} from './observability-context.js';
 import { observeProcess } from './observability-runtime.js';
 import { CommandError, errorResponse } from './errors.js';
 import { createBackup } from './backup.js';
@@ -57,7 +64,7 @@ import {
 } from './protocol-signals.js';
 import type { FrameSink } from './frame-census.js';
 
-import { ackWaitOf, object } from './protocol.js';
+import { ackWaitOf } from './protocol.js';
 import type { Command } from './protocol.js';
 
 // pnpm build stamps this literal into the emitted runtime, never a separate mutable sidecar.
@@ -159,7 +166,9 @@ export function createRuntime(
     keep: Boolean(options.keepMedia),
     io: typeof options.keepMedia === 'object' ? options.keepMedia : undefined,
   });
-  const readReceipts = new ReadReceiptsSetting();
+  const readReceipts = new ReadReceiptsSetting(() =>
+    note('read-receipts-setting', {}),
+  );
   let started = false;
   let owner: object | undefined;
   let cancelTimer: (() => void) | undefined;
@@ -324,6 +333,7 @@ export function createRuntime(
     clock,
     interrupted: () => stopped || connection !== 'open',
   });
+  const journal = eventWaits({ store, clock });
   const { issues, issue, issueActive, issueDetail } = issueHistory({
     store,
     clock,
@@ -341,6 +351,24 @@ export function createRuntime(
     stopped: () => stopped,
     frames: options.frameCensus,
   });
+  /** What the SDK does not tell of, so that who follows the journal hears it too. */
+  function note(kind: string, value: object): void {
+    if (stopped) return;
+    try {
+      store.event(kind, value);
+    } catch {
+      fatal();
+    }
+  }
+  function noteConnection(disconnectCode: number | null, reason?: string) {
+    note('connection', {
+      ...FOLLOWS_PLAYS,
+      connection,
+      receivedPendingNotifications,
+      disconnectCode,
+      ...(reason ? { reason } : {}),
+    });
+  }
   function interrupt(reason: ReceiveInterruption['reason']): void {
     lastInterruption = { at: clock.now(), reason };
     try {
@@ -420,17 +448,7 @@ export function createRuntime(
     owner = undefined;
     receivedPendingNotifications = false;
     connection = 'close';
-    try {
-      store.event('connection', {
-        ...FOLLOWS_PLAYS,
-        connection,
-        receivedPendingNotifications,
-        disconnectCode: null,
-        reason: 'handshake-timeout',
-      });
-    } catch {
-      fatal();
-    }
+    noteConnection(null, 'handshake-timeout');
     interrupt('connection-closed');
     scheduleRetry('handshake-timeout', null, retryDelay(attempts));
     logConnection(null);
@@ -736,12 +754,7 @@ export function createRuntime(
           stopOfflineWatch();
         }
         if (update.connection) connection = update.connection;
-        store.event('connection', {
-          ...FOLLOWS_PLAYS,
-          connection,
-          receivedPendingNotifications,
-          disconnectCode: disconnectCode(update.lastDisconnect?.error) ?? null,
-        });
+        noteConnection(disconnectCode(update.lastDisconnect?.error) ?? null);
         if (update.connection === 'open') {
           qr = undefined;
           attempts = 0;
@@ -990,7 +1003,7 @@ export function createRuntime(
       case 'profile-pictures':
         return media.pictures.ask(command.jids);
       case 'events':
-        return store.events(command.after, command);
+        return journal.answer(command, state);
       case 'request':
         return store.request(command.key) ?? null;
       case 'pair-qr':
@@ -1103,6 +1116,7 @@ export function createRuntime(
         nextRetryAt: null,
       });
       interrupt('manual-reconnect');
+      noteConnection(null, 'manual-reconnect');
     }
     replacing = (async () => {
       try {
@@ -1132,6 +1146,7 @@ export function createRuntime(
     stopped = true;
     media.stop();
     changes.stop();
+    journal.stop();
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({
@@ -1204,7 +1219,7 @@ export function createRuntime(
           ...('key' in command && command.command !== 'request'
             ? { invoked: state.invoked, replay: state.replay }
             : {}),
-          durationMs: performance.now() - started,
+          ...timing(started, state.envelope?.waitedMs),
           code,
           ok: code === 'OK',
           connection,
@@ -1280,21 +1295,4 @@ export function createRuntime(
       return closing;
     },
   };
-}
-
-function transportClosed(ws: WASocket['ws']): Promise<void> {
-  if (ws.isClosed) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    ws.once('close', resolve);
-  });
-}
-
-function disconnectCode(error: unknown): number | undefined {
-  if (!error || typeof error !== 'object' || !('output' in error))
-    return undefined;
-  const output = object(error.output);
-  return typeof output.statusCode === 'number' &&
-    Number.isSafeInteger(output.statusCode)
-    ? output.statusCode
-    : undefined;
 }

@@ -17,6 +17,7 @@ import { FRAME_CENSUS_ENV } from './frame-census.js';
 import { CommandError, errorResponse, errorSummary } from './errors.js';
 import { obsCode } from './observability.js';
 import type { ObsFields } from './observability.js';
+import { timing } from './observability-context.js';
 
 /** A client that neither reads nor writes for this long is disconnected. */
 const IDLE_CLIENT_MS = 150_000;
@@ -132,7 +133,7 @@ export async function runDaemon(
           meta.parsed ? 'transport' : 'parser',
           {
             ...meta.fields,
-            durationMs: performance.now() - started,
+            ...timing(started, meta.fields.waitedMs),
             requestBytes: client.bytesRead,
             responseBytes,
             ok: value.ok === true,

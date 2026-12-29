@@ -61,6 +61,15 @@ export function resultFields(
   return fields;
 }
 
+/** How long a request took, without the time it waited on purpose, which is told apart. */
+export function timing(started: number, waited: unknown): ObsFields {
+  const waitedMs = typeof waited === 'number' ? waited : undefined;
+  return {
+    durationMs: performance.now() - started - (waitedMs ?? 0),
+    waitedMs,
+  };
+}
+
 /** The existing opaque wire id carries a command root and a distinct physical attempt.
  * Arbitrary external ids are HMACed, never copied, and have no claimed CLI parent.
  */

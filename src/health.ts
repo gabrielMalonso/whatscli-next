@@ -1,4 +1,6 @@
 import { DisconnectReason } from 'baileys';
+import type { WASocket } from 'baileys';
+import { record } from './request-fields.js';
 
 export function diagnosticIssue(message: string): string | undefined {
   if (/failed to sync|blocked on missing key/i.test(message))
@@ -178,4 +180,17 @@ const ORIGINS: Record<string, IssueOrigin> = {
 /** The likely origin of an issue code or recovery reason; `unknown` when unmapped. */
 export function issueOrigin(code: string | null | undefined): IssueOrigin {
   return code && Object.hasOwn(ORIGINS, code) ? ORIGINS[code]! : 'unknown';
+}
+
+/** The status code of an error of the SDK, if it has one. */
+export function disconnectCode(error: unknown): number | undefined {
+  const statusCode = record(record(error)?.output)?.statusCode;
+  return Number.isSafeInteger(statusCode) ? Number(statusCode) : undefined;
+}
+
+export function transportClosed(ws: WASocket['ws']): Promise<void> {
+  if (ws.isClosed) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    ws.once('close', resolve);
+  });
 }

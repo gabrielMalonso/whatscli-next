@@ -248,18 +248,16 @@ export function recordChatEvents(
     for (const { key, update } of updates)
       if (update.status !== undefined) observeMessageKey(key, update.status);
   });
-  current.ev.on('contacts.upsert', (contacts) =>
-    persistAll(() => {
-      for (const contact of contacts)
-        store.observeContact(contact, 'contacts.upsert');
-    }),
-  );
-  current.ev.on('contacts.update', (contacts) =>
-    persistAll(() => {
-      for (const contact of contacts)
-        store.observeContact(contact, 'contacts.update');
-    }),
-  );
+  // The SDK sends one with almost every message, mostly with nothing new.
+  for (const source of ['contacts.upsert', 'contacts.update'] as const)
+    current.ev.on(source, (contacts: Partial<Contact>[]) =>
+      persistAll(() => {
+        let count = 0;
+        for (const contact of contacts)
+          if (store.observeContact(contact, source)) count++;
+        if (count) store.event('contacts-changed', { count });
+      }),
+    );
   current.ev.on('lid-mapping.update', (mapping) =>
     persistAll(() => {
       store.observeMapping(mapping.pn, mapping.lid, 'lid-mapping.update');

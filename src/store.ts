@@ -373,12 +373,15 @@ export class Store {
     this.set(category, id, Object.keys(value).length ? value : null);
   }
 
+  /** Told of each journal entry as it is written, before its transaction ends. */
+  onEvent?: () => void;
   event(kind: string, value: unknown, at = Date.now()): void {
     this.statement('INSERT INTO events(at,kind,json) VALUES (?,?,?)').run(
       at,
       kind,
       encode(value),
     );
+    this.onEvent?.();
   }
 
   /**
@@ -2189,7 +2192,7 @@ export class Store {
     return this.contacts.observeSdkMapping(id, value);
   }
 
-  observeContact(contact: Partial<Contact>, source: IdentitySource): void {
+  observeContact(contact: Partial<Contact>, source: IdentitySource): boolean {
     return this.contacts.observeContact(contact, source);
   }
 

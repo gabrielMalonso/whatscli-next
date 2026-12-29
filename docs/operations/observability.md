@@ -27,6 +27,7 @@ node dist/src/cli.js --account example observability disable
 
 - **Categories**: `command`, `transport`, `parser`, `execution`, `lifecycle`, `diagnostic`, `process`.
 - **Row shape**: `{schema: 1, at, origin, category, session, generation, ...allowlistedFields}` (`at` is ISO-8601 UTC).
+- **Time waited on purpose**: a request of [`events` that waits](../internals/overview.md#hearing-of-a-change) has `waitedMs`, and its `durationMs` leaves that time out, so it does not look slow.
 - **Recording timing**: daemon/probe capture runs **after** the response is written, so logging does not sit on the response critical path.
 - **Opaque identifiers**: selected keys, queries, resources, message IDs, destinations, and participants are hashed with domain-separated HMAC-SHA256 truncated to 24 hex characters (96 bits), using a per-directory secret in `observability.json`. Digests remain linkable within the same generation across restarts; PN and LID values are hashed separately.
 
