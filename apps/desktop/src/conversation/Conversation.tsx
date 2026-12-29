@@ -268,7 +268,21 @@ function Open({
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
-  const acting = { chat, online, doing, changing, reread: history.refresh };
+  const pinned = useMemo(
+    () => new Set(view.pinned.map(({ key }) => key)),
+    [view.pinned],
+  );
+  useEffect(() => {
+    if (loaded) doing.pinsSeen(jids, pinned);
+  }, [doing, loaded, jids, pinned]);
+  const acting = {
+    chat,
+    online,
+    doing,
+    changing,
+    pinned,
+    reread: history.refresh,
+  };
   const itemsFor = (message: Message): MenuItem[] => {
     const picked = selected.current;
     return menuOf(message, acting, {
@@ -383,6 +397,7 @@ function Open({
         original={
           (message?.quote?.id && loadedById.get(message.quote.id)) || null
         }
+        pinned={pinned.has(item.key)}
         target={item.key === view.target?.key}
         onLanded={history.landed}
         unconfirmed={uncertain.has(item.key)}
@@ -528,8 +543,6 @@ function Open({
         )}
         {view.pinned.length > 0 && (
           <PinnedBar
-            // Others are pinned: it starts at the newest again.
-            key={view.pinned.map(({ key }) => key).join(' ')}
             messages={view.pinned}
             name={people.mentioned}
             onOpen={history.go}
@@ -700,11 +713,12 @@ function Open({
         )}
         {pinning && (
           <Pinning
-            message={pinning}
+            message={latest(pinning)}
             pinned={view.pinned}
             chat={chat}
             online={online}
             doing={doing}
+            changing={changing}
             name={people.mentioned}
             reread={history.refresh}
             onClose={() => {

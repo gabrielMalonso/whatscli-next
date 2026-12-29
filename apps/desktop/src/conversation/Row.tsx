@@ -157,6 +157,8 @@ type RowProps = {
   quotedTone: number | null;
   /** The message it quotes, when it is loaded. */
   original: Message | null;
+  /** At the top of the chat, for everyone in it. */
+  pinned: boolean;
   target: boolean;
   onLanded: () => void;
   /** Sent from here, and nobody knows whether it arrived. */
@@ -230,7 +232,7 @@ export const Row = memo(function Row(props: RowProps) {
           <span className="meta">
             {message.edited && <span>Editada</span>}
             {sender === 'agent' && <span className="by">agente</span>}
-            {message.pinned && <Icon name="pin" label="Fixada" />}
+            {props.pinned && <Icon name="pin" label="Fixada" />}
             {message.starred && <Icon name="star" label="Favorita" />}
             <time
               title={

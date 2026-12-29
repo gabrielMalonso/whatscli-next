@@ -1,6 +1,6 @@
 import type { Call } from '../bridge.ts';
 import { record as fields } from '../json.ts';
-import { strange, text as string } from '../list/rows.ts';
+import { number, strange, text as string } from '../list/rows.ts';
 import {
   kindOf,
   messagesQuery,
@@ -8,6 +8,7 @@ import {
   place,
   readMessages,
   reuse,
+  rows,
 } from './message.ts';
 import type { Message } from './message.ts';
 import type { People } from './people.ts';
@@ -18,6 +19,8 @@ const gone = 'A mensagem não aparece mais nesta conversa.';
 const overlap = 10;
 /** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
 const pageLimit = 20;
+/** A longer one would end at once. */
+const longestTimer = 2 ** 31 - 1;
 
 export type Chat = {
   name: string | null;
@@ -25,6 +28,8 @@ export type Chat = {
   /** Both identifiers of a proven person, whose two chats the runtime reads as one. */
   joined: readonly string[];
 };
+/** `until` is null for one without an end. */
+type Pin = { message: Message; until: number | null };
 export type Target = { readonly key: string };
 /** Where the person is reading: the rows in the document, and one of them on screen. */
 export type Place = Window & {
@@ -88,6 +93,8 @@ export class History {
   private readonly account: string;
   /** The chat asked for. The runtime answers the same under either identifier. */
   readonly jid: string;
+  private pins: readonly Pin[] = [];
+  private ending: ReturnType<typeof setTimeout> | undefined;
   private open = true;
   private working = false;
   private task = Promise.resolve();
@@ -126,6 +133,7 @@ export class History {
   setOpen(open: boolean): void {
     this.open = open;
     if (!open) this.landed();
+    this.show({ pinned: this.pinnedNow() });
   }
 
   /**
@@ -227,10 +235,10 @@ export class History {
 
   private async readNewest(changed: readonly string[]): Promise<void> {
     const known = this.view.messages;
-    const [first, chat, pinned] = await Promise.all([
+    const [first, chat, pins] = await Promise.all([
       this.page(0),
       this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
-      this.readPinned(),
+      this.readPins(),
     ]);
     let page: readonly Message[] = first;
     let full = page.length >= pageSize;
@@ -258,9 +266,10 @@ export class History {
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
     }
+    this.pins = pins;
     this.show({
       messages,
-      pinned: reuse(this.view.pinned, pinned),
+      pinned: this.pinnedNow(),
       // Even when the oldest was known: a history sync can add others before it.
       hasOlder: full,
       chat: chat && {
@@ -271,20 +280,43 @@ export class History {
     });
   }
 
-  private async readPinned(): Promise<readonly Message[]> {
+  private async readPins(): Promise<readonly Pin[]> {
     try {
-      return readMessages(
-        await this.call(this.account, {
-          command: 'pinned-messages',
-          jid: this.jid,
-        }),
-        this.jid,
+      const answer = await this.call(this.account, {
+        command: 'pinned-messages',
+        jid: this.jid,
+      });
+      const ends = rows(answer).map(({ pinned }) =>
+        number(fields(pinned)?.until),
       );
+      return readMessages(answer, this.jid).map((message, index) => ({
+        message,
+        until: ends[index] ?? null,
+      }));
     } catch (error) {
-      // A runtime from before the pins says nothing of them. The rest of the chat still shows.
-      if (string(fields(error)?.code) === 'INVALID_ARGUMENT') return [];
-      throw error;
+      // A runtime from before the pins has none. Any other failure is no reason to hold the
+      // messages, and the pins stay as they were.
+      return string(fields(error)?.code) === 'INVALID_ARGUMENT'
+        ? []
+        : this.pins;
     }
+  }
+
+  /** The messages that are still pinned. Nothing reports the end of a pin, so a timer waits. */
+  private pinnedNow(): readonly Message[] {
+    clearTimeout(this.ending);
+    const now = Date.now();
+    const left = this.pins.filter(({ until }) => (until ?? Infinity) > now);
+    const next = Math.min(...left.map(({ until }) => until ?? Infinity));
+    if (this.open && next < Infinity)
+      this.ending = setTimeout(
+        () => this.show({ pinned: this.pinnedNow() }),
+        Math.min(next - now, longestTimer),
+      );
+    return reuse(
+      this.view.pinned,
+      left.map(({ message }) => message),
+    );
   }
 
   private async readOlder(): Promise<void> {

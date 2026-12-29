@@ -165,6 +165,11 @@ export class Doing {
     string,
     Unsaved & { over: string | null }
   >();
+  /** Pins and unpins that were not confirmed, by message. */
+  private readonly unsurePins = new Map<
+    string,
+    { jid: string; value: boolean }
+  >();
   private readonly marking = new Set<string>();
   private said: { readonly text: string; readonly undo?: () => void } | null =
     null;
@@ -407,6 +412,8 @@ export class Doing {
     reread: (key: string) => Promise<void>,
     command: (named: Named) => ActionCommand,
     accepted: (answer: Record<string, unknown>) => boolean,
+    /** Told of each that nobody knows whether it was done. */
+    onUnsure: (named: Named) => void = () => {},
   ): Promise<Named[]> {
     if (!online) {
       this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
@@ -425,9 +432,16 @@ export class Doing {
     this.onWaiting();
     for (const named of mine) {
       const { key } = named.message;
-      const answer = await this.ask(command(named), verb, unconfirmed);
+      let refused = false;
+      const answer = await this.ask(command(named), verb, unconfirmed, () => {
+        refused = true;
+        return '';
+      });
       if (answer && accepted(answer)) done.push(named);
-      else if (answer) this.warn(unconfirmed);
+      else if (!refused) {
+        onUnsure(named);
+        if (answer) this.warn(unconfirmed);
+      }
       await reread(key);
       this.setChange([key], null);
     }
@@ -475,6 +489,13 @@ export class Doing {
     /** The pinned one that gives it its place, which has to be out before. */
     over: Named | null = null,
   ): Promise<void> {
+    const busy = [named, over].some(
+      (one) => one && this.changes.has(one.message.key),
+    );
+    if (busy)
+      return this.warn(
+        'A mudança anterior de uma destas mensagens ainda está a caminho.',
+      );
     const set = (one: Named, duration: PinDuration | null) =>
       this.forEach(
         [one],
@@ -494,11 +515,26 @@ export class Doing {
           waitAckMs: ackMs,
         }),
         isAccepted,
+        ({ message: { key, jid } }) =>
+          this.unsurePins.set(key, { jid, value: duration !== null }),
       );
     // What was asked stays undone, and the word says why.
     if (over && !(await set(over, null)).length) return;
     if ((await set(named, duration)).length)
       this.confirm(duration ? 'Mensagem fixada' : 'Mensagem desafixada');
+    else if (over) this.warn('A mensagem mais antiga já foi desafixada.');
+  }
+
+  /** Whether that was asked for the message and nobody knows if it was done: not again, then. */
+  isUnsurePin({ key }: Message, value: boolean): boolean {
+    return this.unsurePins.get(key)?.value === value;
+  }
+
+  /** The runtime said which messages of a chat are pinned, which can prove what was asked. */
+  pinsSeen(jids: readonly string[], pinned: ReadonlySet<string>): void {
+    for (const [key, { jid, value }] of this.unsurePins)
+      if (jids.includes(jid) && pinned.has(key) === value)
+        this.unsurePins.delete(key);
   }
 
   /** Stars the messages, or unstars them, which can be undone for a moment. Nobody else knows. */

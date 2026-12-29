@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { reactable } from '../actions/doing.ts';
-import type { Doing } from '../actions/doing.ts';
+import type { Change, Doing } from '../actions/doing.ts';
 import type { PinDuration } from '../bridge.ts';
 import type { ChatAddress } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
@@ -22,6 +22,7 @@ export function Pinning({
   chat,
   online,
   doing,
+  changing,
   name,
   reread,
   onClose,
@@ -32,26 +33,43 @@ export function Pinning({
   chat: ChatAddress;
   online: boolean;
   doing: Doing;
+  changing: ReadonlyMap<string, Change>;
   name: (jid: string) => string;
   reread: (key: string) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const done = useRef(false);
   const [duration, setDuration] = useState<PinDuration>('7d');
-  useEffect(() => {
-    dialog.current!.showModal();
-    // It gave the keyboard to the first one, not to the chosen one.
-    dialog.current!.querySelector<HTMLElement>('input:checked')!.focus();
-  }, []);
   const others = pinned.filter(({ key }) => key !== message.key);
   const oldest = others.length < most ? undefined : others.at(-1);
+  /** The one that the person was asked about: the pins can change under the click. */
+  const [asked, setAsked] = useState(oldest?.key);
+  useEffect(() => {
+    dialog.current!.showModal();
+    // It gave the keyboard to the first choice. Enter pins for the chosen time, but takes no
+    // message of anyone out without a look.
+    if (asked) cancel.current!.focus();
+    else dialog.current!.querySelector<HTMLElement>('input:checked')!.focus();
+    // Only as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const named = (one: Message | undefined) => {
     const target = one && reactable(one, chat);
     return target ? { message: one, target } : null;
   };
   const [chosen, over] = [named(message), named(oldest)];
-  const possible = online && chosen && (!oldest || over);
+  const isBusy = (one: Message) => changing.has(one.key);
+  const problem = !online
+    ? 'Sem conexão com o WhatsApp.'
+    : !chosen || pinned.length > others.length
+      ? 'Esta mensagem não pode mais ser fixada.'
+      : [message, ...(oldest ? [oldest] : [])].some(isBusy)
+        ? 'A mudança anterior ainda está a caminho.'
+        : oldest && (!over || doing.isUnsurePin(oldest, false))
+          ? 'Desafixe uma antes, no celular.'
+          : null;
   return (
     <dialog
       ref={dialog}
@@ -60,9 +78,14 @@ export function Pinning({
       onClose={onClose}
     >
       <form
+        onKeyDown={(event) => {
+          // Held since the menu, it is still for the menu.
+          if (event.repeat && event.key === 'Enter') event.preventDefault();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!possible || done.current) return;
+          if (asked !== oldest?.key) return setAsked(oldest?.key);
+          if (!chosen || problem || done.current) return;
           done.current = true;
           void doing.pinMessage(chosen, duration, online, reread, over);
           dialog.current!.close();
@@ -87,21 +110,24 @@ export function Pinning({
         ))}
         {oldest && (
           <p className="warning">
-            {over
-              ? `A conversa já tem ${most} mensagens fixadas. Esta será desafixada: “${lineOf(oldest, name)}”`
-              : `A conversa já tem ${most} mensagens fixadas. Desafixe uma antes, no celular.`}
+            {`A conversa já tem ${most} mensagens fixadas. Esta será desafixada: “${lineOf(oldest, name)}”`}
           </p>
         )}
-        {!online && (
+        {(problem || asked !== oldest?.key) && (
           <p className="warning" role="status">
-            Sem conexão com o WhatsApp.
+            {problem ??
+              'As mensagens fixadas mudaram. Confira e clique de novo.'}
           </p>
         )}
         <footer>
-          <button type="submit" disabled={!possible}>
+          <button type="submit" disabled={problem !== null}>
             {oldest ? 'Substituir' : 'Fixar'}
           </button>
-          <button type="button" onClick={() => dialog.current!.close()}>
+          <button
+            ref={cancel}
+            type="button"
+            onClick={() => dialog.current!.close()}
+          >
             Cancelar
           </button>
         </footer>

@@ -32,6 +32,12 @@ export function PinnedBar({
   onMenu: (message: Message, at: MenuPlace) => void;
 }) {
   const [turn, setTurn] = useState(0);
+  const [of, setOf] = useState(messages);
+  // Others are pinned: it starts at the newest again.
+  if (of !== messages) {
+    setOf(messages);
+    setTurn(0);
+  }
   const at = turn % messages.length;
   const message = messages[at]!;
   return (

@@ -69,8 +69,6 @@ export type Message = {
   receipts: { delivered: number; read: number } | null;
   forwarded: boolean;
   starred: boolean;
-  /** At the top of the chat, for everyone in it. */
-  pinned: boolean;
   /** The text came from an edit. Without the mark, nobody knows. */
   edited: boolean;
   /** The runtime has this edit but not the original message. */
@@ -152,7 +150,6 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       receipts: receiptsOf(row.receipts),
       forwarded: row.forwarded === true,
       starred: row.starred === true,
-      pinned: fields(row.pinned) !== null,
       edited: row.edited === true || fields(row.editOf) !== null,
       edit: fields(row.editOf) !== null,
       quote: quoteOf(row.quote),

@@ -133,12 +133,23 @@ scenario(
     const order = await top(page, 3);
     await pin('Primeiro');
     await page.find('button', /Primeiro$/);
-    // The bar has a place of its own: the page is no higher than the window.
-    assert.ok(
-      await page.run(
-        () => document.documentElement.scrollHeight <= window.innerHeight,
-      ),
-    );
+    // It has a place of its own, also under two other notices: the page is no higher than the
+    // window.
+    const fits = await page.run(() => {
+      const notices = [1, 2].map(() => document.createElement('div'));
+      for (const notice of notices) {
+        notice.className = 'strip';
+        notice.textContent = 'Aviso';
+      }
+      document.querySelector('.conversation > header')!.after(...notices);
+      const box = document.querySelector('.composer')!.getBoundingClientRect();
+      const { scrollHeight } = document.documentElement;
+      for (const notice of notices) notice.remove();
+      return [scrollHeight, box.bottom].every(
+        (height) => height <= window.innerHeight,
+      );
+    });
+    assert.ok(fits);
     for (const text of texts.slice(1, 4)) await pin(text);
     await page.find('button', /Quarto 1 de 4$/);
 

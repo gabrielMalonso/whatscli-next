@@ -621,8 +621,21 @@ test('a message is pinned for a time, and after the one that gives it its place'
   );
   answers[1]!.ok(ok);
   while (asked.length < 3) await new Promise(setImmediate);
+  assert.deepEqual(
+    { ...asked[2], key: '' },
+    {
+      command: 'pin-message',
+      key: '',
+      jid: pn,
+      target: { id: 'b', fromMe: false },
+      value: true,
+      duration: 'forever',
+      waitAckMs: 5000,
+    },
+  );
   answers[2]!.ok(ok);
   await second;
+  assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
 
   // Without room, or when nobody knows whether there is, the other is not asked for.
   const third = doing.pinMessage(named('c'), '24h', true, again, named('b'));
@@ -639,4 +652,52 @@ test('a message is pinned for a time, and after the one that gives it its place'
   });
   await full;
   assert.match(doing.problems()[0]!, /já tem 4 mensagens fixadas/);
+  doing.dismiss();
+
+  // The one that left is not a secret when the other was refused.
+  const lost = doing.pinMessage(named('c'), '24h', true, again, named('d'));
+  // Meanwhile the one that leaves can give its place to no other.
+  await doing.pinMessage(named('e'), '24h', true, again, named('d'));
+  assert.match(doing.problems()[0]!, /ainda está a caminho/);
+  doing.dismiss();
+  assert.equal(asked.length, 6);
+  answers[5]!.ok(ok);
+  while (asked.length < 7) await new Promise(setImmediate);
+  answers[6]!.fail({
+    sent: 'no',
+    code: 'PRECONDITION_FAILED',
+    reason: 'not-pinnable',
+  });
+  await lost;
+  assert.match(doing.problems()[0]!, /não pode ser fixada/);
+  assert.match(doing.problems()[1]!, /mais antiga já foi desafixada/);
+});
+
+test('a pin that nobody confirmed is not offered again until the runtime tells', async () => {
+  const { doing, answers } = setup();
+  const one = message({ id: 'a' });
+  const named = { message: one, target: reactable(one, chat)! };
+  const again = async () => {};
+  const unsure = () =>
+    [true, false].map((value) => doing.isUnsurePin(one, value));
+  const lost = doing.pinMessage(named, '7d', true, again);
+  answers[0]!.fail({ sent: 'unknown', code: 'NOT_RUNNING' });
+  await lost;
+  assert.deepEqual(unsure(), [true, false]);
+  doing.pinsSeen([group], new Set([one.key]));
+  doing.pinsSeen([pn], new Set());
+  assert.deepEqual(unsure(), [true, false]);
+  doing.pinsSeen([pn], new Set([one.key]));
+  assert.deepEqual(unsure(), [false, false]);
+
+  const unpin = doing.pinMessage(named, null, true, again);
+  answers[1]!.ok({ acceptance: 'unknown' });
+  await unpin;
+  assert.deepEqual(unsure(), [false, true]);
+  doing.pinsSeen([pn], new Set());
+  // What was refused was surely not done.
+  const refused = doing.pinMessage(named, '7d', true, again);
+  answers[2]!.fail({ sent: 'no', code: 'TIMEOUT' });
+  await refused;
+  assert.deepEqual(unsure(), [false, false]);
 });

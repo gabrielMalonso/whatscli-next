@@ -21,6 +21,8 @@ type Acting = {
   online: boolean;
   doing: Doing;
   changing: ReadonlyMap<string, Change>;
+  /** The keys of the pinned messages. */
+  pinned: ReadonlySet<string>;
   reread: (key: string) => Promise<void>;
 };
 
@@ -54,7 +56,10 @@ export function pinnedMenu(
   { chat, online, doing, changing, reread }: Acting,
   onOpen: (id: string) => void,
 ): MenuItem[] {
-  const target = !changing.has(message.key) && reactable(message, chat);
+  const target =
+    !changing.has(message.key) &&
+    !doing.isUnsurePin(message, false) &&
+    reactable(message, chat);
   const { id } = message;
   const items: (MenuItem | false)[] = [
     !!target && {
@@ -93,6 +98,7 @@ export function menuOf(
   const target = reactable(message, chat);
   const free = !changing.has(message.key);
   const star = starring([message], acting);
+  const pinned = acting.pinned.has(message.key);
   const group = message.jid.endsWith('@g.us');
   const items: (MenuItem | false | null)[] = [
     ...(target
@@ -144,10 +150,11 @@ export function menuOf(
         run: on.onKey,
       },
     free &&
-      target !== null && {
-        label: message.pinned ? 'Desafixar' : 'Fixar',
-        icon: message.pinned ? 'unpin' : 'pin',
-        run: message.pinned
+      target !== null &&
+      !doing.isUnsurePin(message, !pinned) && {
+        label: pinned ? 'Desafixar' : 'Fixar',
+        icon: pinned ? 'unpin' : 'pin',
+        run: pinned
           ? () =>
               void doing.pinMessage({ message, target }, null, online, reread)
           : on.onPin,
