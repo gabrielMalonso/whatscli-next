@@ -13,7 +13,9 @@ const timeOf = (row: Row): number =>
     ? row.found.brief.timestamp
     : row.pinned
       ? row.chat.pinnedAt
-      : row.chat.timestamp) ?? -Infinity;
+      : row.waiting
+        ? row.chat.saidAt
+        : row.chat.timestamp) ?? -Infinity;
 const placeOf = (row: Row): number =>
   row.type === 'found' ? 0 : row.pinned ? 0 : row.waiting ? 1 : 2;
 /**
@@ -181,9 +183,7 @@ export class AllChats {
             chats,
             ({ row }) => row,
             this.now,
-            all.some(
-              ({ item }) => item.type === 'heading' && item.waiting?.more,
-            ),
+            [...this.models.values()].some(({ moreWait }) => moreWait),
           )
         : rows) {
         built.push('row' in item ? item.row : item);

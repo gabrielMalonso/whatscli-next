@@ -33,6 +33,8 @@ export type ChatRow = {
   pinnedAt: number | null;
   /** What orders the chats. */
   timestamp: number | null;
+  /** When the last message came: a reaction moves the chat, and says nothing. */
+  saidAt: number | null;
   /** The time to show: that one, or of a later pin of a message, which does not move the chat. */
   shownAt: number | null;
   /** The newest incoming message, null for none, or undefined when the runtime did not say. */
@@ -136,6 +138,11 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
     archived: asked(pending?.archived) ?? flag(row.archived),
     pinnedAt: number(row.pinnedAt),
     timestamp,
+    // The time of a pin is of no message, but it does not move the chat either.
+    saidAt:
+      contentType === pinType
+        ? timestamp
+        : (number(last.timestamp) ?? timestamp),
     shownAt: Math.max(timestamp ?? 0, pinned ?? 0) || null,
     latestIncoming:
       row.latestIncoming === null
