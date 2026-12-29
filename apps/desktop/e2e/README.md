@@ -6,7 +6,11 @@ They open the built app on a virtual screen, over the [fictional server](../crat
 pnpm e2e:build           # the app and the fictional server, after each change to either
 pnpm e2e                 # all of them
 pnpm e2e send.test.ts    # one file
+pnpm e2e:ci              # as CI runs them
+pnpm e2e:ci --times 8 files.test.ts   # and many times, to find what is unstable
 ```
+
+`pnpm e2e:ci` gives the tests four processors, three files at a time and the time zone of CI, and at the end counts the times each one failed. `--hour 0,9,18` makes it that hour for the app, one for each time: the invented messages are from the last hours, so what is "Hoje" changes. When a test fails in CI, run it so before you change it, and again after.
 
 Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The app is drawn with DejaVu Sans, the letters of CI, which are wide: what fits, and which rows are drawn, is then the same on every machine. It must be installed (`fonts-dejavu-core`). The tests of audio and video need GStreamer's `base` and `good` plugins, which play them without a sound. Those do not decode H.264, and the tests turn off what does, so no MP4 plays: a test that plays a video uses the WebM one, of the video message. In CI they run after the app is built, with that same build, three files at a time. Only the link step of that build is lighter than the one people use, because it takes a minute less.
 
@@ -16,7 +20,8 @@ Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-
 - **Never the real Groq.** Before a test keeps an invented key, `Groq.pretend` of `support/groq.ts` takes the place of the command that sends an audio.
 - **No action by surprise.** Between the app and the server, `support/account.ts` writes down every command. A command that does not only read fails the test, unless the test announces it.
 - **No fixed waits.** `until` waits for a condition, and `page.find`, `page.see` and `page.click` use it. To prove that something did not happen, wait first for something that comes later.
-- **The list draws only the rows near the screen.** `findChat` scrolls to a chat, and `openChat` uses it.
+- **The mouse waits, the keys do not.** What the pointer goes to must be on screen, uncovered and still for two frames, as for a person. After the wheel or another size of the window, the page hears of it only with the next frame, so these wait for it. A key waits for nothing: the app must be ready for a Tab right after an arrow, and a wait would hide that it is not. Before you add a wait to a test, ask whether the app should have been ready.
+- **The list draws only the rows near the screen.** `findChat` scrolls to a chat, and `openChat` uses it. A chat that was answered goes below those that wait, so look for it again with `findChat`, not with `page.find`.
 - **By role and name**, as a screen reader finds things. An element that cannot be found so needs a name in the app.
 - **An unstable test shows.** A failure is tried once more from the start. If it then passes, the run says "Instável", in CI also in its summary. The screen and the log of each failure are in `.tmp/e2e`, and in the `desktop-e2e` artifact of CI.
 

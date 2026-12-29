@@ -3,6 +3,7 @@ import type { Page } from './support/page.ts';
 import {
   chooseAccount,
   draft,
+  findChat,
   inConversation,
   fits,
   lastRow,
@@ -121,9 +122,9 @@ scenario(
       ]),
       [['send-media', jid, 'conserto.txt', '12025550150']],
     );
-    // The send moves her chat to the top, and a click in that moment lands on the wrong row.
-    await page.find(
-      'option',
+    // Answered, her chat goes below everyone who waits, where the list may not draw it yet.
+    await findChat(
+      page,
       new RegExp(`^${vera} .*conserto\\.txt.*${second.name}\\b`),
     );
     await openHers(page, first.name);

@@ -19,6 +19,7 @@
     "test": "node --test \"{src,test}/**/*.test.ts\"",
     "e2e:build": "node ../../scripts/queue.ts verify \"tauri build --no-bundle && cargo build --locked -p fictional-server\"",
     "e2e": "node ../../scripts/queue.ts e2e \"cd e2e && node --test --test-concurrency=1 --test-reporter=spec\"",
+    "e2e:ci": "node ../../scripts/queue.ts e2e \"node e2e/support/like-ci.ts\"",
     "lint": "eslint --max-warnings 0 .",
     "knip": "knip",
     "format:check": "prettier --check . && cargo fmt --all --check",
