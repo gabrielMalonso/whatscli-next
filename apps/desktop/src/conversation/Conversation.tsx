@@ -503,6 +503,7 @@ function Open({
           authorOf={authorOf}
           onSend={onSend}
         />
+        {key && <GroqKey known={key} onClose={() => askKey(null)} />}
         {menu && (
           <Menu
             label="Mensagem"
@@ -529,7 +530,6 @@ function Open({
           }}
         />
       )}
-      {key && <GroqKey known={key} onClose={() => askKey(null)} />}
     </div>
   );
 }

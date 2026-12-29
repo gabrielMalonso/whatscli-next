@@ -172,6 +172,11 @@
   .conversation:has(+ .panel) {
     visibility: hidden;
   }
+
+  /* A photo or a question open over the window stays when the window narrows. */
+  .conversation dialog {
+    visibility: visible;
+  }
 }
 
 .reading-pane:has(.panel) > .back {
