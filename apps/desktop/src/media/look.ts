@@ -64,9 +64,16 @@ const kindsOfType: readonly [type: RegExp, kind: PaperKind][] = [
   [/\b(x-)?(zip|rar|7z|tar|gzip|bzip2)\b/i, 'archive'],
 ];
 
-/** The declared name on one line. The middle of an endless one is left out, never its end. */
+/**
+ * The declared name, without what is left out when it is saved (`file_name` in
+ * `crates/bridge/src/saved.rs`): otherwise it could seem to end as another file. The middle of an
+ * endless one is left out, never its end.
+ */
 export function fileNameOf({ fileName }: MediaInfo): string {
-  const letters = Array.from(oneLine(fileName ?? ''));
+  const seen = (fileName ?? '')
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029\u2065\u{e0000}-\u{e007f}]/gu, '')
+    .replace(/[. ]+$/, '');
+  const letters = Array.from(oneLine(seen));
   return letters.length > 255
     ? `${letters.slice(0, 200).join('')}…${letters.slice(-50).join('')}`
     : letters.join('') || 'Documento';
@@ -98,7 +105,10 @@ export function paperOf(media: MediaInfo): {
   const start = whole.slice(0, -end.length - 1).trimEnd();
   const agrees = !type || /\boctet-stream\b/i.test(type) || said === kind;
   const plain =
-    kind !== 'other' && agrees && start && !/\.[a-z\d]{1,16}$/i.test(start);
+    kind !== 'other' &&
+    agrees &&
+    start &&
+    !/\.(?!\d+$)[a-z\d]{1,16}$/i.test(start);
   return {
     kind,
     label:

@@ -44,8 +44,6 @@ export function SaveFile({ message }: { message: Message }) {
   const { save, start, cancel, able } = useSave(message);
   const media = message.media!;
   const what = inPlace(message) === 'video' ? 'o vídeo' : fileNameOf(media);
-  // Said by the sender, so it can be wrong.
-  const total = Math.max(media.bytes ?? 0, 1);
   return (
     <>
       <End
@@ -53,7 +51,11 @@ export function SaveFile({ message }: { message: Message }) {
           save?.state === 'saving'
             ? {
                 label: 'Salvando',
-                part: save.arrived ? Math.min(1, save.arrived / total) : null,
+                // The size is said by the sender: it can be wrong, or missing.
+                part:
+                  save.arrived && media.bytes
+                    ? Math.min(1, save.arrived / media.bytes)
+                    : null,
               }
             : save?.state === 'writing'
               ? { label: 'Gravando', part: null }

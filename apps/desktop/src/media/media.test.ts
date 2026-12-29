@@ -430,6 +430,20 @@ test('a name leaves out how it ends only when nothing about the file is lost', (
     'EXE',
     'contafdp.exe',
   ]);
+  // Hidden characters, and dots at the end, are not in the name of the saved file.
+  for (const name of [
+    'conta.exe. .',
+    'conta.exe\u200d',
+    'conta.e\u200dxe',
+    'conta.e\nxe',
+    'conta.e\u2028xe',
+  ])
+    assert.deepEqual(paper(name, pdf), ['other', 'EXE', 'conta.exe']);
+  assert.deepEqual(paper('Contrato v1.2.pdf', pdf), [
+    'pdf',
+    'PDF',
+    'Contrato v1.2',
+  ]);
   // Without an end, the declared type is all there is.
   assert.deepEqual(paper('Ata 12.03', pdf), ['pdf', 'PDF', 'Ata 12.03']);
   assert.deepEqual(paper(null, 'image/png'), ['image', '', 'Documento']);
