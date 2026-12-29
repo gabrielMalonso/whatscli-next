@@ -1,8 +1,12 @@
+import { bareLink, bareStart } from './bare.ts';
+
 /** WhatsApp's text marks as a tree. It never makes HTML: React draws the tree as text. */
 export type Inline =
   | string
   | { type: 'bold' | 'italic' | 'strike'; children: Inline[] }
-  | { type: 'code' | 'link'; text: string };
+  | { type: 'code'; text: string }
+  /** `before` is what the address needs to open, when it was written without it. */
+  | { type: 'link'; text: string; before?: 'https://' | 'mailto:' };
 export type Block =
   | { type: 'text' | 'quote'; children: Inline[] }
   | { type: 'code'; text: string }
@@ -29,10 +33,12 @@ function trimmed(address: string): string {
   return address.slice(0, end);
 }
 
+const specials = `https?:\\/\\/|\`\`\`|[*_~\`]|${bareStart}`;
+
 /** Marks inside one paragraph. Reads the text once per nesting level, at most four. */
 export function parseInline(text: string, inside = ''): Inline[] {
   const result: Inline[] = [];
-  const special = /https?:\/\/|```|[*_~`]/gi;
+  const special = new RegExp(specials, 'giu');
   /** Where the search for a closing mark already failed, so it is not repeated. */
   const missing: Record<string, number> = {};
   let done = 0;
@@ -44,6 +50,14 @@ export function parseInline(text: string, inside = ''): Inline[] {
   for (let found; (found = special.exec(text));) {
     const at = found.index;
     const mark = found[0];
+    if (mark.length > 3 && !mark.endsWith('//')) {
+      const link = bareLink(mark, text.slice(at + mark.length));
+      if (link) {
+        const shown = trimmed(link.text);
+        add(at, at + shown.length, { ...link, type: 'link', text: shown });
+      } else special.lastIndex = at + 1;
+      continue;
+    }
     if (mark.length > 3) {
       if (isWord(text[at - 1])) continue;
       const address = /^\S+/.exec(text.slice(at))![0];

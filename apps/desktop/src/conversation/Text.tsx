@@ -21,9 +21,9 @@ export const PeopleContext = createContext<People | null>(null);
 /** Where a link that cannot be opened is told. */
 export const LinkContext = createContext<Doing | null>(null);
 
-function Link({ text }: { text: string }) {
+function Link({ text, before }: { text: string; before: string }) {
   const doing = useContext(LinkContext)!;
-  const address = addressOf(text);
+  const address = addressOf(before + text);
   if (address === null) return text;
   return (
     <span
@@ -88,7 +88,11 @@ export const inline = (
       case 'code':
         return <code key={index}>{drawn(named(node.text))}</code>;
       case 'link':
-        return links ? <Link key={index} text={node.text} /> : node.text;
+        return links ? (
+          <Link key={index} text={node.text} before={node.before ?? ''} />
+        ) : (
+          node.text
+        );
     }
   });
 

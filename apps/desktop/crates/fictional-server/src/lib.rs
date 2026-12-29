@@ -379,7 +379,7 @@ impl World {
             (false, json!({ "text": invitation, "mentions": mentioned })),
             (
                 false,
-                json!({ "text": "Endereço: https://exemplo.invalid/caminho_com_sublinhado?x=1. É só texto, não abre." }),
+                json!({ "text": "Endereço: https://exemplo.invalid/caminho_com_sublinhado?x=1. Sem http: www.example.com/pagina, example.org e fulano@example.com, mas não arquivo.pdf." }),
             ),
             (
                 false,
