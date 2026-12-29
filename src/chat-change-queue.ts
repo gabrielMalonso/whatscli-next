@@ -327,12 +327,16 @@ export function chatChangeQueue({
     cancelTimer = undefined;
     if (stopped) return;
     const canSend = link()?.settled;
+    // One whose time came and is still not due waits for another change, and not for time.
+    const nextTry = (change: Waiting) =>
+      canSend &&
+      change.nextAttemptAt !== undefined &&
+      (change.nextAttemptAt > clock.now() || isDue(change))
+        ? change.nextAttemptAt
+        : Infinity;
     const next = Math.min(
-      ...[...waiting.values()].map(({ agesFrom, nextAttemptAt }) =>
-        Math.min(
-          agesFrom + EXPIRES_AFTER_MS,
-          (canSend ? nextAttemptAt : undefined) ?? Infinity,
-        ),
+      ...[...waiting.values()].map((change) =>
+        Math.min(change.agesFrom + EXPIRES_AFTER_MS, nextTry(change)),
       ),
     );
     if (next === Infinity) return;

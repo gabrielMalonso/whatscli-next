@@ -206,11 +206,13 @@ function fixture(options: {
     },
     async pass(ms: number) {
       const end = now + ms;
+      let runs = 0;
       for (;;) {
         const next = [...timers]
           .filter(({ at }) => at <= end)
           .sort((a, b) => a.at - b.at)[0];
         if (!next) break;
+        assert.ok(++runs < 1000, 'A timer runs again and again with no wait');
         timers.delete(next);
         now = Math.max(now, next.at);
         next.run();
@@ -1366,6 +1368,78 @@ test('never more than three pinned chats, with those that wait', async () => {
     });
   });
 });
+
+for (const [ending, act, result] of [
+  ['is confirmed', async (f: Fixture) => f.does('accepted')],
+  ['is refused', async (f: Fixture) => f.does(403), 'too-many-pinned'],
+  [
+    'is replaced',
+    async (f: Fixture) => {
+      f.does('accepted');
+      await f.change('pin', ana, false, 'newer', queued);
+    },
+    // Asked for after the pin, the newer one is not what it waits for.
+    'too-many-pinned',
+  ],
+  ['expires', async (f: Fixture) => f.pass(DAY - 60_000), 'too-many-pinned'],
+  [
+    'is still waiting, and the phone frees a place',
+    async (f: Fixture) => {
+      f.does('accepted');
+      f.appState.sync(901, [
+        {
+          index: ['pin_v1', caio],
+          syncAction: {
+            value: { timestamp: Date.now(), pinAction: { pinned: false } },
+          },
+        },
+      ]);
+      await settle();
+      assert.ok(await isDone(f, 'pin'));
+      assert.equal((await f.request('unpin')).queue?.status, 'queued');
+    },
+  ],
+  [
+    'goes on a new connection',
+    async (f: Fixture) => {
+      f.does('accepted');
+      await f.drop();
+      await f.pass(1000);
+      f.open();
+      await f.settled();
+    },
+  ],
+] as const)
+  test(`a pin that failed and waits for the place of an unpin rests until it ${ending}`, async () => {
+    await run(async (f) => {
+      for (const jid of [ana, bia]) await f.change('pin', jid, true, jid);
+      f.does('dropped');
+      await f.change('pin', ana, false, 'unpin');
+      await f.pass(7000);
+      // It had a place and failed, and then the phone took that place.
+      await f.change('pin', davi, true, 'pin');
+      f.appState.sync(900, [
+        {
+          index: ['pin_v1', caio],
+          syncAction: {
+            value: { timestamp: Date.now(), pinAction: { pinned: true } },
+          },
+        },
+      ]);
+      const { length } = f.patches;
+      await f.pass(2000);
+      assert.equal(f.patches.length, length);
+      assert.equal((await f.request('pin')).queue?.status, 'queued');
+      await act(f);
+      await f.pass(60_000);
+      if (result)
+        assert.partialDeepStrictEqual((await f.request('pin')).queue, {
+          status: 'stopped',
+          reason: result,
+        });
+      else assert.ok(await isDone(f, 'pin'));
+    });
+  });
 
 test('an archive confirmed later also unpins the chat, and a pin waits for it', async () => {
   await run(async (f) => {
