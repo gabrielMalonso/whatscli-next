@@ -1,8 +1,24 @@
 import type { Page } from './page.ts';
+import { until } from './until.ts';
 
-/** The system's dialog cannot be used from here, so the files come as if it had given them. */
-export const choose = (page: Page, input: string, files: readonly string[]) =>
-  page.run(
+/**
+ * The system's dialog cannot be used from here, so the files come as if it had given them. Like a
+ * person, it waits for the button: until the chat is read, the app takes no file.
+ */
+export async function choose(
+  page: Page,
+  input: string,
+  files: readonly string[],
+): Promise<void> {
+  await until('the button that attaches', () =>
+    page.run((input) => {
+      const button = document
+        .querySelector(`input[aria-label="${input}"]`)
+        ?.closest('span')?.previousElementSibling;
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, input),
+  );
+  await page.run(
     (input, files) => {
       const canvas = document.createElement('canvas');
       Object.assign(canvas, { width: 2000, height: 1000 });
@@ -24,3 +40,4 @@ export const choose = (page: Page, input: string, files: readonly string[]) =>
     input,
     files,
   );
+}

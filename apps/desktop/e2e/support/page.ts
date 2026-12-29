@@ -34,8 +34,15 @@ const keys = {
   PageUp: '\uE00E',
   End: '\uE010',
   Control: '\uE009',
+  Shift: '\uE008',
 } as const;
 type Key = keyof typeof keys | (string & {});
+
+/**
+ * What needs Shift. After a click with the right button the driver no longer holds it by itself,
+ * and loses every letter that has no key of its own: "Até" came out as "at".
+ */
+const shifted = /[A-Z~!@#$%^&*()_+{}|:"<>?]/;
 
 /** What a click says when the page was drawn again meanwhile. Nothing was clicked. */
 const moved = /stale element|no such element|not interactable|intercepted/;
@@ -45,6 +52,7 @@ export class Page {
   private readonly url: string;
   /** How far the wheel was turned in all. */
   private turned = 0;
+  private rightClicked = false;
 
   private constructor(url: string) {
     this.url = url;
@@ -215,13 +223,24 @@ export class Page {
 
   /** Types into what has the keyboard, one key at a time. In CI, `ç` does not come out. */
   async type(text: string): Promise<void> {
+    if (this.rightClicked && /[^ -~]/.test(text))
+      throw new Error(`The driver cannot type "${text}" after a right click`);
     await this.act({
       type: 'key',
       id: 'keyboard',
-      actions: Array.from(text).flatMap((value) => [
-        { type: 'keyDown', value },
-        { type: 'keyUp', value },
-      ]),
+      actions: Array.from(text).flatMap((value) => {
+        const key = [
+          { type: 'keyDown', value },
+          { type: 'keyUp', value },
+        ];
+        return shifted.test(value)
+          ? [
+              { type: 'keyDown', value: keys.Shift },
+              ...key,
+              { type: 'keyUp', value: keys.Shift },
+            ]
+          : key;
+      }),
     });
   }
 
@@ -268,6 +287,7 @@ export class Page {
    * as a small letter, which a real keyboard does not: type small ones after it.
    */
   async rightClick(over: Element): Promise<void> {
+    this.rightClicked = true;
     // Unlike a click, the pointer does not bring what is out of sight.
     await this.run((element) => {
       (element as unknown as HTMLElement).scrollIntoView({ block: 'nearest' });
