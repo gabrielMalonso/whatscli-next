@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+import type { MouseEvent } from 'react';
 import { deletable } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
+import { Asking, Which, shut } from '../asking/Asking.tsx';
 import type { ChatAddress } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
-import './deleting.css';
+import { lineOf } from '../pinning/PinnedBar.tsx';
 
 /**
  * Asks before deleting, because nothing brings a message back. For everyone only when all of
@@ -14,6 +16,7 @@ export function Deleting({
   chat,
   online,
   doing,
+  name,
   reread,
   onClose,
 }: {
@@ -22,18 +25,13 @@ export function Deleting({
   chat: ChatAddress;
   online: boolean;
   doing: Doing;
+  /** What a mention is called. */
+  name: (jid: string) => string;
   reread: (key: string) => Promise<void>;
   /** `done` is false when the person gave up. */
   onClose: (done: boolean) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const done = useRef(false);
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    dialog.current!.showModal();
-    // It gave the keyboard to the first button, where Enter would delete.
-    cancel.current!.focus();
-  }, []);
   const found = messages.map((message) => ({
     message,
     can: deletable(message, chat),
@@ -42,50 +40,51 @@ export function Deleting({
     can ? [{ message, target: can.target }] : [],
   );
   const everyone = found.every(({ can }) => can?.everyone);
-  const run = (whom: 'everyone' | 'me') => {
-    if (done.current) return;
-    done.current = true;
-    void doing.delete(chosen, whom, online, reread);
-    dialog.current!.close();
-  };
+  const run =
+    (whom: 'everyone' | 'me') =>
+    ({ currentTarget }: MouseEvent) => {
+      if (done.current) return;
+      done.current = true;
+      void doing.delete(chosen, whom, online, reread);
+      shut(currentTarget);
+    };
+  const [first, ...others] = messages;
   return (
-    <dialog
-      ref={dialog}
-      className="deleting"
-      aria-labelledby="deleting-title"
-      onClose={() => onClose(done.current)}
-    >
-      <h2 id="deleting-title">
-        {messages.length === 1
-          ? 'Deseja apagar a mensagem?'
-          : 'Deseja apagar as mensagens?'}
-      </h2>
-      {!online && <p role="status">Sem conexão com o WhatsApp.</p>}
-      <footer>
-        {everyone && (
+    <Asking
+      title={
+        others.length
+          ? `Apagar ${messages.length} mensagens?`
+          : 'Apagar mensagem?'
+      }
+      careful
+      answers={
+        <>
           <button
             type="button"
-            disabled={!online}
-            onClick={() => run('everyone')}
+            className="bad"
+            aria-label="Apagar para mim"
+            disabled={!online || !chosen.length}
+            onClick={run('me')}
           >
-            Apagar para todos
+            {everyone ? 'Para mim' : 'Apagar para mim'}
           </button>
-        )}
-        <button
-          type="button"
-          disabled={!online || !chosen.length}
-          onClick={() => run('me')}
-        >
-          Apagar para mim
-        </button>
-        <button
-          ref={cancel}
-          type="button"
-          onClick={() => dialog.current!.close()}
-        >
-          Cancelar
-        </button>
-      </footer>
-    </dialog>
+          {everyone && (
+            <button
+              type="button"
+              className="bad"
+              aria-label="Apagar para todos"
+              disabled={!online}
+              onClick={run('everyone')}
+            >
+              Para todos
+            </button>
+          )}
+        </>
+      }
+      onClose={() => onClose(done.current)}
+    >
+      {first && !others.length && <Which line={lineOf(first, name)} />}
+      {!online && <p role="status">Sem conexão com o WhatsApp.</p>}
+    </Asking>
   );
 }

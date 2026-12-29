@@ -349,6 +349,8 @@
   --paper-width: 40px;
   --progress-width: 220px;
   --dialog-height: 640px;
+  /* A window that asks something. */
+  --asking-width: 380px;
   --menu-width: 184px;
   --reactors-width: 288px;
   --menu-item: 36px;

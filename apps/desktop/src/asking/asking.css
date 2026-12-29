@@ -1,0 +1,197 @@
+/* A window that asks before something is done. It can open over the conversation, the list or the
+   settings, and says all of its look itself. */
+.asking {
+  width: min(var(--asking-width), 100% - 2 * var(--space-large));
+  margin: auto;
+  padding: var(--pane-edge);
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+  animation:
+    menu-grow var(--time-menu) var(--ease),
+    motion-show calc(var(--time-menu) * 0.7) ease-out;
+
+  &::backdrop {
+    background: var(--veil);
+    animation: motion-show var(--time-menu) ease-out;
+  }
+
+  /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
+  &.leaving {
+    position: fixed;
+    /* As a menu, over the lines of the window. */
+    z-index: 3;
+    margin: 0;
+    box-shadow: 0 0 0 100vmax var(--veil);
+    pointer-events: none;
+    animation: motion-gone var(--time-gone) ease-out forwards;
+  }
+
+  form > h2 {
+    font-size: var(--font-size-name);
+    font-weight: var(--font-weight-strong);
+    overflow-wrap: anywhere;
+  }
+
+  form > p {
+    margin-top: calc(var(--space) / 2);
+    color: var(--text-soft);
+  }
+
+  form > p:is([role='status'], [role='alert']) {
+    margin-top: var(--space-large);
+    color: var(--waiting);
+  }
+
+  form > p[role='alert'] {
+    color: var(--bad);
+  }
+
+  .which {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    margin-top: calc(var(--space) * 1.5);
+    padding: var(--space) calc(var(--space) * 1.5);
+    border-radius: var(--radius-small);
+    background: var(--light);
+
+    .icon {
+      flex: none;
+      color: var(--text-soft);
+    }
+
+    bdi {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* What takes the place of another is said after the times. */
+    .times ~ & {
+      margin-top: var(--space);
+    }
+  }
+
+  .times ~ p {
+    margin-top: var(--space-large);
+  }
+
+  /* One mark for the three, which goes to the chosen one. */
+  .times {
+    --rim: calc(var(--space) / 2);
+
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin-top: var(--space-large);
+    padding: var(--rim);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    text-align: center;
+
+    &::before {
+      position: absolute;
+      inset: var(--rim) auto var(--rim) var(--rim);
+      width: calc((100% - 2 * var(--rim)) / 3);
+      border-radius: var(--radius-inside);
+      background: var(--chosen);
+      content: '';
+    }
+
+    &:has(:nth-child(2) > :checked)::before {
+      transform: translateX(100%);
+    }
+
+    &:has(:nth-child(3) > :checked)::before {
+      transform: translateX(200%);
+    }
+
+    label {
+      position: relative;
+      padding: var(--space) calc(var(--space) / 2);
+      border-radius: var(--radius-inside);
+      color: var(--text-soft);
+    }
+
+    label:hover {
+      color: var(--text);
+    }
+
+    label:has(:checked) {
+      color: var(--main-text);
+      font-weight: var(--font-weight-strong);
+    }
+
+    label:has(:focus) {
+      outline: var(--ring) solid var(--focus);
+    }
+
+    /* The whole label is the choice, for the mouse too. */
+    input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+    }
+  }
+
+  /* What also happens, with its switch at the end. */
+  .also {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    justify-content: space-between;
+    margin-top: var(--space-large);
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+    justify-content: flex-end;
+    margin-top: var(--pane-edge);
+  }
+
+  footer > button {
+    padding: var(--space) var(--space-large);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+
+  footer > button:enabled:hover {
+    border-color: var(--line-strong);
+    background: var(--hover);
+  }
+
+  footer > .bad {
+    color: var(--bad);
+  }
+
+  footer > .main,
+  footer > .main:enabled:hover {
+    border-color: transparent;
+    background: var(--main);
+    color: var(--on-main);
+    font-weight: var(--font-weight-strong);
+  }
+
+  footer > .main:enabled:hover {
+    background: var(--main-over);
+  }
+
+  footer > :disabled {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .asking .times::before {
+    transition: transform var(--time-menu) var(--ease);
+  }
+}

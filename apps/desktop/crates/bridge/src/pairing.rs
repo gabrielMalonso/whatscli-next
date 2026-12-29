@@ -38,6 +38,8 @@ pub enum Step {
     Linking,
     /// The number, digits only, as WhatsApp gave it.
     Linked { number: String },
+    /// The phone confirmed a number that the app already has: nothing was added.
+    AlreadyHere { number: String },
 }
 
 #[derive(Deserialize)]

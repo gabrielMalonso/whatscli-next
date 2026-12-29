@@ -109,6 +109,7 @@ export function Windows({
           chat={chat}
           online={online}
           doing={doing}
+          name={name}
           reread={reread}
           onClose={(done) => {
             acts.setUnwanted(null);

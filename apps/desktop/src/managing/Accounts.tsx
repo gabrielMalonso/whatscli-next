@@ -144,7 +144,7 @@ function Managed({
             label="Roda em outro computador"
             full={`Roda em ${host}`}
           />
-        ) : outside ? (
+        ) : on && outside ? (
           <Option icon="computer" label="Ligada por fora do app" />
         ) : (
           <Option icon="computer" label="Continuar com o app fechado">

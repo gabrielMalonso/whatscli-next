@@ -246,7 +246,9 @@ async fn an_account_that_the_app_has_is_not_added_twice_and_the_one_there_stays_
     app.until_status(ONE, Status::Connected).await;
     test.does(Phone::Confirmed(ONE));
     let (paired, seen) = tokio::join!(test.pair(&app), test.runtime("app-1"));
-    assert_eq!(paired, Err(Fault::AlreadyHere));
+    assert_eq!(paired, Ok(()));
+    let number = ONE.to_owned();
+    assert!(test.told(&Step::AlreadyHere { number }));
     assert_eq!(count(&seen, "unlink"), 1);
     assert_eq!(count(&seen, "stop"), 1);
     assert_eq!(count(&there, "unlink") + count(&there, "stop"), 0);

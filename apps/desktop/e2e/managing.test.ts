@@ -18,6 +18,8 @@ scenario(
     await page.click('switch', 'Ligada');
     await page.find('button', `${second.name}, Desativada`);
     assert.equal(world.listed[1]!.active, false);
+    // Off, nobody turned it on.
+    assert.ok(!(await page.sees('Ligada por fora do app')));
     // The test started its runtime, so the app leaves it on, but asks nothing more of it.
     const asked = second.commands.length;
     await first.receive('Clube', 'A reunião é no telhado');
@@ -47,7 +49,7 @@ scenario(
     );
 
     await page.click('button', 'Remover conta');
-    await page.see('Ela sai só do app. O histórico fica neste computador.');
+    await page.see('O histórico fica neste computador.');
     await page.press('Escape');
     await page.gone('dialog', /^Remover/);
     assert.equal(world.listed.length, 3);
