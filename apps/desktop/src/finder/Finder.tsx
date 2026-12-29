@@ -92,6 +92,8 @@ function Window({
   const jid = opened?.jid;
   const own = part && finder.of(part.account.account);
   const chat = jid && (part?.model.rowOf(jid) ?? own?.rowOf(jid));
+  // Before the next one, which looks for nothing until this list reads.
+  useEffect(() => finder.show(), [finder]);
   useEffect(() => {
     if (jid && !chat) own?.seek(jid);
   }, [own, jid, chat]);
@@ -102,7 +104,6 @@ function Window({
   const [cursor, setCursor] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const several = parts.length > 1;
-  useEffect(() => finder.show(), [finder]);
   useEffect(() => {
     dialog.current!.showModal();
     input.current!.focus();

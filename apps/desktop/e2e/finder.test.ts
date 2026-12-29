@@ -79,6 +79,15 @@ scenario(
     await seesMessage(page, 'O bilhete azul ficou na gaveta');
     assert.equal(await draft(page), 'Vou ver isso!');
 
+    // An archived chat is in no list of the window, and its actions are still there.
+    window = await openFinder(page);
+    await page.type('nuvem');
+    await page.click('option', /^Senhora Nuvem/, window);
+    await inConversation(page, 'Senhora Nuvem');
+    window = await openFinder(page);
+    await page.find('option', 'Desarquivar', window);
+    await page.press('Escape');
+
     // More than fits is said, and all of it is in the list.
     window = await openFinder(page);
     await page.type('assunto');
