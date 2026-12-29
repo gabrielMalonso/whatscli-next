@@ -512,6 +512,54 @@ test('a pinned message that is not stored here takes a place', async () => {
   }
 });
 
+test('the row of a pin says whether it pins, and which message, as the account sees it', async () => {
+  const f = fixture({ seed: five });
+  const notice = async (jid: string, id: string) =>
+    ((await row(f, jid, id)) as { pin?: object } | undefined)?.pin;
+  const theirs = { id: 'm1', fromMe: false, participant: bob };
+  try {
+    const { messageId } = await f.send(pin(group, 'm1'));
+    f.ack(group, messageId!);
+    const undone = (await f.send(unpin(group, 'm1'))).messageId!;
+    f.ack(group, undone);
+    assert.deepEqual(await notice(group, messageId!), {
+      value: true,
+      target: theirs,
+    });
+    assert.deepEqual(await notice(group, undone), {
+      value: false,
+      target: theirs,
+    });
+    assert.equal(await notice(group, 'm1'), undefined);
+    const cases: [string, proto.IMessageKey, object][] = [
+      // Bob names a message of his own as his.
+      [group, { id: 'm2', fromMe: true, participant: bob }, { id: 'm2' }],
+      // Not stored here: what the pin says.
+      [group, { id: 'x1', fromMe: true }, { id: 'x1' }],
+      [group, { id: 'x2', participant: bob }, { id: 'x2' }],
+      [group, { id: 'x3', participant: own }, { id: 'x3', fromMe: true }],
+      [group, { id: 'x4', fromMe: false }, { id: 'x4', fromMe: null }],
+      [lid, { id: 'theirs', fromMe: true }, { id: 'theirs', fromMe: false }],
+      [lid, { id: 'x5', fromMe: true }, { id: 'x5', fromMe: false }],
+      [lid, { id: 'x6', fromMe: false }, { id: 'x6', fromMe: true }],
+    ];
+    for (const [n, [jid, target, expected]] of cases.entries()) {
+      const type = n % 2 ? UNPIN_FOR_ALL : PIN_FOR_ALL;
+      arrive(f, pinned(jid, `n${n}`, { target, type }));
+      assert.deepEqual(
+        await notice(jid, `n${n}`),
+        {
+          value: type === PIN_FOR_ALL,
+          target: 'fromMe' in expected ? expected : { ...theirs, ...expected },
+        },
+        `case ${n}`,
+      );
+    }
+  } finally {
+    await f.close();
+  }
+});
+
 test('a pin that WhatsApp refused does not count', async () => {
   const f = fixture();
   try {

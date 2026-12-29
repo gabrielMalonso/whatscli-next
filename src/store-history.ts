@@ -76,6 +76,7 @@ type Source = Pick<
     groupReceipts: GroupReceipts['of'];
     isStarred: Stars['isStarred'];
     messagePins: MessagePins['of'];
+    pinNotice: MessagePins['notice'];
   };
 
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
@@ -638,6 +639,7 @@ export class MessageHistory {
           }
         : {}),
       edited: this.store.isEdited(message.key),
+      pin: deletion ? undefined : this.store.pinNotice(message),
       pinned: deletion ? undefined : options.pins?.(message.key),
       starred: !deletion && this.store.isStarred(message, orphan?.target),
       // Reactions and receipts follow the body: deletion evidence withholds them too.

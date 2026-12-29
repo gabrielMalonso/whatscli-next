@@ -162,6 +162,7 @@ export class Store {
   private readonly history = new MessageHistory({
     ...this.records,
     messagePins: (jid) => this.messagePins.of(jid),
+    pinNotice: (message) => this.messagePins.notice(message),
     isStarred: (message, key) => this.stars.isStarred(message, key),
     groupReceipts: (key) => this.groupReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),

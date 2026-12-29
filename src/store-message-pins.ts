@@ -17,6 +17,13 @@ import type { RequestRecord, StoreRecords } from './store-types.js';
 /** `until` is null for a pin without an end. Both in milliseconds. */
 export type MessagePin = { at: number; until: number | null };
 
+/** What a pin or an unpin says: whether it pins, and which message. */
+export type PinNotice = {
+  value: boolean;
+  /** As this account sees it; `fromMe` is null when the pin does not tell. */
+  target: { id: string; fromMe: boolean | null; participant?: string };
+};
+
 type Change = MessagePin & {
   /** The message that the pin names. */
   target: string;
@@ -36,6 +43,23 @@ const namedFirst = ({ key: a }: WAMessage, { key: b }: WAMessage) =>
   Number(isLid(b.remoteJid!)) - Number(isLid(a.remoteJid!)) ||
   Number(!!b.participant) - Number(!!a.participant);
 
+/** The pin or unpin that a message is. */
+function pinOf(message: WAMessage) {
+  const content = normalizeMessageContent(message.message)?.pinInChatMessage;
+  if (!content) return undefined;
+  // A stored one can have the name of the kind.
+  const { PinInChatMessage } = proto.Message;
+  const { key, type, senderTimestampMs } = PinInChatMessage.fromObject(content);
+  const { PIN_FOR_ALL, UNPIN_FOR_ALL } = PinInChatMessage.Type;
+  if (!key?.id || (type !== PIN_FOR_ALL && type !== UNPIN_FOR_ALL))
+    return undefined;
+  return {
+    key: { ...key, id: key.id },
+    value: type === PIN_FOR_ALL,
+    sentAt: toNumber(senderTimestampMs ?? 0),
+  };
+}
+
 /** Long enough for the server to answer a pin that this CLI just sent. */
 const ANSWER_MS = 60_000;
 
@@ -50,17 +74,50 @@ const identity = ({ remoteJid, id, fromMe, participant }: WAMessageKey) =>
 export class MessagePins {
   constructor(private readonly store: Source) {}
 
-  /** The last pin of each message, while it lasts. */
-  private live(jid: string, now: number): Change[] {
-    const last = new Map<string, Change>();
-    const halves = this.store.halves(jid);
+  /** The JIDs of the account. */
+  private me(): string[] {
     const account = this.store.get<Pick<AuthenticationCreds, 'me'>>(
       'auth',
       'creds',
     )?.me;
-    const me = [account?.id, account?.lid].flatMap((id) =>
+    return [account?.id, account?.lid].flatMap((id) =>
       id ? jidNormalizedUser(id) : [],
     );
+  }
+
+  /** What a message pins or unpins, whatever became of it since. */
+  notice(envelope: WAMessage): PinNotice | undefined {
+    const pin = pinOf(envelope);
+    const jid = envelope.key.remoteJid;
+    if (!pin || !jid) return undefined;
+    const me = this.me();
+    const group = jid.endsWith('@g.us');
+    const named = (fromMe: boolean | null, author?: string | null) => ({
+      value: pin.value,
+      target: {
+        id: pin.key.id,
+        fromMe,
+        ...(group && fromMe === false && author
+          ? { participant: jidNormalizedUser(author) }
+          : {}),
+      },
+    });
+    const stored = this.copies(envelope, pin.key, this.store.halves(jid), me);
+    if (stored?.[0])
+      return named(!!stored[0].key.fromMe, messageParticipant(stored[0]));
+    // Not stored here, or it could be one of two: what the pin says itself.
+    const author = pin.key.participant;
+    if (author) return named(me.includes(jidNormalizedUser(author)), author);
+    if (pin.key.fromMe)
+      return named(!!envelope.key.fromMe, messageParticipant(envelope));
+    return named(group ? null : !envelope.key.fromMe);
+  }
+
+  /** The last pin of each message, while it lasts. */
+  private live(jid: string, now: number): Change[] {
+    const last = new Map<string, Change>();
+    const halves = this.store.halves(jid);
+    const me = this.me();
     for (const half of halves)
       for (const row of this.store
         .statement(
@@ -146,36 +203,30 @@ export class MessagePins {
     me: string[],
   ): Change | undefined {
     const at = toNumber(envelope.messageTimestamp ?? 0) * 1000;
-    const content = normalizeMessageContent(envelope.message);
+    const pin = pinOf(envelope);
     const { Status } = proto.WebMessageInfo;
     if (
-      !content?.pinInChatMessage ||
+      !pin ||
       // An own one that the server did not accept.
       (envelope.key.fromMe &&
         (envelope.status === Status.ERROR ||
           envelope.status === Status.PENDING))
     )
       return undefined;
-    const pin = proto.Message.PinInChatMessage.fromObject(
-      content.pinInChatMessage,
-    );
-    const { PIN_FOR_ALL, UNPIN_FOR_ALL } = proto.Message.PinInChatMessage.Type;
-    if (pin.type !== PIN_FOR_ALL && pin.type !== UNPIN_FOR_ALL)
-      return undefined;
-    if (!pin.key?.id) return undefined;
     const copies = this.copies(envelope, pin.key, halves, me);
     if (!copies) return undefined;
     const seconds = toNumber(
       envelope.message?.messageContextInfo?.messageAddOnDurationInSecs ??
-        content.messageContextInfo?.messageAddOnDurationInSecs ??
+        normalizeMessageContent(envelope.message)?.messageContextInfo
+          ?.messageAddOnDurationInSecs ??
         0,
     );
     return {
       target: copies[0] ? identity(copies[0].key) : pin.key.id,
       copies,
-      pinned: pin.type === PIN_FOR_ALL,
+      pinned: pin.value,
       at,
-      sentAt: toNumber(pin.senderTimestampMs ?? 0),
+      sentAt: pin.sentAt,
       until: seconds > 0 ? at + seconds * 1000 : null,
     };
   }
