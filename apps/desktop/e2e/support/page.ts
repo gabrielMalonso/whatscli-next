@@ -42,6 +42,8 @@ const keys = {
   Control: '\uE009',
   Shift: '\uE008',
 } as const;
+/** In pixels of the window. */
+type Box = [left: number, top: number, right: number, bottom: number];
 type Key = keyof typeof keys | (string & {});
 
 /**
@@ -493,6 +495,33 @@ export class Page {
     );
     // The page hears of it after it has the size, and then closes what floats.
     await this.drawn();
+  }
+
+  /** How many pixels of a part of the screen changed between two screenshots. */
+  changed(
+    before: Buffer,
+    after: Buffer,
+    [left, top, right, bottom]: Box,
+  ): Promise<number> {
+    return request('POST', `${this.url}/execute/async`, {
+      script: `const [images, x, y, width, height, done] = arguments;
+        Promise.all(images.map(async (image) => {
+          const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const drawing = canvas.getContext('2d');
+          drawing.drawImage(await createImageBitmap(new Blob([bytes])), -x, -y);
+          return new Uint32Array(drawing.getImageData(0, 0, width, height).data.buffer);
+        })).then(([one, other]) => done(one.filter((pixel, at) => pixel !== other[at]).length));`,
+      args: [
+        [before, after].map((image) => image.toString('base64')),
+        left,
+        top,
+        right - left,
+        bottom - top,
+      ],
+    });
   }
 
   async screenshot(): Promise<Buffer> {

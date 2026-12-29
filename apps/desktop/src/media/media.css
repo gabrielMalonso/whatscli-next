@@ -81,6 +81,9 @@
     position: absolute;
     inset: 0;
     filter: blur(var(--space));
+    /* The frame cuts it there too. Without this, WebKitGTK draws one that is off screen as a black
+       square, at the corner of what moves. */
+    clip-path: inset(0);
   }
 
   .video .start {

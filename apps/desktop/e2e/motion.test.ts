@@ -108,3 +108,39 @@ scenario(
   },
   { actions: ['react'] },
 );
+
+scenario(
+  'a photo out of sight leaves no mark on a conversation that moves',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1000, 640);
+    await openChat(page, 'Capitão Cenoura');
+    await still(page);
+    const [left, top, photos] = await page.run(() => {
+      const area = document.querySelector('.conversation .area')!;
+      const { left, top } = area.getBoundingClientRect();
+      area.animate([{ transform: 'translateY(40px)' }], {
+        duration: 1,
+        fill: 'forwards',
+      });
+      return [left, top, area.querySelectorAll('.thumbnail').length] as const;
+    });
+    assert.ok(photos > 0);
+    await page.drawn();
+    const seen = await page.screenshot();
+    await page.run(() => {
+      for (const photo of document.querySelectorAll<HTMLElement>('.thumbnail'))
+        photo.style.filter = 'none';
+    });
+    await page.drawn();
+    assert.equal(
+      await page.changed(seen, await page.screenshot(), [
+        left,
+        top,
+        left + 40,
+        top + 80,
+      ]),
+      0,
+    );
+  },
+);
