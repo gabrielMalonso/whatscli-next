@@ -144,20 +144,31 @@ export function Card({
   const marks = field.acts.filter((act) => !isMessage(act));
   const openLast = () => onOpen(messages.at(-1) ?? null);
   const onCard = ({ target }: MouseEvent) => {
-    if (target instanceof Element && !target.closest('button')) openLast();
+    if (jid && target instanceof Element && !target.closest('button'))
+      openLast();
   };
   return (
     <article {...tinted(part.color, 'did')} onClick={onCard}>
-      <Avatar
-        account={field.account}
-        jid={jid}
-        name={name === unnamed(jid) || name === '…' ? null : name}
-      />
+      {jid ? (
+        <Avatar
+          account={field.account}
+          jid={jid}
+          name={name === unnamed(jid) || name === '…' ? null : name}
+        />
+      ) : (
+        <span className="avatar" aria-hidden="true">
+          <Icon name="sticker" />
+        </span>
+      )}
       <div className="of-it">
         <h3>
-          <button type="button" className="name" onClick={openLast}>
-            <bdi>{name}</bdi>
-          </button>
+          {jid ? (
+            <button type="button" className="name" onClick={openLast}>
+              <bdi>{name}</bdi>
+            </button>
+          ) : (
+            <span className="name">{name}</span>
+          )}
           {why.map((reason) => (
             <span key={reason} className="why" title={reasons[reason][1]}>
               <Icon name={reasons[reason][0]} />

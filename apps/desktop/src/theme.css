@@ -435,9 +435,10 @@
   /* How much an audio grows where it plays and under the mouse, and how much of that moves. */
   --lens: 1;
   --ripple: 0.3;
-  /* A new message, and a reaction, with how small they start. */
+  /* A new message, and a reaction, with how small they start; and the heart of a sticker. */
   --time-message: 200ms;
   --time-react: 180ms;
+  --time-heart: 320ms;
   /* The message being answered: as it is drawn over the text, and as it goes. */
   --time-answer: 320ms;
   --time-answer-back: 180ms;
@@ -624,6 +625,7 @@
   --ripple: 0.15;
   --time-message: 130ms;
   --time-react: 110ms;
+  --time-heart: 180ms;
   --time-answer: 180ms;
   --time-answer-back: 110ms;
   --time-away: 180ms;
@@ -669,6 +671,7 @@
   --ripple: 0.45;
   --time-message: 290ms;
   --time-react: 280ms;
+  --time-heart: 440ms;
   --time-answer: 440ms;
   --time-answer-back: 230ms;
   --time-away: 440ms;
@@ -713,6 +716,7 @@
     --ripple: 0;
     --time-message: 80ms;
     --time-react: 80ms;
+    --time-heart: 80ms;
     --time-answer: 80ms;
     --time-answer-back: 80ms;
     --time-away: 80ms;

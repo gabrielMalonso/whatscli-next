@@ -15,7 +15,7 @@ What the app says of an action, such as "Conversa arquivada", with "Desfazer". A
 - **What was done** passes by itself: 6 seconds with "Desfazer", and 2.5 without.
 - **The time stops** while the mouse or the keyboard is on them, while one is dragged, and while the window is not the one in use. Each then goes on with what it had left.
 - **A problem stays** until it is closed, with the X or by dragging it.
-- **"Desfazer" goes** with its toast once it is worth nothing: the same chat or message was changed again, the chat was opened when it was marked unread, a message came that the app has read, or the account was turned off.
+- **"Desfazer" goes** with its toast once it is worth nothing: the same chat, message or sticker was changed again, the chat was opened when it was marked unread, a message came that the app has read, or the account was turned off.
 
 ## Where
 

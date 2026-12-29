@@ -152,6 +152,9 @@ const source = {
         waveform: '',
       },
     },
+    // src/sticker-favorite.ts: only with `include`, of a sticker that can be a favorite.
+    { media: { sticker: { sha256: '', favorite: true } } },
+    { media: { sticker: { sha256: '', favorite: null } } },
     // src/message-cards.ts, also only with `include`.
     {
       linkPreview: { url: '', title: '', description: '', thumbnail: '' },

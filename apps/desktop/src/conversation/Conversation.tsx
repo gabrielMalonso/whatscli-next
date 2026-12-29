@@ -20,6 +20,8 @@ import { sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import type { Marking } from '../actions/marking.ts';
+import { lookIn } from '../stickers/favoring.ts';
+import { favoringOf } from '../stickers/favorites.ts';
 import { ChoiceBar, Windows } from './Windows.tsx';
 import { Editing } from '../editing/Editing.tsx';
 import type { Forwarding } from '../forward/forwarding.ts';
@@ -163,6 +165,7 @@ function Open({
 }: Omit<Props, 'jid'> & { history: History }) {
   const id = account.account;
   const { jid } = history;
+  const favoring = favoringOf(id, doing);
   const { view, senderOf, jids, outgoing, holder, tray, items } = useReading({
     account,
     history,
@@ -197,6 +200,7 @@ function Open({
     chat,
     online,
     doing,
+    favoring,
     history,
     view,
     people,
@@ -226,6 +230,21 @@ function Open({
     if (emoji === undefined || sameEmoji(emoji, reaction)) return null;
     return emoji ?? reaction;
   };
+  const hearts = useSyncExternalStore(favoring.subscribe, favoring.snapshot);
+  useEffect(
+    () =>
+      favoring.watch((sha256, value) => {
+        history.favored(sha256, value);
+        return history.refresh();
+      }),
+    [favoring, history],
+  );
+  useEffect(() => {
+    const unknown = messages.some(
+      ({ media }) => media?.sticker?.favorite === null,
+    );
+    if (online && unknown) favoring.learn();
+  }, [favoring, messages, online]);
   const onCopy = useCallback(
     (text: string) => void copyText(text, doing),
     [doing],
@@ -379,6 +398,8 @@ function Open({
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}
+        heart={message && lookIn(hearts, message)}
+        onHeart={acts.onHeart}
         onMenu={acts.openMenu}
         onInfo={acts.openAbout}
         unreactOf={acts.unreactOf}
@@ -563,6 +584,7 @@ function Open({
             onRecord={loaded ? onRecord : null}
             onSendVoice={onSendVoice}
             onSticker={loaded ? onSticker : null}
+            favoring={favoring}
             tray={tray}
             shipping={shipping}
             holder={holder}

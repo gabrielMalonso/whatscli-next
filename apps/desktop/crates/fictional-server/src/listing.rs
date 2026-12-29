@@ -137,6 +137,7 @@ impl World {
             .map(|mut message| {
                 if preview {
                     media::preview(&mut message);
+                    self.mark_sticker(&mut message);
                 }
                 if people {
                     self.name_receivers(&mut message);

@@ -4,10 +4,11 @@ import type { ChatAddress, Selector } from '../conversation/address.ts';
 import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
+import type { Favoring } from '../stickers/favoring.ts';
 import { Toasts } from '../toasts/toasts.ts';
 import type { About, Toast } from '../toasts/toasts.ts';
 import { newKey } from './key.ts';
-import { explain, refusalOf } from './refusals.ts';
+import { explain, refusalOf, unsure } from './refusals.ts';
 import type { Refusal } from './refusals.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
@@ -157,8 +158,10 @@ export class Doing {
   private readonly act: Act;
   private readonly account: string;
   private readonly onWaiting: () => void;
-  /** How many deletions and stars have messages that can still wait for their turn. */
+  /** How many deletions, stars and hearts can still wait for their turn. */
   waiting = 0;
+  /** Its hearts, once something shows them. */
+  favoring?: Favoring;
   private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
@@ -256,12 +259,18 @@ export class Doing {
     more: Pick<Toast, 'undo' | 'about' | 'name'> = {},
   ): (() => void) => this.toasts.done({ account: this.account, text, ...more });
 
+  /** While something can still wait for its turn, closing the app is held once. */
+  readonly hold = (waits: boolean): void => {
+    this.waiting += waits ? 1 : -1;
+    this.onWaiting();
+  };
+
   /** What was done to these changed again, so what was said of it goes, with its "Desfazer". */
   readonly outdate = (isOld: (about: About) => boolean): void =>
     this.drop(({ about }) => about !== undefined && isOld(about));
 
   /** Asks once. Says why when nothing was done, or that nobody knows. */
-  private async ask(
+  async ask(
     command: ActionCommand,
     verb: string,
     unconfirmed: string,
@@ -275,8 +284,9 @@ export class Doing {
       const more = refusal ? refused(refusal) : '';
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        ['pin-message', 'delete', 'edit', 'star'].includes(command.command) &&
-        refusal?.code === 'INVALID_ARGUMENT';
+        ['pin-message', 'delete', 'edit', 'star', 'favorite-sticker'].includes(
+          command.command,
+        ) && refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
         explain(
@@ -329,7 +339,7 @@ export class Doing {
     if (!online)
       return this.fail(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
     this.setReaction(key, emoji);
-    const unconfirmed = 'Sem confirmação ao reagir. Confira no celular.';
+    const unconfirmed = unsure('reagir');
     const answer = await this.ask(
       {
         command: 'react',
@@ -373,10 +383,9 @@ export class Doing {
       mine.map(({ message }) => message.key),
       change,
     );
-    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
+    const unconfirmed = unsure(verb);
     const done: Named[] = [];
-    this.waiting++;
-    this.onWaiting();
+    this.hold(true);
     for (const named of mine) {
       const { key } = named.message;
       let refused = false;
@@ -392,8 +401,7 @@ export class Doing {
       await reread(key);
       this.setChange([key], null);
     }
-    this.waiting--;
-    this.onWaiting();
+    this.hold(false);
     return done;
   }
 
@@ -559,7 +567,7 @@ export class Doing {
       return this.fail('Não deu para editar: sem conexão com o WhatsApp.');
     }
     this.setChange([key], 'Editando…');
-    const unconfirmed = 'Sem confirmação ao editar. Confira no celular.';
+    const unconfirmed = unsure('editar');
     // Until it is refused, it may have gone.
     keep({ text: null, uncertain: true });
     const answer = await this.ask(

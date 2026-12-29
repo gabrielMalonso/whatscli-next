@@ -236,7 +236,7 @@ export class Desk {
     if (!acts) return;
     this.byKey.clear();
     for (const act of acts) this.byKey.set(act.key, act);
-    const jids = [...new Set(acts.map(({ jid }) => jid))];
+    const jids = [...new Set(acts.map(({ jid }) => jid))].filter(Boolean);
     this.chats.want(jids);
     this.people.want([
       ...jids,
@@ -325,6 +325,7 @@ export class Desk {
 
   /** As the list and the conversation say it. A group has none before it was read. */
   nameOf(jid: string): string {
+    if (!jid) return 'Figurinhas';
     const chat = this.chats.get(jid);
     return chat || isPerson(jid) || !this.chats.asks(jid)
       ? this.people.name(jid, chat?.title)

@@ -10,7 +10,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::{Mood, Shared, media, queue, sending, uploading, waiting};
+use crate::{Mood, Shared, media, queue, sending, stickers, uploading, waiting};
 
 /// Creates the private socket of one account and answers on it until dropped.
 pub fn listen(socket: &Path) -> io::Result<UnixListener> {
@@ -58,6 +58,9 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
         }
         let answer = lock().act(&request);
         sending::follow(world);
+        if request["command"] == "favorite-sticker" {
+            stickers::follow(world);
+        }
         if queued {
             queue::follow(world, &request, mood);
         }

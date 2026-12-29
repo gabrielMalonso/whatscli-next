@@ -31,6 +31,10 @@ impl World {
     /// Whether the runtime takes something for this address: a chat that was seen, or a number
     /// that WhatsApp confirmed. The LID of a chat known only from a send takes just the marks.
     pub(crate) fn takes(&self, request: &Value) -> bool {
+        // A favorite sticker is of no chat.
+        if request["command"] == "favorite-sticker" {
+            return true;
+        }
         let jid = request["jid"].as_str().unwrap_or_default();
         let marks = ["archive", "mark-read", "pin", "star"];
         let marked = marks.iter().any(|name| request["command"] == *name);

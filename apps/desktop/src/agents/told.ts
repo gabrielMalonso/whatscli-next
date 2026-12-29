@@ -149,6 +149,11 @@ const marks: Record<
     undone: ['unstar', 'Tirou uma mensagem das favoritas'],
     either: ['star', 'Favoritou ou desfavoritou uma mensagem'],
   },
+  'favorite-sticker': {
+    done: ['heart', 'Adicionou uma figurinha às favoritas'],
+    undone: ['unheart', 'Tirou uma figurinha das favoritas'],
+    either: ['heart', 'Mudou as figurinhas favoritas'],
+  },
 };
 const single: Record<string, [IconName, string]> = {
   edit: ['pencil', 'Editou uma mensagem'],

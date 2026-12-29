@@ -12,6 +12,8 @@ import { Media } from '../media/Media.tsx';
 import { Thumbnail } from '../media/scene.tsx';
 import { Choice } from '../select/Select.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
+import type { Look } from '../stickers/favoring.ts';
+import { Heart } from '../stickers/Heart.tsx';
 import { MessageCard } from './Card.tsx';
 import { parseInline } from './format.ts';
 import { tellsMore } from './menu.ts';
@@ -252,6 +254,9 @@ type RowProps = {
   reacting: string | null;
   /** What was asked for it, which shows only when the runtime reports it. */
   changing: Change | null;
+  /** Of its sticker, or null when it can be no favorite. */
+  heart: Look | null;
+  onHeart: (message: Message) => void;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
   /** Opens what is known of an own message. */
@@ -405,6 +410,9 @@ export const Row = memo(function Row(props: RowProps) {
           >
             <Icon name="menu" />
           </button>
+          {props.heart && (
+            <Heart look={props.heart} onPress={() => props.onHeart(message)} />
+          )}
           {reacted && (
             <Reactions
               message={message}

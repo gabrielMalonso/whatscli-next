@@ -331,8 +331,8 @@ test('what is done in a LID that takes nothing yet names the number', async () =
     Promise.resolve(command.command === 'chat' ? chats[command.jid] : []);
   const everyone = new Everyone(call);
   const named: string[] = [];
-  const act = everyone.reached((_account, { jid }) => {
-    named.push(jid);
+  const act = everyone.reached((_account, command) => {
+    if ('jid' in command) named.push(command.jid);
     return Promise.resolve();
   });
   const reaches = async (open: string) => {

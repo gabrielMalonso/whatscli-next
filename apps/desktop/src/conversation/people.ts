@@ -364,10 +364,13 @@ export class Everyone {
   readonly reached =
     (act: Act): Act =>
     (account, command) =>
-      act(account, {
-        ...command,
-        jid: this.of(account).placeOf(command.jid),
-      });
+      act(
+        account,
+        // The runtime finds a sticker only where its message is kept.
+        'jid' in command && command.command !== 'favorite-sticker'
+          ? { ...command, jid: this.of(account).placeOf(command.jid) }
+          : command,
+      );
 
   readonly receive = (event: BridgeEvent): void => {
     if (isChange(event)) this.accounts.get(event.account)?.change();

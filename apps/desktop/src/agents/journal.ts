@@ -20,7 +20,10 @@ export type Act = {
   at: number;
   key: string;
   kind: string;
-  /** The address the agent named, which can be the other one of the person. */
+  /**
+   * The address the agent named, which can be the other one of the person. Empty for a favorite
+   * sticker that was named alone: it is of no conversation.
+   */
   jid: string;
   messageId: string | null;
 };
@@ -151,9 +154,10 @@ export class Journal {
     return page.flatMap((row) => {
       const data = fields(row.data);
       const messageId = string(data?.messageId);
-      const [key, jid, kind] = [data?.key, data?.jid, data?.kind].map(string);
+      const [key, named, kind] = [data?.key, data?.jid, data?.kind].map(string);
+      const jid = named ?? (kind === 'favorite-sticker' ? '' : null);
       if (messageId && key) this.sends.set(messageId, key);
-      if (!key || !jid || !isOfAgent(key)) return [];
+      if (!key || jid == null || !isOfAgent(key)) return [];
       // Marks have no message, and a reaction answers nobody.
       if (messageId && kind !== 'react') this.agentChats.add(jid);
       const at = number(row.at);

@@ -10,7 +10,7 @@ import { isRecorded } from './doing.ts';
 import type { About } from '../toasts/toasts.ts';
 import type { Doing, Doings } from './doing.ts';
 import { newKey } from './key.ts';
-import { explain, refusalOf } from './refusals.ts';
+import { explain, refusalOf, unsure } from './refusals.ts';
 import type { Refusal } from './refusals.ts';
 
 export type Mark = 'archive' | 'mark-read';
@@ -352,8 +352,7 @@ export class Marking {
     refusal: Refusal | null,
   ): void {
     if (refusal?.reason === 'too-many-pinned') this.doing.showFull();
-    else if (!refusal)
-      this.doing.warn(`Sem confirmação ao ${verb}. Confira no celular.`);
+    else if (!refusal) this.doing.warn(unsure(verb));
     else {
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old = kind === 'pinned' && refusal.code === 'INVALID_ARGUMENT';

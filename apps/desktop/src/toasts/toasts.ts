@@ -6,8 +6,9 @@ export type Kind = 'done' | 'warning' | 'error' | 'busy';
 
 /** What a "Desfazer" is for. Another change of the same, or a new message, makes it old. */
 export type About = {
-  readonly what: 'archived' | 'unread' | 'pinned' | 'snoozed' | 'starred';
-  /** Of the chat, or of the messages. */
+  readonly what:
+    'archived' | 'unread' | 'pinned' | 'snoozed' | 'starred' | 'sticker';
+  /** Of the chat or of the messages, or the SHA-256 of the sticker. */
   readonly ids: readonly string[];
   /** The newest message of the chat that the person knew of, where that counts. */
   readonly incoming?: string | null | undefined;

@@ -226,3 +226,155 @@ scenario(
   },
   { actions: ['send-sticker'] },
 );
+
+const add = 'Adicionar figurinha às favoritas';
+const takeOut = 'Tirar figurinha das favoritas';
+
+scenario(
+  'the heart of a message lights with the click, and goes back without proof',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    await openChat(page, 'Mostruário de Mensagens');
+    const letGo = account.holdAnswersTo('favorite-sticker');
+    // Two messages have this sticker, and one heart is for both.
+    const [heart] = await until('both hearts', async () => {
+      const all = await page.all('button', add);
+      return all.length === 2 && all;
+    });
+    // So slow that the answer comes on the way.
+    await page.run(() =>
+      document.documentElement.style.setProperty('--time-heart', '60s'),
+    );
+    await page.clickOn(heart!);
+    await until(
+      'both, before the answer',
+      async () => (await page.all('button', takeOut)).length === 2,
+    );
+    letGo();
+    const panel = await openPanel(page);
+    await page.click('tab', 'Favoritas', panel);
+    await until('it, before the others', () =>
+      page.run(
+        () =>
+          document.querySelector<HTMLElement>('.stickers .cell')?.ariaLabel ===
+          'Enviar figurinha 1',
+      ),
+    );
+    await page.press('Escape');
+    // Only the one that was pressed, and to its end.
+    assert.equal(
+      await page.run(() => document.querySelectorAll('.heart.lights').length),
+      1,
+    );
+    const [asked] = account.actions;
+    assert.deepEqual(
+      [asked!.command, asked!.value, asked!.sticker],
+      ['favorite-sticker', true, undefined],
+    );
+    assert.ok(asked!.jid && asked!.target);
+
+    await account.order('uncertain');
+    const [on] = await page.all('button', takeOut);
+    await page.rightClick(on!);
+    await page.click('menuitem', takeOut);
+    await page.see('Sem confirmação ao tirar figurinha das favoritas.');
+    assert.equal((await page.all('button', takeOut)).length, 2);
+    assert.equal(account.actions.length, 2);
+
+    // Nobody read the favorites of the other account yet: the app asks once.
+    await chooseAccount(page, other.name);
+    await openChat(page, 'Mostruário de Mensagens');
+    await page.find('button', add);
+    const lists = other.commands.filter(
+      ({ command }) => command === 'stickers',
+    );
+    assert.equal(lists.length, 1);
+  },
+  { actions: ['favorite-sticker'] },
+);
+
+scenario(
+  'in the panel a heart sends nothing, and one taken out keeps its place',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    const panel = await openPanel(page);
+    const names = () =>
+      page.run(() =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>('.stickers .cell'),
+          (cell) => cell.ariaLabel,
+        ),
+      );
+    const before = await until('the favorites', async () => {
+      const all = await names();
+      return all.length > 5 && all;
+    });
+    const out = 'Tirar Foguete das favoritas';
+    const back = 'Adicionar Foguete às favoritas';
+    await page.click('button', out, panel);
+    await page.find('button', back, panel);
+    await until('the request', () => account.actions.length === 1);
+    // What the runtime lists by now does not move the others under the mouse.
+    await account.order('stickers phone');
+    await until('the new one, at the end', async () => {
+      const now = await names();
+      return now.length === before.length + 1 && now;
+    }).then((now) => assert.deepEqual(now.slice(0, -1), before));
+    await page.click('tab', 'Recentes', panel);
+    await page.find('button', back, panel);
+    await page.click('tab', 'Favoritas', panel);
+    await until('it, out of the list', async () => {
+      const now = await names();
+      return now.length === before.length && now[0] === 'Enviar figurinha 1';
+    });
+    // The runtime lists it a moment after WhatsApp took it, and its heart stays lit.
+    await page.run(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        for (const { ariaLabel } of document.querySelectorAll('.stickers *'))
+          if (/^(Tirar|Adicionar) Foguete/.test(ariaLabel ?? ''))
+            if (ariaLabel !== seen.at(-1)) seen.push(ariaLabel!);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const asked = account.commands.filter(
+      ({ list }) => list === 'favorites',
+    ).length;
+    await page.click('button', 'Desfazer');
+    await until('it, back', () => account.actions.length === 2);
+    await until('it, in the first place', async () =>
+      (await names())[0]!.endsWith('Foguete'),
+    );
+    await until('the runtime, that lists it', async () => {
+      const lists = account.commands.filter(({ list }) => list === 'favorites');
+      return lists.length > asked + 2;
+    });
+    assert.deepEqual(
+      await page.run(() => (window as unknown as { seen: string[] }).seen),
+      [out],
+    );
+
+    // The keyboard: one sticker, its heart, and around.
+    await page.press('ArrowDown');
+    await page.press('ArrowRight');
+    await page.press('Tab');
+    await page.press('Enter');
+    await until('the third request', () => account.actions.length === 3);
+    await page.press('Tab');
+    await until('the list', () =>
+      page.run(() => document.activeElement?.role === 'tab'),
+    );
+    await page.find('dialog', title);
+    assert.deepEqual(
+      account.actions.map(({ command, value }) => [command, value]),
+      [false, true, false].map((value) => ['favorite-sticker', value]),
+    );
+    assert.equal(new Set(account.actions.map(({ key }) => key)).size, 3);
+  },
+  { actions: ['favorite-sticker'] },
+);

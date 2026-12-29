@@ -66,6 +66,12 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
     let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
     let sticker = send_sticker(&"a".repeat(64));
+    let favorite = json!({
+        "command": "favorite-sticker", "key": key(8), "value": true, "sticker": "a".repeat(64),
+    });
+    let of_message = json!({
+        "command": "favorite-sticker", "key": key(9), "value": false, "jid": JID, "target": target,
+    });
     let pin = json!({ "command": "pin", "key": key(8), "jid": JID, "value": true, "queued": true });
     let everyone = json!({
         "command": "delete", "key": key(6), "jid": JID, "for": "everyone", "waitAckMs": 5000,
@@ -100,6 +106,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         forward.clone(),
         sticker.clone(),
         with(sticker.clone(), "quote", target.clone()),
+        favorite.clone(),
+        of_message.clone(),
         pin.clone(),
         with(
             forward.clone(),
@@ -162,6 +170,16 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
             json!("/etc/hosts"),
         ),
         with(sticker.clone(), "path", json!("/etc/hosts")),
+        // It names one sticker, one way, and says whether it goes in or out.
+        with(favorite.clone(), "sticker", json!("/etc/hosts")),
+        with(favorite.clone(), "jid", json!(JID)),
+        with(favorite.clone(), "target", target.clone()),
+        without(favorite.clone(), "sticker"),
+        with(favorite.clone(), "key", json!("agente-1")),
+        without(favorite, "value"),
+        without(of_message.clone(), "jid"),
+        without(of_message.clone(), "target"),
+        with(of_message, "jid", json!("status@broadcast")),
         with(forward, "jid", json!("status@broadcast")),
         without(pin.clone(), "value"),
         without(pin.clone(), "queued"),

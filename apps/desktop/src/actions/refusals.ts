@@ -16,7 +16,7 @@ const refusals: Record<string, string> = {
     'nenhuma mensagem com data foi guardada. Faça no celular.',
   'connection-not-open': 'sem conexão com o WhatsApp.',
   'mapping-conflict': 'o número desta conversa está em conflito.',
-  'recipient-not-allowed': 'este runtime não pode mexer nesta conversa.',
+  'recipient-not-allowed': 'este runtime só mexe em uma conversa.',
   'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
   'incomplete-message-key':
     'falta o autor de uma mensagem do grupo. Faça no celular.',
@@ -45,6 +45,8 @@ const refusals: Record<string, string> = {
     'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
   'not-forwardable': 'esta mensagem não pode ser encaminhada.',
   'sticker-not-kept': 'esta figurinha não está mais guardada aqui.',
+  'unsupported-sticker': 'esta figurinha só muda pelo celular.',
+  'sticker-link-missing': 'falta o endereço do arquivo dela. Faça no celular.',
   STICKERS_OUTDATED: 'atualize o runtime desta conta para enviar figurinhas.',
   'view-once': 'esta mensagem só pode ser vista uma vez, no celular.',
   'source-changed': 'a mensagem mudou enquanto era preparada.',
@@ -81,3 +83,7 @@ export function refusalOf(error: unknown): Refusal | null {
 
 export const explain = ({ code, reason }: Refusal, other: string): string =>
   refusals[reason ?? ''] ?? refusals[code] ?? other;
+
+/** What is said when nobody knows whether it was done. */
+export const unsure = (verb: string): string =>
+  `Sem confirmação ao ${verb}. Confira no celular.`;

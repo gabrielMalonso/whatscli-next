@@ -14,6 +14,8 @@ import { forwardable } from '../forward/forwarding.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
+import { heartWords, lookIn } from '../stickers/favoring.ts';
+import type { Favoring } from '../stickers/favoring.ts';
 import { isPerson } from './people.ts';
 import { quotable } from './writing.ts';
 
@@ -22,6 +24,7 @@ export type Acting = {
   chat: ChatAddress;
   online: boolean;
   doing: Doing;
+  favoring: Favoring;
   changing: ReadonlyMap<string, Change>;
   /** The `pinKey` of each pinned message. */
   pinned: ReadonlySet<string>;
@@ -50,6 +53,22 @@ export function starring(
         reread,
       ),
   };
+}
+
+/**
+ * Puts the sticker of a message among the favorites of WhatsApp, or takes it out. Null without one
+ * that can be a favorite.
+ */
+export function hearting(message: Message, { favoring }: Acting) {
+  const look = lookIn(favoring.snapshot(), message);
+  const on = look !== 'off';
+  return (
+    look && {
+      label: heartWords(on),
+      icon: on ? ('unheart' as const) : ('heart' as const),
+      run: () => favoring.set(message.media!.sticker!.sha256, !on, message),
+    }
+  );
 }
 
 /** Takes the account's reaction off a message. Null while another is on its way, or where the runtime would refuse. */
@@ -165,6 +184,7 @@ export function menuOf(
           : on.onPin,
       },
     star,
+    hearting(message, acting),
     free &&
       !!editable(message, chat) && {
         label: 'Editar',

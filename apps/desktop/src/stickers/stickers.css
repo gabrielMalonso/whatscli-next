@@ -66,7 +66,11 @@
     --side: calc(-2 * var(--far-chat));
   }
 
-  .cell {
+  .keeps {
+    position: relative;
+  }
+
+  .keeps > .cell {
     display: grid;
     place-items: center;
     height: auto;
@@ -86,11 +90,34 @@
     transition: scale var(--time-over) var(--ease);
   }
 
+  /* It waits here, so that no other takes its place under the mouse. */
+  .keeps.out > .cell {
+    opacity: 0.28;
+  }
+
+  .keeps > .heart {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: calc(var(--icon-menu) + var(--space));
+    height: calc(var(--icon-menu) + var(--space));
+    padding: 0;
+  }
+
+  .keeps:is(:hover, :focus-within) > .heart,
+  .keeps.out > .heart {
+    opacity: 1;
+  }
+
   .cell > .away {
     visibility: hidden;
   }
 
-  .cell[aria-disabled='true'] {
+  .keeps:hover > .cell {
+    background: var(--selected);
+  }
+
+  .keeps > .cell[aria-disabled='true'] {
     background: none;
     cursor: default;
   }
@@ -137,7 +164,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .menu-box.stickers .cell:not([aria-disabled='true']):is(:hover, :focus) > * {
+  .menu-box.stickers
+    .keeps:is(:hover, :focus-within)
+    > .cell:not([aria-disabled='true'])
+    > * {
     scale: 1.08;
   }
 

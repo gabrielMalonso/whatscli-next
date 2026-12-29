@@ -222,7 +222,7 @@ test('several messages go in order to one chat, then the text, then the next cha
   for (let count = 0; count < 8; count++) await answer(sent);
   assert.deepEqual(
     asked.map((command) => [
-      command.jid,
+      'jid' in command && command.jid,
       'source' in command ? command.source.id : command.command,
     ]),
     [1, 2].flatMap((index) =>

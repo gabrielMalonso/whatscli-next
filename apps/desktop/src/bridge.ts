@@ -95,8 +95,19 @@ export type ReadCommand =
 /** How long a message stays pinned. */
 export type PinDuration = '24h' | '7d' | 'forever';
 
+/**
+ * Puts a sticker among the favorites of WhatsApp, or takes it out: by the SHA-256 of its file, or as
+ * that of one message. An older runtime refuses it as wrong.
+ */
+type FavoriteCommand = {
+  command: 'favorite-sticker';
+  key: string;
+  value: boolean;
+} & ({ sticker: string } | { jid: string; target: Selector });
+
 /** What the owner does here. The Rust side has its own closed list and checks each one. */
-export type ActionCommand = { key: string; jid: string } & (
+export type ActionCommand = FavoriteCommand | ChatCommand;
+type ChatCommand = { key: string; jid: string } & (
   | { command: 'send'; text: string; quote?: Selector }
   | {
       command: 'react';

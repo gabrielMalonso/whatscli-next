@@ -35,7 +35,7 @@
 }
 
 /* Its menu waits until the choice ends. */
-.conversation .choosing .more {
+.conversation .choosing :is(.more, .heart) {
   display: none;
 }
 

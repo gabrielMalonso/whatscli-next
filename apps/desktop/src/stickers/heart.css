@@ -1,0 +1,76 @@
+/* The heart of a sticker, in the panel and beside a message: each says where it stands. */
+.heart {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-small);
+  opacity: 0;
+  transition:
+    color var(--time-over),
+    opacity var(--time-over);
+}
+
+.heart > .icon {
+  grid-area: 1 / 1;
+}
+
+.heart:focus-visible,
+.heart.lights {
+  opacity: 1;
+}
+
+.heart.on.only-icon:enabled {
+  color: var(--main-mark) !important;
+}
+
+.heart.on > .icon:first-child {
+  fill: currentColor;
+}
+
+/* It stays a moment also without the mouse: a menu can have lit it. */
+.heart.lights {
+  animation: heart-stays calc(var(--time-heart) * 3);
+}
+
+.heart.lights > .icon:first-child {
+  animation:
+    heart-lights var(--time-heart) var(--ease-pop),
+    motion-show calc(var(--time-heart) * 0.3) ease-out;
+}
+
+/* What it lets go of as it lights. */
+.heart > .echo {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes heart-stays {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes heart-lights {
+    from {
+      transform: scale(var(--pop));
+    }
+  }
+
+  .heart > .echo {
+    animation: heart-echo calc(var(--time-heart) * 1.4) ease-out;
+  }
+
+  @keyframes heart-echo {
+    from {
+      opacity: 0.7;
+      transform: scale(0.8);
+    }
+
+    to {
+      opacity: 0;
+      transform: scale(2);
+    }
+  }
+}

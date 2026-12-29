@@ -219,6 +219,7 @@ export const mediaOf = (file: Attached): MediaInfo => ({
   viewOnce: false,
   thumbnail: null,
   waveform: file.voice,
+  sticker: null,
 });
 
 /** WhatsApp shows no text with an audio. */

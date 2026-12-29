@@ -11,7 +11,7 @@ use crate::{World, stickers};
 
 const TALL: &[u8] = include_bytes!("../media/tall.jpg");
 const WIDE: &[u8] = include_bytes!("../media/wide.jpg");
-const STICKER: &[u8] = include_bytes!("../media/sticker.webp");
+pub const STICKER: &[u8] = include_bytes!("../media/sticker.webp");
 const VOICE: &[u8] = include_bytes!("../media/voice.ogg");
 const SHORT: &[u8] = include_bytes!("../media/short.ogg");
 const SONG: &[u8] = include_bytes!("../media/song.mp3");
@@ -345,7 +345,7 @@ pub struct File {
 }
 
 impl World {
-    fn bytes(&self, message: &Value) -> Option<&'static [u8]> {
+    pub(crate) fn bytes(&self, message: &Value) -> Option<&'static [u8]> {
         let sent = self
             .sent
             .iter()
