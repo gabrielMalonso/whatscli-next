@@ -14,6 +14,7 @@ pub mod saved;
 pub mod settings;
 pub mod transcription;
 mod tunnel;
+mod upload;
 mod wording;
 
 use std::collections::HashMap;
@@ -37,6 +38,8 @@ use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
 pub use protocol::{Fault, ReadCommand};
 use settings::{AccountSettings, Place};
+pub use upload::Progress;
+use upload::Upload;
 
 /// Something the interface must know. Every event names its account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -61,6 +64,8 @@ pub struct Options {
     pub action_timeout: Duration,
     /// For each part of a file. The runtime itself gives WhatsApp and the phone 60 s each.
     pub media_wait: Duration,
+    /// For each silence once the runtime has a whole file: it hangs up after 150 s without a word.
+    pub upload_wait: Duration,
     /// Between journal reads while the window is visible, and while it is hidden.
     pub interval: Duration,
     pub hidden_interval: Duration,
@@ -80,6 +85,7 @@ impl Default for Options {
             timeout: Duration::from_secs(8),
             action_timeout: Duration::from_secs(120),
             media_wait: Duration::from_secs(65),
+            upload_wait: Duration::from_secs(160),
             interval: Duration::from_secs(1),
             hidden_interval: Duration::from_secs(10),
             retry: Duration::from_secs(3),
@@ -198,6 +204,30 @@ impl Bridge {
             .map_err(Failed::unsent)?
             .act(&command)
             .await
+    }
+
+    /// Sends one file of the owner, at most once. `request` describes it and is checked before any
+    /// socket is touched. `cancel_media` with its ticket gives it up, until its last byte leaves.
+    pub async fn send_media(
+        &self,
+        account: &str,
+        ticket: String,
+        request: Value,
+        bytes: Vec<u8>,
+        tell: impl Fn(Progress),
+    ) -> Result<Box<RawValue>, Failed> {
+        self.acting.fetch_add(1, Ordering::Relaxed);
+        let _acting = Acting(&self.acting);
+        let account = self.find(account).map_err(Failed::unsent)?;
+        let (stop, stopped) = oneshot::channel();
+        self.tickets().insert(ticket.clone(), stop);
+        let upload = tokio::task::spawn_blocking(move || Upload::new(request, bytes)).await;
+        let result = match upload.unwrap_or(Err(Fault::NotAllowed)) {
+            Ok(upload) => account.send_media(&upload, stopped, tell).await,
+            Err(fault) => Err(Failed::unsent(fault)),
+        };
+        self.tickets().remove(&ticket);
+        result
     }
 
     /// Whether an action still waits for its answer.

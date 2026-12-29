@@ -195,6 +195,10 @@ fn is(message: &Value, kind: &str) -> bool {
 
 /// What `include: ["media-preview"]` adds to a message.
 pub fn preview(message: &mut Value) {
+    // A sent one came with its own, or without.
+    if message["media"]["sent"] == true {
+        return;
+    }
     if is(message, "imageMessage") {
         let wide = message["media"]["width"] == 1280;
         let thumbnail = if wide { WIDE_THUMB } else { TALL_THUMB };
@@ -247,6 +251,14 @@ pub struct File {
 }
 
 impl World {
+    fn bytes(&self, message: &Value) -> Option<&'static [u8]> {
+        let sent = self
+            .sent
+            .iter()
+            .find(|(id, _)| message["id"] == id.as_str());
+        sent.map_or_else(|| bytes_of(message), |(_, bytes)| Some(bytes))
+    }
+
     /// The message a download names.
     fn wanted(&self, request: &Value) -> Option<&Value> {
         self.chats
@@ -265,7 +277,7 @@ impl World {
         if message["media"]["viewOnce"] == true {
             return Err(("PRECONDITION_FAILED", "view-once"));
         }
-        bytes_of(message).ok_or(none)?;
+        self.bytes(message).ok_or(none)?;
         match (trouble_of(message), request["reupload"] == true) {
             (Some(Trouble::Expired | Trouble::Gone), false) => {
                 Err(("PRECONDITION_FAILED", "media-expired"))
@@ -282,7 +294,7 @@ impl World {
         let request: Value = serde_json::from_str(line).ok()?;
         let message = self.wanted(&request)?;
         (request["command"] == "download").then_some(File {
-            bytes: bytes_of(message)?,
+            bytes: self.bytes(message)?,
             trouble: trouble_of(message),
         })
     }

@@ -8,7 +8,7 @@ use crate::protocol::Fault;
 /// Every key made by the app starts so, which tells the owner's actions from an agent's.
 const KEY: &str = "whatscli-desktop-";
 /// The CLI's own limits (`src/protocol.ts`).
-const MAX_TEXT: usize = 64 * 1024;
+pub(crate) const MAX_TEXT: usize = 64 * 1024;
 const MAX_ID: usize = 200;
 const MAX_WAIT_MS: u32 = 30_000;
 /// One emoji can join many characters. The runtime checks that it is exactly one.
@@ -127,7 +127,7 @@ impl ActionCommand {
 }
 
 impl Selector {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         valid_id(&self.id) && self.participant.as_deref().is_none_or(valid_chat)
     }
 }
@@ -137,7 +137,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// The prefix and a UUID, so that no two actions share a key.
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     key.strip_prefix(KEY).is_some_and(|id| {
         id.len() == 36
             && id.bytes().enumerate().all(|(index, byte)| match index {
@@ -148,7 +148,7 @@ fn valid_key(key: &str) -> bool {
 }
 
 /// A person or a group: never status posts or channels.
-fn valid_chat(jid: &str) -> bool {
+pub(crate) fn valid_chat(jid: &str) -> bool {
     let Some((user, server)) = jid.split_once('@') else {
         return false;
     };
@@ -222,7 +222,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 12] = [
+const REASONS: [&str; 17] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -235,4 +235,9 @@ const REASONS: [&str; 12] = [
     "cross-domain-route",
     "community-announcement-group",
     "group-not-verified",
+    "too-many-uploads",
+    "upload-incomplete",
+    "upload-stalled",
+    "upload-mismatch",
+    "unsupported-media-type",
 ];

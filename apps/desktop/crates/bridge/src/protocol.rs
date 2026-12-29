@@ -131,6 +131,16 @@ pub enum Fault {
     /// Not a type the interface shows.
     MediaType,
     ViewOnce,
+    /// The runtime is from before files could be sent.
+    SendOutdated,
+    /// Empty, or more than the runtime takes.
+    SendSize,
+    /// Not what it was sent as.
+    SendType,
+    /// WhatsApp did not get the file, so the message did not leave.
+    NotUploaded,
+    /// The person gave it up in time.
+    Cancelled,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -155,6 +165,11 @@ impl Fault {
             Self::MediaLate => "MEDIA_LATE",
             Self::MediaType => "MEDIA_TYPE",
             Self::ViewOnce => "VIEW_ONCE",
+            Self::SendOutdated => "SEND_OUTDATED",
+            Self::SendSize => "SEND_SIZE",
+            Self::SendType => "SEND_TYPE",
+            Self::NotUploaded => "SEND_NOT_UPLOADED",
+            Self::Cancelled => "CANCELLED",
             Self::Refused(code) => code,
         }
     }
@@ -184,6 +199,11 @@ impl Fault {
             Self::MediaLate => "O celular não respondeu a tempo. O arquivo ainda pode chegar.",
             Self::MediaType => "Este formato não abre aqui.",
             Self::ViewOnce => "Abra no celular para ver.",
+            Self::SendOutdated => "Atualize o runtime desta conta para enviar arquivos.",
+            Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
+            Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
+            Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",
+            Self::Cancelled => "Envio cancelado.",
             Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }
@@ -226,6 +246,9 @@ struct Request<'a, Command> {
 pub struct Response {
     id: Option<String>,
     pub ok: bool,
+    /// The runtime waits for the bytes of a file.
+    #[serde(default)]
+    pub ready: bool,
     data: Option<Box<RawValue>>,
     pub code: Option<String>,
     details: Option<Details>,
@@ -239,6 +262,14 @@ struct Details {
 }
 
 impl Response {
+    pub fn parse(line: &[u8], id: &str) -> Result<Self, Fault> {
+        let response: Self = serde_json::from_slice(line).map_err(|_| Fault::Protocol)?;
+        if response.id.as_deref() != Some(id) {
+            return Err(Fault::Protocol);
+        }
+        Ok(response)
+    }
+
     pub fn reason(&self) -> Option<&str> {
         self.details.as_ref()?.reason.as_deref()
     }
@@ -313,6 +344,11 @@ pub async fn read_line(
     stream: &mut (impl AsyncBufRead + Unpin),
     id: &str,
 ) -> Result<Response, Fault> {
+    Response::parse(&read_bytes(stream).await?, id)
+}
+
+/// One line, without its end.
+pub async fn read_bytes(stream: &mut (impl AsyncBufRead + Unpin)) -> Result<Vec<u8>, Fault> {
     let mut answer = Vec::new();
     stream
         .take(MAX_RESPONSE as u64 + 1)
@@ -326,11 +362,7 @@ pub async fn read_line(
             Fault::Closed
         });
     }
-    let response: Response = serde_json::from_slice(&answer).map_err(|_| Fault::Protocol)?;
-    if response.id.as_deref() != Some(id) {
-        return Err(Fault::Protocol);
-    }
-    Ok(response)
+    Ok(answer)
 }
 
 impl From<Response> for Answer {

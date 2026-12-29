@@ -1,8 +1,11 @@
 //! How the invented accounts take a send, and what the tests and the terminal can make go wrong.
 
+use std::sync::PoisonError;
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
-use crate::{World, message, message_id, now, pn};
+use crate::{Shared, World, message, message_id, now, pn};
 
 /// How the account answers the sends that come next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +19,8 @@ pub enum Mood {
     Uncertain,
     /// Sent, but the connection closes without an answer.
     Lost,
+    /// A file does not get to WhatsApp, so its message does not leave.
+    NotUploaded,
 }
 
 impl World {
@@ -57,7 +62,7 @@ impl World {
     }
 
     /// What every action is refused for before anything is recorded: code and reason.
-    fn refusal(&self, request: &Value) -> Option<(&'static str, Value)> {
+    pub(crate) fn refusal(&self, request: &Value) -> Option<(&'static str, Value)> {
         let key = request["key"].as_str().unwrap_or_default();
         let known = self
             .chats
@@ -81,7 +86,12 @@ impl World {
         }
     }
 
-    fn record(&mut self, request: &Value, operation: &Value, message: Option<&str>) -> Value {
+    pub(crate) fn record(
+        &mut self,
+        request: &Value,
+        operation: &Value,
+        message: Option<&str>,
+    ) -> Value {
         let certain = self.mood != Mood::Uncertain;
         let record = json!({
             "key": request["key"],
@@ -97,7 +107,7 @@ impl World {
         record
     }
 
-    fn reply_with(&self, request: &Value, data: Value) -> Option<Value> {
+    pub(crate) fn reply_with(&self, request: &Value, data: Value) -> Option<Value> {
         if self.mood == Mood::Lost {
             return None;
         }
@@ -198,33 +208,10 @@ impl World {
         if body.is_empty() {
             return refuse(request, "INVALID_ARGUMENT", &Value::Null);
         }
-        let named = self.chats.iter().position(|chat| chat.jid == jid)?;
-        let mut quote = Value::Null;
-        if !request["quote"].is_null() {
-            let chat = &self.chats[named];
-            let quoted = chat.messages.iter().find(|row| {
-                row["id"] == request["quote"]["id"] && row["fromMe"] == request["quote"]["fromMe"]
-            });
-            let Some(quoted) = quoted.filter(|row| row["text"].is_string()) else {
-                return refuse(request, "PRECONDITION_FAILED", &Value::Null);
-            };
-            let author = if quoted["fromMe"] == true {
-                pn(self.base)
-            } else {
-                quoted["participant"].as_str().unwrap_or(&jid).to_owned()
-            };
-            quote = json!({
-                "reference": { "jid": jid, "id": quoted["id"], "participant": author },
-                "source": "embedded", "state": "available",
-                "text": quoted["text"], "contentType": quoted["contentType"],
-            });
-        }
-        let to = match self.other(&self.chats[named]) {
-            Some(other) if jid.ends_with("@s.whatsapp.net") => other.jid.clone(),
-            _ => jid.clone(),
+        let Some(quote) = self.quote_of(request) else {
+            return refuse(request, "PRECONDITION_FAILED", &Value::Null);
         };
-        self.received += 1;
-        let number = format!("enviada-{}", self.received);
+        let (to, number) = self.next_sent(&jid);
         let message_id = message_id(&to, &number);
         self.log_send(&key, &jid, message_id.clone());
         let certain = self.mood != Mood::Uncertain;
@@ -236,15 +223,54 @@ impl World {
             } else {
                 "extendedTextMessage"
             };
-            let author = to.ends_with("@g.us").then(|| pn(self.base));
-            let content = json!({ "text": body, "quote": quote, "contentType": kind, "status": 1 });
-            let sent = message(&to, &number, true, author, now(), content);
-            if let Some(chat) = self.chats.iter_mut().find(|chat| chat.jid == to) {
-                chat.messages.insert(0, sent);
-            }
+            let content = json!({ "text": body, "quote": quote, "contentType": kind });
+            self.list_sent(&to, &number, content);
             self.log("operation-sdk-returned", json!({ "key": key }));
         }
         self.reply_with(request, record)
+    }
+
+    /// The message that a request answers: null without one, and None when it is not there.
+    pub(crate) fn quote_of(&self, request: &Value) -> Option<Value> {
+        if request["quote"].is_null() {
+            return Some(Value::Null);
+        }
+        let jid = request["jid"].as_str().unwrap_or_default();
+        let chat = self.chats.iter().find(|chat| chat.jid == jid)?;
+        let quoted = chat.messages.iter().find(|row| {
+            row["id"] == request["quote"]["id"] && row["fromMe"] == request["quote"]["fromMe"]
+        });
+        let quoted = quoted.filter(|row| row["text"].is_string())?;
+        let author = if quoted["fromMe"] == true {
+            pn(self.base)
+        } else {
+            quoted["participant"].as_str().unwrap_or(jid).to_owned()
+        };
+        Some(json!({
+            "reference": { "jid": jid, "id": quoted["id"], "participant": author },
+            "source": "embedded", "state": "available",
+            "text": quoted["text"], "contentType": quoted["contentType"],
+        }))
+    }
+
+    /// Where a message to `jid` is stored, and its number there.
+    pub(crate) fn next_sent(&mut self, jid: &str) -> (String, String) {
+        let named = self.chats.iter().find(|chat| chat.jid == jid);
+        let to = match named.and_then(|chat| self.other(chat)) {
+            Some(other) if jid.ends_with("@s.whatsapp.net") => other.jid.clone(),
+            _ => jid.to_owned(),
+        };
+        self.received += 1;
+        (to, format!("enviada-{}", self.received))
+    }
+
+    pub(crate) fn list_sent(&mut self, to: &str, number: &str, mut content: Value) {
+        content["status"] = json!(1);
+        let author = to.ends_with("@g.us").then(|| pn(self.base));
+        let sent = message(to, number, true, author, now(), content);
+        if let Some(chat) = self.chats.iter_mut().find(|chat| chat.jid == to) {
+            chat.messages.insert(0, sent);
+        }
     }
 
     /// WhatsApp accepts (2) and delivers (3) what was sent, a while after.
@@ -267,9 +293,25 @@ impl World {
     }
 }
 
-fn refuse(request: &Value, code: &str, reason: &Value) -> Option<Value> {
-    Some(json!({
+pub(crate) fn refusal_line(request: &Value, code: &str, reason: &Value) -> Value {
+    json!({
         "id": request["id"], "ok": false, "error": "Recusado pelo servidor fictício",
         "code": code, "details": { "reason": reason },
-    }))
+    })
+}
+
+fn refuse(request: &Value, code: &str, reason: &Value) -> Option<Value> {
+    Some(refusal_line(request, code, reason))
+}
+
+/// What was sent is accepted and delivered, a while after.
+pub(crate) fn follow(world: &Shared) {
+    let world = world.clone();
+    tokio::spawn(async move {
+        for status in [2, 3] {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let mut world = world.lock().unwrap_or_else(PoisonError::into_inner);
+            world.progress(status);
+        }
+    });
 }
