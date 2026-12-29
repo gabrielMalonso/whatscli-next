@@ -11,17 +11,34 @@
   background: var(--surface);
   color: var(--text);
 
-  &[open] {
+  animation:
+    finder-drop var(--time-finder) var(--ease),
+    motion-show calc(var(--time-finder) * 0.7) ease-out;
+
+  /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
+  &.leaving {
+    position: fixed;
+    z-index: 1;
+    margin: 0;
+    max-height: none;
+    box-shadow: 0 0 0 100vmax var(--shade);
+    pointer-events: none;
+    animation: motion-gone var(--time-gone) ease-out forwards;
+  }
+
+  &[open],
+  &.leaving {
     display: flex;
     flex-direction: column;
   }
 
   &::backdrop {
     background: var(--shade);
+    animation: motion-show var(--time-finder) ease-out;
   }
 
   /* As in the list, but part of the window. */
-  &[open] .search {
+  &:is([open], .leaving) .search {
     height: var(--writing);
     margin: 0;
     padding: 0 var(--space-large);
@@ -169,5 +186,13 @@
 
   button:hover {
     background: var(--hover);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes finder-drop {
+    from {
+      transform: translateY(calc(-1 * var(--space))) scale(0.97);
+    }
   }
 }

@@ -5,6 +5,7 @@ import type { Named } from '../account.tsx';
 import type { People } from '../conversation/people.ts';
 import { Icon } from '../list/icons.tsx';
 import { listTime } from '../list/text.ts';
+import { arrive } from './moves.ts';
 
 export function Frame({
   name,
@@ -21,10 +22,12 @@ export function Frame({
   children: ReactNode;
 }) {
   const back = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => arrive(panel.current!), []);
   // What was clicked to come here is gone, and the keyboard with it.
   useLayoutEffect(() => back.current?.focus(), []);
   return (
-    <section className="panel" aria-label={name}>
+    <section ref={panel} className="panel" aria-label={name}>
       <header>
         {onBack && (
           <button ref={back} type="button" aria-label="Voltar" onClick={onBack}>

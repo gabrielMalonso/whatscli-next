@@ -13,6 +13,7 @@ import { underName } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { listTime } from '../list/text.ts';
 import { Muting } from '../muting/Muting.tsx';
+import { leaveOpen } from '../motion.ts';
 import { recordings } from '../recording/all.ts';
 import { tinted } from '../tint.tsx';
 import { besides, chosenIn, findingOf } from './finding.ts';
@@ -34,6 +35,12 @@ type Props = {
 };
 type Muted = { chat: ChatRow; part: Part };
 
+/** It closes at once, and only a picture of it fades. */
+const close = (dialog: HTMLDialogElement): void => {
+  leaveOpen(dialog, 'finder');
+  dialog.close();
+};
+
 /** The search over everything, with Ctrl+K or Cmd+K, which also close it. */
 export function Finder(props: Props) {
   const [open, setOpen] = useState(false);
@@ -51,7 +58,7 @@ export function Finder(props: Props) {
       event.preventDefault();
       // Over the conversation, the window would stop what is being recorded there.
       if (event.repeat || recordings.live()) return;
-      if (dialog.current) dialog.current.close();
+      if (dialog.current) close(dialog.current);
       else if (!document.querySelector('dialog[open]')) setOpen(true);
     };
     window.addEventListener('keydown', onKey);
@@ -174,7 +181,7 @@ function Window({
   /** The keyboard goes back to where it was, and from there to what was chosen. */
   const leave = (then: () => void) => {
     if (!dialog.current!.open) return;
-    dialog.current!.close();
+    close(dialog.current!);
     then();
   };
   const choose = (row: Row) =>
@@ -204,13 +211,15 @@ function Window({
       ref={dialog}
       className="finder"
       aria-label="Buscar conversas, mensagens e ações"
+      // Esc.
+      onCancel={(event) => leaveOpen(event.currentTarget, 'finder')}
       onClose={onClose}
       // Around it, where only what is behind the window is.
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         // Or the click takes the keyboard from what it goes back to.
         event.preventDefault();
-        event.currentTarget.close();
+        close(event.currentTarget);
       }}
     >
       <div className="search">

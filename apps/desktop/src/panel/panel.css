@@ -16,6 +16,95 @@
   min-height: 0;
   background: var(--pane);
   border-left: var(--separator) solid var(--line);
+  overflow: hidden;
+
+  /* What is in it comes from the side. Its room opens at once, or each message would be laid out
+     again in every frame. */
+  > * {
+    animation:
+      panel-come var(--time-panel) var(--ease),
+      motion-show calc(var(--time-panel) * 0.6) ease-out;
+  }
+
+  /* Another page in the same place. */
+  &.turned > * {
+    animation: motion-show calc(var(--time-panel) * 0.6) ease-out;
+  }
+
+  /* The search: the button of the chat becomes its box. See moves.ts. */
+  &.from-button {
+    > * {
+      animation: motion-show calc(var(--time-search) * 0.6) ease-out
+        calc(var(--time-search) * 0.4) backwards;
+    }
+
+    > .search {
+      position: relative;
+      isolation: isolate;
+      background: none;
+      animation: panel-ring var(--time-search);
+    }
+
+    > .search::before {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      background: var(--hover);
+      transform-origin: 0 0;
+      animation: panel-box var(--time-search) var(--ease);
+      content: '';
+    }
+
+    > .search > .icon {
+      animation: panel-mark var(--time-search) var(--ease);
+    }
+
+    > .search > input {
+      animation: motion-show calc(var(--time-search) * 0.5) ease-out
+        calc(var(--time-search) * 0.5) backwards;
+    }
+  }
+
+  /* A picture of the closed one: see motion.ts. */
+  &.leaving {
+    position: fixed;
+    z-index: 1;
+    pointer-events: none;
+    animation:
+      panel-go var(--time-panel-back) var(--ease-back) forwards,
+      motion-gone var(--time-panel-back) ease-in forwards;
+
+    > *,
+    .found > li {
+      animation: none;
+    }
+  }
+
+  &.leaving.from-button {
+    animation: motion-gone var(--time-panel-back) ease-in forwards;
+
+    > .search::before {
+      animation: panel-box-back var(--time-panel-back) var(--ease-back) forwards;
+    }
+
+    > .search > .icon {
+      animation: panel-mark-back var(--time-panel-back) var(--ease-back)
+        forwards;
+    }
+
+    > .search > :not(.icon),
+    > :not(.search) {
+      animation: motion-gone calc(var(--time-panel-back) * 0.5) ease-out
+        forwards;
+    }
+  }
+
+  .found > li {
+    animation:
+      panel-rise var(--time-row) ease-out,
+      motion-show var(--time-row) ease-out;
+  }
 
   > header {
     display: flex;
@@ -388,4 +477,57 @@
 
 .back.with-panel {
   visibility: hidden;
+}
+
+/* The line around the box comes when the box is there. */
+@keyframes panel-ring {
+  0%,
+  70% {
+    outline-color: transparent;
+  }
+}
+
+/* Only for who did not ask the system for less motion: the others see what these go with. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes panel-come {
+    from {
+      transform: translateX(var(--far-panel));
+    }
+  }
+
+  @keyframes panel-go {
+    to {
+      transform: translateX(var(--far-panel));
+    }
+  }
+
+  @keyframes panel-rise {
+    from {
+      transform: translateY(var(--far-row));
+    }
+  }
+
+  @keyframes panel-box {
+    from {
+      transform: var(--there);
+    }
+  }
+
+  @keyframes panel-box-back {
+    to {
+      transform: var(--there);
+    }
+  }
+
+  @keyframes panel-mark {
+    from {
+      transform: var(--there-mark);
+    }
+  }
+
+  @keyframes panel-mark-back {
+    to {
+      transform: var(--there-mark);
+    }
+  }
 }

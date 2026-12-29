@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import {
+  chooseAccount,
   draft,
   inConversation,
   newestOwn,
@@ -166,6 +168,9 @@ scenario(
     await page.resize(1300, 800);
     await page.type('s');
     assert.equal(await draft(page), 'Rascunho novos');
+    await until('nothing left of the closed panels', () =>
+      page.run(() => !document.querySelector('.leaving')),
+    );
     await page.click('button', 'Buscar na conversa');
     await page.type('Outro assunto');
 
@@ -218,6 +223,70 @@ scenario(
         assert.equal(await draft(page), written);
       }
     }
+  },
+);
+
+scenario(
+  'the search of a chat grows from its button, and closes with what it found and its color',
+  async (world) => {
+    const [{ number }] = world.accounts;
+    writeFileSync(
+      world.preferences,
+      JSON.stringify({ colors: { [number.replace(/\D/g, '')]: 'pink' } }),
+      { mode: 0o600 },
+    );
+    const page = await world.open();
+    await page.resize(1300, 800);
+    // Only the conversation has the color of its account there.
+    await chooseAccount(page, 'Todas as contas');
+    await openChat(page, 'Clube do Balão');
+    const button = await page.run(() => {
+      const { left, top } = document
+        .querySelector('.conversation .find')!
+        .getBoundingClientRect();
+      return { left, top };
+    });
+    await page.click('button', 'Buscar na conversa');
+    await page.type('hoje');
+    await until('what it found, at rest', () =>
+      page.run(
+        () =>
+          document.querySelector('.panel .found > li') !== null &&
+          document.getAnimations().length === 0,
+      ),
+    );
+    const start = await page.run(() => {
+      const search = document.querySelector<HTMLElement>('.panel > .search')!;
+      const { left, top } = search.getBoundingClientRect();
+      const { e, f } = new DOMMatrix(search.style.getPropertyValue('--there'));
+      return { left: left + e, top: top + f };
+    });
+    for (const side of ['left', 'top'] as const)
+      assert.ok(Math.abs(start[side] - button[side]) < 1, side);
+
+    // The picture is there only for a moment.
+    await page.run(() => {
+      const own = (selector: string) =>
+        getComputedStyle(document.querySelector(selector)!).getPropertyValue(
+          '--main',
+        );
+      const main = own('.panel');
+      new MutationObserver((_, observer) => {
+        const found = document.querySelectorAll('.leaving .found > li');
+        if (!found.length) return;
+        observer.disconnect();
+        document.body.dataset.left = JSON.stringify({
+          still: [...found].every(
+            (row) => getComputedStyle(row).animationName === 'none',
+          ),
+          color: own('.leaving') === main && main !== own('html'),
+        });
+      }).observe(document.body, { childList: true });
+    });
+    await page.click('button', 'Fechar painel');
+    const left = () => page.run(() => document.body.dataset.left);
+    await until('the picture', async () => (await left()) !== undefined);
+    assert.deepEqual(JSON.parse((await left())!), { still: true, color: true });
   },
 );
 
