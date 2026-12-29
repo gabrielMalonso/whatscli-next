@@ -53,6 +53,8 @@ export function hasOf(value: unknown): MessageHas {
 
 /** Opt-in enrichment of messages rows, for a client that draws them. */
 const messageIncludes = ['media-preview', 'receipt-people'] as const;
+/** Profile pictures in one request: more than a screen of a list shows. */
+const MAX_PICTURES = 50;
 /** Upper bound for the optional, response-only acceptance wait on sends. */
 export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */
@@ -110,6 +112,8 @@ export type Command =
   | { command: 'starred'; jid?: string; limit: number; offset: number }
   /** Over the socket only: the messages pinned in a chat, for everyone in it. */
   | { command: 'pinned-messages'; jid: string }
+  /** Over the socket only: the small profile pictures that are here, and asks WhatsApp for the others. */
+  | { command: 'profile-pictures'; jids: string[] }
   /** `members` also tells who is in it. */
   | { command: 'group'; jid: string; members?: true }
   | { command: 'events'; after: number; tail?: number; kind?: string }
@@ -446,6 +450,18 @@ export function parseCommand(value: Record<string, unknown>): Command {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
       };
+    case 'profile-pictures': {
+      const { jids } = value;
+      if (!Array.isArray(jids) || !jids.length || jids.length > MAX_PICTURES)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          `jids must be a list of 1 to ${MAX_PICTURES} JIDs`,
+        );
+      return {
+        command: value.command,
+        jids: jids.map((jid) => recipientJid(string(jid, 'jids'))),
+      };
+    }
     case 'group': {
       const jid = recipientJid(string(value.jid, 'jid'));
       if (!jid.endsWith('@g.us'))

@@ -174,7 +174,7 @@ export class MediaKeeper {
   }
 
   /** Deletes every kept file, if there are as many as the person was told, and stops keeping. */
-  async deleteAll(confirmed: number) {
+  async deleteAll(confirmed: number, also: () => void) {
     const { files, bytes } = this.summary();
     if (files !== confirmed)
       throw new CommandError(
@@ -197,6 +197,7 @@ export class MediaKeeper {
     }
     this.erasures++;
     this.switch(false);
+    also();
     try {
       await this.erase();
     } catch (cause) {

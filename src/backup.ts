@@ -204,6 +204,8 @@ export async function createBackup(
         'logs',
         'pairing-images',
         'external-files',
+        // A cache: whoever restores the backup asks WhatsApp for them again.
+        'profile-pictures',
         ...(copyMedia ? [] : ['kept-media']),
       ],
       ...(there
