@@ -20,12 +20,42 @@
     user-select: text;
   }
 
+  /*
+   * Everything that is written is in here. With one line of text its row is all there is; when
+   * the text needs more, it has the whole width, over the buttons (`tall.ts`).
+   */
+  .box {
+    /* Its buttons are smaller than the others. */
+    --control: var(--tool);
+    padding: var(--edge);
+    border: var(--separator) solid var(--line);
+    /* The text on one line, as measured, can be wider. */
+    overflow: clip;
+    border-radius: var(--radius-pane);
+    background: var(--background);
+    transition: border-color var(--passing);
+  }
+
+  .box:focus-within {
+    border-color: var(--line-strong);
+  }
+
+  /* The whole box, not only its text. */
+  .box:has(textarea:focus) {
+    outline: var(--separator) solid var(--focus);
+    outline-offset: calc(-1 * var(--separator));
+  }
+
+  .typing .field:focus-within {
+    outline: none;
+  }
+
   .answering {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space);
     align-items: center;
-    padding-bottom: var(--space);
+    padding-bottom: calc(var(--space) / 2);
   }
 
   .answering .quote {
@@ -41,21 +71,96 @@
   }
 
   .answers {
+    flex: 0 1 auto;
+    align-self: center;
+    max-width: 40%;
+    padding: 0 calc(var(--space) * 1.25);
+  }
+
+  /* A line of its own over the voice message, which has no room to give. */
+  .box > .answers {
+    display: block;
+    max-width: 100%;
+    padding: calc(var(--space) / 2) var(--space) var(--space);
+  }
+
+  .typing {
+    position: relative;
     display: flex;
-    gap: calc(var(--space) * 0.75);
-    padding: 0 var(--space) calc(var(--space) / 2);
+    align-items: end;
+  }
+
+  /* The text over the buttons. It is the same text box, which so keeps its caret. */
+  .typing.tall {
+    flex-wrap: wrap;
+  }
+
+  .typing.tall .field {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .typing.tall .add {
+    margin-right: auto;
+  }
+
+  .typing .add {
+    margin-bottom: 0;
     color: var(--text-soft);
-    font-size: var(--font-size-small);
-    white-space: nowrap;
+  }
+
+  .typing .add:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .typing .field {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control);
+  }
+
+  .measure,
+  .typing .field::after,
+  .typing textarea {
+    padding: calc((var(--control) - 1lh) / 2) var(--space);
+  }
+
+  .measure {
+    position: absolute;
+    width: max-content;
+    white-space: pre;
+    visibility: hidden;
+  }
+
+  .typing .field,
+  .recording .field {
+    border-radius: 0;
+    background: none;
+  }
+
+  .recording .field {
+    min-height: var(--control);
+  }
+
+  .typing .send,
+  .recording .send {
+    margin-bottom: 0;
+  }
+
+  .send {
+    transition:
+      background var(--passing),
+      color var(--passing);
   }
 }
 
-/* The text box, here and where a message is edited. */
+/* The text, here and where a message is edited; and a row of something and its button. */
 .composer,
 .editing {
   .writing {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space);
     align-items: end;
   }
