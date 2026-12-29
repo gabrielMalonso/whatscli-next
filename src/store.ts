@@ -211,7 +211,7 @@ export class Store {
     contactSummary: (jid) => this.contacts.contactSummary(jid),
     unreadNumber: this.unreadNumber,
     latestIncoming: (jid) => this.history.latestIncoming(jid),
-    lastMessage: (jid) => this.history.lastMessage(jid),
+    lastMessage: (jid, options) => this.history.lastMessage(jid, options),
     chatPins: this.chatPins,
   });
   readonly cliReads = new CliReads({
@@ -2256,8 +2256,8 @@ export class Store {
 
   // Answered by store-history.ts.
 
-  lastMessage(jid: string) {
-    return this.history.lastMessage(jid);
+  lastMessage(...args: Parameters<MessageHistory['lastMessage']>) {
+    return this.history.lastMessage(...args);
   }
 
   latestIncoming(jid: string): LatestIncoming | null {

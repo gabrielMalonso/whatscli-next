@@ -533,9 +533,11 @@ export class ChatViews {
         ...(include.includes('contact')
           ? { contact: this.store.contactSummary(jid) }
           : {}),
-        ...(include.includes('last-message')
-          ? { lastMessage: this.store.lastMessage(jid) }
-          : {}),
+        ...(include.includes('last-message-text')
+          ? { lastMessage: this.store.lastMessage(jid, { text: true }) }
+          : include.includes('last-message')
+            ? { lastMessage: this.store.lastMessage(jid) }
+            : {}),
       };
       const matchedBy: Partial<
         Record<'unread' | 'archived', 'pending-intent' | ArchiveBasis['source']>
