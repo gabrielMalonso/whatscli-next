@@ -12,14 +12,17 @@ const row = (page: Page) =>
       ...document.querySelectorAll('.menu [aria-label="Meus emojis"] button'),
     ].map(({ ariaLabel }) => ariaLabel),
   );
-/** Nothing of the menu is out of the window. */
+/** Nothing of the menu is out of the window, whose size is without its part of a pixel. */
 const fits = (page: Page) =>
   page.run(() => {
     const { left, top, right, bottom } = document
       .querySelector('[role=menu]')!
       .getBoundingClientRect();
     return (
-      left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight
+      left >= 0 &&
+      top >= 0 &&
+      right < innerWidth + 1 &&
+      bottom < innerHeight + 1
     );
   });
 /**
@@ -207,7 +210,7 @@ scenario(
     assert.ok(
       await page.run(() => {
         const { top, bottom } = document.activeElement!.getBoundingClientRect();
-        return top >= 0 && bottom <= innerHeight;
+        return top >= 0 && bottom < innerHeight + 1;
       }),
     );
     assert.deepEqual(account.actions, []);
