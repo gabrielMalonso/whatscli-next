@@ -313,3 +313,103 @@ scenario(
   },
   { actions: ['archive'] },
 );
+
+scenario(
+  'the chats that are away open and close from where they are, and the list above them stays',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1000, 700);
+    const snooze = async (name: RegExp) => {
+      const row = await findChat(page, name);
+      // Clear of the bar and of the last words, which are over the end of the list.
+      await page.run(
+        (row) => (row as HTMLElement).scrollIntoView({ block: 'center' }),
+        row as unknown,
+      );
+      await page.rightClick(row);
+      await page.click('menuitem', 'Adiar');
+      await page.click('menuitem', /^Amanhã/);
+      await page.see('Adiada: amanhã');
+      await page.gone('menuitem', /./);
+    };
+    for (const name of [/^Dona Marmota/, /^Fada Panqueca/, /^Homem Biscoito/])
+      await snooze(name);
+    await page.find('button', /^Adiadas 3$/);
+    await still(page);
+
+    /** Clicks the heading, and holds what moves as it is after so many milliseconds. */
+    const click = (ms: number) =>
+      page.run((ms) => {
+        const list = document.querySelector<HTMLElement>('#chats')!;
+        const top = (what: string) =>
+          document.querySelector(what)!.getBoundingClientRect().top;
+        const hold = (ms: number) => {
+          for (const move of document.getAnimations()) {
+            move.pause();
+            move.currentTime = ms;
+          }
+        };
+        const before = top('.away');
+        document.querySelector<HTMLElement>('.away > button')!.click();
+        return new Promise<{
+          jump: number;
+          up: number;
+          rows: number[];
+          pictures: number;
+          list: number[];
+        }>((done) => {
+          setTimeout(() => {
+            hold(0);
+            const start = top('.away');
+            hold(ms);
+            const pictures = [...document.querySelectorAll('.away-rows')];
+            done({
+              jump: Math.abs(start - before),
+              up: start - top('.away'),
+              rows: [
+                ...document.querySelectorAll('.away [role=option], .away-rows'),
+              ].map((row) => Number(getComputedStyle(row).opacity)),
+              pictures: pictures.filter((one) => one.matches('[inert]')).length,
+              list: [list.scrollTop, top('.all')],
+            });
+          });
+        });
+      }, ms);
+
+    const opens = await click(150);
+    assert.ok(opens.jump < 1 && opens.up > 20, JSON.stringify(opens));
+    const [first, second, third] = opens.rows;
+    assert.ok(first! > second! && second! > third!, JSON.stringify(opens));
+    const closes = await click(40);
+    assert.ok(closes.jump < 1 && closes.up < 0, JSON.stringify(closes));
+    assert.deepEqual([closes.rows.length, closes.pictures], [1, 1]);
+    const again = await click(0);
+    assert.ok(again.jump < 1 && again.rows[0]! > 0, JSON.stringify(again));
+    assert.deepEqual([again.rows.length, again.pictures], [3, 0]);
+    assert.deepEqual(closes.list, opens.list);
+    assert.deepEqual(again.list, opens.list);
+    await page.run(() => {
+      for (const move of document.getAnimations()) move.play();
+    });
+    await still(page);
+    assert.equal(
+      await page.run(() => document.querySelectorAll('[data-moves]').length),
+      0,
+    );
+
+    // One more is there at once, and the others stay.
+    await page.run(() => {
+      document.addEventListener('animationstart', ({ target }) => {
+        if ((target as Element).closest('.away'))
+          document.body.dataset.moved = '';
+      });
+    });
+    await snooze(/^Lorde Guarda-Chuva/);
+    await page.find('button', /^Adiadas 4$/);
+    await still(page);
+    assert.equal(
+      await page.run(() => document.body.matches('[data-moved]')),
+      false,
+    );
+  },
+);
