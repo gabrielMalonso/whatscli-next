@@ -281,7 +281,16 @@ scenario(
     await page.run(() =>
       document.querySelector<HTMLElement>('#chats')!.focus(),
     );
+    // It stays there also when the rows change of height before the list hears of its scroll.
+    await page.run(() =>
+      addEventListener(
+        'scroll',
+        (event) => event.stopImmediatePropagation(),
+        true,
+      ),
+    );
     await page.press('End');
+    await page.run(() => document.documentElement.classList.add('compact'));
     await until('the last row', () =>
       page.run(() => {
         const box = document.querySelector('#chats')!.getBoundingClientRect();

@@ -241,8 +241,10 @@ export function List({
       if (start === undefined || end === undefined) return;
       if (start < element.scrollTop) element.scrollTo(0, start);
       else if (end > element.scrollTop + room) element.scrollTo(0, end - room);
+      // The event comes later, and a row that changes of height before it would undo this.
+      model.scrolled(element.scrollTop);
     },
-    [box, items, layout, listed],
+    [model, box, items, layout, listed],
   );
   const pick = (item: Item | undefined) => {
     if (item?.type !== 'chat' && item?.type !== 'found') return;
