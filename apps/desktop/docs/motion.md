@@ -15,6 +15,7 @@ Times, distances and curves are in `src/theme.css`, for three paces. The person 
 - At the end of the conversation, a new message grows a little from its corner, and what is above goes up to make room, also when the next one comes before that ends (`src/conversation/arrive.ts`). What is above comes from near, however tall the message is, or the top would be empty for a moment. Whoever reads further up sees nothing move. When so many come that nothing of what was there is left on screen, nothing moves either.
 - A reaction jumps out of its message when the message had none. It does not when the message only comes back to the screen.
 - The two parts of the settings come from their own sides, and go back there.
+- In the list, a chat that is archived, or that takes another place, does so with the click: the others slide to close or make its room, and what left fades under them (`src/list/moves.ts`). Another change can come before that ends, and each row goes on from where it is. Only the rows near the screen move, and only when chats change places: not as more of the list is read, nor for who has scrolled down, whose rows stay where they are. Another filter only shows its chats.
 - The scroll bar does not move by itself. It is measured again when its area stops (`src/scrollbar.ts`).
 - What is being drawn smaller or moved is measured by its own size (`offsetWidth`), not by `getBoundingClientRect`.
 - No library: CSS animations, and the Web Animations API where a place has to be measured.

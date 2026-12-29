@@ -210,6 +210,7 @@
 
 .all {
   position: relative;
+  isolation: isolate;
   /* So that the last block ends where the conversation does. */
   margin-bottom: var(--window-edge);
 }
@@ -219,10 +220,24 @@
   position: absolute;
   right: var(--between-columns);
   left: 0;
+  isolation: isolate;
   overflow: clip;
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-pane);
   background: var(--pane);
+}
+
+/* What leaves fades there, under what closes its room: see moves.ts. */
+.gone {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+
+  .all > & {
+    right: var(--between-columns);
+  }
 }
 
 .heading,

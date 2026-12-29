@@ -278,6 +278,8 @@
   /* Each line of a row, and between its parts. */
   --row-line: 20px;
   --row-gap: 4px;
+  /* How they slide to another place, in --time-row. */
+  --row-ease: ease-out;
 }
 
 /*
@@ -387,6 +389,7 @@
   --time-search: 300ms;
   --time-finder: 200ms;
   --time-row: 230ms;
+  --row-ease: var(--ease-pop);
   --time-chat: 150ms;
   --time-page: 210ms;
   --time-page-back: 150ms;
