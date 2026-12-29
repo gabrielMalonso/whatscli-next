@@ -245,6 +245,10 @@
   font-weight: var(--font-weight-strong);
 }
 
+.heading.waiting {
+  color: var(--main-text);
+}
+
 .note {
   color: var(--text-soft);
 }

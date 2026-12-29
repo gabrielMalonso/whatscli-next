@@ -44,8 +44,9 @@ export type ChatRow = {
 export type RawPage = {
   rows: ChatRow[];
   size: number;
-  /** The last chat of the page, hidden or not. */
+  /** The last chat of the page, hidden or not, and its activity. */
   edge: string | null;
+  until: number | null;
 };
 
 export const text = (value: unknown): string | null =>
@@ -67,14 +68,16 @@ export function readPage(data: unknown): RawPage {
   if (!Array.isArray(data)) throw new Error(strange);
   const rows: ChatRow[] = [];
   let edge: string | null = null;
+  let until: number | null = null;
   for (const item of data) {
     const row = record(item);
     edge = text(row?.jid);
     if (!row || edge === null) throw new Error(strange);
+    until = number(record(row.activity)?.timestamp);
     const chat = readRow(row, edge);
     if (chat) rows.push(chat);
   }
-  return { rows, size: data.length, edge };
+  return { rows, size: data.length, edge, until };
 }
 
 export const readLabels = (value: unknown): Label[] =>
