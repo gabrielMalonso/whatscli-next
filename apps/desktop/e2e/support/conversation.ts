@@ -5,9 +5,31 @@ import { until } from './until.ts';
 /** A message and where its lower edge is, from the top of the visible part of the history. */
 export type Reading = { key: string; bottom: number };
 
+/**
+ * The row of a chat, scrolling down to it. The list draws only the rows near the screen, and which
+ * ones they are changes with the letters of the system and the height of the window.
+ */
+export const findChat = (page: Page, name: RegExp): Promise<Element> =>
+  until(`the row of ${name}`, async () => {
+    const [row] = await page.all('option', name);
+    if (row) return row;
+    await page.run(() => {
+      const rows = document.querySelector('#chats');
+      if (!rows) return;
+      const { scrollTop, clientHeight, scrollHeight } = rows;
+      const atEnd = scrollTop + clientHeight >= scrollHeight - 1;
+      rows.scrollTop = atEnd ? 0 : scrollTop + clientHeight / 2;
+    });
+    // Until then its rows are of the place before, and one found there would go.
+    await page.drawn();
+    return undefined;
+  });
+
 /** What a person does in the list and in a conversation, over the page. */
 export async function openChat(page: Page, name: string): Promise<void> {
-  await page.click('option', new RegExp(`^${name}`));
+  const row = new RegExp(`^${name}`);
+  await findChat(page, row);
+  await page.click('option', row);
   await inConversation(page, name);
 }
 

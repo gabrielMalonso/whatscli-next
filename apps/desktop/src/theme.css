@@ -104,10 +104,12 @@
   --font-code: ui-monospace, monospace;
   /* Initials in the small sign of an account, which its name follows; the type on a small page. */
   --font-size-sign: 9px;
-  /* Hours and other details; messages and most text; names; whose list it is; emoji to choose. */
+  /* Hours in the list and other details; the hour of a message; messages and most text; names;
+     whose list it is; emoji to choose. */
   --font-size-small: 12px;
+  --font-size-time: 11px;
   --font-size: 14px;
-  --font-size-name: 16px;
+  --font-size-name: 15px;
   --font-size-title: 20px;
   --font-size-emoji: 22px;
   --font-weight: 400;
@@ -132,20 +134,28 @@
   /* Dots and numbers. */
   --radius-mark: 999px;
 
-  /* Spaces. */
+  /* Spaces, in steps of 4. Which one goes where is in docs/plan.md. */
   --space: 8px;
   --space-large: 16px;
   --space-page: 28px;
-  /* Beside the messages: a part of the width they have. */
-  --space-side: clamp(16px, 6cqi, 62px);
-  /* Between two messages in a row; and when the turn changes. */
-  --gap: 2px;
-  --gap-turn: 12px;
-  /* Inside a bubble: above, beside, below; and around a photo. */
-  --bubble-top: 6px;
-  --bubble-side: 9px;
+  /* From the edge of the window to what is loose over it; and from the list to the conversation. */
+  --window-edge: 12px;
+  --between-columns: 12px;
+  /* Where all of the list begins; and all of the conversation, from the edge of its pane. */
+  --column-edge: 4px;
+  --pane-edge: 20px;
+  /* Between two messages of the same person; and when the person changes. */
+  --between-same: 4px;
+  --between-people: 16px;
+  /* Inside a bubble: above, beside and below its words; and around a photo. */
+  --bubble-top: 8px;
+  --bubble-side: 12px;
   --bubble-bottom: 8px;
-  --bubble-edge: 3px;
+  --bubble-edge: 4px;
+  /* Between the parts of a message; and between two lines of words, which bring some space of
+     their own: both look the same. */
+  --bubble-parts: 8px;
+  --bubble-lines: 4px;
 
   /* Lines. */
   --separator: 1px;
@@ -157,6 +167,9 @@
   --bar: 64px;
   --control: 40px;
   --chip: 32px;
+  /* A filter, and the day over its messages. */
+  --label: 28px;
+  --to-end: 36px;
   /* A button of the text box, and the room around everything in it. */
   --tool: 36px;
   --edge: 7px;
@@ -173,7 +186,7 @@
   --panel-width: 360px;
   --conversation-width: 880px;
   --bubble-width: 600px;
-  --avatar: 46px;
+  --avatar: 44px;
   --avatar-small: 40px;
   --avatar-large: 112px;
   --icon: 16px;
@@ -203,12 +216,15 @@
   --drawing-size: 240px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
-  --row-chat: 66px;
-  --row-found: 64px;
+  --row-chat: 68px;
+  --row-found: 68px;
   /* What a chat or found message gets higher by, to say its account. */
   --row-whose: 20px;
-  --row-heading: 36px;
+  --row-heading: 44px;
   --row-note: 44px;
+  /* Each of the two lines of a row, and between them. */
+  --row-line: 20px;
+  --row-gap: 4px;
 }
 
 /*
@@ -235,8 +251,10 @@
 
 :root.compact {
   --avatar: 36px;
-  --row-chat: 54px;
-  --row-found: 54px;
+  --row-chat: 52px;
+  --row-found: 52px;
+  --row-heading: 36px;
+  --row-gap: 0px;
 }
 
 /*

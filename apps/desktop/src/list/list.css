@@ -31,11 +31,13 @@
   color: var(--bad);
 }
 
+/* Its title, search, filters, headings and blocks begin at the same place, and end at another. */
 .list {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  padding-left: var(--column-edge);
 }
 
 .list > header {
@@ -44,7 +46,8 @@
   gap: var(--space);
   align-items: center;
   height: var(--bar);
-  padding: 0 calc(var(--space) * 2.5);
+  /* On the line of the conversation's own header. */
+  margin: var(--window-edge) var(--between-columns) 0 0;
 
   > div {
     flex: 1;
@@ -62,6 +65,15 @@
 
   button:hover {
     color: var(--text);
+  }
+
+  /* Their drawings, not the room around them, stand at the edges. */
+  button:first-child {
+    margin-left: calc(-1 * var(--space));
+  }
+
+  button:last-child {
+    margin-right: calc(-1 * var(--space));
   }
 }
 
@@ -88,10 +100,10 @@
   flex: none;
   gap: calc(var(--space) * 1.5);
   height: var(--control);
-  margin: 0 calc(var(--space) * 1.5) var(--space);
-  padding: 0 var(--space) 0 var(--space-large);
+  margin: 0 var(--between-columns) calc(var(--space) * 1.5) 0;
+  padding: 0 var(--space) 0 calc(var(--space) * 1.5);
   border-radius: var(--radius-full);
-  background: var(--selected);
+  background: var(--hover);
   color: var(--text-soft);
 }
 
@@ -135,12 +147,12 @@
   /* Close, so that all of them fit on one line. */
   gap: calc(var(--space) / 2);
   flex: none;
-  padding: 0 calc(var(--space) * 1.5) var(--space);
+  margin: 0 var(--between-columns) calc(var(--space) / 2) 0;
 }
 
 .filters button,
 .notice button {
-  height: var(--chip);
+  height: var(--label);
   padding: 0 calc(var(--space) * 1.5);
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-full);
@@ -178,8 +190,8 @@
 
 .notice {
   flex: none;
-  margin: 0 calc(var(--space) * 1.5) var(--space);
-  padding: var(--space) var(--space-large);
+  margin: calc(var(--space) / 2) var(--between-columns) var(--space) 0;
+  padding: var(--space) calc(var(--space) * 1.5);
   border-radius: var(--radius-medium);
   background: var(--surface);
   color: var(--waiting);
@@ -202,15 +214,15 @@
 
 .all {
   position: relative;
-  /* So that the last block ends before the window does. */
-  margin-bottom: var(--space);
+  /* So that the last block ends where the conversation does. */
+  margin-bottom: var(--window-edge);
 }
 
 /* Chats of the same time, or results of the same kind. Its rows count from its top. */
 .block {
   position: absolute;
-  right: var(--space);
-  left: var(--space);
+  right: var(--between-columns);
+  left: 0;
   overflow: clip;
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-pane);
@@ -220,11 +232,10 @@
 .heading,
 .note {
   position: absolute;
-  right: var(--space);
-  left: var(--space);
+  right: var(--between-columns);
+  left: 0;
   display: flex;
   align-items: center;
-  padding: 0 calc(var(--space) * 1.5);
   font-size: var(--font-size-small);
 }
 
@@ -260,7 +271,7 @@
 /* Closer to its block than to the one above. */
 .heading {
   align-items: flex-end;
-  padding-bottom: calc(var(--space) * 0.75);
+  padding-bottom: var(--space);
   color: var(--text-soft);
   font-weight: var(--font-weight-strong);
 }
@@ -282,8 +293,9 @@
   padding: 0 calc(var(--space) * 1.5);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-rows: var(--row-line);
   align-content: center;
-  column-gap: var(--space);
+  gap: var(--row-gap) var(--space);
 }
 
 /* Between two rows, from where the words begin. */
@@ -297,7 +309,7 @@
 }
 
 .row + .row:has(> .avatar)::before {
-  left: calc(var(--avatar) + var(--space) * 2.75);
+  left: calc(var(--avatar) + var(--space) * 3);
 }
 
 .row[aria-selected='true']::before,
@@ -309,7 +321,6 @@
 .row:has(> .avatar) {
   grid-template-columns: var(--avatar) minmax(0, 1fr) auto;
   column-gap: calc(var(--space) * 1.5);
-  padding: 0 calc(var(--space) * 1.25);
 }
 
 /* Last, below the preview or the found message. */
@@ -322,9 +333,12 @@
   grid-column: 2 / -1;
 }
 
+.row > .avatar {
+  align-self: center;
+}
+
 .row:has(> .whose) > .avatar {
   grid-row: 1 / 4;
-  align-self: center;
 }
 
 .row:hover {
@@ -414,6 +428,16 @@
   }
 }
 
+/* The time is on the line of the name; the buttons, in the middle of its height. */
+.first-line > :is(.title, .when) {
+  align-self: baseline;
+}
+
+.row:hover .when:has(> .acts),
+.list:focus-within .reached {
+  align-self: center;
+}
+
 .row:hover .when > .acts,
 .list:focus-within .reached > .acts {
   display: flex;
@@ -438,7 +462,7 @@
 .title {
   color: var(--text-calm);
   font-size: var(--font-size-name);
-  line-height: 1.5;
+  line-height: var(--row-line);
 }
 
 /* Not a name: it only says that there is none. */
@@ -452,6 +476,11 @@
   color: var(--text-soft);
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
+}
+
+/* On the line of the name. */
+.row > :is(.title, time) {
+  align-self: baseline;
 }
 
 .row time {

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
-import { chooseAccount, openChat, search } from './support/conversation.ts';
+import {
+  chooseAccount,
+  findChat,
+  openChat,
+  search,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -138,7 +143,7 @@ scenario(
 
     await openChat(page, 'Capitão Cenoura');
     await page.gone('group', 'De volta');
-    await page.find('option', old);
+    await findChat(page, old);
     assert.deepEqual(kept().snoozed, []);
 
     // The search window does it too, for the open chat.

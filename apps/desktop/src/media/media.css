@@ -19,7 +19,7 @@
     /* Closer to the edge of the bubble than words are. */
     --beside: calc(var(--bubble-side) - var(--bubble-edge));
     max-width: calc(100% + 2 * var(--beside));
-    margin: 0 calc(-1 * var(--beside));
+    margin: var(--bubble-parts) calc(-1 * var(--beside)) 0;
   }
 
   .photo {
@@ -40,7 +40,7 @@
   }
 
   :is(.photo, .document):has(+ *:not(.meta)) {
-    margin-bottom: calc(var(--space) / 2);
+    margin-bottom: var(--bubble-parts);
   }
 
   .photo button:has(> img) {
@@ -217,6 +217,8 @@
     border-radius: var(--radius-small);
     background: var(--over-photo);
     color: var(--text);
+    font-size: var(--font-size-time);
+    line-height: var(--icon);
   }
 
   .photo-only .meta {
@@ -409,10 +411,17 @@
     flex-direction: column;
   }
 
+  /* There, two margins do not become one. */
+  .bubble.audio-in > :is(.author, .forwarded) + .quote {
+    margin-top: calc(var(--bubble-parts) - var(--bubble-lines));
+  }
+
   /* At the end of the line of the play button, in the middle of its height. */
   .audio ~ .meta {
     --beside: calc((var(--space) * 4.5 - var(--icon)) / 2);
     align-self: flex-end;
+    font-size: var(--font-size-small);
+    line-height: var(--icon);
     margin-top: calc(-1 * var(--icon) - var(--beside));
     margin-bottom: var(--beside);
   }

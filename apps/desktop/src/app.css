@@ -292,7 +292,7 @@ strong {
 /* Loose over the window. */
 .reading-pane,
 .place > .details {
-  margin: var(--space) var(--space) var(--space) 0;
+  margin: var(--window-edge) var(--window-edge) var(--window-edge) 0;
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-pane);
   background: var(--pane);

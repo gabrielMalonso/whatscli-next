@@ -7,7 +7,7 @@
   overscroll-behavior: contain;
   /* Below its heading. */
   scroll-padding-top: var(--row-heading);
-  padding: 0 var(--space) var(--space);
+  padding: 0 var(--between-columns) var(--window-edge) 0;
   background: var(--background);
 
   > button {
@@ -19,7 +19,7 @@
     align-items: center;
     width: 100%;
     height: var(--row-heading);
-    padding: 0 calc(var(--space) * 1.5);
+    padding: 0;
     border: 0;
     background: inherit;
     color: var(--text-soft);
