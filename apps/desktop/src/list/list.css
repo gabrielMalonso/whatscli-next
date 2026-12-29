@@ -423,6 +423,18 @@
   color: var(--text-soft);
 }
 
+.wait {
+  display: flex;
+  gap: calc(var(--space) / 2);
+  align-items: center;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.wait.long {
+  color: var(--waiting);
+}
+
 /* Unread: a number as in WhatsApp, or only a mark when the runtime does not know how many. */
 .mark {
   align-self: center;
