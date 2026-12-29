@@ -18,7 +18,9 @@ import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Composer } from './Composer.tsx';
+import { inPlace } from '../media/look.ts';
 import { MediaScene } from '../media/Media.tsx';
+import { GroqKey } from '../media/Transcript.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
 import { itemsOf } from './message.ts';
@@ -200,6 +202,7 @@ function Open({
     items: readonly MenuItem[];
     at: MenuPlace;
   } | null>(null);
+  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
@@ -246,6 +249,15 @@ function Open({
               label: 'Copiar',
               icon: 'copy' as const,
               run: () => void copyText(text, doing),
+            },
+          ]
+        : []),
+      ...(inPlace(message) === 'audio' && message.media!.voice
+        ? [
+            {
+              label: 'Chave do Groq',
+              icon: 'key' as const,
+              run: () => askKey('kept'),
             },
           ]
         : []),
@@ -430,6 +442,7 @@ function Open({
           connected={connected}
           shown={shown}
           onCopy={onCopy}
+          onKey={askKey}
         >
           <ShippingContext value={shipping}>
             <Scroller
@@ -483,6 +496,7 @@ function Open({
           back={box}
         />
       )}
+      {key && <GroqKey known={key} onClose={() => askKey(null)} />}
       {menu && (
         <Menu
           label="Mensagem"

@@ -234,6 +234,7 @@ function light(names: readonly string[]): number {
 
 test('every text of the theme can be read on what is behind it', () => {
   const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
+  const accounts = Array.from({ length: 6 }, (_, at) => `account-${at}`);
   const bubbles = ['incoming', 'own', 'by-agent'];
   const pairs: [behind: string[], texts: string[]][] = [
     [['background'], ['text', 'text-soft', 'good', 'waiting', 'bad']],
@@ -260,6 +261,12 @@ test('every text of the theme can be read on what is behind it', () => {
     [['incoming'], ['waiting']],
     [['own'], ['waiting']],
     [['by-agent'], ['agent']],
+    // The initials in the bar: alone, under the mouse, and of the account on screen.
+    ...accounts.flatMap((account): [string[], string[]][] => [
+      [['surface', account], ['text-soft']],
+      [['surface', 'hover', account], ['text-soft']],
+      [['surface', 'selected', account], ['text']],
+    ]),
     // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
     [
       ['#ffffff', 'over-photo'],

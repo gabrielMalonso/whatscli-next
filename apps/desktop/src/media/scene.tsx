@@ -23,7 +23,7 @@ export const openFiles = new OpenFiles({
 });
 export const player = new Player(new Audio());
 
-type Scene = {
+export type Scene = {
   account: string;
   files: Files;
   connected: boolean;
