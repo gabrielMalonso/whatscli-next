@@ -7,18 +7,10 @@
   color-scheme: dark;
 
   /*
-   * The color of the app. Every color of the app's own comes from it, here and nowhere else, so
-   * setting it on the root element changes them all. The bubble of an agent and the state of an
-   * account do not.
+   * The color of the app. Every color of the app's own comes from it, just below and nowhere else.
+   * The bubble of an agent and the state of an account do not.
    */
   --main: #21c063;
-  /* Words in that color, and what is written over it. */
-  --main-text: color-mix(in oklab, var(--main) 72%, #ffffff);
-  --on-main: color-mix(in oklab, var(--main) 18%, #000000);
-  /* The open chat, the filter in use, the reaction already given. */
-  --chosen: color-mix(in oklab, var(--main) 22%, #181b1a);
-  /* What the owner sent. */
-  --own: color-mix(in oklab, var(--main) 34%, #101413);
 
   /* Other colors. The window itself has --background too, in src-tauri/tauri.conf.json. */
   --background: #0e100f;
@@ -49,18 +41,6 @@
   --choice-pink: #f472a8;
   --choice-orange: #f59e4b;
   --choice-sand: #d6c7a1;
-
-  /*
-   * Behind the initials of each account, in the order of the accounts file, and then again. All
-   * the same, as the signs of WhatsApp Web's bar. For a color each, give them different values,
-   * far from those of people.
-   */
-  --account-0: rgb(255 255 255 / 10%);
-  --account-1: rgb(255 255 255 / 10%);
-  --account-2: rgb(255 255 255 / 10%);
-  --account-3: rgb(255 255 255 / 10%);
-  --account-4: rgb(255 255 255 / 10%);
-  --account-5: rgb(255 255 255 / 10%);
 
   /* Messages: received, and sent by an agent. */
   --incoming: #262a29;
@@ -225,6 +205,23 @@
   /* Each of the two lines of a row, and between them. */
   --row-line: 20px;
   --row-gap: 4px;
+}
+
+/*
+ * What comes from --main. A value is worked out where it is declared, so an element with a --main
+ * of its own needs `.tint` too: `src/tint.tsx` gives both.
+ */
+:root,
+.tint {
+  /* Words in that color, and what is written over it. */
+  --main-text: color-mix(in oklab, var(--main) 72%, #ffffff);
+  --on-main: color-mix(in oklab, var(--main) 18%, #000000);
+  /* The open chat, the filter in use, the reaction already given. */
+  --chosen: color-mix(in oklab, var(--main) 22%, #181b1a);
+  /* What the owner sent. */
+  --own: color-mix(in oklab, var(--main) 34%, #101413);
+  /* Behind the initials of an account, which are in --main-text. */
+  --sign: color-mix(in oklab, var(--main) 30%, #181b1a);
 }
 
 /*

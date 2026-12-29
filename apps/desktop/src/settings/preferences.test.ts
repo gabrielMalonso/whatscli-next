@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { AccountView } from '../accounts.ts';
 import type { PreferenceValues } from '../bridge.ts';
-import { Preferences } from './preferences.ts';
+import { colorOf, Preferences } from './preferences.ts';
 
 const usual: PreferenceValues = {
   color: 'green',
+  colors: {},
   pattern: true,
   compact: false,
   notify: true,
@@ -59,4 +61,27 @@ test('what cannot be kept goes back to what was, and says so until the next choi
     groups: false,
   });
   assert.ok(!preferences.problem());
+});
+
+test('an account has its own color, or that of the app without a choice or without others', () => {
+  const [first, second] = ['12025550100', '12025550150'].map(
+    (account): AccountView => ({
+      account,
+      name: 'Exemplo',
+      host: null,
+      status: 'connected',
+      online: true,
+      reason: null,
+      command: null,
+      unread: null,
+      readReceipts: null,
+    }),
+  );
+  const values: PreferenceValues = {
+    ...usual,
+    colors: { '12025550100': 'orange', '12025550199': 'pink' },
+  };
+  assert.equal(colorOf(values, [first!, second!], first!), 'orange');
+  assert.equal(colorOf(values, [first!, second!], second!), 'green');
+  assert.equal(colorOf(values, [first!], first!), 'green');
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Part } from '../account.tsx';
 import type { Lasts } from '../bridge.ts';
 import type { ChatRow } from '../list/rows.ts';
+import { tinted } from '../tint.tsx';
 import './muting.css';
 
 const choices: readonly [Lasts, string][] = [
@@ -13,7 +14,7 @@ const choices: readonly [Lasts, string][] = [
 /** Asks for how long a chat is muted, and mutes it. */
 export function Muting({
   chat,
-  part: { account, mutes, doing },
+  part: { account, color, mutes, doing },
   onClose,
 }: {
   chat: ChatRow;
@@ -26,7 +27,7 @@ export function Muting({
   return (
     <dialog
       ref={dialog}
-      className="muting"
+      {...tinted(color, 'muting')}
       aria-labelledby="muting-title"
       aria-describedby="muting-where"
       onClose={onClose}

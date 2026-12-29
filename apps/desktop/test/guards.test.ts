@@ -344,7 +344,6 @@ function light(names: readonly string[]): number {
 
 test('every text of the theme can be read on what is behind it, in each color of the app', () => {
   const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
-  const accounts = Array.from({ length: 6 }, (_, at) => `account-${at}`);
   const bubbles = ['incoming', 'own', 'by-agent'];
   const pairs: [behind: string[], texts: string[]][] = [
     ...['background', 'pane', 'surface'].map((behind): [string[], string[]] => [
@@ -373,15 +372,8 @@ test('every text of the theme can be read on what is behind it, in each color of
     [['incoming'], ['waiting']],
     [['own'], ['waiting']],
     [['by-agent'], ['agent']],
-    // The initials in the bar: alone, under the mouse, and of the account on screen.
-    ...accounts.flatMap((account): [string[], string[]][] => [
-      [['background', account], ['text-soft']],
-      [['background', 'hover', account], ['text-soft']],
-      [['background', 'selected', account], ['text']],
-      // The small sign in a row, in a chosen row, and by the text box.
-      [['pane', account], ['text-soft']],
-      [['chosen', account], ['text-calm']],
-    ]),
+    // The initials of an account.
+    [['sign'], ['main-text']],
     ...['pdf', 'text', 'sheet', 'slides', 'archive', 'image', 'other'].map(
       (kind): [string[], string[]] => [[`kind-${kind}`], ['on-kind']],
     ),

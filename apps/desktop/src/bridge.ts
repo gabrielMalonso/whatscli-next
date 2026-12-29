@@ -286,13 +286,19 @@ export const setMuted = (
   lasts: Lasts | null,
 ): Promise<Mute[]> => invoke('set_muted', { account, jids, lasts });
 
+/** Each one is `--choice-…` in the theme. */
+export type Color =
+  'green' | 'turquoise' | 'violet' | 'pink' | 'orange' | 'sand';
+
 /**
  * What the person chose in the settings of this app, as in `preferences.rs`. The Rust side keeps
  * it, gives a value to what is missing, and notifies by it.
  */
 export type PreferenceValues = {
-  /** Its color is `--choice-…` in the theme. */
-  color: 'green' | 'turquoise' | 'violet' | 'pink' | 'orange' | 'sand';
+  /** Of the app, and of each account without one of its own. */
+  color: Color;
+  /** Of an account, by its number. It can have accounts that the app no longer has. */
+  colors: Readonly<Record<string, Color>>;
   /** The drawing behind the messages. */
   pattern: boolean;
   /** Lower rows in the list. */

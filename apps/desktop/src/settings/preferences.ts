@@ -1,4 +1,5 @@
-import type { PreferenceValues } from '../bridge.ts';
+import type { AccountView } from '../accounts.ts';
+import type { Color, PreferenceValues } from '../bridge.ts';
 
 type Keep = (values: PreferenceValues) => Promise<unknown>;
 
@@ -58,10 +59,16 @@ export class Preferences {
   }
 }
 
+/** An account alone has the color of the app: there is no other to tell it from. */
+export const colorOf = (
+  { color, colors }: PreferenceValues,
+  views: readonly AccountView[],
+  { account }: AccountView,
+): Color => (views.length > 1 && colors[account]) || color;
+
 /** What of it is only of the look: the style sheets do the rest. */
-export function dress({ color, pattern, compact }: PreferenceValues): void {
-  const { classList, style } = document.documentElement;
-  style.setProperty('--main', `var(--choice-${color})`);
+export function dress({ pattern, compact }: PreferenceValues): void {
+  const { classList } = document.documentElement;
   classList.toggle('plain', !pattern);
   classList.toggle('compact', compact);
 }

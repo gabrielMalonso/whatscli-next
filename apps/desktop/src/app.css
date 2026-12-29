@@ -132,6 +132,10 @@ strong {
   color: var(--text);
 }
 
+.account[aria-current='true'] > .tile {
+  outline: var(--ring) solid var(--main);
+}
+
 .tile {
   position: relative;
   display: grid;
@@ -141,38 +145,18 @@ strong {
   border-radius: var(--radius-full);
   /* The initials stand a little lower, so that the number does not cover an accent. */
   padding-top: calc(var(--space) / 2);
-  background: var(--behind);
+  background: var(--sign);
+  color: var(--main-text);
   font-weight: var(--font-weight-strong);
 }
 
-.account-0 {
-  --behind: var(--account-0);
-}
-
-.account-1 {
-  --behind: var(--account-1);
-}
-
-.account-2 {
-  --behind: var(--account-2);
-}
-
-.account-3 {
-  --behind: var(--account-3);
-}
-
-.account-4 {
-  --behind: var(--account-4);
-}
-
-.account-5 {
-  --behind: var(--account-5);
-}
-
 .account-all {
-  --behind: var(--account-0);
-
   padding-top: 0;
+}
+
+/* Only gives a color to what is in it. */
+.as-parent {
+  display: contents;
 }
 
 /* The account of a chat, where several are together: its sign, small, and always its name. */

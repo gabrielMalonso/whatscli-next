@@ -18,6 +18,7 @@ const candidates = {
   slider: 'input[type=range]',
   checkbox: 'input[type=checkbox]',
   radio: 'input[type=radio]',
+  radiogroup: '[role=radiogroup]',
   switch: '[role=switch]',
   dialog: 'dialog, [role=dialog]',
   group: '[role=group]',
