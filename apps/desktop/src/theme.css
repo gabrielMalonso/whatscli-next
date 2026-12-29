@@ -51,6 +51,63 @@
   unicode-range: U+A9, U+AE, U+2122, U+FE0F;
 }
 
+/*
+ * What is behind everything, to choose in the settings: the window, which has it from the Rust side
+ * too, in `Background` of preferences.rs; the box where a message is written, just over it; what
+ * floats, as menus, windows and notices; and a message received. All the other colors that need one
+ * come from these. The first is for who did not choose. One leaves the app when it leaves these
+ * rules and the lists that `test/guards.test.ts` compares with them.
+ */
+:root,
+[data-background='black'] {
+  --background: #000000;
+  --raised: #0d0d0d;
+  --surface: #1a1a1a;
+  --incoming: #1a1a1a;
+}
+
+[data-background='coal'] {
+  --background: #0e100f;
+  --raised: #171a19;
+  --surface: #202423;
+  --incoming: #262a29;
+}
+
+[data-background='plum'] {
+  --background: #171018;
+  --raised: #1f1a24;
+  --surface: #2b2530;
+  --incoming: #322a38;
+}
+
+[data-background='ocean'] {
+  --background: #080f16;
+  --raised: #0f1a24;
+  --surface: #1a2632;
+  --incoming: #202d3a;
+}
+
+[data-background='forest'] {
+  --background: #08110c;
+  --raised: #0f1c16;
+  --surface: #1a2821;
+  --incoming: #203028;
+}
+
+[data-background='ember'] {
+  --background: #140c09;
+  --raised: #211611;
+  --surface: #2e211c;
+  --incoming: #362822;
+}
+
+[data-background='iris'] {
+  --background: #0f0c19;
+  --raised: #1a1528;
+  --surface: #252136;
+  --incoming: #2d283f;
+}
+
 :root {
   color-scheme: dark;
 
@@ -60,12 +117,7 @@
    */
   --main: #21c063;
 
-  /* Other colors. The window itself has --background too, in src-tauri/tauri.conf.json. */
-  --background: #000000;
-  /* The box where a message is written: just over it. */
-  --raised: #0d0d0d;
-  /* What floats: menus, windows, notices. */
-  --surface: #1a1a1a;
+  /* Other colors. */
   --selected: rgb(255 255 255 / 10%);
   --hover: rgb(255 255 255 / 6%);
   /* A row of a list under the mouse, and the open one; what is being answered, in the text box.
@@ -95,8 +147,7 @@
   --choice-orange: #f59e4b;
   --choice-sand: #d6c7a1;
 
-  /* Messages: received, sent by an agent, and what is less than their words. */
-  --incoming: #1a1a1a;
+  /* Messages: sent by an agent, and what is less than their words. */
   --by-agent: #06478f;
   --message-soft: rgb(255 255 255 / 70%);
   /* The part of an audio that was not played yet. */

@@ -250,17 +250,24 @@ test('every token that is used exists, and every token of the theme is used', ()
   );
 });
 
-/** Each name has its first value. */
+/** What is not in a rule for one background: each name has its first value. */
 const values = new Map(
   [...theme.matchAll(/^ {2}--([\w-]+):\s+([^;]+);/gm)]
     .toReversed()
     .map(([, name, value]) => [name!, value!]),
 );
-/** What a person can choose as the color of the app, in the settings. */
+/** What a person can choose as the color of the app, and as what is behind everything. */
 const mains = [...values]
   .filter(([name]) => name.startsWith('choice-'))
   .toReversed();
-const backgrounds = [{ name: 'black', values: [] as [string, string][] }];
+const backgrounds = [
+  ...theme.matchAll(/^\[data-background='(\w+)'\] \{([^}]*)\}/gm),
+].map(([, name, rule]) => ({
+  name: name!,
+  values: [...rule!.matchAll(/--([\w-]+): ([^;]+);/g)].map(
+    ([, name, value]) => [name!, value!] as const,
+  ),
+}));
 
 /** To Oklab, or back with the inverse of each step, as CSS Color 4 mixes there. */
 const times = (rows: number[][], [x, y, z]: number[]): number[] =>
@@ -306,7 +313,7 @@ const fromOklab = (lab: number[]): number[] =>
 
 /** Red, green and blue, and how much of what is behind they hide. */
 type Color = [number, number, number, number];
-/** The colors that were worked out for one color of the app over what is behind it. */
+/** The colors that were worked out for one color of the app over one background. */
 type Colors = Map<string, Color>;
 const opaque = ([red, green, blue]: number[]): Color => [
   red!,
@@ -470,6 +477,33 @@ test('the colors of the app come from one, which is the first of those to choose
   assert.equal(theme.split(mains[0]![1]).length, 4);
 });
 
+test('what can be chosen is the same in the theme, in the settings and on the Rust side', () => {
+  const [settings, bridge, rust] = [
+    'src/settings/Colors.tsx',
+    'src/bridge.ts',
+    'crates/bridge/src/preferences.rs',
+  ].map((path) => readFileSync(path, 'utf8')) as [string, string, string];
+  const listed = (text: string, list: RegExp, one: RegExp) =>
+    [...list.exec(text)![1]!.matchAll(one)].map(([, name]) =>
+      name!.toLowerCase(),
+    );
+  for (const [names, list, type] of [
+    [mains.map(([name]) => name.slice(7)), 'colors', 'Color'],
+    [backgrounds.map(({ name }) => name), 'backgrounds', 'Background'],
+  ] as const) {
+    const both = [
+      listed(
+        settings,
+        new RegExp(`const ${list}: [^=]*= \\[([^;]*)`),
+        /\['(\w+)',/g,
+      ),
+      listed(bridge, new RegExp(`export type ${type} =([^;]*);`), /'(\w+)'/g),
+      listed(rust, new RegExp(`pub enum ${type} \\{([^}]*)\\}`), /(\w+),/g),
+    ];
+    assert.deepEqual(both, [names, names, names]);
+  }
+});
+
 // In a test the letters come before the first chat even without this: only a slower computer shows it.
 test('nothing is drawn before the letters of the theme are there', () => {
   const [before, after] = readFileSync('src/main.tsx', 'utf8').split(
@@ -504,4 +538,16 @@ test('the emoji come from the fonts of the app before any of the system', () => 
 test('the window has the color of the theme before anything is drawn', () => {
   const [window] = json('src-tauri/tauri.conf.json').app.windows;
   assert.equal(window.backgroundColor, values.get('background'));
+  const rust = readFileSync('crates/bridge/src/preferences.rs', 'utf8');
+  assert.deepEqual(
+    [
+      ...rust.matchAll(
+        /Self::(\w+) => \[0x([\da-f]{2}), 0x([\da-f]{2}), 0x([\da-f]{2})\]/g,
+      ),
+    ].map(([, name, ...parts]) => [name!.toLowerCase(), `#${parts.join('')}`]),
+    backgrounds.map(({ name, values }) => [
+      name,
+      new Map(values).get('background'),
+    ]),
+  );
 });
