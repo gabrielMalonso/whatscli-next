@@ -178,7 +178,7 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
     ({ id }: Screen) =>
     (messageId: string) =>
       asked.get(id)!.find((item) => item.id === messageId)?.command.key;
-  /** The screen reads the open chat again, as Conversation.tsx does after a change. */
+  /** The screen reads the open chat again, as `useReading` does after a change. */
   const read = (at: Screen) => {
     at.jids = at.joined && at.jid !== other ? both : [at.jid];
     at.writing.settle(at.jid, at.jids);
