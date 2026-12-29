@@ -174,6 +174,9 @@ impl World {
                         &mut chat.unread
                     };
                     *state = Some(value == archive);
+                    if !archive {
+                        chat.by_hand = !value;
+                    }
                 }
             }
         }
@@ -218,6 +221,9 @@ impl World {
                 "source": "embedded", "state": "available",
                 "text": quoted["text"], "contentType": quoted["contentType"],
             });
+            if let Some(mentions) = quoted.get("mentions") {
+                quote["mentions"] = mentions.clone();
+            }
         }
         let to = match self.other(&self.chats[named]) {
             Some(other) if jid.ends_with("@s.whatsapp.net") => other.jid.clone(),

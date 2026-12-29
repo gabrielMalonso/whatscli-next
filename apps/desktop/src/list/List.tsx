@@ -15,14 +15,22 @@ import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import type { Writing } from '../conversation/writing.ts';
-import { unreadText } from '../unread.ts';
 import { Avatar } from './Avatar.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { Filter, Found, Item, ListModel } from './model.ts';
 import type { ChatRow } from './rows.ts';
-import { formatPhone, listTime, oneLine, rich } from './text.ts';
+import {
+  excerpt,
+  formatPhone,
+  listTime,
+  oneLine,
+  saidWithNames,
+} from './text.ts';
+import { spansOf } from './previews.ts';
 import type { Span } from './text.ts';
+import { unreadText } from '../unread.ts';
+import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
 
@@ -456,6 +464,23 @@ function Tick({ status }: { status: number | null }) {
   return <Icon name={name} label={label} tone={tone} />;
 }
 
+/** How many messages are unread, or only that some are. */
+function UnreadMark({ messages }: { messages: Unread | null }) {
+  if (!messages)
+    return <span className="mark" role="img" aria-label="Não lida" />;
+  const { count, more } = messages;
+  const words = count > 1 || more ? 'mensagens não lidas' : 'mensagem não lida';
+  return (
+    <span
+      className="mark counted"
+      role="img"
+      aria-label={`${count}${more ? ' ou mais' : ''} ${words}`}
+    >
+      {unreadText(messages)}
+    </span>
+  );
+}
+
 function Chat({
   chat,
   model,
@@ -500,14 +525,17 @@ function Chat({
           </bdi>
         </span>
       )}
-      {unread && <span className="mark" role="img" aria-label="Não lida" />}
+      {unread && <UnreadMark messages={chat.unreadMessages} />}
     </>
   );
 }
 
 function FoundMessage({ found, model }: { found: Found; model: ListModel }) {
-  const { jid, brief, excerpt } = found;
+  const { jid, brief, text, query } = found;
   const { title, named, archived } = model.chatOf(jid);
+  const name = model.people.mentioned;
+  // Looked for among the names: a cut in the middle of a mention would show its number.
+  const part = excerpt(saidWithNames(text, brief.mentions, name), query);
   return (
     <>
       <Title jid={jid} title={title} named={named} />
@@ -515,14 +543,14 @@ function FoundMessage({ found, model }: { found: Found; model: ListModel }) {
       <span className="preview">
         {brief.icon && <Icon name={brief.icon} />}
         <bdi>
-          {excerpt ? (
+          {part ? (
             <>
-              {excerpt.before}
-              <mark>{excerpt.match}</mark>
-              {excerpt.after}
+              {part.before}
+              <mark>{part.match}</mark>
+              {part.after}
             </>
           ) : (
-            <Text spans={rich(brief.text)} />
+            <Text spans={spansOf(brief, name)} />
           )}
         </bdi>
       </span>

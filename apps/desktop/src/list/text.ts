@@ -67,6 +67,53 @@ export function excerpt(text: string, query: string): Excerpt | null {
   };
 }
 
+export type Named = { text: string; mention: boolean };
+
+/**
+ * The text apart from who it mentions, each with a name in place of the number or LID that
+ * the message carries. Only the message says who it mentions: other numbers stay as written.
+ */
+export function withNames(
+  text: string,
+  mentions: readonly string[],
+  name: (jid: string) => string,
+): Named[] {
+  const people = new Map<string, string>();
+  for (const jid of mentions) {
+    const user = /^(\d+)@/.exec(jid)?.[1];
+    if (!user) continue;
+    const other = people.get(user);
+    // Two addresses are written the same: nothing tells which one it is.
+    people.set(
+      user,
+      other === undefined || other === name(jid) ? name(jid) : unnamedPerson,
+    );
+  }
+  if (!people.size) return [{ text, mention: false }];
+  const parts: Named[] = [];
+  let at = 0;
+  for (const match of text.matchAll(/@(\d+)/g)) {
+    const known = people.get(match[1]!);
+    if (known === undefined) continue;
+    if (match.index > at)
+      parts.push({ text: text.slice(at, match.index), mention: false });
+    parts.push({ text: `@${known}`, mention: true });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), mention: false });
+  return parts;
+}
+
+/** The same as one text, for what cannot tell them apart. */
+export const saidWithNames = (
+  text: string,
+  ...who: [mentions: readonly string[], name: (jid: string) => string]
+): string =>
+  // An invisible character inside a number would hide who it is.
+  withNames(safeText(text), ...who)
+    .map(({ text }) => text)
+    .join('');
+
 /** Grouped as WhatsApp writes it, for display only: identifiers keep their digits. */
 export const formatPhone = (phone: string): string =>
   phone

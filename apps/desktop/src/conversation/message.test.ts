@@ -129,3 +129,28 @@ test('days, sizes and invisible characters', () => {
   assert.equal(size(null), '');
   assert.equal(safeText('a\u202eb\u0007\r\nc 👩\u200d🚀'), 'ab\nc 👩\u200d🚀');
 });
+
+test('a mention keeps its address, also from a runtime that does not tell them', () => {
+  const text =
+    'Oi @12345678901234/@12345678901236 e @12025550101 https://a.invalid/@12345678901235/b';
+  const [told, untold] = read(
+    {
+      id: 'a',
+      text,
+      mentions: ['1@lid'],
+      quote: { text, mentions: ['2@lid'] },
+    },
+    { id: 'b', text, quote: { text } },
+  );
+  assert.deepEqual(told!.mentions, ['1@lid']);
+  assert.deepEqual(told!.quote!.mentions, ['2@lid']);
+  // Only what no telephone can be: a number that fits one stays as written.
+  assert.deepEqual(untold!.mentions, [
+    '12345678901234@lid',
+    '12345678901236@lid',
+  ]);
+  assert.deepEqual(untold!.quote!.mentions, [
+    '12345678901234@lid',
+    '12345678901236@lid',
+  ]);
+});

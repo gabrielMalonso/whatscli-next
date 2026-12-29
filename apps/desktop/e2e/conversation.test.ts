@@ -1,12 +1,16 @@
+import assert from 'node:assert/strict';
 import {
   chooseAccount,
   fits,
   history,
   inConversation,
+  messageWith,
   openChat,
   position,
   scrollUp,
+  search,
   seesLast,
+  seesMessage,
   staysAt,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
@@ -99,5 +103,23 @@ scenario(
     await staysAt(page, place);
     await page.click('button', 'Novas mensagens');
     await seesLast(page, 'Escrita durante a queda');
+  },
+);
+
+scenario(
+  'who a message mentions has a name in it, in its quote and in the search',
+  async (world) => {
+    const page = await world.open();
+    const text =
+      'Venham @Astronauta Pipoca, @Baronesa Abacate e @Contato sem nome!';
+    await search(page, 'Venham');
+    const found = await page.find('option', /Venham/);
+    await page.see(text, found);
+    await page.clickOn(found);
+    await inConversation(page, 'Mostruário de Mensagens');
+    await seesMessage(page, 'Venham');
+    await page.see(text, await messageWith(page, 'Venham'));
+    await page.see(text, await messageWith(page, 'Resposta ao convite'));
+    assert.equal(await page.sees('@9000'), false, 'a LID is on screen');
   },
 );
