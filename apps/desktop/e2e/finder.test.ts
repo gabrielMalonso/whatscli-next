@@ -224,7 +224,9 @@ scenario(
       return page.changed(shown, await shot(true), box);
     };
     assert.ok((await bar('.rows')) > 0, 'the list has a bar');
-    await openFinder(page);
+    const window = await openFinder(page);
+    // Its rows do not change any more.
+    await page.find('option', /^Capitão Cenoura/, window);
     assert.equal(await bar('.finder'), 0);
     await page.press('Escape');
     await page.gone('dialog', name);
