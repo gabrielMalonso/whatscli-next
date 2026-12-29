@@ -64,11 +64,11 @@ The rule follows WhatsApp Web, observed as described in [WhatsApp Web parity](we
 `heard` ([message fields](../user/history.md#message-fields)) comes from `src/voice-plays.ts`:
 
 - **Receipt**: with read receipts on, a device of the account sends `played`; with them off, `played-self`. The SDK drops `played-self`, and turns `played` in a group into a read. So the runtime listens to the socket's `CB:receipt,type:played` and `CB:receipt,type:played-self`, and saves before the SDK confirms the receipt to the server. The chat is `from` for a group and `recipient` otherwise; more IDs come in a `<list>`. Only a receipt whose sender is the account counts.
-- **Order**: a receipt is kept without its message, under the JID it came with, and found under either JID of a proven person. After a reconnection the stanza is seen before the SDK takes the message out of its offline queue, so what came in the same burst is never shown as not heard. In a later burst, `false` becomes `true` when it comes.
+- **Order**: a receipt is kept without its message, under both JIDs of a proven person. After a reconnection the stanza is seen before the SDK takes the message out of its offline queue, so what came in the same burst is never shown as not heard. In a later burst, `false` becomes `true` when it comes.
 - **Not heard**: noted when the server delivers a voice message not stored before, live or after a reconnection, or when a history chunk says `status: 4` (`READ`) of it; `5` (`PLAYED`) is heard. A placeholder resend (`requestId`) notes nothing. A `status: 4` stored by an older build does not count: a later `played-self` was dropped.
 - **Watch**: the note is `<sequence> <device JID>`: the last `connection` entry of the journal without `followsPlays`, which only older builds write, and the linked device. With another watch the note means nothing, since a receipt may have been lost in between.
 - **Not proven**: that WhatsApp keeps these receipts for a disconnected device as long as it keeps the messages. The stanzas are the same kind as the read receipts above, which do arrive after a reconnection.
-- **Clients**: a new play journals `messages.update` with `{key, status: 5}`, under the JID of the receipt. The stored `status` does not change.
+- **Clients**: a new play journals `messages.update` with `{key, status: 5}`, under the JID of the receipt. The stored `status` does not change by it. In a direct chat the SDK also reports `played` as a status, which stores `5` and can journal the same play twice.
 
 ## Number of unread messages
 

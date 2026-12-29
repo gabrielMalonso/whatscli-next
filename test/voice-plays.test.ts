@@ -128,6 +128,10 @@ test('a received voice message is not heard until a device of the account plays 
     f.history(voice(lid, 'one', { status: READ }));
     assert.equal(await f.heard(lid, 'one'), true);
     assert.deepEqual(await f.plays(), told);
+    // Nor when the pair of the person is no longer proven.
+    const other = '12025550102@s.whatsapp.net';
+    f.ev.emit('lid-mapping.update', { pn: other, lid });
+    assert.equal(await f.heard(lid, 'one'), true);
   } finally {
     await f.close();
   }

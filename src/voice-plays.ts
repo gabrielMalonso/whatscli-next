@@ -75,7 +75,9 @@ export class VoicePlays {
       (one) => !this.of(chat, one).includes(true),
     );
     if (!played.length) return;
-    for (const one of played) this.save(chat, one, true);
+    // Under both JIDs: a pair no longer proven cannot take it back.
+    for (const half of this.store.halves(chat))
+      for (const one of played) this.save(half, one, true);
     this.store.event(
       'messages.update',
       played.map((one) => ({
