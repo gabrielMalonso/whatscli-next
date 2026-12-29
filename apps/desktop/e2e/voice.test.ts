@@ -150,6 +150,12 @@ scenario(
       'Não enviada: atualize o runtime desta conta para enviar mensagens de voz.',
     );
     assert.equal(account.actions.length, 1);
+    // It is nowhere else: another chat, and closing the app, say that it is here.
+    await openChat(page, 'Clube do Balão');
+    await page.find('option', /^Capitão Cenoura.*Não enviada:.*Áudio/);
+    await world.pressClose();
+    await page.see('Há um áudio que não foi enviado.');
+    await openChat(page, 'Capitão Cenoura');
     await account.order('normal');
     await page.click('button', 'Tentar de novo');
     await until('the voice message to be delivered', async () => {

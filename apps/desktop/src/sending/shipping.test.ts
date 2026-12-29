@@ -6,7 +6,7 @@ import { nameOf } from './attached.ts';
 import { filesOf, pastedFiles } from './given.ts';
 import { bare } from './jpeg.ts';
 import { fit } from './picture.ts';
-import { Shipping } from './shipping.ts';
+import { Shipping, Shippings } from './shipping.ts';
 
 const chat = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
@@ -491,4 +491,36 @@ test('a voice message goes as one, answers, and waits for a click when an older 
   shipping.retry(shipping.outbox()[0]!.key);
   await settled();
   assert.equal(asked[1]!.blob, voice.blob);
+});
+
+test('a voice message holds the closing until it left or was thrown away', async () => {
+  let fail: (error: unknown) => void = () => {};
+  const held: boolean[] = [];
+  const shippings = new Shippings(
+    {
+      ship: () => new Promise((_, reject) => (fail = reject)),
+      stop: () => {},
+      call: () => Promise.resolve(null),
+      camera: {
+        remake: () => Promise.reject(new Error()),
+        film: () => Promise.reject(new Error()),
+        listen: () => Promise.reject(new Error()),
+        toUrl: () => '',
+        dropUrl: () => {},
+      },
+    },
+    (waits) => held.push(waits),
+  );
+  const shipping = shippings.of('+1');
+  const blob = new Blob(['OggS'], { type: 'audio/ogg; codecs=opus' });
+  shipping.speak(chat, false, { blob, seconds: 3, waveform: 'MjIy' }, null);
+  assert.deepEqual(held, [true]);
+  fail({ code: 'NOT_RUNNING', sent: 'no' });
+  await settled();
+  // It is nowhere else, so a refusal does not let it go.
+  assert.deepEqual([held, shippings.holds()], [[true], true]);
+  assert.ok(shipping.refusedVoice([chat]));
+  assert.ok(!shipping.refusedVoice([other]));
+  shipping.discard(shipping.outbox()[0]!.key);
+  assert.deepEqual([held, shippings.holds()], [[true, false], false]);
 });

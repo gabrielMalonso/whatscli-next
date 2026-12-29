@@ -54,9 +54,11 @@ export const openMicrophone: Open = async (hearing) => {
   });
   /** Always after `free`: what the microphone gave is still on its way here. */
   const finish: Close = async () => {
-    await context.close();
     try {
-      await Promise.race([encoder.flush(), after(patience)]);
+      await Promise.race([
+        context.close().then(() => encoder.flush()),
+        after(patience),
+      ]);
     } catch {
       // What was encoded until then stays.
     }

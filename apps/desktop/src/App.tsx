@@ -467,7 +467,7 @@ export function App({
       )}
       {asked && (
         <p className="closing" popover="manual" ref={showAbove} role="alert">
-          {recordings.holds()
+          {recordings.holds() || shippings.holds()
             ? 'Há um áudio que não foi enviado. Feche de novo para sair sem ele.'
             : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.'}
         </p>

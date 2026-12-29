@@ -111,6 +111,7 @@ export class Recording {
     });
     try {
       await this.ending;
+      if (this.turn !== turn) return;
       const close = await this.open({
         packet: (packet) => {
           if (turn.close) packets.push(packet);
@@ -215,6 +216,11 @@ export class Recordings {
 
   /** Whether closing the app would lose one. */
   readonly holds = (): boolean => this.kept;
+
+  /** Something covers the chat on screen. */
+  pause(): void {
+    for (const one of this.all.values()) void one.pause();
+  }
 
   /** Whether one waits in a chat to be sent. */
   readonly waits = (account: string, jids: readonly string[]): boolean =>

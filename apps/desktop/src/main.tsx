@@ -40,18 +40,21 @@ const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
 refuseStrayFiles();
 followKeyboard();
-const shippings = new Shippings({
-  ship: sendMedia,
-  stop: cancelMedia,
-  call,
-  camera: {
-    remake,
-    film,
-    listen,
-    toUrl: (blob) => URL.createObjectURL(blob),
-    dropUrl: (url) => URL.revokeObjectURL(url),
+const shippings = new Shippings(
+  {
+    ship: sendMedia,
+    stop: cancelMedia,
+    call,
+    camera: {
+      remake,
+      film,
+      listen,
+      toUrl: (blob) => URL.createObjectURL(blob),
+      dropUrl: (url) => URL.revokeObjectURL(url),
+    },
   },
-});
+  holdClosing('voice'),
+);
 const doings = new Doings(act, holdClosing('delete'));
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const mutes = new Mutes(setMuted);

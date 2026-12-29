@@ -196,7 +196,10 @@ export function Composer({
               label="Gravar áudio"
               className="send record"
               disabled={!onRecord}
-              onClick={() => onRecord?.()}
+              // The second click of two on "Enviar", which was here, is not for this.
+              onClick={({ detail }) => {
+                if (detail < 2) onRecord?.();
+              }}
             />
           )}
         </div>

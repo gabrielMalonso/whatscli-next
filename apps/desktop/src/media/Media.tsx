@@ -12,6 +12,7 @@ import { clock } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Text } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
+import { recordings } from '../recording/all.ts';
 import { Document, DocumentViewer } from './Document.tsx';
 import { duration, inPlace, levelsOf, ratioOf, voiceAfter } from './look.ts';
 import {
@@ -127,6 +128,10 @@ function Over({
   opened: Message | null;
   onClose: () => void;
 }) {
+  // It hides that the microphone is open.
+  useEffect(() => {
+    if (opened) recordings.pause();
+  }, [opened]);
   if (!opened) return null;
   return inPlace(opened) === 'document' ? (
     <DocumentViewer message={opened} onClose={onClose} />

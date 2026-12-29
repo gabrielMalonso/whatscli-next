@@ -692,7 +692,7 @@ function UnreadMark({ messages }: { messages: Unread | null }) {
 
 function Chat({
   chat,
-  part: { account, model, writing, mutes },
+  part: { account, model, writing, shipping, mutes },
   opened,
 }: {
   chat: ChatRow;
@@ -711,6 +711,9 @@ function Chat({
   const recorded = useSyncExternalStore(recordings.subscribe, () =>
     recordings.waits(account.account, chat.jids),
   );
+  const refused = useSyncExternalStore(shipping.subscribe, () =>
+    shipping.refusedVoice(chat.jids),
+  );
   // The open chat shows its own text box.
   const open = !!opened && chat.jids.includes(opened.jid);
   const draft = open ? null : left;
@@ -720,9 +723,11 @@ function Chat({
       <Avatar jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time>{listTime(chat.shownAt, model.now)}</time>
-      {recorded && !open ? (
+      {(recorded || refused) && !open ? (
         <span className="preview">
-          <span className="draft">Rascunho:</span>
+          <span className={refused ? 'draft bad' : 'draft'}>
+            {refused ? 'Não enviada:' : 'Rascunho:'}
+          </span>
           <Icon name="audio" />
           <bdi>Áudio</bdi>
         </span>

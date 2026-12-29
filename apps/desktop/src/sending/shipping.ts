@@ -114,6 +114,18 @@ export class Shipping {
     for (const listener of this.listeners) listener();
   }
 
+  /** Whether a voice message is only here: it waits its turn, or was refused. */
+  readonly keepsVoice = (): boolean =>
+    this.shipments.some(
+      ({ file, step, refusal }) =>
+        file.voice !== null && (step !== 'done' || refusal !== null),
+    );
+  /** Whether one of a chat was refused, for the list to say so. */
+  readonly refusedVoice = (jids: readonly string[]): boolean =>
+    this.shipments.some(
+      ({ file, from, refusal }) =>
+        file.voice !== null && refusal !== null && jids.includes(from),
+    );
   /** Everything on its way, oldest first. The same array until something changes. */
   readonly outbox = (): readonly Shipment[] => this.shipments;
   readonly find = (key: string): Shipment | null =>
@@ -452,15 +464,30 @@ export class Shippings {
   private readonly accounts = new Map<string, Shipping>();
   private readonly ports: ConstructorParameters<typeof Shipping>[0];
 
-  constructor(ports: ConstructorParameters<typeof Shipping>[0]) {
+  /** Holds the closing of the app: a voice message is nowhere else, unlike a file. */
+  private readonly hold: (waits: boolean) => void;
+  private kept = false;
+
+  constructor(
+    ports: ConstructorParameters<typeof Shipping>[0],
+    hold: (waits: boolean) => void,
+  ) {
     this.ports = ports;
+    this.hold = hold;
   }
+
+  /** Whether closing the app would lose a voice message. */
+  readonly holds = (): boolean => this.kept;
 
   of(account: string): Shipping {
     const known = this.accounts.get(account);
     if (known) return known;
     const shipping = new Shipping(this.ports, account);
     this.accounts.set(account, shipping);
+    shipping.subscribe(() => {
+      const kept = [...this.accounts.values()].some((one) => one.keepsVoice());
+      if (kept !== this.kept) this.hold((this.kept = kept));
+    });
     return shipping;
   }
 
