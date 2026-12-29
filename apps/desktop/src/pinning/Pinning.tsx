@@ -53,8 +53,7 @@ export function Pinning({
     // message of anyone out without a look.
     if (asked) cancel.current!.focus();
     else dialog.current!.querySelector<HTMLElement>('input:checked')!.focus();
-    // Only as it opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as it opens.
   }, []);
   const named = (one: Message | undefined) => {
     const target = one && reactable(one, chat);
