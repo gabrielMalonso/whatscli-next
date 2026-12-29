@@ -4,9 +4,12 @@ import type { proto } from 'baileys';
 
 export const mediaKey = Buffer.alloc(32, 7);
 
-/** A generated image as WhatsApp's servers would hold it. */
-export async function encrypted(body: Buffer): Promise<Buffer> {
-  const { cipherKey, iv, macKey } = await getMediaKeys(mediaKey, 'image');
+/** A generated file as WhatsApp's servers would hold it. */
+export async function encrypted(
+  body: Buffer,
+  type: 'image' | 'audio' | 'video' | 'document' = 'image',
+): Promise<Buffer> {
+  const { cipherKey, iv, macKey } = await getMediaKeys(mediaKey, type);
   const cipher = createCipheriv('aes-256-cbc', cipherKey, iv);
   const ciphertext = Buffer.concat([cipher.update(body), cipher.final()]);
   const mac = createHmac('sha256', macKey!).update(iv).update(ciphertext);

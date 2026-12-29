@@ -1282,6 +1282,39 @@ test('a quote names the mentions of the quoted message only, and hides them with
   assert.deepEqual(row!.quote.mentions, people);
 });
 
+test('a forwarded message says so, and a quote or a deletion does not', () => {
+  const output = (contextInfo: object, deletion?: 'deleted') =>
+    messageOutput(
+      {
+        ...message(),
+        message: { imageMessage: { contextInfo } },
+      },
+      deletion
+        ? { deletion: { status: deletion, source: 'revoke', observedAt: 1 } }
+        : {},
+    );
+  assert.equal(output({ isForwarded: true }).forwarded, true);
+  assert.equal(output({ forwardingScore: 5 }).forwarded, true);
+  const sticker = { stickerMessage: { contextInfo: { isForwarded: true } } };
+  assert.equal(
+    messageOutput({
+      ...message(),
+      message: { lottieStickerMessage: { message: sticker } },
+    }).forwarded,
+    true,
+  );
+  const forwarded = {
+    extendedTextMessage: { text: 'x', contextInfo: { isForwarded: true } },
+  };
+  for (const row of [
+    output({}),
+    output({ isForwarded: false, forwardingScore: 0 }),
+    output({ stanzaId: 'quoted-id', quotedMessage: forwarded }),
+    output({ isForwarded: true }, 'deleted'),
+  ])
+    assert.equal('forwarded' in row, false);
+});
+
 test('mentions name the exact JIDs of the message, and only when there are any', () => {
   const mention = (
     mentionedJid: string[],

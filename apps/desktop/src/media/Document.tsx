@@ -14,14 +14,19 @@ const nameOf = (message: Message): string =>
   oneLine(message.media!.fileName ?? '') || 'Documento';
 
 /** The button that saves, or how it goes. */
-function SaveFile({ message }: { message: Message }) {
+export function SaveFile({ message }: { message: Message }) {
   const { account, connected } = useScene();
   const save = useSyncExternalStore(saves.subscribe, () =>
     saves.get(account, message),
   );
   const start = (reupload = false) => {
     const media = message.media!;
-    const name = media.fileName ?? (isPdf(media) ? 'documento.pdf' : '');
+    const plain = isPdf(media)
+      ? 'documento.pdf'
+      : /^video\/mp4\b/i.test(media.mimetype ?? '')
+        ? 'video.mp4'
+        : '';
+    const name = media.fileName ?? plain;
     void saves.start(account, message, name, reupload);
   };
   if (save?.state === 'saving')

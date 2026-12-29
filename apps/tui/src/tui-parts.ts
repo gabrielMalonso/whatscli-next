@@ -57,7 +57,9 @@ export const icon = {
   poll: '\u{f0128}',
   copy: '\u{f018f}',
   reply: '\u{f045a}',
+  forward: '\u{f0496}',
   reaction: '\u{f01f2}',
+  deleted: '\u{f01b4}',
 };
 
 type Hit = {

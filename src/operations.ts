@@ -27,6 +27,12 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         ('emoji' in prior ? prior.emoji : null) ===
           ('emoji' in operation ? operation.emoji : null)
       );
+    case 'delete':
+      return (
+        operation.kind === 'delete' &&
+        prior.for === operation.for &&
+        sameSelector(prior.target, operation.target)
+      );
     // The original byte snapshot remains authoritative even if the path changes later.
     case 'send-file':
       return (
@@ -46,6 +52,13 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.fileName === operation.fileName &&
         prior.gif === operation.gif &&
         sameSelector(prior.quote, operation.quote)
+      );
+    // What is taken from the source is read once, when the key is new.
+    case 'forward':
+      return (
+        operation.kind === 'forward' &&
+        prior.source.jid === operation.source.jid &&
+        sameSelector(prior.source, operation.source)
       );
     case 'send-contact':
       return (
@@ -67,11 +80,17 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
 }
 
 /** The strongest evidence about a sent message, as the status of its row. */
-function observedStatus({ acceptance, delivery, read }: RequestRecord) {
-  const { SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
+function observedStatus({
+  acceptance,
+  delivery,
+  read,
+  errorObserved,
+}: RequestRecord) {
+  const { ERROR, SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
   if (read === 'read') return { status: READ };
   if (delivery === 'delivered') return { status: DELIVERY_ACK };
-  return acceptance === 'server-ack' ? { status: SERVER_ACK } : {};
+  if (acceptance === 'server-ack') return { status: SERVER_ACK };
+  return errorObserved ? { status: ERROR } : {};
 }
 
 /** A return from the SDK is not a server acknowledgment or a phone-side verification. */
@@ -181,7 +200,7 @@ export async function perform(
       )
         throw new CommandError(
           'PRECONDITION_FAILED',
-          'Reaction target changed during route preparation; no send was attempted',
+          'Target message changed during route preparation; no send was attempted',
         );
     }
     const destination = route?.jid ?? operation.jid;

@@ -90,6 +90,7 @@ function blocks(model: Model, limit: number, now: Date): Block[] {
             message.timestamp,
             message.fromMe ? by : 'device',
             message.fromMe ? tick(message.status) : null,
+            message.edited,
           ),
           note: message.deletion.source
             ? `${icon.blocked} ${message.deletion.source === 'chat-delete-boundary' ? 'Conteúdo indisponível' : 'Mensagem apagada'}`

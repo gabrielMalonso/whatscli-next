@@ -24,6 +24,24 @@ const target = resolve(
 );
 const app = join(target, 'release/whatscli-desktop');
 const server = join(target, 'debug/fictional-server');
+const unused = [
+  // Audio plays without a sound, also on a machine that has speakers.
+  'alsasink',
+  'pulsesink',
+  'pipewiresink',
+  'jackaudiosink',
+  'osssink',
+  'oss4sink',
+  'openalsink',
+  // CI has nothing that decodes H.264, so an MP4 plays nowhere.
+  'avdec_h264',
+  'openh264dec',
+  'nvh264dec',
+  'vah264dec',
+  'vaapih264dec',
+  'vulkanh264dec',
+  'v4l2slh264dec',
+];
 const driver = process.env.WEBKIT_WEBDRIVER ?? '/usr/bin/WebKitWebDriver';
 
 function check(file: string, help: string): void {
@@ -152,9 +170,7 @@ export class World {
       GDK_BACKEND: 'x11',
       // Without a desktop session, asking for its services takes 25 seconds to fail.
       DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
-      // Audio plays without a sound, also on a machine that has speakers.
-      GST_PLUGIN_FEATURE_RANK:
-        'alsasink:NONE,pulsesink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,openalsink:NONE',
+      GST_PLUGIN_FEATURE_RANK: unused.map((name) => `${name}:NONE`).join(),
       TAURI_WEBVIEW_AUTOMATION: 'true',
       WHATSCLI_DESKTOP_SETTINGS: `${root}/accounts.json`,
     });

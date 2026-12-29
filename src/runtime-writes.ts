@@ -7,6 +7,7 @@ import {
 } from 'baileys';
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
 import { contactCard } from './contact-card.js';
+import { deletedKey, deletionTarget } from './delete-message.js';
 import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -23,6 +24,7 @@ import {
 } from './reaction.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
+import type { MediaSending } from './send-media.js';
 import type { Operation, RequestRecord, Store } from './store.js';
 
 /** What became of one execution, for its observability record. */
@@ -34,9 +36,11 @@ type WriteCommand = Extract<
     command:
       | 'send'
       | 'react'
+      | 'delete'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
+      | 'forward'
       | 'archive'
       | 'mark-read';
   }
@@ -59,7 +63,10 @@ type Source = {
   persistAs: (token: object, action: () => void) => void;
   sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<void>;
   /** Brings and sends the file, through the `perform` given. */
-  sendMedia: MediaService['send'];
+  sendMedia: (
+    command: Extract<Command, { command: 'send-media' | 'forward' }>,
+    perform: MediaSending['perform'],
+  ) => ReturnType<MediaService['send']>;
 };
 
 /** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
@@ -307,6 +314,29 @@ export function chatWrites({
           },
         );
       }
+      case 'delete': {
+        const { jid, target } = command;
+        return perform(
+          state,
+          store,
+          command.key,
+          { kind: 'delete', jid, target, for: command.for },
+          () => validateTarget(jid, true),
+          async (messageId, destination, record) => {
+            if (!messageId) throw new Error('Missing persisted message ID');
+            if (!record.target) throw new Error('Missing persisted target');
+            return connected().sendMessage(
+              destination,
+              { delete: deletedKey(record.target) },
+              { messageId, ...peerRecipient(record) },
+            );
+          },
+          {
+            ...sendPreparation,
+            target: () => deletionTarget(store, jid, target, clock.now()),
+          },
+        );
+      }
       case 'send-contact': {
         const card = contactCard(command.name, command.phone);
         return perform(
@@ -373,9 +403,11 @@ export function chatWrites({
           },
         );
       }
+      case 'forward':
       case 'send-media':
-        return sendMedia(command, ({ operation, prepare, invoke }) => {
+        return sendMedia(command, ({ operation, check, prepare, invoke }) => {
           const quote =
+            'quote' in command &&
             command.quote &&
             quotePreparation(command.jid, command.quote, operation);
           return perform(
@@ -386,7 +418,8 @@ export function chatWrites({
             () => {
               // Nobody should bring a file only to hear one of these.
               validateTarget(command.jid, true);
-              quote?.quote();
+              if (quote) quote.quote();
+              check?.();
             },
             (messageId, destination, record) =>
               invoke(messageId, destination, {
@@ -400,7 +433,7 @@ export function chatWrites({
               ...sendPreparation,
               ...(quote ? { quote: quote.quote } : {}),
               prepare: async () => {
-                await quote?.prepare?.();
+                if (quote) await quote.prepare?.();
                 return prepare();
               },
             },

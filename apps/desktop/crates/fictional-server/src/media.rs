@@ -16,6 +16,8 @@ const VOICE: &[u8] = include_bytes!("../media/voice.ogg");
 const SHORT: &[u8] = include_bytes!("../media/short.ogg");
 const SONG: &[u8] = include_bytes!("../media/song.mp3");
 const CLIP: &[u8] = include_bytes!("../media/clip.mp4");
+/// The same in WebM, which plays also where nothing decodes the H.264 of an MP4, as in CI.
+const NOTE: &[u8] = include_bytes!("../media/note.webm");
 /// Without sound, as a GIF is sent.
 const LOOP: &[u8] = include_bytes!("../media/loop.mp4");
 /// The same video, with 40 MB that say nothing between its index and its frames.
@@ -156,8 +158,10 @@ pub fn gif() -> Value {
 
 /// The short video that a phone records as a circle.
 pub fn video_note() -> Value {
-    let details = json!({ "width": 640, "height": 360, "seconds": 12 });
-    moving("ptvMessage", CLIP, details)
+    let details = json!({ "width": 320, "height": 180, "seconds": 12 });
+    let mut note = moving("ptvMessage", NOTE, details);
+    note["media"]["mimetype"] = json!("video/webm");
+    note
 }
 
 pub fn broken_clip() -> Value {
@@ -234,7 +238,7 @@ fn bytes_of(message: &Value) -> Option<&'static [u8]> {
         ("videoMessage", LOOP),
         ("videoMessage", LARGE.as_slice()),
         ("videoMessage", BROKEN_CLIP),
-        ("ptvMessage", CLIP),
+        ("ptvMessage", NOTE),
         ("documentMessage", PAPER),
         ("documentMessage", PRETENDER),
         ("documentMessage", SHEET),
