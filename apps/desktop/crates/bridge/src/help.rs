@@ -1,16 +1,30 @@
 //! Why an account is not connected, in plain words, and a command the person can run about
-//! it. The app only shows the command. Cases that look the same from here are said together.
+//! it, which the app only shows, or what it can do itself. Cases that look the same from here
+//! are said together.
 
 use std::io::ErrorKind;
 use std::path::Path;
 
+use serde::Serialize;
+
+use crate::cli::Trouble;
 use crate::protocol::Fault;
 use crate::settings::{AccountSettings, Place};
+
+/// What the app itself can do about it, once the person asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Next {
+    TurnOn,
+    /// The person says in which folder whatscli-next is.
+    ChooseCli,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Help {
     pub reason: String,
     pub command: Option<String>,
+    pub next: Option<Next>,
 }
 
 /// ssh itself failed, so nothing is known about the account.
@@ -18,11 +32,17 @@ pub fn ssh(host: &str, reason: String) -> Help {
     Help {
         reason: format!("{reason}\nPara testar o SSH:"),
         command: Some(format!("ssh {host}")),
+        next: None,
     }
 }
 
 /// `directory` is the account's own, on its machine.
-pub fn runtime(settings: &AccountSettings, directory: &str, fault: &Fault) -> Help {
+pub fn runtime(
+    settings: &AccountSettings,
+    directory: &str,
+    fault: &Fault,
+    trouble: Option<Trouble>,
+) -> Help {
     let host = match &settings.place {
         Place::Local(_) => None,
         Place::Remote { host, .. } => Some(host.as_str()),
@@ -34,6 +54,12 @@ pub fn runtime(settings: &AccountSettings, directory: &str, fault: &Fault) -> He
             "node dist/src/cli.js {} {action}",
             selector(settings, directory)
         )),
+        next: None,
+    };
+    let own = |reason: &str, next: Next| Help {
+        reason: reason.to_owned(),
+        command: None,
+        next: Some(next),
     };
     match (fault, host) {
         (Fault::NotRunning | Fault::Closed, Some(host)) => Help {
@@ -42,15 +68,18 @@ pub fn runtime(settings: &AccountSettings, directory: &str, fault: &Fault) -> He
             ),
             // The path was checked: it has nothing that ends these quotes.
             command: Some(format!("ssh {host} \"ls '{directory}'\"")),
+            next: None,
         },
-        (Fault::NotRunning, None) if is_missing(Path::new(directory)) => cli(
-            "Não há conta do CLI nesse caminho. Confira o arquivo de contas ou, se a conta ainda não existe, inicie e pareie pelo CLI.",
-            "start",
-        ),
-        (Fault::NotRunning, None) => cli(
-            "A pasta da conta existe, mas o runtime está parado. Inicie com as mesmas opções de antes.",
-            "start",
-        ),
+        (Fault::NotRunning, None) => match trouble {
+            Some(Trouble::NoCli) => own("Falta o whatscli-next neste computador.", Next::ChooseCli),
+            Some(Trouble::NoNode) => own("Falta o Node.js 24 neste computador.", Next::TurnOn),
+            Some(Trouble::Failed) => own("Não foi possível ligar a conta.", Next::TurnOn),
+            _ if is_missing(Path::new(directory)) || trouble == Some(Trouble::NoAccount) => cli(
+                "Não há conta do CLI nesse caminho. Confira o arquivo de contas ou, se a conta ainda não existe, inicie e pareie pelo CLI.",
+                "start",
+            ),
+            _ => own("A conta está desligada.", Next::TurnOn),
+        },
         (Fault::NotPaired, _) => cli(
             "O runtime está rodando, mas nenhum número foi pareado nele.",
             "pair qr",
@@ -62,6 +91,7 @@ pub fn runtime(settings: &AccountSettings, directory: &str, fault: &Fault) -> He
         (fault, _) => Help {
             reason: fault.message().to_owned(),
             command: None,
+            next: None,
         },
     }
 }

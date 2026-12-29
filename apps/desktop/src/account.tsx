@@ -56,6 +56,8 @@ export function describe({
       return ['Desconectada', 'bad', 'close'];
     case 'wrong-account':
       return ['Conta errada', 'bad', 'blocked'];
+    case 'inactive':
+      return ['Desativada', 'off'];
   }
 }
 

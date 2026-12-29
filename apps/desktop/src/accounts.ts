@@ -17,6 +17,9 @@ function readReceiptsIn(status: unknown): boolean | null {
   return typeof known === 'boolean' ? known : null;
 }
 
+/** One that the person turned off stays in the bar, and in nothing else. */
+export const isOn = ({ status }: AccountView): boolean => status !== 'inactive';
+
 /** Its name, and its number too when another account has the same one. */
 export const nameIn = (
   views: readonly AccountView[],
@@ -89,13 +92,24 @@ export class Accounts {
       const { type: _, ...state } = event;
       const before = this.find(state.account);
       const connected = state.status === 'connected';
-      this.update(
-        state.account,
-        connected ? state : { ...state, unread: null },
-      );
+      if (before)
+        this.update(
+          state.account,
+          connected ? state : { ...state, unread: null },
+        );
+      // The person has just added it.
+      else
+        this.show([
+          ...this.views,
+          { ...state, unread: null, readReceipts: null },
+        ]);
       if (before?.status !== 'connected') this.read(state.account);
     } else this.read(event.account);
   };
+
+  /** The person took it out of the app. */
+  readonly remove = (account: string): void =>
+    this.show(this.views.filter((view) => view.account !== account));
 
   private find(account: string): AccountView | undefined {
     return this.views.find((view) => view.account === account);

@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::account::{Account, AccountState, Status};
+use crate::counts::{Count, label};
 use crate::journal::{Beat, Journal, journal, read_one};
 use crate::kept;
 use crate::muted::Muted;
@@ -46,40 +47,6 @@ pub struct Notice {
 
 pub type NewsSink = Arc<dyn Fn(News) + Send + Sync>;
 
-/// Unread chats of one account, as far as it is known.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Count {
-    /// The app has just opened.
-    Waiting,
-    Unknown,
-    Known {
-        count: usize,
-        more: bool,
-    },
-}
-
-/// The number on the icon, for all accounts together. What is not known is never left out
-/// silently: `3+` is at least three, and `?` is nothing known. `None` while the app opens.
-fn label(counts: impl Iterator<Item = Count>) -> Option<Option<String>> {
-    let (mut sum, mut uncertain) = (0, false);
-    for count in counts {
-        match count {
-            Count::Waiting => return None,
-            Count::Unknown => uncertain = true,
-            Count::Known { count, more } => {
-                sum += count;
-                uncertain |= more;
-            }
-        }
-    }
-    Some(match (sum, uncertain) {
-        (0, false) => None,
-        (0, true) => Some("?".to_owned()),
-        (sum, false) => Some(sum.to_string()),
-        (sum, true) => Some(format!("{sum}+")),
-    })
-}
-
 /// A notification on show.
 #[derive(Clone)]
 struct Shown {
@@ -98,6 +65,17 @@ struct Desk {
     shown: Vec<Shown>,
     /// When each chat last had a message, until it is read here.
     bursts: HashMap<String, i64>,
+}
+
+impl Desk {
+    fn new(account: String) -> Self {
+        Self {
+            account,
+            count: Count::Waiting,
+            shown: Vec::new(),
+            bursts: HashMap::new(),
+        }
+    }
 }
 
 struct Desks {
@@ -154,12 +132,7 @@ impl Newsroom {
         preferences: Preferences,
         sink: NewsSink,
     ) -> Self {
-        let all = accounts.map(|account| Desk {
-            account,
-            count: Count::Waiting,
-            shown: Vec::new(),
-            bursts: HashMap::new(),
-        });
+        let all = accounts.map(Desk::new);
         Self {
             sink,
             muted,
@@ -185,12 +158,40 @@ impl Newsroom {
                 desk.count = count;
             }
         }
+        self.tell_badge(desks);
+    }
+
+    fn tell_badge(&self, desks: &mut Desks) {
         if let Some(badge) = label(desks.all.iter().map(|desk| desk.count))
             && badge != desks.badge
         {
             desks.badge.clone_from(&badge);
             (self.sink)(News::Badge(badge));
         }
+    }
+
+    /// An account that the person turned on, or added.
+    pub fn add(&self, account: &str) {
+        let mut desks = self.lock();
+        if desks.all.iter().all(|desk| desk.account != account) {
+            desks.all.push(Desk::new(account.to_owned()));
+        }
+    }
+
+    /// One that they turned off or removed: it counts no more, and nothing of it stays on show.
+    pub fn remove(&self, account: &str) {
+        let mut desks = self.lock();
+        let gone: Vec<Desk> = desks
+            .all
+            .extract_if(.., |desk| desk.account == account)
+            .collect();
+        for shown in gone.into_iter().flat_map(|desk| desk.shown) {
+            (self.sink)(News::Withdraw {
+                account: account.to_owned(),
+                chat: shown.chat,
+            });
+        }
+        self.tell_badge(&mut desks);
     }
 
     pub fn state(&self, state: &AccountState) {
@@ -473,7 +474,7 @@ async fn look(
     Ok(())
 }
 
-/// Tells the news of one account for as long as the app runs.
+/// Tells the news of one account for as long as it is on.
 pub async fn follow(account: Arc<Account>, room: Arc<Newsroom>) -> Infallible {
     let mut beats = account.beats.subscribe();
     let mut heard = None;
@@ -720,6 +721,9 @@ mod tests {
             account: None,
             place: Place::Local(directory.clone()),
             notifications: Detail::Text,
+            active: true,
+            keep_running: false,
+            added_here: false,
         };
         // It reads the journal once, and the beats after that are the test's.
         let options = Options {

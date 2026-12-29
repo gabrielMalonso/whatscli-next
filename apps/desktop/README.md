@@ -10,16 +10,16 @@ Status: early work. It shows the state of each account, its chats as WhatsApp We
 
 This app is a companion of the CLI, not a product by itself. For each account you need, on the machine where it runs:
 
-- the [CLI installed](../../README.md#quick-start), and the account [paired](../../docs/user/getting-started.md#pair-your-account), with its runtime running;
+- the [CLI installed](../../README.md#quick-start), and the account [paired](../../docs/user/getting-started.md#pair-your-account). On another machine its runtime must be running; on this one the app [turns it on and off](docs/accounts.md#on-and-off);
 - for an account on another machine, `ssh HOST` working without a password prompt. That machine does not need the app, and this one does not need the CLI.
 
-The app does not include the CLI, pair accounts, or start, stop or upgrade a runtime. When an account cannot connect, it says why and shows a command you can run.
+The app does not include the CLI, pair accounts or upgrade a runtime. When an account cannot connect, it says why, with a command you can run or a button.
 
 To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust through [rustup](https://rustup.rs), which installs the version in `rust-toolchain.toml`. Linux also needs WebKitGTK and the headers of OpenSSL (`libwebkit2gtk-4.1-dev` and `libssl-dev` on Debian and Ubuntu), and, to play the videos of WhatsApp, a GStreamer decoder of H.264 (`gstreamer1.0-libav`); see [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ## Install and use
 
-List your accounts in a [private settings file](docs/accounts.md), then:
+List your accounts in a [private settings file](docs/accounts.md#the-file), then:
 
 ```sh
 cd apps/desktop
@@ -32,7 +32,7 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 ## The accounts
 
-They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. Pointing at one shows its whole name and says the same in words.
+They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. An account that is off is faded, and stays out of everything else. Pointing at one shows its whole name and says the same in words.
 
 With more than one account, the first of the bar is **Todas**: the chats of every account in one list, by time, with the same filters and search. Each row says its account, and so do the header of the open chat, its panel, and the text box, with the number that answers under the mouse. The same person in two accounts is two chats. A draft, an answer, a reaction or a mark stays in the account of its chat, and there is no way to answer by another one. When an account is down, the list names it and goes on with the others; a count with a `+` can then have more.
 
@@ -80,7 +80,7 @@ An outline shows where the keyboard is after Tab or the arrows, until the next c
 
 In a narrow window the list and the conversation take turns on screen.
 
-On macOS the window has no title bar: drag it, or click twice to zoom it, by the top of the accounts, of the list, of the chat, of its panel or of the settings. While another app is in front, the first press only brings the window forward.
+On macOS the window has no title bar: drag it, or click twice to zoom it, by the top of the accounts, of the list, of the chat, of its panel or of the settings. While another app is in front, the first press only brings the window forward. Its red button only hides it: the accounts stay on, and the Dock brings it back.
 
 ### The search window
 

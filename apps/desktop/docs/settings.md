@@ -2,7 +2,7 @@
 
 The gear below the accounts opens them, and so does Cmd+, (Ctrl+, on Linux). They take the place of the list and the conversation, which wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc, the arrow and the gear go back, and an account of the bar goes to it. In a narrow window, the sections and the content take turns on screen.
 
-They are for all the accounts together, only in this app, on this computer. Nothing goes to WhatsApp or to a runtime.
+But for **Contas**, they are for all the accounts together, only in this app, on this computer. Nothing of them goes to WhatsApp or to a runtime.
 
 | Section          | What it has                                                                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,6 +10,7 @@ They are for all the accounts together, only in this app, on this computer. Noth
 | **Lista**        | Comfortable rows, with up to two lines of what each chat says, or compact ones, with one                                                                                      |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                        |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play        |
+| **Contas**       | Each account: [on or off](accounts.md#on-and-off), its name, [its color](#a-color-for-each-account), whether it goes on with the app closed, and removing it                  |
 | **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below                                                                   |
 | **Atalhos**      | The keys that the app has                                                                                                                                                     |
 
@@ -19,7 +20,7 @@ The microphone is chosen by its name, because WebKit numbers them again each tim
 
 ## A color for each account
 
-Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not yet reviewed by them. With more than one account, "Cor" has a line for "Todas", which is the color of the app, and one for each account. An account without a choice has the color of the app, and the first of its choices, "Igual a Todas", goes back to that. With one account there is only the color of the app.
+Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not yet reviewed by them. With more than one account, each one has "Cor" in **Contas**. Without a choice it has the color of the app, which is in **Aparência** and is also that of "Todas"; the first of its choices, "Igual a Todas", goes back to that. With one account there is only the color of the app.
 
 - On the screen of an account, its color is that of the whole app.
 - In "Todas", the screen has the color of the app. The open chat has that of the account that answers: its row, the messages, the text box, and the menus and windows that open from it.

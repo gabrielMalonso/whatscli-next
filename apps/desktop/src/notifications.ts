@@ -1,4 +1,5 @@
 import { setOpenChat } from './bridge.ts';
+import { isOn } from './accounts.ts';
 import type { Accounts } from './accounts.ts';
 import type { Lists } from './list/lists.ts';
 
@@ -58,9 +59,12 @@ export class Choices {
     section: string | null = null,
   ): void => this.set({ settings, section });
 
-  /** A chat of any account. A notification can be older than the accounts file. The list of all stays on screen. */
+  /** A chat of any account that is on. A notification can be older than the accounts file. The list of all stays on screen. */
   readonly open = (account: string, jid: string, title?: string): void => {
-    const accounts = this.accounts.snapshot().map((view) => view.account);
+    const accounts = this.accounts
+      .snapshot()
+      .filter(isOn)
+      .map((view) => view.account);
     if (!accounts.includes(account)) return;
     const all = this.choice.account === everyAccount;
     if (all) this.lists.all(accounts).openChat(account, jid, null, title);

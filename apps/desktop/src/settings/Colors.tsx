@@ -1,12 +1,8 @@
-import { initialsOf } from '../account.tsx';
-import { nameIn } from '../accounts.ts';
-import type { AccountView } from '../accounts.ts';
 import type { Color } from '../bridge.ts';
 import { Icon } from '../list/icons.tsx';
 import { tinted } from '../tint.tsx';
 import { Option } from './controls.tsx';
 import type { Use } from './controls.tsx';
-import { colorOf } from './preferences.ts';
 
 const colors: readonly [Color, string][] = [
   ['green', 'Verde'],
@@ -56,7 +52,7 @@ function Colors({
 }
 
 /** The colors for one account, without its name: what is around them says it. */
-function AccountColor({
+export function AccountColor({
   account,
   called,
   values,
@@ -75,51 +71,20 @@ function AccountColor({
   );
 }
 
-/** The color of the app, and of each account when there are others to tell it from. */
+/** The color of the app. Each account has its own in "Contas". */
 export function ColorChoice({
-  views,
-  ...use
-}: Use & { views: readonly AccountView[] }) {
-  const { values, set } = use;
-  const several = views.length > 1;
+  several,
+  values,
+  set,
+}: Use & { several: boolean }) {
   const full = several ? 'Cor de todas as contas' : 'Cor do app';
-  const ofApp = (
-    <Colors
-      full={full}
-      value={values.color}
-      onChoose={(color) => color && void set({ color })}
-    />
-  );
-  if (!several)
-    return (
-      <Option icon="look" label="Cor" full={full}>
-        {ofApp}
-      </Option>
-    );
   return (
-    <>
-      <div className="option">
-        <span {...tinted(values.color, 'tile account-all')} aria-hidden="true">
-          <Icon name="all" />
-        </span>
-        <span className="named">Todas</span>
-        {ofApp}
-      </div>
-      {views.map((view) => {
-        const called = nameIn(views, view);
-        return (
-          <div key={view.account} className="option">
-            <span
-              {...tinted(colorOf(values, views, view), 'tile')}
-              aria-hidden="true"
-            >
-              {initialsOf(view)}
-            </span>
-            <bdi className="named">{called}</bdi>
-            <AccountColor {...use} account={view.account} called={called} />
-          </div>
-        );
-      })}
-    </>
+    <Option icon="look" label="Cor" full={full}>
+      <Colors
+        full={full}
+        value={values.color}
+        onChoose={(color) => color && void set({ color })}
+      />
+    </Option>
   );
 }

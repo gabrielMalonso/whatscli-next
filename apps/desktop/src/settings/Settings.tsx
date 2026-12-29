@@ -16,6 +16,7 @@ import type { Mutes } from '../muting/mutes.ts';
 import { ColorChoice } from './Colors.tsx';
 import { Either, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
+import { Accounts } from '../managing/Accounts.tsx';
 import { MutedChats } from './Muted.tsx';
 import { Sounds } from './Sounds.tsx';
 import type { Preferences } from './preferences.ts';
@@ -42,6 +43,7 @@ const sections: readonly {
   { name: 'Lista', icon: 'rows', Content: Rows },
   { name: 'Notificações', icon: 'bell', Content: Notifying },
   { name: 'Áudio', icon: 'audio', Content: Sounds },
+  { name: 'Contas', icon: 'person', Content: Accounts },
   { name: transcribing, icon: 'text', Content: Transcribing },
   { name: 'Atalhos', icon: 'keys', Content: Shortcuts },
 ];
@@ -71,6 +73,8 @@ export function Settings(props: Props) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // A question over them takes it.
+      if (document.querySelector('dialog:modal')) return;
       event.preventDefault();
       onClose();
     };
@@ -154,7 +158,7 @@ function Look({ views, ...use }: Use & Props) {
         <p className="agent">Na sexta, às 20h.</p>
       </div>
       <div className="box">
-        <ColorChoice {...use} views={views} />
+        <ColorChoice {...use} several={views.length > 1} />
         <Switch
           {...use}
           name="pattern"

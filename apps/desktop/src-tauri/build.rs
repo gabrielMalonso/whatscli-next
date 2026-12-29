@@ -4,6 +4,8 @@ fn main() {
         "subscribe",
         "call",
         "act",
+        "manage_account",
+        "choose_cli",
         "send_media",
         "media",
         "cancel_media",

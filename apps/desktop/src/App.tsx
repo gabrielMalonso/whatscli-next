@@ -10,7 +10,7 @@ import { flushSync } from 'react-dom';
 import { describe, partOf } from './account.tsx';
 import { AccountPicture } from './AccountPicture.tsx';
 import type { Part } from './account.tsx';
-import { allInWords, nameIn } from './accounts.ts';
+import { allInWords, isOn, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import { Full } from './actions/Full.tsx';
@@ -22,6 +22,7 @@ import type { Writings } from './conversation/writing.ts';
 import { Finder } from './finder/Finder.tsx';
 import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
+import { Fix, Off } from './managing/Off.tsx';
 import type { Mutes } from './muting/mutes.ts';
 import { recordings } from './recording/all.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
@@ -103,7 +104,7 @@ function Account({
   return (
     <button
       type="button"
-      className="account"
+      className={isOn(account) ? 'account' : 'account faded'}
       // Also its name: what is drawn inside is hidden, so nothing is said twice.
       title={words}
       aria-current={current}
@@ -112,7 +113,9 @@ function Account({
       <span {...tinted(color, 'tile')} aria-hidden="true">
         <AccountPicture account={account} />
         {count && <span className="unread">{count[0]}</span>}
-        <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
+        {isOn(account) && (
+          <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
+        )}
       </span>
     </button>
   );
@@ -134,6 +137,7 @@ function Details({ account }: { account: AccountView }) {
           <code>{account.command}</code>
         </pre>
       )}
+      <Fix account={account} />
       <dl>
         <dt>Estado</dt>
         <dd>
@@ -474,10 +478,13 @@ export function App({
   );
   const { settings } = choice;
   const { place, onSettings, onClose, onKey } = useSettings(choices, settings);
-  const several = views.length > 1;
+  const active = views.filter(isOn);
+  const several = active.length > 1;
   const all = several && choice.account === everyAccount;
   const current =
-    views.find((view) => view.account === choice.account) ?? views[0];
+    views.find((view) => view.account === choice.account) ??
+    active[0] ??
+    views[0];
   const color =
     all || !current ? values.color : colorOf(values, views, current);
   // Before the screen is drawn again, so that no account shows for a moment in another's color.
@@ -489,9 +496,14 @@ export function App({
       ),
     [color],
   );
-  if (!current) return null;
+  if (!current)
+    return (
+      <main className="details">
+        <h1>Nenhuma conta</h1>
+      </main>
+    );
   const everything = all
-    ? lists.all(views.map(({ account }) => account))
+    ? lists.all(active.map(({ account }) => account))
     : null;
   const partFor = (account: AccountView): Part => ({
     account,
@@ -505,7 +517,7 @@ export function App({
     mutes,
     snoozes,
   });
-  const parts = all ? views.map(partFor) : [partFor(current)];
+  const parts = all ? active.map(partFor) : [partFor(current)];
   const model = everything ?? parts[0]!.model;
   const finder = lists.finder(parts.map(({ account }) => account.account));
   const goTo = (account: string) => {
@@ -524,7 +536,7 @@ export function App({
           },
         ]
       : []),
-    ...views
+    ...active
       .filter((view) => all || view !== current)
       .map((view) => ({
         icon: 'chat' as const,
@@ -538,7 +550,7 @@ export function App({
       <nav className="accounts" aria-label="Contas">
         {several && (
           <Everything
-            views={views}
+            views={active}
             color={values.color}
             current={all && !settings}
             onChoose={() => choices.choose(everyAccount)}
@@ -568,7 +580,9 @@ export function App({
       </nav>
       <div ref={place} className="place" inert={settings}>
         {/* An open conversation stays, and says itself why the account is down. */}
-        {all || current.status === 'connected' || model.opened ? (
+        {!all && !isOn(current) ? (
+          <Off part={parts[0]!} />
+        ) : all || current.status === 'connected' || model.opened ? (
           <Chats
             key={`${all ? everyAccount : current.account} ${choice.clicks}`}
             clicked={choice.clicked}
