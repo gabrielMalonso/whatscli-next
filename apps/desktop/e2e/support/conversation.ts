@@ -172,6 +172,19 @@ export async function goTo(
   return messageWith(page, words);
 }
 
+/** The bubble of the account's newest message, when nobody read it yet. */
+export const newestOwn = (page: Page): Promise<Element> =>
+  until('a message of the account', () =>
+    page.run(
+      () =>
+        ([...document.querySelectorAll('.bubble')].findLast((bubble) =>
+          bubble.querySelector(
+            '[aria-label="Enviada"], [aria-label="Entregue"]',
+          ),
+        ) ?? null) as unknown as Element | null,
+    ),
+  );
+
 /** What the text box holds. */
 export const draft = (page: Page): Promise<string> =>
   page.run(() => document.querySelector('textarea')!.value);

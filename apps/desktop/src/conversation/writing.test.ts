@@ -274,11 +274,21 @@ test('only what the runtime can quote is offered', () => {
   assert.ok(
     quotable(message({ jid: group, fromMe: true, participant: own }), inGroup),
   );
+  for (const contentType of [
+    'imageMessage',
+    'audioMessage',
+    'ptvMessage',
+    'documentMessage',
+    'stickerMessage',
+    'contactsArrayMessage',
+  ])
+    assert.ok(quotable(message({ text: null, contentType }), chat));
   for (const [change, where] of [
     [{ jid: other }, chat],
     [{ id: null }, chat],
-    [{ text: null, contentType: 'imageMessage' }, chat],
-    [{ contentType: 'audioMessage' }, chat],
+    [{ text: null }, chat],
+    [{ text: null, contentType: 'locationMessage' }, chat],
+    [{ contentType: 'pollCreationMessage' }, chat],
     [{ stubType: 2 }, chat],
     [{ deletion: { source: 'revoke' } }, chat],
     [{ editOf: { id: 'x' } }, chat],
@@ -297,6 +307,24 @@ test('only what the runtime can quote is offered', () => {
       null,
       JSON.stringify(change),
     );
+});
+
+test('an older runtime that refuses to quote a photo is told, and the text stays', async () => {
+  const { writing, answers, rest, send } = setup();
+  for (const [text, reason] of [
+    [null, /apagada, ou o runtime desta conta é antigo/],
+    ['Legenda', /não pode ser citada\. Cancele/],
+  ] as const) {
+    writing.quote(pn, message({ text, contentType: 'imageMessage' }));
+    writing.write(pn, 'Que linda');
+    send();
+    await rest();
+    answers.at(-1)!.fail({ code: 'PRECONDITION_FAILED', sent: 'no' });
+    await rest();
+    assert.match(writing.notice(pn)!, reason);
+    assert.equal(writing.draft(pn)!.text, 'Que linda');
+    assert.ok(writing.draft(pn)!.quote);
+  }
 });
 
 test('a draft never changes person when the two addresses separate', () => {

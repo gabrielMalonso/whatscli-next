@@ -359,6 +359,15 @@ impl World {
             content["text"] = json!(text);
             content
         };
+        let forwarded = |mut content: Value| {
+            content["forwarded"] = json!(true);
+            content
+        };
+        let answer = |text: &str, to: usize, kind: &str| {
+            let mut quote = quote(&jid, "available", Value::Null, json!(kind));
+            quote["reference"]["id"] = json!(message_id(&jid, to));
+            json!({ "text": text, "contentType": "extendedTextMessage", "quote": quote })
+        };
         let samples: Vec<(bool, Value)> = vec![
             (false, json!({ "contentType": null, "stubType": 39 })),
             (false, json!({ "contentType": null, "stubType": 132 })),
@@ -382,7 +391,7 @@ impl World {
                     "Uma foto com *legenda*, comprida o bastante para passar da largura da foto e quebrar",
                 ),
             ),
-            (true, media::wide()),
+            (true, forwarded(media::wide())),
             (
                 false,
                 captioned(media::tall(), "Só o celular ainda tem esta"),
@@ -459,10 +468,22 @@ impl World {
                 false,
                 json!({ "text": "Resposta ao convite", "contentType": "extendedTextMessage", "quote": quoted }),
             ),
+            // Of the message with this number in this list.
+            (false, answer("Resposta a uma foto", 6, "imageMessage")),
+            (false, answer("Resposta a um áudio", 20, "audioMessage")),
+            (true, answer("Resposta a um PDF", 23, "documentMessage")),
+            (false, answer("Resposta a um contato", 32, "contactMessage")),
             (
                 false,
-                json!({ "text": "Resposta a uma foto", "contentType": "extendedTextMessage",
-                    "quote": quote(&jid, "available", Value::Null, json!("imageMessage")) }),
+                answer("Resposta a algo que não está aqui", 9999, "videoMessage"),
+            ),
+            (
+                false,
+                forwarded(json!({ "text": "Uma notícia *fictícia*" })),
+            ),
+            (
+                true,
+                json!({ "text": "Texto corrigido depois", "edited": true }),
             ),
             (
                 false,

@@ -21,6 +21,8 @@ pub enum Mood {
     Lost,
     /// A file does not get to WhatsApp, so its message does not leave.
     NotUploaded,
+    /// An older runtime, which quotes only what has text.
+    Older,
 }
 
 impl World {
@@ -249,7 +251,16 @@ impl World {
         let quoted = chat.messages.iter().find(|row| {
             row["id"] == request["quote"]["id"] && row["fromMe"] == request["quote"]["fromMe"]
         });
-        let quoted = quoted.filter(|row| row["text"].is_string())?;
+        let thing = |row: &Value| {
+            let kind = row["contentType"].as_str().unwrap_or_default();
+            [
+                "image", "video", "ptv", "audio", "document", "sticker", "contact",
+            ]
+            .iter()
+            .any(|name| kind.starts_with(name))
+        };
+        let quoted = quoted
+            .filter(|row| row["text"].is_string() || (thing(row) && self.mood != Mood::Older))?;
         let author = if quoted["fromMe"] == true {
             pn(self.base)
         } else {
