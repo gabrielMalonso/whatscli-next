@@ -435,6 +435,23 @@ test('nothing is drawn before the letters of the theme are there', () => {
   );
   assert.doesNotMatch(before!, /\.render\(/);
   assert.match(after, /\.render\(/);
+  // But nobody waits for the large font.
+  assert.match(before!, /App Emoji"\?\$\/\.test\(face\.family\) \? null/);
+});
+
+test('the emoji come from the fonts of the app before any of the system', () => {
+  const fonts = (name: string) =>
+    new RegExp(`--${name}:([^;]+);`).exec(theme)![1]!.trim().split(/,\s*/);
+  assert.deepEqual(fonts('font').slice(0, 3), [
+    // First, because its digits are letters: after the keys, 1 would come from there.
+    "'Hanken Grotesk'",
+    "'App Emoji'",
+    "'App Emoji Keys'",
+  ]);
+  assert.deepEqual(fonts('font-code').slice(0, 2), [
+    "'App Emoji'",
+    "'App Emoji Signs'",
+  ]);
 });
 
 test('the window has the color of the theme before anything is drawn', () => {

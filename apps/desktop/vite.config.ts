@@ -1,9 +1,14 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { bringEmoji } from './scripts/emoji-font.ts';
 
 // The port is also in src-tauri/tauri.conf.json.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Before a build and before `pnpm dev`, which so never start without it.
+    { name: 'emoji-font', buildStart: () => bringEmoji() },
+  ],
   clearScreen: false,
   server: {
     port: 1420,

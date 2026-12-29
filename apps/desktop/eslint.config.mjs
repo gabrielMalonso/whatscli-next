@@ -47,7 +47,7 @@ export default defineConfig(
     languageOptions: { globals: { process: 'readonly', URL: 'readonly' } },
   },
   {
-    files: ['{src,test,e2e}/**/*.{ts,tsx}', 'vite.config.ts'],
+    files: ['{src,test,e2e,scripts}/**/*.{ts,tsx}', 'vite.config.ts'],
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
