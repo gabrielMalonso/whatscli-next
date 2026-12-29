@@ -118,14 +118,18 @@ export class Accounts {
       this.call(account, unreadQuery).then(countUnread, () => null),
       this.call(account, { command: 'status' }).then(
         readReceiptsIn,
-        () => null,
+        () => undefined,
       ),
     ]).then(([unread, readReceipts]) => {
       const again = this.reading.get(account);
       this.reading.delete(account);
       // An answer from before a disconnection says nothing about now.
       if (this.find(account)?.status !== 'connected') return;
-      this.update(account, { unread, readReceipts });
+      this.update(account, {
+        unread,
+        // Without an answer, what was known stays: a read must not show by mistake.
+        ...(readReceipts !== undefined && { readReceipts }),
+      });
       if (again) this.read(account);
     });
   }

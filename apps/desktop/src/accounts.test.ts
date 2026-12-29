@@ -29,7 +29,9 @@ function setup() {
   const status: { data: unknown } = { data: {} };
   const accounts = new Accounts((account, { command }) =>
     command === 'status'
-      ? Promise.resolve(status.data)
+      ? status.data instanceof Error
+        ? Promise.reject(status.data)
+        : Promise.resolve(status.data)
       : new Promise((answer) => {
           asked.push({ account, answer });
         }),
@@ -76,6 +78,7 @@ test('the read receipts of an account follow its changes, and unknown is not off
   asked[0]!.answer(chats(1));
   await settle();
   assert.equal(await told({ readReceipts: false }), false);
+  assert.equal(await told(new Error('no answer')), false);
   accounts.receive({ type: 'state', ...state('1', 'offline') });
   assert.equal(accounts.snapshot()[0]!.readReceipts, false);
   accounts.receive({ type: 'state', ...state('1') });

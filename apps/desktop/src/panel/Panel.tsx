@@ -240,7 +240,8 @@ function Moments({ times, hidden }: { times: Times; hidden: boolean }) {
     <>
       <div className="about">
         <ul>
-          {played && !hidden && (
+          {/* The setting is not about voice messages, says WhatsApp's help. */}
+          {played && (
             <li>
               <Icon name="audio" tone="read" /> Reproduzida
               <time>{when(played)}</time>
