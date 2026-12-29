@@ -171,6 +171,9 @@ export async function seesLast(page: Page, text: string): Promise<void> {
       )!;
       const row = [...area.querySelectorAll<HTMLElement>('[data-key]')].at(-1);
       if (!row?.innerText.includes(text)) return false;
+      // What still moves is not where a click would look for it.
+      if (area.getAnimations().some(({ playState }) => playState === 'running'))
+        return false;
       const [inner, outer] = [row, area].map((element) =>
         element.getBoundingClientRect(),
       );
@@ -187,6 +190,8 @@ export async function seesMessage(page: Page, text: string): Promise<void> {
         '[role=region][aria-label="Mensagens"]',
       );
       if (!area) return false;
+      if (area.getAnimations().some(({ playState }) => playState === 'running'))
+        return false;
       const { top, bottom } = area.getBoundingClientRect();
       return [...area.querySelectorAll<HTMLElement>('[data-key]')].some(
         (row) => {

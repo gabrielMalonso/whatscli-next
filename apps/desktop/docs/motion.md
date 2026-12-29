@@ -12,6 +12,8 @@ Times, distances and curves are in `src/theme.css`, for three paces. The person 
 - The panel beside the chat takes its room at once, because each message would be laid out again in every frame of a room that grows; only what is in it comes from the side. Its search grows from the button of the chat, and goes back to it (`src/panel/moves.ts`). Another page of the same panel only shows.
 - Ctrl+K comes down a little, and what it was fades as a menu does. Its results do not move: they change with each letter.
 - Another chat is there at once, whole, and only its last steps are drawn: it comes from below when it is below in the list, and from above when it is above (`src/list/way.ts`). It only shows when the list does not have both. The whole area moves, never a message, because the place in the conversation is measured from it. A section of the settings does the same.
+- At the end of the conversation, a new message grows a little from its corner, and what is above goes up to make room, also when the next one comes before that ends (`src/conversation/arrive.ts`). What is above comes from near, however tall the message is, or the top would be empty for a moment. Whoever reads further up sees nothing move. When so many come that nothing of what was there is left on screen, nothing moves either.
+- A reaction jumps out of its message when the message had none. It does not when the message only comes back to the screen.
 - The two parts of the settings come from their own sides, and go back there.
 - The scroll bar does not move by itself. It is measured again when its area stops (`src/scrollbar.ts`).
 - What is being drawn smaller or moved is measured by its own size (`offsetWidth`), not by `getBoundingClientRect`.

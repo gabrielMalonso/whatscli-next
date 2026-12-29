@@ -18,10 +18,13 @@ import { PeopleContext } from './Text.tsx';
 /** Under a bubble: how many reacted with each emoji. A click says who. */
 export function Reactions({
   message,
+  fresh,
   reacting,
   unreactOf,
 }: {
   message: Message;
+  /** The message had none before. */
+  fresh: boolean;
   /** The emoji on its way, or null. */
   reacting: string | null;
   /** Takes the account's own off, or null where that cannot be done. */
@@ -33,7 +36,10 @@ export function Reactions({
   // It would open again by itself with the next one.
   if (at && !reactions.length) setAt(null);
   return (
-    <div className="reactions" aria-label="Reações">
+    <div
+      className={fresh ? 'reactions fresh' : 'reactions'}
+      aria-label="Reações"
+    >
       {reactions.length > 0 && (
         <button
           type="button"
