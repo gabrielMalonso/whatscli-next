@@ -94,6 +94,15 @@ const happens = (media: HTMLMediaElement, name: string): Promise<void> =>
 const lengthOf = ({ duration }: HTMLMediaElement): number | null =>
   Number.isFinite(duration) ? Math.round(duration) : null;
 
+/** Whether there is already an image to draw. Without one, drawing does nothing. */
+const hasImage = (video: HTMLVideoElement): boolean => {
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width: 1, height: 1 });
+  const context = canvas.getContext('2d')!;
+  context.drawImage(video, 0, 0, 1, 1);
+  return context.getImageData(0, 0, 1, 1).data[3] !== 0;
+};
+
 /** A video goes as it is, with a still image of its beginning. */
 export type Film = Picture & { seconds: number | null };
 
@@ -109,11 +118,12 @@ export const film = (file: Blob): Promise<Film> =>
     try {
       await ready;
       const seconds = lengthOf(video);
-      // WebKit draws none before it was asked for one. The first, because some decoders break
-      // those in the middle, which are only what changed since another.
-      const seen = happens(video, 'seeked');
-      video.currentTime = 0.001;
-      await seen;
+      // Asking for an image breaks it with some decoders of Linux, and macOS can have none before.
+      if (!hasImage(video)) {
+        const seen = happens(video, 'seeked');
+        video.currentTime = 0.001;
+        await seen;
+      }
       const whole = { width: video.videoWidth, height: video.videoHeight };
       // A file with sound only.
       if (!whole.width || !whole.height) throw new Error('no image');
