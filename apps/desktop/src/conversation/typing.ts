@@ -40,6 +40,9 @@ export function clickedAround(
   toEnd: () => void,
 ): void {
   const area = document.querySelector('.conversation .area');
+  // A click in the box of the text is for the text, whose arrows then move the caret.
+  if (target instanceof Element && target.closest('.box'))
+    return reading?.abort();
   if (
     !box.current ||
     !area ||

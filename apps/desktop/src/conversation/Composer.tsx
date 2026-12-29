@@ -16,7 +16,6 @@ import type { Message } from './message.ts';
 import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
 import { writable } from './address.ts';
-import { lineAtMost, useTall } from './tall.ts';
 import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
 import './composer.css';
@@ -83,7 +82,6 @@ export function Composer({
   // Nobody is recorded out of sight: another chat, another account, or messages being chosen.
   useEffect(() => () => void recording.pause(), [recording]);
   const text = draft?.text ?? '';
-  const [tall, row] = useTall(text);
   const waits = !!tray && (tray.items.length > 0 || tray.preparing > 0);
   const quote = draft?.quote ? latest(draft.quote) : null;
   const cancel = () => {
@@ -112,7 +110,7 @@ export function Composer({
         <p className="closed">Não dá para escrever nesta conversa.</p>
       </footer>
     );
-  // Its number has no room in one line, and is under the mouse.
+  // Its number has no room beside the buttons, and is under the mouse.
   const answers =
     whose &&
     `Responder por ${whose.account.name} ${formatPhone(`+${whose.account.account}`)}`;
@@ -153,7 +151,20 @@ export function Composer({
           </button>
         </div>
       )}
-      <div className="box">
+      <div
+        className="box"
+        // All of it is the text box, also between its buttons. The keyboard never leaves the text.
+        onMouseDown={(event) => {
+          if (
+            event.button !== 0 ||
+            !box.current ||
+            (event.target as Element).closest('button, textarea, dialog, .menu')
+          )
+            return;
+          event.preventDefault();
+          box.current.focus();
+        }}
+      >
         {quote && (
           <div
             className="answering"
@@ -190,20 +201,17 @@ export function Composer({
             onRemoved={() => box.current?.focus()}
           />
         )}
-        {speaking && account}
         {speaking ? (
           <RecordingBar
             recording={recording}
             view={voice}
             bar={bar}
+            account={account}
             onRecord={() => onRecord?.()}
             onSend={onSendVoice}
           />
         ) : (
-          <div ref={row} className={waits || tall ? 'typing tall' : 'typing'}>
-            <span className="measure" aria-hidden="true">
-              {text.slice(0, lineAtMost)}
-            </span>
+          <div className="typing">
             <Add
               label="Anexar"
               disabled={!onFiles}

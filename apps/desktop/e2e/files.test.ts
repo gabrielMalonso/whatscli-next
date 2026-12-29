@@ -254,6 +254,8 @@ scenario(
   'a PDF opens over the window, and says why when it cannot',
   async (world) => {
     const page = await world.open();
+    // Room for the document above the message that leads to it.
+    await page.resize(960, 850);
     const [account] = world.accounts;
     const old = await goTo(page, chat, 'Só o celular ainda tem este');
     const paper = await messageWith(page, 'relatorio-ficticio');

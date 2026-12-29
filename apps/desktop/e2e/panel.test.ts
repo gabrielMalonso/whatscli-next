@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import {
   chooseAccount,
   draft,
+  findChat,
   inConversation,
   newestOwn,
   openChat,
@@ -229,7 +230,7 @@ scenario(
 scenario(
   'the search of a chat grows from its button, and closes with what it found and its color',
   async (world) => {
-    const [{ number }] = world.accounts;
+    const [{ name, number }] = world.accounts;
     writeFileSync(
       world.preferences,
       JSON.stringify({ colors: { [number.replace(/\D/g, '')]: 'pink' } }),
@@ -239,7 +240,11 @@ scenario(
     await page.resize(1300, 800);
     // Only the conversation has the color of its account there.
     await chooseAccount(page, 'Todas as contas');
-    await openChat(page, 'Clube do Balão');
+    // The other account has a chat with this name too, of the same minute.
+    await page.clickOn(
+      await findChat(page, new RegExp(`^Clube do Balão.*${name}`)),
+    );
+    await inConversation(page, 'Clube do Balão');
     const button = await page.run(() => {
       const { left, top } = document
         .querySelector('.conversation .find')!

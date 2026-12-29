@@ -51,7 +51,7 @@ scenario(
   'without a key, "Transcrever" leads to its settings and back, and only then a click asks Groq',
   async (world) => {
     const page = await world.open();
-    await page.resize(960, 700);
+    await page.resize(960, 740);
     const groq = await Groq.pretend(page);
     await openChat(page, chat);
     await page.find('button', 'Tocar');
@@ -96,7 +96,7 @@ scenario(
   'the words of an audio open, close and grow without moving what was clicked',
   async (world) => {
     const page = await world.open();
-    await page.resize(960, 700);
+    await page.resize(960, 740);
     const groq = await Groq.pretend(page);
     await openChat(page, chat);
     await page.find('button', 'Tocar');
@@ -137,7 +137,7 @@ scenario(
   'the part being said lights up, and a click on one plays from there',
   async (world) => {
     const page = await world.open();
-    await page.resize(960, 700);
+    await page.resize(960, 740);
     const groq = await Groq.pretend(page);
     await openChat(page, chat);
     await page.find('button', 'Tocar');

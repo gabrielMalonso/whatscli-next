@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import {
   findChat,
   chooseAccount,
@@ -239,74 +240,95 @@ scenario(
 );
 
 scenario(
-  'the box has one line until the text needs more, and nothing that is read or written moves',
+  'the text stands over the buttons from the first letter, and nothing that is read or written moves',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
     await account.receive('Capitão', 'Quando sai?');
     await chooseAccount(page, 'Todas as contas');
     await openChat(page, 'Capitão Cenoura');
-    /** Whether the text is over the buttons, and all of them inside the box. */
-    const shape = () =>
-      page.run(() => {
-        const box = document.querySelector('.composer .box')!;
-        const edge = box.getBoundingClientRect();
-        const parts = [
+    /** Where the text begins in the box, and how high it is. All the buttons are below it. */
+    const place = async () => {
+      const { inside, below, ...text } = await page.run(() => {
+        const [box, text, ...buttons] = [
+          '.box',
           'textarea',
           '[aria-label="Anexar"]',
           '.answers',
           '.send',
-        ].map((part) => box.querySelector(part)!.getBoundingClientRect());
-        for (const { top, bottom, left, right } of parts)
-          if (
-            top < edge.top ||
-            bottom > edge.bottom ||
-            left < edge.left ||
-            right > edge.right
-          )
-            return 'out of the box';
-        const [text, ...others] = parts;
-        return others.every(({ top }) => top >= text!.bottom - 1)
-          ? 'over'
-          : others.every(
-                ({ top, bottom }) =>
-                  Math.abs(top + bottom - text!.top - text!.bottom) <= 2,
-              )
-            ? 'beside'
-            : 'mixed';
+        ].map((part) =>
+          document.querySelector(`.composer ${part}`)!.getBoundingClientRect(),
+        );
+        return {
+          inside: [text!, ...buttons].every(
+            ({ top, bottom, left, right }) =>
+              top >= box!.top &&
+              bottom <= box!.bottom &&
+              left >= box!.left &&
+              right <= box!.right,
+          ),
+          below: buttons.every(({ top }) => top >= text!.bottom - 1),
+          left: text!.left - box!.left,
+          top: text!.top - box!.top,
+          height: text!.height,
+        };
       });
-    const becomes = (wanted: string) =>
-      until(`the text ${wanted} the buttons`, async () => {
-        return (await shape()) === wanted;
-      });
-    await becomes('beside');
+      assert.ok(inside, 'something is out of the box');
+      assert.ok(below, 'a button is beside the text');
+      return text;
+    };
+    const empty = await place();
     await scrollUp(page);
     const reading = (await position(page))!;
-    // Whatever its width, the text has all the buttons beside it or all of them below.
-    const shapes: string[] = [];
-    for (let letters = 0; letters < 160; letters += 4) {
-      await page.type('aab ');
-      shapes.push(await shape());
+    let lines = empty;
+    for (let letters = 0; letters < 160; letters += 8) {
+      await page.type('aab aab ');
+      const now = await place();
+      assert.deepEqual([now.left, now.top], [empty.left, empty.top]);
+      assert.ok(now.height >= lines.height);
+      lines = now;
     }
-    const first = shapes.indexOf('over');
-    assert.ok(first > 0);
-    assert.deepEqual(new Set(shapes.slice(0, first)), new Set(['beside']));
-    assert.deepEqual(new Set(shapes.slice(first)), new Set(['over']));
+    assert.ok(lines.height > empty.height);
     await staysAt(page, reading);
     // The caret is where it was: in the middle, the next letter stays there.
     await page.run(() => {
       document.querySelector('textarea')!.setSelectionRange(1, 1000);
     });
     await page.press('Delete');
-    await becomes('beside');
+    await until('one line again', async () =>
+      isDeepStrictEqual(await place(), empty),
+    );
     await page.type('b');
-    await page.press('Shift', 'Enter');
-    await becomes('over');
+    // A click between the buttons is one on the text: the keys then are its own, and scroll nothing.
+    const between = await page.run(() => {
+      const [clip, account] = ['[aria-label="Anexar"]', '.answers'].map(
+        (part) => document.querySelector(part)!.getBoundingClientRect(),
+      );
+      return {
+        x: Math.round((clip!.right + account!.left) / 2),
+        y: Math.round((clip!.top + clip!.bottom) / 2),
+      };
+    });
+    const beside = await page.run(() => {
+      const { left, top, height } = document
+        .querySelector('.conversation .area')!
+        .getBoundingClientRect();
+      return { x: Math.round(left + 6), y: Math.round(top + height / 2) };
+    });
+    await page.press('ArrowLeft');
+    // After a click on the messages, the keys scroll them.
+    await page.clickAt(beside.x, beside.y);
+    await page.clickAt(between.x, between.y);
+    await page.press('End');
     await page.type('c');
-    await until('two lines', async () => (await draft(page)) === 'ab\nc');
+    await until('the letter', async () => (await draft(page)) === 'abc');
+    await page.press('Shift', 'Enter');
+    await page.type('d');
+    await until('two lines', async () => (await draft(page)) === 'abc\nd');
     await staysAt(page, reading);
     await page.resize(480, 700);
-    await becomes('over');
+    const narrow = await place();
+    assert.deepEqual([narrow.left, narrow.top], [empty.left, empty.top]);
     await fits(page);
   },
 );
