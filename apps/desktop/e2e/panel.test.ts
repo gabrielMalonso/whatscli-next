@@ -254,6 +254,14 @@ scenario(
     await account.order('seen');
     await page.see('Lida por 11', panel);
     assert.equal((await names('Lida por 11')).length, 11);
+    // The panel has the keyboard as it opens.
+    await page.press('End');
+    await until('the end of the names', () =>
+      page.run(
+        (found) => (found as HTMLElement).querySelector('.body')!.scrollTop > 0,
+        panel as unknown,
+      ),
+    );
     assert.equal(await page.sees('Entregue', panel), false);
     // An older runtime does not say who.
     await page.press('Escape');
@@ -270,6 +278,8 @@ scenario(
     assert.equal(await page.sees('receber', panel), false);
     await page.press('Escape');
     await page.gone('region', 'Dados da mensagem');
+    await page.type('k');
+    assert.equal(await draft(page), 'k');
     assert.deepEqual(account.actions, []);
   },
 );

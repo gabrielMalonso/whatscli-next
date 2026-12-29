@@ -69,6 +69,11 @@
     overflow-wrap: anywhere;
   }
 
+  /* It has the keyboard as it opens, and shows that by scrolling. */
+  .body:focus {
+    outline: none;
+  }
+
   .card {
     display: grid;
     gap: calc(var(--space) / 2);

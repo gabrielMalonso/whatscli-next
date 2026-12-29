@@ -430,6 +430,17 @@ scenario(
     await page.click('menuitem', 'Desfavoritar');
     await page.see('Sem confirmação ao desfavoritar.');
     assert.ok(await starred('Guarde isto'));
+
+    // Its star goes with a message that is deleted for everyone.
+    await account.order('normal');
+    await openChat(page, 'Clube do Balão');
+    const text = 'Chegou sim, pode buscar';
+    await page.rightClick(await wordsOf(page, text));
+    await page.click('menuitem', 'Favoritar');
+    await until('the star of the own one', () => starred(text));
+    await account.order('unsend');
+    await page.see('Mensagem apagada');
+    assert.ok(!(await starred('Mensagem apagada')));
     assert.deepEqual(other.actions, []);
   },
   { actions: ['star'] },
