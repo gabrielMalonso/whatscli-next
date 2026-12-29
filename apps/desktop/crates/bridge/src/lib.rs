@@ -9,6 +9,7 @@ mod help;
 mod journal;
 pub mod links;
 mod media;
+mod muted;
 mod news;
 mod private;
 mod protocol;
@@ -36,6 +37,8 @@ use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
 pub use media::{Media, MediaRequest};
+use muted::Muted;
+pub use muted::{Lasts, Mute};
 use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
 pub use protocol::{Fault, ReadCommand};
@@ -78,6 +81,8 @@ pub struct Options {
     pub open: Duration,
     /// Hears what to notify and how many chats are unread. Without it, nothing is read for it.
     pub news: Option<NewsSink>,
+    /// The file with the chats that the owner muted. Without it they last as long as the app.
+    pub muted: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -94,6 +99,7 @@ impl Default for Options {
             max_retry: Duration::from_secs(30),
             open: Duration::from_secs(15),
             news: None,
+            muted: None,
         }
     }
 }
@@ -107,6 +113,7 @@ pub struct Bridge {
     tasks: Mutex<JoinSet<()>>,
     acting: AtomicUsize,
     newsroom: Option<Arc<Newsroom>>,
+    muted: Arc<Muted>,
     /// The files on their way, by the ticket the interface gave each.
     media: Lock<HashMap<String, oneshot::Sender<()>>>,
     /// The last tickets given up without a file on its way: one to send can still be coming
@@ -132,9 +139,11 @@ impl Bridge {
         {
             private::sweep();
         }
+        let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
+        let muted = Arc::new(Muted::open(options.muted.clone(), &numbers));
         let newsroom = options.news.clone().map(|news| {
-            let numbers = settings.iter().map(|account| account.number.clone());
-            Arc::new(Newsroom::new(numbers, news))
+            let numbers = numbers.into_iter();
+            Arc::new(Newsroom::new(numbers, muted.clone(), news))
         });
         let sink: Sink = match newsroom.clone() {
             None => sink,
@@ -173,6 +182,7 @@ impl Bridge {
             tasks: Mutex::new(tasks),
             acting: AtomicUsize::new(0),
             newsroom,
+            muted,
             media: Lock::default(),
             given_up: Lock::default(),
         }
@@ -315,6 +325,23 @@ impl Bridge {
         if let Some(newsroom) = &self.newsroom {
             newsroom.set_focused(focused);
         }
+    }
+
+    /// The chats that the owner muted here, in every account.
+    pub fn muted(&self) -> Vec<Mute> {
+        self.muted.all()
+    }
+
+    /// Mutes a chat for the notifications of this app, or unmutes it with `None`. No runtime is
+    /// asked, so it also works while the account is down.
+    pub fn mute(
+        &self,
+        account: &str,
+        jids: Vec<String>,
+        lasts: Option<Lasts>,
+    ) -> Result<Vec<Mute>, Fault> {
+        self.find(account)?;
+        self.muted.set(account, jids, lasts, muted::now())
     }
 
     /// Closes every tunnel. A crash or a kill does the same through the kernel. A request that

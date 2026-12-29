@@ -127,6 +127,11 @@ export class World {
     }
   }
 
+  /** Where the app keeps the chats that were muted. */
+  get muted(): string {
+    return join(this.root, 'muted.json');
+  }
+
   /** The addresses that the app gave to the browser. */
   get opened(): string[] {
     const file = join(this.root, 'opened');
