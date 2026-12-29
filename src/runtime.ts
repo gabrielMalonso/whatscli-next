@@ -997,6 +997,7 @@ export function createRuntime(
         return media.command(command);
       case 'send':
       case 'react':
+      case 'delete':
       case 'send-contact':
       case 'send-file':
       case 'send-media':
@@ -1125,7 +1126,8 @@ export function createRuntime(
         command.command === 'send-media' ||
         command.command === 'forward' ||
         command.command === 'send-contact' ||
-        command.command === 'react';
+        command.command === 'react' ||
+        command.command === 'delete';
       try {
         result = await execute(command, state);
         // A concurrent same-key call may already be waiting on this record.
