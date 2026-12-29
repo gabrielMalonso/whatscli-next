@@ -119,6 +119,13 @@ test('what arrives costs one page, and does not cut a long reading short', async
   shared.more();
   assert.equal(asked.at(-1)!.command.beforeId, 'c');
   await answer({ messages: rowsFrom(130, 1), next: null });
+  // To read it all again keeps also what arrived.
+  shared.refresh();
+  await answer({ messages: rowsFrom(202, 60), next: 'x' });
+  await answer({ messages: rowsFrom(142, 11), next: 'z' });
+  assert.equal(asked.at(-1)!.command.beforeId, 'z');
+  await answer({ messages: rowsFrom(131, 2), next: null });
+  assert.equal(count(), 73);
   // More arrived than a page has.
   shared.arrived();
   await answer({ messages: rowsFrom(900, 60), next: 'y' });

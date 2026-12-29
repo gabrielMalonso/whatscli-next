@@ -98,6 +98,8 @@ export class SharedMessages {
       while (counts() && todo.size) {
         if (todo.has('all')) {
           todo.clear();
+          // With what arrived since, it is longer than what was asked for.
+          this.wanted = Math.max(this.wanted, this.view.messages.length);
           await this.fill([], null, counts);
         } else if (todo.delete('top')) await this.top(counts);
         else {

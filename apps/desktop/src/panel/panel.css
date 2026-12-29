@@ -232,6 +232,7 @@
     padding: 0 calc(var(--space) / 2);
     border-radius: var(--radius-small);
     background: var(--over-photo);
+    color: var(--text);
     font-size: var(--font-size-small);
   }
 
