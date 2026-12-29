@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import type { Change } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
+import { onlyEmoji } from '../emoji/emojis.ts';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
@@ -135,7 +136,16 @@ function Body({ message }: { message: Message }) {
   );
 }
 
-/** The bubble around a photo, sticker or audio. */
+/** One to three emoji are drawn large, and without a bubble when they are all that there is. */
+function largeOf(message: Message): string {
+  const { text, card, contentType, deletion, quote, forwarded } = message;
+  if (!text || card || deletion || mediaKind(contentType)) return '';
+  const count = onlyEmoji(safeText(text));
+  if (!count || kindOf(message) === 'waiting') return '';
+  return `large-${count} ${quote || forwarded ? '' : 'emoji-in'}`;
+}
+
+/** The bubble around a photo, sticker or audio, or none around some emoji. */
 function bubbleOf(message: Message): string {
   const kind = onItsWay(message)
     ? message.contentType === 'imageMessage' ||
@@ -145,7 +155,7 @@ function bubbleOf(message: Message): string {
         ? 'audio'
         : 'document'
     : inPlace(message);
-  if (!kind) return 'bubble';
+  if (!kind) return `bubble ${largeOf(message)}`.trimEnd();
   const alone = kind === 'photo' && !message.text;
   return `bubble ${kind}-in ${alone ? 'photo-only' : ''}`;
 }

@@ -22,6 +22,7 @@
 
   /* Everything that is written is in here: the text, and under it the buttons. */
   .box {
+    position: relative;
     /* Its buttons are smaller than the others. */
     --control: var(--tool);
     /* From the side of a button to its drawing: the letters begin where that of the clip does. */
@@ -97,14 +98,19 @@
     color: var(--text-soft);
   }
 
-  /* The first one is at the left, and the others at the right. */
-  .add,
+  /* The first ones are at the left, and the others at the right. */
+  .face,
   .recording > .tool:first-child {
     margin-right: auto;
   }
 
   :is(.add, .tool):hover:not(:disabled) {
     background: var(--hover);
+    color: var(--text);
+  }
+
+  .face[aria-expanded='true'] {
+    background: var(--selected);
     color: var(--text);
   }
 

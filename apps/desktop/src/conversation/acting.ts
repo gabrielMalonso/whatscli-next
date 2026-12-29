@@ -14,7 +14,7 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { Source } from '../forward/forwarding.ts';
 import { saidWithNames } from '../list/text.ts';
-import type { ChatAddress } from './address.ts';
+import type { ChatAddress, Selector } from './address.ts';
 import type { History, HistoryView } from './history.ts';
 import { menuOf, pinnedMenu, unreact } from './menu.ts';
 import type { Acting } from './menu.ts';
@@ -72,6 +72,12 @@ export function useActing({
     at: MenuPlace;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), [setMenu]);
+  const [reacting, setReacting] = useState<{
+    message: Message;
+    target: Selector;
+    at: MenuPlace;
+  } | null>(null);
+  const endReacting = useCallback(() => setReacting(null), []);
   /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
   const onChoose = useCallback(
@@ -128,6 +134,7 @@ export function useActing({
         (message.text &&
           saidWithNames(message.text, message.mentions, people.mentioned)),
       onInfo: () => onInfo(message),
+      onReact: (target, at) => setReacting({ message, target, at }),
       onReply: () => onReply(message),
       onForward: () => setChosen(new Set([message.key])),
       onPin: () => setPinning(message),
@@ -161,6 +168,8 @@ export function useActing({
     openPinnedMenu: (message: Message, at: MenuPlace) =>
       setMenu({ items: pinnedMenu(message, acting, history.go), at }),
     closeMenu,
+    reacting,
+    endReacting,
     /** Before anything else a press does. */
     onPress: () => {
       selected.current = readSelected();

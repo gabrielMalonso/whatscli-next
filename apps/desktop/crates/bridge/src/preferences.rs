@@ -1,5 +1,6 @@
 //! What the person chose in the settings of this app, on this computer. It says how the app looks
-//! and notifies, and the color of each account. It has nothing about a chat or a message.
+//! and notifies, the color of each account, and the emoji used of late. It has nothing about a chat,
+//! or about where an emoji went.
 //!
 //! A new one is a field here, its value in `Default`, and the same field in `src/bridge.ts`.
 
@@ -14,7 +15,8 @@ use crate::private;
 use crate::protocol::Fault;
 use crate::saved;
 
-const MAX_BYTES: u64 = 16 * 1024;
+/// Also with a skin for every emoji that has them.
+const MAX_BYTES: u64 = 64 * 1024;
 
 /// The colors themselves are in `src/theme.css`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +96,68 @@ impl From<Microphone> for String {
     }
 }
 
+/// The emoji used of late, the last one first. The page draws only those that it knows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+pub struct Emoji(Vec<String>);
+
+impl TryFrom<Vec<String>> for Emoji {
+    type Error = &'static str;
+
+    fn try_from(emoji: Vec<String>) -> Result<Self, Self::Error> {
+        if emoji.len() <= 24 && emoji.iter().all(|one| is_emoji(one)) {
+            Ok(Self(emoji))
+        } else {
+            Err("not a few emoji")
+        }
+    }
+}
+
+impl From<Emoji> for Vec<String> {
+    fn from(emoji: Emoji) -> Self {
+        emoji.0
+    }
+}
+
+/// Only its size: which ones there are is for the page to know.
+fn is_emoji(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 64 && !text.contains(char::is_control)
+}
+
+/// The skins chosen for an emoji: `1` to `5`, one for each person in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    try_from = "BTreeMap<String, String>",
+    into = "BTreeMap<String, String>"
+)]
+pub struct Tones(BTreeMap<String, String>);
+
+impl TryFrom<BTreeMap<String, String>> for Tones {
+    type Error = &'static str;
+
+    fn try_from(tones: BTreeMap<String, String>) -> Result<Self, Self::Error> {
+        let known = |tones: &str| {
+            (1..=2).contains(&tones.len())
+                && tones.bytes().all(|tone| (b'1'..=b'5').contains(&tone))
+        };
+        if tones.len() <= 512
+            && tones
+                .iter()
+                .all(|(emoji, tones)| is_emoji(emoji) && known(tones))
+        {
+            Ok(Self(tones))
+        } else {
+            Err("not skins")
+        }
+    }
+}
+
+impl From<Tones> for BTreeMap<String, String> {
+    fn from(tones: Tones) -> Self {
+        tones.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[expect(clippy::struct_excessive_bools, reason = "each one is a switch")]
@@ -120,6 +184,10 @@ pub struct Preferences {
     /// Takes the noise out of what is recorded.
     pub reduce_noise: bool,
     pub voice_rate: VoiceRate,
+    /// In texts, and in reactions.
+    pub emoji_used: Emoji,
+    pub emoji_reacted: Emoji,
+    pub emoji_tones: Tones,
 }
 
 /// The app as it was before there was anything to choose.
@@ -146,6 +214,9 @@ impl Default for Preferences {
             microphone: Microphone::default(),
             reduce_noise: false,
             voice_rate: VoiceRate::Usual,
+            emoji_used: Emoji::default(),
+            emoji_reacted: Emoji::default(),
+            emoji_tones: Tones::default(),
         }
     }
 }
@@ -261,6 +332,9 @@ mod tests {
             microphone: Microphone("Microfone Exemplo".to_owned()),
             reduce_noise: true,
             voice_rate: VoiceRate::Faster,
+            emoji_used: Emoji(vec!["🎉".to_owned(), "👍🏽".to_owned()]),
+            emoji_reacted: Emoji(vec!["🔥".to_owned()]),
+            emoji_tones: Tones(BTreeMap::from([("🤝".to_owned(), "15".to_owned())])),
             ..Preferences::default()
         };
         kept.set(&wanted).unwrap();
@@ -298,7 +372,7 @@ mod tests {
             ),
             (r#"{ "text": false }"#, &quieter),
             (
-                r#"{ "color": "plaid", "pace": "wild", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "text": false }"#,
+                r#"{ "color": "plaid", "pace": "wild", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {

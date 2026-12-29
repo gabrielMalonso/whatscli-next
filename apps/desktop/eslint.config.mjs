@@ -44,7 +44,9 @@ export default defineConfig(
   {
     files: ['scripts/**/*.mjs'],
     extends: [js.configs.recommended],
-    languageOptions: { globals: { process: 'readonly', URL: 'readonly' } },
+    languageOptions: {
+      globals: { fetch: 'readonly', process: 'readonly', URL: 'readonly' },
+    },
   },
   {
     files: ['{src,test,e2e,scripts}/**/*.{ts,tsx}', 'vite.config.ts'],

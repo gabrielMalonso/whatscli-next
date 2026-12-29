@@ -352,6 +352,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
     [
       ['Enviar', 'Enter'],
       ['Nova linha', 'Shift+Enter'],
+      ['Emoji', ':cora'],
       ['Cancelar a resposta', 'Esc'],
     ],
   ],

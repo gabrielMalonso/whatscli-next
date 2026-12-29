@@ -19,6 +19,7 @@ import type { PreferenceValues } from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Markings } from './actions/marking.ts';
 import { Closing } from './closing.ts';
+import { PreferencesContext } from './emoji/used.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
@@ -152,21 +153,23 @@ subscribe(
         <StrictMode>
           <WithAdding onAdded={choices.choose}>
             {(add) => (
-              <App
-                accounts={accounts}
-                lists={lists}
-                choices={choices}
-                writings={writings}
-                shippings={shippings}
-                doings={doings}
-                markings={markings}
-                forwardings={forwardings}
-                mutes={mutes}
-                snoozes={snoozes}
-                preferences={preferences}
-                closing={closing}
-                onAdd={add}
-              />
+              <PreferencesContext value={preferences}>
+                <App
+                  accounts={accounts}
+                  lists={lists}
+                  choices={choices}
+                  writings={writings}
+                  shippings={shippings}
+                  doings={doings}
+                  markings={markings}
+                  forwardings={forwardings}
+                  mutes={mutes}
+                  snoozes={snoozes}
+                  preferences={preferences}
+                  closing={closing}
+                  onAdd={add}
+                />
+              </PreferencesContext>
             )}
           </WithAdding>
         </StrictMode>,

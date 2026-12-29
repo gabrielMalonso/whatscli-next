@@ -32,7 +32,7 @@ In the code, `AccountColor` in `src/settings/Colors.tsx` is the choice of one ac
 
 ## Where they are kept
 
-`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices, with the name that the system gives to the chosen microphone and the number of each account that has a color: no name of an account, chat or message. The color of an account that leaves the accounts file stays there and does nothing. A choice counts at once, and goes back, with a warning, when it cannot be kept.
+`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices, with the name that the system gives to the chosen microphone, the number of each account that has a color, and [the emoji used of late](conversation.md#emoji) with the skins chosen: no name of an account, chat or message, and not where an emoji went. The color of an account that leaves the accounts file stays there and does nothing. A choice counts at once, and goes back, with a warning, when it cannot be kept.
 
 A file that is missing or damaged is the defaults, and never stops the app from opening. A value that is missing, or that this version does not know, is the default one, and the others stay. The next choice writes the whole file again.
 

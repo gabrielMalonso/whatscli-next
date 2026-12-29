@@ -147,6 +147,12 @@
   --font-size-name: 15px;
   --font-size-title: 20px;
   --font-size-emoji: 22px;
+  /* An emoji in the panel; and alone in a message, or with one or two others. A drawing is wider
+     than its letters: 32 in the panel, and 48, 40 and 32. */
+  --font-size-emoji-large: 24px;
+  --font-size-alone: 36px;
+  --font-size-alone-two: 30px;
+  --font-size-alone-three: 24px;
   --font-weight: 400;
   --font-weight-strong: 600;
   --line-height: 1.43;
@@ -247,6 +253,13 @@
   --menu-width: 184px;
   --reactors-width: 288px;
   --menu-item: 36px;
+  /* The panel with the emoji, and that of the reactions; each emoji in it, and the words over some. */
+  --emojis-width: 562px;
+  --emojis-height: 452px;
+  --emojis-width-small: 386px;
+  --emojis-height-small: 332px;
+  --emoji-cell: 44px;
+  --emoji-heading: 32px;
   /* How long a color takes to become another. */
   --passing: 160ms;
   --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);

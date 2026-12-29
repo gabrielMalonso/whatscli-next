@@ -20,6 +20,9 @@ const usual: PreferenceValues = {
   microphone: '',
   reduceNoise: false,
   voiceRate: '1',
+  emojiUsed: [],
+  emojiReacted: [],
+  emojiTones: {},
 };
 
 test('a choice shows at once, and is applied before anyone hears of it', async () => {

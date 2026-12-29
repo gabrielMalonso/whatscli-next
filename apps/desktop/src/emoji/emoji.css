@@ -1,0 +1,241 @@
+.drawing {
+  line-height: 1;
+}
+
+/* The panel: from the face of the text box, or smaller, from the "+" of the reactions. */
+.menu-box.emojis {
+  width: min(var(--emojis-width), 100vw - 2 * var(--space));
+  height: var(--emojis-height);
+  /* From what it opens beside: Floating.tsx reads it. */
+  margin: var(--space) 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-pane);
+
+  &.small {
+    width: min(var(--emojis-width-small), 100vw - 2 * var(--space));
+    height: var(--emojis-height-small);
+  }
+
+  .whole {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .tabs {
+    position: relative;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    padding: calc(var(--space) * 0.75) var(--space);
+    border-bottom: var(--separator) solid var(--line);
+  }
+
+  .tabs button {
+    justify-content: center;
+    height: var(--tool);
+    padding: 0;
+    color: var(--text-soft);
+  }
+
+  .tabs button:hover {
+    background: var(--hover);
+  }
+
+  .tabs button:focus {
+    background: none;
+  }
+
+  .tabs button[aria-selected='true'] {
+    color: var(--text);
+  }
+
+  .tabs button:disabled {
+    background: none;
+    opacity: 0.4;
+  }
+
+  /* Under the section on screen. */
+  .tabs > i {
+    position: absolute;
+    bottom: 0;
+    left: var(--space);
+    width: calc((100% - 2 * var(--space)) / 9);
+    border-bottom: var(--ring) solid var(--main);
+    transition: translate var(--time-panel) var(--ease);
+  }
+
+  .search {
+    height: var(--tool);
+    margin: var(--space) calc(var(--space) * 1.5) 0;
+  }
+
+  .search button {
+    width: auto;
+    height: auto;
+    padding: calc(var(--space) / 2);
+  }
+
+  .grid {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    padding: 0 calc(var(--space) * 1.5) var(--space);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+  }
+
+  [data-way] {
+    animation:
+      motion-come var(--time-chat) var(--ease),
+      motion-turn var(--time-chat) ease-out;
+  }
+
+  h4 {
+    height: var(--emoji-heading);
+    padding: var(--space) calc(var(--space) * 0.75) 0;
+    overflow: hidden;
+    font-weight: var(--font-weight-strong);
+    text-overflow: ellipsis;
+  }
+
+  .cells {
+    display: grid;
+    grid-auto-rows: var(--emoji-cell);
+  }
+
+  :is(.cells, .skins) button {
+    position: relative;
+    justify-content: center;
+    height: var(--emoji-cell);
+    padding: 0;
+    font-size: var(--font-size-emoji-large);
+  }
+
+  .cells button[aria-selected='true'] {
+    background: var(--selected);
+    box-shadow: inset 0 0 0 var(--ring) var(--focus);
+  }
+
+  .cells .drawing {
+    transition: scale var(--time-over) var(--ease);
+  }
+
+  /* It has skins to choose, with the right button. */
+  .has-skins:is(:hover, [aria-selected='true'])::after {
+    position: absolute;
+    right: calc(var(--space) / 2);
+    bottom: calc(var(--space) / 2);
+    border: calc(var(--space) / 4) solid;
+    border-color: transparent var(--text-soft) var(--text-soft) transparent;
+    corner-shape: var(--corner-turning);
+    content: '';
+  }
+
+  .none {
+    padding: calc(var(--space-page) * 2) var(--space-large);
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
+    text-align: center;
+    white-space: normal;
+  }
+
+  /* The name of the one under the mouse, or of the one the keyboard is at. */
+  .said {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: calc(var(--space) / 2) var(--space);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-small);
+    background: var(--background);
+    font-size: var(--font-size-small);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--time-gone);
+  }
+
+  /* From one to the next, it is already there. */
+  .said.shown {
+    opacity: 1;
+    transition: opacity var(--time-over) 0.3s;
+  }
+
+  .skins {
+    position: absolute;
+    display: flex;
+    padding: calc(var(--space) / 2);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    background: var(--incoming);
+    box-shadow: var(--menu-shadow);
+    animation: motion-show calc(var(--time-menu) * 0.7) ease-out;
+  }
+
+  .skins.wide {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .skins button {
+    width: var(--emoji-cell);
+  }
+
+  .skins.wide button:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .skins [aria-pressed='true'] {
+    background: var(--selected);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu-box :is(.cells, .emoji) button:hover .drawing {
+    scale: 1.14;
+  }
+}
+
+/* What `:cora` finds, over the text box. */
+.menu-box.suggestions {
+  position: absolute;
+  bottom: calc(100% + var(--space));
+  left: calc(-1 * var(--separator));
+  display: flex;
+  align-items: center;
+  max-width: calc(100% + 2 * var(--separator));
+  transform-origin: var(--space-large) 100%;
+
+  &.leaving {
+    position: fixed;
+    bottom: auto;
+  }
+
+  button {
+    flex: none;
+    justify-content: center;
+    width: var(--control);
+    height: var(--control);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-inside);
+    background: none;
+    font-size: var(--font-size-emoji);
+  }
+
+  button[aria-selected='true'] {
+    background: var(--selected);
+  }
+
+  span[aria-hidden] {
+    min-width: 0;
+    padding: 0 var(--space);
+    overflow: hidden;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    text-overflow: ellipsis;
+  }
+}
