@@ -69,28 +69,24 @@ const things = new Set([
   'contactsArrayMessage',
 ]);
 /**
- * The exact selector of a message the runtime can quote, else null. It quotes own messages
- * only where they carry the account's number. A message stored under a number known to
- * continue in a LID cannot be quoted: the answer would go to the LID, which does not have it.
+ * The exact selector of a message the runtime can quote, else null. An own message is the
+ * account's under any identity, so its author does not matter. A message stored under a number
+ * known to continue in a LID cannot be quoted: the answer would go to the LID, which does not
+ * have it.
  */
 export function quotable(message: Message, chat: ChatAddress): Selector | null {
   const { jid, fromMe, participant, text } = message;
   const type = message.contentType ?? '';
   if (!(things.has(type) || (words.has(type) && text)) || tooLong(text ?? ''))
     return null;
-  const group = jid.endsWith('@g.us');
-  const own = `${chat.account}@s.whatsapp.net`;
-  const author = participant ?? (group ? null : fromMe ? own : jid);
-  if (
-    !author ||
-    (fromMe
-      ? author !== own || isLid(jid)
-      : group
-        ? !isPn(author) && !isLid(author)
-        : author !== jid)
-  )
-    return null;
-  return selectorIn(message, chat, true);
+  const known = jid.endsWith('@g.us')
+    ? participant !== null && (isPn(participant) || isLid(participant))
+    : (participant ?? jid) === jid;
+  if (!fromMe && !known) return null;
+  // The runtime refuses the account's own name with a device in it, as it stores what it sent
+  // to a group. Only an older one needs the name, and takes just the number.
+  const named = !fromMe || participant === `${chat.account}@s.whatsapp.net`;
+  return selectorIn(message, chat, named);
 }
 
 /** What is written and on its way in one account. It lives in memory only. */
