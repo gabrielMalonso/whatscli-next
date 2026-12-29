@@ -143,6 +143,7 @@
   }
 
   .to-end {
+    user-select: none;
     position: absolute;
     right: var(--space-large);
     bottom: var(--space-large);
@@ -204,6 +205,26 @@
     list-style: none;
   }
 
+  /*
+   * A selection shows only behind what the messages say, which is in an inline `.selectable`.
+   * WebKit also paints the empty space of each block that it goes through, in the color of that
+   * block. Newer ones pass that color on to what is inside, so the words name the one of the
+   * system. Older ones do not, so what is inside the words names it too.
+   */
+  .entries,
+  .entries :not(.selectable, .selectable *) {
+    &::selection {
+      background: transparent;
+    }
+  }
+
+  .selectable,
+  .selectable * {
+    &::selection {
+      background: Highlight;
+    }
+  }
+
   .entry {
     /* Padding, not margin: the scroller measures rows. */
     padding-top: var(--gap-turn);
@@ -255,6 +276,9 @@
   }
 
   .author {
+    /* No wider than the name: a selection goes to the end of its line. */
+    width: fit-content;
+    max-width: 100%;
     overflow: hidden;
     color: var(--tone, var(--main-text));
     font-size: var(--font-size-small);

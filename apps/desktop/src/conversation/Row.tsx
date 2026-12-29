@@ -40,7 +40,7 @@ function Attachment({ message }: { message: Message }) {
     <div className={message.text ? 'attachment' : 'attachment alone'}>
       <Icon name={icon} />
       <span className="file" dir="auto">
-        {name || label}
+        <span className="selectable">{name || label}</span>
       </span>
       <span className="size">
         {message.media?.viewOnce
@@ -94,7 +94,7 @@ export function QuoteBox({
     >
       {thumbnail && <Thumbnail base64={thumbnail} />}
       <div className="author">
-        <bdi>{author.name}</bdi>
+        <bdi className="selectable">{author.name}</bdi>
       </div>
       <div className="quoted" dir="auto">
         {icon && (
@@ -102,7 +102,7 @@ export function QuoteBox({
             <Icon name={icon} />{' '}
           </>
         )}
-        {inline(short, named, false)}
+        <span className="selectable">{inline(short, named, false)}</span>
       </div>
     </div>
   );
@@ -111,18 +111,18 @@ export function QuoteBox({
 function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
-      <span className="aside">
+      <span className="aside selectable">
         <Icon name="blocked" /> {goneText(message.deletion)}
       </span>
     );
   if (kindOf(message) === 'waiting')
     return (
-      <span className="aside">
+      <span className="aside selectable">
         <Icon name="clock" /> Aguardando esta mensagem
       </span>
     );
   if (!message.text && !message.card && !mediaKind(message.contentType))
-    return <span className="aside">Abra no celular para ver</span>;
+    return <span className="aside selectable">Abra no celular para ver</span>;
   return (
     <>
       {message.card ? (
@@ -226,7 +226,7 @@ export const Row = memo(function Row(props: RowProps) {
         >
           {author !== null && message.participant && (
             <div className={`author tone-${hue(message.participant)}`}>
-              <bdi>{author}</bdi>
+              <bdi className="selectable">{author}</bdi>
             </div>
           )}
           {message.forwarded && !message.deletion && (
