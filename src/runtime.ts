@@ -668,6 +668,7 @@ export function createRuntime(
       isOwner: () => owner === token,
       me: () => auth.state.creds.me,
       observability,
+      pictureNotice: (contact) => media.pictures.notice(contact),
       withDeletionAuthors: (event) => withDeletionAuthors(token, event),
     });
     current.ev.on('creds.update', (update) =>
@@ -948,8 +949,14 @@ export function createRuntime(
         );
       case 'pinned-messages':
         return store.messageViews(store.messagePins.list(command.jid));
-      case 'group':
-        return groupView(connected(), store, auth.state.creds.me, command);
+      case 'group': {
+        const { me } = auth.state.creds;
+        const view = await groupView(connected(), store, me, command);
+        media.pictures.meet(view.members);
+        return view;
+      }
+      case 'profile-pictures':
+        return media.pictures.ask(command.jids);
       case 'events':
         return store.events(command.after, command);
       case 'request':

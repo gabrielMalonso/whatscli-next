@@ -17,6 +17,7 @@ import {
   saveMedia,
 } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
+import { ProfilePictures } from './profile-pictures.js';
 import type { Command } from './protocol.js';
 import { fileContent, MediaSender } from './send-media.js';
 import type { MediaSending, SendMediaCommand } from './send-media.js';
@@ -45,10 +46,11 @@ type Source = {
   io?: Partial<KeeperIO> | undefined;
 };
 
-/** Everything the runtime does with media: `download`, its streams, and the kept files. */
+/** Everything the runtime does with media: `download`, its streams, the kept files and the profile pictures. */
 export class MediaService {
   /** Ends transfers, which would otherwise hold the shutdown. */
   private readonly ending = new AbortController();
+  readonly pictures: ProfilePictures;
   private readonly keeper: MediaKeeper;
   private readonly library: MediaLibrary;
   private readonly io: KeeperIO;
@@ -76,9 +78,11 @@ export class MediaService {
     this.keeper = new MediaKeeper(store, library, this.io, () =>
       source.ready(),
     );
+    this.pictures = new ProfilePictures(store, source, this.io);
   }
 
   start(): void {
+    this.pictures.clean();
     if (this.source.keep) this.keeper.start();
   }
 
@@ -96,7 +100,7 @@ export class MediaService {
   }
 
   async close(): Promise<void> {
-    await Promise.all([this.keeper.close(), this.own]);
+    await Promise.all([this.keeper.close(), this.pictures.close(), this.own]);
   }
 
   summary() {
@@ -111,8 +115,21 @@ export class MediaService {
           'A backup is copying the kept files; nothing was deleted. Try again when it ends',
           { details: { reason: 'backup-in-progress' } },
         );
-      const deleted = await this.keeper.deleteAll(command.confirmFiles);
-      return { ...deleted, ...this.keeper.status() };
+      let pictures = { deleted: 0, complete: true };
+      const deleted = await this.keeper.deleteAll(command.confirmFiles, () => {
+        pictures = this.pictures.deleteAll();
+      });
+      if (!pictures.complete)
+        throw new CommandError(
+          'LOCAL_STATE',
+          'The kept files were deleted, but some profile pictures were not. The runtime tries again at its next start, or now with --confirm-files 0',
+          { details: { reason: 'media-not-deleted' } },
+        );
+      return {
+        ...deleted,
+        deletedProfilePictures: pictures.deleted,
+        ...this.keeper.status(),
+      };
     }
     if (command.action !== 'status')
       this.keeper.switch(command.action === 'on');

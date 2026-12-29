@@ -23,6 +23,8 @@ type Source = {
   /** The linked account, whose receipts are its own reads. */
   me: () => Contact | undefined;
   observability: Observability;
+  /** A profile picture may have changed. */
+  pictureNotice: (contact: Partial<Contact>) => void;
   withDeletionAuthors: (
     event: BaileysEventMap['messages.delete'],
   ) => BaileysEventMap['messages.delete'];
@@ -38,6 +40,7 @@ export function recordChatEvents(
     isOwner,
     me,
     observability,
+    pictureNotice,
     withDeletionAuthors,
   }: Source,
 ): void {
@@ -137,6 +140,12 @@ export function recordChatEvents(
           if (chat.id) captureChat(chat, 'history', settled.get(chat.id));
         store.announceMessages(history.messages);
       });
+    }
+    // The SDK's buffer can fold it into another event of the contact.
+    if (event === 'contacts.update') {
+      const contacts = value as BaileysEventMap['contacts.update'];
+      if (contacts.some(({ imgUrl }) => imgUrl))
+        persistAll(() => contacts.forEach(pictureNotice));
     }
     // The SDK's buffer keeps only the last time of each kind.
     if (event === 'message-receipt.update')

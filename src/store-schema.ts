@@ -107,6 +107,10 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS media_message_state ON media_messages(state,next_at);
     CREATE INDEX IF NOT EXISTS media_message_file ON media_messages(sha256) WHERE sha256 IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS profile_pictures (
+      jid TEXT PRIMARY KEY, sha256 TEXT, observed_at INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS profile_picture_file ON profile_pictures(sha256) WHERE sha256 IS NOT NULL;
     ${NOTE_MEDIA}
     PRAGMA user_version=1;
   `);
