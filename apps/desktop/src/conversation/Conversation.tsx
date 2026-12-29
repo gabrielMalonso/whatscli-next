@@ -23,6 +23,7 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
+import { SelectBar } from '../forward/Select.tsx';
 import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
@@ -205,7 +206,30 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [forwarded, setForwarded] = useState<Source | null>(null);
+  /** The keys of the messages being chosen to forward, or null. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const onChoose = useCallback(
+    ({ key }: Message) =>
+      setChosen((before) => {
+        const now = new Set(before);
+        if (!now.delete(key)) now.add(key);
+        return now;
+      }),
+    [],
+  );
+  // As they are now, oldest first: one can be deleted while others are being chosen.
+  const sources =
+    chosen &&
+    messages
+      .filter(({ key }) => chosen.has(key))
+      .flatMap((message) => forwardable(message) ?? [])
+      .reverse();
+  const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
+  const endChoice = useCallback(() => {
+    // The text box is back before it gets the keyboard.
+    flushSync(() => setChosen(null));
+    giveBack(box);
+  }, [box]);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const itemsFor = (message: Message): MenuItem[] => {
@@ -229,7 +253,6 @@ function Open({
           };
         })
       : [];
-    const source = forwardable(message);
     const picked = selected.current;
     const text =
       (picked?.key === message.key && picked.text) ||
@@ -246,12 +269,12 @@ function Open({
             },
           ]
         : []),
-      ...(source
+      ...(forwardable(message)
         ? [
             {
               label: 'Encaminhar',
               icon: 'share' as const,
-              run: () => setForwarded(source),
+              run: () => setChosen(new Set([message.key])),
             },
           ]
         : []),
@@ -348,6 +371,8 @@ function Open({
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
         onMenu={openMenu}
+        chosen={chosen && chosen.has(item.key)}
+        onChoose={onChoose}
       />
     );
   };
@@ -520,14 +545,22 @@ function Open({
             {connected && !view.problem && 'Carregando as mensagens…'}
           </p>
         )}
-        <Composer
-          whose={whose}
-          writing={writing}
-          jid={jid}
-          box={box}
-          authorOf={authorOf}
-          onSend={onSend}
-        />
+        {sources ? (
+          <SelectBar
+            count={sources.length}
+            onCancel={endChoice}
+            onForward={() => setForwarded(sources)}
+          />
+        ) : (
+          <Composer
+            whose={whose}
+            writing={writing}
+            jid={jid}
+            box={box}
+            authorOf={authorOf}
+            onSend={onSend}
+          />
+        )}
         {key && (
           <GroqKey
             known={key}
@@ -541,9 +574,12 @@ function Open({
           <Forward
             account={account}
             whose={whose}
-            source={forwarded}
+            sources={forwarded}
             forwarding={forwarding}
-            onClose={() => setForwarded(null)}
+            onClose={(sent) => {
+              setForwarded(null);
+              if (sent) endChoice();
+            }}
           />
         )}
         {menu && (

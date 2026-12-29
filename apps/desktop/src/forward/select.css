@@ -1,0 +1,67 @@
+.select-bar {
+  display: flex;
+  gap: var(--space);
+  align-items: center;
+  grid-row: 5;
+  height: var(--bar);
+  padding: 0 var(--space-large);
+  border-top: var(--separator) solid var(--line);
+
+  > span {
+    flex: 1;
+  }
+
+  &[role] button {
+    padding: var(--space);
+    border: 0;
+    background: none;
+  }
+
+  &[role] button:hover:enabled {
+    background: var(--hover);
+  }
+
+  button .icon {
+    display: block;
+  }
+
+  button:disabled {
+    color: var(--text-soft);
+  }
+}
+
+.entry:has(> .choice) {
+  position: relative;
+  padding-left: calc(var(--count) + 2 * var(--space));
+}
+
+/* Its menu waits until the choice ends. */
+.conversation .entry:has(> .choice) .more {
+  display: none;
+}
+
+/* Over the whole row, so a click on a photo or a link only chooses. */
+.choice {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-small);
+
+  &:hover:has(:enabled),
+  &:has(:checked) {
+    background: var(--hover);
+  }
+
+  input {
+    width: var(--count);
+    height: var(--count);
+    margin: 0 0 0 calc(var(--space) / 2);
+    accent-color: var(--good);
+  }
+
+  input:disabled {
+    opacity: 0.35;
+  }
+}

@@ -73,20 +73,42 @@ function endOf(answer: unknown): End {
     : { state: 'unknown' };
 }
 
+/** Messages to one chat that nobody knows whether they arrived, and the notice about them. */
+type Doubt = {
+  name: string;
+  /** How many were for the chat, the known ones too. */
+  total: number;
+  keys: Set<string>;
+  /** Some of the others were refused. */
+  refused: boolean;
+  /** What was written and did not go, for the notice. */
+  unsaid: string;
+  said: string;
+};
+
+/** "2 de 3", for several messages to one chat. */
+const some = (count: number, total: number): string =>
+  total > 1 ? ` ${count} de ${total}` : '';
+
+const notSent = (
+  count: number,
+  { name, total }: Pick<Doubt, 'name' | 'total'>,
+  why: string,
+): string =>
+  total > 1
+    ? `${count} de ${total} não ${count > 1 ? 'foram encaminhadas' : 'foi encaminhada'} para ${name}: ${why}`
+    : `Não encaminhada para ${name}: ${why}`;
+
 /**
- * What one account forwards. Each chat gets an action of its own, asked once, in order; what
- * came of each is said, and one without a known end is never sent again.
+ * What one account forwards. Each message to each chat is an action of its own, asked once,
+ * in order; what came of it is said, and one without a known end is never sent again.
  */
 export class Forwarding {
   private readonly act: Act;
   private readonly call: Call;
   private readonly account: string;
   private readonly doing: Doing;
-  /** What nobody knows yet, by its key: whom it was for, and the warning on screen. */
-  private readonly doubts = new Map<
-    string,
-    { name: string; unsaid: string; said: string }
-  >();
+  private readonly doubts = new Set<Doubt>();
   private line: Promise<void> = Promise.resolve();
   private waiting = 0;
   private checking = false;
@@ -98,52 +120,93 @@ export class Forwarding {
     this.doing = doing;
   }
 
-  /** Sends the message to each chat, and after it the text, when there is one. */
-  send(source: Source, chats: readonly Recipient[], text: string): void {
+  /** Sends the messages to each chat, and after them the text, when there is one. */
+  send(
+    sources: readonly Source[],
+    chats: readonly Recipient[],
+    text: string,
+  ): void {
     this.waiting++;
     this.doing.during('Encaminhando…');
     this.line = this.line.then(async () => {
       const done: string[] = [];
       for (const { jid, title } of chats)
-        if (await this.one(source, jid, `“${title}”`, text.trim()))
+        if (await this.toOne(sources, jid, `“${title}”`, text.trim()))
           done.push(title);
       if (!--this.waiting) this.doing.during(null);
       if (done.length)
-        this.doing.confirm(`Encaminhada para ${done.join(', ')}`);
+        this.doing.confirm(
+          `${sources.length > 1 ? `${sources.length} encaminhadas` : 'Encaminhada'} para ${done.join(', ')}`,
+        );
     });
   }
 
-  private async one(
-    source: Source,
+  /** Returns whether everything was sent. */
+  private async toOne(
+    sources: readonly Source[],
     jid: string,
     name: string,
     text: string,
   ): Promise<boolean> {
-    // What was written is not lost: the warning keeps it until it is closed.
-    const unsaid = text && ` O que você escreveu não foi enviado: “${text}”`;
-    const key = newKey();
-    const end = await this.ask({ command: 'forward', key, jid, source });
-    if (end.state === 'no') {
-      this.doing.warn(`Não encaminhada para ${name}: ${end.why}${unsaid}`);
-      return false;
+    const total = sources.length;
+    const keys = new Set<string>();
+    const refused: string[] = [];
+    for (const source of sources) {
+      const key = newKey();
+      const end = await this.ask({ command: 'forward', key, jid, source });
+      if (end.state === 'no') refused.push(end.why);
+      else if (end.state === 'unknown') keys.add(key);
     }
-    if (end.state === 'unknown') {
-      const said = `Sem confirmação ao encaminhar para ${name}. Confira no celular.${unsaid}`;
-      this.doing.warn(said);
-      this.doubts.set(key, { name, unsaid, said });
-      // Its end can have been told before the failure was.
-      await this.check();
+    if (refused.length || keys.size) {
+      // What was written is not lost: the last notice keeps it until it is closed.
+      const unsaid = text && ` O que você escreveu não foi enviado: “${text}”`;
+      this.refuse(refused, { name, total }, keys.size ? '' : unsaid);
+      if (keys.size) {
+        const doubt = {
+          name,
+          total,
+          keys,
+          refused: refused.length > 0,
+          unsaid,
+          said: '',
+        };
+        this.doubts.add(doubt);
+        this.wonder(doubt);
+        // Its end can have been told before the failure was.
+        await this.check();
+      }
       return false;
     }
     if (!text) return true;
     const after = await this.ask({ command: 'send', key: newKey(), jid, text });
     if (after.state === 'done') return true;
+    const went = total > 1 ? 'Encaminhadas' : 'Encaminhada';
     this.doing.warn(
       after.state === 'no'
-        ? `Encaminhada para ${name}, mas o que você escreveu não foi: ${after.why} “${text}”`
-        : `Encaminhada para ${name}, mas sem confirmação do que você escreveu. Confira no celular.`,
+        ? `${went} para ${name}, mas o que você escreveu não foi: ${after.why} “${text}”`
+        : `${went} para ${name}, mas sem confirmação do que você escreveu. Confira no celular.`,
     );
     return false;
+  }
+
+  /** One notice for each reason. */
+  private refuse(
+    reasons: readonly string[],
+    chat: Pick<Doubt, 'name' | 'total'>,
+    unsaid: string,
+  ): void {
+    const different = [...new Set(reasons)];
+    for (const [index, why] of different.entries()) {
+      const count = reasons.filter((item) => item === why).length;
+      const last = index === different.length - 1;
+      this.doing.warn(`${notSent(count, chat, why)}${last ? unsaid : ''}`);
+    }
+  }
+
+  private wonder(doubt: Doubt): void {
+    const { name, total, keys, unsaid } = doubt;
+    doubt.said = `Sem confirmação ao encaminhar${some(keys.size, total)} para ${name}. Confira no celular.${unsaid}`;
+    this.doing.warn(doubt.said);
   }
 
   /** Asks once. */
@@ -163,23 +226,39 @@ export class Forwarding {
     if (this.checking) return;
     this.checking = true;
     try {
-      for (const [key, { name, unsaid, said }] of this.doubts) {
-        const end = endOf(
-          await this.call(this.account, { command: 'request', key }),
-        );
-        if (end.state === 'unknown') continue;
-        this.doubts.delete(key);
-        this.doing.withdraw(said);
-        if (end.state === 'no')
-          this.doing.warn(`Não encaminhada para ${name}: ${end.why}${unsaid}`);
-        else if (unsaid) this.doing.warn(`Encaminhada para ${name}.${unsaid}`);
-        else this.doing.confirm(`Encaminhada para ${name}`);
-      }
+      for (const doubt of this.doubts) await this.settle(doubt);
     } catch {
       // The next change asks again. Until then it is still not confirmed.
     } finally {
       this.checking = false;
     }
+  }
+
+  private async settle(doubt: Doubt): Promise<void> {
+    const ends = new Map<string, End>();
+    for (const key of doubt.keys) {
+      const end = endOf(
+        await this.call(this.account, { command: 'request', key }),
+      );
+      if (end.state !== 'unknown') ends.set(key, end);
+    }
+    if (!ends.size) return;
+    for (const key of ends.keys()) doubt.keys.delete(key);
+    this.doing.withdraw(doubt.said);
+    const { name, total, keys, unsaid } = doubt;
+    const refused = [...ends.values()].flatMap((end) =>
+      end.state === 'no' ? [end.why] : [],
+    );
+    doubt.refused ||= refused.length > 0;
+    this.refuse(refused, doubt, keys.size ? '' : unsaid);
+    if (keys.size) return this.wonder(doubt);
+    this.doubts.delete(doubt);
+    if (refused.length) return;
+    const done = doubt.refused
+      ? `As outras foram encaminhadas para ${name}`
+      : `Encaminhada${total > 1 ? 's' : ''} para ${name}`;
+    if (unsaid) this.doing.warn(`${done}.${unsaid}`);
+    else this.doing.confirm(done);
   }
 }
 

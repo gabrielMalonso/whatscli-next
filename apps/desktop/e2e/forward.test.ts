@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
 import {
   chooseAccount,
+  draft,
   fits,
   inConversation,
   openChat,
@@ -20,6 +21,8 @@ const marmota = '12025550104@s.whatsapp.net';
 async function forward(page: Page, text: string) {
   await page.rightClick(await wordsOf(page, text));
   await page.click('menuitem', 'Encaminhar');
+  await page.see('1 selecionada');
+  await page.click('button', 'Encaminhar');
   return page.find('dialog', title);
 }
 
@@ -40,6 +43,10 @@ scenario(
     await page.click('checkbox', /^Dona Marmota/, dialog);
     await page.press('Escape');
     await page.gone('dialog', title);
+    // The choice is still there, until Escape ends it too.
+    await page.see('1 selecionada');
+    await page.press('Escape');
+    await page.find('textbox', 'Mensagem');
     assert.deepEqual(account.actions, []);
 
     dialog = await forward(page, 'O mapa está na gaveta');
@@ -188,6 +195,43 @@ scenario(
       ['forward', '12025550190@s.whatsapp.net', undefined],
     ]);
     assert.deepEqual(first.actions, []);
+  },
+  { actions: ['forward'] },
+);
+
+scenario(
+  'several messages go in the order of the conversation, not in that of the clicks',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    for (const text of ['Primeira', 'Segunda', 'Terceira']) {
+      await account.receive('Capitão', text);
+      await seesLast(page, text);
+    }
+    await page.type('rascunho');
+    await page.rightClick(await wordsOf(page, 'Terceira'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('checkbox', 'Selecionar: Segunda');
+    await page.click('checkbox', /^Selecionar: Primeira/);
+    await page.see('3 selecionadas');
+    await page.click('checkbox', 'Selecionar: Segunda');
+    await page.see('2 selecionadas');
+    await fits(page);
+    await page.click('button', 'Encaminhar');
+    const dialog = await page.find('dialog', 'Encaminhar mensagens para');
+    await page.click('checkbox', /^Dona Marmota/, dialog);
+    await page.click('button', 'Enviar', dialog);
+    await page.see('2 encaminhadas para Dona Marmota');
+    assert.deepEqual(actions(account), [
+      ['forward', marmota, undefined],
+      ['forward', marmota, undefined],
+    ]);
+    await openChat(page, 'Dona Marmota');
+    await seesLast(page, 'Terceira');
+    // What was being written came back with the text box.
+    await openChat(page, 'Capitão Cenoura');
+    await until('the draft', async () => (await draft(page)) === 'rascunho');
   },
   { actions: ['forward'] },
 );

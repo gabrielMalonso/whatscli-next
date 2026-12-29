@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { MenuPlace } from '../actions/Menu.tsx';
+import { Choice } from '../forward/Select.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
@@ -144,6 +145,9 @@ type RowProps = {
   reacting: string | null;
   /** Opens the menu of the message there. */
   onMenu: (message: Message, at: MenuPlace) => void;
+  /** Whether it is chosen, or null while nothing is being chosen. */
+  chosen: boolean | null;
+  onChoose: (message: Message) => void;
 };
 
 /** Drawn again only when its own message, names or sender change. */
@@ -165,6 +169,13 @@ export const Row = memo(function Row(props: RowProps) {
       data-key={props.id}
       onAnimationEnd={target ? props.onLanded : undefined}
     >
+      {props.chosen !== null && message && (
+        <Choice
+          message={message}
+          chosen={props.chosen}
+          onChoose={props.onChoose}
+        />
+      )}
       {day && <h3 className="day">{day}</h3>}
       {message ? (
         <div
