@@ -1,0 +1,263 @@
+import { activeIn, chatKey, moved } from './model.ts';
+import type { Filter, Item, ListModel, Opened } from './model.ts';
+
+type Row = Extract<Item, { type: 'chat' | 'found' }>;
+/** Where a row came from: the list of its account, and its place there. */
+type Origin = { model: ListModel; index: number; key: string };
+
+const isRow = (item: Item): item is Row =>
+  item.type === 'chat' || item.type === 'found';
+const timeOf = (row: Row): number =>
+  (row.type === 'chat' ? row.chat.timestamp : row.found.brief.timestamp) ??
+  -Infinity;
+
+/**
+ * The lists of several accounts as one, newest first. Each account keeps a list of its own,
+ * with its own reads, names and failures: here they are only shown in one order, and a chat or
+ * person is never joined with one of another account.
+ */
+export class AllChats {
+  filter: Filter = 'all';
+  query = '';
+  opened: Opened | null = null;
+  cursor: string | null = null;
+  scroll = 0;
+  place = 0;
+
+  private readonly models: ReadonlyMap<string, ListModel>;
+  private readonly listeners = new Set<() => void>();
+  private version = 0;
+  private viewers = 0;
+  private scrollBefore = 0;
+  /** What `built` was built from. */
+  private sources: readonly (readonly Item[])[] = [];
+  private built: readonly Item[] = [];
+  private origins: readonly (Origin | null)[] = [];
+
+  constructor(models: ReadonlyMap<string, ListModel>) {
+    this.models = models;
+    for (const model of models.values()) model.subscribe(this.emit);
+  }
+
+  /** The part of the list that is of one account. */
+  of(account: string): ListModel | undefined {
+    return this.models.get(account);
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  readonly snapshot = (): number => this.version;
+  readonly openedSnapshot = (): Opened | null => this.opened;
+
+  private readonly emit = (): void => {
+    this.version++;
+    for (const listener of this.listeners) listener();
+  };
+
+  private each(run: (model: ListModel) => void): void {
+    for (const model of this.models.values()) run(model);
+  }
+
+  readonly show = (): (() => void) => {
+    this.viewers++;
+    this.place++;
+    const stops = [...this.models.values()].map((model) => model.show());
+    this.emit();
+    return () => {
+      if (!--this.viewers && this.query) this.search('');
+      for (const stop of stops) stop();
+    };
+  };
+
+  readonly refreshDay = (): void => this.each((model) => model.refreshDay());
+
+  scrolled(to: number): void {
+    this.scroll = to;
+  }
+
+  private go(scroll: number): void {
+    this.cursor = null;
+    this.scroll = scroll;
+    this.place++;
+    this.emit();
+  }
+
+  choose(filter: Filter): void {
+    if (this.query) this.search('');
+    this.filter = filter;
+    this.each((model) => model.choose(filter));
+    this.go(0);
+  }
+
+  get searchText(): string {
+    return this.query.trim();
+  }
+
+  search(query: string): void {
+    const before = this.searchText;
+    this.query = query;
+    const wanted = this.searchText;
+    if (!before && wanted) this.scrollBefore = this.scroll;
+    this.each((model) => model.search(query));
+    if (wanted === before) this.emit();
+    else this.go(wanted ? 0 : this.scrollBefore);
+  }
+
+  retry(): void {
+    this.each((model) => {
+      if (model.problem) model.retry();
+    });
+  }
+
+  get items(): readonly Item[] {
+    const sources = [...this.models.values()].map(({ items }) => items);
+    if (
+      sources.length !== this.sources.length ||
+      sources.some((items, index) => items !== this.sources[index])
+    ) {
+      this.sources = sources;
+      this.build();
+    }
+    return this.built;
+  }
+
+  private build(): void {
+    const all = [...this.models].flatMap(([account, model]) =>
+      model.items.map((item, index) => ({ account, model, index, item })),
+    );
+    const built: Item[] = [];
+    const origins: (Origin | null)[] = [];
+    const add = (type: Row['type'], section: string) => {
+      const heading = all.find(({ item }) => item.key === `heading:${section}`);
+      if (heading) {
+        built.push(heading.item);
+        origins.push(null);
+      }
+      const rows = this.merged(type);
+      for (const { row, origin } of rows) {
+        built.push(row);
+        origins.push(origin);
+      }
+      // One account can have nothing, or still be reading, with rows of another on screen.
+      const notes = all.flatMap(({ item }) =>
+        item.type === 'note' && item.key === `note:${section}` ? [item] : [],
+      );
+      const note =
+        notes.find(({ waiting }) => waiting) ?? (rows.length ? null : notes[0]);
+      if (note) {
+        built.push(note);
+        origins.push(null);
+      }
+    };
+    add('chat', 'chats');
+    add('found', 'found');
+    this.built = built;
+    this.origins = origins;
+  }
+
+  /** The rows of every account, newest first. Those of one account keep its own order. */
+  private merged(type: Row['type']): { row: Row; origin: Origin }[] {
+    const queues = [...this.models].map(([account, model]) => ({
+      next: 0,
+      rows: model.items.flatMap((item, index) =>
+        isRow(item) && item.type === type
+          ? [
+              {
+                row: {
+                  ...item,
+                  account,
+                  key:
+                    item.type === 'chat'
+                      ? chatKey(item.chat.jid, account)
+                      : `${account}:${item.key}`,
+                },
+                origin: { model, index, key: item.key },
+              },
+            ]
+          : [],
+      ),
+    }));
+    const merged: { row: Row; origin: Origin }[] = [];
+    for (;;) {
+      let first: (typeof queues)[number] | null = null;
+      for (const queue of queues) {
+        const head = queue.rows[queue.next];
+        if (
+          head &&
+          (!first || timeOf(head.row) > timeOf(first.rows[first.next]!.row))
+        )
+          first = queue;
+      }
+      if (!first) return merged;
+      merged.push(first.rows[first.next++]!);
+    }
+  }
+
+  /**
+   * What the screen shows. Each account gets its own part, which has no gaps, or the place where
+   * it would continue, so that it reads as far as the screen needs.
+   */
+  look(first: number, end: number): void {
+    // Up to date before `origins` is read.
+    void this.items;
+    const parts = new Map<ListModel, [first: number | null, end: number]>();
+    for (const [at, origin] of this.origins.slice(0, end).entries()) {
+      if (!origin) continue;
+      const from = parts.get(origin.model)?.[0] ?? null;
+      parts.set(origin.model, [
+        from ?? (at >= first ? origin.index : null),
+        origin.index + 1,
+      ]);
+    }
+    this.each((model) => {
+      const [from, to] = parts.get(model) ?? [null, 0];
+      model.look(from ?? to, to);
+    });
+  }
+
+  pick(key: string): void {
+    const index = this.items.findIndex((item) => item.key === key);
+    const [item, origin] = [this.built[index], this.origins[index]];
+    if (!item || !isRow(item) || !origin) return;
+    origin.model.pick(origin.key);
+    this.open(item.account!, origin.model);
+    this.cursor = key;
+    this.emit();
+  }
+
+  /** Opens a chat of one account at its newest messages. */
+  openChat(account: string, jid: string): void {
+    const model = this.models.get(account);
+    if (!model) return;
+    model.openChat(jid);
+    this.open(account, model);
+    this.cursor = null;
+    this.emit();
+  }
+
+  private open(account: string, { opened }: ListModel): void {
+    const before = this.opened;
+    if (
+      !opened ||
+      (before?.account === account &&
+        before.jid === opened.jid &&
+        before.turn === opened.turn)
+    )
+      return;
+    this.opened = { ...opened, account };
+  }
+
+  get active(): number {
+    return activeIn(this);
+  }
+
+  move(steps: number): number {
+    const to = moved(this, steps);
+    if (to < 0) return to;
+    this.cursor = this.items[to]!.key;
+    this.emit();
+    return to;
+  }
+}
