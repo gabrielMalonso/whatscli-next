@@ -7,7 +7,8 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { RefObject } from 'react';
+import type { MouseEvent, RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
@@ -17,6 +18,9 @@ import { quickEmoji, reactable, sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
+import { Icon } from '../list/icons.tsx';
+import { Panel, detailsName } from '../panel/Panel.tsx';
+import type { PanelKind } from '../panel/Panel.tsx';
 import { Composer } from './Composer.tsx';
 import { MediaScene } from '../media/Media.tsx';
 import { Histories } from './history.ts';
@@ -29,7 +33,7 @@ import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
 import { PeopleContext } from './Text.tsx';
 import type { ChatAddress } from './address.ts';
-import { clickedAround } from './typing.ts';
+import { clickedAround, giveBack } from './typing.ts';
 import { quotable, withOutgoing } from './writing.ts';
 import type { Writing } from './writing.ts';
 import './conversation.css';
@@ -335,6 +339,21 @@ function Open({
     : phone !== title
       ? phone
       : null;
+  const [panel, setPanel] = useState<PanelKind | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const closePanel = useCallback(() => {
+    // The conversation is on screen again before its box gets the keyboard.
+    flushSync(() => setPanel(null));
+    giveBack(box);
+  }, [box]);
+  const onHeader = (event: MouseEvent) => {
+    const button =
+      event.target instanceof Element && event.target.closest('button');
+    // Its own, or a number being selected.
+    if (button && !button.matches('.about')) return;
+    if (!button && getSelection()?.isCollapsed === false) return;
+    setPanel('details');
+  };
   const delay = late(account);
   const strip =
     delay ??
@@ -342,106 +361,138 @@ function Open({
       ? 'Procurando a mensagem na conversa…'
       : view.notice);
   return (
-    <section
-      className="conversation"
-      aria-label={title}
-      onMouseDownCapture={() => {
-        selected.current = readSelected();
-      }}
-      onClick={(event) =>
-        clickedAround(box, event.target, () => scroller.current?.toEnd())
-      }
-    >
-      <header>
-        <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />
-        <div className="who">
-          <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
-            <bdi>{title}</bdi>
-          </h2>
-          <div className="more-of-it">
-            {detail && <span className="detail">{detail}</span>}
-            {view.chat?.archived && <span className="detail">arquivada</span>}
-            {view.loaded && !people.agentsKnown && (
-              <span
-                className="detail long"
-                title="Ainda não se sabe quais mensagens são de agentes"
-              >
-                ainda não se sabe quais mensagens são de agentes
-              </span>
+    <div className="split">
+      <section
+        ref={section}
+        className="conversation"
+        aria-label={title}
+        onMouseDownCapture={() => {
+          selected.current = readSelected();
+        }}
+        onClick={(event) =>
+          clickedAround(box, event.target, () => scroller.current?.toEnd())
+        }
+      >
+        <header onClick={onHeader}>
+          <Avatar jid={jid} name={title === unnamed(jid) ? null : title} />
+          <div className="who">
+            <h2 className={title === unnamed(jid) ? 'unnamed' : undefined}>
+              <button type="button" className="about" title={detailsName(jid)}>
+                <bdi>{title}</bdi>
+              </button>
+            </h2>
+            <div className="more-of-it">
+              {detail && <span className="detail">{detail}</span>}
+              {view.chat?.archived && <span className="detail">arquivada</span>}
+              {view.loaded && !people.agentsKnown && (
+                <span
+                  className="detail long"
+                  title="Ainda não se sabe quais mensagens são de agentes"
+                >
+                  ainda não se sabe quais mensagens são de agentes
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="find"
+            aria-label="Buscar na conversa"
+            title="Buscar na conversa"
+            onClick={() => setPanel('search')}
+          >
+            <Icon name="search" />
+          </button>
+        </header>
+        {strip && (
+          <div className="strip" role="status">
+            <span>{strip}</span>
+            {delay && account.command && <code>{account.command}</code>}
+            {strip === view.notice && (
+              <button type="button" onClick={history.dismiss}>
+                Fechar
+              </button>
             )}
           </div>
-        </div>
-      </header>
-      {strip && (
-        <div className="strip" role="status">
-          <span>{strip}</span>
-          {delay && account.command && <code>{account.command}</code>}
-          {strip === view.notice && (
-            <button type="button" onClick={history.dismiss}>
-              Fechar
+        )}
+        {connected && view.problem && (
+          <div className="strip" role="alert">
+            <span>{view.problem}</span>
+            <button type="button" onClick={() => void history.refresh()}>
+              Tentar de novo
             </button>
-          )}
-        </div>
-      )}
-      {connected && view.problem && (
-        <div className="strip" role="alert">
-          <span>{view.problem}</span>
-          <button type="button" onClick={() => void history.refresh()}>
-            Tentar de novo
-          </button>
-        </div>
-      )}
-      {view.loaded ? (
-        <MediaScene
-          account={id}
-          history={history}
-          connected={connected}
-          shown={shown}
-          onCopy={onCopy}
-        >
-          <Scroller
-            ref={scroller}
-            items={items}
-            target={view.target}
-            hasOlder={view.hasOlder}
-            top={
-              <p className="top">
-                {view.hasOlder
-                  ? connected &&
-                    !view.problem &&
-                    'Carregando mensagens mais antigas…'
-                  : items.length
-                    ? 'Não há mensagens mais antigas guardadas.'
-                    : 'Nenhuma mensagem guardada nesta conversa.'}
-              </p>
-            }
-            row={row}
-            onOlder={history.older}
-            place={history.place}
-            onPlace={history.keep}
-            onRows={onRows}
+          </div>
+        )}
+        {view.loaded ? (
+          <MediaScene
+            account={id}
+            history={history}
+            connected={connected}
+            shown={shown}
+            onCopy={onCopy}
+          >
+            <Scroller
+              ref={scroller}
+              items={items}
+              target={view.target}
+              hasOlder={view.hasOlder}
+              top={
+                <p className="top">
+                  {view.hasOlder
+                    ? connected &&
+                      !view.problem &&
+                      'Carregando mensagens mais antigas…'
+                    : items.length
+                      ? 'Não há mensagens mais antigas guardadas.'
+                      : 'Nenhuma mensagem guardada nesta conversa.'}
+                </p>
+              }
+              row={row}
+              onOlder={history.older}
+              place={history.place}
+              onPlace={history.keep}
+              onRows={onRows}
+            />
+          </MediaScene>
+        ) : (
+          <p className="top">
+            {connected && !view.problem && 'Carregando as mensagens…'}
+          </p>
+        )}
+        <Composer
+          writing={writing}
+          jid={jid}
+          box={box}
+          authorOf={authorOf}
+          onSend={onSend}
+        />
+        {menu && (
+          <Menu
+            label="Mensagem"
+            items={menu.items}
+            at={menu.at}
+            onClose={closeMenu}
           />
-        </MediaScene>
-      ) : (
-        <p className="top">
-          {connected && !view.problem && 'Carregando as mensagens…'}
-        </p>
-      )}
-      <Composer
-        writing={writing}
-        jid={jid}
-        box={box}
-        authorOf={authorOf}
-        onSend={onSend}
-      />
-      {menu && (
-        <Menu
-          label="Mensagem"
-          items={menu.items}
-          at={menu.at}
-          onClose={closeMenu}
+        )}
+      </section>
+      {panel && (
+        <Panel
+          kind={panel}
+          account={account}
+          people={people}
+          doing={doing}
+          jid={jid}
+          title={title}
+          onKind={setPanel}
+          onClose={closePanel}
+          onOpen={(messageId) => {
+            // Over the conversation, it would hide the message.
+            if (getComputedStyle(section.current!).visibility === 'hidden')
+              closePanel();
+            history.go(messageId);
+          }}
         />
       )}
-    </section>
+    </div>
   );
 }

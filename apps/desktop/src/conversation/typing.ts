@@ -84,3 +84,7 @@ export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
   )
     box.focus();
 }
+
+/** What had the keyboard is gone. */
+export const giveBack = (box: RefObject<HTMLTextAreaElement | null>): void =>
+  box.current?.focus({ preventScroll: true });

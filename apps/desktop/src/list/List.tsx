@@ -16,19 +16,12 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import type { Writing } from '../conversation/writing.ts';
 import { Avatar } from './Avatar.tsx';
+import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
-import type { Filter, Found, Item, ListModel } from './model.ts';
+import type { Filter, Found as FoundRow, Item, ListModel } from './model.ts';
 import type { ChatRow } from './rows.ts';
-import {
-  excerpt,
-  formatPhone,
-  listTime,
-  oneLine,
-  saidWithNames,
-} from './text.ts';
-import { spansOf } from './previews.ts';
-import type { Span } from './text.ts';
+import { formatPhone, listTime, oneLine } from './text.ts';
 import { unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
@@ -440,13 +433,6 @@ function Title({
   );
 }
 
-const Text = ({ spans }: { spans: readonly Span[] }) =>
-  spans.map(({ text, style }, index) => (
-    <span key={index} className={style}>
-      {text}
-    </span>
-  ));
-
 /** One is sent, two are delivered, two in color are read. */
 function Tick({ status }: { status: number | null }) {
   const known: Record<number, [IconName, string, string?]> = {
@@ -521,7 +507,7 @@ function Chat({
           <Tick status={line.status} />
           {line.icon && <Icon name={line.icon} />}
           <bdi>
-            <Text spans={line.text} />
+            <Spans spans={line.text} />
           </bdi>
         </span>
       )}
@@ -530,30 +516,19 @@ function Chat({
   );
 }
 
-function FoundMessage({ found, model }: { found: Found; model: ListModel }) {
+function FoundMessage({ found, model }: { found: FoundRow; model: ListModel }) {
   const { jid, brief, text, query } = found;
   const { title, named, archived } = model.chatOf(jid);
-  const name = model.people.mentioned;
-  // Looked for among the names: a cut in the middle of a mention would show its number.
-  const part = excerpt(saidWithNames(text, brief.mentions, name), query);
   return (
     <>
       <Title jid={jid} title={title} named={named} />
       <time>{listTime(brief.timestamp, model.now)}</time>
-      <span className="preview">
-        {brief.icon && <Icon name={brief.icon} />}
-        <bdi>
-          {part ? (
-            <>
-              {part.before}
-              <mark>{part.match}</mark>
-              {part.after}
-            </>
-          ) : (
-            <Text spans={spansOf(brief, name)} />
-          )}
-        </bdi>
-      </span>
+      <Found
+        brief={brief}
+        text={text}
+        query={query}
+        name={model.people.mentioned}
+      />
       {archived && (
         <span className="filed">
           <Icon name="archive" /> arquivada

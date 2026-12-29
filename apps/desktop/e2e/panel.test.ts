@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import {
+  draft,
+  openChat,
+  seesLast,
+  seesMessage,
+} from './support/conversation.ts';
+import { scenario } from './support/scenario.ts';
+
+scenario(
+  'the bar of a chat opens who it is, and a group says how many it has only with a connection',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Baronesa Abacate');
+    await page.click('button', 'Baronesa Abacate');
+    const person = await page.find('region', 'Dados do contato');
+    await page.see('+1 202 555-0102', person);
+    await page.see('Só respondo depois do chá', person);
+    await page.press('Escape');
+    await page.gone('region', 'Dados do contato');
+
+    await openChat(page, 'Clube do Balão');
+    await page.click('button', 'Clube do Balão');
+    await page.see('12 membros', await page.find('region', 'Dados do grupo'));
+    await page.click('button', 'Fechar painel');
+    await account.order('offline');
+    await page.see('sem conexão com o WhatsApp');
+    await page.click('button', 'Clube do Balão');
+    await page.see('não se sabe quantos membros tem');
+  },
+);
+
+scenario(
+  'a search in a chat finds only what is in it, and goes to the message',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await page.resize(1300, 800);
+    await account.receive('Capitão', 'O farol azul apagou');
+    for (let count = 0; count < 130; count++)
+      await account.receive('Capitão', 'Outro assunto');
+    await account.receive('Dona', 'O farol verde acendeu');
+    await openChat(page, 'Capitão Cenoura');
+    await seesLast(page, 'Outro assunto');
+    await page.type('Rascunho');
+    await page.click('button', 'Buscar na conversa');
+    const panel = await page.find('region', 'Buscar na conversa');
+    await page.type('FAROL azul');
+    await page.click('button', /O farol azul apagou/, panel);
+    await seesMessage(page, 'O farol azul apagou');
+    assert.equal(await page.sees('O farol verde', panel), false);
+    assert.equal(await draft(page), 'Rascunho');
+
+    // Without room for both, the message is what stays.
+    await page.click('button', 'Limpar busca');
+    await page.type('Outro assunto');
+    await page.resize(900, 800);
+    await page.click('button', /Outro assunto/, panel);
+    await page.gone('region', 'Buscar na conversa');
+    await seesMessage(page, 'Outro assunto');
+  },
+);
