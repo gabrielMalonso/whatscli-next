@@ -217,8 +217,10 @@ function Playing({
       disableRemotePlayback
       controlsList="nodownload noremoteplayback"
       onLoadedMetadata={(event) => {
+        // Only ahead: WebKit can tell this when it already plays, and it would go back.
         const video = event.currentTarget;
-        video.currentTime = timeRef.current;
+        if (timeRef.current > video.currentTime)
+          video.currentTime = timeRef.current;
         onSize({ width: video.videoWidth, height: video.videoHeight });
       }}
       onTimeUpdate={(event) => {
