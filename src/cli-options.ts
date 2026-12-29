@@ -41,6 +41,7 @@ const optionSpec = {
   'from-me': { type: 'string' },
   emoji: { type: 'string' },
   remove: { type: 'boolean' },
+  members: { type: 'boolean' },
   query: { type: 'string' },
   'quote-id': { type: 'string' },
   'quote-from-me': { type: 'string' },

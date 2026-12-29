@@ -161,10 +161,17 @@ export function commandOf(
       break;
     }
     case 'chat':
-    case 'group':
     case 'contact':
       only('jid');
       command = { command: action, jid: jid() };
+      break;
+    case 'group':
+      only('jid', 'members');
+      command = {
+        command: action,
+        jid: jid(),
+        ...(values.members ? { members: true as const } : {}),
+      };
       break;
     case 'contacts':
       only('query', 'limit', 'offset');

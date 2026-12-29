@@ -40,7 +40,8 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`request`** of a message starred by a client of the socket: `operation: {kind: "star", jid, target, value}`, `messageId: null`, `target`, as in `react`, and `appStateResponse` and `patchJid` as a mark has.
 - **`request`** of a message pinned in its chat by a client of the socket: `operation: {kind: "pin-message", jid, target, value, duration, at}`, without `duration` for an unpin, and `target`, as in `react`.
 - **`request`** of a file sent by a client of the socket: `operation: {kind: "send-media", jid, media, mime, caption, bytes, sha256}` with `fileName`, `gif` and `quote` when given; `notSent: "upload-failed"` only when the message [certainly never left](sending.md#durable-keys-evidence-and-retries).
-- **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
+- **`group`**: `data` unchanged, with [its members](history.md#a-group-group) only with `--members`; their `contact.labels` omit `observedAt`, `source`, and own `jid`.
+- **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `pair`, `observability`): `data` unchanged.
 
 ### `media`
 

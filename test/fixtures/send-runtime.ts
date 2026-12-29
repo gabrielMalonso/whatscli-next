@@ -58,7 +58,14 @@ export function fixture(
     group?: {
       isCommunityAnnounce?: boolean;
       restrict?: boolean;
-      participants?: { id: string; admin: string | null }[];
+      subject?: string;
+      desc?: string;
+      participants?: {
+        id: string;
+        admin: string | null;
+        lid?: string;
+        phoneNumber?: string;
+      }[];
     } | null;
     send?: (messageId: string) => Promise<void> | void;
     onRoute?: () => unknown;

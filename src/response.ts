@@ -376,6 +376,12 @@ export function formatResponse(
     case 'contact':
       data = compactContact(data, response.source);
       break;
+    case 'group': {
+      const group = record(data);
+      if (Array.isArray(group?.members))
+        data = { ...group, members: group.members.map(compactContactResult) };
+      break;
+    }
     case 'contacts':
       if (Array.isArray(data)) data = data.map(compactContactResult);
       break;

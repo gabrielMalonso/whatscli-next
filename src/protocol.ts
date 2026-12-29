@@ -110,7 +110,8 @@ export type Command =
   | { command: 'starred'; jid?: string; limit: number; offset: number }
   /** Over the socket only: the messages pinned in a chat, for everyone in it. */
   | { command: 'pinned-messages'; jid: string }
-  | { command: 'group'; jid: string }
+  /** `members` also tells who is in it. */
+  | { command: 'group'; jid: string; members?: true }
   | { command: 'events'; after: number; tail?: number; kind?: string }
   | { command: 'request'; key: string }
   | { command: 'backup'; path: string; withMedia?: boolean }
@@ -452,7 +453,13 @@ export function parseCommand(value: Record<string, unknown>): Command {
           'INVALID_ARGUMENT',
           'group requires an exact group JID',
         );
-      return { command: value.command, jid };
+      if (value.members !== undefined && value.members !== true)
+        throw new CommandError('INVALID_ARGUMENT', 'members must be true');
+      return {
+        command: value.command,
+        jid,
+        ...(value.members ? { members: true as const } : {}),
+      };
     }
     case 'events': {
       const tail =
