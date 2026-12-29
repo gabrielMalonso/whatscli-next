@@ -310,6 +310,16 @@ export class Page {
     });
   }
 
+  /** Puts the pointer over an element. */
+  async hover(over: Element): Promise<void> {
+    await this.act({
+      type: 'pointer',
+      id: 'mouse',
+      parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over }],
+    });
+  }
+
   /** Clicks a place of the window, whatever is there. */
   async clickAt(x: number, y: number): Promise<void> {
     await this.act({
