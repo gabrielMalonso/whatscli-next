@@ -89,6 +89,15 @@ test('the read receipts of an account follow its changes, and unknown is not off
   assert.equal(await told({}), null);
 });
 
+test('the count of unread chats does not wait for the status', async () => {
+  const { asked, accounts, counts, status } = setup();
+  status.data = new Promise(() => {});
+  accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });
+  asked[0]!.answer(chats(3));
+  await settle();
+  assert.deepEqual(counts(), [3]);
+});
+
 test('changes during a read cause one more read', async () => {
   const { asked, accounts, counts } = setup();
   accounts.receive({ type: 'accounts', accounts: [state('1')], muted: [] });

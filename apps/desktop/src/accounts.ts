@@ -114,22 +114,23 @@ export class Accounts {
       return;
     }
     this.reading.set(account, false);
+    const tell = (change: Partial<AccountView>) => {
+      // An answer from before a disconnection says nothing about now.
+      if (this.find(account)?.status === 'connected')
+        this.update(account, change);
+    };
     void Promise.all([
-      this.call(account, unreadQuery).then(countUnread, () => null),
+      this.call(account, unreadQuery)
+        .then(countUnread, () => null)
+        .then((unread) => tell({ unread })),
       this.call(account, { command: 'status' }).then(
-        readReceiptsIn,
-        () => undefined,
+        (status) => tell({ readReceipts: readReceiptsIn(status) }),
+        // What was known stays: a read must not show by mistake.
+        () => {},
       ),
-    ]).then(([unread, readReceipts]) => {
+    ]).then(() => {
       const again = this.reading.get(account);
       this.reading.delete(account);
-      // An answer from before a disconnection says nothing about now.
-      if (this.find(account)?.status !== 'connected') return;
-      this.update(account, {
-        unread,
-        // Without an answer, what was known stays: a read must not show by mistake.
-        ...(readReceipts !== undefined && { readReceipts }),
-      });
       if (again) this.read(account);
     });
   }
