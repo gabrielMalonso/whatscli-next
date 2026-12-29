@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import {
   findChat,
   draft,
@@ -49,6 +50,56 @@ scenario(
     assert.deepEqual(other.actions, []);
   },
   { actions: ['react'] },
+);
+
+scenario(
+  'a menu that moves takes no key or click, and leaves nothing behind',
+  async (world) => {
+    writeFileSync(world.preferences, '{ "pace": "loose" }', { mode: 0o600 });
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Vamos?');
+    await seesLast(page, 'Vamos?');
+    // The lowest one: its menu has to fit in the window with its whole size.
+    await page.rightClick(await wordsOf(page, 'Vamos?'));
+    await page.find('menuitem', 'Responder');
+    await until('the menu to be still, inside the window', () =>
+      page.run(() => {
+        const menu = document.querySelector('.menu')!;
+        const { bottom, right } = menu.getBoundingClientRect();
+        return (
+          menu.getAnimations().length === 0 &&
+          bottom <= innerHeight &&
+          right <= innerWidth
+        );
+      }),
+    );
+    // In one turn of the page, before any frame of the menu that leaves.
+    const [open, pictures] = await page.run(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      return new Promise<[number, (boolean | null)[]]>((done) => {
+        setTimeout(() =>
+          done([
+            document.querySelectorAll('.menu').length,
+            [...document.querySelectorAll<HTMLElement>('.leaving')].map(
+              ({ inert, role }) => inert && role === null,
+            ),
+          ]),
+        );
+      });
+    });
+    assert.equal(open, 0);
+    assert.deepEqual(pictures, [true]);
+    await page.type('oi');
+    assert.equal(await draft(page), 'oi');
+    await until('the picture to go', () =>
+      page.run(() => !document.querySelector('.leaving')),
+    );
+    assert.deepEqual(account.actions, []);
+  },
 );
 
 scenario(
@@ -191,9 +242,21 @@ scenario(
 
     // The same with the keyboard, which stays in the list when the chat leaves it.
     await page.click('button', 'Tudo');
-    await page.run(() =>
-      document.querySelector<HTMLElement>('#chats')!.focus(),
-    );
+    // They are there for a Tab that comes before the first frame.
+    const shown = await page.run(() => {
+      const chats = document.querySelector<HTMLElement>('#chats')!;
+      chats.focus();
+      chats.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+      );
+      return new Promise<string>((done) => {
+        setTimeout(() => {
+          const acts = document.querySelector('.reached > .acts')!;
+          done(getComputedStyle(acts).visibility);
+        });
+      });
+    });
+    assert.equal(shown, 'visible');
     await until('the arrows on the chat', async () => {
       await page.press('ArrowDown');
       return page.run(() =>

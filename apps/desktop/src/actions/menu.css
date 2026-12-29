@@ -1,4 +1,4 @@
-.menu {
+.menu-box {
   position: fixed;
   z-index: 1;
   min-width: var(--menu-width);
@@ -9,9 +9,37 @@
   background: var(--surface);
   box-shadow: var(--menu-shadow);
   white-space: nowrap;
+  animation:
+    menu-grow var(--time-menu) var(--ease),
+    menu-show calc(var(--time-menu) * 0.7) ease-out;
+
+  /* A copy of the closed one: see src/motion.ts. */
+  &.leaving {
+    pointer-events: none;
+    animation: menu-leave var(--time-gone) ease-out forwards;
+  }
 }
 
-.menu button {
+/* From the place of the click, which Floating.tsx sets as its origin. */
+@keyframes menu-grow {
+  from {
+    transform: scale(var(--grow));
+  }
+}
+
+@keyframes menu-show {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes menu-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+.menu-box button {
   display: flex;
   gap: calc(var(--space) * 1.5);
   align-items: center;
@@ -27,21 +55,21 @@
   text-align: left;
 }
 
-.menu button:hover,
-.menu button:focus {
+.menu-box button:hover,
+.menu-box button:focus {
   background: var(--selected);
 }
 
-.menu button:focus-visible {
+.menu-box button:focus-visible {
   box-shadow: inset 0 0 0 var(--ring) var(--focus);
 }
 
-.menu .icon {
+.menu-box .icon {
   width: var(--icon-menu);
   height: var(--icon-menu);
 }
 
-.menu button small {
+.menu-box button small {
   margin-left: auto;
   padding-left: var(--space-large);
   color: var(--text-soft);
@@ -49,17 +77,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-.menu .emoji {
+.menu-box .emoji {
   display: flex;
 }
 
-.menu .emoji:not(:last-child) {
+.menu-box .emoji:not(:last-child) {
   margin-bottom: calc(var(--space) / 2);
   padding-bottom: calc(var(--space) / 2);
   border-bottom: var(--separator) solid var(--line);
 }
 
-.menu button + .apart {
+.menu-box button + .apart {
   position: relative;
   margin-top: calc(var(--space) + var(--separator));
 
@@ -71,19 +99,19 @@
   }
 }
 
-.menu .emoji button {
+.menu-box .emoji button {
   justify-content: center;
   padding: 0;
   font-size: var(--font-size-emoji);
   line-height: 1;
 }
 
-.menu [aria-checked='true'] {
+.menu-box [aria-checked='true'] {
   background: var(--chosen);
 }
 
 /* Who reacted to a message. */
-.menu h4 {
+.menu-box h4 {
   padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
   color: var(--text-soft);
   font-size: var(--font-size-small);

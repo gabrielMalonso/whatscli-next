@@ -121,7 +121,7 @@ The sound goes from the microphone to an `AudioWorklet` (`tap.js`), 20 ms at a t
 
 ## Menus
 
-The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
+The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does. A menu [grows from the click](motion.md).
 
 - **A message**: six emoji, then "Dados da mensagem" ([the panel](#the-panel)), for one of yours, "Responder", "Copiar", which copies the selected part when there is one, ["Encaminhar"](#forwarding), "Fixar" or "Desafixar", "Favoritar" or "Desfavoritar", "Editar" and, after a line, "Apagar". The order is that of WhatsApp Web. What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time. A click on the reactions of a bubble says who reacted and with what, the account first, whose line removes its own, also an emoji that the menu does not have. An encrypted reaction, as in the announcements of a community, is not there: the runtime cannot read it.

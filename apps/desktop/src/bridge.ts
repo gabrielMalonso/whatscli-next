@@ -304,6 +304,8 @@ export type PreferenceValues = {
   pattern: boolean;
   /** Lower rows in the list. */
   compact: boolean;
+  /** How things move: `[data-pace]` in the theme. */
+  pace: 'calm' | 'natural' | 'loose';
   notify: boolean;
   text: boolean;
   sound: boolean;

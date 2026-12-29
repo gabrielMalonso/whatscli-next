@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { leave } from '../motion.ts';
 import { Tint, useTint } from '../tint.tsx';
 import './menu.css';
 
@@ -29,10 +30,14 @@ export function Floating({
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = box.current!;
-    const { width, height } = element.getBoundingClientRect();
+    // Its own size: it is drawn smaller while it grows.
+    const { offsetWidth: width, offsetHeight: height, style } = element;
     const { innerWidth, innerHeight } = window;
-    element.style.left = `${Math.max(0, Math.min(at.x, innerWidth - width))}px`;
-    element.style.top = `${Math.max(0, Math.min(at.y, innerHeight - height))}px`;
+    const left = Math.max(0, Math.min(at.x, innerWidth - width));
+    const top = Math.max(0, Math.min(at.y, innerHeight - height));
+    style.left = `${left}px`;
+    style.top = `${top}px`;
+    style.transformOrigin = `${at.x - left}px ${at.y - top}px`;
     const before = document.activeElement;
     element.focus();
     return () => {
@@ -44,6 +49,10 @@ export function Floating({
         before.focus({ preventScroll: true });
     };
   }, [at]);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    return () => leave(element, 'menu-box');
+  }, []);
   useEffect(() => {
     const outside = (event: Event) => {
       if (!box.current?.contains(event.target as Node)) onClose();
@@ -65,7 +74,8 @@ export function Floating({
     <Tint color={color}>
       <div
         ref={box}
-        className="menu"
+        // Whoever asks whether a menu is open looks for `menu`, which one that leaves does not have.
+        className="menu menu-box"
         role={role}
         aria-label={label}
         tabIndex={-1}
