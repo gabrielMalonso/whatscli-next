@@ -1,11 +1,11 @@
-/* Over the list and the conversation, in the same two places. */
+/* Over the list and the conversation. */
 .settings {
   /* Also over what is placed in what is behind. */
   position: relative;
   z-index: 1;
   grid-area: 1 / 2;
   display: grid;
-  grid-template-columns: var(--list-width) minmax(0, 1fr);
+  grid-template-columns: var(--sections-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: auto;
   max-width: none;
@@ -99,8 +99,7 @@
     /* Its name begins where the column below does, and all of it can still drag the window. */
     > header,
     > .problem {
-      padding: 0
-        max(var(--space-large), calc((100% - var(--reading-width)) / 2));
+      padding: 0 max(var(--space-page), calc((100% - var(--page-width)) / 2));
     }
   }
 
@@ -131,7 +130,7 @@
     border: 0;
     border-radius: var(--radius-row);
     background: none;
-    color: inherit;
+    color: var(--text-soft);
     font: inherit;
     text-align: start;
   }
@@ -142,14 +141,16 @@
 
   nav button[aria-current='true'] {
     background: var(--opened);
+    color: var(--text);
   }
 
   nav .icon {
-    color: var(--text-soft);
+    width: var(--icon-menu);
+    height: var(--icon-menu);
   }
 
   .body {
-    padding: var(--space-large) var(--space-large) var(--space-page);
+    padding: calc(1.5 * var(--space-large)) var(--space-page) var(--space-page);
   }
 
   /* It has the keyboard as it opens, and shows that by scrolling. */
@@ -158,59 +159,55 @@
   }
 
   .body > * {
-    max-width: var(--reading-width);
+    max-width: var(--page-width);
     margin-right: auto;
     margin-left: auto;
   }
 
   h3 {
-    padding: var(--space-large) 0 var(--space);
+    padding: var(--space-page) 0 calc(var(--space) * 1.25);
     color: var(--text-soft);
     font-size: var(--font-size-small);
     font-weight: var(--font-weight-strong);
   }
 
-  .box + .box {
-    margin-top: var(--space-large);
+  .body > h3:first-child,
+  .body > :first-child > h3:first-child {
+    padding-top: 0;
   }
 
   .option {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space) var(--space-large);
+    gap: var(--space) calc(var(--space) * 1.75);
     align-items: center;
-    min-height: var(--writing);
-    padding: var(--space) 0;
-  }
-
-  .option + .option {
-    border-top: var(--separator) solid var(--line);
+    min-height: calc(var(--control) + var(--space));
+    padding: calc(var(--space) / 2) 0;
   }
 
   .option > .icon {
+    width: var(--icon-menu);
+    height: var(--icon-menu);
     color: var(--text-soft);
   }
 
+  /* A word is never broken for what is beside it, which goes below. */
   .named {
     flex: 1;
-    overflow-wrap: anywhere;
+
+    ~ * {
+      margin-left: auto;
+    }
   }
 
-  /* On a line of its own only when it does not fit beside. */
-  .option:has(> .avatar) .named {
-    min-width: 0;
+  /* What another option turned off. */
+  .dimmed,
+  .quiet[inert] {
+    opacity: 0.4;
   }
 
-  .avatar {
-    width: var(--avatar-small);
-    height: var(--avatar-small);
-  }
-
-  .option > .tile {
-    width: var(--chip);
-    height: var(--chip);
-    padding: 0;
-    font-size: var(--font-size-small);
+  .dimmed .quiet {
+    opacity: 1;
   }
 
   .aside {
@@ -232,10 +229,6 @@
     margin-left: auto;
   }
 
-  .box + .problem {
-    margin-top: var(--space);
-  }
-
   /* The same as the switch of a phone: the mark goes to the side that is on. */
   [role='switch'] {
     display: flex;
@@ -255,36 +248,45 @@
     height: 100%;
     aspect-ratio: 1;
     border-radius: var(--radius-small);
-    background: var(--text);
+    background: var(--knob);
+    box-shadow: var(--knob-shadow);
+    transition: transform var(--time-menu) var(--ease-pop);
   }
 
   [role='switch']:checked {
-    justify-content: flex-end;
     background: var(--main);
   }
 
-  [role='switch']:disabled,
-  select:disabled {
-    opacity: 0.4;
+  /* As far as it can go, so that it is seen to go there. */
+  [role='switch']:checked::before {
+    transform: translateX(
+      calc(var(--control) - var(--ring) - var(--icon) * 1.5)
+    );
   }
 
-  input:focus-visible,
-  select:focus-visible {
+  /* Not `:focus-visible`, which WebKitGTK forgets after an arrow among some choices. With the mouse
+     this has no color. */
+  input:focus,
+  select:focus,
+  .grip:focus {
     outline: var(--ring) solid var(--focus);
     outline-offset: var(--ring);
   }
 
+  /* A choice that is only seen: the ring around it has the color of the page inside. */
+  .colors,
+  .grounds,
+  .cards {
+    --between: var(--background);
+  }
+
   .colors {
-    display: grid;
-    grid-template-columns: repeat(7, auto);
-    gap: calc(var(--space) * 1.5);
+    display: flex;
+    justify-content: space-between;
   }
 
-  .colors:has(> .follows) {
-    grid-template-columns: repeat(8, auto);
-  }
-
-  .colors input {
+  .colors input,
+  .grounds input {
     width: calc(var(--icon) * 1.5);
     height: calc(var(--icon) * 1.5);
     margin: 0;
@@ -295,56 +297,130 @@
 
   .colors input:checked {
     box-shadow:
-      0 0 0 var(--ring) var(--background),
+      0 0 0 var(--ring) var(--between),
       0 0 0 calc(2 * var(--ring)) currentcolor;
   }
 
-  /* A long name of a microphone does not make the page wider. */
-  .option select {
-    max-width: 60%;
+  .grounds {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: calc(var(--space) * 1.25);
   }
 
-  .level {
-    display: flex;
-    flex: 2;
-    gap: calc(var(--ring) * 1.5);
-    height: var(--icon);
+  .grounds input {
+    width: 100%;
+    height: var(--control);
+    border-radius: var(--radius-inside);
+    background: var(--background);
+    box-shadow: 0 0 0 var(--separator) var(--line-strong);
   }
 
-  .level span {
-    flex: 1;
-    border-radius: var(--radius-mark);
-    background: var(--selected);
+  .grounds input:checked,
+  .cards input:checked + .card {
+    box-shadow:
+      0 0 0 var(--ring) var(--between),
+      0 0 0 calc(2 * var(--ring)) var(--main-text);
   }
 
-  .level .lit {
-    background: var(--main);
-  }
+  .cards {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: calc(var(--space) * 1.5);
 
-  /* The colors go below the name before they break it. */
-  .tile + .named {
-    flex-basis: calc(3 * var(--control));
+    label {
+      position: relative;
+      display: grid;
+      gap: var(--space);
+      color: var(--text-soft);
+      text-align: center;
+    }
 
-    + .colors {
-      margin-left: auto;
+    label:has(:checked) {
+      color: var(--text);
+    }
+
+    input:focus + .card {
+      outline: var(--ring) solid var(--focus);
+      outline-offset: calc(2 * var(--ring));
     }
   }
 
-  /* What is behind everything, with a message over it: each has the colors of the theme for it. */
-  .colors [data-background] {
-    border: var(--separator) solid var(--line-strong);
-    background: linear-gradient(
-      135deg,
-      var(--background) 50%,
-      var(--incoming) 50%
-    );
-    color: var(--text);
+  .card {
+    display: grid;
+    align-items: center;
+    height: calc(2 * var(--control) + var(--space) / 2);
+    border-radius: var(--radius-medium);
+    box-shadow: 0 0 0 var(--separator) var(--line-strong);
+    overflow: hidden;
   }
 
-  /* The same as all the accounts: their sign, in their color. Beside both lines of the others. */
+  /* A few rows of the list, without words. */
+  .rows-of {
+    display: grid;
+    gap: calc(var(--space) * 1.25);
+    padding: 0 calc(var(--space) * 1.5);
+
+    > span {
+      display: flex;
+      gap: var(--space);
+      align-items: center;
+    }
+
+    > span > span {
+      display: grid;
+      flex: 1;
+      gap: calc(var(--space) / 2);
+    }
+
+    i {
+      width: var(--icon);
+      height: var(--icon);
+      border-radius: var(--radius-paper);
+      background: var(--line-strong);
+    }
+
+    u {
+      height: calc(var(--space) * 0.75);
+      border-radius: var(--radius-mark);
+      background: var(--line-strong);
+    }
+
+    u + u {
+      width: 60%;
+      background: var(--selected);
+    }
+
+    /* Lower ones, and so more of them. */
+    &:has(> :nth-child(3)) {
+      gap: calc(var(--space) * 0.75);
+
+      i {
+        width: calc(var(--space) * 1.5);
+        height: calc(var(--space) * 1.5);
+      }
+    }
+  }
+
+  .hops {
+    width: calc(var(--control) + var(--space) * 1.5);
+
+    i {
+      display: block;
+      width: calc(var(--space) * 2.5);
+      height: calc(var(--space) * 2.5);
+      border-radius: var(--radius-small);
+      background: var(--main-text);
+    }
+
+    .hop {
+      animation: settings-hop var(--time-words) var(--ease-words) 2 alternate;
+    }
+  }
+
+  /* The same as all the accounts: their sign, in their color. */
   .follows {
     display: grid;
-    grid-row: 1 / 3;
 
     > * {
       grid-area: 1 / 1;
@@ -380,16 +456,18 @@
   }
 
   .either label:has(:checked) {
-    background: var(--selected);
+    background: var(--background);
+    box-shadow: 0 0 0 var(--separator) var(--line);
     color: var(--text);
   }
 
-  .either label:has(:focus-visible) {
+  .either label:has(:focus) {
     outline: var(--ring) solid var(--focus);
   }
 
   /* The whole label is the choice, for the mouse too. */
-  .either input {
+  .either input,
+  .cards input {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -398,25 +476,15 @@
     opacity: 0;
   }
 
-  .hours {
-    display: flex;
-    gap: calc(var(--space) / 2);
-    align-items: center;
-    color: var(--text-soft);
-  }
-
   select,
-  .option button {
+  .under button,
+  .option button:not(.only-icon) {
     padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
     border: var(--separator) solid var(--line);
     border-radius: var(--radius-small);
     background: var(--surface);
     color: var(--text);
     font: inherit;
-  }
-
-  .option button:hover {
-    background: var(--hover);
   }
 
   .option .only-icon {
@@ -447,71 +515,57 @@
     }
   }
 
-  .option .main {
+  .option button.main {
     border-color: transparent;
     background: var(--main);
     color: var(--on-main);
     font-weight: var(--font-weight-strong);
   }
 
-  .option .main:hover {
+  .option button.main:hover {
     background: var(--main-over);
   }
 
-  .key .named {
-    flex: none;
+  /* In the place of what an option does. Always as high, whatever is in it. */
+  .stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: calc(var(--space) * 13);
+    margin-bottom: calc(var(--space) * 1.25);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-row);
+    overflow: hidden;
   }
 
-  .key input {
-    flex: 1;
-    min-width: 0;
-    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-small);
-    background: var(--background);
-    color: inherit;
-    font: inherit;
+  .shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-page);
+  }
+
+  .shortcuts .option {
+    gap: var(--space);
   }
 
   .keys {
     display: flex;
-    flex-wrap: wrap;
     gap: calc(var(--space) / 2);
   }
 
   kbd {
-    padding: 0 var(--space);
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--chip);
+    height: var(--chip);
+    padding: 0 var(--space) var(--ring);
     border-radius: var(--radius-small);
-    background: var(--selected);
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 var(--separator) var(--line),
+      inset 0 calc(-1 * var(--ring)) 0 var(--selected);
     font: var(--font-size-small) / var(--line-height) var(--font);
-  }
-
-  .sample {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space);
-    align-items: flex-start;
-    margin-bottom: var(--space-large);
-    padding: var(--space-large);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-pane);
-  }
-
-  .sample p {
-    padding: var(--bubble-top) var(--bubble-side) var(--bubble-bottom);
-    border-radius: var(--radius-medium);
-    background: var(--incoming);
-  }
-
-  .sample .own,
-  .sample .agent {
-    align-self: flex-end;
-    background: var(--own);
-  }
-
-  .sample .agent {
-    background: var(--background);
-    box-shadow: inset 0 0 0 var(--outline) var(--agent-line);
+    font-weight: var(--font-weight-strong);
   }
 }
 
@@ -527,7 +581,20 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .settings [role='switch']::before,
+  .settings .news {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  @keyframes settings-hop {
+    to {
+      transform: translateX(var(--chip));
+    }
+  }
+
   @keyframes settings-come {
     from {
       transform: translateX(var(--side));
@@ -566,5 +633,33 @@
 
   .settings.reading .sections {
     visibility: hidden;
+  }
+}
+
+/* What has two columns, or one long line, where it does not fit. */
+@media (max-width: 620px) {
+  .settings {
+    .body {
+      padding: var(--space-large) var(--space-large) var(--space-page);
+    }
+
+    .options > header,
+    .options > .problem {
+      padding: 0 var(--space-large);
+    }
+
+    .colors {
+      display: grid;
+      grid-template-columns: repeat(7, auto);
+      row-gap: calc(var(--space) * 1.5);
+    }
+
+    .colors:has(> .follows) {
+      grid-template-columns: repeat(8, auto);
+    }
+
+    .shortcuts {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }

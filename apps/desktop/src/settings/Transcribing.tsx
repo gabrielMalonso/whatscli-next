@@ -7,9 +7,6 @@ import { failureOf } from '../media/files.ts';
 import { transcripts } from '../media/Transcript.tsx';
 import { Option } from './controls.tsx';
 
-/** The name of the section. */
-export const transcribing = 'Transcrição';
-
 const newKey = 'https://console.groq.com/keys';
 
 /** The key only goes in: nothing here can read it back, only hear whether there is one. */
@@ -17,13 +14,13 @@ export function Transcribing({
   asked,
   onClose,
 }: {
-  /** Not null when a click in a conversation needs a key: with it, the person goes back there. */
-  asked: string | null;
+  /** A click in a conversation needs a key: with it, the person goes back there. */
+  asked: boolean;
   onClose: () => void;
 }) {
   /** Null until it is known. */
   const [kept, setKept] = useState<boolean | null>(null);
-  const [typing, setTyping] = useState(asked !== null);
+  const [typing, setTyping] = useState(asked);
   const [problem, setProblem] = useState('');
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -43,7 +40,7 @@ export function Transcribing({
       setProblem('');
       setKept(key !== null);
       setTyping(false);
-      if (key !== null && asked !== null) onClose();
+      if (key !== null && asked) onClose();
     } catch (error) {
       setProblem(failureOf(error).reason);
     }
@@ -67,10 +64,10 @@ export function Transcribing({
           {problem}
         </p>
       )}
-      <div className="box">
+      <div className="keyed">
         {asks ? (
           <form className="key" onSubmit={keep}>
-            <Option icon="key" label="Chave" full="Chave da Groq">
+            <Option icon="key" label="Chave da Groq">
               <input
                 ref={field}
                 type="password"
@@ -97,9 +94,13 @@ export function Transcribing({
           kept && (
             <Option
               icon="key"
-              label="Chave guardada"
+              label="Chave da Groq"
               full="Chave da Groq guardada"
             >
+              {/* The app cannot read it back, and shows nothing of it. */}
+              <span role="img" aria-label="Guardada" className="secret">
+                ••••••••
+              </span>
               <Act
                 name="Trocar a chave"
                 icon="edit"

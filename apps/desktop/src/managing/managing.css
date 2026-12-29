@@ -39,70 +39,155 @@
   margin-bottom: var(--space-large);
 }
 
-.settings .managed {
-  .who {
-    display: flex;
-    flex: 1;
-    gap: var(--space-large);
-    align-items: center;
+.settings .known {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(calc(2 * var(--avatar-account)), 1fr)
+  );
+  gap: var(--space);
+
+  > button {
+    display: grid;
+    gap: var(--space);
+    align-content: start;
+    justify-items: center;
     min-width: 0;
-    padding: 0;
+    padding: var(--inside-row) var(--space);
     border: 0;
+    border-radius: var(--radius-pane);
     background: none;
-    text-align: start;
-  }
-
-  .who .tile {
-    flex: none;
-  }
-
-  .who .named {
-    min-width: 0;
-  }
-
-  .who .icon,
-  small,
-  p.option {
     color: var(--text-soft);
-  }
-
-  small {
-    display: block;
-    font-size: var(--font-size-small);
-  }
-
-  .more {
-    border-top: var(--separator) solid var(--line);
-  }
-
-  input[type='text'] {
-    flex: 0 1 calc(var(--reading-width) / 2);
-    min-width: 0;
-    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-small);
-    background: var(--background);
-    color: inherit;
     font: inherit;
   }
 
-  /* The label stays whole: in a narrow window the field goes below it. */
-  .named:has(+ input[type='text']) {
-    flex: 1 0 auto;
+  > button:hover {
+    background: var(--pointed);
   }
 
-  .problem {
-    margin: 0 0 var(--space);
+  > button[aria-pressed='true'] {
+    background: var(--opened);
+    color: var(--text);
+    /* Around the sign too, which is cut out of the picture. */
+    --background: var(--opened);
+  }
+
+  .tile,
+  .empty {
+    width: var(--avatar-account);
+    height: var(--avatar-account);
+    padding-top: 0;
+    font-size: var(--font-size-title);
+  }
+
+  .sign {
+    right: calc(var(--space) / -4);
+    bottom: calc(var(--space) / -4);
+    min-width: var(--icon);
+    min-height: var(--icon);
+    border-width: calc(1.5 * var(--ring));
+  }
+
+  /* The person turned it off. */
+  .off {
+    --tone: var(--text-soft);
+  }
+
+  .empty {
+    display: grid;
+    place-items: center;
+    border: var(--outline) solid var(--line-strong);
+    border-radius: var(--radius-full);
+  }
+
+  /* In two lines, and all of it below. */
+  bdi {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 }
 
-.settings .add {
-  display: block;
-  margin: var(--space-large) auto 0;
-}
+.settings .managed {
+  margin-top: var(--space-large);
 
-.settings .managed + .managed {
-  border-top: var(--separator) solid var(--line);
+  > p {
+    color: var(--text-soft);
+  }
+
+  > .problem {
+    margin: var(--space) 0 0;
+    color: var(--bad);
+  }
+
+  .rest {
+    margin-top: var(--space-large);
+  }
+
+  .name {
+    display: inline-flex;
+    gap: calc(var(--space) / 2);
+    align-items: center;
+    max-width: 100%;
+    /* The name begins where all the rest does. */
+    margin-left: calc(-1 * var(--space));
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .name > span {
+    display: grid;
+    min-width: 0;
+    overflow: clip;
+  }
+
+  .name > span::after,
+  .name input {
+    grid-area: 1 / 1;
+    min-width: calc(var(--space) * 3);
+    padding: calc(var(--space) / 4) var(--space);
+  }
+
+  .name > span::after {
+    visibility: hidden;
+    content: attr(data-name);
+    white-space: pre;
+  }
+
+  .name input {
+    width: 100%;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: inherit;
+    font: inherit;
+    outline-offset: calc(-1 * var(--ring));
+  }
+
+  .name:hover input,
+  .name input:focus {
+    background: var(--selected);
+  }
+
+  .name .icon {
+    color: var(--text-soft);
+  }
+
+  /* The row, and never the button of the question, which is in here too. */
+  .rest > .remove {
+    width: 100%;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: start;
+
+    .icon {
+      color: inherit;
+    }
+  }
 }
 
 .settings .managed .remove,

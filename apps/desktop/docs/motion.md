@@ -1,8 +1,8 @@
 # Motion
 
-What moves shows what changed: a menu grows from the click that opened it, and a photo from its bubble. Nothing moves by itself but an audio that plays, and nothing waits for a movement: the keyboard, a click and the next action work from the first frame.
+What moves shows what changed: a menu grows from the click that opened it, and a photo from its bubble. Nothing moves by itself but an audio that plays and the level of the microphone in the settings, and nothing waits for a movement: the keyboard, a click and the next action work from the first frame.
 
-Times, distances and curves are in `src/theme.css`, for three paces. The person chooses one in the [settings](settings.md): "Discreto", "Natural" or "Solto". The first choice is "Natural" on macOS, and "Discreto" on Linux, where WebKitGTK can draw fewer frames. Who asked the system for less motion has only quick fades, whatever the pace.
+Times, distances and curves are in `src/theme.css`, for three paces. The person chooses one in the [settings](settings.md): "Discretas", "Naturais" or "Soltas", under "Animações", where a square moves at the one just chosen. The first choice is "Naturais" on macOS, and "Discretas" on Linux, where WebKitGTK can draw fewer frames. Who asked the system for less motion has only quick fades, whatever the pace.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Times, distances and curves are in `src/theme.css`, for three paces. The person 
 - At the end of the conversation, a new message grows a little from its corner, and what is above goes up to make room, also when the next one comes before that ends (`src/conversation/arrive.ts`). What is above comes from near, however tall the message is, or the top would be empty for a moment. Whoever reads further up sees nothing move. When so many come that nothing of what was there is left on screen, nothing moves either.
 - The message being answered is drawn over the text (`src/conversation/Answering.tsx`): the stripe grows from below, the name and then the words come from the left, and the X comes last (owner, 2026-12-29, who chose it in a sample; the owner has not reviewed this text yet). The box has its new height at once, and at the end of the conversation the messages go up from where they were, as for a new one. The X takes a click from the first frame. Cancelled or sent, it goes down as it fades. Another answer in its place moves only its words, which are never gone, and the one that a chat opens with comes with the chat.
 - The words of an audio open and close with its bubble (`src/conversation/unfold.ts`). The row has its new height at once, and the scroll its new place; only then the bubble goes there from the height it had, with the rows below on its edge. So only that bubble is laid out again in each frame, and nothing measures a place while it moves: a scroll, a new message or another size ends it. The words show one after the other, by their color, because a layer for each one would be slow. What closes is a picture, as everywhere.
-- An audio grows a little where it plays and under the mouse, and there it moves while it plays. This is the only thing that moves by itself, and only on screen.
+- An audio grows a little where it plays and under the mouse, and there it moves while it plays. It moves by itself only on screen, and so does the level of the microphone, only while the microphone is open.
 - Going to a message of the open conversation, from a quote, a pinned message or the panel, is there at once, and only the last steps are drawn: from above for an older one, and from below for a newer one. The color that shows which one it is does not move.
 - A reaction jumps out of its message when the message had none. It does not when the message only comes back to the screen.
 - The two parts of the settings come from their own sides, and go back there.

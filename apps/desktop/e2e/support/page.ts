@@ -15,7 +15,7 @@ const candidates = {
   textbox: 'textarea, input[type=text]:not([role])',
   menuitem: '[role=menuitem]',
   menuitemradio: '[role=menuitemradio]',
-  slider: 'input[type=range]',
+  slider: 'input[type=range], [role=slider]',
   checkbox: 'input[type=checkbox]',
   radio: 'input[type=radio]',
   radiogroup: '[role=radiogroup]',

@@ -9,19 +9,20 @@ import { mostOwn, useOwn, withOwn } from './used.ts';
 
 /**
  * The reactions that the person chose, the same in every menu. The pencil at the end changes
- * them in place, and then nothing here reacts.
+ * them in place, and then nothing here reacts. In the settings they can only be changed.
  */
 export function Own({
   label,
   draw,
-  editing,
+  editing = true,
   onEditing,
 }: {
   label: string;
   /** The button that reacts with one. */
-  draw: (emoji: string) => ReactNode;
-  editing: boolean;
-  onEditing: (editing: boolean) => void;
+  draw?: (emoji: string) => ReactNode;
+  editing?: boolean;
+  /** Without it, it is not in a menu. */
+  onEditing?: (editing: boolean) => void;
 }) {
   const { own, keep } = useOwn();
   const row = useRef<HTMLDivElement>(null);
@@ -46,13 +47,15 @@ export function Own({
     changed.current = index;
     keep(wanted);
   };
-  /** One that opens the panel, for its place. */
-  const chooser = (index: number, name: string) => ({
+  const button = (name: string) => ({
     type: 'button' as const,
-    role: 'menuitem',
     'aria-label': name,
     title: name,
-    tabIndex: -1,
+    ...(onEditing && { role: 'menuitem', tabIndex: -1 }),
+  });
+  /** One that opens the panel, for its place. */
+  const chooser = (index: number, name: string) => ({
+    ...button(name),
     ...opens('dialog'),
     onClick: ({ currentTarget }: MouseEvent<HTMLElement>) =>
       setChoosing({ index, at: around(currentTarget, currentTarget) }),
@@ -67,12 +70,8 @@ export function Own({
               <Drawing text={emoji} />
             </button>
             <button
-              type="button"
+              {...button(`Remover ${emoji}`)}
               className="remove"
-              role="menuitem"
-              aria-label={`Remover ${emoji}`}
-              title={`Remover ${emoji}`}
-              tabIndex={-1}
               onClick={() =>
                 change(
                   index,
@@ -84,7 +83,7 @@ export function Own({
             </button>
           </span>
         ) : (
-          draw(emoji)
+          draw?.(emoji)
         ),
       )}
       {editing && own.length < mostOwn && (
@@ -95,17 +94,15 @@ export function Own({
           <Icon name="plus" />
         </button>
       )}
-      <button
-        type="button"
-        className="only-icon edit"
-        role="menuitem"
-        aria-label={end}
-        title={end}
-        tabIndex={-1}
-        onClick={() => onEditing(!editing)}
-      >
-        <Icon name={editing ? 'sent' : 'pencil'} />
-      </button>
+      {onEditing && (
+        <button
+          {...button(end)}
+          className="only-icon edit"
+          onClick={() => onEditing(!editing)}
+        >
+          <Icon name={editing ? 'sent' : 'pencil'} />
+        </button>
+      )}
       {choosing && (
         <EmojiPanel
           kind="emojiReacted"

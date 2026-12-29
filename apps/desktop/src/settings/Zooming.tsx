@@ -31,8 +31,8 @@ export function Zooming({ values: { zoom }, set }: Use) {
     );
   });
   return (
-    <Option icon="zoom" label="Zoom" full="Tamanho de tudo na janela">
-      <span className="zoom" role="group" aria-label="Zoom">
+    <Option icon="zoom" label="Tamanho" full="Tamanho de tudo na janela">
+      <span className="zoom" role="group" aria-label="Tamanho">
         {smaller}
         <output>{zoom}%</output>
         {larger}
