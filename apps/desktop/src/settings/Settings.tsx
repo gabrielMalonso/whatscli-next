@@ -8,13 +8,13 @@ import {
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView } from '../accounts.ts';
-import type { PreferenceValues } from '../bridge.ts';
 import { command, mac } from '../conversation/typing.ts';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import type { Lists } from '../list/lists.ts';
 import type { Mutes } from '../muting/mutes.ts';
-import { Either, Option, Switch } from './controls.tsx';
+import { ColorChoice } from './Colors.tsx';
+import { Either, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 import { MutedChats } from './Muted.tsx';
 import { Sounds } from './Sounds.tsx';
@@ -145,17 +145,7 @@ export function Settings(props: Props) {
   );
 }
 
-const colors: readonly [PreferenceValues['color'], string][] = [
-  ['green', 'Verde'],
-  ['turquoise', 'Turquesa'],
-  ['violet', 'Violeta'],
-  ['pink', 'Rosa'],
-  ['orange', 'Laranja'],
-  ['sand', 'Areia'],
-];
-
-function Look(use: Use) {
-  const { values, set } = use;
+function Look({ views, ...use }: Use & Props) {
   return (
     <>
       <div className="sample pattern" role="img" aria-label="Amostra">
@@ -164,22 +154,7 @@ function Look(use: Use) {
         <p className="agent">Na sexta, às 20h.</p>
       </div>
       <div className="box">
-        <Option icon="look" label="Cor" full="Cor do app">
-          <span className="colors" role="radiogroup" aria-label="Cor do app">
-            {colors.map(([color, name]) => (
-              <input
-                key={color}
-                type="radio"
-                name="color"
-                aria-label={name}
-                title={name}
-                style={{ color: `var(--choice-${color})` }}
-                checked={values.color === color}
-                onChange={() => void set({ color })}
-              />
-            ))}
-          </span>
-        </Option>
+        <ColorChoice {...use} views={views} />
         <Switch
           {...use}
           name="pattern"
@@ -311,7 +286,7 @@ function Notifying({ mutes, views, lists, ...use }: Use & Props) {
           )}
         </Switch>
       </div>
-      <MutedChats mutes={mutes} views={views} lists={lists} />
+      <MutedChats values={values} mutes={mutes} views={views} lists={lists} />
     </>
   );
 }

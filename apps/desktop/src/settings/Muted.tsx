@@ -3,12 +3,13 @@ import { Whose } from '../account.tsx';
 import { nameIn } from '../accounts.ts';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
-import type { Mute } from '../bridge.ts';
+import type { Mute, PreferenceValues } from '../bridge.ts';
 import { record } from '../json.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import type { Lists } from '../list/lists.ts';
 import { text } from '../list/rows.ts';
 import type { Mutes } from '../muting/mutes.ts';
+import { colorOf } from './preferences.ts';
 
 const until = (time: number | null): string =>
   time === null
@@ -22,10 +23,12 @@ const until = (time: number | null): string =>
 
 /** The chats muted here, of every account. */
 export function MutedChats({
+  values,
   mutes,
   views,
   lists,
 }: {
+  values: PreferenceValues;
   mutes: Mutes;
   views: readonly AccountView[];
   lists: Lists;
@@ -52,6 +55,7 @@ export function MutedChats({
             key={`${mute.account} ${mute.jids[0]}`}
             mute={mute}
             account={account}
+            values={values}
             views={views}
             lists={lists}
             onUnmute={(button) => {
@@ -73,12 +77,14 @@ export function MutedChats({
 function MutedChat({
   mute: { jids, until: time },
   account,
+  values,
   views,
   lists,
   onUnmute,
 }: {
   mute: Mute;
   account: AccountView;
+  values: PreferenceValues;
   views: readonly AccountView[];
   lists: Lists;
   onUnmute: (button: HTMLElement) => void;
@@ -119,7 +125,7 @@ function MutedChat({
           <Whose
             part={{
               account,
-              index: views.indexOf(account),
+              color: colorOf(values, views, account),
               called: nameIn(views, account),
             }}
           />

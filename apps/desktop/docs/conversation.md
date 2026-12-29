@@ -4,7 +4,7 @@
 
 ## What it shows
 
-- **Gray** is received. **The color of the app**, green unless another is chosen, is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
+- **Gray** is received. **The color of the account**, or of the app when it has [none of its own](settings.md#a-color-for-each-account), is the owner's, from here or another device. **Blue, `agente`**, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
 - **While the messages are read**, their shape stands in their place. With no chat open, up to three unread chats of the list are there to click; opening one marks nothing read.
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".

@@ -182,6 +182,13 @@
     height: var(--avatar-small);
   }
 
+  .option > .tile {
+    width: var(--chip);
+    height: var(--chip);
+    padding: 0;
+    font-size: var(--font-size-small);
+  }
+
   .aside {
     margin-bottom: var(--space);
     color: var(--text-soft);
@@ -277,6 +284,38 @@
 
   .level .lit {
     background: var(--main);
+  }
+
+  /* The colors go below the name before they break it. */
+  .tile + .named {
+    flex-basis: calc(3 * var(--control));
+
+    + .colors {
+      margin-left: auto;
+    }
+  }
+
+  /* The same as all the accounts: their sign, in their color. */
+  .follows {
+    display: grid;
+
+    > * {
+      grid-area: 1 / 1;
+      place-self: center;
+    }
+
+    input {
+      background: none;
+    }
+
+    input:not(:checked) + .icon {
+      color: var(--text-soft);
+    }
+
+    .icon {
+      color: var(--main-text);
+      pointer-events: none;
+    }
   }
 
   .either {

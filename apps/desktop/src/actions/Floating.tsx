@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Tint, useTint } from '../tint.tsx';
 import './menu.css';
 
 export type MenuPlace = { x: number; y: number };
@@ -24,6 +25,7 @@ export function Floating({
   onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
+  const color = useTint();
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = box.current!;
@@ -60,30 +62,32 @@ export function Floating({
     };
   }, [onClose]);
   return createPortal(
-    <div
-      ref={box}
-      className="menu"
-      role={role}
-      aria-label={label}
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        // Every key is the box's while it is open, so none reaches the list or a text box.
-        event.stopPropagation();
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.key === 'Escape' || event.key === 'Tab') {
+    <Tint color={color}>
+      <div
+        ref={box}
+        className="menu"
+        role={role}
+        aria-label={label}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          // Every key is the box's while it is open, so none reaches the list or a text box.
+          event.stopPropagation();
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          if (event.key === 'Escape' || event.key === 'Tab') {
+            event.preventDefault();
+            onClose();
+          } else onKey(event);
+        }}
+        // It can be drawn from inside a message, which has clicks and a menu of its own.
+        onClick={(event) => event.stopPropagation()}
+        onContextMenu={(event) => {
           event.preventDefault();
-          onClose();
-        } else onKey(event);
-      }}
-      // It can be drawn from inside a message, which has clicks and a menu of its own.
-      onClick={(event) => event.stopPropagation()}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-    >
-      {children}
-    </div>,
+          event.stopPropagation();
+        }}
+      >
+        {children}
+      </div>
+    </Tint>,
     document.body,
   );
 }

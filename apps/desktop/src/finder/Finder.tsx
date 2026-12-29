@@ -14,6 +14,7 @@ import type { ChatRow } from '../list/rows.ts';
 import { listTime } from '../list/text.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { recordings } from '../recording/all.ts';
+import { tinted } from '../tint.tsx';
 import { besides, chosenIn, findingOf } from './finding.ts';
 import type { Action, Group, Hit, Row } from './finding.ts';
 import './finder.css';
@@ -245,7 +246,12 @@ function Window({
         onMouseDown={(event) => event.preventDefault()}
       >
         {finding.sections.map(({ key, name, rows, note }) => (
-          <div key={key} role="group" aria-label={name}>
+          <div
+            key={key}
+            {...(key === 'chat' && part ? tinted(part.color) : null)}
+            role="group"
+            aria-label={name}
+          >
             <h3 aria-hidden="true">
               <bdi>{name}</bdi>
               {key === 'chat' && several && part && <Whose part={part} />}

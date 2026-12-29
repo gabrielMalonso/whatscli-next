@@ -14,6 +14,7 @@ import type { Part } from '../account.tsx';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
+import type { Color } from '../bridge.ts';
 import { command, composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
 import '../snoozing/snoozing.css';
@@ -28,6 +29,7 @@ import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
+import { Tint, tinted } from '../tint.tsx';
 import { unreadIn, unreadText } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
@@ -204,6 +206,8 @@ export function List({
     label: string;
     items: readonly MenuItem[];
     at: MenuPlace;
+    /** Of the account of its chat. */
+    color?: Color;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [muting, setMuting] = useState<{ chat: ChatRow; part: Part } | null>(
@@ -214,15 +218,21 @@ export function List({
     const part = item?.type === 'chat' && partOf(parts, item);
     if (!part) return;
     const { chat } = item;
+    const { color } = part;
     const items = chatItems(chat, part, () => setMuting({ chat, part }), [
       {
         icon: 'clock',
         label: 'Adiar',
         run: () =>
-          setMenu({ label: 'Adiar', items: snoozeItems(chat, part), at }),
+          setMenu({
+            label: 'Adiar',
+            items: snoozeItems(chat, part),
+            at,
+            color,
+          }),
       },
     ]);
-    if (items.length) setMenu({ label: 'Conversa', items, at });
+    if (items.length) setMenu({ label: 'Conversa', items, at, color });
   };
   /** Out of a search or the starred messages. */
   const leave = () => {
@@ -315,16 +325,20 @@ export function List({
     if (item.type !== 'chat' && item.type !== 'found') return null;
     const part = partOf(parts, item);
     if (!part) return null;
+    const called = classOf(item, index === active);
+    const open = isOpened(item) ? tinted(part.color, called) : null;
     return (
       <div
         key={item.key}
         id={`item-${index}`}
-        className={classOf(item, index === active)}
+        className={open?.className ?? called}
         role="option"
-        aria-selected={isOpened(item)}
+        aria-selected={!!open}
         aria-setsize={count}
         aria-posinset={index + 1 + others}
         style={{
+          // The open one has the color of the account that answers.
+          ...open?.style,
           top,
           height: heights[item.type],
         }}
@@ -574,14 +588,16 @@ export function List({
         )}
       </div>
       {menu && (
-        <Menu
-          // One menu can open another, which has not run anything yet.
-          key={menu.label}
-          label={menu.label}
-          items={menu.items}
-          at={menu.at}
-          onClose={closeMenu}
-        />
+        <Tint color={menu.color ?? null}>
+          <Menu
+            // One menu can open another, which has not run anything yet.
+            key={menu.label}
+            label={menu.label}
+            items={menu.items}
+            at={menu.at}
+            onClose={closeMenu}
+          />
+        </Tint>
       )}
       {muting && <Muting {...muting} onClose={() => setMuting(null)} />}
     </section>

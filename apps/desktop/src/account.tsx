@@ -1,5 +1,6 @@
 import type { AccountView } from './accounts.ts';
 import type { Doing } from './actions/doing.ts';
+import type { Color } from './bridge.ts';
 import type { Writing } from './conversation/writing.ts';
 import type { Forwarding } from './forward/forwarding.ts';
 import type { Mutes } from './muting/mutes.ts';
@@ -8,12 +9,12 @@ import type { Shipping } from './sending/shipping.ts';
 import type { IconName } from './list/icons.tsx';
 import type { ListModel } from './list/model.ts';
 import { formatPhone, initials } from './list/text.ts';
+import { tinted } from './tint.tsx';
 
 /** An account and what belongs only to it. Everything done to its chats goes through here. */
 export type Part = {
   account: AccountView;
-  /** Its place in the accounts file, which gives its color. */
-  index: number;
+  color: Color;
   /** Its name in a sentence, with its number when another account has the same one. */
   called: string;
   model: ListModel;
@@ -27,7 +28,7 @@ export type Part = {
 };
 
 /** What it takes to say which account it is. */
-export type Named = Pick<Part, 'account' | 'index' | 'called'>;
+export type Named = Pick<Part, 'account' | 'color' | 'called'>;
 
 /** Whose a row or chat is. In a list of one account they do not say it. */
 export const partOf = (
@@ -58,16 +59,12 @@ export function describe({
   }
 }
 
-/** As many as the theme has colors for. */
-const accountColors = 6;
-export const tileOf = (index: number): string =>
-  `tile account-${index % accountColors}`;
 export const initialsOf = ({ name, account }: AccountView): string =>
   initials(name) || account.slice(-2);
 
 /** Which account something is from: its initials, its name and, to write, its number. */
 export function Whose({
-  part: { account, index, called },
+  part: { account, color, called },
   number = false,
 }: {
   part: Named;
@@ -75,7 +72,7 @@ export function Whose({
 }) {
   return (
     <span className="whose">
-      <span className={tileOf(index)} aria-hidden="true">
+      <span {...tinted(color, 'tile')} aria-hidden="true">
         {initialsOf(account)}
       </span>
       <bdi title={account.name}>{account.name}</bdi>

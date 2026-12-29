@@ -6,7 +6,7 @@ They are for all the accounts together, only in this app, on this computer. Noth
 
 | Section          | What it has                                                                                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Aparência**    | The color of the app, among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue                                                  |
+| **Aparência**    | [The colors](#a-color-for-each-account), among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue                               |
 | **Lista**        | Comfortable or compact rows                                                                                                                                            |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                                                                 |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages), its level while the section is on screen in a visible window, and how fast voice messages begin to play |
@@ -17,9 +17,21 @@ The microphone is chosen by its name, because WebKit numbers them again each tim
 
 "Reduzir ruído" takes the [noise out](media.md#voice-messages-without-the-noise) of what is recorded, from the next recording on. It starts off, and the level shows the microphone without it.
 
+## A color for each account
+
+Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not yet reviewed by them. With more than one account, "Cor" has a line for "Todas", which is the color of the app, and one for each account. An account without a choice has the color of the app, and the first of its choices, "Igual a Todas", goes back to that. With one account there is only the color of the app.
+
+- On the screen of an account, its color is that of the whole app.
+- In "Todas", the screen has the color of the app. The open chat has that of the account that answers: its row, the messages, the text box, and the menus and windows that open from it.
+- The sign of an account always has its color, with its count, in the bar, the rows and the settings.
+
+The state of a connection stays green, yellow or red. The color is never the only sign: the name of the account stays wherever [it has to be](../../../docs/decisions.md).
+
+In the code, `AccountColor` in `src/settings/Colors.tsx` is the choice of one account; `src/tint.tsx` gives a color to a part of the screen, and the end of `src/theme.css` lists what comes from it.
+
 ## Where they are kept
 
-`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices, with the name that the system gives to the chosen microphone: no account, chat or message. A choice counts at once, and goes back, with a warning, when it cannot be kept.
+`preferences.json`, beside the [accounts file](accounts.md), readable only by you. It has only these choices, with the name that the system gives to the chosen microphone and the number of each account that has a color: no name of an account, chat or message. The color of an account that leaves the accounts file stays there and does nothing. A choice counts at once, and goes back, with a warning, when it cannot be kept.
 
 A file that is missing or damaged is the defaults, and never stops the app from opening. A value that is missing, or that this version does not know, is the default one, and the others stay. The next choice writes the whole file again.
 

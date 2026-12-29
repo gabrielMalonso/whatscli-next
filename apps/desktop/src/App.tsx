@@ -7,12 +7,13 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { describe, initialsOf, partOf, tileOf } from './account.tsx';
+import { describe, initialsOf, partOf } from './account.tsx';
 import type { Part } from './account.tsx';
 import { allInWords, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import { Full } from './actions/Full.tsx';
+import type { Color } from './bridge.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
@@ -33,8 +34,10 @@ import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
 import type { PanelKind } from './panel/Panel.tsx';
 import { Settings } from './settings/Settings.tsx';
+import { colorOf } from './settings/preferences.ts';
 import { transcribing } from './settings/Transcribing.tsx';
 import type { Preferences } from './settings/preferences.ts';
+import { Tint, tinted } from './tint.tsx';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
 import { unreadIn, unreadInWords, unreadText } from './unread.ts';
@@ -51,10 +54,12 @@ function countOf({ status, unread }: AccountView): [string, string] | null {
 /** Every account in one list. Its count is only of those that say theirs. */
 function Everything({
   views,
+  color,
   current,
   onChoose,
 }: {
   views: readonly AccountView[];
+  color: Color;
   current: boolean;
   onChoose: () => void;
 }) {
@@ -67,7 +72,7 @@ function Everything({
       aria-current={current}
       onClick={onChoose}
     >
-      <span className="tile account-all" aria-hidden="true">
+      <span {...tinted(color, 'tile account-all')} aria-hidden="true">
         <Icon name="all" />
         {unread.count > 0 && (
           <span className="unread">{unreadText(unread)}</span>
@@ -81,14 +86,13 @@ function Everything({
 function Account({
   account,
   called,
-  index,
+  color,
   current,
   onChoose,
 }: {
   account: AccountView;
   called: string;
-  /** Its place in the accounts file, which gives its color. */
-  index: number;
+  color: Color;
   current: boolean;
   onChoose: () => void;
 }) {
@@ -104,7 +108,7 @@ function Account({
       aria-current={current}
       onClick={onChoose}
     >
-      <span className={tileOf(index)} aria-hidden="true">
+      <span {...tinted(color, 'tile')} aria-hidden="true">
         {initialsOf(account)}
         {count && <span className="unread">{count[0]}</span>}
         <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
@@ -303,25 +307,27 @@ function Chats({
           <Icon name="back" />
         </button>
         {opened && part ? (
-          <Conversation
-            account={part.account}
-            whose={parts.length > 1 ? part : null}
-            jid={opened.jid}
-            title={opened.title}
-            messageId={opened.messageId}
-            turn={opened.turn}
-            shown={shown}
-            people={part.model.people}
-            writing={part.writing}
-            shipping={part.shipping}
-            doing={part.doing}
-            forwarding={part.forwarding}
-            box={box}
-            panel={panel}
-            onPanel={setPanel}
-            onKey={onKey}
-            onChat={(jid) => goTo(part.account.account, jid)}
-          />
+          <Tint color={part.color}>
+            <Conversation
+              account={part.account}
+              whose={parts.length > 1 ? part : null}
+              jid={opened.jid}
+              title={opened.title}
+              messageId={opened.messageId}
+              turn={opened.turn}
+              shown={shown}
+              people={part.model.people}
+              writing={part.writing}
+              shipping={part.shipping}
+              doing={part.doing}
+              forwarding={part.forwarding}
+              box={box}
+              panel={panel}
+              onPanel={setPanel}
+              onKey={onKey}
+              onChat={(jid) => goTo(part.account.account, jid)}
+            />
+          </Tint>
         ) : (
           <Welcome parts={parts} model={model} onOpen={showChat} />
         )}
@@ -341,12 +347,10 @@ function Chats({
         onOther={onOther}
       />
       <div className="words">
-        {parts.map(({ account, called, doing }) => (
-          <LastWords
-            key={account.account}
-            doing={doing}
-            name={parts.length > 1 ? called : null}
-          />
+        {parts.map(({ account, color, called, doing }) => (
+          <Tint key={account.account} color={color}>
+            <LastWords doing={doing} name={parts.length > 1 ? called : null} />
+          </Tint>
         ))}
       </div>
     </div>
@@ -463,19 +467,34 @@ export function App({
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
   const asked = useSyncExternalStore(closing.subscribe, closing.snapshot);
   const [visits] = useState(() => new Visits());
+  const values = useSyncExternalStore(
+    preferences.subscribe,
+    preferences.snapshot,
+  );
   const { settings } = choice;
   const { place, onSettings, onClose, onKey } = useSettings(choices, settings);
   const several = views.length > 1;
   const all = several && choice.account === everyAccount;
   const current =
     views.find((view) => view.account === choice.account) ?? views[0];
+  const color =
+    all || !current ? values.color : colorOf(values, views, current);
+  // Before the screen is drawn again, so that no account shows for a moment in another's color.
+  useLayoutEffect(
+    () =>
+      document.documentElement.style.setProperty(
+        '--main',
+        `var(--choice-${color})`,
+      ),
+    [color],
+  );
   if (!current) return null;
   const everything = all
     ? lists.all(views.map(({ account }) => account))
     : null;
   const partFor = (account: AccountView): Part => ({
     account,
-    index: views.indexOf(account),
+    color: colorOf(values, views, account),
     called: nameIn(views, account),
     model: everything?.of(account.account) ?? lists.of(account.account),
     writing: writings.of(account.account),
@@ -519,16 +538,17 @@ export function App({
         {several && (
           <Everything
             views={views}
+            color={values.color}
             current={all && !settings}
             onChoose={() => choices.choose(everyAccount)}
           />
         )}
-        {views.map((view, index) => (
+        {views.map((view) => (
           <Account
             key={view.account}
             account={view}
             called={nameIn(views, view)}
-            index={index}
+            color={colorOf(values, views, view)}
             current={!all && !settings && view === current}
             onChoose={() => choices.choose(view.account)}
           />

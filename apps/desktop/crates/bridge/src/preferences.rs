@@ -1,8 +1,9 @@
 //! What the person chose in the settings of this app, on this computer. It says how the app looks
-//! and notifies, and nothing about an account, a chat or a message.
+//! and notifies, and the color of each account. It has nothing about a chat or a message.
 //!
 //! A new one is a field here, its value in `Default`, and the same field in `src/bridge.ts`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -88,7 +89,10 @@ impl From<Microphone> for String {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[expect(clippy::struct_excessive_bools, reason = "each one is a switch")]
 pub struct Preferences {
+    /// Of the app, and of each account that is not in `colors`.
     pub color: Color,
+    /// Of an account, by its number. One that leaves the accounts file keeps its own.
+    pub colors: BTreeMap<String, Color>,
     /// The drawing behind the messages.
     pub pattern: bool,
     /// Lower rows in the list.
@@ -113,6 +117,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             color: Color::Green,
+            colors: BTreeMap::new(),
             pattern: true,
             compact: false,
             notify: true,
@@ -136,7 +141,12 @@ impl Preferences {
         let Ok(Value::Object(file)) = serde_json::from_str(text) else {
             return read;
         };
-        for (name, value) in file {
+        for (name, mut value) in file {
+            if name == "colors"
+                && let Value::Object(colors) = &mut value
+            {
+                colors.retain(|_, color| Color::deserialize(&*color).is_ok());
+            }
             let Ok(Value::Object(mut all)) = serde_json::to_value(&read) else {
                 break;
             };
@@ -228,6 +238,7 @@ mod tests {
         assert!(!path.exists());
         let wanted = Preferences {
             color: Color::Violet,
+            colors: BTreeMap::from([("12025550100".to_owned(), Color::Orange)]),
             text: false,
             quiet: true,
             quiet_from: Hour(22),
@@ -255,11 +266,20 @@ mod tests {
             text: false,
             ..default.clone()
         };
+        let orange = Preferences {
+            colors: BTreeMap::from([("12025550100".to_owned(), Color::Orange)]),
+            ..default.clone()
+        };
         for (text, expected) in [
             ("", &default),
             ("{ \"text\": fal", &default),
             ("[false]", &default),
             ("{}", &default),
+            (r#"{ "colors": ["orange"] }"#, &default),
+            (
+                r#"{ "colors": { "12025550100": "orange", "12025550101": "plaid" } }"#,
+                &orange,
+            ),
             (r#"{ "text": false }"#, &quieter),
             (
                 r#"{ "color": "plaid", "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "text": false }"#,
