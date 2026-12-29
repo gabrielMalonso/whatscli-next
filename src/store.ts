@@ -25,6 +25,7 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
+import { deletedKey } from './delete-message.js';
 import { CommandError } from './errors.js';
 import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
@@ -147,6 +148,7 @@ export class Store {
     otherHalfOf: (ref) => this.stored.otherHalfOf(ref),
     deletion: (key) => this.stored.deletion(key),
     orphanEdit: (message) => this.stored.orphanEdit(message),
+    isEdited: (key) => this.stored.isEdited(key),
     storesId: (jid, id) => this.stored.storesId(jid, id),
   });
   private readonly evidence = new ReadEvidence({
@@ -502,8 +504,8 @@ export class Store {
     half = operation.jid,
   ): void {
     if (isSendOperation(operation)) {
-      // A reaction is not a message: its acknowledgment unarchives nothing.
-      if (operation.kind === 'react') return;
+      // Neither is a message: the acknowledgment unarchives nothing.
+      if (operation.kind === 'react' || operation.kind === 'delete') return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
@@ -1768,10 +1770,7 @@ export class Store {
     if (
       !applyingEdit &&
       previous?.message &&
-      this.get(
-        'message-edit-version',
-        encode(this.stored.deletionKey(message.key)),
-      )
+      this.stored.isEdited(message.key)
     ) {
       // An old history snapshot cannot undo an observed edit. It may supply a
       // previously missing secret without restoring its old visible body.
@@ -2057,6 +2056,8 @@ export class Store {
         this.stored.markDeleted(message.key, 'revoke');
       return;
     }
+    // One of this CLI takes effect in `receipt`, once the server accepts it.
+    if (this.ownSendActivity.awaitsDeletion(message.key)) return;
     const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
@@ -2077,6 +2078,7 @@ export class Store {
     const key = receiptChat(named);
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
+      if (update.key && this.ownSendActivity.awaitsDeletion(update.key)) return;
       const notification = update.key
         ? this.stored.message(update.key)
         : undefined;
@@ -2165,6 +2167,13 @@ export class Store {
       // Only the first acknowledgment: a later receipt cannot recreate a chat
       // whose deletion was observed after the send.
       if (accepted || request.acceptance !== 'server-ack') continue;
+      if (request.operation.kind === 'delete' && request.target)
+        this.stored.deleteStored(
+          deletedKey(request.target),
+          'revoke',
+          Date.now(),
+          key.id,
+        );
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,

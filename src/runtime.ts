@@ -525,7 +525,10 @@ export function createRuntime(
     owner: () => owner,
     persistAs,
     sendChatPatch,
-    sendMedia: (command, perform) => media.send(command, perform),
+    sendMedia: (command, perform) =>
+      command.command === 'forward'
+        ? media.forward(command, perform)
+        : media.send(command, perform),
   });
   function open(): void {
     if (stopped || socket) return;
@@ -994,9 +997,11 @@ export function createRuntime(
         return media.command(command);
       case 'send':
       case 'react':
+      case 'delete':
       case 'send-contact':
       case 'send-file':
       case 'send-media':
+      case 'forward':
       case 'archive':
       case 'mark-read':
         return write(command, state);
@@ -1119,8 +1124,10 @@ export function createRuntime(
         command.command === 'send' ||
         command.command === 'send-file' ||
         command.command === 'send-media' ||
+        command.command === 'forward' ||
         command.command === 'send-contact' ||
-        command.command === 'react';
+        command.command === 'react' ||
+        command.command === 'delete';
       try {
         result = await execute(command, state);
         // A concurrent same-key call may already be waiting on this record.

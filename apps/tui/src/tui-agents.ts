@@ -31,6 +31,13 @@ function describe(
           ? `Arquivo: ${operation.caption}`
           : 'Arquivo',
       ];
+    case 'forward':
+      return [
+        icon.send,
+        operation?.kind === 'forward' && operation.text
+          ? `Encaminhou: ${operation.text}`
+          : 'Encaminhou uma mensagem',
+      ];
     case 'send-contact':
       return [
         icon.contact,
@@ -47,6 +54,8 @@ function describe(
             ? `Reagiu com ${operation.emoji}`
             : 'Removeu a reação',
       ];
+    case 'delete':
+      return [icon.deleted, 'Apagou uma mensagem para todos'];
     case 'archive': {
       const undo = operation?.kind === 'archive' && !operation.value;
       return [
