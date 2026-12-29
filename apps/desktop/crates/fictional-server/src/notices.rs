@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::pinning::now_ms;
+use crate::pinning::{MOST_MESSAGES, now_ms};
 use crate::{World, message, now, pn};
 
 /// Whether this pins another message, or unpins one, or is something else.
@@ -23,14 +23,22 @@ impl World {
         let person = pn(self.base + if own { 0 } else { 2 });
         let chat = &mut self.chats[index];
         let author = chat.jid.ends_with("@g.us").then_some(person);
-        let mut rows = chat.messages.iter_mut();
-        let named = rows.find(|row| pins(row).is_none() && (value || row["pinned"].is_object()));
-        let target = named.map(|row| {
-            row["pinned"] = if value {
-                json!({ "at": now_ms(), "until": null })
-            } else {
-                Value::Null
-            };
+        let stands = |row: &Value| pins(row).is_none() && row["deletion"]["source"].is_null();
+        let pinned = |row: &Value| stands(row) && row["pinned"].is_object();
+        let rows = &mut chat.messages;
+        let named = rows
+            .iter()
+            .position(|row| if value { stands(row) } else { pinned(row) });
+        let target = named.map(|named| {
+            rows[named]["pinned"] = Value::Null;
+            let others = rows.iter_mut().filter(|row| pinned(row));
+            if value && let Some(over) = others.skip(MOST_MESSAGES - 1).last() {
+                over["pinned"] = Value::Null;
+            }
+            let row = &mut rows[named];
+            if value {
+                row["pinned"] = json!({ "at": now_ms(), "until": null });
+            }
             json!({ "id": row["id"], "fromMe": row["fromMe"], "participant": row["participant"] })
         });
         let content = json!({
