@@ -11,17 +11,19 @@ import { parseCommand } from '../src/protocol.js';
 import { MediaSender } from '../src/send-media.js';
 import type { SendMediaCommand } from '../src/send-media.js';
 import { Store } from '../src/store.js';
+import { voice, voiceFile } from './fixtures/media-daemon.js';
 import { keyServer } from './sdk-shapes/fixtures.js';
 import { ANA, Device, jids, ME, offlineSdk } from './sdk-shapes/harness.js';
 
 process.umask(0o077);
 
-const file = Buffer.alloc(100_000, 'fictional file ');
+const plain = Buffer.alloc(100_000, 'fictional file ');
 const kinds = {
   image: { mime: 'image/jpeg' },
   video: { mime: 'video/mp4' },
   audio: { mime: 'audio/mpeg' },
   document: { mime: 'application/pdf', fileName: 'fictional.pdf' },
+  voice,
 };
 /** By the clock that the SDK's harness mocks. */
 const delay = (ms: number) =>
@@ -35,6 +37,7 @@ type Setup = {
 
 /** One send through the pinned SDK's own socket; only the transport is played by the test. */
 async function send({ kind, upload, devices }: Setup) {
+  const file = kind === 'voice' ? voiceFile() : plain;
   const temporary = mkdtempSync(join(tmpdir(), 'send-media-'));
   const before = process.env.TMPDIR;
   const store = new Store(mkdtempSync(join(tmpdir(), 'send-media-store-')));
@@ -191,8 +194,8 @@ test('a transfer that fails frees the place before its key', async () => {
           key: 'file-1',
           kind: 'image',
           ...kinds.image,
-          bytes: file.length,
-          sha256: createHash('sha256').update(file).digest('hex'),
+          bytes: plain.length,
+          sha256: createHash('sha256').update(plain).digest('hex'),
         }) as SendMediaCommand),
         transfer: { receive, phase: () => {} },
       },
