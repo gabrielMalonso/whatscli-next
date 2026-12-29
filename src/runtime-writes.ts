@@ -24,7 +24,6 @@ import { messageWrites } from './runtime-message-writes.js';
 import type { Execution, MessageCommand } from './runtime-message-writes.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
-import type { MediaSending } from './send-media.js';
 import type { Operation, RequestRecord, Store } from './store.js';
 
 type WriteCommand =
@@ -66,14 +65,8 @@ type Source = {
   link: Parameters<typeof chatChangeQueue>[0]['link'];
   comesBack: () => boolean;
   fatal: () => void;
-  /** Brings and sends the file, through the `perform` given. */
-  sendMedia: (
-    command: Extract<
-      Command,
-      { command: 'send-media' | 'send-sticker' | 'forward' }
-    >,
-    perform: MediaSending['perform'],
-  ) => ReturnType<MediaService['send']>;
+  /** Brings and sends a file, and knows the favorite stickers. */
+  media: Pick<MediaService, 'send' | 'learnSounds'>;
 };
 
 /** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
@@ -91,7 +84,7 @@ export function chatWrites({
   link,
   comesBack,
   fatal,
-  sendMedia,
+  media,
 }: Source) {
   function perform(
     state: Execution,
@@ -273,6 +266,7 @@ export function chatWrites({
     }
   }
   const writeToMessage = messageWrites({
+    learnSounds: () => media.learnSounds(),
     store,
     clock,
     me,
@@ -466,7 +460,7 @@ export function chatWrites({
       case 'forward':
       case 'send-media':
       case 'send-sticker':
-        return sendMedia(command, ({ operation, check, prepare, invoke }) => {
+        return media.send(command, ({ operation, check, prepare, invoke }) => {
           const quote =
             'quote' in command &&
             command.quote &&

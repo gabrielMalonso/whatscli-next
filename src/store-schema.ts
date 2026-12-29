@@ -18,6 +18,8 @@ export const MESSAGE_PIN = `instr(json,'"pinInChatMessage"')>0`;
 export const SENT_STICKER = `from_me=1 AND instr(json,'"stickerMessage"')>0`;
 /** The same of any message, received too. */
 export const ANY_STICKER = `instr(json,'"stickerMessage"')>0`;
+/** Whether a message can be a sticker with a sound, or quote one. */
+export const SOUND_STICKER = `${ANY_STICKER} AND instr(json,'"audioMessage"')>0`;
 
 /**
  * Notes a message with media, or whose media or link changed, in the transaction that stores it (`media-keeper.ts` takes it from
@@ -73,6 +75,7 @@ export function createSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS message_pin ON messages(jid,timestamp) WHERE ${MESSAGE_PIN};
     CREATE INDEX IF NOT EXISTS message_sent_sticker ON messages(timestamp) WHERE ${SENT_STICKER};
     CREATE INDEX IF NOT EXISTS message_any_sticker ON messages(timestamp) WHERE ${ANY_STICKER};
+    CREATE INDEX IF NOT EXISTS message_sound_sticker ON messages(timestamp) WHERE ${SOUND_STICKER};
     CREATE TABLE IF NOT EXISTS message_deletions (
       jid TEXT, id TEXT, from_me INTEGER, participant TEXT, at INTEGER NOT NULL,
       source TEXT NOT NULL, audit_json TEXT,
@@ -120,6 +123,9 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE TABLE IF NOT EXISTS favorite_sticker_links (
       sha256 TEXT PRIMARY KEY, tried TEXT NOT NULL DEFAULT '[]', given TEXT, spent INTEGER NOT NULL DEFAULT 0, asked_for TEXT, asked_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS sticker_sounds (
+      sha256 TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, sticker TEXT
     );
     CREATE TABLE IF NOT EXISTS profile_pictures (
       jid TEXT PRIMARY KEY, sha256 TEXT, observed_at INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0

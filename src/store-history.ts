@@ -29,6 +29,8 @@ import type {
   StoreRecords,
 } from './store-types.js';
 import { stickerMark } from './sticker-favorite.js';
+import { messageSound } from './sticker-sound.js';
+import { soundView } from './sticker-sounds.js';
 import type { VoicePlays } from './voice-plays.js';
 
 /** What it needs from the store. */
@@ -535,6 +537,9 @@ export class MessageHistory {
         options.mediaPreview && !deletion
           ? stickerMark(this.store, message)
           : undefined,
+      sound:
+        (!deletion && soundView(this.store, messageSound(message) ?? null)) ||
+        undefined,
       quoteVisibility: (ref) => this.quoteVisibility(ref),
     });
   }

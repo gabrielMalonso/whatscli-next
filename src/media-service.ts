@@ -35,6 +35,9 @@ import {
   stickerTooLarge,
 } from './sticker.js';
 import { messageSticker, recentStickers } from './sent-stickers.js';
+import { canSendSound, messageSound, soundMessage } from './sticker-sound.js';
+import type { StickerSound } from './sticker-sound.js';
+import { soundView, StickerSounds } from './sticker-sounds.js';
 import type { RequestRecord, Store } from './store.js';
 
 /** Left free by a backup with media. */
@@ -56,11 +59,42 @@ const notBrought = (reason: unknown, cause?: unknown) =>
     'The file could not be brought, so nothing was sent',
     { cause, details: { reason } },
   );
+const offline = () =>
+  new CommandError(
+    'PRECONDITION_FAILED',
+    'Media download requires network access; restart without --offline',
+  );
+const gone = () =>
+  new CommandError(
+    'PRECONDITION_FAILED',
+    'WhatsApp no longer has this sound, and nothing here says where else it is',
+    { details: { reason: 'media-expired' } },
+  );
 const notListed = () =>
   new CommandError(
     'PRECONDITION_FAILED',
     'No message or favorite here shows a sticker with that SHA-256. Use one that stickers lists, or send the file itself',
     { details: { reason: 'sticker-not-kept' } },
+  );
+const SOUND_REFUSALS = {
+  'sound-not-brought':
+    'This sticker has a sound, which is not here and could not be brought',
+  'sound-unknown':
+    'It is not known yet whether this sticker has a sound: the favorites could not be read in time. Try again',
+  'unsupported-sound':
+    'WhatsApp would not take the sound of this sticker: Ogg Opus or MP4 up to 1 MB and 30 seconds',
+};
+const refuseSound = (reason: keyof typeof SOUND_REFUSALS, cause?: unknown) =>
+  new CommandError(
+    'PRECONDITION_FAILED',
+    `${SOUND_REFUSALS[reason]}; nothing was sent`,
+    { cause, details: { reason } },
+  );
+const noSound = () =>
+  new CommandError(
+    'PRECONDITION_FAILED',
+    'This is no sticker with a known sound',
+    { details: { reason: 'no-sound' } },
   );
 type StoredFile = NonNullable<Awaited<ReturnType<MediaLibrary['read']>>>;
 
@@ -85,6 +119,7 @@ export class MediaService {
   private readonly keeper: MediaKeeper;
   private readonly favorites: FavoriteStickers;
   private readonly library: MediaLibrary;
+  private readonly sounds: StickerSounds;
   private readonly io: KeeperIO;
   private readonly sender = new MediaSender(this.ending.signal);
   /** The sent files being kept. */
@@ -107,8 +142,13 @@ export class MediaService {
       freeBytes: (directory) => library.freeBytes(directory),
       ...source.io,
     };
-    this.keeper = new MediaKeeper(store, library, this.io, () =>
-      source.ready(),
+    this.sounds = new StickerSounds(store);
+    this.keeper = new MediaKeeper(
+      store,
+      library,
+      this.io,
+      () => source.ready(),
+      () => this.wakeFavorites(),
     );
     this.pictures = new ProfilePictures(store, source, this.io);
     this.favorites = new FavoriteStickers(
@@ -117,6 +157,7 @@ export class MediaService {
       library,
       source,
       this.io,
+      this.sounds,
     );
   }
 
@@ -133,6 +174,10 @@ export class MediaService {
   /** Something may have arrived, or the connection changed. */
   wake(): void {
     this.keeper.wake();
+    this.wakeFavorites();
+  }
+
+  private wakeFavorites(): void {
     if (this.source.keep) this.favorites.wake();
   }
 
@@ -154,9 +199,17 @@ export class MediaService {
   }
 
   stickers({ list, limit }: Extract<Command, { command: 'stickers' }>) {
-    return list === 'recent'
-      ? recentStickers(this.store, limit)
-      : this.favorites.list(limit);
+    if (list === 'favorites') return this.favorites.list(limit);
+    this.favorites.learnSounds();
+    const sound = this.sounds.lookup();
+    return recentStickers(this.store, limit, (sha256) =>
+      soundView(this.store, sound(sha256)),
+    );
+  }
+
+  /** For a change of a favorite, which must not lose a sound that nobody told of yet. */
+  learnSounds(): Promise<void> {
+    return this.favorites.waitForSounds();
   }
 
   summary() {
@@ -270,6 +323,7 @@ export class MediaService {
     const { jid, quote } = command;
     const path = 'path' in command ? command.path : undefined;
     const sticker = 'sticker' in command ? command.sticker : undefined;
+    const withoutSound = 'withoutSound' in command;
     const select = () =>
       sticker === undefined ? undefined : this.known(sticker);
     const operation = {
@@ -281,6 +335,7 @@ export class MediaService {
       bytes: 0,
       sha256: sticker ?? '',
       ...(path === undefined ? {} : { path }),
+      ...(withoutSound ? { withoutSound: true as const } : {}),
       ...(quote ? { quote } : {}),
     };
     return this.keeping(
@@ -304,15 +359,29 @@ export class MediaService {
                 'WhatsApp brought another file for that sticker; nothing was sent',
                 { details: { reason: 'media-not-brought' } },
               );
+            const second =
+              kept && !withoutSound
+                ? await this.soundToSend(await this.soundOf(sticker!))
+                : undefined;
             const look = kept?.media ?? {
               media: 'sticker' as const,
               mime: STICKER_MIME,
               ...stickerSize(file),
             };
             return {
-              operation: { ...operation, bytes: file.length, sha256 },
-              content: fileContent({ ...look, caption: '' }, file),
+              operation: {
+                ...operation,
+                bytes: file.length,
+                sha256,
+                ...second?.operation,
+              },
+              content: fileContent(
+                { ...look, caption: '' },
+                file,
+                second?.sound,
+              ),
               file,
+              ...(second ? { sound: second.sound } : {}),
             };
           },
         },
@@ -353,7 +422,7 @@ export class MediaService {
             if (selected) checkUnchanged(selected, now);
           },
           prepare: async (hold) => {
-            const { message, text, score, mentions, media } = (selected =
+            const { message, text, score, mentions, media, sound } = (selected =
               select());
             const taken = { text, score, ...(mentions ? { mentions } : {}) };
             if (!media)
@@ -363,6 +432,7 @@ export class MediaService {
               };
             hold();
             const file = await this.bytes(message);
+            const second = await this.soundToSend(sound);
             return {
               operation: {
                 ...operation,
@@ -370,9 +440,15 @@ export class MediaService {
                 media: media.media,
                 bytes: file.length,
                 sha256: sha256Of(file),
+                ...second?.operation,
               },
-              content: fileContent({ ...media, ...taken, caption: text }, file),
+              content: fileContent(
+                { ...media, ...taken, caption: text },
+                file,
+                second?.sound,
+              ),
               file,
+              ...(second ? { sound: second.sound } : {}),
             };
           },
         },
@@ -388,8 +464,13 @@ export class MediaService {
   private async keeping(
     sent: ReturnType<MediaSender['send']>,
   ): Promise<RequestRecord> {
-    const { record, file } = await sent;
-    if (file) this.own = this.own.then(() => this.keepSent(record, file));
+    const { record, file, sound } = await sent;
+    if (file)
+      this.own = this.own.then(async () => {
+        await this.keepSent(record, file);
+        // The keeper brings it later, when this fails.
+        if (sound) await this.keepSound(sound).catch(() => {});
+      });
     return record;
   }
 
@@ -448,6 +529,13 @@ export class MediaService {
       ...command,
       id: command.messageId,
     });
+    if ('soundPath' in command) {
+      const sound = messageSound(message);
+      if (!sound) throw noSound();
+      return saveMedia(command.soundPath, async () =>
+        Readable.from([await this.bringSound(sound)]),
+      );
+    }
     const source = mediaOf(message);
     if (source.declared !== null && source.declared > MAX_FILE_BYTES)
       throw new CommandError(
@@ -475,6 +563,9 @@ export class MediaService {
         'This message can be seen once, on the phone only',
         { details: { reason: 'view-once' } },
       );
+    const { stream } = command;
+    if (stream === 'sound')
+      return this.soundStream(messageSound(message), left);
     return this.streaming(left, async (options) =>
       this.open(source, await this.stored(source), {
         reupload: command.reupload === true,
@@ -485,10 +576,17 @@ export class MediaService {
 
   /** The file of a sticker that `stickers` lists, for a client that draws it. */
   private stickerFile(
-    { sticker, reupload }: { sticker: string; reupload?: boolean },
+    command: Extract<
+      Extract<Command, { command: 'download' }>,
+      { sticker: string }
+    >,
     left: AbortSignal | undefined,
   ) {
+    const { sticker } = command;
     const { message, media } = this.known(sticker);
+    if (command.stream === 'sound')
+      return this.soundStream(this.sounds.of(sticker), left);
+    const { reupload } = command;
     return this.streaming(left, async (options) => {
       // One that cannot be read is as if it were not here.
       const kept = await this.library.read(sticker).catch(() => undefined);
@@ -504,6 +602,83 @@ export class MediaService {
         ...options,
       });
     });
+  }
+
+  /** Whole before its first byte: it is small, and only so is its hash known. */
+  private soundStream(
+    sound: StickerSound | null | undefined,
+    left: AbortSignal | undefined,
+  ) {
+    if (!sound) throw noSound();
+    return this.streaming(left, async (options) => {
+      const file = await this.bringSound(sound, options.cancel);
+      return MediaStream.stored(Readable.from([file]), {
+        ...options,
+        data: { mimetype: sound.mimetype, bytes: file.length },
+      });
+    });
+  }
+
+  /** The sound that goes with a sticker of the lists. Waits a little when only a reading can tell. */
+  private async soundOf(sticker: string): Promise<StickerSound | null> {
+    let sound = this.sounds.of(sticker);
+    if (sound === undefined) {
+      await this.favorites.waitForSounds();
+      sound = this.sounds.of(sticker);
+    }
+    if (sound === undefined) throw refuseSound('sound-unknown');
+    return sound;
+  }
+
+  /** Never sends a sticker mute without saying so: a sound that cannot go stops it. */
+  private async soundToSend(sound: StickerSound | null | undefined) {
+    if (!sound) return undefined;
+    const file = await this.bringSound(sound).catch((cause: unknown) => {
+      throw refuseSound('sound-not-brought', cause);
+    });
+    if (!(await canSendSound(file))) throw refuseSound('unsupported-sound');
+    return {
+      sound: file,
+      operation: { sound: { sha256: sha256Of(file), bytes: file.length } },
+    };
+  }
+
+  /** The kept file, or else from WhatsApp, by any link known here. */
+  private async bringSound(
+    sound: StickerSound,
+    cancel = this.ending.signal,
+  ): Promise<Buffer> {
+    const { sha256 } = sound;
+    const kept =
+      sha256 && (await this.library.whole(sha256).catch(() => undefined));
+    if (kept) return kept;
+    if (!this.source.network) throw offline();
+    const host = this.source.connected().getMediaHost();
+    let failure: unknown = gone();
+    for (const link of this.sounds.links(sound))
+      try {
+        const stream = await MediaStream.open(soundMessage(link, host), {
+          data: { mimetype: null, bytes: null },
+          cancel,
+        });
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream.chunks()) chunks.push(chunk);
+        const file = Buffer.concat(chunks);
+        if (sha256 && sha256Of(file) !== sha256) continue;
+        await this.keepSound(file);
+        return file;
+      } catch (error) {
+        if (cancel.aborted) throw error;
+        failure = error;
+      }
+    throw failure;
+  }
+
+  /** `media off` holds it, unless a favorite has it. */
+  private async keepSound(file: Buffer): Promise<void> {
+    const sha256 = sha256Of(file);
+    if (this.keeper.keeping || this.sounds.favorites().has(sha256))
+      await this.keeper.keepFile(sha256, file);
   }
 
   /** Takes one of the places for a stream until it ends. */
@@ -541,11 +716,7 @@ export class MediaService {
 
   private async stored(source: Media): Promise<StoredFile | undefined> {
     const stored = await this.keeper.stored(source);
-    if (!stored && !this.source.network)
-      throw new CommandError(
-        'PRECONDITION_FAILED',
-        'Media download requires network access; restart without --offline',
-      );
+    if (!stored && !this.source.network) throw offline();
     return stored;
   }
 

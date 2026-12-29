@@ -351,7 +351,7 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
       ['sticker', 'not-forwardable'],
       ['lottie', 'not-forwardable'],
       ['lottie-inside', 'not-forwardable'],
-      ['sound', 'not-forwardable'],
+      ['sound', 'sound-not-brought'],
       ['sticker-once', 'view-once'],
       ['caption-only', 'not-forwardable'],
       ['gone', undefined],

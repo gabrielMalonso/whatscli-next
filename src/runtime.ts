@@ -575,7 +575,7 @@ export function createRuntime(
     comesBack: () =>
       ['connecting', 'waiting-retry'].includes(recovery.state) && !stopped,
     fatal,
-    sendMedia: (command, perform) => media.send(command, perform),
+    media,
   });
   function open(): void {
     if (stopped || socket) return;

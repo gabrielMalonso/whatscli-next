@@ -40,8 +40,8 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`request`** of a message deleted for everyone by a client of the socket: `operation: {kind: "delete", jid, target, for: "everyone"}` and `target`, as in `react`. One deleted only for the account has `operation: {kind: "delete-for-me", jid, target}`, `messageId: null`, and `appStateResponse` and `patchJid` as a mark has.
 - **`request`** of a message starred by a client of the socket: `operation: {kind: "star", jid, target, value}`, `messageId: null`, `target`, as in `react`, and `appStateResponse` and `patchJid` as a mark has.
 - **`request`** of a message pinned in its chat by a client of the socket: `operation: {kind: "pin-message", jid, target, value, duration, at}`, without `duration` for an unpin, and `target`, as in `react`.
-- **`send-sticker`**, and **`request`** of a sticker or of a file sent by a client of the socket: `operation: {kind: "send-media", jid, media, mime, caption, bytes, sha256}` with `fileName`, `gif`, `voice` (`true` for a voice message) and `quote` when given. A sticker has `media: "sticker"`, and `path` when it came from `--file`; `notSent: "upload-failed"` only when the message [certainly never left](sending.md#durable-keys-evidence-and-retries).
-- **`stickers`**: `data` unchanged: `{list, source, known, items, truncated}`, and for `--favorites` also `reading`, `reason`, `coming` and `unavailable` ([fields](sending.md#stickers-the-account-has-stickers)). `items: null` is "not known", never "none".
+- **`send-sticker`**, and **`request`** of a sticker or of a file sent by a client of the socket: `operation: {kind: "send-media", jid, media, mime, caption, bytes, sha256}` with `fileName`, `gif`, `voice` (`true` for a voice message) and `quote` when given. A sticker has `media: "sticker"`, `path` when it came from `--file`, and `sound: {sha256, bytes}` when it went with one or `withoutSound: true` when that was asked for; `notSent: "upload-failed"` only when the message [certainly never left](sending.md#durable-keys-evidence-and-retries).
+- **`stickers`**: `data` unchanged: `{list, source, known, items, truncated}`, where each item has `sound` (`{kept, seconds}`, `false` for none, `null` for not known), and for `--favorites` also `reading`, `reason`, `coming` and `unavailable` ([fields](sending.md#stickers-the-account-has-stickers)). `items: null` is "not known", never "none".
 - **`favorite-sticker`**, and **`request`** of one: `operation: {kind: "favorite-sticker", value, sha256}`, with `jid` and `target` when a message named the sticker, `messageId: null`, and `appStateResponse` as a mark has. `value: false` takes it out.
 - **`group`**: `data` unchanged, with [its members](history.md#a-group-group) only with `--members`; their `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`media delete-all`**: `data.deletedFiles`, `data.deletedBytes` and `data.deletedProfilePictures` beside the fields of `media status`.
@@ -51,14 +51,15 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 
 Always `mimetype`, `bytes` and, for a document, `fileName`. The other fields say what the sender's phone declared, and appear only when it did:
 
-| Field             | Meaning                                                     |
-| ----------------- | ----------------------------------------------------------- |
-| `width`, `height` | Pixels of an image, video or sticker                        |
-| `seconds`         | Length of an audio or video                                 |
-| `pages`           | Pages of a document                                         |
-| `voice: true`     | A voice message, not an audio file                          |
-| `animated: true`  | An animated sticker, or a video that plays as a GIF         |
-| `viewOnce: true`  | A message to be seen once; its content belongs on the phone |
+| Field             | Meaning                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `width`, `height` | Pixels of an image, video or sticker                                                                                       |
+| `seconds`         | Length of an audio or video                                                                                                |
+| `pages`           | Pages of a document                                                                                                        |
+| `voice: true`     | A voice message, not an audio file                                                                                         |
+| `animated: true`  | An animated sticker, or a video that plays as a GIF                                                                        |
+| `viewOnce: true`  | A message to be seen once; its content belongs on the phone                                                                |
+| `sound`           | Only of a sticker with a sound: `{kept, seconds}`, whether that file is here and how long the sender says it is, or `null` |
 
 An absent field is unknown or does not apply. A client of the socket can also ask `messages` for the thumbnail and the waveform ([overview](../internals/overview.md#media-over-the-socket)), and for its link preview, location or poll ([cards](../internals/message-content.md#cards-message-cardsts)); the CLI never prints them.
 

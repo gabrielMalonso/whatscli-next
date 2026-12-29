@@ -113,8 +113,11 @@ export function appStateEvidence({
             index: patch.index,
             syncAction: { value: patch.syncAction },
           });
-          if (favorite && response.status === 'version-matched')
+          if (favorite && response.status === 'version-matched') {
+            // One added here is known to have none. One taken out may have lost what nobody knew.
+            if (favorite.favorite) favorite.link.sound ??= null;
             noteFavorites(store, [favorite], version);
+          }
         }),
       );
       return;

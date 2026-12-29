@@ -31,7 +31,7 @@ export function help(): Record<string, unknown> {
         'send-file':
           '--jid JID --key KEY --file PATH [--mime MIME] [--caption TEXT] [--wait-ack-ms MS]',
         'send-sticker':
-          '--jid JID --key KEY (--file WEBP_PATH | --sticker SHA256) [--quote-id ... as in send] [--wait-ack-ms MS]',
+          '--jid JID --key KEY (--file WEBP | --sticker SHA256 [--without-sound]) [--quote-id ... as in send] [--wait-ack-ms MS]',
         stickers: '[--favorites | --recent] [--limit 20]',
         'favorite-sticker':
           '--key KEY (--sticker SHA256 | --jid, --id ... as in react) [--remove]',
@@ -39,8 +39,7 @@ export function help(): Record<string, unknown> {
           '--jid JID --key KEY --name NAME --phone +INTERNATIONAL_DIGITS [--wait-ack-ms MS]',
         react:
           '--jid JID --key KEY --id MESSAGE_ID --from-me true|false [--participant JID] (--emoji EMOJI | --remove) [--wait-ack-ms MS] (the other person sees it)',
-        download:
-          '--jid JID --id MESSAGE_ID --out PATH [--from-me true|false] [--participant JID]',
+        download: '--jid, --id ... as in react --out PATH [--sound]',
         'media status|on|off': '(keeping files)',
         'media delete-all': '--confirm-files COUNT',
         archive: '--jid JID --key KEY [--if-latest-incoming MESSAGE_ID|none]',

@@ -8,10 +8,11 @@ import { promisify } from 'node:util';
 import type { WASocket } from 'baileys';
 import { perform } from '../src/operations.js';
 import { parseCommand } from '../src/protocol.js';
-import { MediaSender } from '../src/send-media.js';
-import type { SendMediaCommand } from '../src/send-media.js';
+import { fileContent, MediaSender } from '../src/send-media.js';
+import type { MediaSending, SendMediaCommand } from '../src/send-media.js';
 import { Store } from '../src/store.js';
 import { voice, voiceFile } from './fixtures/media-daemon.js';
+import { opus } from './fixtures/sounds.js';
 import { animated } from './fixtures/stickers.js';
 import { keyServer } from './sdk-shapes/fixtures.js';
 import { ANA, Device, jids, ME, offlineSdk } from './sdk-shapes/harness.js';
@@ -37,12 +38,15 @@ const delay = (ms: number) =>
 type Kind = keyof typeof kinds;
 type Setup = {
   kind: Kind;
-  upload?: 'works' | 'slow';
+  /** `half`: the first one works, and no other. */
+  upload?: 'works' | 'slow' | 'half';
   devices?: 'refused' | 'slow';
+  /** The second file of a sticker. */
+  sound?: Buffer;
 };
 
 /** One send through the pinned SDK's own socket; only the transport is played by the test. */
-async function send({ kind, upload, devices }: Setup) {
+async function send({ kind, upload, devices, sound }: Setup) {
   const file = files[kind] ?? plain;
   const temporary = mkdtempSync(join(tmpdir(), 'send-media-'));
   const before = process.env.TMPDIR;
@@ -80,7 +84,7 @@ async function send({ kind, upload, devices }: Setup) {
         uploads++;
         onDisk.push(...readdirSync(temporary));
         if (upload === 'slow') await delay(45_000);
-        return upload
+        return upload && (upload !== 'half' || uploads === 1)
           ? { mediaUrl: 'https://mmg.whatsapp.net/up', directPath: '/up' }
           : own(...args);
       },
@@ -95,33 +99,52 @@ async function send({ kind, upload, devices }: Setup) {
       sha256: createHash('sha256').update(file).digest('hex'),
     });
     const phases: string[] = [];
-    const { record } = await sdk.run(() =>
-      new MediaSender(new AbortController().signal).send(
-        {
-          ...(command as SendMediaCommand),
-          transfer: {
-            receive: async () => file,
-            phase: (name) => void phases.push(name),
+    const sender = new MediaSender(new AbortController().signal);
+    const sending: MediaSending = {
+      connected: () => socket,
+      perform: ({ operation, prepare, invoke }) =>
+        perform(
+          store,
+          'file-1',
+          operation,
+          () => {},
+          (messageId, destination) =>
+            invoke(messageId, destination, { messageId }),
+          {
+            pending: new Map(),
+            route: async () => assert.fail('A LID needs no route'),
+            prepare,
           },
-        },
-        {
-          connected: () => socket,
-          perform: ({ operation, prepare, invoke }) =>
-            perform(
-              store,
-              'file-1',
+        ),
+    };
+    const phase = (name: string) => void phases.push(name);
+    const { bytes, sha256, media, mime } = command as SendMediaCommand;
+    const operation = {
+      ...{ kind: 'send-media' as const, jid: jids.anaLid, caption: '' },
+      ...{ bytes, sha256, media, mime },
+    };
+    const { record } = await sdk.run(() =>
+      sound
+        ? sender.run(
+            {
               operation,
-              () => {},
-              (messageId, destination) =>
-                invoke(messageId, destination, { messageId }),
-              {
-                pending: new Map(),
-                route: async () => assert.fail('A LID needs no route'),
-                prepare,
-              },
-            ),
-        },
-      ),
+              prepare: async () => ({
+                operation,
+                content: fileContent({ media, mime, caption: '' }, file, sound),
+                file,
+                sound,
+              }),
+              phase,
+            },
+            sending,
+          )
+        : sender.send(
+            {
+              ...(command as SendMediaCommand),
+              transfer: { receive: async () => file, phase },
+            },
+            sending,
+          ),
     );
     return {
       record,
@@ -161,6 +184,26 @@ for (const kind of Object.keys(kinds) as Kind[])
     });
     assert.deepEqual(failed.left, []);
   });
+
+test('the SDK sends a sticker with its sound as one message, and nothing when either upload fails', async () => {
+  const sound = opus('proof');
+  const good = await send({ kind: 'sticker', upload: 'works', sound });
+  assert.equal(good.record.attempt, 'sdk-returned');
+  assert.equal(good.uploads, 2);
+  assert.equal(good.relayed, 1);
+  assert.deepEqual(good.phases, ['recorded', 'uploaded']);
+  for (const name of good.onDisk) assert.match(name, /-enc$/);
+  assert.deepEqual(good.left, []);
+
+  const half = await send({ kind: 'sticker', upload: 'half', sound });
+  assert.equal(half.uploads, 2);
+  assert.equal(half.relayed, 0);
+  assert.deepEqual(half.phases, ['recorded']);
+  assert.partialDeepStrictEqual(half.record, {
+    attempt: 'uncertain',
+    notSent: 'upload-failed',
+  });
+});
 
 test('a slow disk takes no time of the mocked clock', async () => {
   // The threads that serve the disk are busy, so the SDK's encrypted copy waits.

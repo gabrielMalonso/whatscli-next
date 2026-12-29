@@ -285,7 +285,7 @@ test('what cannot be a favorite is refused with the reason, records nothing and 
     [byMessage('lottie'), 'unsupported-sticker'],
     [byMessage('wrapped'), 'unsupported-sticker'],
     [byMessage('other'), 'unsupported-sticker'],
-    [byMessage('sound'), 'unsupported-sticker'],
+    [byMessage('sound'), link],
     [byMessage('once'), 'view-once'],
     [byMessage('pathless'), link],
     [byMessage('keyless'), link],
@@ -294,7 +294,7 @@ test('what cannot be a favorite is refused with the reason, records nothing and 
     [byMessage('deleted'), undefined],
     [byMessage('never seen'), undefined],
     [byHash(sticker('never seen')), 'sticker-not-kept'],
-    [byHash(sticker('sound')), 'unsupported-sticker'],
+    [byHash(sticker('sound')), link],
     [byHash(sticker('old-lottie'), false), 'unsupported-sticker'],
     [byHash(sticker('no-key'), false), link],
   ];

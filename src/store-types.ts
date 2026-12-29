@@ -48,6 +48,7 @@ export type LatestIncoming = {
 
 export type IncomingRow = LatestIncoming & { json: string };
 
+type SentSound = { sha256: string; bytes: number };
 export type Operation =
   | { kind: 'send'; jid: string; text: string; quote?: MessageSelector }
   | {
@@ -73,6 +74,10 @@ export type Operation =
       gif?: true;
       voice?: true;
       quote?: MessageSelector;
+      /** Of a sticker that went with its sound. */
+      sound?: SentSound;
+      /** Somebody chose to send the picture alone. */
+      withoutSound?: true;
     }
   | {
       kind: 'forward';
@@ -85,6 +90,7 @@ export type Operation =
       media?: MediaKind;
       bytes?: number;
       sha256?: string;
+      sound?: SentSound;
     }
   | {
       kind: 'send-contact';
