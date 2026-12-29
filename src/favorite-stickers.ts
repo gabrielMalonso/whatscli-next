@@ -7,6 +7,7 @@ import type { MediaLibrary } from './media-library.js';
 import { MediaStream } from './media.js';
 import { hasSound, labelOf } from './sent-stickers.js';
 import type { ListedSticker } from './sent-stickers.js';
+import { StickerLinks } from './sticker-links.js';
 import { moves, STICKER_MIME } from './sticker.js';
 import type { Store } from './store.js';
 
@@ -21,8 +22,8 @@ const TROUBLE = 3;
 const PAUSE_MS = 10 * MINUTE;
 
 /**
- * `queued`: its file is wanted. `stored`: it was kept. `unavailable`: WhatsApp no longer gives
- * it. `unsupported`: it cannot be drawn or sent here. `deleted`: `media delete-all` took it, or
+ * `queued`: its file is wanted. `stored`: it was kept. `unavailable`: no known link gives it,
+ * and the phone may still be asked (`sticker-links.ts`). `unsupported`: it cannot be drawn or sent here. `deleted`: `media delete-all` took it, or
  * came before its file did.
  */
 type State = 'queued' | 'stored' | 'unavailable' | 'unsupported' | 'deleted';
@@ -41,13 +42,9 @@ const ANEW = `(favorite=0 AND ?2=1) OR (link<>?5 AND state<>'deleted')`;
 const changed = (store: Writes, more: object = {}) =>
   store.event('stickers', { list: 'favorites', ...more });
 
-/** WhatsApp has some favorites without a link: only a message can bring their file. */
-const firstState = ({ other, mimetype, directPath, mediaKey }: Link): State =>
-  other || mimetype !== STICKER_MIME
-    ? 'unsupported'
-    : directPath && mediaKey
-      ? 'queued'
-      : 'unavailable';
+/** WhatsApp has some without a link: a message or the phone may have one. */
+const firstState = ({ other, mimetype }: Link): State =>
+  other || mimetype !== STICKER_MIME ? 'unsupported' : 'queued';
 
 /**
  * Keeps what the app state says of each sticker. WhatsApp's own order decides, so what a
@@ -82,7 +79,10 @@ export function noteFavorites(
 type Source = {
   /** Connected, and done with what waited while offline. */
   ready(): boolean;
-  connected(): Pick<WASocket, 'query' | 'getMediaHost'>;
+  connected(): Pick<
+    WASocket,
+    'query' | 'getMediaHost' | 'sendPeerDataOperationMessage'
+  >;
 };
 
 /**
@@ -99,6 +99,7 @@ export class FavoriteStickers {
   /** The files on their way, one at a time. */
   private bringing: Promise<void> | undefined;
   private timer: { at: number; cancel: () => void } | undefined;
+  private readonly links: StickerLinks;
 
   constructor(
     private readonly store: Store,
@@ -106,7 +107,23 @@ export class FavoriteStickers {
     private readonly library: MediaLibrary,
     private readonly source: Source,
     private readonly io: KeeperIO,
-  ) {}
+  ) {
+    this.links = new StickerLinks(
+      store,
+      io.now,
+      () => source.connected(),
+      this.ending.signal,
+      (more) => {
+        changed(store, more);
+        this.wake(0);
+      },
+    );
+  }
+
+  /** What the phone said of the stickers it was asked for. */
+  answered(message: WAMessage): void {
+    this.links.answered(message);
+  }
 
   /** Also begins the first reading, whose end a `stickers` event tells. */
   list(limit: number) {
@@ -118,7 +135,7 @@ export class FavoriteStickers {
     this.wake(0);
     const { known } = this;
     const total = this.count('favorite=1');
-    const coming = this.count(WANTED);
+    const coming = this.count(WANTED) + this.links.coming();
     const rows = this.store.db
       .prepare(
         `SELECT sha256,animated,(SELECT bytes FROM media_files WHERE sha256=favorite_stickers.sha256) AS bytes
@@ -206,10 +223,12 @@ export class FavoriteStickers {
   }
 
   private reason(known: boolean, coming: number) {
-    if (known ? !coming : this.reading) return null;
+    const silent = this.links.silent();
+    if (known ? !coming && !silent : this.reading) return null;
     if (!this.source.ready()) return 'not-connected' as const;
     if (!known) return 'read-failed' as const;
-    return this.keeper.resting() ? ('not-keeping' as const) : null;
+    if (this.keeper.resting()) return 'not-keeping' as const;
+    return silent ? ('phone-not-answering' as const) : null;
   }
 
   private count(where: string): number {
@@ -270,6 +289,7 @@ export class FavoriteStickers {
   /** Keeps the files that are wanted. Says how long until there is another to try, if there is. */
   private async bring(): Promise<number | undefined> {
     const { signal } = this.ending;
+    this.links.resume();
     while (!signal.aborted) {
       await this.takeKept();
       if (signal.aborted || !this.canBring()) return undefined;
@@ -278,20 +298,27 @@ export class FavoriteStickers {
       const now = this.io.now();
       const row = this.store.db
         .prepare(
-          `SELECT sha256,link FROM favorite_stickers WHERE ${WANTED} AND next_at<=? ORDER BY attempts, changed_at DESC LIMIT 1`,
+          `SELECT sha256,link,attempts FROM favorite_stickers WHERE ${WANTED} AND next_at<=? ORDER BY attempts, changed_at DESC LIMIT 1`,
         )
         .get(now);
       if (row) {
         const link = JSON.parse(String(row.link)) as Link;
-        if (!(await this.fetch(String(row.sha256), link))) return MINUTE;
+        const failures = Number(row.attempts);
+        if (!(await this.fetch(String(row.sha256), link, failures)))
+          return MINUTE;
         continue;
       }
+      // Only once nothing here is left to try.
+      const phone = this.links.ask() ?? Infinity;
+      if (!phone) continue;
       const next = this.store.db
         .prepare(
           `SELECT min(next_at) AS at FROM favorite_stickers WHERE ${WANTED}`,
         )
         .get()?.at;
-      return next == null ? undefined : Math.max(Number(next) - now, 1000);
+      const wait = next == null ? Infinity : Math.max(Number(next) - now, 1000);
+      const soonest = Math.min(phone, wait);
+      return soonest === Infinity ? undefined : soonest;
     }
     return undefined;
   }
@@ -328,11 +355,15 @@ export class FavoriteStickers {
   }
 
   /** Brings one file. False when no other should be tried now. */
-  private async fetch(sha256: string, link: Link): Promise<boolean> {
+  private async fetch(
+    sha256: string,
+    recorded: Link,
+    failures: number,
+  ): Promise<boolean> {
     const { signal } = this.ending;
-    // Its file came with a message, and is here no more.
-    if (!link.directPath || !link.mediaKey) {
-      this.set(sha256, 'unavailable');
+    const link = this.links.next(sha256, recorded, failures);
+    if (!link) {
+      this.giveUp(sha256, true);
       return true;
     }
     let file: Buffer;
@@ -349,14 +380,17 @@ export class FavoriteStickers {
       // A connection that ended says nothing about the file.
       if (signal.aborted || !this.source.ready()) return false;
       const { details } = Object(error) as { details?: { reason?: string } };
-      if (
-        ['media-expired', 'media-too-large'].includes(details?.reason ?? '')
-      ) {
+      if (details?.reason === 'media-expired') {
         this.failures = 0;
-        if (this.wanted(sha256)) this.set(sha256, 'unavailable');
+        this.links.refused(sha256, link);
         return true;
       }
-      if (this.wanted(sha256)) this.later(sha256);
+      if (details?.reason === 'media-too-large') {
+        this.failures = 0;
+        if (this.wanted(sha256)) this.giveUp(sha256, false);
+        return true;
+      }
+      if (this.wanted(sha256)) this.later(sha256, recorded);
       if (++this.failures < TROUBLE && httpStatus(error) !== 429) return true;
       this.failures = 0;
       this.pause = this.io.now() + PAUSE_MS;
@@ -367,7 +401,7 @@ export class FavoriteStickers {
     if (!this.wanted(sha256)) return true;
     const animated = moves(file);
     // Not what the account has under that name.
-    if (sha256Of(file) !== sha256) this.set(sha256, 'unavailable');
+    if (sha256Of(file) !== sha256) this.links.refused(sha256, link);
     else if (animated === undefined) this.set(sha256, 'unsupported');
     else if (await this.keeper.keepFile(sha256, file))
       this.stored(sha256, animated);
@@ -409,7 +443,14 @@ export class FavoriteStickers {
     });
   }
 
-  private later(sha256: string): void {
+  private giveUp(sha256: string, spent: boolean): void {
+    this.store.transaction(() => {
+      this.links.gaveUp(sha256, spent);
+      this.set(sha256, 'unavailable');
+    });
+  }
+
+  private later(sha256: string, recorded: Link): void {
     const attempts =
       Number(
         this.store.db
@@ -417,8 +458,10 @@ export class FavoriteStickers {
           .get(sha256)?.attempts,
       ) + 1;
     const wait = RETRIES[attempts - 1];
-    if (wait === undefined) this.set(sha256, 'unavailable');
-    else
+    if (wait === undefined) {
+      this.links.failed(sha256, recorded);
+      this.giveUp(sha256, true);
+    } else
       this.store.db
         .prepare(
           `UPDATE favorite_stickers SET state='queued',attempts=?,next_at=? WHERE sha256=?`,

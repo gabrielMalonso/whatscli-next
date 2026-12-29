@@ -6,6 +6,7 @@ import { chatModificationToAppPatch, proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import type { MediaStream } from '../src/media.js';
 import { parseCommand } from '../src/protocol.js';
+import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { animated, canvas, chunk, still, webp } from './fixtures/stickers.js';
 import {
@@ -14,6 +15,7 @@ import {
   hashOf,
   jid,
   NOW,
+  reuploaded,
   stickerMessage,
   stickerRuntime,
 } from './fixtures/sticker-runtime.js';
@@ -372,7 +374,13 @@ test('a file that WhatsApp does not give now is tried again, and then given up',
     assert.equal(runtime.asked.length, turn + 1);
     runtime.advance(wait);
   }
+  while (runtime.asked.length < 6) await delay(5);
+  await delay(20);
+  // After three failures in a row everything waits, and then the phone is asked.
+  runtime.advance(10 * MINUTE);
   await runtime.until(({ unavailable }) => unavailable === 1);
+  assert.deepEqual(runtime.phoned, [[hashOf(still())]]);
+  assert.equal(runtime.asked.length, 6);
   // A message brings the same file later.
   files.message = still();
   runtime.events.emit('messages.upsert', {
@@ -524,6 +532,319 @@ test('media delete-all while a favorite is being written is no trouble with the 
   const answer = await runtime.until(({ items }) => items?.length === 1);
   assert.deepEqual(names(answer.items), [hashOf(sticker('next'))]);
   assert.equal(answer.unavailable, 2);
+});
+
+test('a favorite whose link no longer works is brought by the link of a message, without the phone', async (t) => {
+  const server = collection();
+  await server.add(
+    favorite(still(), 'old'),
+    favorite(animated, 'none', { directPath: null, mediaKey: null }),
+  );
+  const runtime = running(t, {
+    server,
+    // The files of messages are not kept, so nothing else brings them.
+    messages: [hello],
+    // One that keeps failing does not hold the good one behind it.
+    files: { old: 403, received: still(), refused: 500, sent: animated },
+  });
+  await runtime.execute({ command: 'media', action: 'off' });
+  runtime.events.emit('messages.upsert', {
+    type: 'notify',
+    messages: [
+      stickerMessage('received', still(), 1, {}, false),
+      stickerMessage('sent', animated, 2),
+      stickerMessage('refused', animated, 3),
+    ],
+  });
+  await runtime.until(({ items }) => items?.length === 1);
+  runtime.advance(MINUTE);
+  await runtime.until(({ items }) => items?.length === 2);
+  assert.deepEqual(runtime.asked.toSorted(), [
+    'old',
+    'received',
+    'refused',
+    'sent',
+  ]);
+  assert.deepEqual(runtime.phoned, []);
+});
+
+test('the phone is asked once for a favorite that no link gives, a few at a time', async (t) => {
+  const many = [1, 2, 3, 4, 5, 6, 7].map((name) => sticker(`old-${name}`));
+  const server = collection();
+  await server.add(
+    ...many.map((file, at) => favorite(file, `old-${at}`, {}, NOW - at)),
+    favorite(sticker('lottie'), 'lottie', { mimetype: 'application/was' }),
+  );
+  const runtime = running(t, {
+    server,
+    files: Object.fromEntries([
+      ...many.map((_, at) => [`old-${at}`, 410]),
+      ...many.map((file, at) => [`new-${at}`, file]),
+      // Not the sticker that was asked for.
+      ['new-1', animated],
+    ]),
+  });
+  const { NOT_FOUND } = proto.MediaRetryNotification.ResultType;
+  const hashes = many.map(hashOf);
+  runtime.state.phone = (sha256) => {
+    const at = hashes.indexOf(sha256);
+    if (at === 0) return { mediaUploadResult: NOT_FOUND };
+    return reuploaded(
+      many[at]!,
+      `new-${at}`,
+      at === 2 ? { audioMessage: { mimetype: 'audio/mp4' } } : {},
+    );
+  };
+  const first = await runtime.until(({ items }) => items?.length === 2);
+  assert.partialDeepStrictEqual(first, { coming: 2, reason: null });
+  assert.deepEqual(names(first.items), hashes.slice(3, 5));
+  assert.deepEqual(runtime.phoned, [hashes.slice(0, 5)]);
+  // The rest waits for its turn.
+  runtime.advance(MINUTE);
+  const done = await runtime.until(({ items }) => items?.length === 4);
+  assert.partialDeepStrictEqual(done, {
+    coming: 0,
+    unavailable: 4,
+    reason: null,
+  });
+  assert.deepEqual(runtime.phoned, [hashes.slice(0, 5), hashes.slice(5)]);
+  const phone = (await runtime.journal()).flatMap((entry) => entry.phone ?? []);
+  assert.deepEqual(phone, [
+    {
+      asked: 5,
+      found: 4,
+      answered: 'yes',
+      results: { NOT_FOUND: 1, SUCCESS: 4 },
+    },
+    { asked: 2, found: 2, answered: 'yes', results: { SUCCESS: 2 } },
+  ]);
+
+  // Never twice, also after a restart, until the account has another link.
+  await runtime.close();
+  const again = running(t, {
+    directory: runtime.directory,
+    server,
+    files: { ...runtime.files, 'other-link': 410 },
+  });
+  again.advance(DAY);
+  await delay(20);
+  assert.equal((await again.favorites()).unavailable, 4);
+  assert.deepEqual(again.phoned, []);
+  again.notify(20, favorite(many[0]!, 'other-link'));
+  await again.until(({ coming }) => !coming);
+  assert.deepEqual(again.phoned, [[hashes[0]]]);
+});
+
+test('a phone that does not answer is left alone, and its answer still counts later', async (t) => {
+  const many = [1, 2, 3, 4, 5, 6].map((name) => sticker(`old-${name}`));
+  const [first, , , , , last] = many;
+  const server = collection();
+  await server.add(
+    ...many.map((file, at) => favorite(file, `old-${at}`, {}, NOW - at)),
+  );
+  const runtime = running(t, {
+    server,
+    files: { renewed: first!, late: last! },
+  });
+  runtime.state.phone = undefined;
+  const asked = async (count: number) => {
+    for (let turn = 0; turn < 500 && runtime.phoned.length < count; turn++)
+      await delay(5);
+    assert.equal(runtime.phoned.length, count);
+  };
+  await runtime.favorites();
+  await asked(1);
+  assert.partialDeepStrictEqual(await runtime.favorites(), {
+    items: [],
+    coming: 6,
+    reason: null,
+  });
+  runtime.advance(2 * MINUTE);
+  await runtime.until(({ reason }) => reason === 'phone-not-answering');
+  assert.partialDeepStrictEqual(await runtime.favorites(), {
+    coming: 1,
+    unavailable: 5,
+  });
+  runtime.advance(59 * MINUTE);
+  await delay(20);
+  await asked(1);
+  // Nobody else speaks for the phone.
+  runtime.answerPhone('ASKED-1', [reuploaded(first!, 'renewed')], false);
+  await delay(20);
+  assert.deepEqual((await runtime.favorites()).items, []);
+  // What was not asked for is not taken, and a message beside the answer stays.
+  runtime.answerPhone(
+    'ASKED-1',
+    [reuploaded(first!, 'renewed'), reuploaded(last!, 'late')],
+    true,
+    [{ ...hello, key: { ...hello.key, id: 'beside' } }],
+  );
+  const late = await runtime.until(({ items }) => items?.length === 1);
+  assert.partialDeepStrictEqual(late, { coming: 1, reason: null });
+  const messages = (await runtime.execute({
+    command: 'messages',
+    jid,
+    limit: 10,
+    offset: 0,
+  })) as { id: string }[];
+  assert.ok(messages.some(({ id }) => id === 'beside'));
+  runtime.state.phone = () => reuploaded(last!, 'late');
+  runtime.advance(MINUTE);
+  await runtime.until(({ items }) => items?.length === 2);
+  assert.deepEqual(runtime.phoned[1], [hashOf(last!)]);
+  // The answer is no message of the account's own conversation.
+  const chats = (await runtime.execute({
+    command: 'chats',
+    limit: 10,
+    offset: 0,
+  })) as { jid: string }[];
+  assert.deepEqual(
+    chats.map((chat) => chat.jid),
+    [jid],
+  );
+});
+
+test('a stop, a request that did not leave and half an answer neither ask twice nor hurry', async (t) => {
+  const many = Array.from({ length: 16 }, (_, at) => sticker(`old-${at}`));
+  const server = collection();
+  await server.add(
+    ...many.map((file, at) => favorite(file, `old-${at}`, {}, NOW - at)),
+  );
+  const first = running(t, { server });
+  first.state.phone = undefined;
+  await first.favorites();
+  while (!first.phoned.length) await delay(5);
+  await first.close();
+  // Stopped while it waited: nobody answered, as far as is known, and the rest holds.
+  const runtime = running(t, { directory: first.directory, server });
+  runtime.state.phone = undefined;
+  await runtime.until(({ reason }) => reason === 'phone-not-answering');
+  await delay(20);
+  assert.deepEqual(runtime.phoned, []);
+  const phone = async () =>
+    (await runtime.journal()).flatMap((entry) => entry.phone ?? []);
+  runtime.state.unsent = true;
+  runtime.advance(60 * MINUTE);
+  while (!(await phone()).length) await delay(5);
+  runtime.state.unsent = false;
+  runtime.advance(60 * MINUTE);
+  while (runtime.phoned.length < 1) await delay(5);
+  runtime.answerPhone('ASKED-1', [
+    { mediaUploadResult: proto.MediaRetryNotification.ResultType.NOT_FOUND },
+  ]);
+  runtime.advance(2 * MINUTE);
+  while ((await phone()).length < 2) await delay(5);
+  assert.deepEqual(await phone(), [
+    { asked: 5, found: 0, answered: 'not-sent', results: {} },
+    { asked: 5, found: 0, answered: 'part', results: { NOT_FOUND: 1 } },
+  ]);
+  // The phone did answer: only the last one still waits for its turn.
+  assert.partialDeepStrictEqual(await runtime.favorites(), {
+    coming: 1,
+    unavailable: 15,
+    reason: null,
+  });
+  runtime.state.phone = () => ({});
+  runtime.advance(60 * MINUTE);
+  await runtime.until(({ coming }) => !coming);
+  const hashes = many.map(hashOf);
+  assert.deepEqual(first.phoned, [hashes.slice(0, 5)]);
+  assert.deepEqual(runtime.phoned, [hashes.slice(10, 15), hashes.slice(15)]);
+});
+
+test('what the phone does not have is not told as silence, and none counts twice', async (t) => {
+  const many = Array.from({ length: 6 }, (_, at) => sticker(`old-${at}`));
+  const last = many[5]!;
+  const server = collection();
+  await server.add(
+    ...many.map((file, at) => favorite(file, `old-${at}`, {}, NOW - at)),
+  );
+  const runtime = running(t, { server, files: { sent: last } });
+  await runtime.until(({ known, coming }) => known && coming === 1);
+  runtime.state.phone = undefined;
+  runtime.advance(60 * MINUTE);
+  while (runtime.phoned.length < 2) await delay(5);
+  // The account has another link meanwhile, which does not work either.
+  runtime.notify(20, favorite(last, 'other', {}, NOW - 5));
+  while (!runtime.asked.includes('other')) await delay(5);
+  await delay(20);
+  assert.partialDeepStrictEqual(await runtime.favorites(), {
+    coming: 1,
+    unavailable: 5,
+  });
+  runtime.advance(2 * MINUTE);
+  await runtime.until(({ reason }) => reason === 'phone-not-answering');
+  runtime.events.emit('messages.upsert', {
+    type: 'notify',
+    messages: [stickerMessage('sent', last, 1)],
+  });
+  const done = await runtime.until(({ items }) => items?.length === 1);
+  assert.partialDeepStrictEqual(done, {
+    coming: 0,
+    unavailable: 5,
+    reason: null,
+  });
+});
+
+test('a link that a message brings is tried before the phone is asked', async (t) => {
+  const many = Array.from({ length: 6 }, (_, at) => sticker(`old-${at}`));
+  const last = many[5]!;
+  const server = collection();
+  await server.add(
+    ...many.map((file, at) => favorite(file, `old-${at}`, {}, NOW - at)),
+  );
+  const runtime = running(t, { server, files: { sent: last } });
+  await runtime.execute({ command: 'media', action: 'off' });
+  await runtime.until(({ known, coming }) => known && coming === 1);
+  assert.equal(runtime.phoned.length, 1);
+  runtime.events.emit('messages.upsert', {
+    type: 'notify',
+    messages: [stickerMessage('sent', last, 1)],
+  });
+  runtime.advance(60 * MINUTE);
+  await runtime.until(({ items }) => items?.length === 1);
+  assert.equal(runtime.phoned.length, 1);
+});
+
+test('a favorite that an older build gave up is looked for again', async (t) => {
+  const server = collection();
+  await server.add(favorite(still(), 'old'));
+  const files = { old: 410, renewed: still() };
+  const old = running(t, { server, files });
+  await old.until(({ known, coming }) => known && !coming);
+  await old.close();
+  const store = new Store(old.directory);
+  store.db.exec('DROP TABLE favorite_sticker_links');
+  store.close();
+  const runtime = running(t, { directory: old.directory, server, files });
+  runtime.state.phone = () => reuploaded(still(), 'renewed');
+  runtime.advance(60 * MINUTE);
+  await runtime.until(({ items }) => items?.length === 1);
+});
+
+test('the phone is not asked for what was deleted, and does not bring it back', async (t) => {
+  const server = collection();
+  await server.add(favorite(still(), 'old'), favorite(animated, 'animated'));
+  const runtime = running(t, {
+    server,
+    files: { old: 410, animated, renewed: still() },
+  });
+  runtime.state.phone = undefined;
+  await runtime.until(({ items }) => items?.length === 1);
+  while (!runtime.phoned.length) await delay(5);
+  await runtime.execute({
+    command: 'media',
+    action: 'delete-all',
+    confirmFiles: 1,
+  });
+  runtime.answerPhone('ASKED-1', [reuploaded(still(), 'renewed')]);
+  await delay(20);
+  assert.partialDeepStrictEqual(await runtime.favorites(), {
+    items: [],
+    coming: 0,
+    unavailable: 2,
+  });
+  assert.equal(runtime.phoned.length, 1);
 });
 
 test('a favorite without a message is drawn and sent by its hash', async (t) => {

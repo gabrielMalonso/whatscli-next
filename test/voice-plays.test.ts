@@ -246,7 +246,7 @@ test('what waited for a reconnection is heard at once when its receipt came alon
     isOwner: () => true,
     me: () => sdk.creds.me,
     observability: new Observability(store.directory, 'runtime'),
-    pictureNotice: () => {},
+    media: { pictures: { notice: () => {} }, stickerAnswer: () => {} },
     withDeletionAuthors: (event) => event,
   });
   /** Each answer a client could have had since the message was stored. */

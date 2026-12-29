@@ -125,6 +125,11 @@ export class MediaService {
     if (this.source.keep) this.keeper.start();
   }
 
+  /** The phone answered about the favorite stickers it was asked for. */
+  stickerAnswer(message: WAMessage): void {
+    this.favorites.answered(message);
+  }
+
   /** Something may have arrived, or the connection changed. */
   wake(): void {
     this.keeper.wake();

@@ -91,8 +91,8 @@ It only reads: nothing of the account changes. `--recent` is the default, and `-
 - **Favorites** (`source: "app-state"`): the favorites of WhatsApp.
   - **`known: false`** means that they were not all read yet, never that there are none. `items` is then `null`, or only those known so far. Without favorites the answer is `known: true` with `items: []`, `coming: 0` and `unavailable: 0`.
   - The first request with an open connection begins the reading (`reading: true`) and answers at once: ask again a few seconds later. It is done once; later changes come by themselves.
-  - **`reason`** says why something is missing: `not-connected`, `read-failed` (a later request tries again, after 1 minute, then 10, then an hour) or `not-keeping` (the disk is [full or in trouble](#kept-media); `media off` does not hold the favorites). Otherwise it is `null`.
-  - Only favorites whose file is here are in `items`. `coming` counts those still on their way, and `unavailable` those that cannot be shown: WhatsApp no longer has the file or gives no link to it, it is in Lottie or has a sound, or `media delete-all` came. It stays so until somebody adds it to the favorites again, or a message brings the file.
+  - **`reason`** says why something is missing: `not-connected`, `read-failed` (a later request tries again, after 1 minute, then 10, then an hour), `not-keeping` (the disk is [full or in trouble](#kept-media); `media off` does not hold the favorites) or `phone-not-answering` (WhatsApp no longer has some files, and the account's phone did not answer when asked for them, or the request could not be sent: open WhatsApp on it). Otherwise it is `null`.
+  - Only favorites whose file is here are in `items`. `coming` counts those still on their way, also from the phone, which can take hours: when WhatsApp no longer gives a file, the runtime asks the account's phone for it, once and a few at a time. `unavailable` counts those that cannot be shown: neither WhatsApp nor the phone gave the file, it is in Lottie or has a sound, or `media delete-all` came. It stays so until somebody adds it to the favorites again, or a message brings the file.
   - A favorite with a sound is only known by a message stored here that shows it, because the SDK does not say it. Without that message it is listed, and goes without its sound.
 
 ### Adding and removing a favorite (`favorite-sticker`)
@@ -134,7 +134,7 @@ node dist/src/cli.js media delete-all --confirm-files 97
 ```
 
 - **Never kept**: status (also one posted in a group), broadcast lists, channels, view-once messages, and files over 64 MiB.
-- **Older messages**: those whose link is still good are brought one at a time, the ones that expire first before the others. The phone is never asked for a file by itself; when a `download` you ask for gets one through the phone, it is kept too.
+- **Older messages**: those whose link is still good are brought one at a time, the ones that expire first before the others. The phone is never asked for a file by itself, except for a [favorite sticker](#stickers-the-account-has-stickers); when a `download` you ask for gets one through the phone, it is kept too.
 - **Disk**: below 5 GiB free the keeping pauses (`paused: "low-disk"`) and goes on from 6 GiB. Nothing is ever deleted to make room.
 - **Deleted messages**: a kept file stays on disk, and `download` refuses it like the rest of the message. A file not yet here is not brought any more.
 - **`media off`** holds over restarts. What is already here stays and is still served. What arrives meanwhile is brought after `media on`, if WhatsApp still has it. The files of the [favorite stickers](#stickers-the-account-has-stickers) still come and are kept, and count in `media status`.

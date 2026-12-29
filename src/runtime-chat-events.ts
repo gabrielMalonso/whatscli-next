@@ -10,6 +10,8 @@ import type {
 import { withoutDerivedMessageEdit } from './message-edits.js';
 import type { Observability } from './observability.js';
 import { isUnreadCount } from './output.js';
+import type { MediaService } from './media-service.js';
+import { isStickerAnswer } from './sticker-links.js';
 import { ownJids } from './own-jids.js';
 import { ownRead } from './own-read.js';
 import type { PendingChatState, Store } from './store.js';
@@ -24,8 +26,10 @@ type Source = {
   /** The linked account, whose receipts are its own reads. */
   me: () => Contact | undefined;
   observability: Observability;
-  /** A profile picture may have changed. */
-  pictureNotice: (contact: Partial<Contact>) => void;
+  /** Hears that a profile picture may have changed, and what the phone answers about stickers. */
+  media: Pick<MediaService, 'stickerAnswer'> & {
+    pictures: Pick<MediaService['pictures'], 'notice'>;
+  };
   withDeletionAuthors: (
     event: BaileysEventMap['messages.delete'],
   ) => BaileysEventMap['messages.delete'];
@@ -41,10 +45,12 @@ export function recordChatEvents(
     isOwner,
     me,
     observability,
-    pictureNotice,
+    media,
     withDeletionAuthors,
   }: Source,
 ): void {
+  const pictureNotice = (contact: Partial<Contact>) =>
+    media.pictures.notice(contact);
   const persistAll = (action: () => void): void =>
     persist(() => store.transaction(action));
   // The SDK's app-state notices (observeAppState in runtime-app-state.ts) precede these chat events.
@@ -158,8 +164,19 @@ export function recordChatEvents(
           store.messageReceipts.observe(key, receipt, me());
       });
     if (event === 'messages.upsert') {
-      const { messages } = value as BaileysEventMap['messages.upsert'];
+      const upsert = value as BaileysEventMap['messages.upsert'];
+      const answers = upsert.messages.filter(isStickerAnswer);
+      const messages = upsert.messages.filter(
+        (message) => !answers.includes(message),
+      );
+      if (answers.length)
+        persistAll(() =>
+          answers.forEach((answer) => media.stickerAnswer(answer)),
+        );
+      if (!messages.length) return true;
       persistAll(() => store.announceMessages(messages, true));
+      if (answers.length)
+        return emit('messages.upsert', { ...upsert, messages });
     }
     return emit(event, value);
   };

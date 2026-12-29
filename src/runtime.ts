@@ -711,7 +711,7 @@ export function createRuntime(
       isOwner: () => owner === token,
       me: () => auth.state.creds.me,
       observability,
-      pictureNotice: (contact) => media.pictures.notice(contact),
+      media,
       withDeletionAuthors: (event) => withDeletionAuthors(token, event),
     });
     current.ev.on('creds.update', (update) =>
