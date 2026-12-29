@@ -30,6 +30,10 @@ pnpm app:build
 
 This installs nothing for the CLI, and installing the CLI installs nothing for the app.
 
+## The accounts
+
+They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. Pointing at one shows its whole name and says the same in words.
+
 ## The chat list
 
 It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.

@@ -14,6 +14,7 @@ import { Conversation } from './conversation/Conversation.tsx';
 import { typeInto } from './conversation/typing.ts';
 import type { Writing, Writings } from './conversation/writing.ts';
 import { Icon } from './list/icons.tsx';
+import type { IconName } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { ListModel, Lists } from './list/model.ts';
 import { initials } from './list/text.ts';
@@ -22,42 +23,81 @@ import { watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
 import { unreadText } from './unread.ts';
 
-/** The state in words, and its tone in app.css. */
-function describe({ status, online }: AccountView): [string, string] {
+/** The state in words, its tone in app.css, and what tells it from a connected one without color. */
+function describe({
+  status,
+  online,
+}: AccountView): [label: string, tone: string, sign?: IconName] {
   switch (status) {
     case 'connecting':
-      return ['Conectando', 'waiting'];
+      return ['Conectando', 'waiting', 'clock'];
     case 'connected':
       // The runtime answers, but its own connection is not open.
-      return online ? ['Conectada', 'good'] : ['Sem WhatsApp', 'waiting'];
+      return online
+        ? ['Conectada', 'good']
+        : ['Sem WhatsApp', 'waiting', 'alert'];
     case 'offline':
-      return ['Desconectada', 'bad'];
+      return ['Desconectada', 'bad', 'close'];
     case 'wrong-account':
-      return ['Conta errada', 'bad'];
+      return ['Conta errada', 'bad', 'blocked'];
   }
 }
 
-function State({ account }: { account: AccountView }) {
-  const [label, tone] = describe(account);
-  return <span className={`state ${tone}`}>{label}</span>;
+/** How many chats are unread, in the mark and in words. Nothing at zero. */
+function countOf({ status, unread }: AccountView): [string, string] | null {
+  if (status !== 'connected' || unread?.count === 0) return null;
+  // A connected account's count can still not be known.
+  if (!unread) return ['?', 'conversas não lidas: não se sabe'];
+  const count = unreadText(unread);
+  return [
+    count,
+    count === '1' ? '1 conversa não lida' : `${count} conversas não lidas`,
+  ];
 }
 
-/** Nothing at zero, and a mark when a connected account's count is not known. */
-function Count({ account: { status, unread } }: { account: AccountView }) {
-  if (status !== 'connected' || unread?.count === 0) return null;
-  const count = unread ? unreadText(unread) : '?';
-  const label = unread
-    ? `${count} conversas não lidas`
-    : 'Conversas não lidas: não se sabe';
+/** As many as the theme has colors for. */
+const accountColors = 6;
+
+/** One account in the bar: its initials. All the rest is in its name and in the hint. */
+function Account({
+  account,
+  index,
+  current,
+  onChoose,
+}: {
+  account: AccountView;
+  /** Its place in the accounts file, which gives its color. */
+  index: number;
+  current: boolean;
+  onChoose: () => void;
+}) {
+  const [state, tone, sign] = describe(account);
+  const count = countOf(account);
+  const words = [account.name, state, count?.[1]].filter(Boolean).join(', ');
   return (
-    <span className="unread" aria-label={label}>
-      {count}
-    </span>
+    <button
+      type="button"
+      className="account"
+      // Also its name: what is drawn inside is hidden, so nothing is said twice.
+      title={words}
+      aria-current={current}
+      onClick={onChoose}
+    >
+      <span
+        className={`tile account-${index % accountColors}`}
+        aria-hidden="true"
+      >
+        {initials(account.name) || account.account.slice(-2)}
+        {count && <span className="unread">{count[0]}</span>}
+        <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
+      </span>
+    </button>
   );
 }
 
 function Details({ account }: { account: AccountView }) {
   const { reason } = account;
+  const [state, tone] = describe(account);
   return (
     <main className="details">
       <h1>{account.name}</h1>
@@ -74,7 +114,7 @@ function Details({ account }: { account: AccountView }) {
       <dl>
         <dt>Estado</dt>
         <dd>
-          <State account={account} />
+          <span className={`state ${tone}`}>{state}</span>
         </dd>
         <dt>Número esperado</dt>
         <dd>+{account.account}</dd>
@@ -261,22 +301,14 @@ export function App({
   return (
     <div className="layout">
       <nav className="accounts" aria-label="Contas">
-        {views.map((view) => (
-          <button
+        {views.map((view, index) => (
+          <Account
             key={view.account}
-            type="button"
-            className="account"
-            title={view.name}
-            aria-current={view === current}
-            onClick={() => choices.choose(view.account)}
-          >
-            <span className="tile" aria-hidden="true">
-              {initials(view.name) || view.account.slice(-2)}
-            </span>
-            <Count account={view} />
-            <span className="name">{view.name}</span>
-            <State account={view} />
-          </button>
+            account={view}
+            index={index}
+            current={view === current}
+            onChoose={() => choices.choose(view.account)}
+          />
         ))}
       </nav>
       {/* An open conversation stays, and says itself why the account is down. */}

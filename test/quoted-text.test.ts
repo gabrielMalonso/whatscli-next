@@ -65,6 +65,8 @@ function fixture(
   options: {
     self?: string | null;
     route?: string;
+    /** How the group names its people; null when WhatsApp does not answer. */
+    addressing?: 'pn' | 'lid' | null;
     seed?: (store: Store) => void;
   } = {},
 ) {
@@ -102,6 +104,10 @@ function fixture(
         ws: { isClosed: true },
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
+        },
+        groupMetadata: async (id: string) => {
+          if (options.addressing === null) throw new Error('PRIVATE_FAILURE');
+          return { id, addressingMode: options.addressing ?? 'pn' };
         },
         executeUSyncQuery: async () => {
           queries++;
@@ -225,6 +231,11 @@ test('SDK quoted generation preserves exact direct/group direction and PN/LID au
     [group, false, pn, pn],
     [group, false, lid, lid],
     [group, true, me, me],
+    [lid, true, undefined, me],
+    [lid, true, null, me],
+    [lid, true, '', me],
+    [lid, true, me, me],
+    [lid, true, myLid, me],
   ] as const) {
     await t.test(
       `${jid} fromMe=${fromMe} participant=${String(participant)}`,
@@ -246,7 +257,8 @@ test('SDK quoted generation preserves exact direct/group direction and PN/LID au
         };
         const f = fixture([target]);
         try {
-          if (participant === '') {
+          // An own message is found without its author.
+          if (participant === '' && !fromMe) {
             await assert.rejects(
               f.runtime.execute({
                 ...input,
@@ -328,6 +340,53 @@ test('SDK quoted generation preserves exact direct/group direction and PN/LID au
         }
       },
     );
+  }
+});
+
+test('an own message in a group is quoted without its author, by the identity the group uses', async () => {
+  const quote = { id: 'original', fromMe: true };
+  for (const [stored, addressing, author] of [
+    // The SDK stores our own sends with this device's suffix, in any group.
+    [me.replace('@', ':39@'), 'pn', me],
+    [me.replace('@', ':39@'), 'lid', myLid],
+    // As the phone's own messages arrive.
+    [myLid, 'lid', myLid],
+    [me, 'pn', me],
+    [undefined, 'lid', myLid],
+  ] as const) {
+    const key = { remoteJid: group, id: 'original', fromMe: true };
+    const f = fixture(
+      [original({ ...key, ...(stored ? { participant: stored } : {}) })],
+      { addressing },
+    );
+    try {
+      const { quote: snapshot } = (await f.runtime.execute({
+        ...command,
+        jid: group,
+        quote,
+      })) as RequestRecord;
+      assert.equal(snapshot?.author, author);
+      const context = f.generated[0]!.message?.extendedTextMessage?.contextInfo;
+      assert.equal(context?.participant, author);
+      assert.equal(context?.stanzaId, 'original');
+      assert.equal(context?.remoteJid, null);
+    } finally {
+      await f.runtime.close();
+    }
+  }
+  const f = fixture(
+    [original({ remoteJid: group, id: 'original', fromMe: true })],
+    { addressing: null },
+  );
+  try {
+    await assert.rejects(f.runtime.execute({ ...command, jid: group, quote }), {
+      code: 'PRECONDITION_FAILED',
+      details: { reason: 'group-not-verified' },
+    });
+    assert.equal(f.sends.length, 0);
+    assert.equal(await f.request(), null);
+  } finally {
+    await f.runtime.close();
   }
 });
 
@@ -637,11 +696,10 @@ test('colliding IDs never select the first author/direction/chat and group parti
   }
 });
 
-test('insufficient/contradictory authors and own LID quotes refuse explicitly', async () => {
+test('insufficient/contradictory authors refuse explicitly', async () => {
   for (const [jid, participant, self, fromMe] of [
-    [lid, undefined, me, true],
-    [lid, '', me, true],
-    [group, myLid, me, true],
+    [lid, other, me, true],
+    [lid, undefined, null, true],
     [group, other, me, true],
     [pn, undefined, null, true],
     [pn, null, null, true],
@@ -650,7 +708,6 @@ test('insufficient/contradictory authors and own LID quotes refuse explicitly', 
     [pn, '', myLid, true],
     [pn, other, me, true],
     [pn, ' ', me, true],
-    [pn, me.replace('@', ':2@'), me, true],
     [lid, pn, me, false],
     [pn, lid, me, false],
     [pn, other, me, false],
@@ -661,9 +718,6 @@ test('insufficient/contradictory authors and own LID quotes refuse explicitly', 
     [group, undefined, me, false],
     [group, null, me, false],
     [group, '', me, false],
-    [group, undefined, me, true],
-    [group, null, me, true],
-    [group, '', me, true],
   ] as const) {
     const f = fixture(
       [
