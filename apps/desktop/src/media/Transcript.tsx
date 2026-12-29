@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { RefObject } from 'react';
 import { transcribe } from '../bridge.ts';
 import type { Said } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
@@ -36,20 +37,27 @@ function useTranscript(message: Message) {
   };
 }
 
-/** In the line of the audio: asks for its words, and then opens and closes them. */
+/**
+ * In the line of the audio: asks for its words, and then opens and closes them. While it plays
+ * the speed has that place, and beside the time this only closes the open ones.
+ */
 export function ToWords({
   message,
   audio,
+  closes = false,
+  ended,
 }: {
   message: Message;
   audio: File | null;
+  closes?: boolean;
+  /** When the audio left the player, and the speed this place. */
+  ended?: RefObject<number>;
 }) {
   const { connected } = useScene();
   const hold = useContext(HoldContext);
   const { transcript, start, turn } = useTranscript(message);
   const ready = transcript?.state === 'ready' ? transcript : null;
-  // Beside why the audio did not come there is no room, and nothing to ask for.
-  if (!ready && audio?.state === 'failed') return null;
+  if (closes && !ready?.open) return null;
   const waiting = transcript?.state === 'waiting';
   const lost = transcript?.state === 'failed' && told(transcript).way === null;
   const name =
@@ -68,7 +76,14 @@ export function ToWords({
       }
       onClick={(event) => {
         if (waiting) return;
-        const button = event.currentTarget;
+        // Meant for the speed, which was here a moment ago: it must not send the audio.
+        if (!ready && ended && performance.now() - ended.current < 500) return;
+        // The one that closes goes away with the words.
+        const button = closes
+          ? event.currentTarget.parentElement!.querySelector<HTMLElement>(
+              '.rate',
+            )!
+          : event.currentTarget;
         // On a Mac a click does not, and coming back from the settings ends where it was.
         button.focus({ preventScroll: true });
         hold(button, true);
@@ -118,7 +133,7 @@ export function Transcript({ message }: { message: Message }) {
               onClick={(event) => {
                 const icon = event.currentTarget
                   .closest('.bubble')!
-                  .querySelector<HTMLElement>('.to-words');
+                  .querySelector<HTMLElement>('.to-words, .rate');
                 // This one goes away now.
                 if (icon) {
                   icon.focus({ preventScroll: true });

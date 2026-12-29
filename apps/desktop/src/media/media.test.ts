@@ -15,6 +15,7 @@ import {
   typeOf,
   voiceAfter,
 } from './look.ts';
+import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
 import { Saves } from './saves.ts';
@@ -478,6 +479,37 @@ test('a long transcript has paragraphs between sentences, and no word of it chan
     [-1, 0.99, 1, 9].map((time) => pieceAt(parts, time)),
     [-1, 1, 1, 3],
   );
+});
+
+test('a received voice message is not heard only when the runtime says so, until it plays here', async () => {
+  const { net, files } = start();
+  const { sound, emit } = silence();
+  const heard = new Heard();
+  const player = new Player(sound as unknown as Sound, heard.add);
+  const voiceWith = (id: string, row: object) =>
+    message(id, {
+      contentType: 'audioMessage',
+      media: { voice: true },
+      ...row,
+    });
+  const one = voiceWith('a', { heard: false });
+  const of = (row: object) => heard.of('one', voiceWith('x', row));
+  assert.deepEqual(
+    [of({ heard: true }), of({ heard: false }), of({ status: 4 })],
+    [true, false, null],
+  );
+
+  player.toggle(files, one, () => null);
+  assert.equal(heard.of('one', one), false);
+  await net.answer('a');
+  emit('playing');
+  assert.equal(heard.of('one', one), true);
+  // The same message in another account is another one.
+  assert.equal(heard.of('two', one), false);
+  // Heard here, an own one is not heard by the other person.
+  const own = voiceWith('b', { fromMe: true, status: 4 });
+  heard.add('one', own);
+  assert.equal(heard.of('one', own), null);
 });
 
 test('a voice message plays from the part that was clicked, also before its file came', async () => {

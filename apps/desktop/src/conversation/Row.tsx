@@ -141,7 +141,9 @@ function bubbleOf(message: Message): string {
     ? message.contentType === 'imageMessage' ||
       message.contentType === 'videoMessage'
       ? 'photo'
-      : 'document'
+      : message.media!.voice
+        ? 'audio'
+        : 'document'
     : inPlace(message);
   if (!kind) return 'bubble';
   const alone = kind === 'photo' && !message.text;

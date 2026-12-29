@@ -64,6 +64,8 @@
   --incoming: #262a29;
   --by-agent: #06478f;
   --message-soft: rgb(255 255 255 / 70%);
+  /* The part of an audio that was not played yet. */
+  --wave: rgb(255 255 255 / 34%);
   --found: #6d6136;
   --shade: rgb(0 0 0 / 22%);
   /* Behind words over a photo. */
