@@ -293,32 +293,29 @@ export async function onOneLine(
 
 /** Nothing that is drawn goes past the right edge of the window. */
 export async function fits(page: Page): Promise<void> {
-  // What is in a panel comes from beyond that edge.
-  await until('the panel to stand still', () =>
+  const past = () =>
     page.run(() =>
-      document
-        .getAnimations()
-        .every(
-          (move) =>
-            (move as CSSAnimation).animationName !== 'panel-come' ||
-            move.playState === 'finished',
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[role=region][aria-label="Mensagens"], [data-key], h1, h2, header, button, textarea, [role=option]',
         ),
-    ),
-  );
-  const outside = await page.run(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        '[role=region][aria-label="Mensagens"], [data-key], h1, h2, header, button, textarea, [role=option]',
-      ),
-    ]
-      .filter((element) => element.checkVisibility())
-      .filter(
-        (element) =>
-          element.getBoundingClientRect().right > innerWidth + 1 ||
-          (element.matches('[role=region][aria-label="Mensagens"]') &&
-            element.scrollWidth > element.clientWidth),
-      )
-      .map((element) => element.outerHTML.slice(0, 120)),
-  );
-  assert.deepEqual(outside, []);
+      ]
+        .filter((element) => element.checkVisibility())
+        .filter(
+          (element) =>
+            element.getBoundingClientRect().right > innerWidth + 1 ||
+            (element.matches('[role=region][aria-label="Mensagens"]') &&
+              element.scrollWidth > element.clientWidth),
+        )
+        .map((element) => element.outerHTML.slice(0, 120)),
+    );
+  let outside: string[] = [];
+  // What is in a panel comes from beyond that edge, so one look can be too early.
+  await until('everything inside the window', async () => {
+    outside = await past();
+    return outside.length === 0;
+  }).catch((error: unknown) => {
+    assert.deepEqual(outside, []);
+    throw error;
+  });
 }
