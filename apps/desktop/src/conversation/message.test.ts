@@ -81,13 +81,23 @@ test('forwarded and edited are told only when the runtime says so', () => {
     { id: 'b', forwarded: true, edited: true },
     { id: 'c', forwarded: 'true', edited: 1 },
     { id: 'd', editOf: { id: 'x' } },
+    { id: 'e', edited: true, deletion: { source: 'revoke' } },
   ).map(({ forwarded, edited }) => [forwarded, edited]);
   assert.deepEqual(marks, [
     [false, false],
     [true, true],
     [false, false],
     [false, true],
+    [false, false],
   ]);
+});
+
+test('a deleted message has no ticks', () => {
+  const ticks = read(
+    { id: 'a', fromMe: true, status: 3 },
+    { id: 'b', fromMe: true, status: 3, deletion: { source: 'revoke' } },
+  ).map(({ status }) => status);
+  assert.deepEqual(ticks, [3, null]);
 });
 
 test('kinds follow the terminal interface', () => {

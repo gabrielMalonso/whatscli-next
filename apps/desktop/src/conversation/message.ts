@@ -62,6 +62,7 @@ export type Message = {
   mentions: readonly string[];
   contentType: string | null;
   stubType: number | null;
+  /** Null for a deleted one, which has no ticks in WhatsApp. */
   status: number | null;
   /**
    * How many people of the group were seen to receive and to read an own message. Not how many
@@ -158,6 +159,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
     const participant = string(row.participant) || null;
     const media = fields(row.media);
     const pin = fields(row.pin);
+    const deletion = string(fields(row.deletion)?.source);
     return {
       key: [jid, fromMe, participant, id ?? row.timestamp].join(' '),
       jid,
@@ -165,17 +167,18 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       fromMe,
       participant,
       timestamp: number(row.timestamp),
-      deletion: string(fields(row.deletion)?.source),
+      deletion,
       text: string(row.text),
       mentions: mentionsOf(row),
       contentType: string(row.contentType),
       stubType: number(row.stubType),
-      status: number(row.status),
+      status: deletion === null ? number(row.status) : null,
       receipts: receiptsOf(row.receipts),
       times: timesOf(row.receipts),
       forwarded: row.forwarded === true,
       starred: row.starred === true,
-      edited: row.edited === true || fields(row.editOf) !== null,
+      // Deleted, it says only that, as in WhatsApp.
+      edited: !deletion && (row.edited === true || fields(row.editOf) !== null),
       edit: fields(row.editOf) !== null,
       quote: quoteOf(row.quote),
       cards: list(fields(row.contacts)?.cards).flatMap(

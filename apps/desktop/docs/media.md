@@ -77,7 +77,7 @@ Assumed, to be compared with WhatsApp Web:
 - that arrows in an open photo go through the chat's photos, left to the older one;
 - that a click beside an open photo closes it;
 - that a GIF waits for a click, as the videos do: in WhatsApp it may play by itself;
-- that a video message recorded as a circle shows as a square with the usual controls;
+- that a video message recorded as a circle shows as any other video, with its own proportions, which are a square, and the usual controls;
 - that a video stops when it leaves the screen.
 
 Known differences: in WhatsApp an audio goes on in a control at the top after leaving the chat, and a microphone turns blue when a voice message was heard.
