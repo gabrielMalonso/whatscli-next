@@ -23,6 +23,16 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
 - A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting and reacting use, and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
 
+## The panel
+
+A click on the bar of a chat opens a panel beside it, and the magnifying glass there opens the search inside the chat (`src/panel`). Below 720 px for both, the panel covers the conversation, whose text box then takes no keys. Esc or the X closes it. It only reads, and marks nothing.
+
+- **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
+- **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
+- **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
+
+What the runtime does not give is not there: photos of people, groups in common, and changing anything.
+
 ## Writing
 
 `Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
@@ -52,7 +62,7 @@ A message on its way is not part of the history. It goes away when the runtime l
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
 - **A video** goes as it is, not compressed, with a still image of its beginning. It can carry the place where it was filmed, and the preview says so. Only an MP4 that this system plays goes as a video; others, such as the MOV of an iPhone, go as documents, and the preview says why.
 - **An audio** goes as an audio file, never as a voice message, and has no caption. MP3, M4A, AAC, OGG and AMR; others go as documents.
-- **Dropped or pasted**, each file goes as what it is, as from "Fotos e vídeos". A folder does not go. What is copied as words and also as a picture of them is pasted as words. On Linux, WebKitGTK does not give a pasted picture to the page.
+- **Dropped or pasted**, each file goes as what it is, as from "Fotos e vídeos". A folder does not go. What is copied as words and also as a picture of them is pasted as words. On Linux, WebKitGTK gives the page neither a dropped file nor a pasted picture: there, "+" is the way.
 - **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos e vídeos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.
 - At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.

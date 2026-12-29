@@ -83,8 +83,15 @@ export function TrayView({
       else leave();
     }
     // An audio has no caption to press it in.
-    if (event.key === 'Enter' && event.target === whole.current)
+    if (
+      event.key === 'Enter' &&
+      event.target === whole.current &&
+      item?.file.kind === 'audio'
+    ) {
+      // Or the text box, which has the keyboard next, would take it too.
+      event.preventDefault();
       if (!event.repeat) onSend();
+    }
   };
   return (
     <div

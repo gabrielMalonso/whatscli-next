@@ -7,6 +7,7 @@ import {
   formatPhone,
   labelName,
   oneLine,
+  safeText,
   unnamed,
 } from '../list/text.ts';
 import type { Label } from '../list/text.ts';
@@ -23,6 +24,8 @@ const staleAfter = 5 * 60_000;
 type Person = {
   labels: readonly Label[];
   phone: string | null;
+  /** What they wrote about themselves, when the runtime saw it. */
+  about: string | null;
   conflict: boolean;
   /** Whether a number is proven to be one person with a LID. */
   paired: boolean;
@@ -139,6 +142,11 @@ export class People {
     return phone ? formatPhone(oneLine(phone)) : null;
   }
 
+  about(jid: string): string | null {
+    const about = this.people.get(jid)?.about;
+    return about ? safeText(about) : null;
+  }
+
   /** Whether what is sent to this number goes on to the person's LID. */
   readonly movedOn = (jid: string): boolean =>
     this.people.get(jid)?.paired ?? false;
@@ -173,6 +181,7 @@ export class People {
       const waiting = {
         labels: [],
         phone: null,
+        about: null,
         conflict: false,
         paired: false,
         answered: false,
@@ -342,6 +351,12 @@ function readPerson(answer: unknown): Person {
       );
     }),
     phone: string(view?.phone),
+    about:
+      list(view?.contacts)
+        .map((item) =>
+          string(fields(fields(fields(item)?.metadata)?.status)?.value),
+        )
+        .find((text) => text && oneLine(text)) ?? null,
     conflict: fields(view?.mapping)?.status === 'conflict',
     paired: fields(view?.mapping)?.status === 'known',
     readAt: Date.now(),

@@ -335,6 +335,16 @@ test('it goes once the runtime lists it', async () => {
   assert.equal(urls.size, 0);
 });
 
+test('files stay in the order they were chosen, also when a photo takes longer', async () => {
+  const { shipping } = start();
+  const slow = shipping.add(chat, false, [photo('1.jpg')], 'media');
+  await Promise.all([
+    slow,
+    shipping.add(chat, false, [pdf('2.pdf')], 'document'),
+  ]);
+  assert.deepEqual(names(shipping), ['1.jpg', '2.pdf']);
+});
+
 test('what was being prepared never comes back in another choice', async () => {
   const { shipping, urls } = start();
   const old = shipping.add(

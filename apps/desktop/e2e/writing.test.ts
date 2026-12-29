@@ -91,7 +91,7 @@ scenario(
     const holds = (whole: string) =>
       until(`"${whole}"`, async () => (await draft(page)) === whole);
     // The keys are the menu's while it is open.
-    await page.rightClick(await messageWith(page, 'Invertida'));
+    await page.rightClick(await wordsOf(page, 'Invertida'));
     await page.find('menuitem', 'Responder');
     await page.type('x');
     await page.press('Escape');

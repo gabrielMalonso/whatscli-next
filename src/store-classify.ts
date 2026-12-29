@@ -65,6 +65,16 @@ function contentKeys(message: Pick<WAMessage, 'message'>): string[] {
     .map(([key]) => key);
 }
 
+/** Deletes another message for everyone. */
+export function isRevocation(
+  message: Pick<proto.IWebMessageInfo, 'message'>,
+): boolean {
+  return (
+    normalizeMessageContent(message.message)?.protocolMessage?.type ===
+    proto.Message.ProtocolMessage.Type.REVOKE
+  );
+}
+
 /** Edits, reactions and protocol content (revokes, ephemeral settings, key shares). */
 function isEnvelope(message: WAMessage): boolean {
   const content = normalizeMessageContent(message.message);

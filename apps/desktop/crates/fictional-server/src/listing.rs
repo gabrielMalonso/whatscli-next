@@ -1,8 +1,8 @@
-//! The `chats` command, and how many messages of a chat are unread.
+//! The `chats`, `search` and `group` commands, and how many messages of a chat are unread.
 
 use serde_json::{Value, json};
 
-use crate::{Chat, World};
+use crate::{Chat, World, pn};
 
 impl World {
     /// One page of the chats that the request's filters keep, newest first.
@@ -42,6 +42,51 @@ impl World {
                 row
             })
             .collect()
+    }
+
+    /// The messages with this text, newest first, in every chat or in one conversation.
+    pub(crate) fn found(&self, request: &Value) -> Vec<Value> {
+        let query = request["query"].as_str().unwrap_or_default().to_lowercase();
+        let wanted = |chat: &&Chat| match request["jid"].as_str() {
+            Some(jid) => chat.jid == jid || self.other(chat).is_some_and(|half| half.jid == jid),
+            None => true,
+        };
+        let mut found: Vec<Value> = self
+            .chats
+            .iter()
+            .filter(wanted)
+            .flat_map(|chat| &chat.messages)
+            .filter(|message| {
+                let text = message["text"].as_str();
+                text.is_some_and(|text| text.to_lowercase().contains(&query))
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
+        found
+    }
+
+    /// Asked of WhatsApp each time, so there is nothing without a connection.
+    pub(crate) fn group(&self, jid: &str) -> Option<Value> {
+        let chat = self.chats.iter().find(|chat| chat.jid == jid)?;
+        self.online.then(|| {
+            json!({
+                "jid": jid, "subject": chat.name, "participantCount": 12, "onlyThisAccount": false,
+            })
+        })
+    }
+
+    /// What the second person wrote about themselves.
+    pub(crate) fn about(&self, jid: &str) -> Option<Value> {
+        (jid == pn(self.base + 2)).then(|| {
+            let (source, at) = ("contacts.update", 1_700_000_000_000_u64);
+            json!({
+                "jid": jid, "source": source, "observedAt": at,
+                "metadata": { "status": {
+                    "value": "Só respondo depois do chá 🍵", "source": source, "observedAt": at,
+                } },
+            })
+        })
     }
 }
 

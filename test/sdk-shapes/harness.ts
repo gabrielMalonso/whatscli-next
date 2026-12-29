@@ -286,7 +286,10 @@ export async function offlineSdk() {
     return result;
   }
 
-  /** Lets detached SDK work (nextTick, immediates, buffered flushes) finish. */
+  /**
+   * Lets detached SDK work (nextTick, immediates, buffered flushes) finish. The disk takes
+   * real time, so the SDK is not quiet, and the mocked clock stands still, while it works.
+   */
   async function settle(): Promise<void> {
     let quiet = 0;
     let seen = events.length + sent.length;
@@ -294,7 +297,10 @@ export async function offlineSdk() {
       await new Promise((resolve) => setImmediate(resolve));
       sock.ev.flush();
       const now = events.length + sent.length;
-      quiet = now === seen ? quiet + 1 : 0;
+      const disk = process
+        .getActiveResourcesInfo()
+        .some((name) => name.startsWith('FSReq'));
+      quiet = now === seen && !disk ? quiet + 1 : 0;
       seen = now;
     }
   }

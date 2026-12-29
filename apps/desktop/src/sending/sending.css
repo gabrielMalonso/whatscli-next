@@ -75,6 +75,11 @@
     grid-row: 1;
   }
 
+  .tray header button {
+    display: grid;
+    place-items: center;
+  }
+
   .tray header div {
     display: grid;
     min-width: 0;

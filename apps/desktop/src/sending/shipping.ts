@@ -62,6 +62,7 @@ export class Shipping {
   private readonly listeners = new Set<() => void>();
   private readonly trays = new Map<string, Tray>();
   private shipments: readonly Shipment[] = [];
+  private adding = Promise.resolve();
   private running = false;
   private checking = false;
 
@@ -110,7 +111,7 @@ export class Shipping {
   }
 
   /** Puts files in the tray of a chat, one after another. Nothing leaves. */
-  async add(
+  add(
     jid: string,
     joined: boolean,
     files: readonly File[],
@@ -120,7 +121,7 @@ export class Shipping {
     const before = this.trays.get(jid);
     const taken = (before?.items.length ?? 0) + (before?.preparing ?? 0);
     const going = files.slice(0, Math.max(0, most - taken));
-    if (!files.length && !folders) return;
+    if (!files.length && !folders) return this.adding;
     const id = before?.id ?? newKey();
     this.trays.set(jid, {
       id,
@@ -137,7 +138,18 @@ export class Shipping {
       joined: before?.joined ?? joined,
     });
     this.changed();
-    for (const file of going) {
+    // After what was chosen before, which can take longer: the order is the person's.
+    this.adding = this.adding.then(() => this.prepare(jid, id, going, as));
+    return this.adding;
+  }
+
+  private async prepare(
+    jid: string,
+    id: string,
+    files: readonly File[],
+    as: 'media' | 'document',
+  ): Promise<void> {
+    for (const file of files) {
       const ready = await attach(file, as, this.camera);
       const tray = this.trays.get(jid);
       // It was given up meanwhile.

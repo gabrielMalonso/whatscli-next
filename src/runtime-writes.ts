@@ -11,13 +11,19 @@ import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
+import type { MediaService } from './media-service.js';
 import { perform as performOperation } from './operations.js';
-import type { Command } from './protocol.js';
+import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
-import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
+import {
+  checkReactionGroup,
+  reactionKey,
+  reactionTarget,
+  readGroup,
+} from './reaction.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
-import type { RequestRecord, Store } from './store.js';
+import type { Operation, RequestRecord, Store } from './store.js';
 
 /** What became of one execution, for its observability record. */
 type Execution = { invoked: boolean; replay: boolean };
@@ -26,7 +32,13 @@ type WriteCommand = Extract<
   Command,
   {
     command:
-      'send' | 'react' | 'send-contact' | 'send-file' | 'archive' | 'mark-read';
+      | 'send'
+      | 'react'
+      | 'send-contact'
+      | 'send-file'
+      | 'send-media'
+      | 'archive'
+      | 'mark-read';
   }
 >;
 
@@ -46,6 +58,8 @@ type Source = {
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
   sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<void>;
+  /** Brings and sends the file, through the `perform` given. */
+  sendMedia: MediaService['send'];
 };
 
 /** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
@@ -59,6 +73,7 @@ export function chatWrites({
   owner,
   persistAs,
   sendChatPatch,
+  sendMedia,
 }: Source) {
   function perform(
     state: Execution,
@@ -132,6 +147,22 @@ export function chatWrites({
       };
     },
   };
+  /** Selects the quoted message; for an own one in a group, asks how the group names people. */
+  function quotePreparation(
+    jid: string,
+    ref: MessageSelector,
+    operation: Operation,
+  ) {
+    let byLid = false;
+    const quote = () => prepareQuote(store, jid, ref, me(), byLid);
+    if (!ref.fromMe || !jid.endsWith('@g.us')) return { quote };
+    const prepare = async () => {
+      quote();
+      byLid = (await readGroup(connected(), jid)).addressingMode === 'lid';
+      return operation;
+    };
+    return { quote, prepare };
+  }
   function validateTarget(named: string, sending = false): void {
     if ((requireAllowedJid || allowedJid !== undefined) && named !== allowedJid)
       throw new CommandError(
@@ -195,16 +226,17 @@ export function chatWrites({
     switch (command.command) {
       case 'send': {
         const quote = command.quote;
+        const operation = {
+          kind: 'send' as const,
+          jid: command.jid,
+          text: command.text,
+          ...(quote ? { quote } : {}),
+        };
         return perform(
           state,
           store,
           command.key,
-          {
-            kind: 'send',
-            jid: command.jid,
-            text: command.text,
-            ...(quote ? { quote } : {}),
-          },
+          operation,
           () => validateTarget(command.jid, true),
           async (messageId, destination, record) => {
             if (!messageId) throw new Error('Missing persisted message ID');
@@ -223,7 +255,7 @@ export function chatWrites({
           quote
             ? {
                 ...sendPreparation,
-                quote: () => prepareQuote(store, command.jid, quote, me()?.id),
+                ...quotePreparation(command.jid, quote, operation),
               }
             : sendPreparation,
         );
@@ -341,6 +373,39 @@ export function chatWrites({
           },
         );
       }
+      case 'send-media':
+        return sendMedia(command, ({ operation, prepare, invoke }) => {
+          const quote =
+            command.quote &&
+            quotePreparation(command.jid, command.quote, operation);
+          return perform(
+            state,
+            store,
+            command.key,
+            operation,
+            () => {
+              // Nobody should bring a file only to hear one of these.
+              validateTarget(command.jid, true);
+              quote?.quote();
+            },
+            (messageId, destination, record) =>
+              invoke(messageId, destination, {
+                messageId,
+                ...(record.quote
+                  ? { quoted: quotedMessage(record.quote) }
+                  : {}),
+                ...peerRecipient(record),
+              }),
+            {
+              ...sendPreparation,
+              ...(quote ? { quote: quote.quote } : {}),
+              prepare: async () => {
+                await quote?.prepare?.();
+                return prepare();
+              },
+            },
+          );
+        });
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;

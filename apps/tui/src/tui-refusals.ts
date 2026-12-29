@@ -25,6 +25,8 @@ export const refusals: Record<string, string> = {
   'mapping-conflict': 'o número desta conversa está em conflito.',
   'recipient-not-allowed': 'este runtime não pode mexer nesta conversa.',
   'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
+  'group-not-verified':
+    'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
   NOT_RUNNING: 'o runtime não está rodando.',
   ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
 };
@@ -43,8 +45,6 @@ const reactionRefusals: Record<string, string> = {
     'só dá para reagir aqui depois que a pessoa responder. Faça no celular.',
   'community-announcement-group':
     'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
-  'group-not-verified':
-    'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
 };
 /** Always in Portuguese: a reason this program does not know has its own text. */
 export function reactionRefusal(error: CommandError): string {

@@ -199,6 +199,15 @@ function over(example, extra) {
 }
 
 source.search = source.messages;
+// src/runtime.ts: group.
+for (const onlyThisAccount of [true, null])
+  samples.push([
+    'group',
+    {
+      ...samples.find(([action]) => action === 'contact')[1],
+      data: { jid: '', subject: '', participantCount: 0, onlyThisAccount },
+    },
+  ]);
 
 const commands = {};
 for (const name of [...new Set(samples.map(([action]) => action))].sort()) {
