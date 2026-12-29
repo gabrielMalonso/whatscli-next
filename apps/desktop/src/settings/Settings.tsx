@@ -325,7 +325,7 @@ const shortcuts: readonly [string, readonly [string, ...string[]][]][] = [
       ['Escolher', '↑', '↓'],
       ['Saltar', 'Page Up', 'Page Down', 'Home', 'End'],
       ['Abrir', 'Enter'],
-      ['Filtros', '1', '2', '3'],
+      ['Filtros', '1', '2', '3', '4'],
       ['Menu', 'Shift+F10'],
     ],
   ],

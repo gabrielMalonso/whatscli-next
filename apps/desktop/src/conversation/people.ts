@@ -16,6 +16,8 @@ import type { Fields, Message } from './message.ts';
 
 /** The owner writes here and in the CLI's terminal interface (apps/tui/src/tui-model.ts). */
 const ownerKeys = ['whatscli-desktop-', 'whatscli-tui-'];
+const isOfAgent = (key: string): boolean =>
+  !ownerKeys.some((prefix) => key.startsWith(prefix));
 const attemptKind = 'operation-attempt';
 /** Contacts read at once, so the messages keep their turn at the bridge. */
 const readsAtOnce = 2;
@@ -79,6 +81,8 @@ export class People {
 
   /** The key of each recorded send, by message ID. */
   private readonly sends = new Map<string, string>();
+  /** Every address that an agent sent something to. */
+  private readonly agentChats = new Set<string>();
   /** The oldest and newest recorded actions read, or null before the first read. */
   private range: { oldest: number; newest: number; key: unknown } | null = null;
   private complete = false;
@@ -108,6 +112,11 @@ export class People {
     return this.complete;
   }
 
+  /** Whether it is still finding out. If not, and they are not known, a read failed. */
+  get findingAgents(): boolean {
+    return this.work !== undefined;
+  }
+
   /** The key a message was sent under, when the runtime recorded one. */
   keyOf(id: string): string | undefined {
     return this.sends.get(id);
@@ -116,9 +125,12 @@ export class People {
   /** Whether an agent sent this message of the account. */
   isAgent(id: string): boolean {
     const key = this.sends.get(id);
-    return (
-      key !== undefined && !ownerKeys.some((prefix) => key.startsWith(prefix))
-    );
+    return key !== undefined && isOfAgent(key);
+  }
+
+  /** Whether an agent ever sent a message to one of these addresses. */
+  agentsWroteTo(jids: readonly string[]): boolean {
+    return jids.some((jid) => this.agentChats.has(jid));
   }
 
   isSelf(jid: string): boolean {
@@ -253,6 +265,7 @@ export class People {
   update(): Promise<void> {
     this.again = true;
     this.work ??= (async () => {
+      let failed = false;
       try {
         while (this.again) {
           this.again = false;
@@ -260,8 +273,10 @@ export class People {
         }
       } catch {
         // The next change tries again; until then it says that this is not known.
+        failed = true;
       }
       this.work = undefined;
+      if (failed) this.changed();
     })();
     return this.work;
   }
@@ -330,6 +345,7 @@ export class People {
 
   private forget(): void {
     this.sends.clear();
+    this.agentChats.clear();
     this.range = null;
     this.complete = false;
   }
@@ -350,7 +366,11 @@ export class People {
       const data = fields(row.data);
       const id = string(data?.messageId);
       const key = string(data?.key);
+      const jid = string(data?.jid);
       if (id && key) this.sends.set(id, key);
+      // Marks have no message, and a reaction answers nobody.
+      if (id && jid && key && data?.kind !== 'react' && isOfAgent(key))
+        this.agentChats.add(jid);
     }
   }
 }

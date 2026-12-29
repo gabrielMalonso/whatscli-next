@@ -30,6 +30,7 @@ import type { Filter, Item, ListModel, Opened } from './model.ts';
 import type { Found as FoundRow } from './results.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone, listTime, oneLine } from './text.ts';
+import { Wait } from './Wait.tsx';
 import { unreadIn, unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { between, layOut, shift } from './window.ts';
@@ -38,6 +39,7 @@ import type { Layout } from './window.ts';
 const filters: [Filter, string][] = [
   ['all', 'Tudo'],
   ['unread', 'Não lidas'],
+  ['agent', 'Do agente'],
   ['archived', 'Arquivadas'],
 ];
 
@@ -306,6 +308,7 @@ export function List({
               chat={item.chat}
               part={part}
               opened={item.account === opened?.account ? opened : null}
+              waiting={item.waiting === true}
             />
             {several && <Whose part={part} />}
             {/* Only for the mouse: its name would join the name of the row. */}
@@ -439,7 +442,11 @@ export function List({
             item.type === 'heading' || item.type === 'note' ? (
               <div
                 key={item.key}
-                className={item.type}
+                className={
+                  item.type === 'heading' && item.waiting
+                    ? 'heading waiting'
+                    : item.type
+                }
                 role="presentation"
                 style={{
                   top: layout.tops[first + offset],
@@ -447,6 +454,9 @@ export function List({
                 }}
               >
                 {item.text}
+                {item.type === 'heading' && item.waiting && (
+                  <span className="number">{unreadText(item.waiting)}</span>
+                )}
               </div>
             ) : null,
           )}
@@ -693,11 +703,14 @@ function Chat({
   chat,
   part: { account, model, writing, mutes },
   opened,
+  waiting,
 }: {
   chat: ChatRow;
   part: Part;
   /** The chat on screen, when it is of the same account. */
   opened: Opened | null;
+  /** The person waits for an answer. */
+  waiting: boolean;
 }) {
   const { jid, title, named } = chat;
   const line = model.previewOf(chat);
@@ -734,8 +747,9 @@ function Chat({
           </bdi>
         </span>
       )}
-      {(unread || muted || chat.pinnedAt !== null) && (
+      {(waiting || unread || muted || chat.pinnedAt !== null) && (
         <span className="marks">
+          {waiting && <Wait since={chat.saidAt!} />}
           {muted && <Icon name="muted" label="Silenciada" />}
           {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
           {unread && <UnreadMark messages={chat.unreadMessages} />}

@@ -45,8 +45,9 @@ scenario(
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
-    // As high as the row of the chat needs, which is below the first ones.
-    await page.resize(480, 640);
+    // As high as the row of the chat needs, which is below the ones that wait: the list stays at
+    // its top.
+    await page.resize(480, 900);
     await fits(page);
     await openChat(page, 'Capitão Cenoura');
     await page.resize(480, 320);
@@ -78,7 +79,7 @@ scenario(
       await apart(page, '[role=combobox]', '[role=option]'),
       'the search and a chat are whole and apart',
     );
-    await page.resize(480, 640);
+    await page.resize(480, 900);
     await page.find('option', /^Capitão Cenoura/);
     await openChat(page, 'Capitão Cenoura');
     await page.resize(480, 320);
