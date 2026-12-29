@@ -50,7 +50,9 @@ export function TrayView({
   const id = item?.file.id;
   const whole = useRef<HTMLDivElement>(null);
   // Without a caption to write yet, Esc must still be heard.
-  useEffect(() => (field.current ?? whole.current)?.focus(), [id]);
+  useEffect(() => {
+    if (!leaving) (field.current ?? whole.current)?.focus();
+  }, [id, leaving]);
   useEffect(() => {
     const box = back.current;
     return () => box?.focus();
@@ -121,7 +123,7 @@ export function TrayView({
           )
         )}
       </div>
-      {item?.file.note && <p className="note size">{item.file.note}</p>}
+      {item?.file.note && <p className="warning size">{item.file.note}</p>}
       {item && (
         <textarea
           ref={field}
