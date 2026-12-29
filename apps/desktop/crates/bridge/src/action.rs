@@ -46,6 +46,12 @@ pub enum ActionCommand {
         jid: String,
         source: Source,
     },
+    /// At the top of the list of the account, or no longer there.
+    Pin {
+        key: String,
+        jid: String,
+        value: bool,
+    },
     /// Deletes a stored message, for everyone in the chat or only on the account's devices.
     Delete {
         key: String,
@@ -146,6 +152,7 @@ impl ActionCommand {
                     },
             ),
             Self::Forward { key, jid, source } => (key, jid, source.valid()),
+            Self::Pin { key, jid, .. } => (key, jid, true),
             Self::Delete {
                 key,
                 jid,
@@ -302,7 +309,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 35] = [
+const REASONS: [&str; 37] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -330,6 +337,8 @@ const REASONS: [&str; 35] = [
     "media-stalled",
     "media-too-large",
     "runtime-stopping",
+    "too-many-pinned",
+    "archived-chat",
     "not-own-message",
     "not-deletable",
     "too-old-to-delete",

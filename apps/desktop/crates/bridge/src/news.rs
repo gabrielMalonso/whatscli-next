@@ -323,6 +323,7 @@ async fn chats(account: &Account, unread: Option<StateFilter>) -> Result<Vec<Row
         unread,
         archived: Some(StateFilter::Other(OtherState::NotTrue)),
         with_messages: None,
+        pinned: None,
     };
     read(account, command).await
 }

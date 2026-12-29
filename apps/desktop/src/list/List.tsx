@@ -100,9 +100,10 @@ export function List({
     const onKey = (event: globalThis.KeyboardEvent) => {
       const command = event.ctrlKey || event.metaKey;
       if (
-        command
+        document.querySelector('dialog[open]') ||
+        (command
           ? event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey
-          : event.key !== '/' || isTyping(event.target)
+          : event.key !== '/' || isTyping(event.target))
       )
         return;
       event.preventDefault();
@@ -441,6 +442,19 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
   const mark = (command: Mark, value: boolean) => () =>
     // The row also shows what became of it when nothing changed.
     void doing.mark(chat, command, value, online).then(() => model.change());
+  const pinned = chat.pinnedAt !== null;
+  // An archived chat takes none.
+  const pins: MenuItem[] =
+    writable(chat.jid) && chat.archived !== true
+      ? [
+          {
+            icon: pinned ? 'unpin' : 'pin',
+            label: pinned ? 'Desafixar conversa' : 'Fixar conversa',
+            run: () =>
+              void doing.pin(chat, !pinned, online, () => model.change()),
+          },
+        ]
+      : [];
   // Without the newest incoming message there is nothing to guard with.
   if (writable(chat.jid) && chat.latestIncoming !== undefined) {
     const read = chat.unread !== false;
@@ -451,13 +465,14 @@ function chatItems(chat: ChatRow, { account, model, doing }: Part): MenuItem[] {
         label: archive ? 'Arquivar' : 'Desarquivar',
         run: mark('archive', archive),
       },
+      ...pins,
       {
         icon: read ? 'opened' : 'unopened',
         label: read ? 'Marcar como lida' : 'Marcar como não lida',
         run: mark('mark-read', read),
       },
     );
-  }
+  } else items.push(...pins);
   if (phone && !chat.conflict)
     items.push({
       icon: 'copy',
@@ -564,7 +579,12 @@ function Chat({
           </bdi>
         </span>
       )}
-      {unread && <UnreadMark messages={chat.unreadMessages} />}
+      {(unread || chat.pinnedAt !== null) && (
+        <span className="marks">
+          {chat.pinnedAt !== null && <Icon name="pin" label="Fixada" />}
+          {unread && <UnreadMark messages={chat.unreadMessages} />}
+        </span>
+      )}
     </>
   );
 }

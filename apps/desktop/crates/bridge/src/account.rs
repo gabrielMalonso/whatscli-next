@@ -287,6 +287,7 @@ impl Account {
             unread: None,
             archived: None,
             with_messages: None,
+            pinned: None,
         };
         let answer = self
             .ask(socket, &command, Some(&self.settings.number))

@@ -128,6 +128,8 @@ async function play(
   const textOf = ({ name, message }: Chat) => `${name} disse ${message}`;
 
   const answerTo = (command: ReadCommand): unknown => {
+    // Without pins here: model.test.ts has them.
+    if (command.command === 'chats' && command.pinned) return [];
     if (command.command === 'chats')
       return listed(
         command.archived === undefined
