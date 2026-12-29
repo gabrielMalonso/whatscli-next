@@ -302,6 +302,15 @@ textarea + scroll-bar > i {
 
 .place[inert] {
   visibility: hidden;
+  /* Until the settings are drawn over it, or the window would be empty for a moment. */
+  animation: place-stays calc(var(--time-page) * 0.4);
+}
+
+@keyframes place-stays {
+  from,
+  to {
+    visibility: visible;
+  }
 }
 
 .chats {

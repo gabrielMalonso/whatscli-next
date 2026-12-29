@@ -19,21 +19,21 @@
   overflow: hidden;
 
   /* What is in it comes from the side. Its room opens at once, or each message would be laid out
-     again in every frame. */
-  > * {
+     again in every frame. The scroll bar is measured as it comes, so it stays. */
+  > :where(:not(scroll-bar)) {
     animation:
       panel-come var(--time-panel) var(--ease),
       motion-show calc(var(--time-panel) * 0.6) ease-out;
   }
 
   /* Another page in the same place. */
-  &.turned > * {
+  &.turned > :where(:not(scroll-bar)) {
     animation: motion-show calc(var(--time-panel) * 0.6) ease-out;
   }
 
   /* The search: the button of the chat becomes its box. See moves.ts. */
   &.from-button {
-    > * {
+    > :where(:not(scroll-bar)) {
       animation: motion-show calc(var(--time-search) * 0.6) ease-out
         calc(var(--time-search) * 0.4) backwards;
     }

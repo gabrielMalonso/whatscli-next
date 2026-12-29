@@ -10,3 +10,32 @@
     opacity: 0;
   }
 }
+
+/* Of what takes the place of another, so that there is never nothing. */
+@keyframes motion-turn {
+  from {
+    opacity: 0.25;
+  }
+}
+
+/* What takes the place of another comes from the side it is at. A piece says how far. */
+[data-way] {
+  --from: 0px;
+}
+
+[data-way='down'] {
+  --from: var(--far-chat);
+}
+
+[data-way='up'] {
+  --from: calc(-1 * var(--far-chat));
+}
+
+/* Only for who did not ask the system for less motion: the others see what this goes with. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes motion-come {
+    from {
+      transform: translateY(var(--from));
+    }
+  }
+}

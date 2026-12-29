@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import type { CSSProperties, RefObject } from 'react';
@@ -11,6 +12,7 @@ import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { hue, noticeText } from '../list/text.ts';
+import type { Way } from '../list/way.ts';
 import { copyText } from '../actions/copy.ts';
 import { sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
@@ -96,6 +98,8 @@ type Props = {
   shown: boolean;
   /** Changes when the same message is chosen again. */
   turn: number;
+  /** Where it is in the list from the chat that was open, or null when none was. */
+  way: Way | null;
   /** What is open beside it. */
   panel: PanelKind | null;
   onPanel: (panel: PanelKind | null) => void;
@@ -133,6 +137,7 @@ function Open({
   title: listed,
   messageId,
   turn,
+  way,
   shown,
   panel,
   onPanel,
@@ -162,6 +167,8 @@ function Open({
     [writing, jid, box],
   );
   const section = useRef<HTMLElement>(null);
+  // As it came: a later one is of the chat that takes its place.
+  const [came] = useState(way);
   /** With the keyboard in one of its parts, also when it was open already. */
   const openPanel = (kind: PanelKind, part: string) => {
     flushSync(() => onPanel(kind));
@@ -378,6 +385,7 @@ function Open({
         ref={section}
         className={panel ? 'conversation with-panel' : 'conversation'}
         {...drop}
+        data-way={came}
         aria-label={title}
         onMouseDownCapture={acts.onPress}
         onClick={(event) =>

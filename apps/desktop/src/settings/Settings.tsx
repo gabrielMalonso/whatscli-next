@@ -12,6 +12,8 @@ import { command, mac } from '../conversation/typing.ts';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import type { Lists } from '../list/lists.ts';
+import type { Way } from '../list/way.ts';
+import { leave } from '../motion.ts';
 import type { Mutes } from '../muting/mutes.ts';
 import { ColorChoice } from './Colors.tsx';
 import { Either, Switch } from './controls.tsx';
@@ -66,11 +68,18 @@ export function Settings(props: Props) {
   const [section, setSection] = useState(
     () => sections.find(({ name }) => name === asked) ?? sections[0]!,
   );
+  /** Which way the section is from the one before, once there was one. */
+  const [way, setWay] = useState<Way | null>(null);
   /** In a narrow window, only the sections or the content are on screen. */
   const [reading, setReading] = useState(asked !== null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const chosen = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => chosen.current!.focus(), []);
+  useLayoutEffect(() => {
+    chosen.current!.focus();
+    const element = dialog.current!;
+    return () => leave(element, element.className, () => true);
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -85,6 +94,7 @@ export function Settings(props: Props) {
   const { name, Content } = section;
   return (
     <dialog
+      ref={dialog}
       open
       className={reading ? 'settings reading' : 'settings'}
       aria-label="Configurações"
@@ -109,11 +119,17 @@ export function Settings(props: Props) {
               aria-current={one === section}
               onClick={() => {
                 flushSync(() => {
+                  if (one !== section)
+                    setWay(
+                      sections.indexOf(one) > sections.indexOf(section)
+                        ? 'down'
+                        : 'up',
+                    );
                   setSection(one);
                   setReading(true);
                 });
                 body.current!.scrollTop = 0;
-                body.current!.focus();
+                body.current!.focus({ preventScroll: true });
               }}
             >
               <Icon name={one.icon} />
@@ -122,7 +138,7 @@ export function Settings(props: Props) {
           ))}
         </nav>
       </div>
-      <section className="options" aria-label={name}>
+      <section className="options" data-way={way} aria-label={name}>
         <header>
           <button
             type="button"
@@ -135,14 +151,14 @@ export function Settings(props: Props) {
           >
             <Icon name="back" />
           </button>
-          <h2>{name}</h2>
+          <h2 key={name}>{name}</h2>
         </header>
         {failed && (
           <p className="problem" role="alert">
             Não foi possível guardar.
           </p>
         )}
-        <div ref={body} className="body" tabIndex={-1}>
+        <div key={name} ref={body} className="body" tabIndex={-1}>
           <Content {...props} values={values} set={preferences.set} />
         </div>
       </section>
