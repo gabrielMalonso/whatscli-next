@@ -222,7 +222,18 @@ export function stickerRuntime(
     const file = (await files[path]) ?? 404;
     return typeof file === 'number'
       ? new Response(null, { status: file })
-      : new Response(new Uint8Array(await encrypted(file, 'sticker')));
+      : new Response(
+          new Uint8Array(
+            await encrypted(
+              file,
+              path.startsWith('audio-')
+                ? 'audio'
+                : path.startsWith('changes-')
+                  ? 'md-app-state'
+                  : 'sticker',
+            ),
+          ),
+        );
   };
   const query = async (node: BinaryNode) => {
     queries.push(node);
@@ -484,6 +495,22 @@ export function stickerRuntime(
     },
   };
 }
+
+/** The second file of a sticker, as a message and a favorite have it; `path` begins with `audio-`. */
+export const soundOf = (
+  file: Buffer,
+  path: string,
+  seconds?: number,
+): proto.Message.IAudioMessage & proto.IStickerAudio => ({
+  url: `https://mmg.whatsapp.net/${path}`,
+  directPath: `/${path}`,
+  mimetype: 'audio/ogg; codecs=opus',
+  mediaKey,
+  fileSha256: createHash('sha256').update(file).digest(),
+  fileEncSha256: createHash('sha256').update(path).digest(),
+  fileLength: file.length,
+  ...(seconds ? { seconds } : {}),
+});
 
 /** A sticker message, as another device of the account or a person sent it. */
 export const stickerMessage = (

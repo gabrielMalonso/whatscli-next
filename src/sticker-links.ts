@@ -4,6 +4,8 @@ import type { FavoriteSticker } from './app-state.js';
 import { declaredHash } from './media-facts.js';
 import { stickerLinks } from './sent-stickers.js';
 import { STICKER_MIME } from './sticker.js';
+import { soundFrom } from './sticker-sound.js';
+import { noteSound } from './sticker-sounds.js';
 import type { Store } from './store.js';
 
 const MINUTE = 60_000;
@@ -41,16 +43,26 @@ type Waiting = {
 
 /** Raise it when the request takes another form: every sticker may then be asked for once more. */
 const FORM = 1;
-/** For what the phone is asked: the form of the request, and the link that the account has. */
-const ASKED_FOR = `'${FORM} ' || COALESCE(json_extract(favorite_stickers.link,'$.directPath'),'')`;
+/** For what the phone is asked: the form of the request, the link that the account has, and whether only the sound is missing. */
+const ASKED_FOR = `'${FORM} ' || COALESCE(json_extract(favorite_stickers.link,'$.directPath'),'')
+  || CASE WHEN state='stored' THEN ' sound' ELSE '' END`;
 /** One without a file, which no known link gave. */
 const MISSING = `favorite=1 AND state='unavailable' AND sha256 NOT IN (SELECT sha256 FROM media_files)`;
 const OF_IT = 'favorite_sticker_links.sha256=favorite_stickers.sha256';
+/** The phone gave it with a sound, and nothing says which. */
+const UNNAMED = `(json_type(given,'$.sound')='object' AND json_extract(given,'$.sound.sha256') IS NULL
+  AND json_type(favorite_stickers.link,'$.sound') IS NOT 'object')`;
+/** One whose picture is here, and whose sound no known link gave or nobody told where it is. */
+const MUTE = `favorite=1 AND state='stored' AND (
+  sha256 IN (SELECT sticker FROM sticker_sounds WHERE state='gone')
+  OR EXISTS (SELECT 1 FROM favorite_sticker_links WHERE ${OF_IT} AND ${UNNAMED}))`;
 /** No link that is known works, and the phone was not asked since the account got the one it has. */
-const ASKABLE = `${MISSING} AND EXISTS (SELECT 1 FROM favorite_sticker_links
-  WHERE ${OF_IT} AND spent=1 AND asked_for IS NOT ${ASKED_FOR})`;
-/** One that the phone was asked for since a time, without a file yet. */
-const ASKED = `${MISSING} AND EXISTS (SELECT 1 FROM favorite_sticker_links
+const ASKABLE = `((${MISSING} AND EXISTS (SELECT 1 FROM favorite_sticker_links
+  WHERE ${OF_IT} AND spent=1 AND asked_for IS NOT ${ASKED_FOR}))
+  OR (${MUTE} AND NOT EXISTS (SELECT 1 FROM favorite_sticker_links
+  WHERE ${OF_IT} AND asked_for IS ${ASKED_FOR})))`;
+/** One that the phone was asked for since a time, without the file yet. */
+const ASKED = `(${MISSING} OR ${MUTE}) AND EXISTS (SELECT 1 FROM favorite_sticker_links
   WHERE ${OF_IT} AND asked_at>=?)`;
 
 const answerOf = ({ key, message }: WAMessage) => {
@@ -91,6 +103,19 @@ export class StickerLinks {
       `UPDATE favorite_stickers SET state='queued',attempts=0,next_at=0 WHERE favorite=1 AND state='unavailable'
         AND sha256 NOT IN (SELECT sha256 FROM favorite_sticker_links)`,
     );
+    if (this.store.get('favorite-stickers', 'with-sound')) return;
+    // An older build put aside those with a sound, and did not keep where the sound was.
+    const mute = `SELECT sha256 FROM favorite_stickers WHERE favorite=1 AND state='unsupported'
+      AND json_extract(link,'$.mimetype')='${STICKER_MIME}' AND NOT json_extract(link,'$.other')`;
+    this.store.transaction(() => {
+      this.store.db.exec(
+        `UPDATE favorite_sticker_links SET asked_for=NULL,
+            given=json_set(given,'$.sound',json('{"sha256":null,"directPath":null,"mediaKey":null,"mimetype":null,"seconds":null}'))
+          WHERE sha256 IN (${mute});
+        UPDATE favorite_stickers SET state='queued',attempts=0,next_at=0 WHERE sha256 IN (${mute})`,
+      );
+      this.store.set('favorite-stickers', 'with-sound', true);
+    });
   }
 
   /** The next link to try, another one after each failure, or nothing when all were given up. */
@@ -136,7 +161,7 @@ export class StickerLinks {
   /** Those that the phone may still bring. */
   coming(): number {
     return this.count(
-      `(${ASKABLE}) OR (${MISSING} AND sha256 IN (SELECT value FROM json_each(?)))`,
+      `${MISSING} AND (${ASKABLE} OR sha256 IN (SELECT value FROM json_each(?)))`,
       JSON.stringify(this.waiting?.hashes ?? []),
     );
   }
@@ -146,7 +171,7 @@ export class StickerLinks {
     // While one is waited for, nobody knows yet.
     const { silent, since } = this.rest;
     if (this.waiting || !silent) return false;
-    return this.count(`(${ASKABLE}) OR (${ASKED})`, since) > 0;
+    return this.count(`${ASKABLE} OR (${ASKED})`, since) > 0;
   }
 
   /**
@@ -163,7 +188,7 @@ export class StickerLinks {
     }
     const rows = this.store.db
       .prepare(
-        `SELECT sha256,link FROM favorite_stickers WHERE ${ASKABLE} ORDER BY changed_at DESC, sha256 LIMIT ${BATCH}`,
+        `SELECT sha256,link,state FROM favorite_stickers WHERE ${ASKABLE} ORDER BY changed_at DESC, sha256 LIMIT ${BATCH}`,
       )
       .all();
     if (!rows.length) return undefined;
@@ -171,9 +196,10 @@ export class StickerLinks {
     if (left > 0 && left <= LONG_REST_MS) return left;
     const hashes = rows.map(({ sha256 }) => String(sha256));
     const linked = rows.filter(
-      ({ sha256, link }) =>
+      ({ sha256, link, state }) =>
+        state !== 'stored' &&
         this.next(String(sha256), JSON.parse(String(link)) as Link) !==
-        undefined,
+          undefined,
     );
     if (linked.length) {
       for (const { sha256 } of linked)
@@ -190,7 +216,10 @@ export class StickerLinks {
         `UPDATE favorite_sticker_links SET asked_at=?1,asked_for=(SELECT ${ASKED_FOR}
           FROM favorite_stickers WHERE sha256=?2) WHERE sha256=?2`,
       );
-      for (const sha256 of hashes) note.run(now, sha256);
+      for (const sha256 of hashes) {
+        this.note(sha256);
+        note.run(now, sha256);
+      }
       const { silent, since } = this.rest;
       this.rest = {
         until: now + LONG_REST_MS,
@@ -281,6 +310,7 @@ export class StickerLinks {
       width: sticker.width || null,
       height: sticker.height || null,
       other: false,
+      sound: sticker.audioMessage ? soundFrom(sticker.audioMessage) : null,
     };
     const { changes } = this.store.db
       .prepare(
@@ -288,10 +318,13 @@ export class StickerLinks {
       )
       .run(JSON.stringify(link), sha256);
     if (!changes) return false;
+    const row = this.store.db
+      .prepare('SELECT favorite,state FROM favorite_stickers WHERE sha256=?')
+      .get(sha256);
+    if (row?.favorite === 1 && row.state !== 'deleted')
+      noteSound(this.store, link.sound, true);
     const usable =
-      (!mimetype || mimetype === STICKER_MIME) &&
-      !sticker.isLottie &&
-      !sticker.audioMessage;
+      (!mimetype || mimetype === STICKER_MIME) && !sticker.isLottie;
     this.store.db
       .prepare(
         `UPDATE favorite_stickers SET state=?,attempts=0,next_at=0 WHERE sha256=? AND favorite=1 AND state='unavailable'`,

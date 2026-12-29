@@ -5,10 +5,13 @@ import type { KeeperIO, MediaKeeper } from './media-keeper.js';
 import { httpStatus, sha256Of } from './media-facts.js';
 import type { MediaLibrary } from './media-library.js';
 import { MediaStream } from './media.js';
-import { hasSound, labelOf } from './sent-stickers.js';
+import { labelOf } from './sent-stickers.js';
 import type { ListedSticker } from './sent-stickers.js';
 import { StickerLinks } from './sticker-links.js';
 import { moves, STICKER_MIME } from './sticker.js';
+import { soundMessage } from './sticker-sound.js';
+import { noteSound, soundView } from './sticker-sounds.js';
+import type { StickerSounds } from './sticker-sounds.js';
 import type { Store } from './store.js';
 
 const MINUTE = 60_000;
@@ -20,6 +23,8 @@ const RESTS = [MINUTE, 10 * MINUTE, HOUR];
 /** This many failed downloads in a row, or HTTP 429, make all of them wait. */
 const TROUBLE = 3;
 const PAUSE_MS = 10 * MINUTE;
+/** How long a send waits to know whether its sticker has a sound. */
+const LEARN_MS = 10_000;
 
 /**
  * `queued`: its file is wanted. `stored`: it was kept. `unavailable`: no known link gives it,
@@ -29,6 +34,11 @@ const PAUSE_MS = 10 * MINUTE;
 type State = 'queued' | 'stored' | 'unavailable' | 'unsupported' | 'deleted';
 type Link = FavoriteSticker['link'];
 type Writes = Pick<Store, 'db' | 'event'>;
+/** The last whole reading. One of an older build did not look at the sounds. */
+type Read = { version: number; at: number; sounds?: true };
+/** What came of a download; `stop` when no other should be tried now. */
+type Loaded =
+  { file: Buffer } | { failed: 'gone' | 'too-large' | 'other'; stop: boolean };
 
 /** A favorite whose file is here: only these are shown. */
 const READY = `favorite=1 AND state='stored' AND sha256 IN (SELECT sha256 FROM media_files)`;
@@ -36,8 +46,12 @@ const READY = `favorite=1 AND state='stored' AND sha256 IN (SELECT sha256 FROM m
 const WANTED = `favorite=1 AND (state='queued' OR (state='stored' AND sha256 NOT IN (SELECT sha256 FROM media_files))
   OR (state IN ('unavailable','deleted') AND sha256 IN (SELECT sha256 FROM media_files)))`;
 
+/** The picture alone: a reading that only adds the sound changes nothing of it. */
+const picture = (link: string) => `json_remove(${link},'$.sound','$.record')`;
+const SAME = `${picture('link')}=${picture('?5')}`;
 /** Its file is looked for from the start. One that was deleted waits for a person to add it again. */
-const ANEW = `(favorite=0 AND ?2=1) OR (link<>?5 AND state<>'deleted')`;
+const ANEW = `(favorite=0 AND ?2=1) OR (NOT ${SAME} AND state<>'deleted')`;
+const NOT_TOLD = `json_type(link,'$.sound') IS NULL`;
 
 const changed = (store: Writes, more: object = {}) =>
   store.event('stickers', { list: 'favorites', ...more });
@@ -61,7 +75,8 @@ export function noteFavorites(
       ON CONFLICT(sha256) DO UPDATE SET favorite=?2,version=?3,changed_at=?4,
         state=CASE WHEN ${ANEW} THEN ?6 ELSE state END,
         attempts=CASE WHEN ${ANEW} THEN 0 ELSE attempts END,
-        next_at=CASE WHEN ${ANEW} THEN 0 ELSE next_at END,link=?5
+        next_at=CASE WHEN ${ANEW} THEN 0 ELSE next_at END,
+        link=CASE WHEN json_type(?5,'$.sound') IS NULL AND ${SAME} THEN link ELSE ?5 END
       WHERE version<=?3`,
   );
   for (const { sha256, favorite, time, link } of stickers)
@@ -107,6 +122,7 @@ export class FavoriteStickers {
     private readonly library: MediaLibrary,
     private readonly source: Source,
     private readonly io: KeeperIO,
+    private readonly sounds: StickerSounds,
   ) {
     this.links = new StickerLinks(
       store,
@@ -127,11 +143,8 @@ export class FavoriteStickers {
 
   /** Also begins the first reading, whose end a `stickers` event tells. */
   list(limit: number) {
-    if (!this.known && !this.reading && this.canRead())
-      this.reading = this.read()
-        // The disk refused what was read: a later request reads again.
-        .catch(() => {})
-        .finally(() => (this.reading = undefined));
+    if (!this.known) this.begin();
+    this.learnSounds();
     this.wake(0);
     const { known } = this;
     const total = this.count('favorite=1');
@@ -143,6 +156,7 @@ export class FavoriteStickers {
       )
       .all(limit);
     const ready = this.count(READY);
+    const sound = this.sounds.lookup();
     const items = rows.map((row): ListedSticker => {
       const sha256 = String(row.sha256);
       return {
@@ -151,6 +165,7 @@ export class FavoriteStickers {
         bytes: Number(row.bytes),
         kept: true,
         label: labelOf(this.store, sha256),
+        sound: soundView(this.store, sound(sha256)),
       };
     });
     return {
@@ -165,6 +180,23 @@ export class FavoriteStickers {
       coming,
       unavailable: total - ready - coming,
     };
+  }
+
+  /** Reads again when a favorite may have a sound that no reading told of yet. */
+  learnSounds(): void {
+    if (this.soundMissing()) this.begin();
+  }
+
+  /** For who already found that one is not known: reads, and waits for it a little. */
+  async waitForSounds(): Promise<void> {
+    this.begin();
+    if (!this.reading) return;
+    let cancel = () => {};
+    const late = new Promise<void>((resolve) => {
+      cancel = this.io.schedule(resolve, LEARN_MS);
+    });
+    await Promise.race([this.reading, late]);
+    cancel();
   }
 
   /** What is needed to send a favorite again, when its file is here. */
@@ -210,6 +242,25 @@ export class FavoriteStickers {
 
   private get known(): boolean {
     return this.store.get('favorite-stickers', 'read') !== undefined;
+  }
+
+  private soundMissing(): boolean {
+    const read = this.store.get<Read>('favorite-stickers', 'read');
+    return (
+      this.store.db
+        .prepare(
+          `SELECT 1 FROM favorite_stickers WHERE favorite=1 AND ${NOT_TOLD} AND version>? LIMIT 1`,
+        )
+        .get(read?.sounds ? read.version : -1) !== undefined
+    );
+  }
+
+  private begin(): void {
+    if (this.reading || !this.canRead()) return;
+    this.reading = this.read()
+      // The disk refused what was read: a later request reads again.
+      .catch(() => {})
+      .finally(() => (this.reading = undefined));
   }
 
   private canRead(): boolean {
@@ -262,13 +313,22 @@ export class FavoriteStickers {
             favorites,
           },
         });
-        if (complete)
+        if (complete) {
+          // Whatever it did not find has no sound that anybody can tell of.
+          this.store.db
+            .prepare(
+              `UPDATE favorite_stickers SET link=json_set(link,'$.sound',json('null')) WHERE ${NOT_TOLD} AND version<=?`,
+            )
+            .run(version);
           this.store.set('favorite-stickers', 'read', {
             version,
             at: this.io.now(),
-          });
+            sounds: true,
+          } satisfies Read);
+        }
       });
-      if (!complete) this.failed();
+      if (!complete || this.soundMissing()) this.failed();
+      else this.rest = { failures: 0, until: 0 };
       this.wake(0);
     } catch (error) {
       if (signal.aborted) return;
@@ -292,7 +352,9 @@ export class FavoriteStickers {
     this.links.resume();
     while (!signal.aborted) {
       await this.takeKept();
-      if (signal.aborted || !this.canBring()) return undefined;
+      if (signal.aborted || !this.source.ready()) return undefined;
+      // Nothing tells when the disk has room again.
+      if (this.keeper.resting()) return MINUTE;
       const paused = this.paused();
       if (paused > 0) return paused;
       const now = this.io.now();
@@ -308,6 +370,12 @@ export class FavoriteStickers {
           return MINUTE;
         continue;
       }
+      this.sounds.noteFavorites();
+      const sound = this.sounds.next(now, this.keeper.keeping) ?? Infinity;
+      if (typeof sound !== 'number') {
+        if (!(await this.fetchSound(sound))) return MINUTE;
+        continue;
+      }
       // Only once nothing here is left to try.
       const phone = this.links.ask() ?? Infinity;
       if (!phone) continue;
@@ -317,7 +385,7 @@ export class FavoriteStickers {
         )
         .get()?.at;
       const wait = next == null ? Infinity : Math.max(Number(next) - now, 1000);
-      const soonest = Math.min(phone, wait);
+      const soonest = Math.min(phone, wait, sound);
       return soonest === Infinity ? undefined : soonest;
     }
     return undefined;
@@ -344,10 +412,6 @@ export class FavoriteStickers {
     }
   }
 
-  private canBring(): boolean {
-    return this.source.ready() && !this.keeper.resting();
-  }
-
   /** What is left of the pause after trouble; none when the clock was set back. */
   private paused(): number {
     const left = this.pause - this.io.now();
@@ -360,43 +424,22 @@ export class FavoriteStickers {
     recorded: Link,
     failures: number,
   ): Promise<boolean> {
-    const { signal } = this.ending;
     const link = this.links.next(sha256, recorded, failures);
     if (!link) {
       this.giveUp(sha256, true);
       return true;
     }
-    let file: Buffer;
-    try {
-      const host = this.source.connected().getMediaHost();
-      const stream = await MediaStream.open(messageOf(link, host), {
-        data: { mimetype: null, bytes: null },
-        cancel: signal,
-      });
-      const chunks: Buffer[] = [];
-      for await (const chunk of stream.chunks()) chunks.push(chunk);
-      file = Buffer.concat(chunks);
-    } catch (error) {
-      // A connection that ended says nothing about the file.
-      if (signal.aborted || !this.source.ready()) return false;
-      const { details } = Object(error) as { details?: { reason?: string } };
-      if (details?.reason === 'media-expired') {
-        this.failures = 0;
-        this.links.refused(sha256, link);
-        return true;
-      }
-      if (details?.reason === 'media-too-large') {
-        this.failures = 0;
-        if (this.wanted(sha256)) this.giveUp(sha256, false);
-        return true;
-      }
-      if (this.wanted(sha256)) this.later(sha256, recorded);
-      if (++this.failures < TROUBLE && httpStatus(error) !== 429) return true;
-      this.failures = 0;
-      this.pause = this.io.now() + PAUSE_MS;
-      return false;
+    const loaded = await this.load((host) => messageOf(link, host));
+    if (!loaded) return false;
+    if ('failed' in loaded) {
+      const { failed, stop } = loaded;
+      if (failed === 'gone') this.links.refused(sha256, link);
+      else if (!this.wanted(sha256)) return !stop;
+      else if (failed === 'too-large') this.giveUp(sha256, false);
+      else this.later(sha256, recorded);
+      return !stop;
     }
-    this.failures = 0;
+    const { file } = loaded;
     // Taken out, or everything was deleted, while it came.
     if (!this.wanted(sha256)) return true;
     const animated = moves(file);
@@ -409,6 +452,69 @@ export class FavoriteStickers {
     return true;
   }
 
+  /** Brings the sound of a sticker, of a favorite or of a message. False as above. */
+  private async fetchSound({
+    sha256,
+    attempts,
+  }: {
+    sha256: string;
+    attempts: number;
+  }): Promise<boolean> {
+    const links = this.sounds.links({ ...NO_SOUND, sha256 });
+    // After a failure another one comes first.
+    const turn = attempts % (links.length || 1);
+    for (const link of [...links.slice(turn), ...links.slice(0, turn)]) {
+      const loaded = await this.load((host) => soundMessage(link, host));
+      if (!loaded) return false;
+      if ('failed' in loaded) {
+        if (loaded.failed !== 'other') continue;
+        this.sounds.later(sha256, attempts, this.io.now());
+        return !loaded.stop;
+      }
+      if (sha256Of(loaded.file) !== sha256) continue;
+      const favorite = this.sounds.favorites().has(sha256);
+      // Everything was deleted, or the keeping was turned off, while it came.
+      if (!this.sounds.wanted(sha256) || !(favorite || this.keeper.keeping))
+        return true;
+      if (!(await this.keeper.keepFile(sha256, loaded.file))) return false;
+      if (favorite) changed(this.store);
+      return true;
+    }
+    this.sounds.gone(sha256);
+    return true;
+  }
+
+  /** One file from WhatsApp. Nothing when the connection ended, which says nothing about it. */
+  private async load(
+    message: (host: string) => WAMessage,
+  ): Promise<Loaded | undefined> {
+    const { signal } = this.ending;
+    try {
+      const host = this.source.connected().getMediaHost();
+      const stream = await MediaStream.open(message(host), {
+        data: { mimetype: null, bytes: null },
+        cancel: signal,
+      });
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream.chunks()) chunks.push(chunk);
+      this.failures = 0;
+      return { file: Buffer.concat(chunks) };
+    } catch (error) {
+      if (signal.aborted || !this.source.ready()) return undefined;
+      const { details } = Object(error) as { details?: { reason?: string } };
+      const known = { 'media-expired': 'gone', 'media-too-large': 'too-large' };
+      const failed = known[details?.reason as keyof typeof known] as
+        'gone' | 'too-large' | undefined;
+      if (failed) this.failures = 0;
+      if (failed) return { failed, stop: false };
+      if (++this.failures < TROUBLE && httpStatus(error) !== 429)
+        return { failed: 'other', stop: false };
+      this.failures = 0;
+      this.pause = this.io.now() + PAUSE_MS;
+      return { failed: 'other', stop: true };
+    }
+  }
+
   private wanted(sha256: string): boolean {
     return (
       this.store.db
@@ -418,7 +524,7 @@ export class FavoriteStickers {
   }
 
   private stored(sha256: string, animated: boolean | undefined): void {
-    if (animated === undefined || hasSound(this.store, sha256)) {
+    if (animated === undefined) {
       this.set(sha256, 'unsupported');
       return;
     }
@@ -430,6 +536,7 @@ export class FavoriteStickers {
             WHERE sha256=?1 AND sha256 IN (SELECT sha256 FROM media_files)`,
         )
         .run(sha256, Number(animated));
+      noteSound(this.store, this.sounds.of(sha256), true);
       changed(this.store);
     });
   }
@@ -469,6 +576,13 @@ export class FavoriteStickers {
         .run(attempts, this.io.now() + wait, sha256);
   }
 }
+
+const NO_SOUND = {
+  directPath: null,
+  mediaKey: null,
+  mimetype: null,
+  seconds: null,
+};
 
 /** The app state has the link and the key of a sticker as a message has them. */
 const messageOf = (

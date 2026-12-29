@@ -123,27 +123,34 @@ test('the favorites from before are read once, checked, and kept as files; nothi
     unavailable: 0,
   });
   const done = await runtime.until(({ known, coming }) => known && !coming);
-  const row = (file: Buffer, moves: boolean, label: string | null = null) => ({
+  const row = (
+    file: Buffer,
+    moves: boolean,
+    label: string | null = null,
+    sound: unknown = false,
+  ) => ({
     sha256: hashOf(file),
     animated: moves,
     bytes: file.length,
     kept: true,
     label,
+    sound,
   });
   assert.deepEqual(done, {
     ...first,
     known: true,
     reading: false,
     items: [
+      row(sticker('sound'), true, null, { kept: false, seconds: null }),
       row(late!, true),
       row(readded!, true),
       row(animated, true, 'A robot'),
       row(still(), false),
     ],
-    unavailable: 5,
+    unavailable: 4,
   });
   assert.partialDeepStrictEqual(await runtime.favorites(1), {
-    items: [{ sha256: hashOf(late!) }],
+    items: [{ sha256: hashOf(sticker('sound')) }],
     truncated: true,
   });
   // The one of a message was here, and what cannot be drawn is not asked for.
@@ -163,7 +170,13 @@ test('the favorites from before are read once, checked, and kept as files; nothi
     [
       {
         list: 'favorites',
-        read: { complete: true, records: 11, mismatches: 0, favorites: 9 },
+        read: {
+          complete: true,
+          records: 11,
+          mismatches: 0,
+          sounds: { favorites: 0, fields: {} },
+          favorites: 9,
+        },
       },
     ],
   );
@@ -252,13 +265,18 @@ test('a change that declares a wrong hash does not hide the favorites, and a mis
   middle.state.snapshot = 1;
   const all = await middle.until(({ known, coming }) => known && !coming);
   assert.deepEqual(names(all.items), [c, b, a].map(hashOf));
-  assert.deepEqual(await read(middle), [{ ...done, records: 3, favorites: 3 }]);
+  const sounds = { favorites: 0, fields: {} };
+  assert.deepEqual(await read(middle), [
+    { ...done, records: 3, favorites: 3, sounds },
+  ]);
   await middle.close();
   await server.addMistaken(favorite(d, 'd', {}, NOW - 6));
   const last = running(t, { server, files });
   last.state.snapshot = 3;
   await last.until(({ items }) => items?.length === 4);
-  assert.deepEqual(await read(last), [{ ...done, records: 4, favorites: 4 }]);
+  assert.deepEqual(await read(last), [
+    { ...done, records: 4, favorites: 4, sounds },
+  ]);
   await last.close();
 
   // A copy that ends in one agrees with nothing, until a later change does.
@@ -346,7 +364,8 @@ test('each later change is followed in the order of WhatsApp, also after a resta
     known: true,
     items: [{ sha256: hashOf(animated) }],
   });
-  assert.equal(again.queries.length, 0);
+  // The change did not say whether it has a sound, which a new reading does.
+  assert.equal(again.queries.length, 1);
   assert.deepEqual(again.asked, []);
 });
 
@@ -592,7 +611,7 @@ test('the phone is asked once for a favorite that no link gives, a few at a time
     return reuploaded(
       many[at]!,
       `new-${at}`,
-      at === 2 ? { audioMessage: { mimetype: 'audio/mp4' } } : {},
+      at === 2 ? { isLottie: true } : {},
     );
   };
   const first = await runtime.until(({ items }) => items?.length === 2);
@@ -935,15 +954,38 @@ test('the recent ones are those that the account sent, once each, the last one f
     source: 'messages',
     known: true,
     items: [
-      { sha256: hashOf(c!), animated: false, bytes, kept: false, label: null },
+      {
+        sha256: hashOf(c!),
+        animated: false,
+        bytes,
+        kept: false,
+        label: null,
+        sound: false,
+      },
       {
         sha256: hashOf(a!),
         animated: false,
         bytes,
         kept: true,
         label: 'A robot',
+        sound: false,
       },
-      { sha256: hashOf(b!), animated: true, bytes, kept: false, label: null },
+      {
+        sha256: hashOf(sticker('sound')),
+        animated: false,
+        bytes: sticker('sound').length,
+        kept: false,
+        label: null,
+        sound: { kept: false, seconds: null },
+      },
+      {
+        sha256: hashOf(b!),
+        animated: true,
+        bytes,
+        kept: false,
+        label: null,
+        sound: false,
+      },
     ],
     truncated: false,
   });

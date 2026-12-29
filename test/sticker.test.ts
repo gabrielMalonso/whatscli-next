@@ -188,15 +188,18 @@ test('a sticker that WhatsApp may not show is refused, and records nothing', asy
     const missing = await runtime.sticker('none', jid, '--file', '/none.webp');
     assert.equal(missing.details?.reason, 'file-not-found');
 
-    // Kept, but its sound would be lost.
+    // Kept, but its sound is nowhere: it is not sent mute.
     const sound = runtime.ask('sound');
     await sound.line();
     await sound.rest();
     await runtime.keeps(1);
-    for (const file of [hashOf('Fictional file sound'), hashOf('unknown')]) {
+    for (const [file, reason] of [
+      [hashOf('Fictional file sound'), 'sound-not-brought'],
+      [hashOf('unknown'), 'sticker-not-kept'],
+    ] as const) {
       const refused = await runtime.sticker('kept', jid, '--sticker', file);
       assert.equal(refused.code, 'PRECONDITION_FAILED');
-      assert.equal(refused.details?.reason, 'sticker-not-kept');
+      assert.equal(refused.details?.reason, reason);
     }
     assert.equal((await runtime.request('kept')).data, null);
 

@@ -1,13 +1,18 @@
 import {
   assertNodeErrorFree,
+  decodeSyncdMutations,
   decodeSyncdSnapshot,
+  downloadExternalPatch,
   extractSyncdPatches,
   getBinaryNodeChild,
   newLTHashState,
   proto,
 } from 'baileys';
-import type { BinaryNode, WASocket } from 'baileys';
-import { applyAppStatePage } from 'baileys/lib/Utils/app-state.js';
+import type { BinaryNode, ChatMutation, WASocket } from 'baileys';
+import {
+  applyAppStatePage,
+  getAppStateSyncKeyVersionIds,
+} from 'baileys/lib/Utils/app-state.js';
 import { favoriteStickerAction } from './app-state.js';
 import type { FavoriteSticker } from './app-state.js';
 import { httpStatus } from './media-facts.js';
@@ -20,6 +25,10 @@ const MAX_PAGES = 50;
 const ANSWER_MS = 60_000;
 
 type Page = Parameters<typeof applyAppStatePage>[1];
+type SyncRecord = proto.ISyncdRecord | proto.ISyncdMutation;
+type Keys = (
+  ids: string[],
+) => Promise<Record<string, proto.Message.IAppStateSyncKeyData>>;
 type Reading = {
   /** False when nothing proves that no record is missing. */
   complete: boolean;
@@ -27,6 +36,8 @@ type Reading = {
   records: number;
   /** Changes whose writer declared another hash of the collection than the one it has. */
   mismatches: number;
+  /** Of the favorites with a sound: how many, and in how many of them each field was written. */
+  sounds: { favorites: number; fields: Record<string, number> };
   found: FavoriteSticker[];
 };
 
@@ -86,12 +97,26 @@ export async function readFavorites(
     }
     signal.throwIfAborted();
     state = next.state;
-    for (const mutation of Object.values(next.mutations)) {
-      // One that is retired carries the old action, and the new one is another record.
-      if (mutation.operation === proto.SyncdMutation.SyncdOperation.REMOVE)
-        continue;
-      const sticker = favoriteStickerAction(mutation);
-      if (sticker) favorites.set(sticker.sha256, sticker);
+    const stickers = Object.values(next.mutations).flatMap(
+      (mutation) => favoriteOf(mutation) ?? [],
+    );
+    if (!stickers.length) return;
+    const { snapshot, patches: changes } = part;
+    const records: SyncRecord[] = [...(snapshot?.records ?? [])];
+    for (const { mutations, externalMutations } of changes) {
+      records.push(...(mutations ?? []));
+      // The SDK brought these too, and kept them to itself.
+      if (externalMutations)
+        records.push(
+          ...(await downloadExternalPatch(externalMutations, { signal }, host))
+            .mutations,
+        );
+    }
+    const whole = await withSounds(records, keys);
+    for (const sticker of stickers) {
+      const { sound = null, record } = whole.get(sticker.sha256)?.link ?? {};
+      Object.assign(sticker.link, { sound }, record && { record });
+      favorites.set(sticker.sha256, sticker);
     }
   };
   // The SDK waits for an answer, and a runtime that stops does not.
@@ -153,6 +178,7 @@ export async function readFavorites(
         version: state.version,
         records: Object.keys(state.indexValueMap).length,
         mismatches,
+        sounds: soundTotals([...favorites.values()]),
         found: [...favorites.values()],
       };
     }
@@ -161,12 +187,68 @@ export async function readFavorites(
   throw new Error('Too many pages');
 }
 
+/** One that is retired carries the old action, and the new one is another record. */
+const favoriteOf = (mutation: ChatMutation & { operation?: unknown }) =>
+  mutation.operation === proto.SyncdMutation.SyncdOperation.REMOVE
+    ? undefined
+    : favoriteStickerAction(mutation);
+
+/**
+ * The favorites with a sound among records that already passed. The core of the SDK, which checks
+ * them, rewrites each action without the fields that it does not know, and this is one. The other
+ * decoder of the SDK keeps it.
+ */
+async function withSounds(
+  all: SyncRecord[],
+  keys: Keys,
+): Promise<Map<string, FavoriteSticker>> {
+  const records = all.filter((one) => !('record' in one) || one.record);
+  const found = new Map<string, FavoriteSticker>();
+  const [first, ...older] = getAppStateSyncKeyVersionIds('');
+  // An ID can have several keys. A record opens with one of them, and is left out with the others.
+  for (const version of [first!, ...older]) {
+    let known = version === first;
+    await decodeSyncdMutations(
+      records,
+      newLTHashState(),
+      async (id) => {
+        const versions = await keys([id, id + version]);
+        if (versions[id + version]) known = true;
+        return versions[id + version] ?? versions[id];
+      },
+      (mutation) => {
+        const sticker = favoriteOf(mutation);
+        if (sticker?.link.sound) found.set(sticker.sha256, sticker);
+      },
+      true,
+    );
+    if (!known) break;
+  }
+  return found;
+}
+
+/** For who measures how WhatsApp writes them: names of fields, never what they have. */
+function soundTotals(found: FavoriteSticker[]): Reading['sounds'] {
+  const { StickerAction } = proto.SyncActionValue;
+  const fields: Record<string, number> = {};
+  const records = found.flatMap(({ favorite, link: { record } }) =>
+    favorite && record ? [Buffer.from(record, 'base64')] : [],
+  );
+  for (const record of records) {
+    const action = StickerAction.decode(record);
+    for (const name of [
+      ...Object.keys(action),
+      ...Object.keys(action.audio ?? {}).map((one) => `audio.${one}`),
+    ])
+      fields[name] = (fields[name] ?? 0) + 1;
+  }
+  return { favorites: records.length, fields };
+}
+
 /** Every record of a snapshot opens with a key of the account, and is the one that was written. */
 async function checkRecords(
   snapshot: proto.ISyncdSnapshot,
-  keys: (
-    ids: string[],
-  ) => Promise<Record<string, proto.Message.IAppStateSyncKeyData>>,
+  keys: Keys,
 ): Promise<void> {
   const { state } = await decodeSyncdSnapshot(
     COLLECTION,

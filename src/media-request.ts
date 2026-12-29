@@ -43,19 +43,22 @@ export type StickerRequest = {
   quote?: MessageSelector;
 } & (
   | { path: string }
-  /** The SHA-256 of a sticker of a stored message. */
-  | { sticker: string }
+  /** The SHA-256 of a sticker of a stored message. It goes with its sound, unless a person chose otherwise. */
+  | { sticker: string; withoutSound?: true }
 );
 
 /** `reupload` lets a stream ask the phone for an expired file. */
-type Streamed = { stream: true; reupload?: boolean };
+type Streamed =
+  | { stream: true; reupload?: boolean }
+  /** The second file of a sticker. An older runtime refuses this value. */
+  | { stream: 'sound' };
 export type DownloadRequest = { command: 'download' } & (
   | ({
       jid: string;
       messageId: string;
       fromMe?: boolean;
       participant?: string;
-    } & ({ path: string } | Streamed))
+    } & ({ path: string } | { soundPath: string } | Streamed))
   /** The SHA-256 of a sticker that `stickers` lists. */
   | ({ sticker: string } & Streamed)
 );
@@ -188,12 +191,22 @@ export function stickerRequest(value: Record<string, unknown>): StickerRequest {
       'INVALID_ARGUMENT',
       'Use exactly one of path or sticker',
     );
+  if (value.withoutSound !== undefined && value.withoutSound !== true)
+    throw new CommandError('INVALID_ARGUMENT', 'withoutSound must be true');
+  if (value.withoutSound && value.sticker === undefined)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'withoutSound is only for sticker: a file has no sound',
+    );
   return {
     command: 'send-sticker',
     jid: recipientJid(string(value.jid, 'jid')),
     key: string(value.key, 'key'),
     ...(value.path === undefined
-      ? { sticker: hashOf(value.sticker, 'sticker') }
+      ? {
+          sticker: hashOf(value.sticker, 'sticker'),
+          ...(value.withoutSound ? { withoutSound: true as const } : {}),
+        }
       : { path: string(value.path, 'path') }),
     ...(value.quote === undefined
       ? {}
@@ -246,27 +259,37 @@ export function downloadRequest(
 ): DownloadRequest {
   if (value.fromMe !== undefined && typeof value.fromMe !== 'boolean')
     throw new CommandError('INVALID_ARGUMENT', 'fromMe must be a boolean');
-  if (value.stream !== undefined && value.stream !== true)
-    throw new CommandError('INVALID_ARGUMENT', 'stream must be true');
-  if (value.stream && value.path !== undefined)
+  const { stream } = value;
+  if (stream !== undefined && stream !== true && stream !== 'sound')
     throw new CommandError(
       'INVALID_ARGUMENT',
-      'download takes a path or stream, not both',
+      'stream must be true, or sound for that of a sticker',
+    );
+  if (
+    [stream, value.path, value.soundPath].filter((one) => one !== undefined)
+      .length > 1
+  )
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'download takes a path, soundPath or stream, and only one',
     );
   if (value.reupload !== undefined && typeof value.reupload !== 'boolean')
     throw new CommandError('INVALID_ARGUMENT', 'reupload must be a boolean');
-  if (value.reupload !== undefined && !value.stream)
+  if (value.reupload !== undefined && stream !== true)
     throw new CommandError(
       'INVALID_ARGUMENT',
-      'reupload is only for stream; a path always asks the phone',
+      'reupload is only for stream: true; a path always asks the phone, which has no sound of a sticker to send again',
     );
-  const streamed: Streamed = {
-    stream: true,
-    ...(value.reupload === undefined ? {} : { reupload: value.reupload }),
-  };
+  const streamed: Streamed =
+    stream === 'sound'
+      ? { stream }
+      : {
+          stream: true,
+          ...(value.reupload === undefined ? {} : { reupload: value.reupload }),
+        };
   if (value.sticker !== undefined) {
     if (
-      !value.stream ||
+      !stream ||
       ['jid', 'messageId', 'fromMe', 'participant'].some(
         (name) => value[name] !== undefined,
       )
@@ -285,7 +308,11 @@ export function downloadRequest(
     command: 'download',
     jid: recipientJid(string(value.jid, 'jid')),
     messageId: string(value.messageId, 'messageId'),
-    ...(value.stream ? streamed : { path: string(value.path, 'path') }),
+    ...(stream
+      ? streamed
+      : value.soundPath === undefined
+        ? { path: string(value.path, 'path') }
+        : { soundPath: string(value.soundPath, 'soundPath') }),
     ...(value.fromMe === undefined ? {} : { fromMe: value.fromMe }),
     ...(value.participant === undefined
       ? {}

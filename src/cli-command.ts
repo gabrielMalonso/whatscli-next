@@ -383,11 +383,24 @@ export function commandOf(
       };
       break;
     case 'send-sticker':
-      only('jid', 'key', 'file', 'sticker', ...quoteOptions, 'wait-ack-ms');
+      only(
+        'jid',
+        'key',
+        'file',
+        'sticker',
+        'without-sound',
+        ...quoteOptions,
+        'wait-ack-ms',
+      );
       if ((values.file === undefined) === (values.sticker === undefined))
         throw new CommandError(
           'INVALID_ARGUMENT',
           'Use exactly one of --file or --sticker',
+        );
+      if (values['without-sound'] && values.sticker === undefined)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          '--without-sound is only for --sticker',
         );
       command = {
         command: action,
@@ -395,7 +408,12 @@ export function commandOf(
         key: key(),
         ...(values.sticker === undefined
           ? { path: resolve(required(values.file, 'file')) }
-          : { sticker: required(values.sticker, 'sticker') }),
+          : {
+              sticker: required(values.sticker, 'sticker'),
+              ...(values['without-sound']
+                ? { withoutSound: true as const }
+                : {}),
+            }),
         ...quote(),
         ...waitAck(),
       };
@@ -414,7 +432,7 @@ export function commandOf(
       };
       break;
     case 'download':
-      only('jid', 'id', 'out', 'from-me', 'participant');
+      only('jid', 'id', 'out', 'from-me', 'participant', 'sound');
       if (
         values['from-me'] !== undefined &&
         !['true', 'false'].includes(values['from-me'])
@@ -427,7 +445,9 @@ export function commandOf(
         command: action,
         jid: jid(),
         messageId: required(values.id, 'id'),
-        path: resolve(required(values.out, 'out')),
+        ...(values.sound
+          ? { soundPath: resolve(required(values.out, 'out')) }
+          : { path: resolve(required(values.out, 'out')) }),
         ...(values['from-me'] === undefined
           ? {}
           : { fromMe: values['from-me'] === 'true' }),

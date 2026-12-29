@@ -81,6 +81,8 @@ function mediaOperation(
 export function fileContent(
   command: FileContent,
   file: Buffer,
+  /** Only of a sticker. */
+  sound?: Buffer,
 ): AnyMessageContent {
   const { media, mime: mimetype } = command;
   const caption = command.caption ? { caption: command.caption } : {};
@@ -124,6 +126,8 @@ export function fileContent(
       mimetype,
       width: look.width,
       height: look.height,
+      // The SDK reads its type and length, in memory too.
+      ...(sound ? { sound } : {}),
     },
   }[media];
   // eslint-disable-next-line no-restricted-syntax -- The SDK takes null for "not known"; its types only know a missing value.
@@ -143,8 +147,10 @@ type Prepared = {
   operation: Operation;
   content: AnyMessageContent;
   file?: Buffer;
+  /** The second file of a sticker. */
+  sound?: Buffer;
 };
-type Sent = { record: RequestRecord; file?: Buffer };
+type Sent = { record: RequestRecord; file?: Buffer; sound?: Buffer };
 
 type MediaJob = {
   /** What the caller asked, to compare with an earlier use of the key. */
@@ -242,7 +248,8 @@ export class MediaSender {
           phase?.('recorded', { messageId });
           const socket = connected();
           let step: 'uploading' | 'sending' = 'uploading';
-          const upload = this.upload(socket, () => {
+          const files = prepared.sound ? 2 : 1;
+          const upload = this.upload(socket, files, () => {
             step = 'sending';
             phase?.('uploaded');
           });
@@ -264,9 +271,9 @@ export class MediaSender {
           }
         },
       });
-      const file = prepared?.file;
+      const { file, sound } = prepared ?? {};
       return file && record.attempt === 'sdk-returned'
-        ? { record, file }
+        ? { record, file, ...(sound ? { sound } : {}) }
         : { record };
     } finally {
       if (mine) this.busy = false;
@@ -275,10 +282,11 @@ export class MediaSender {
 
   /**
    * The SDK's own upload, watched. The SDK builds the message only from what an upload returns,
-   * and sends it after that: with one that failed and none that ended well, nothing was sent.
+   * and sends it after that: with one that failed before all the files ended well, nothing was sent.
    */
-  private upload(socket: WASocket, done: () => void) {
-    let state: 'none' | 'failed' | 'done' = 'none';
+  private upload(socket: WASocket, files: number, done: () => void) {
+    let left = files;
+    let failed = false;
     const { stop } = this;
     const run: WASocket['waUploadToServer'] = async (...args) => {
       let stopped = () => {};
@@ -291,16 +299,15 @@ export class MediaSender {
             else stop.addEventListener('abort', stopped, { once: true });
           }),
         ]);
-        state = 'done';
-        done();
+        if (--left === 0) done();
         return uploaded;
       } catch (error) {
-        if (state === 'none') state = 'failed';
+        failed = true;
         throw error;
       } finally {
         stop.removeEventListener('abort', stopped);
       }
     };
-    return { run, failed: () => state === 'failed' };
+    return { run, failed: () => failed && left > 0 };
   }
 }

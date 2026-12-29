@@ -10,6 +10,8 @@ import { mediaContent, MediaStream } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
 import { decodeMessage } from './store-codec.js';
 import type { Store } from './store.js';
+import { messageSound } from './sticker-sound.js';
+import { noteOldSounds, noteSound } from './sticker-sounds.js';
 
 const GIB = 1024 ** 3;
 /** Below this much free disk nothing more is kept, until there is a little more again. */
@@ -92,9 +94,11 @@ export class MediaKeeper {
     private readonly io: KeeperIO,
     /** Connected, and done with what waited while offline. */
     private readonly ready: () => boolean,
+    /** A sticker with a sound was noted. `favorite-stickers.ts` brings that second file. */
+    private readonly sound: () => void,
   ) {}
 
-  private get keeping(): boolean {
+  get keeping(): boolean {
     return this.started && this.store.get('media', 'off') !== true;
   }
 
@@ -155,6 +159,7 @@ export class MediaKeeper {
           `UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL;
           UPDATE favorite_stickers SET state='deleted'
             WHERE state<>'unsupported' OR sha256 IN (SELECT sha256 FROM media_files);
+          UPDATE sticker_sounds SET state='deleted';
           DELETE FROM media_files`,
         );
         this.store.set('media', 'off', true);
@@ -395,6 +400,7 @@ export class MediaKeeper {
         this.wake(trouble);
         return;
       }
+      noteOldSounds(this.store, (id) => this.find(id)?.message);
       if (this.fill() || this.checkFiles() || this.examineNew()) {
         this.wake(1);
         return;
@@ -501,19 +507,20 @@ export class MediaKeeper {
       .all(EXAMINE_ROWS);
     if (rows.length)
       this.store.transaction(() => {
-        for (const row of rows) this.examine(Number(row.id));
+        for (const row of rows) this.examine(Number(row.id), true, true);
       });
     return rows.length > 0;
   }
 
   /** Decides what a message's media needs now; returned only when it can be downloaded. */
-  private examine(rowid: number, onDisk = true): Found | undefined {
+  private examine(rowid: number, onDisk = true, fresh = false) {
     const found = this.find(rowid);
     if (!found) {
       this.set(rowid, 'none');
       return undefined;
     }
     const { message, media } = found;
+    if (noteSound(this.store, messageSound(message), fresh)) this.sound();
     if ((byteCount(media.fileLength) ?? 0) > MAX_FILE_BYTES) {
       this.set(rowid, 'too-large');
       return undefined;

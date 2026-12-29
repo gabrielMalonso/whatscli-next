@@ -7,7 +7,9 @@ import { declaredHash } from './media-facts.js';
 import { mediaContent } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
 import { decodeMessage } from './store-codec.js';
-import { ANY_STICKER, SENT_STICKER } from './store-schema.js';
+import { ANY_STICKER, SENT_STICKER, SOUND_STICKER } from './store-schema.js';
+import type { StickerSound } from './sticker-sound.js';
+import type { SoundView } from './sticker-sounds.js';
 import { STICKER_MIME } from './sticker.js';
 import type { Store } from './store.js';
 
@@ -20,6 +22,8 @@ export type ListedSticker = {
   kept: boolean;
   /** What its sender says that it shows, for who cannot see it. */
   label: string | null;
+  /** False for none, and null while it is not known. */
+  sound: SoundView;
 };
 
 type FoundSticker = {
@@ -29,6 +33,8 @@ type FoundSticker = {
   media: Omit<FileContent, 'caption' | 'score' | 'mentions'> & {
     media: 'sticker';
   };
+  /** Of this very message. */
+  sound?: StickerSound;
 };
 
 const stringOf = (value: unknown) =>
@@ -42,12 +48,17 @@ function stickerIn(
   const message = decodeMessage(String(row.json));
   if (isViewOnce(message.message) || store.deletion(message.key))
     return undefined;
-  const { media } = takenFrom(message) ?? {};
+  const { media, sound } = takenFrom(message) ?? {};
   if (media?.media !== 'sticker') return undefined;
   // The kept file says it for certain; without one, the sender does.
   const sha256 = stringOf(row.sha256) ?? declaredHash(mediaContent(message));
   return sha256
-    ? { sha256, message, media: { ...media, media: 'sticker' } }
+    ? {
+        sha256,
+        message,
+        media: { ...media, media: 'sticker' },
+        ...(sound ? { sound } : {}),
+      }
     : undefined;
 }
 
@@ -56,6 +67,7 @@ const rowsOf = (messages: string) =>
 const ROWS = rowsOf('messages');
 /** Named, because SQLite would take the index of all the stickers, received too. */
 const SENT_ROWS = `${rowsOf('messages INDEXED BY message_sent_sticker')} ${SENT_STICKER}`;
+const SOUND_ROWS = `${rowsOf('messages INDEXED BY message_sound_sticker')} ${SOUND_STICKER}`;
 /** Of one sticker: an old one can be in hundreds of messages, all as dead as the first. */
 const MOST_LINKS = 5;
 
@@ -123,15 +135,28 @@ export function stickerLinks(
   return [...links.values()];
 }
 
-/** Whether a message says that this sticker has a sound, which the app state does not tell. */
-export function hasSound(store: Store, sha256: string): boolean {
-  return store.db
-    .prepare(`${ROWS} media_messages.sha256=? AND instr(json,'"audioMessage"')`)
-    .all(sha256)
-    .some(({ json }) => {
-      const media = mediaContent(decodeMessage(String(json)));
-      return 'audioMessage' in media && Boolean(media.audioMessage);
-    });
+/** Those of the messages here that have a sound, the newest first; of one sticker, or of all. */
+export function* stickersWithSound(
+  store: Store,
+  sha256?: string,
+): Generator<FoundSticker & { sound: StickerSound }> {
+  const [one, values] =
+    sha256 === undefined
+      ? ['', []]
+      : [
+          'AND (media_messages.sha256=? OR instr(json,?))',
+          [sha256, Buffer.from(sha256, 'hex').toString('base64')],
+        ];
+  const rows = store.db
+    .prepare(
+      `${SOUND_ROWS} ${one} ORDER BY timestamp DESC, messages.rowid DESC`,
+    )
+    .iterate(...values);
+  for (const row of rows) {
+    const found = stickerIn(store, row);
+    if (found?.sound && (!sha256 || found.sha256 === sha256))
+      yield { ...found, sound: found.sound };
+  }
 }
 
 export const labelOf = (store: Store, sha256: string): string | null =>
@@ -144,7 +169,11 @@ const label = (found: FoundSticker | undefined): string | null =>
   );
 
 /** The stickers that the account sent, from any of its devices, the last one first. */
-export function recentStickers(store: Store, limit: number) {
+export function recentStickers(
+  store: Store,
+  limit: number,
+  sound: (sha256: string) => SoundView,
+) {
   const rows = store.db
     .prepare(`${SENT_ROWS} ORDER BY timestamp DESC, messages.rowid DESC`)
     .iterate();
@@ -165,6 +194,7 @@ export function recentStickers(store: Store, limit: number) {
       bytes: file ? Number(file.bytes) : byteCount(media.fileLength),
       kept: file !== undefined,
       label: label(found),
+      sound: sound(sha256),
     });
   }
   return {

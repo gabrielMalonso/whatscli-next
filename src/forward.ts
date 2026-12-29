@@ -6,6 +6,8 @@ import { isViewOnce, mentionsOf } from './output.js';
 import type { MessageSelector } from './request-fields.js';
 import type { FileContent } from './send-media.js';
 import { STICKER_MIME } from './sticker.js';
+import { soundFrom } from './sticker-sound.js';
+import type { StickerSound } from './sticker-sound.js';
 import { isReactable } from './store-classify.js';
 import type { Store } from './store.js';
 
@@ -25,6 +27,8 @@ type Forwarded = {
   media?: Omit<FileContent, 'caption' | 'score' | 'mentions'> & {
     media: MediaKind;
   };
+  /** The second file of a sticker, without which it would arrive mute. */
+  sound?: StickerSound;
 };
 
 const kinds = {
@@ -71,11 +75,8 @@ export function takenFrom(message: WAMessage): Forwarded | undefined {
       const known = <K extends string, V>(name: K, value: V) =>
         value ? ({ [name]: value } as Record<K, NonNullable<V>>) : {};
       const sticker = type === 'stickerMessage';
-      // Its animation is of another format, or it would arrive without its sound.
-      if (
-        sticker &&
-        (file.mimetype !== STICKER_MIME || file.isLottie || file.audioMessage)
-      )
+      // Its animation is of another format.
+      if (sticker && (file.mimetype !== STICKER_MIME || file.isLottie))
         return undefined;
       // An edit can bring the caption alone. Without the rest the file would go as another kind.
       if (file.mimetype && file.mediaKey?.length)
@@ -103,6 +104,9 @@ export function takenFrom(message: WAMessage): Forwarded | undefined {
             ...(file.ptt ? { voice: { waveform: file.waveform ?? null } } : {}),
             ...(sticker ? { marks: marksOf(file) } : {}),
           },
+          ...(sticker && file.audioMessage
+            ? { sound: soundFrom(file.audioMessage) }
+            : {}),
         };
     }
   }
@@ -151,7 +155,8 @@ export function forwardedMessage(
 
 /** Refuses when the message was edited since it was selected. A new link to the same file is no change. */
 export function checkUnchanged(before: Forwarded, now: Forwarded): void {
-  const seen = ({ message: _, ...taken }: Forwarded) => JSON.stringify(taken);
+  const seen = ({ message: _, sound, ...taken }: Forwarded) =>
+    JSON.stringify([taken, sound && (sound.sha256 ?? sound.mediaKey)]);
   if (seen(before) !== seen(now))
     refuse('source-changed', 'The message was edited while it was prepared');
 }

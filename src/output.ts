@@ -434,6 +434,8 @@ export function messageOutput(
     starred?: boolean;
     /** Of a sticker that can be a favorite: whether it is one, when known. */
     sticker?: { sha256: string; favorite: boolean | null } | undefined;
+    /** Of a sticker with a sound: whether that file is here, and how long the sender says that it is. */
+    sound?: { kept: boolean; seconds: number | null } | undefined;
     /** Also the thumbnail, the waveform and the cards, which only a screen needs. */
     mediaPreview?: boolean;
   } = {},
@@ -496,6 +498,7 @@ export function messageOutput(
           bytes: byteCount(media.fileLength),
           ...mediaDetails(media, viewOnce, options.mediaPreview === true),
           ...(options.sticker ? { sticker: options.sticker } : {}),
+          ...(options.sound && !viewOnce ? { sound: options.sound } : {}),
         }
       : null,
     ...(options.mediaPreview && !viewOnce ? messageCards(content) : {}),

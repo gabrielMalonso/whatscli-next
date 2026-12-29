@@ -36,6 +36,8 @@ type Source = {
   me: () => Contact | undefined;
   connected: () => WASocket;
   sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<unknown>;
+  /** Waits a little for a reading that tells of the sounds of the favorites. */
+  learnSounds: () => Promise<void>;
   perform: (
     state: Execution,
     ...args: Parameters<Perform>
@@ -58,6 +60,7 @@ export function messageWrites({
   me,
   connected,
   sendChatPatch,
+  learnSounds,
   perform,
   peerRecipient,
   sendPreparation,
@@ -144,7 +147,7 @@ export function messageWrites({
             ? { sha256: '', jid: command.jid, target: command.target }
             : { sha256: command.sticker }),
         };
-        let sticker: ReturnType<typeof stickerToFavorite> | undefined;
+        let sticker: Awaited<ReturnType<typeof stickerToFavorite>> | undefined;
         return perform(
           state,
           store,
@@ -160,7 +163,7 @@ export function messageWrites({
           {
             ...sendPreparation,
             prepare: async () => {
-              sticker = stickerToFavorite(store, command);
+              sticker = await stickerToFavorite(store, command, learnSounds);
               return { ...operation, sha256: sticker.sha256 };
             },
           },

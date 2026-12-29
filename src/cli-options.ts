@@ -34,6 +34,8 @@ const optionSpec = {
   sticker: { type: 'string' },
   favorites: { type: 'boolean' },
   recent: { type: 'boolean' },
+  sound: { type: 'boolean' },
+  'without-sound': { type: 'boolean' },
   mime: { type: 'string' },
   caption: { type: 'string' },
   out: { type: 'string' },

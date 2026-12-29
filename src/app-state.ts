@@ -1,4 +1,9 @@
-import { getBinaryNodeChild, getBinaryNodeChildren, toNumber } from 'baileys';
+import {
+  getBinaryNodeChild,
+  getBinaryNodeChildren,
+  proto,
+  toNumber,
+} from 'baileys';
 import type {
   BinaryNode,
   ChatMutation,
@@ -8,6 +13,8 @@ import type {
   WAPatchName,
 } from 'baileys';
 import { isLid, isPn } from './identity.js';
+import { soundFrom } from './sticker-sound.js';
+import type { StickerSound } from './sticker-sound.js';
 import type { RequestRecord } from './store-types.js';
 
 /**
@@ -195,8 +202,12 @@ export type FavoriteSticker = {
     mimetype: string | null;
     width: number | null;
     height: number | null;
-    /** Of another format, or with a sound that would be lost. The SDK's decoder drops the sound today. */
+    /** Of another format. */
     other: boolean;
+    /** Its sound, or null for none. Absent when not known: the core of the SDK drops it from every notice. */
+    sound?: StickerSound | null;
+    /** Only of one with a sound: the whole record, in base64, to be written again as it is. */
+    record?: string;
   };
 };
 
@@ -211,6 +222,7 @@ export function favoriteStickerAction({
     return undefined;
   const text = (bytes: Uint8Array | null | undefined) =>
     bytes?.length ? Buffer.from(bytes).toString('base64') : null;
+  const { StickerAction } = proto.SyncActionValue;
   return {
     sha256: sha256.toString('hex'),
     favorite: action.isFavorite === true,
@@ -222,7 +234,13 @@ export function favoriteStickerAction({
       mimetype: action.mimetype || null,
       width: action.width || null,
       height: action.height || null,
-      other: Boolean(action.isLottie || action.audio),
+      other: action.isLottie === true,
+      ...(action.audio
+        ? {
+            sound: soundFrom(action.audio),
+            record: text(StickerAction.encode(action).finish())!,
+          }
+        : {}),
     },
   };
 }
