@@ -4,7 +4,6 @@ import type { ChatAddress, Selector } from '../conversation/address.ts';
 import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
-import type { ChatRow } from '../list/rows.ts';
 import { newKey } from './key.ts';
 import { explain, refusalOf } from './refusals.ts';
 import type { Refusal } from './refusals.ts';
@@ -123,7 +122,6 @@ export function editable(
     : null;
 }
 
-export type Mark = 'archive' | 'mark-read';
 /** What is being done to a message, in the words that show in it. */
 export type Change =
   | 'Apagando…'
@@ -142,14 +140,20 @@ export type Named = { message: Message; target: Selector };
 export type Unsaved = { text: string | null; uncertain: boolean };
 
 /** The server has the account's own record of it. */
-const isRecorded = ({ appStateResponse }: Record<string, unknown>): boolean =>
+export const isRecorded = ({
+  appStateResponse,
+}: Record<string, unknown>): boolean =>
   fields(appStateResponse)?.status === 'version-matched';
 
 /** The server took what goes to everyone. */
 const isAccepted = ({ acceptance }: Record<string, unknown>): boolean =>
   acceptance === 'server-ack';
 
-/** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
+/**
+ * What is done to the messages of one account, and the words for all that is done in it. Each
+ * action is asked once, and nothing shows as done before the runtime says so. Only archiving,
+ * reading and pinning a chat show at once, by the owner's decision: see marking.ts.
+ */
 export class Doing {
   private readonly act: Act;
   private readonly account: string;
@@ -171,7 +175,6 @@ export class Doing {
     string,
     { jid: string; value: boolean }
   >();
-  private readonly marking = new Set<string>();
   private said: { readonly text: string; readonly undo?: () => void } | null =
     null;
   private busy: string | null = null;
@@ -206,6 +209,10 @@ export class Doing {
   readonly undo = (): (() => void) | null => this.said?.undo ?? null;
   /** WhatsApp keeps no more pinned chats than there are, until the owner closes that. */
   readonly full = (): boolean => this.noRoom;
+  readonly showFull = (): void => {
+    this.noRoom = true;
+    this.changed();
+  };
   readonly closeFull = (): void => {
     this.noRoom = false;
     this.changed();
@@ -236,8 +243,11 @@ export class Doing {
     this.changed();
   };
 
-  /** Says what was done. Its `undo` can be asked once: the word goes with the click. */
-  readonly confirm = (text: string, undo?: () => void): void => {
+  /**
+   * Says what was done. Its `undo` can be asked once: the word goes with the click. Returns what
+   * takes the word back, when it turns out not to be so.
+   */
+  readonly confirm = (text: string, undo?: () => void): (() => void) => {
     const word = undo
       ? {
           text,
@@ -248,16 +258,15 @@ export class Doing {
           },
         }
       : { text };
+    const end = () => {
+      if (this.said !== word) return;
+      this.said = null;
+      this.changed();
+    };
     this.said = word;
     this.changed();
-    setTimeout(
-      () => {
-        if (this.said !== word) return;
-        this.said = null;
-        this.changed();
-      },
-      undo ? undoMs : confirmedMs,
-    );
+    setTimeout(end, undo ? undoMs : confirmedMs);
+    return end;
   };
 
   /** Asks once. Says why when nothing was done, or that nobody knows. */
@@ -265,20 +274,18 @@ export class Doing {
     command: ActionCommand,
     verb: string,
     unconfirmed: string,
-    /** What else to say when it was refused, or null when that is said elsewhere. */
-    refused: (refusal: Refusal) => string | null = () => '',
+    /** What else to say when it was refused. */
+    refused: (refusal: Refusal) => string = () => '',
   ): Promise<Record<string, unknown> | null> {
     try {
       return fields(await this.act(this.account, command)) ?? {};
     } catch (error) {
       const refusal = refusalOf(error);
       const more = refusal ? refused(refusal) : '';
-      if (more === null) return null;
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        ['pin', 'pin-message', 'delete', 'edit', 'star'].includes(
-          command.command,
-        ) && refusal?.code === 'INVALID_ARGUMENT';
+        ['pin-message', 'delete', 'edit', 'star'].includes(command.command) &&
+        refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
         explain(
@@ -347,62 +354,6 @@ export class Doing {
     // The accepted reaction and the end of the pending one show together.
     await reread(key);
     this.setReaction(key, undefined);
-  }
-
-  /** Whether a change of the chat can start. One at a time, so that none overtakes another. */
-  private begins({ jids, title }: ChatRow, verb: string, online: boolean) {
-    // The row of a person can take the other address meanwhile.
-    if (jids.some((item) => this.marking.has(item)))
-      this.warn(`A mudança anterior de “${title}” ainda está a caminho.`);
-    else if (!online)
-      this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
-    else {
-      for (const item of jids) this.marking.add(item);
-      // What it could take back may no longer be the last change.
-      this.said = null;
-      this.changed();
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * Pins a chat at the top of the list, or unpins it, which can be undone for a moment. `ended`
-   * hears when something may have changed.
-   */
-  async pin(
-    chat: ChatRow,
-    value: boolean,
-    online: boolean,
-    ended: () => void,
-  ): Promise<void> {
-    const { jid, jids, title } = chat;
-    const verb = `${value ? 'fixar' : 'desafixar'} “${title}”`;
-    if (!this.begins(chat, verb, online)) return;
-    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
-    const answer = await this.ask(
-      { command: 'pin', key: newKey(), jid, value },
-      verb,
-      unconfirmed,
-      ({ reason }) => {
-        if (reason !== 'too-many-pinned') return '';
-        this.noRoom = true;
-        this.changed();
-        return null;
-      },
-    );
-    for (const item of jids) this.marking.delete(item);
-    if (answer) {
-      if (!isRecorded(answer)) this.warn(unconfirmed);
-      else if (value) this.confirm('Conversa fixada');
-      else
-        // The bridge knows whether there is a connection by then.
-        this.confirm(
-          'Conversa desafixada',
-          () => void this.pin(chat, true, true, ended),
-        );
-    }
-    ended();
   }
 
   /**
@@ -631,60 +582,6 @@ export class Doing {
     else if (answer) this.warn(unconfirmed);
     await reread(key);
     this.setChange([key], null);
-  }
-
-  /**
-   * Archives a chat, marks it read, or the reverse, only if nothing arrived after what the
-   * row showed when its menu opened, or its button was clicked. It can be undone for a moment,
-   * under the same condition. `ended` hears when something may have changed.
-   */
-  async mark(
-    chat: ChatRow,
-    command: Mark,
-    value: boolean,
-    online: boolean,
-    ended: () => void = () => {},
-    undoes = false,
-  ): Promise<void> {
-    const { jid, jids, title, latestIncoming } = chat;
-    if (latestIncoming === undefined) return;
-    const state = value ? 'lida' : 'não lida';
-    const named = `“${title}”`;
-    const [verb, done] =
-      command === 'mark-read'
-        ? [`marcar ${named} como ${state}`, `marcada como ${state}`]
-        : value
-          ? [`arquivar ${named}`, 'arquivada']
-          : [`desarquivar ${named}`, 'desarquivada'];
-    if (!this.begins(chat, verb, online)) return;
-    const unconfirmed = `Sem confirmação ao ${verb}. Confira no celular.`;
-    const answer = await this.ask(
-      {
-        command,
-        key: newKey(),
-        jid,
-        value,
-        ifLatestIncoming: latestIncoming,
-      },
-      verb,
-      unconfirmed,
-    );
-    for (const item of jids) this.marking.delete(item);
-    if (!answer) return ended();
-    if (fields(answer.request)?.attempt !== 'sdk-returned')
-      this.warn(unconfirmed);
-    else if (fields(answer.feedback)?.latestIncomingChanged === true)
-      this.warn(`Conversa ${named} ${done}, mas chegou mensagem nova depois.`);
-    // Nobody said whether the chat was read, so there is nothing to go back to.
-    else if (undoes || (command === 'mark-read' && chat.unread !== value))
-      this.confirm(`Conversa ${done}`);
-    else
-      this.confirm(
-        `Conversa ${done}`,
-        // The bridge knows whether there is a connection by then.
-        () => void this.mark(chat, command, !value, true, ended, true),
-      );
-    ended();
   }
 }
 

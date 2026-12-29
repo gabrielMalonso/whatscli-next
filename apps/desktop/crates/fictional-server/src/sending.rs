@@ -17,6 +17,8 @@ pub enum Mood {
     Refuse,
     /// Recorded, but WhatsApp did not say whether it got it: nobody ever knows.
     Uncertain,
+    /// A queued change of a chat is recorded, and WhatsApp refuses it after this many seconds.
+    RefuseLater(u64),
     /// Sent, but the connection closes without an answer.
     Lost,
     /// A file does not get to WhatsApp, so its message does not leave.
@@ -329,43 +331,17 @@ impl World {
         if let Some((code, reason)) = self.refusal(request) {
             return refuse(request, code, &reason);
         }
-        let Some(value) = request["value"].as_bool() else {
+        if !request["value"].is_boolean() {
             return refuse(request, "INVALID_ARGUMENT", &Value::Null);
-        };
-        let jid = request["jid"].as_str().unwrap_or_default().to_owned();
+        }
+        let jid = request["jid"].as_str().unwrap_or_default();
         let named = self.chats.iter().find(|chat| chat.jid == jid)?;
-        let jids = [
-            Some(jid.clone()),
-            self.other(named).map(|chat| chat.jid.clone()),
-        ];
         let newest = &self.view(named)["latestIncoming"]["id"];
         if *newest != request["ifLatestIncoming"] {
             return refuse(request, "PRECONDITION_FAILED", &json!("newer-incoming"));
         }
-        let archive = request["command"] == "archive";
-        if self.mood != Mood::Uncertain {
-            for chat in &mut self.chats {
-                if jids.iter().flatten().any(|jid| *jid == chat.jid) {
-                    let state = if archive {
-                        &mut chat.archived
-                    } else {
-                        &mut chat.unread
-                    };
-                    *state = Some(value == archive);
-                    // As in WhatsApp, an archived chat does not come back pinned.
-                    if archive && value {
-                        chat.pinned = None;
-                    }
-                    if !archive {
-                        chat.by_hand = !value;
-                    }
-                }
-            }
-        }
-        let kind = if archive { "archive" } else { "mark-read" };
-        let operation = json!({ "kind": kind, "jid": jid, "value": value });
-        let record = self.record(request, &operation, None);
-        self.log("chats.update", json!({}));
+        let jids = self.addresses(named);
+        let record = self.take(request, jids);
         self.reply_with(
             request,
             json!({ "request": record, "feedback": { "latestIncomingChanged": false } }),

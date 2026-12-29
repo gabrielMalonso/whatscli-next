@@ -6,10 +6,12 @@ import type { Away } from '../snoozing/snoozes.ts';
 import type { People } from '../conversation/people.ts';
 import { Answers } from './answers.ts';
 import { inBlocks, isRecent, recentSince } from './blocks.ts';
+import { queries, withPins } from './filters.ts';
 import { Lines } from './lines.ts';
 import { matching } from './matching.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
 import { Pages, reason } from './pages.ts';
+import { Pending } from './pending.ts';
 import type { Preview, Saying } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
@@ -19,18 +21,6 @@ import { Stars } from './stars.ts';
 import { addressPhone, firstName, graphemes, unnamed } from './text.ts';
 
 export type Filter = 'all' | 'unread' | 'agent' | 'archived';
-/** What each one asks for, with the terminal interface's rule: unknown stays in the main list. */
-const queries = {
-  all: { archived: 'not-true' },
-  unread: { archived: 'not-true', unread: true },
-  // Which of them an agent answered is found out here.
-  agent: { archived: 'not-true' },
-  archived: { archived: true },
-} as const;
-
-/** Where the pinned chats stand at the top. */
-const withPins = (filter: Filter): boolean =>
-  filter === 'all' || filter === 'unread';
 /** WhatsApp itself writes from it, and takes no answer. */
 const whatsApp = '0@s.whatsapp.net';
 
@@ -100,6 +90,7 @@ export class ListModel {
   unfolded = false;
 
   private readonly away: Away | undefined;
+  private readonly pending: Pending;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   private readonly clock: () => number;
   private readonly listeners = new Set<() => void>();
@@ -107,9 +98,9 @@ export class ListModel {
   private built: readonly Item[] | null = null;
   private viewers = 0;
 
-  private pages = this.open(queries.all);
+  private pages: Pages;
   /** They stand first, and most are too old for the first pages. */
-  private readonly pinned = this.open({ pinned: true });
+  private readonly pinned: Pages;
   /** Every chat, only while searching or for the names of the starred messages. */
   private pool: Pages | null = null;
   /** Every chat too, while one that the others do not have is looked for. */
@@ -141,8 +132,12 @@ export class ListModel {
     people: People,
     clock: () => number = Date.now,
     away?: Away,
+    pending = new Pending(),
   ) {
     this.away = away;
+    this.pending = pending;
+    this.pages = this.open(queries.all);
+    this.pinned = this.open({ pinned: true });
     this.call = call;
     this.people = people;
     this.clock = clock;
@@ -157,6 +152,8 @@ export class ListModel {
       this.emit,
     );
     away?.subscribe(() => this.emit());
+    // What was just asked for is on screen before anything is read.
+    pending.subscribe(() => this.emit());
     // What agents sent also tells which chats are theirs.
     people.subscribe(() => this.emit(this.filter === 'agent'));
   }
@@ -240,6 +237,7 @@ export class ListModel {
               this.away?.oldest() ?? Infinity,
             )
           : Infinity,
+      this.pending,
     );
     return pages;
   }
@@ -735,6 +733,8 @@ export class ListModel {
       {},
       () => this.viewers > 0 && this.sought === sought,
       () => this.emit(false),
+      undefined,
+      this.pending,
     );
     this.sought = sought;
     sought.look(new Set([jid]), Infinity);

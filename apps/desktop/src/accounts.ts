@@ -1,5 +1,6 @@
 import type { AccountState, BridgeEvent, Call } from './bridge.ts';
 import { record } from './json.ts';
+import { Pendings } from './list/pending.ts';
 import { formatPhone } from './list/text.ts';
 import { countUnread, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
 import type { Unread } from './unread.ts';
@@ -59,11 +60,26 @@ export class Accounts {
   /** Accounts being read, and whether they changed again meanwhile. */
   private readonly reading = new Map<string, boolean>();
   private readonly call: Call;
+  /** The unread chats of each account as last read, and the turn at which they were asked for. */
+  private readonly unread = new Map<string, { data: unknown; turn: number }>();
   private readonly snoozes: Pick<Snoozes, 'until'> | undefined;
+  private readonly pendings: Pendings;
 
-  constructor(call: Call, snoozes?: Pick<Snoozes, 'until' | 'subscribe'>) {
+  constructor(
+    call: Call,
+    snoozes?: Pick<Snoozes, 'until' | 'subscribe'>,
+    pendings = new Pendings(),
+  ) {
     this.call = call;
     this.snoozes = snoozes;
+    this.pendings = pendings;
+    // Counted again in the same moment that the lists change.
+    pendings.subscribe((account) => {
+      const before = this.find(account)?.unread;
+      if (!before) return;
+      const unread = this.count(account);
+      if (unread?.count !== before.count) this.update(account, { unread });
+    });
     // One that is away does not count, and no account changed.
     snoozes?.subscribe(() => {
       for (const { account } of this.views) this.read(account);
@@ -128,6 +144,17 @@ export class Accounts {
     for (const listener of this.listeners) listener();
   }
 
+  private count(account: string): Unread | null {
+    const read = this.unread.get(account);
+    if (!read) return null;
+    return countUnread(
+      read.data,
+      (chat) => (this.snoozes?.until(account, chat) ?? null) !== null,
+      this.pendings.of(account),
+      read.turn,
+    );
+  }
+
   private read(account: string): void {
     if (this.find(account)?.status !== 'connected') return;
     if (this.reading.has(account)) {
@@ -140,17 +167,15 @@ export class Accounts {
       if (this.find(account)?.status === 'connected')
         this.update(account, change);
     };
+    const { turn } = this.pendings.of(account);
     void Promise.all([
-      this.call(account, unreadQuery)
-        .then(
-          (data) =>
-            countUnread(
-              data,
-              (chat) => (this.snoozes?.until(account, chat) ?? null) !== null,
-            ),
-          () => null,
-        )
-        .then((unread) => tell({ unread })),
+      this.call(account, unreadQuery).then(
+        (data) => {
+          this.unread.set(account, { data, turn });
+          tell({ unread: this.count(account) });
+        },
+        () => tell({ unread: null }),
+      ),
       this.call(account, { command: 'status' }).then(
         (status) => tell({ readReceipts: readReceiptsIn(status) }),
         // What was known stays: a read must not show by mistake.

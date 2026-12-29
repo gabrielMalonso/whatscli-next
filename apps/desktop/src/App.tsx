@@ -14,6 +14,7 @@ import { allInWords, isOn, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import { Full } from './actions/Full.tsx';
+import type { Markings } from './actions/marking.ts';
 import type { Color } from './bridge.ts';
 import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
@@ -463,6 +464,7 @@ export function App({
   writings,
   shippings,
   doings,
+  markings,
   forwardings,
   mutes,
   preferences,
@@ -476,6 +478,7 @@ export function App({
   writings: Writings;
   shippings: Shippings;
   doings: Doings;
+  markings: Markings;
   forwardings: Forwardings;
   mutes: Mutes;
   preferences: Preferences;
@@ -531,6 +534,7 @@ export function App({
     writing: writings.of(account.account),
     shipping: shippings.of(account.account),
     doing: doings.of(account.account),
+    marking: markings.of(account.account),
     forwarding: forwardings.of(account.account),
     mutes,
     snoozes,

@@ -63,7 +63,7 @@ export function MutedChats({
               button.closest<HTMLElement>('.body')!.focus();
               setProblem(null);
               void mutes.set(mute.account, mute.jids, null, {
-                confirm: () => {},
+                confirm: () => () => {},
                 warn: setProblem,
               });
             }}

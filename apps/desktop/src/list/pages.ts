@@ -1,13 +1,11 @@
 import type { Call, ReadCommand } from '../bridge.ts';
+import { Pending } from './pending.ts';
+import type { Query, TurnedPage } from './pending.ts';
 import { readPage, strange } from './rows.ts';
-import type { ChatRow, RawPage } from './rows.ts';
+import type { ChatRow } from './rows.ts';
 
 export const pageSize = 100;
-type Query = Pick<
-  Extract<ReadCommand, { command: 'chats' }>,
-  'unread' | 'archived' | 'pinned'
->;
-type Page = RawPage & {
+type Page = TurnedPage & {
   /** Something changed since it was read. */
   stale: boolean;
   /** The page before it now ends elsewhere, so its rows moved. */
@@ -28,8 +26,9 @@ export function reason(error: unknown): string {
 export class Pages {
   /** Why the last read failed. It is not tried again until something changes or asks. */
   failed: string | null = null;
-  rows: readonly ChatRow[] = [];
   private pages: Page[] = [];
+  /** The rows as last made, and for which version of the changes, or null to make them again. */
+  private joined: { rows: readonly ChatRow[]; version: number } | null = null;
   private visible: ReadonlySet<string> = new Set();
   /** Rows the screen needs, counted from the top. */
   private reach = 1;
@@ -42,6 +41,7 @@ export class Pages {
   private readonly changed: () => void;
   /** The activity that the pages must reach, also when the screen needs fewer. */
   private readonly since: () => number;
+  private readonly pending: Pending;
 
   constructor(
     call: (command: ReadCommand) => ReturnType<Call>,
@@ -49,12 +49,25 @@ export class Pages {
     wanted: () => boolean,
     changed: () => void,
     since: () => number = () => Infinity,
+    pending = new Pending(),
   ) {
     this.call = call;
     this.query = query;
     this.wanted = wanted;
     this.changed = changed;
     this.since = since;
+    this.pending = pending;
+  }
+
+  /** What the runtime said, with what was asked for since. */
+  get rows(): readonly ChatRow[] {
+    const { version } = this.pending;
+    if (this.joined?.version !== version) {
+      const { pages, query, complete } = this;
+      const rows = this.pending.over(pages, query, complete);
+      this.joined = { rows, version };
+    }
+    return this.joined.rows;
   }
 
   /** The first page was read, so an empty list is really empty. */
@@ -126,6 +139,7 @@ export class Pages {
     if (before) before.stale = before.moved = false;
     this.reading = true;
     const { asks } = this;
+    const { turn } = this.pending;
     this.call({
       command: 'chats',
       limit: pageSize,
@@ -140,12 +154,14 @@ export class Pages {
         if (after && page.edge !== before?.edge) after.moved = true;
         this.pages[index] = {
           ...page,
+          turn,
           // What changed while it was being read may not be in it.
           stale: before?.stale ?? asks !== this.asks,
           moved: before?.moved ?? false,
         };
         if (page.size < pageSize) this.pages.length = index + 1;
-        this.join();
+        this.joined = null;
+        this.pending.seen(page.rows, turn);
       })
       .catch((error: unknown) => {
         if (before) before.stale = before.moved = true;
@@ -156,17 +172,5 @@ export class Pages {
         this.changed();
         this.read();
       });
-  }
-
-  /** A chat that moved up while a page below waits is in both: the upper one is newer. */
-  private join(): void {
-    const seen = new Set<string>();
-    this.rows = this.pages.flatMap((page) =>
-      page.rows.filter(({ jids }) => {
-        if (jids.some((jid) => seen.has(jid))) return false;
-        for (const jid of jids) seen.add(jid);
-        return true;
-      }),
-    );
   }
 }

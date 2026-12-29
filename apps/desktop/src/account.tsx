@@ -1,5 +1,6 @@
 import type { AccountView } from './accounts.ts';
 import type { Doing } from './actions/doing.ts';
+import type { Marking } from './actions/marking.ts';
 import type { Color } from './bridge.ts';
 import type { Writing } from './conversation/writing.ts';
 import type { Forwarding } from './forward/forwarding.ts';
@@ -21,6 +22,7 @@ export type Part = {
   writing: Writing;
   shipping: Shipping;
   doing: Doing;
+  marking: Marking;
   forwarding: Forwarding;
   /** Of every account: each chat is asked with its own. */
   mutes: Mutes;

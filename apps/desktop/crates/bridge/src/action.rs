@@ -51,6 +51,8 @@ pub enum ActionCommand {
         key: String,
         jid: String,
         value: bool,
+        /// Answered once it is saved, and not when WhatsApp has it. An older runtime ignores it.
+        queued: bool,
     },
     /// Deletes a stored message, for everyone in the chat or only on the account's devices.
     Delete {
@@ -94,6 +96,8 @@ pub enum ActionCommand {
         value: bool,
         #[serde(deserialize_with = "required")]
         if_latest_incoming: Option<String>,
+        /// As in a pin.
+        queued: bool,
     },
     MarkRead {
         key: String,
@@ -101,6 +105,8 @@ pub enum ActionCommand {
         value: bool,
         #[serde(deserialize_with = "required")]
         if_latest_incoming: Option<String>,
+        /// As in a pin.
+        queued: bool,
     },
 }
 
@@ -180,7 +186,9 @@ impl ActionCommand {
                     },
             ),
             Self::Forward { key, jid, source } => (key, jid, source.valid()),
-            Self::Pin { key, jid, .. } => (key, jid, true),
+            Self::Pin {
+                key, jid, queued, ..
+            } => (key, jid, *queued),
             Self::Delete {
                 key,
                 jid,
@@ -227,14 +235,20 @@ impl ActionCommand {
                 key,
                 jid,
                 if_latest_incoming,
+                queued,
                 ..
             }
             | Self::MarkRead {
                 key,
                 jid,
                 if_latest_incoming,
+                queued,
                 ..
-            } => (key, jid, if_latest_incoming.as_deref().is_none_or(valid_id)),
+            } => (
+                key,
+                jid,
+                *queued && if_latest_incoming.as_deref().is_none_or(valid_id),
+            ),
         };
         if valid && valid_key(key) && valid_chat(jid) {
             Ok(())

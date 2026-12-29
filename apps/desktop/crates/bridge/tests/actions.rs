@@ -57,15 +57,15 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     });
     let archive = json!({
         "command": "archive", "key": key(3), "jid": "120363000000001000@g.us", "value": true,
-        "ifLatestIncoming": "M1",
+        "ifLatestIncoming": "M1", "queued": true,
     });
     let mark = json!({
         "command": "mark-read", "key": key(4), "jid": "900000001@lid", "value": false,
-        "ifLatestIncoming": null,
+        "ifLatestIncoming": null, "queued": true,
     });
     let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
     let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
-    let pin = json!({ "command": "pin", "key": key(8), "jid": JID, "value": true });
+    let pin = json!({ "command": "pin", "key": key(8), "jid": JID, "value": true, "queued": true });
     let everyone = json!({
         "command": "delete", "key": key(6), "jid": JID, "for": "everyone", "waitAckMs": 5000,
         "target": { "id": "M2", "fromMe": true },
@@ -137,7 +137,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         without(react.clone(), "emoji"),
         with(without(react, "emoji"), "remove", json!(false)),
         // Without the guard, a message nobody saw could be archived or marked.
-        without(archive, "ifLatestIncoming"),
+        without(archive.clone(), "ifLatestIncoming"),
+        with(archive, "queued", json!(false)),
         without(mark, "ifLatestIncoming"),
         // A message of nowhere, of the status posts, or with words of the app's own.
         with(forward.clone(), "source", without(source.clone(), "jid")),
@@ -150,6 +151,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(forward.clone(), "text", json!("oi")),
         with(forward, "jid", json!("status@broadcast")),
         without(pin.clone(), "value"),
+        without(pin.clone(), "queued"),
         with(pin, "jid", json!("status@broadcast")),
         // Nobody deletes for others what another person wrote, or without saying for whom.
         with(everyone.clone(), "target", target.clone()),

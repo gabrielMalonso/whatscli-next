@@ -4,6 +4,7 @@ import type { Everyone } from '../conversation/people.ts';
 import { AllChats } from './all.ts';
 import { ListModel } from './model.ts';
 import type { Snoozes } from '../snoozing/snoozes.ts';
+import { Pendings } from './pending.ts';
 
 /** One list per account, so each keeps its filter, chosen chat and place. */
 export class Lists {
@@ -16,9 +17,16 @@ export class Lists {
   private readonly everyone: Everyone;
 
   private readonly snoozes: Pick<Snoozes, 'of'> | undefined;
+  private readonly pendings: Pendings;
 
-  constructor(call: Call, everyone: Everyone, snoozes?: Pick<Snoozes, 'of'>) {
+  constructor(
+    call: Call,
+    everyone: Everyone,
+    snoozes?: Pick<Snoozes, 'of'>,
+    pendings = new Pendings(),
+  ) {
     this.snoozes = snoozes;
+    this.pendings = pendings;
     this.call = call;
     this.everyone = everyone;
   }
@@ -38,6 +46,7 @@ export class Lists {
       this.everyone.of(account),
       undefined,
       this.snoozes?.of(account),
+      this.pendings.of(account),
     );
   }
 

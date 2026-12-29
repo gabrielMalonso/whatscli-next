@@ -1,6 +1,6 @@
 import type { Part } from '../account.tsx';
 import { copyText } from '../actions/copy.ts';
-import type { Mark } from '../actions/doing.ts';
+import type { Mark } from '../actions/marking.ts';
 import type { MenuItem } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import { backAt, timesFrom } from '../snoozing/times.ts';
@@ -12,14 +12,13 @@ export type MarkItem = Extract<MenuItem, { icon: IconName }>;
 /** What archives the chat and marks it read, or the reverse, in its menu and on its row. */
 export function marksOf(
   chat: ChatRow,
-  { account, model, doing }: Part,
+  { account, model, marking }: Part,
 ): { archive: MarkItem; read: MarkItem } | null {
   // Without the newest incoming message there is nothing to guard with.
   if (!writable(chat.jid) || chat.latestIncoming === undefined) return null;
   const online = account.status === 'connected' && !!account.online;
   const mark = (command: Mark, value: boolean) => () =>
-    // The row also shows what became of it when nothing changed.
-    void doing.mark(chat, command, value, online, () => model.change());
+    marking.mark(chat, command, value, online, () => model.rowOf(chat.jid));
   const read = chat.unread !== false;
   const archive = chat.archived !== true;
   return {
@@ -74,7 +73,7 @@ export function chatItems(
   /** What puts it off: the times, or what asks for one. */
   later: readonly MenuItem[],
 ): MenuItem[] {
-  const { account, model, doing, mutes } = part;
+  const { account, marking, doing, mutes } = part;
   const online = account.status === 'connected' && !!account.online;
   const items: MenuItem[] = [];
   const { phone } = chat;
@@ -86,8 +85,7 @@ export function chatItems(
           {
             icon: pinned ? 'unpin' : 'pin',
             label: pinned ? 'Desafixar conversa' : 'Fixar conversa',
-            run: () =>
-              void doing.pin(chat, !pinned, online, () => model.change()),
+            run: () => marking.pin(chat, !pinned, online),
           },
         ]
       : [];

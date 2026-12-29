@@ -1,4 +1,5 @@
 import type { ReadCommand } from './bridge.ts';
+import { Pending } from './list/pending.ts';
 import { readPage } from './list/rows.ts';
 import type { ChatRow } from './list/rows.ts';
 
@@ -23,7 +24,7 @@ export const unreadIn = (
 });
 
 /** One page of the unread chats of the main list, as the list's filter reads it. */
-export const unreadQuery: ReadCommand = {
+export const unreadQuery: Extract<ReadCommand, { command: 'chats' }> = {
   command: 'chats',
   limit: page,
   offset: 0,
@@ -41,11 +42,15 @@ export function countUnread(
   data: unknown,
   /** Out of the list for now, so it does not count. */
   isAway: (chat: ChatRow) => boolean = () => false,
+  /** What was asked for since that turn, when the page was. */
+  pending = new Pending(),
+  turn = 0,
 ): Unread | null {
   try {
-    const { rows, size } = readPage(data);
-    const shown = rows.filter((chat) => !isAway(chat)).map(({ jid }) => jid);
-    return { count: new Set(shown).size, more: size >= page };
+    const read = readPage(data);
+    const more = read.size >= page;
+    const rows = pending.over([{ ...read, turn }], unreadQuery, !more);
+    return { count: rows.filter((chat) => !isAway(chat)).length, more };
   } catch {
     return null;
   }
