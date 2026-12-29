@@ -16,6 +16,10 @@ use crate::protocol::{Answer, Fault, Ready, Response, read_bytes, send};
 
 /// The runtime's own limits.
 const MAX_FILE: usize = 64 * 1024 * 1024;
+/// The one type of a voice message, exactly as the runtime takes it.
+const VOICE: &str = "audio/ogg; codecs=opus";
+/// Base64 of its 64 bars.
+const WAVEFORM: usize = 88;
 /// Base64 of 32 KiB.
 const MAX_THUMBNAIL: usize = 43_692;
 const MAX_NAME: usize = 255;
@@ -59,6 +63,11 @@ struct Description {
     seconds: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gif: Option<bool>,
+    /// Recorded here, with its waveform. Any other audio goes as a sound file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    voice: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    waveform: Option<String>,
 }
 
 impl Description {
@@ -80,9 +89,7 @@ impl Description {
                 // As every JPEG begins.
                 seen && base64.starts_with("/9j/")
                     && base64.len() <= MAX_THUMBNAIL
-                    && base64.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')
-                    })
+                    && is_base64(base64)
             })
             && self.width.is_some() == self.height.is_some()
             && (seen || self.width.is_none())
@@ -92,7 +99,28 @@ impl Description {
                 .all(|side| (1..=MAX_SIDE).contains(&side))
             && (self.seconds.is_none() || matches!(self.kind, Kind::Video | Kind::Audio))
             && self.gif.is_none_or(|gif| gif && self.kind == Kind::Video)
+            && self.voice.is_some() == self.waveform.is_some()
+            && self
+                .voice
+                .is_none_or(|voice| voice && self.kind == Kind::Audio && self.seconds.is_some())
+            && self
+                .waveform
+                .as_ref()
+                .is_none_or(|bars| bars.len() == WAVEFORM && is_base64(bars))
     }
+}
+
+fn is_base64(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+}
+
+/// Ogg with Opus and one channel, as its first page says (RFC 7845). The runtime takes no other
+/// as a voice message.
+fn is_voice(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"OggS")
+        && bytes.get(28..36) == Some(b"OpusHead")
+        && bytes.get(37) == Some(&1)
 }
 
 /// Only a name: the runtime and whoever receives it must not find a folder in it.
@@ -226,6 +254,9 @@ impl Upload {
         }
         let mime = match description.kind {
             Kind::Document => document_type(description.mimetype.as_deref()),
+            _ if description.voice.is_some() => {
+                is_voice(&bytes).then_some(VOICE).ok_or(Fault::SendType)?
+            }
             kind => type_of(kind, &bytes).ok_or(Fault::SendType)?,
         };
         Ok(Self {
@@ -262,6 +293,11 @@ impl Upload {
         }
         if !first.ready {
             return settled(first.into()).map(Offered::Known);
+        }
+        // An older runtime does not know `voice` and would send a sound file. Leaving before the
+        // bytes sends nothing.
+        if self.description.voice.is_some() && !first.voice {
+            return Err(Failed::unsent(Fault::VoiceOutdated));
         }
         let mut told = Instant::now();
         let mut left = 0;

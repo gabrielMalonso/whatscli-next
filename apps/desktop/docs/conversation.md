@@ -88,7 +88,7 @@ A message on its way is not part of the history. It goes away when the runtime l
 - **Nothing leaves when a file is chosen, dropped or pasted.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. A caption does not ask for automatic corrections: on macOS, one that waits takes the click that chooses another file. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
 - **A video** goes as it is, not compressed, with a still image of its beginning. It can carry the place where it was filmed, and the preview says so. Only an MP4 that this system plays goes as a video; others, such as the MOV of an iPhone, go as documents, and the preview says why.
-- **An audio** goes as an audio file, never as a voice message, and has no caption. MP3, M4A, AAC, OGG and AMR; others go as documents.
+- **An audio** goes as an audio file, and has no caption: only what is [recorded here](#voice-messages) is a voice message. MP3, M4A, AAC, OGG and AMR; others go as documents.
 - **Dropped or pasted**, each file goes as what it is, as from "Fotos e vídeos". A folder does not go. What is copied as words and also as a picture of them is pasted as words. On Linux, WebKitGTK gives the page neither a dropped file nor a pasted picture: there, "+" is the way.
 - **What goes as a document** goes whole, byte for byte. An image sent that way can carry the place where it was taken, and the preview says so. A GIF and an image that does not open here go as documents, also from "Fotos e vídeos", with the reason and the same warning. A HEIC, the format of an iPhone, opens on macOS and goes as a photo there.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The message being answered goes with the first file; the text in the box stays there.
@@ -102,6 +102,19 @@ A message on its way is not part of the history. It goes away when the runtime l
 | "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
 
 The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
+
+## Voice messages
+
+With nothing written, the button that sends is a microphone (owner, 2026-12-29; the owner has not reviewed this text yet). A click records, and the text box becomes: a bin, the time, the sound as it comes, and pause. Paused, it can be heard, and the microphone goes on from its end. It answers the message being answered. `src/recording` does it.
+
+- **Only the send button sends it.** The bin throws it away at once, without a question.
+- **It belongs to its chat and its account.** Opening another, choosing messages, the settings, a photo, the list over the conversation, or playing an audio there pauses it. It waits in its chat, and the list says "Rascunho: Áudio".
+- **The microphone is open only while it records.** Pause, send, the bin, another chat and any failure free it, and going on asks for it again. If it goes away, what was recorded stays.
+- **It is in memory only**, and ends with the app: the first request to close is held, and says so, also for one that was refused. It has at most 15 minutes. At the limit it pauses, and still needs the click to go.
+- **On its way** it is as [a file](#photos-videos-audio-and-documents), with the same ends. A runtime from before voice messages would send it as a sound file: the app sees that before the first byte, sends nothing, and says to update it. "Tentar de novo" sends the same recording.
+- **Permission.** The web view gives the page the microphone and nothing else, and macOS asks the person the first time. Refused, or without a microphone, the app says so in one line.
+
+The sound goes from the microphone to an `AudioWorklet` (`tap.js`), 20 ms at a time, to the web view's own Opus encoder, at 48 kHz and one channel, and `ogg.ts` writes the file: no web view here records Ogg, the only format that WhatsApp plays everywhere as a voice message. The length comes from each packet, because WebKitGTK says 100 ms for all of them. The bridge checks the format again before it opens the socket.
 
 ## Menus
 

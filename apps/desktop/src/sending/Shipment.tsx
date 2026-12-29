@@ -3,7 +3,8 @@ import type { CSSProperties } from 'react';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
-import { ratioOf } from '../media/look.ts';
+import { duration, levelsOf, ratioOf } from '../media/look.ts';
+import { Bars } from '../media/Track.tsx';
 import type { Shipment, Shipping } from './shipping.ts';
 import './sending.css';
 
@@ -62,8 +63,21 @@ export function ShipmentBody({ message }: { message: Message }) {
     shipping.find(message.key),
   );
   if (!item) return null;
-  const { kind, picture, name, blob } = item.file;
+  const { kind, picture, name, blob, voice, seconds } = item.file;
   const state = <State item={item} shipping={shipping} />;
+  if (voice !== null)
+    return (
+      <>
+        <div className="audio">
+          <Icon name="audio" label="Mensagem de voz" />
+          <div className="track">
+            <Bars levels={levelsOf(voice, 48)} />
+          </div>
+          <span className="length">{duration(seconds ?? 0)}</span>
+        </div>
+        {state}
+      </>
+    );
   return picture ? (
     <div
       className="photo"

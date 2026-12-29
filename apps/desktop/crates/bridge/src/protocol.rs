@@ -171,6 +171,8 @@ pub enum Fault {
     ViewOnce,
     /// The runtime is from before files could be sent.
     SendOutdated,
+    /// The runtime sends files, but is from before voice messages.
+    VoiceOutdated,
     /// The runtime is from before messages could be forwarded.
     ForwardOutdated,
     /// Empty, or more than the runtime takes.
@@ -208,6 +210,7 @@ impl Fault {
             Self::MediaType => "MEDIA_TYPE",
             Self::ViewOnce => "VIEW_ONCE",
             Self::SendOutdated => "SEND_OUTDATED",
+            Self::VoiceOutdated => "SEND_VOICE_OUTDATED",
             Self::ForwardOutdated => "FORWARD_OUTDATED",
             Self::SendSize => "SEND_SIZE",
             Self::SendType => "SEND_TYPE",
@@ -244,6 +247,7 @@ impl Fault {
             Self::MediaType => "Este formato não abre aqui.",
             Self::ViewOnce => "Abra no celular para ver.",
             Self::SendOutdated => "Atualize o runtime desta conta para enviar arquivos.",
+            Self::VoiceOutdated => "Atualize o runtime desta conta para enviar mensagens de voz.",
             Self::ForwardOutdated => "Atualize o runtime desta conta para encaminhar.",
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
@@ -295,6 +299,9 @@ pub struct Response {
     /// The runtime waits for the bytes of a file.
     #[serde(default)]
     pub ready: bool,
+    /// And knows that the file is a voice message.
+    #[serde(default)]
+    pub voice: bool,
     data: Option<Box<RawValue>>,
     pub code: Option<String>,
     details: Option<Details>,

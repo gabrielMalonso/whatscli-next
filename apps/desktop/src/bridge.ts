@@ -131,6 +131,9 @@ export type FileRequest = {
   /** Of a video or an audio, whole. */
   seconds?: number;
   thumbnail?: string;
+  /** An audio recorded here, with its 64 bars from 0 to 100, in base64. Never one alone. */
+  voice?: true;
+  waveform?: string;
 };
 /** How many bytes left, then that all did, then that WhatsApp has them. */
 export type SendProgress = number | 'whole' | 'uploaded';
