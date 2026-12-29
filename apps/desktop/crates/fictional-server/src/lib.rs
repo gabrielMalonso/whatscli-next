@@ -257,6 +257,12 @@ impl World {
         let chat = world.chats.last_mut().expect("just added");
         chat.unread = Some(false);
         chat.archived = Some(false);
+        // Where the account wrote last.
+        for person in [10, 11, 14, 15] {
+            let jid = pn(base + person);
+            let chat = world.chats.iter_mut().find(|chat| chat.jid == jid);
+            chat.expect("one of the first").messages.remove(0);
+        }
         world.log("connection", json!({ "connection": "open" }));
         // Sent by an agent: an old message, and one that is the last of its chat.
         for (person, index) in [(2, 1), (3, 4)] {

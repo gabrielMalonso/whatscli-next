@@ -1,43 +1,67 @@
 import type { Item } from './model.ts';
+import type { ChatRow } from './rows.ts';
 import { daysSince } from './text.ts';
 
 type Chat = Extract<Item, { type: 'chat' }>;
 type Heading = Extract<Item, { type: 'heading' }>;
 
+/** As far as a row says only the day of the week. */
+const recentDays = 7;
 const names = [
   'Fixadas',
+  'Esperando você',
   'Hoje',
   'Ontem',
-  // As far as a row says only the day of the week.
   'Últimos 7 dias',
   'Mais antigas',
   'Sem data',
 ];
 
-function placeOf({ chat, pinned }: Chat, now: Date): number {
+/** When the last days began, in seconds. */
+export const recentSince = (now: Date): number =>
+  new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - recentDays + 1,
+  ).getTime() / 1000;
+/** Whether it is of the last days, and not of long ago or without a date. */
+export const isRecent = ({ timestamp }: ChatRow, now: Date): boolean =>
+  !!timestamp && timestamp >= recentSince(now);
+
+function placeOf({ chat, pinned, waiting }: Chat, now: Date): number {
   if (pinned) return 0;
+  if (waiting) return 1;
   // What orders the chats, and not the hour on the row, which can be of a later pin.
-  if (!chat.timestamp) return 5;
+  if (!chat.timestamp) return 6;
   const days = daysSince(chat.timestamp, now);
-  return days < 1 ? 1 : days < 2 ? 2 : days < 7 ? 3 : 4;
+  return days < 1 ? 2 : days < 2 ? 3 : isRecent(chat, now) ? 4 : 5;
 }
 
 /**
- * Puts a heading before the chats of each time. They keep their order, and no heading comes
+ * Puts a heading before the chats of each block. They keep their order, and no heading comes
  * twice: a chat out of place, while pages are read again, stays with the ones above it.
  */
 export function inBlocks<Row>(
   rows: readonly Row[],
   chatOf: (row: Row) => Chat,
   now: Date,
+  /** Others can still be found to wait for an answer. */
+  more = false,
 ): (Row | Heading)[] {
+  const waiting = rows.filter((row) => chatOf(row).waiting).length;
   let last = -1;
   return rows.flatMap((row) => {
     const place = Math.max(last, placeOf(chatOf(row), now));
     if (place === last) return [row];
     last = place;
     const text = names[place]!;
-    return [{ type: 'heading', key: `heading:${text}`, text } as const, row];
+    const heading: Heading = {
+      type: 'heading',
+      key: `heading:${text}`,
+      text,
+      ...(place === 1 && { waiting: { count: waiting, more } }),
+    };
+    return [heading, row];
   });
 }
 

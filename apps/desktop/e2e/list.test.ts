@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  chooseAccount,
   inConversation,
   openChat,
   search,
@@ -32,8 +33,8 @@ scenario(
     const [account] = world.accounts;
     await page.resize(960, 640);
     await account.receive('Capitão', 'Cheguei');
-    const today = await page.find('group', 'Hoje');
-    await page.find('option', /^Capitão Cenoura .*Cheguei/, today);
+    const first = await page.find('group', 'Esperando você');
+    await page.find('option', /^Capitão Cenoura .*Cheguei/, first);
 
     // The rows on screen, each right below the other, and whether the active one is whole there.
     const rows = () =>
@@ -80,6 +81,49 @@ scenario(
     await inConversation(page, 'Capitão Cenoura');
     assert.deepEqual(account.actions, []);
   },
+);
+
+scenario(
+  'who waits for an answer stands first until they get one, and a filter has what agents answered',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await page.resize(960, 1000);
+    const block = (name: string) => page.find('group', name);
+    await openChat(page, 'Dona Marmota');
+    await page.find('option', /^Dona Marmota/, await block('Esperando você'));
+    await page.type('Já vou ver');
+    await page.press('Enter');
+    await page.find(
+      'option',
+      /^Dona Marmota .*Já vou ver/,
+      await block('Hoje'),
+    );
+    await account.receive('Dona', 'Obrigada');
+    await page.find(
+      'option',
+      /^Dona Marmota .*Obrigada/,
+      await block('Esperando você'),
+    );
+    assert.deepEqual(
+      await page.all('option', /^Clube/, await block('Esperando você')),
+      [],
+    );
+
+    await page.click('button', 'Do agente');
+    await page.find('option', /^Oráculo da Esquina .*Enviada por um agente/);
+    // The owner answered this one, and nobody the other.
+    assert.deepEqual(await page.all('option', /^(Lorde|Dona Marmota)/), []);
+
+    await chooseAccount(page, 'Todas as contas');
+    await page.click('button', 'Tudo');
+    await page.find(
+      'option',
+      /^Dona Marmota .*Livraria Exemplo/,
+      await block('Esperando você'),
+    );
+  },
+  { actions: ['send'] },
 );
 
 scenario(

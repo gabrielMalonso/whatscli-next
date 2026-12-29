@@ -38,6 +38,7 @@ import type { Layout } from './window.ts';
 const filters: [Filter, string][] = [
   ['all', 'Tudo'],
   ['unread', 'Não lidas'],
+  ['agent', 'Do agente'],
   ['archived', 'Arquivadas'],
 ];
 
@@ -439,7 +440,11 @@ export function List({
             item.type === 'heading' || item.type === 'note' ? (
               <div
                 key={item.key}
-                className={item.type}
+                className={
+                  item.type === 'heading' && item.waiting
+                    ? 'heading waiting'
+                    : item.type
+                }
                 role="presentation"
                 style={{
                   top: layout.tops[first + offset],
@@ -447,6 +452,9 @@ export function List({
                 }}
               >
                 {item.text}
+                {item.type === 'heading' && item.waiting && (
+                  <span className="number">{unreadText(item.waiting)}</span>
+                )}
               </div>
             ) : null,
           )}

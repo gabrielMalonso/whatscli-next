@@ -174,7 +174,12 @@ test('system notices and status posts are not listed; anything else is refused',
     { jid: '1@lid', lastMessage: null },
     { jid: 'status@broadcast', lastMessage: { id: 'x' } },
   ]);
-  assert.deepEqual(page, { rows: [], size: 2, edge: 'status@broadcast' });
+  assert.deepEqual(page, {
+    rows: [],
+    size: 2,
+    edge: 'status@broadcast',
+    until: null,
+  });
   for (const data of [null, {}, [1], [{ jid: 1 }]])
     assert.throws(() => readPage(data));
 });
