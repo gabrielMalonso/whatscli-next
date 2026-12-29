@@ -55,14 +55,6 @@ const movesOf = (page: Page): Promise<Move[]> =>
 const orderOf = async (page: Page) =>
   (await movesOf(page)).map(({ what }) => what);
 
-/** The app asks for it once it is taken, and after each change of the account until its end. */
-const heard = (account: Account, times: number) =>
-  until('the end of the change', () => {
-    const asked = account.commands.filter(
-      ({ command }) => command === 'request',
-    );
-    return asked.length >= times;
-  });
 const problems = (page: Page) =>
   page.run(() =>
     [...document.querySelectorAll('.problem p')].map((one) => one.textContent),
@@ -84,7 +76,8 @@ scenario(
     const [first] = await movesOf(page);
     assert.equal(first?.what, 'left');
     assert.ok(first.ms < 500, `it took ${first.ms} ms`);
-    await heard(account, 3);
+    await until('the archive', () => account.actions.length === 1);
+    await account.ended(account.actions[0]!);
     // Something later, which every list reads.
     await account.receive('Clube', 'Depois de tudo');
     await page.see('Depois de tudo');
@@ -98,7 +91,7 @@ scenario(
     await page.click('button', 'Desfazer');
     await findChat(page, new RegExp(`^${dona}`));
     await until('all three', () => account.actions.length === 3);
-    await heard(account, 7);
+    await account.ended(account.actions[2]!);
     await account.receive('Clube', 'E mais tarde');
     await filter(page, 'Tudo');
     await page.see('E mais tarde');

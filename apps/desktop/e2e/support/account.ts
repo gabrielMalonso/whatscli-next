@@ -85,6 +85,21 @@ export class Account {
     );
   }
 
+  /** WhatsApp answered a change of a chat, or another one took its place. The app is not asked. */
+  async ended({ key }: Command): Promise<void> {
+    const ask = async (): Promise<string> => {
+      const socket = connect(this.target);
+      socket.write(`${JSON.stringify({ command: 'request', key })}\n`);
+      let answer = '';
+      for await (const data of socket) answer += String(data);
+      return answer;
+    };
+    await until(
+      'the end of the change',
+      async () => !(await ask()).includes('"status":"queued"'),
+    );
+  }
+
   /** The commands whose answer the app is still taking. */
   get pending(): Command[] {
     return [...this.sockets.values()].filter((command) => command !== null);
