@@ -6,7 +6,8 @@ import {
 } from 'baileys';
 import type { AuthenticationCreds, WAMessage, WAMessageKey } from 'baileys';
 import { isLid } from './identity.js';
-import { messageParticipant } from './output.js';
+import { ownJids } from './own-jids.js';
+import { isUnaccepted, messageParticipant } from './output.js';
 import { isReactable } from './store-classify.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
@@ -80,9 +81,7 @@ export class MessagePins {
       'auth',
       'creds',
     )?.me;
-    return [account?.id, account?.lid].flatMap((id) =>
-      id ? jidNormalizedUser(id) : [],
-    );
+    return ownJids(account);
   }
 
   /** What a message pins or unpins, whatever became of it since. */
@@ -208,13 +207,10 @@ export class MessagePins {
   ): Change | undefined {
     const at = toNumber(envelope.messageTimestamp ?? 0) * 1000;
     const pin = pinOf(envelope);
-    const { Status } = proto.WebMessageInfo;
     if (
       !pin ||
       // An own one that the server did not accept.
-      (envelope.key.fromMe &&
-        (envelope.status === Status.ERROR ||
-          envelope.status === Status.PENDING))
+      isUnaccepted(envelope)
     )
       return undefined;
     const copies = this.copies(envelope, pin.key, halves, me);
