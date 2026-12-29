@@ -46,6 +46,25 @@ scenario(
 
     await page.click('button', 'Novas mensagens');
     await seesLast(page, 'O navio de papel chegou');
+
+    // At the end, something draws the messages again before the page hears of a turn of the wheel.
+    const left = await page.run(() => {
+      const area = document.querySelector('.conversation .area')!;
+      area.scrollTop -= 200;
+      const { scrollTop } = area;
+      const bubble = [...area.querySelectorAll('.bubble')].at(-1)!;
+      const click = { bubbles: true, cancelable: true };
+      bubble.dispatchEvent(new MouseEvent('contextmenu', click));
+      return scrollTop;
+    });
+    await page.find('menuitem', 'Responder');
+    await page.drawn();
+    assert.equal(
+      await page.run(
+        () => document.querySelector('.conversation .area')!.scrollTop,
+      ),
+      left,
+    );
   },
 );
 

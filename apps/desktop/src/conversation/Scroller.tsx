@@ -147,9 +147,13 @@ export class Scroller extends Component<Props, State> {
     this.newest = row
       ? { key: key!, top: row.getBoundingClientRect().top }
       : null;
-    if (this.state.leftAt === null) return null;
     // A new size can draw again before `check` hears of it. The rows moved then, not the person.
-    return this.sizesNow() === this.arranged ? this.find() : this.anchor;
+    const sized = this.sizesNow() !== this.arranged;
+    if (this.state.leftAt !== null) return sized ? this.anchor : this.find();
+    // And anything else can, before `check` hears that the person left the end.
+    const { scrollHeight, scrollTop, clientHeight } = this.area.current!;
+    const left = scrollHeight - scrollTop - clientHeight > nearEnd;
+    return left && !sized && before.leftAt === null ? this.find() : null;
   }
 
   override componentDidUpdate(
@@ -161,12 +165,15 @@ export class Scroller extends Component<Props, State> {
     if (props.items !== this.props.items || target !== before.target)
       this.held = null;
     const goes = target !== null && target !== before.target;
+    const left = anchor !== null && this.state.leftAt === null;
     this.arrange(anchor, goes);
+    // What came with this drawing came after the person left.
+    if (left) this.setState({ leftAt: before.items.at(-1)?.key ?? null });
     if (goes && target.glides)
       glide(this.area.current!, this.targetTop - this.whereIs(target.key));
     const { newest } = this;
     const last = newest && this.rowOf(newest.key);
-    if (last && this.state.leftAt === null)
+    if (last && this.state.leftAt === null && !left)
       arrive(
         this.area.current!,
         last,
@@ -276,7 +283,7 @@ export class Scroller extends Component<Props, State> {
   private restore(anchor: Anchor | null): void {
     if (this.keepHeld()) return;
     const area = this.area.current!;
-    if (this.state.leftAt === null) {
+    if (this.state.leftAt === null && !anchor) {
       area.scrollTop = area.scrollHeight;
       return;
     }
