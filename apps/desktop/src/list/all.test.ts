@@ -320,3 +320,35 @@ test('the search window searches the same accounts, and leaves the list behind i
   for (const hide of hides) hide();
   assert.equal(finder.query, '');
 });
+
+test('the search window finds the open chat also when it is archived or old', async () => {
+  const { lists, asked } = setup({
+    [one]: [
+      ...many(one, 150, 10_000),
+      { jid: vera, at: 5000, name: 'Vera', archived: true },
+    ],
+  });
+  const finder = lists.finder([one]);
+  const own = finder.of(one)!;
+  const hide = finder.show();
+  await settle();
+  const before = asked.length;
+  own.seek(
+    finder.items.flatMap((item) =>
+      item.type === 'chat' ? [item.chat.jid] : [],
+    )[0]!,
+  );
+  assert.equal(asked.length, before);
+  own.seek(vera);
+  assert.deepEqual([own.rowOf(vera), own.seeking], [undefined, true]);
+  await settle();
+  assert.deepEqual([own.rowOf(vera)?.archived, own.seeking], [true, false]);
+  // It is not among the chats of late.
+  assert.ok(
+    !finder.items.some(
+      (item) => item.type === 'chat' && item.chat.jid === vera,
+    ),
+  );
+  hide();
+  assert.equal(own.rowOf(vera), undefined);
+});

@@ -50,9 +50,12 @@ scenario(
     await page.gone('dialog', name);
     await page.type(' isso');
     assert.equal(await draft(page), 'Vou ver isso');
-    // The same keys close it too.
+    // The same keys close it too, and so does a click outside.
     await openFinder(page);
     await page.press('Control', 'k');
+    await page.gone('dialog', name);
+    await openFinder(page);
+    await page.clickAt(20, 20);
     await page.gone('dialog', name);
     await page.type('!');
     assert.equal(await draft(page), 'Vou ver isso!');
@@ -124,6 +127,23 @@ scenario(
     );
     assert.deepEqual(first.actions, []);
 
+    // What was just archived can come back the same way.
+    await openFinder(page);
+    await page.type('arquivar');
+    await chosen(page, 'Arquivar');
+    await page.press('Enter');
+    await page.see(`${second.name}: Conversa arquivada`);
+    window = await openFinder(page);
+    await page.click('option', 'Desarquivar', window);
+    await page.see(`${second.name}: Conversa desarquivada`);
+    assert.deepEqual(
+      second.actions.slice(1).map(({ command, value }) => [command, value]),
+      [
+        ['archive', true],
+        ['archive', false],
+      ],
+    );
+
     // Asks for how long, as from the menu.
     window = await openFinder(page);
     await page.click('option', 'Silenciar notificações', window);
@@ -151,5 +171,5 @@ scenario(
       ),
     );
   },
-  { actions: ['mark-read'] },
+  { actions: ['mark-read', 'archive'] },
 );

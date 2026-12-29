@@ -89,14 +89,15 @@ function Window({
   useSyncExternalStore(model.subscribe, model.snapshot);
   const { opened } = model;
   const part = partOf(parts, opened);
-  const chat =
-    opened &&
-    part &&
-    (part.model.rowOf(opened.jid) ??
-      finder.of(part.account.account)?.rowOf(opened.jid));
+  const jid = opened?.jid;
+  const own = part && finder.of(part.account.account);
+  const chat = jid && (part?.model.rowOf(jid) ?? own?.rowOf(jid));
+  useEffect(() => {
+    if (jid && !chat) own?.seek(jid);
+  }, [own, jid, chat]);
   useSyncExternalStore(
     parts[0]!.mutes.subscribe,
-    () => !!chat && part.mutes.has(part.account.account, chat.jids),
+    () => !!part && !!chat && part.mutes.has(part.account.account, chat.jids),
   );
   const [cursor, setCursor] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -109,15 +110,18 @@ function Window({
 
   const { query } = finder;
   const groups: Group[] = [
-    ...(chat
+    ...(opened && part
       ? [
           {
             key: 'chat',
-            name: `Ações em ${chat.title}`,
-            chat: chat.title,
-            actions: chatItems(chat, part, () => onMute({ chat, part })).filter(
-              (item) => 'icon' in item,
-            ),
+            name: `Ações em ${chat ? chat.title : opened.title}`,
+            chat: chat ? chat.title : opened.title,
+            waiting: !chat && !!own?.seeking,
+            actions: chat
+              ? chatItems(chat, part, () => onMute({ chat, part })).filter(
+                  (item) => 'icon' in item,
+                )
+              : [],
           },
         ]
       : []),
@@ -147,6 +151,8 @@ function Window({
     model: finder.of(part.account.account)!,
   }));
   const active = chosenIn(finding, cursor);
+  const rows = finding.sections.flatMap(({ rows }) => rows);
+  const idOf = (row: Row) => `finder-${rows.indexOf(row)}`;
   const [first, end] = finding.messages;
   useEffect(() => finder.look(first, end), [finder, finder.items, first, end]);
   const activeKey = active?.key;
@@ -192,10 +198,13 @@ function Window({
       onClose={onClose}
       // Around it, where only what is behind the window is.
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) event.currentTarget.close();
+        if (event.target !== event.currentTarget) return;
+        // Or the click takes the keyboard from what it goes back to.
+        event.preventDefault();
+        event.currentTarget.close();
       }}
     >
-      <div className="question">
+      <div className="search">
         <Icon name="search" />
         <input
           ref={input}
@@ -205,7 +214,7 @@ function Window({
           aria-controls="finder-rows"
           aria-expanded="true"
           aria-autocomplete="list"
-          aria-activedescendant={active && `finder-${active.key}`}
+          aria-activedescendant={active && idOf(active)}
           placeholder="Buscar"
           autoComplete="off"
           spellCheck={false}
@@ -236,7 +245,7 @@ function Window({
             {rows.map((row) => (
               <div
                 key={row.key}
-                id={`finder-${row.key}`}
+                id={idOf(row)}
                 className="result"
                 role="option"
                 aria-selected={row.key === active?.key}

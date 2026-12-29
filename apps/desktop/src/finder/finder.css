@@ -20,36 +20,22 @@
     background: var(--shade);
   }
 
-  .question {
-    display: flex;
-    flex: none;
-    gap: calc(var(--space) * 1.5);
-    align-items: center;
+  /* As in the list, but part of the window. */
+  &[open] .search {
     height: var(--writing);
+    margin: 0;
     padding: 0 var(--space-large);
     border-bottom: var(--separator) solid var(--line);
-    color: var(--text-soft);
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
+    border-radius: 0;
     outline: 0;
     background: none;
-    color: var(--text);
-    font: inherit;
+  }
+
+  .search input {
     font-size: var(--font-size-name);
-    text-overflow: ellipsis;
   }
 
-  input::placeholder {
-    color: var(--text-soft);
-    opacity: 1;
-  }
-
-  .question .whose {
+  .search .whose {
     max-width: 40%;
   }
 
@@ -69,17 +55,6 @@
     padding: 0;
     list-style: none;
     overflow-wrap: anywhere;
-  }
-
-  .incomplete button {
-    flex: none;
-    height: var(--chip);
-    padding: 0 calc(var(--space) * 1.5);
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-full);
-    background: none;
-    color: var(--text);
-    font: inherit;
   }
 
   .results {
@@ -163,10 +138,6 @@
     max-width: 40%;
   }
 
-  .where .whose {
-    max-width: 100%;
-  }
-
   .under,
   time {
     color: var(--text-soft);
@@ -185,7 +156,8 @@
     font-size: var(--font-size-small);
   }
 
-  > footer button {
+  button {
+    flex: none;
     height: var(--chip);
     padding: 0 calc(var(--space) * 1.5);
     border: 0;
@@ -195,7 +167,7 @@
     font: inherit;
   }
 
-  > footer button:hover {
+  button:hover {
     background: var(--hover);
   }
 }

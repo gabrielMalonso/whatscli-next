@@ -304,6 +304,20 @@ export class Page {
     });
   }
 
+  /** Clicks a place of the window, whatever is there. */
+  async clickAt(x: number, y: number): Promise<void> {
+    await this.act({
+      type: 'pointer',
+      id: 'mouse',
+      parameters: { pointerType: 'mouse' },
+      actions: [
+        { type: 'pointerMove', x, y, duration: 0 },
+        { type: 'pointerDown', button: 0 },
+        { type: 'pointerUp', button: 0 },
+      ],
+    });
+  }
+
   private async act(source: object): Promise<void> {
     await request('POST', `${this.url}/actions`, { actions: [source] });
   }

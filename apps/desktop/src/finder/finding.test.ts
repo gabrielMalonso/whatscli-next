@@ -128,6 +128,8 @@ test('a fast Enter does nothing to a chat while an answer can still come', () =>
   );
   const late = findingOf([note('chats', false)], 'arquivar', groups);
   assert.equal(chosenIn(late, null)?.key, 'chat:Arquivar');
+  // The name of a chat is for opening it, also when the chats could not be read.
+  assert.equal(chosenIn(findingOf([], 'baronesa', groups), null), undefined);
   const better = findingOf(
     [found('m'), note('chats', true)],
     'arquivar',

@@ -10,13 +10,17 @@ export const mostChats = 8;
 export type Hit = Extract<Item, { type: 'chat' | 'found' }>;
 export type Action = Extract<MenuItem, { icon: unknown }>;
 export type Row =
-  { key: string; hit: Hit } | { key: string; hit?: never; action: Action };
+  | { key: string; hit: Hit }
+  /** `named` when only the name of its chat matches. */
+  | { key: string; hit?: never; action: Action; named: boolean };
 /** Things to do. Those of a chat are found by its name too. */
 export type Group = {
   key: string;
   name: string;
   chat?: string;
   actions: readonly Action[];
+  /** They are still to come. */
+  waiting?: boolean;
 };
 type Section = {
   key: string;
@@ -83,16 +87,21 @@ export function findingOf(
     sections: [
       section('chats', wanted ? 'Conversas' : 'Recentes', chats, mostChats),
       section('found', 'Mensagens', messages, mostMessages),
-      ...groups.map(({ key, name, chat = '', actions }) => ({
-        key,
-        name,
-        rows: actions
-          .filter(({ label }) =>
-            [label, chat].some((text) => plainSearch(text).includes(wanted)),
-          )
-          .map((action) => ({ key: `${key}:${action.label}`, action })),
-        note: null,
-      })),
+      ...groups.map(({ key, name, chat = '', actions, waiting = false }) => {
+        const matches = (text: string) => plainSearch(text).includes(wanted);
+        return {
+          key,
+          name,
+          rows: actions
+            .filter(({ label }) => matches(label) || matches(chat))
+            .map((action) => ({
+              key: `${key}:${action.label}`,
+              action,
+              named: !matches(action.label),
+            })),
+          note: waiting ? 'Procurando…' : null,
+        };
+      }),
     ].filter(({ rows, note }) => rows.length || note),
     more:
       !!wanted && (chats.length > mostChats || messages.length > mostMessages),
@@ -103,7 +112,8 @@ export function findingOf(
 
 /**
  * What Enter chooses: where the arrows are, else the first chat or message. An action only once
- * nothing better can still come, so that a fast Enter does nothing to a chat by surprise.
+ * nothing better can still come, and never for the name of its chat, which is for opening it: Enter
+ * does nothing to a chat by surprise.
  */
 export function chosenIn(
   { sections, waiting }: Finding,
@@ -113,7 +123,7 @@ export function chosenIn(
   return (
     rows.find(({ key }) => key === cursor) ??
     rows.find(({ hit }) => hit) ??
-    (waiting ? undefined : rows[0])
+    (waiting ? undefined : rows.find((row) => !row.hit && !row.named))
   );
 }
 
