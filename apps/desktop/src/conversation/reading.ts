@@ -11,7 +11,8 @@ import type { Writing } from './writing.ts';
 
 /**
  * What an open chat shows: its messages with those on their way, kept up to date while it is
- * open. The effects run in this order.
+ * open. Only for the chat on screen: it also settles its draft and drops from the outbox what
+ * the runtime already lists.
  */
 export function useReading({
   account,
