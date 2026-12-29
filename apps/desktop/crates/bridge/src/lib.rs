@@ -4,6 +4,7 @@
 
 mod account;
 mod action;
+pub mod copies;
 mod help;
 mod journal;
 mod media;

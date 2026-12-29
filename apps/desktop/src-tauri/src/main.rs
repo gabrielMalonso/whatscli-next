@@ -20,14 +20,16 @@ use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
-    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Progress, Sent, saved,
-    settings,
+    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Progress, Sent, copies,
+    saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
 
 /// How long the end of the app waits for actions on their way, before the tunnels close.
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
+/// How long that end may take to remove the copies of documents that the system's viewer left.
+const LAST_COPIES: Duration = Duration::from_secs(1);
 /// How long a second request to close counts as the answer to the notice.
 const WARNED: Duration = Duration::from_secs(10);
 
@@ -75,6 +77,7 @@ struct Shell {
     notifications: Option<notify::Notifications>,
     /// The address of the document about to be shown. The only one a frame may go to, once.
     document: Arc<Mutex<Option<String>>>,
+    copies: copies::Copies,
     transcriber: Arc<Transcriber>,
 }
 
@@ -160,6 +163,9 @@ async fn media(
     let media = bridge.media(&account, ticket, request, arrived).await?;
     // A file to save is not for the page.
     let mimetype = media.mimetype.ok_or(Fault::MediaType)?;
+    if mimetype == "application/pdf" {
+        shell.copies.brought(&media.bytes);
+    }
     let mut answer = media.bytes;
     answer.extend_from_slice(mimetype.as_bytes());
     answer.push(mimetype.len() as u8);
@@ -256,13 +262,17 @@ fn set_groq_key(shell: State<'_, Shell>, key: Option<&str>) -> Result<(), Failur
     Ok(())
 }
 
-/// Lets a frame go to this document, which the page is about to show.
+/// Lets a frame go to this document, which the page is about to show. None when it was closed.
 #[tauri::command]
-fn open_document(shell: State<'_, Shell>, url: String) {
+fn open_document(shell: State<'_, Shell>, url: Option<String>) {
+    match url {
+        Some(_) => shell.copies.opened(),
+        None => shell.copies.closed(),
+    }
     *shell
         .document
         .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(url);
+        .unwrap_or_else(PoisonError::into_inner) = url;
 }
 
 #[derive(Serialize)]
@@ -487,6 +497,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let document = Arc::new(Mutex::new(None));
     app.manage(Shell {
         document: document.clone(),
+        copies: copies::Copies::new(copies::viewer_folder()),
         // Beside the accounts, in a file of its own.
         transcriber: Arc::new(Transcriber::new(path.with_file_name("groq.key"))),
         bridge,
@@ -587,6 +598,9 @@ fn main() {
                 && let Ok(bridge) = &shell.bridge
             {
                 tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
+            }
+            if let Some(shell) = &shell {
+                shell.copies.remove(LAST_COPIES);
             }
             // Kept to the end of the process.
             std::mem::forget(saved::last_write());
