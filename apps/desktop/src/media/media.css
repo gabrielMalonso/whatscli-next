@@ -449,6 +449,24 @@
     margin-top: var(--space);
   }
 
+  .words-in .part {
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .words-in .part:hover {
+    background: var(--selected);
+  }
+
+  /* What is said now stands out from the rest. */
+  .words-in .playing {
+    color: var(--message-soft);
+  }
+
+  .words-in .now {
+    color: var(--text);
+  }
+
   .words-in .none {
     color: var(--message-soft);
   }

@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -7,13 +8,15 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { transcribe } from '../bridge.ts';
+import type { Said } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { HoldContext } from '../conversation/Scroller.tsx';
 import { Icon } from '../list/icons.tsx';
 import { safeText } from '../list/text.ts';
 import type { File } from './files.ts';
-import { paragraphsOf } from './paragraphs.ts';
-import { useScene } from './scene.tsx';
+import { voiceAfter } from './look.ts';
+import { paragraphsOf, pieceAt, sentencesOf } from './paragraphs.ts';
+import { player, useScene } from './scene.tsx';
 import { Transcripts, told } from './transcripts.ts';
 
 export const transcripts = new Transcripts(transcribe);
@@ -133,7 +136,8 @@ export function Transcript({ message }: { message: Message }) {
     case 'ready':
       return transcript.open ? (
         <Words
-          words={transcript.words}
+          message={message}
+          said={transcript.said}
           whole={transcript.whole}
           onWhole={() => turn('whole')}
         />
@@ -141,18 +145,66 @@ export function Transcript({ message }: { message: Message }) {
   }
 }
 
+/** The one being said lights up, and a click on one plays from there. */
+function Timed({
+  message,
+  pieces,
+}: {
+  message: Message;
+  pieces: readonly Said['parts'][number][];
+}) {
+  const { files, messages } = useScene();
+  const { key } = message;
+  // Only its number, so the text is drawn again only when it changes.
+  const now = useSyncExternalStore(player.subscribe, () => {
+    const playing = player.of(key);
+    return playing ? pieceAt(pieces, playing.time) : null;
+  });
+  const next = (after: string) => voiceAfter(messages(), after);
+  return paragraphsOf(pieces).map((paragraph, index) => (
+    <p key={index} className={now === null ? undefined : 'playing'}>
+      <span className="selectable">
+        {paragraph.map((piece, at) => (
+          <Fragment key={at}>
+            <span
+              className={piece === pieces[now ?? -1] ? 'part now' : 'part'}
+              onClick={() => {
+                // The end of a selection is no click. With the keyboard, the slider does this.
+                if (getSelection()?.isCollapsed !== false)
+                  player.playFrom(files, message, next, piece.start);
+              }}
+            >
+              {piece.text}
+            </span>{' '}
+          </Fragment>
+        ))}
+      </span>
+    </p>
+  ));
+}
+
 function Words({
-  words,
+  message,
+  said,
   whole,
   onWhole,
 }: {
-  words: string;
+  message: Message;
+  said: Said;
   whole: boolean;
   onWhole: () => void;
 }) {
   const { copy } = useScene();
   const hold = useContext(HoldContext);
-  const paragraphs = useMemo(() => paragraphsOf(safeText(words)), [words]);
+  const words = said.text;
+  const parts = useMemo(
+    () =>
+      said.parts.map(({ text, start }) => ({ text: safeText(text), start })),
+    [said],
+  );
+  const broken = useSyncExternalStore(player.subscribe, () =>
+    player.isBroken(message.key),
+  );
   const cut = useRef<HTMLDivElement>(null);
   const all = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(whole);
@@ -176,14 +228,18 @@ function Words({
         }
       >
         <div ref={all} dir="auto">
-          {paragraphs.length ? (
-            paragraphs.map((text, index) => (
+          {!words ? (
+            <p className="none">Nenhuma fala reconhecida.</p>
+          ) : parts.length > 1 && !broken ? (
+            <Timed message={message} pieces={parts} />
+          ) : (
+            paragraphsOf(sentencesOf(safeText(words))).map((one, index) => (
               <p key={index}>
-                <span className="selectable">{text}</span>
+                <span className="selectable">
+                  {one.map(({ text }) => text).join(' ')}
+                </span>
               </p>
             ))
-          ) : (
-            <p className="none">Nenhuma fala reconhecida.</p>
           )}
         </div>
       </div>
