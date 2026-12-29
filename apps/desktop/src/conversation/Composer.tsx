@@ -62,12 +62,14 @@ export function Composer({
   const voice = useSyncExternalStore(recordings.subscribe, recording.snapshot);
   const speaking = voice.state !== 'empty';
   const bar = useRef<HTMLDivElement>(null);
-  const before = useRef(false);
-  // The button that had the keyboard is gone: the bar takes it, and gives it back to the box.
+  const before = useRef(speaking);
+  // The bar takes the keyboard as the text box goes, and gives it back, unless the person is
+  // writing somewhere else, such as in a search.
   useEffect(() => {
-    if (speaking !== before.current && document.activeElement === document.body)
-      (speaking ? bar : box).current?.focus({ preventScroll: true });
+    if (speaking === before.current) return;
     before.current = speaking;
+    if (!document.activeElement?.matches('input, textarea'))
+      (speaking ? bar : box).current?.focus({ preventScroll: true });
   }, [speaking, box]);
   // Nobody is recorded out of sight: another chat, another account, or messages being chosen.
   useEffect(() => () => void recording.pause(), [recording]);

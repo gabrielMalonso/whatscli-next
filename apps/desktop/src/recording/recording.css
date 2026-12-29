@@ -1,4 +1,5 @@
-.composer .recording {
+/* Over the columns of the text box, whichever sheet comes last. */
+.composer .writing.recording {
   grid-template-columns: minmax(0, 1fr) auto;
   outline: none;
 
