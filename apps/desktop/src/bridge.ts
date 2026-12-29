@@ -33,7 +33,7 @@ export type ReadCommand =
       withMessages?: true;
     }
   | { command: 'status' }
-  | { command: 'chat' | 'contact'; jid: string }
+  | { command: 'chat' | 'contact' | 'group'; jid: string }
   | {
       command: 'messages';
       jid: string;
@@ -41,7 +41,14 @@ export type ReadCommand =
       offset: number;
       include?: 'media-preview'[];
     }
-  | { command: 'search'; query: string; limit: number; offset: number }
+  | {
+      command: 'search';
+      query: string;
+      /** Only this conversation. */
+      jid?: string;
+      limit: number;
+      offset: number;
+    }
   | { command: 'events'; after: number; tail?: number; kind: string }
   | { command: 'request'; key: string };
 
