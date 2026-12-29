@@ -283,7 +283,8 @@ async fn an_old_runtime_and_a_change_of_mind_send_nothing() {
 
 #[tokio::test]
 async fn a_file_given_up_before_it_comes_never_leaves() {
-    let (app, world) = start(&Directory::new()).await;
+    let directory = Directory::new();
+    let (app, _world) = start(&directory).await;
     let before = newest(&app).await;
     app.bridge.cancel_media("ticket");
     let failed = send(&app, photo(1), PHOTO).await.0.unwrap_err();
@@ -291,7 +292,6 @@ async fn a_file_given_up_before_it_comes_never_leaves() {
     assert_eq!(newest(&app).await, before);
     // Only that one was given up.
     send(&app, photo(2), PHOTO).await.0.unwrap();
-    drop(world);
 }
 
 #[tokio::test]
