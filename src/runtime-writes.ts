@@ -7,6 +7,7 @@ import {
 } from 'baileys';
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
 import { contactCard } from './contact-card.js';
+import { deletedKey, deletionTarget } from './delete-message.js';
 import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -35,6 +36,7 @@ type WriteCommand = Extract<
     command:
       | 'send'
       | 'react'
+      | 'delete'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
@@ -309,6 +311,29 @@ export function chatWrites({
                   },
                 }
               : {}),
+          },
+        );
+      }
+      case 'delete': {
+        const { jid, target } = command;
+        return perform(
+          state,
+          store,
+          command.key,
+          { kind: 'delete', jid, target, for: command.for },
+          () => validateTarget(jid, true),
+          async (messageId, destination, record) => {
+            if (!messageId) throw new Error('Missing persisted message ID');
+            if (!record.target) throw new Error('Missing persisted target');
+            return connected().sendMessage(
+              destination,
+              { delete: deletedKey(record.target) },
+              { messageId, ...peerRecipient(record) },
+            );
+          },
+          {
+            ...sendPreparation,
+            target: () => deletionTarget(store, jid, target, clock.now()),
           },
         );
       }

@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { proto } from 'baileys';
+import type { WAMessage } from 'baileys';
+import { parseCommand } from '../src/protocol.js';
+import type { Command } from '../src/protocol.js';
+import type { Store } from '../src/store.js';
+import {
+  bob,
+  fixture,
+  group,
+  lid,
+  me,
+  pn,
+  refusal,
+  text,
+} from './fixtures/send-runtime.js';
+
+process.umask(0o077);
+const { ERROR, SERVER_ACK } = proto.WebMessageInfo.Status;
+const day = 24 * 60 * 60;
+const now = Math.floor(Date.now() / 1000);
+
+const own = (jid: string, id = 'recent', extra: Partial<WAMessage> = {}) =>
+  text(jid, id, { fromMe: true }, { messageTimestamp: now - 60, ...extra });
+const seed = (store: Store) => {
+  for (const jid of [lid, group]) store.observeMessage(own(jid), false);
+};
+const remove = (
+  overrides: Partial<Extract<Command, { command: 'delete' }>> = {},
+): Command =>
+  ({
+    command: 'delete',
+    key: 'delete-1',
+    jid: lid,
+    target: { id: 'recent', fromMe: true },
+    for: 'everyone',
+    ...overrides,
+  }) as Command;
+
+type Fixture = ReturnType<typeof fixture>;
+/** What a person sees in the message's place. */
+const shown = async (f: Fixture, jid = lid, id = 'recent') => {
+  const row = (await f.rows(jid)).find((one) => one.id === id) as unknown as {
+    text: string | null;
+    deletion: { status: string; source: string | null };
+  };
+  return [row.text, row.deletion.status, row.deletion.source];
+};
+const there = ['Fictional recent', 'unknown', null];
+const gone = [null, 'deleted', 'revoke'];
+
+test('a message is deleted here only once the server accepts it, in the order of any answer', async () => {
+  let early = false;
+  const f = fixture({
+    seed,
+    send: async (id) => {
+      const intent = await f.request(`delete-${f.sends.length}`);
+      assert.equal(intent?.messageId, id);
+      assert.equal(intent?.attempt, 'uncertain');
+      if (early) f.ack(group, id);
+    },
+  });
+  try {
+    const before = await f.runtime.execute({ command: 'chat', jid: lid });
+    const first = await f.send(remove());
+    assert.equal(first.attempt, 'sdk-returned');
+    assert.equal(first.acceptance, 'unknown');
+    assert.deepEqual(first.target, {
+      jid: lid,
+      id: 'recent',
+      fromMe: true,
+      participant: null,
+    });
+    assert.deepEqual(f.sends[0]!.slice(0, 2), [
+      lid,
+      { delete: { remoteJid: lid, id: 'recent', fromMe: true } },
+    ]);
+    assert.deepEqual(await shown(f), there);
+    // An answer about another chat, or an error, deletes nothing.
+    f.ack(group, first.messageId!);
+    f.ack(lid, first.messageId!, { error: '479' });
+    assert.deepEqual(await shown(f), there);
+    f.ack(lid, first.messageId!);
+    assert.deepEqual(await shown(f), gone);
+    // The chat stays as it was: a deletion is not a message.
+    assert.deepEqual(
+      Object.entries(
+        (await f.runtime.execute({ command: 'chat', jid: lid })) as object,
+      ).filter(([field]) => ['archived', 'activityAt'].includes(field)),
+      Object.entries(before as object).filter(([field]) =>
+        ['archived', 'activityAt'].includes(field),
+      ),
+    );
+    // The same key returns its record; another cannot delete twice.
+    assert.equal((await f.send(remove())).messageId, first.messageId);
+    await assert.rejects(f.send(remove({ key: 'again' })), refusal());
+    assert.equal(f.sends.length, 1);
+    // The answer can come before the SDK returns.
+    early = true;
+    await f.send(remove({ key: 'delete-2', jid: group }));
+    assert.deepEqual(await shown(f, group), gone);
+  } finally {
+    await f.close();
+  }
+});
+
+test('in a group the first participant receipt also proves the deletion', async () => {
+  const f = fixture({ seed });
+  try {
+    const { messageId } = await f.send(remove({ jid: group }));
+    assert.deepEqual(await shown(f, group), there);
+    f.ev.emit('message-receipt.update', [
+      {
+        key: {
+          remoteJid: group,
+          id: messageId!,
+          fromMe: true,
+          participant: bob,
+        },
+        receipt: { userJid: bob, receiptTimestamp: now },
+      },
+    ]);
+    assert.deepEqual(await shown(f, group), gone);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a deletion that failed is never sent again, and a late answer still counts after a restart', async () => {
+  const f = fixture({
+    seed,
+    send: () => {
+      throw new Error('PRIVATE_SDK_ERROR');
+    },
+  });
+  const first = await f.send(remove());
+  assert.equal(first.attempt, 'uncertain');
+  assert.equal(first.errorObserved, true);
+  assert.deepEqual(await shown(f), there);
+  await f.close();
+  const again = fixture({ directory: f.directory });
+  try {
+    assert.equal((await again.send(remove())).messageId, first.messageId);
+    assert.equal(again.sends.length, 0);
+    assert.deepEqual(await shown(again), there);
+    // The SDK never returned the envelope: the intent alone says what to delete.
+    again.ack(lid, first.messageId!);
+    assert.deepEqual(await shown(again), gone);
+  } finally {
+    await again.close();
+  }
+});
+
+test('what cannot be deleted for everyone is refused before anything is recorded', async () => {
+  const f = fixture({
+    route: lid,
+    seed: (store) => {
+      seed(store);
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+      for (const message of [
+        own(lid, 'old', { messageTimestamp: now - 2 * day - 60 }),
+        own(lid, 'refused', { status: ERROR }),
+        own(lid, 'reaction', {
+          message: {
+            reactionMessage: {
+              key: { remoteJid: lid, id: 'theirs', fromMe: false },
+              text: '👍',
+            },
+          },
+        }),
+      ])
+        store.observeMessage(message, false);
+    },
+  });
+  try {
+    for (const [id, fromMe, reason] of [
+      ['theirs', false, 'not-own-message'],
+      ['old', true, 'too-old-to-delete'],
+      ['refused', true, 'not-deletable'],
+      ['reaction', true, 'not-deletable'],
+      ['missing', true, undefined],
+    ] as const)
+      await assert.rejects(
+        f.send(remove({ target: { id, fromMe } })),
+        refusal(reason),
+      );
+    assert.equal(await f.request('delete-1'), null);
+    assert.equal(f.sends.length, 0);
+    // The number of the person reaches the message under the LID, by a proven route.
+    await f.send(remove({ jid: pn }));
+    assert.equal(f.sends[0]![0], lid);
+    f.ack(lid, (await f.request('delete-1'))!.messageId!);
+    assert.deepEqual(await shown(f), gone);
+  } finally {
+    await f.close();
+  }
+});
+
+test('an own deletion that a history sync shows as accepted counts', async () => {
+  const f = fixture({ seed });
+  try {
+    const { messageId } = await f.send(remove());
+    const envelope = (status: number) => ({
+      key: { remoteJid: lid, id: messageId!, fromMe: true, participant: me },
+      messageTimestamp: now,
+      status,
+      message: {
+        protocolMessage: {
+          key: { remoteJid: lid, id: 'recent', fromMe: true },
+          type: proto.Message.ProtocolMessage.Type.REVOKE,
+        },
+      },
+    });
+    f.ev.emit('messages.upsert', { type: 'append', messages: [envelope(1)] });
+    assert.deepEqual(await shown(f), there);
+    f.ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [envelope(SERVER_ACK)],
+    });
+    assert.deepEqual(await shown(f), gone);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a deletion names one exact message and says for whom', () => {
+  const command = remove() as unknown as Record<string, unknown>;
+  assert.deepEqual(parseCommand(command), command);
+  for (const change of [
+    { for: undefined },
+    { for: 'me' },
+    { target: { id: 'recent' } },
+    { target: undefined },
+    { jid: 'someone' },
+  ])
+    assert.throws(() => parseCommand({ ...command, ...change }));
+});

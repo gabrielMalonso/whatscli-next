@@ -25,6 +25,7 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
+import { deletedKey } from './delete-message.js';
 import { CommandError } from './errors.js';
 import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
@@ -503,8 +504,8 @@ export class Store {
     half = operation.jid,
   ): void {
     if (isSendOperation(operation)) {
-      // A reaction is not a message: its acknowledgment unarchives nothing.
-      if (operation.kind === 'react') return;
+      // Neither is a message: the acknowledgment unarchives nothing.
+      if (operation.kind === 'react' || operation.kind === 'delete') return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
@@ -2055,6 +2056,8 @@ export class Store {
         this.stored.markDeleted(message.key, 'revoke');
       return;
     }
+    // One of this CLI takes effect in `receipt`, once the server accepts it.
+    if (this.ownSendActivity.awaitsDeletion(message.key)) return;
     const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
@@ -2163,6 +2166,13 @@ export class Store {
       // Only the first acknowledgment: a later receipt cannot recreate a chat
       // whose deletion was observed after the send.
       if (accepted || request.acceptance !== 'server-ack') continue;
+      if (request.operation.kind === 'delete' && request.target)
+        this.stored.deleteStored(
+          deletedKey(request.target),
+          'revoke',
+          Date.now(),
+          key.id,
+        );
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,

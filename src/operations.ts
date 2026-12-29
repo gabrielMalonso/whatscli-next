@@ -27,6 +27,12 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         ('emoji' in prior ? prior.emoji : null) ===
           ('emoji' in operation ? operation.emoji : null)
       );
+    case 'delete':
+      return (
+        operation.kind === 'delete' &&
+        prior.for === operation.for &&
+        sameSelector(prior.target, operation.target)
+      );
     // The original byte snapshot remains authoritative even if the path changes later.
     case 'send-file':
       return (
@@ -188,7 +194,7 @@ export async function perform(
       )
         throw new CommandError(
           'PRECONDITION_FAILED',
-          'Reaction target changed during route preparation; no send was attempted',
+          'Target message changed during route preparation; no send was attempted',
         );
     }
     const destination = route?.jid ?? operation.jid;
