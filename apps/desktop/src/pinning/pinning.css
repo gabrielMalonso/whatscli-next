@@ -1,0 +1,93 @@
+.conversation .pinned {
+  display: flex;
+  margin: 0 calc(var(--space) * 1.5) var(--space);
+  border-radius: var(--radius-medium);
+  background: var(--surface);
+
+  button {
+    border: 0;
+    border-radius: var(--radius-medium);
+    background: none;
+  }
+
+  .line {
+    display: flex;
+    flex: 1;
+    gap: var(--space);
+    align-items: center;
+    min-width: 0;
+    padding: var(--space) var(--space-large);
+    text-align: left;
+  }
+
+  /* Shows for the mouse and for the keyboard. */
+  .open {
+    display: flex;
+    align-items: center;
+    padding: 0 var(--space-large);
+    opacity: 0;
+  }
+
+  &:hover .open,
+  .open:focus-visible {
+    opacity: 1;
+  }
+
+  bdi {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  span {
+    flex: none;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+}
+
+.pinning {
+  margin: auto;
+  max-width: var(--reading-width);
+  padding: var(--space-large);
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-size-name);
+  }
+
+  p {
+    margin: var(--space) 0;
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
+  }
+
+  .warning {
+    color: var(--waiting);
+  }
+
+  input {
+    accent-color: var(--good);
+  }
+
+  label {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    padding: var(--space) 0;
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+    justify-content: flex-end;
+    margin-top: var(--space-large);
+  }
+}

@@ -22,6 +22,9 @@ function runtime(count: number) {
     rows: Array.from({ length: count }, (_, index) => row(count - 1 - index)),
     asked: [] as number[],
     fail: null as unknown,
+    /** A runtime from before the pins. */
+    old: false,
+    failPins: false,
     chat: {} as Record<string, unknown>,
     receive(more: number) {
       const from = state.rows.length;
@@ -34,6 +37,12 @@ function runtime(count: number) {
     if (state.fail) throw state.fail;
     if (command.command === 'chat')
       return { jid, name: null, archived: null, ...state.chat };
+    if (command.command === 'pinned-messages') {
+      if (state.old)
+        throw Object.assign(new Error('x'), { code: 'INVALID_ARGUMENT' });
+      if (state.failPins) throw { code: 'LOCAL_STATE', message: 'x' };
+      return structuredClone(state.rows.filter(({ pinned }) => pinned));
+    }
     if (command.command !== 'messages') return [];
     state.asked.push(command.offset);
     return structuredClone(
@@ -362,4 +371,71 @@ test('what changes between two pages leaves no gap and no repetition', async () 
     }
     assert.deepEqual(ids(), stored(), `${moved}`);
   }
+});
+
+test('the pinned messages come with the chat, also those not read yet', async () => {
+  const { state, history, settled } = runtime(250);
+  const pin = { at: 1, until: null };
+  state.rows[1]!.pinned = pin;
+  state.rows[200]!.pinned = pin;
+  void history.refresh();
+  let view = await settled();
+  assert.deepEqual(
+    view.pinned.map(({ id }) => id),
+    ['m248', 'm49'],
+  );
+  const before = view.pinned;
+  void history.refresh();
+  view = await settled();
+  assert.equal(view.pinned, before);
+
+  state.old = true;
+  void history.refresh();
+  view = await settled();
+  assert.deepEqual([view.pinned, view.problem], [[], null]);
+});
+
+test('a failed read of the pins holds no message', async () => {
+  const { state, history, settled } = runtime(5);
+  state.rows[1]!.pinned = { at: 1, until: null };
+  void history.refresh();
+  const { pinned } = await settled();
+  assert.equal(pinned.length, 1);
+  state.failPins = true;
+  state.receive(1);
+  void history.refresh();
+  const view = await settled();
+  assert.deepEqual(
+    [view.messages.length, view.pinned, view.problem],
+    [6, pinned, null],
+  );
+});
+
+test('a pin ends by itself, also one too long for a timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const timer = t.mock.method(globalThis, 'setTimeout');
+  const { state, history, settled } = runtime(5);
+  const [hour, month] = [3_600_000, 30 * 86_400_000];
+  state.rows[0]!.pinned = { at: 1, until: 1000 + hour };
+  state.rows[1]!.pinned = { at: 1, until: 1000 + month };
+  state.rows[2]!.pinned = { at: 1, until: null };
+  // The clock of the runtime can be late.
+  state.rows[3]!.pinned = { at: 1, until: 999 };
+  const left = () => history.snapshot().pinned.map(({ id }) => id);
+  void history.refresh();
+  await settled();
+  assert.deepEqual(left(), ['m4', 'm3', 'm2']);
+  t.mock.timers.tick(hour - 1);
+  assert.equal(left().length, 3);
+  t.mock.timers.tick(1);
+  assert.deepEqual(left(), ['m3', 'm2']);
+  t.mock.timers.tick(25 * 86_400_000);
+  assert.deepEqual(left(), ['m3', 'm2']);
+  const delays = timer.mock.calls.map((call) => Number(call.arguments[1]));
+  assert.ok(Math.max(...delays) < 2 ** 31);
+  // One that ends while the chat is not on screen.
+  history.setOpen(false);
+  t.mock.timers.tick(month);
+  history.setOpen(true);
+  assert.deepEqual(left(), ['m2']);
 });

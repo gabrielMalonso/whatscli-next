@@ -57,7 +57,7 @@
   .tray {
     z-index: 1;
     display: grid;
-    grid-row: 4 / 6;
+    grid-row: messages / end;
     grid-column: 1;
     grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
     grid-template-columns: minmax(0, 1fr);
