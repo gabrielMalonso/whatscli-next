@@ -9,13 +9,13 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { WAMessage } from 'baileys';
+import type { proto, WAMessage } from 'baileys';
 import { socketPath } from '../../src/paths.js';
 import { rpc } from '../../src/rpc.js';
 import { Store } from '../../src/store.js';
 import type { RequestRecord } from '../../src/store.js';
 import { image } from './media-files.js';
-import type { Uploads } from './media-runtime.js';
+import type { Orders, Uploads } from './media-runtime.js';
 
 export const temporary = () => mkdtempSync(join(tmpdir(), 'stream-'));
 export const jid = '12025550101@s.whatsapp.net';
@@ -61,7 +61,11 @@ export function blocks(file: Buffer, size = 65536): Buffer {
 
 type Told = {
   uploading?: true;
+  routing?: string;
+  done?: number;
   sent?: string;
+  to?: string;
+  content?: proto.IMessage;
   asked?: string;
   cancelled?: string;
   taken?: number;
@@ -69,10 +73,11 @@ type Told = {
 };
 
 /** A real daemon whose WhatsApp only has generated files. */
-export async function daemon(ids: string[]) {
+export async function daemon(ids: string[], others: WAMessage[] = []) {
   const directory = temporary();
   const seed = new Store(directory);
-  for (const id of ids) seed.observeMessage(received(id));
+  for (const message of [...ids.map((id) => received(id)), ...others])
+    seed.observeMessage(message);
   seed.observeMessage(
     received('once', { viewOnceMessageV2: { message: image('once') } }),
   );
@@ -114,10 +119,17 @@ export async function daemon(ids: string[]) {
   };
   await until((message) => 'ready' in message);
   while (!readdirSync(directory).includes('control.sock')) await delay(10);
+  let orders = 0;
   return {
     directory,
     told,
     until,
+    /** Tells WhatsApp's side what to do, and waits until it did. */
+    order: async (what: Orders) => {
+      const order = ++orders;
+      child.send({ ...what, order });
+      await until(({ done }) => done === order);
+    },
     stderr: () => stderr,
     ask: (messageId: string, extra: object = {}) =>
       client(directory, {

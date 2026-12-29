@@ -1,7 +1,29 @@
 import type { AnyMessageContent, WAMessage, WASocket } from 'baileys';
 import { CommandError } from './errors.js';
+import { forwardContext } from './forward.js';
+import type { MediaTransfer } from './media-upload.js';
 import type { Command } from './protocol.js';
 import type { Operation, RequestRecord } from './store-types.js';
+
+/** What goes in the message beside the file. */
+export type FileContent = Pick<
+  SendMediaCommand,
+  | 'media'
+  | 'mime'
+  | 'caption'
+  | 'fileName'
+  | 'gif'
+  | 'thumbnail'
+  | 'width'
+  | 'height'
+  | 'seconds'
+> & {
+  /** Only a forward has these. */
+  voice?: { waveform: Uint8Array | null };
+  pages?: number;
+  score?: number;
+  mentions?: string[];
+};
 
 export type SendMediaCommand = Extract<Command, { command: 'send-media' }>;
 
@@ -41,7 +63,10 @@ function mediaOperation(
  * What the client did not measure goes as null, never left out: for a missing value the SDK
  * writes the plain file to the temporary directory to measure it itself.
  */
-function contentOf(command: SendMediaCommand, file: Buffer): AnyMessageContent {
+export function fileContent(
+  command: FileContent,
+  file: Buffer,
+): AnyMessageContent {
   const { media, mime: mimetype } = command;
   const caption = command.caption ? { caption: command.caption } : {};
   const seconds = command.seconds ?? null;
@@ -62,16 +87,27 @@ function contentOf(command: SendMediaCommand, file: Buffer): AnyMessageContent {
       seconds,
       ...(command.gif ? { gifPlayback: true } : {}),
     },
-    audio: { audio: file, mimetype, seconds, ptt: false },
+    audio: {
+      audio: file,
+      mimetype,
+      seconds,
+      ptt: command.voice !== undefined,
+      ...(command.voice ?? {}),
+    },
     document: {
       document: file,
       mimetype,
       fileName: command.fileName ?? 'file',
       ...caption,
+      ...(look.jpegThumbnail ? { jpegThumbnail: look.jpegThumbnail } : {}),
+      ...(command.pages ? { pageCount: command.pages } : {}),
     },
   }[media];
   // The SDK takes null for "not known"; its types only know a missing value.
-  return content as unknown as AnyMessageContent;
+  return {
+    ...content,
+    ...forwardContext(command),
+  } as unknown as AnyMessageContent;
 }
 
 type Invoke = (
@@ -80,12 +116,30 @@ type Invoke = (
   options: object,
 ) => Promise<WAMessage | undefined>;
 
+type Prepared = {
+  operation: Operation;
+  content: AnyMessageContent;
+  file?: Buffer;
+};
+type Sent = { record: RequestRecord; file?: Buffer };
+
+type MediaJob = {
+  /** What the caller asked, to compare with an earlier use of the key. */
+  operation: Operation;
+  /** Runs only for a new key. `hold` takes the one place for files, or refuses. */
+  prepare: (hold: () => void) => Promise<Prepared>;
+  /** Refuses what may have changed; runs before `prepare` and again before the intent. */
+  check?: () => void;
+  phase?: MediaTransfer['phase'];
+};
+
 export type MediaSending = {
   /** Fails while there is no connection. */
   connected: () => WASocket;
   /** Records and invokes, as for any send. */
   perform: (steps: {
     operation: Operation;
+    check?: () => void;
     prepare: () => Promise<Operation>;
     invoke: Invoke;
   }) => Promise<RequestRecord>;
@@ -103,12 +157,9 @@ export class MediaSender {
 
   /**
    * The bytes are asked for only when the key is new, and the intent is recorded only once the
-   * file is here whole. Returns the file too when its message was handed to WhatsApp.
+   * file is here whole.
    */
-  async send(
-    command: SendMediaCommand,
-    { connected, perform }: MediaSending,
-  ): Promise<{ record: RequestRecord; file?: Buffer }> {
+  send(command: SendMediaCommand, sending: MediaSending): Promise<Sent> {
     const { transfer } = command;
     if (!transfer)
       throw new CommandError(
@@ -116,44 +167,66 @@ export class MediaSender {
         'send-media needs the runtime socket',
       );
     const operation = mediaOperation(command);
-    let file: Buffer | undefined;
+    return this.run(
+      {
+        operation,
+        prepare: async (hold) => {
+          hold();
+          const file = await transfer.receive(this.stop);
+          return { operation, content: fileContent(command, file), file };
+        },
+        phase: (...told) => transfer.phase(...told),
+      },
+      sending,
+    );
+  }
+
+  /** Records and sends what `prepare` brings. Returns the file too, once handed to WhatsApp. */
+  async run(
+    { operation, prepare, phase, check }: MediaJob,
+    { connected, perform }: MediaSending,
+  ): Promise<Sent> {
+    let prepared: Prepared | undefined;
     let mine = false;
+    const hold = () => {
+      if (this.busy)
+        throw new CommandError(
+          'PRECONDITION_FAILED',
+          'Another file is being sent; try again when it ends. Nothing was sent',
+          { details: { reason: 'too-many-uploads' } },
+        );
+      this.busy = mine = true;
+    };
     try {
       const record = await perform({
         operation,
+        ...(check ? { check } : {}),
         prepare: async () => {
-          if (this.busy)
-            throw new CommandError(
-              'PRECONDITION_FAILED',
-              'Another file is being sent; try again when it ends. Nothing was sent',
-              { details: { reason: 'too-many-uploads' } },
-            );
-          this.busy = mine = true;
           try {
-            file = await transfer.receive(this.stop);
+            prepared = await prepare(hold);
           } catch (error) {
             // Before the key is free: who waits for it must find the place free too.
-            this.busy = mine = false;
+            if (mine) this.busy = mine = false;
             throw error;
           }
-          return operation;
+          return prepared.operation;
         },
         invoke: async (messageId, destination, options) => {
-          if (!file) throw new Error('Missing received file');
-          transfer.phase('recorded', { messageId });
+          if (!prepared) throw new Error('Missing prepared content');
+          phase?.('recorded', { messageId });
           const socket = connected();
           let step: 'uploading' | 'sending' = 'uploading';
           const upload = this.upload(socket, () => {
             step = 'sending';
-            transfer.phase('uploaded');
+            phase?.('uploaded');
           });
           // The SDK lets these options replace its own upload, which its types do not say.
           const watched: object = { ...options, upload: upload.run };
-          const signs = setInterval(() => transfer.phase(step), SIGN_MS);
+          const signs = setInterval(() => phase?.(step), SIGN_MS);
           try {
             return await socket.sendMessage(
               destination,
-              contentOf(command, file),
+              prepared.content,
               watched,
             );
           } catch (error) {
@@ -165,6 +238,7 @@ export class MediaSender {
           }
         },
       });
+      const file = prepared?.file;
       return file && record.attempt === 'sdk-returned'
         ? { record, file }
         : { record };

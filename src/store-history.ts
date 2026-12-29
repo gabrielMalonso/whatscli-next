@@ -573,7 +573,7 @@ export class MessageHistory {
     if (!orphan)
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'That ID is an edit envelope; download the edited message by its own ID',
+        'That ID is an edit envelope; use the ID of the edited message',
       );
     if (this.store.deletion(orphan.target))
       throw new CommandError(
