@@ -77,6 +77,7 @@ export function clickedAround(
  * what is open over the conversation.
  */
 export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
+  // Not `composing`: with no text box in focus no input method takes the key, so it is never 229.
   if (event.defaultPrevented || event.isComposing || !writes(event)) return;
   if (document.querySelector('dialog[open], [role=menu]')) return;
   const active = document.activeElement;

@@ -75,7 +75,7 @@ export function Forward({
   /** The arrows go from the search to the chats, and among them. */
   const onArrow = (event: KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step || event.nativeEvent.isComposing) return;
+    if (!step || composing(event.nativeEvent)) return;
     const stops = [
       ...dialog.current!.querySelectorAll<HTMLInputElement>(
         '.search input, .recipients input:enabled',

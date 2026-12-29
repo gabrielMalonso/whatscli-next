@@ -17,6 +17,7 @@ import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import { tickOf } from '../conversation/people.ts';
+import { composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
@@ -181,7 +182,7 @@ export function List({
     box.current?.focus();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composing(event.nativeEvent)) return;
     if (
       event.target === box.current &&
       (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
