@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+use listing::includes;
 pub use sending::Mood;
 
 const NAMES: [&str; 20] = [
@@ -741,6 +742,9 @@ impl World {
                 chat(text("jid")).map_or(Value::Null, |chat| self.view(chat))
             }
             "contact" => self.contact(text("jid")),
+            "messages" if self.mood == Mood::Older && includes(&request, "receipt-people") => {
+                return refuse("INVALID_ARGUMENT", "Unknown include");
+            }
             "messages" => {
                 peer = self.linked_peer(text("jid"));
                 let named = chat(text("jid"));

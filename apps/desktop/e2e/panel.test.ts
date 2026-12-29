@@ -228,7 +228,7 @@ scenario(
     await openChat(page, 'Clube do Balão');
     await page.rightClick(await newestOwn(page));
     await page.click('menuitem', 'Dados da mensagem');
-    const panel = await page.find('region', 'Dados da mensagem');
+    let panel = await page.find('region', 'Dados da mensagem');
     await page.see('Chegou sim, pode buscar quando quiser', panel);
     const names = async (list: string) => {
       await page.see(list, panel);
@@ -255,6 +255,15 @@ scenario(
     await page.see('Lida por 11', panel);
     assert.equal((await names('Lida por 11')).length, 11);
     assert.equal(await page.sees('Entregue', panel), false);
+    // An older runtime does not say who.
+    await page.press('Escape');
+    await account.order('older');
+    await page.rightClick(await newestOwn(page));
+    await page.click('menuitem', 'Dados da mensagem');
+    panel = await page.find('region', 'Dados da mensagem');
+    await page.see('Entregue a 11', panel);
+    assert.deepEqual(await names('Lida por 11'), []);
+    await account.order('normal');
     // It is no longer known, which is not the same as nobody.
     await account.order('unsend');
     await page.see('Mensagem apagada', panel);

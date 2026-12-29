@@ -189,7 +189,8 @@ function About({
   const { text, mentions, contentType, timestamp, deletion } = message;
   return (
     <Frame name="Dados da mensagem" whose={whose} onClose={onClose}>
-      <div className="body">
+      {/* The keys scroll it. */}
+      <div className="body" role="group" aria-label="Detalhes" tabIndex={0}>
         <div className="about said">
           <p dir="auto">
             {deletion
@@ -211,7 +212,7 @@ function About({
             />
           ) : (
             <Seen
-              account={account.account}
+              account={account}
               history={history}
               people={people}
               message={message}

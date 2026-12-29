@@ -162,7 +162,7 @@
     align-items: center;
   }
 
-  .seen ul + h4 {
+  .seen :is(ul, button) + h4 {
     margin-top: var(--space-large);
   }
 
