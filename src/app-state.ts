@@ -3,9 +3,11 @@ import type {
   BinaryNode,
   ChatMutation,
   SocketConfig,
+  WAMessageKey,
   WAPatchCreate,
   WAPatchName,
 } from 'baileys';
+import { isLid, isPn } from './identity.js';
 
 /**
  * What the SDK's app-state notices mean to the CLI. The fork only hands over
@@ -113,6 +115,24 @@ export function chatAppStateAction(
         }
       : undefined,
   };
+}
+
+/**
+ * The key of another person's group message deleted only for the account. The
+ * author is in the last position of the index, which the SDK's event leaves out.
+ */
+export function deletedGroupMessage({
+  index: [action, jid, id, fromMe, author],
+}: ChatMutation):
+  Required<Pick<WAMessageKey, 'remoteJid' | 'id' | 'participant'>> | undefined {
+  return action === 'deleteMessageForMe' &&
+    jid?.endsWith('@g.us') &&
+    id &&
+    fromMe === '0' &&
+    author &&
+    (isLid(author) || isPn(author))
+    ? { remoteJid: jid, id, participant: author }
+    : undefined;
 }
 
 /**

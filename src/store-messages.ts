@@ -223,6 +223,35 @@ export class StoredMessages {
     });
   }
 
+  /**
+   * The keys under which a group message of this author is stored: the row can
+   * name the same person with a device or by the number. Without a row it is the
+   * key given, for a message still to come; when only other authors wrote the
+   * stored ones, a key without author, which deletes nothing.
+   */
+  asStored(key: WAMessageKey): WAMessageKey[] {
+    const { remoteJid, id, fromMe, participant } = key;
+    if (
+      fromMe !== false ||
+      !participant ||
+      !id ||
+      !remoteJid?.endsWith('@g.us')
+    )
+      return [key];
+    const rows = this.store
+      .statement('SELECT json FROM messages WHERE jid=? AND id=? AND from_me=0')
+      .all(remoteJid, id);
+    if (!rows.length) return [key];
+    const authors = rows
+      .map((row) => messageParticipant(decodeMessage(String(row.json))) ?? '')
+      .filter((author) =>
+        this.store.halves(jidNormalizedUser(author)).includes(participant),
+      );
+    return authors.length
+      ? [...new Set(authors)].map((author) => ({ ...key, participant: author }))
+      : [{ remoteJid, id, fromMe }];
+  }
+
   /** Marks a message deleted in the half that stores it. */
   deleteStored(
     key: WAMessageKey,
