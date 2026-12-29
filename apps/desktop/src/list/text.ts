@@ -165,11 +165,24 @@ export const firstName = (name: string): string =>
 
 /** The content of the notice that someone pinned a message of the chat, or unpinned one. */
 export const pinType = 'pinInChatMessage';
-/** A notice of the chat of which the app says no more. */
-export const eventText = 'Atualização da conversa';
-/** What that notice says, with null for the account itself. */
-export const pinText = (name: string | null): string =>
-  `${name === null ? 'Você' : name} fixou uma mensagem.`;
+/**
+ * What a notice of the chat says. The app tells only who pinned a message, and only when `pins`
+ * proves it. `title` is the other person of a direct chat, or null in a group.
+ */
+export function noticeText(
+  notice:
+    | { fromMe: boolean; participant: string | null; pins: boolean | null }
+    | undefined,
+  title: string | null,
+  name: (jid: string) => string,
+): string {
+  if (!notice?.pins) return 'Atualização da conversa';
+  const { fromMe, participant } = notice;
+  const who = fromMe
+    ? 'Você'
+    : (title ?? (participant ? name(participant) : 'Alguém'));
+  return `${who} fixou uma mensagem.`;
+}
 
 /** Empty when the title has no word to take them from, such as a number. */
 export function initials(title: string): string {

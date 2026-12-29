@@ -14,13 +14,7 @@ import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import {
-  eventText,
-  hue,
-  pinText,
-  saidWithNames,
-  unnamed,
-} from '../list/text.ts';
+import { hue, noticeText, saidWithNames, unnamed } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
 import {
   deletable,
@@ -435,14 +429,6 @@ function Open({
           name: people.name(participant ?? jid),
           tone: hue(participant ?? jid),
         };
-  const pinnerOf = (pin: Message) =>
-    pin.fromMe
-      ? null
-      : pin.participant
-        ? people.mentioned(pin.participant)
-        : group
-          ? 'Alguém'
-          : title;
   const loadedById = useMemo(() => originals(messages), [messages]);
   const row = (item: Item) => {
     const { message } = item;
@@ -453,7 +439,7 @@ function Open({
         key={item.key}
         id={item.key}
         message={message}
-        notice={item.pin ? pinText(pinnerOf(item.pin)) : eventText}
+        notice={noticeText(item.pin, group ? null : title, people.mentioned)}
         day={item.day}
         joined={item.joined}
         sender={message ? senderOf(message) : 'other'}

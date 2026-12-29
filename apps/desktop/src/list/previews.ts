@@ -9,10 +9,9 @@ import type { MediaIcon } from './kinds.ts';
 import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import {
-  eventText,
   firstName,
+  noticeText,
   oneLine,
-  pinText,
   pinType,
   rich,
   withNames,
@@ -251,13 +250,8 @@ export function preview(
   if (chat.last.contentType === pinType) {
     // Until it is read, it can also be an unpin, which an older runtime lists too.
     if (!message) return line;
-    const { fromMe, participant, pins } = message;
-    const name = participant
-      ? personName(participant)
-      : group
-        ? 'Alguém'
-        : chat.title;
-    line.text = [{ text: pins ? pinText(fromMe ? null : name) : eventText }];
+    const title = group ? null : chat.title;
+    line.text = [{ text: noticeText(message, title, personName) }];
     return line;
   }
   const last = message ?? chat.last;
