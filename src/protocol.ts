@@ -18,7 +18,9 @@ import {
   eventsWait,
   exactMessage,
   integer,
+  messageSelector,
   queuedAnswer,
+  unavailableAllowed,
   record,
   string,
 } from './request-fields.js';
@@ -235,6 +237,8 @@ export type Command =
       value: boolean;
       /** Proceed only if this is the latest stored incoming message ID; null means none. */
       ifLatestIncoming?: string | null;
+      /** Over the socket only, with the guard: messages without content do not refuse it. */
+      allowUnavailable?: true;
       /** Over the socket only: answers once the change is saved, before WhatsApp confirms it. */
       queued?: true;
     };
@@ -282,18 +286,6 @@ function chatFilters(value: Record<string, unknown>): ChatFilters {
 }
 
 /** A message ID, or null for none. */
-function messageSelector(value: unknown, label: string): string | null {
-  if (
-    value !== null &&
-    (typeof value !== 'string' || value.length === 0 || value.length > 200)
-  )
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `${label} must be a message ID (up to 200 characters) or null`,
-    );
-  return value;
-}
-
 /** Every emoji Unicode recommends for interchange, each sequence as one match. */
 const oneEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v');
 
@@ -729,6 +721,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
               ),
             }
           : {}),
+        ...unavailableAllowed(value),
         ...queuedAnswer(value),
       };
     }

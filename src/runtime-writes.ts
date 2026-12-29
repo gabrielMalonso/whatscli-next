@@ -501,11 +501,12 @@ export function chatWrites({
       case 'mark-read': {
         const { command: kind, key, jid, value, queued = false } = command;
         const guard = command.ifLatestIncoming;
-        const operation = {
+        const operation: MarkOperation = {
           kind,
           jid,
           value,
           ...(guard === undefined ? {} : { ifLatestIncoming: guard }),
+          ...(command.allowUnavailable ? { allowUnavailable: true } : {}),
         };
         const request = await change({ key, operation, queued }, state);
         const localChat = store.chatView(command.jid);
@@ -571,15 +572,22 @@ const messageRange = (store: Store, kind: MarkOperation['kind'], jid: string) =>
 function checkGuard(
   store: Store,
   key: string,
-  { kind, jid, value, ifLatestIncoming: guard }: MarkOperation,
+  {
+    kind,
+    jid,
+    value,
+    ifLatestIncoming: guard,
+    allowUnavailable,
+  }: MarkOperation,
 ): void {
   if (guard === undefined) return;
   const latestIncoming = store.latestIncoming(jid);
   const newer = (latestIncoming?.id ?? null) !== guard;
   // Content still pending anywhere in the chat could be a reply the
-  // caller has not read, even before the one it names.
+  // caller has not read, even before the one it names. One stored later is
+  // `newer`, and so is an earlier one that gains its content.
   const unavailable = store.unavailableIncoming(jid);
-  if (newer || unavailable.messages.length > 0) {
+  if (newer || (!allowUnavailable && unavailable.messages.length > 0)) {
     const listed = store.newerIncoming(jid, guard);
     throw new CommandError(
       'PRECONDITION_FAILED',

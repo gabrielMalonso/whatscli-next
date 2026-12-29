@@ -96,6 +96,15 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **Refusals before anything is recorded** are the same, except that a lost connection which the runtime opens again by itself (`recovery.state` `connecting` or `waiting-retry`) refuses nothing: the change waits for it.
 - **Pins** that wait count for the limit of three, and an unpin that waits frees its place: the pin after it waits for it.
 
+#### Messages without content
+
+`archive` and `mark-read` with `ifLatestIncoming` take `"allowUnavailable": true` over the socket. The messages without content that are already there then do not refuse the change. Only the desktop app sends it, and the CLI has no option for it ([decision](../decisions.md#chat-state-archive-and-read)).
+
+- **What still refuses it**: anything stored after the message named, with or without content, and an earlier one that gained its content, which moves to the newest place. Both are `newer-incoming`.
+- **While it waits**, the same is checked before each request, also after a restart. If the message named had no content, its content ends the change too, as `newer-incoming`.
+- **It is part of the intent**, as the guard is: the same key with and without it is a `KEY_CONFLICT`. Without `ifLatestIncoming`, or with a value other than `true`, it is `INVALID_ARGUMENT`.
+- **An older runtime** ignores it, and refuses with `unavailable-incoming`.
+
 #### How changes wait
 
 - **One place sends** (`sendChanges` in `runtime-app-state.ts`): it takes a list of changes of one collection and sends it in one request, with the SDK's `appPatches`. Only one request is on its way at a time, so all that is asked for meanwhile goes together in the next one, and a newer change replaces those still waiting. The unpin of an archive goes the same way, after the request that confirmed the archive.

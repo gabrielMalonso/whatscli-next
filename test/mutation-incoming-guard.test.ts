@@ -771,6 +771,69 @@ test('listing after a message that later moved still covers what was stored in b
   }
 });
 
+/** What the desktop app adds to the guard, over the socket. */
+const allowed = (...args: Parameters<typeof guarded>) => ({
+  ...guarded(...args),
+  allowUnavailable: true as const,
+});
+
+test('decision: messages without content that were already there block the guard of an agent, and not that of the app', async () => {
+  const f = fixture([cipher('old', 1700000100), incoming('in-1', 1700000110)]);
+  try {
+    for (const command of ['archive', 'mark-read'] as const)
+      for (const value of [true, false]) {
+        const key = `${command}-${value}`;
+        const ask = { ...guarded(command, key, 'in-1'), value };
+        const { details } = await failure(f.runtime.execute(ask));
+        assert.equal(object(details).reason, 'unavailable-incoming');
+        const app = { ...allowed(command, key, 'in-1'), value };
+        await f.runtime.execute(app);
+      }
+    assert.equal(f.patches.length, 4);
+    // An agent that decides to archive it all the same leaves the guard out.
+    await f.runtime.execute(guarded('archive', 'unguarded'));
+    assert.equal(f.patches.length, 5);
+    // It is part of the intent, like the guard.
+    const again = allowed('archive', 'archive-true', 'in-1');
+    assert.deepEqual(
+      object(object(await f.runtime.execute(again)).request).operation,
+      {
+        kind: 'archive',
+        jid,
+        value: true,
+        ifLatestIncoming: 'in-1',
+        allowUnavailable: true,
+      },
+    );
+    const changed = guarded('archive', 'archive-true', 'in-1');
+    const { code } = await failure(f.runtime.execute(changed));
+    assert.equal(code, 'KEY_CONFLICT');
+    assert.equal(f.patches.length, 5);
+  } finally {
+    await f.close();
+  }
+});
+
+test('decision: what arrives after the message the app showed blocks it, with or without content', async () => {
+  const f = fixture([cipher('old', 1700000100), incoming('in-1', 1700000110)]);
+  const reason = async (id: string) =>
+    object(
+      (await failure(f.runtime.execute(allowed('archive', 'k', id)))).details,
+    ).reason;
+  try {
+    f.receive(cipher('new', 1700000120));
+    assert.equal(await reason('in-1'), 'newer-incoming');
+    // The old one gains its content, which nobody saw.
+    f.receive(incoming('old', 1700000100, 'Fictional late body'));
+    assert.equal(await reason('new'), 'newer-incoming');
+    assert.equal(f.patches.length, 0);
+    await f.runtime.execute(allowed('archive', 'k', 'old'));
+    assert.equal(f.patches.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
 test('paging through a message that moves mid-listing reaches every later reply', async () => {
   const f = fixture([incoming('in-0', 1700000100)]);
   try {
@@ -1011,6 +1074,13 @@ test('the guard parses directly on mark-read and archive, as a message ID or nul
         ifLatestIncoming,
       });
   }
+  const app = { ...base, ifLatestIncoming: null, allowUnavailable: true };
+  assert.deepEqual(parseCommand(app), app);
+  for (const wrong of [
+    { ...app, allowUnavailable: false },
+    { ...base, allowUnavailable: true },
+  ])
+    assert.throws(() => parseCommand(wrong), { code: 'INVALID_ARGUMENT' });
   for (const ifLatestIncoming of ['', 7, false, {}, 'x'.repeat(201)])
     assert.throws(
       () => parseCommand({ ...base, ifLatestIncoming }),

@@ -132,6 +132,11 @@ export type ActionCommand = { key: string; jid: string } & (
       value: boolean;
       /** The newest incoming message on screen; null when there was none. */
       ifLatestIncoming: string | null;
+      /**
+       * One without content, which may never come, does not refuse it. A runtime from before that
+       * ignores it.
+       */
+      allowUnavailable: true;
       queued: true;
     }
 );

@@ -285,6 +285,13 @@ impl Chat {
         row
     }
 
+    /// Whether a message of someone else is there that could not be read. 2 is CIPHERTEXT.
+    pub(crate) fn waits_for_content(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| message["fromMe"] == false && message["stubType"] == 2)
+    }
+
     fn last(&self) -> Option<&Value> {
         self.messages
             .iter()

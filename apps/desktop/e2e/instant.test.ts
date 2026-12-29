@@ -145,6 +145,37 @@ scenario(
 );
 
 scenario(
+  'a chat with an old message that never got its content is archived, and with an older runtime it says why not',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [account] = world.accounts;
+    const chat = 'Mostruário de Mensagens';
+    await press(page, chat, 'Arquivar');
+    await page.see('Conversa arquivada');
+    await page.click('button', 'Desfazer');
+    await findChat(page, new RegExp(`^${chat}`));
+    await until('the undo', () => account.actions.length === 2);
+    await account.ended(account.actions[1]!);
+    assert.deepEqual(await problems(page), []);
+
+    await account.order('older');
+    await press(page, chat, 'Arquivar');
+    await page.see(
+      `Não deu para arquivar “${chat}”: uma mensagem recebida ainda está sem conteúdo. Espere ela chegar.`,
+    );
+    await findChat(page, new RegExp(`^${chat}`));
+    assert.equal((await problems(page)).length, 1);
+    assert.deepEqual(done(account), [
+      ['archive', true],
+      ['archive', false],
+      ['archive', true],
+    ]);
+  },
+  { actions: ['archive'] },
+);
+
+scenario(
   'with a runtime from before the queue everything is on screen at once too, also in the list of all accounts',
   async (world) => {
     const page = await world.open();

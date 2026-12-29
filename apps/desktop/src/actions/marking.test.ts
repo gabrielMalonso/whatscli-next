@@ -460,6 +460,7 @@ test('a chat that was seen is read at once and once, and nothing is ever said of
         jid: jidOf(0),
         value: true,
         ifLatestIncoming: 'm0',
+        allowUnavailable: true,
         queued: true,
       },
     ],

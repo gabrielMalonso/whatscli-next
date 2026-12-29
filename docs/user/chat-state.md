@@ -23,7 +23,7 @@ Pass `--if-latest-incoming ID|none` on `read`, `unread`, `archive`, or `unarchiv
 
 Counts: any `fromMe: false` message in the chat, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed), except a `CIPHERTEXT` row whose content did arrive and is only a reaction or a protocol/edit envelope.
 
-- While any counted incoming message in the chat has `available: false` (undecryptable/missing content), the guard refuses with `reason: "unavailable-incoming"` and lists them in `details.unavailableIncoming`.
+- While any counted incoming message in the chat has `available: false` (undecryptable/missing content), the guard refuses with `reason: "unavailable-incoming"` and lists them in `details.unavailableIncoming`. Without the guard they block nothing. The desktop app [asks in another way](../internals/overview.md#messages-without-content).
 - When an unavailable message later gains content, it moves to the newest storage position so it will not be skipped.
 
 ### Handling guard outcomes
