@@ -45,6 +45,16 @@ export const chooseMicrophone = (name: string): void => {
   chosen = name;
 };
 
+/**
+ * Whether the system takes out what the speakers play. On macOS that is Apple's voice processing,
+ * which stopped the music and gave most of a second of silence in the cold recordings measured, so
+ * it is only for who has speakers.
+ */
+let echo = false;
+export const hearSpeakers = (on: boolean): void => {
+  echo = on;
+};
+
 /** Those that the system has. It tells no name before the person allowed one of them. */
 export const microphones = async (): Promise<MediaDeviceInfo[]> =>
   (await navigator.mediaDevices.enumerateDevices()).filter(
@@ -60,7 +70,10 @@ async function listen(signal: AbortSignal): Promise<MediaStream> {
     (await microphones()).find(({ label }) => label === chosen)?.deviceId;
   const ask = (deviceId?: string) =>
     navigator.mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      audio: {
+        echoCancellation: echo,
+        ...(deviceId && { deviceId: { exact: deviceId } }),
+      },
     });
   const known = chosen ? await find() : undefined;
   const stream = await ask(known);

@@ -21,6 +21,7 @@ const usual: PreferenceValues = {
   quietTo: 7,
   microphone: '',
   reduceNoise: false,
+  speakers: false,
   voiceRate: '1',
   emojiUsed: [],
   emojiReacted: [],

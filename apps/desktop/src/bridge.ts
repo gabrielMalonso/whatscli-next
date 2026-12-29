@@ -403,6 +403,8 @@ export type PreferenceValues = {
   microphone: string;
   /** Takes the noise out of what is recorded. */
   reduceNoise: boolean;
+  /** The person hears the others from speakers, which the microphone hears too. */
+  speakers: boolean;
   /** How fast a voice message begins to play. */
   voiceRate: '1' | '1.5' | '2';
   /** The emoji of late in texts, and in reactions of the panel: the last one first. */

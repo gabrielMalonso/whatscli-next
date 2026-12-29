@@ -28,7 +28,7 @@ import { Snoozes } from './snoozing/snoozes.ts';
 import { WithAdding } from './managing/Adding.tsx';
 import { openFiles, player } from './media/scene.tsx';
 import { takeNoiseOut } from './recording/all.ts';
-import { chooseMicrophone } from './recording/microphone.ts';
+import { chooseMicrophone, hearSpeakers } from './recording/microphone.ts';
 import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
 import { Shippings } from './sending/shipping.ts';
@@ -112,6 +112,7 @@ const prefer = (values: PreferenceValues): void => {
   player.settle(Number(values.voiceRate));
   chooseMicrophone(values.microphone);
   takeNoiseOut(values.reduceNoise);
+  hearSpeakers(values.speakers);
 };
 
 // The menu of the web view offers to reload, which would lose what was written.
