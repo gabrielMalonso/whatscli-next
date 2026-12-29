@@ -47,6 +47,8 @@ scenario(
   'a chat is not marked read when something arrives with its menu open',
   async (world) => {
     const page = await world.open();
+    // Tall enough for the chat without scrolling: what arrives takes it to the top of the list.
+    await page.resize(960, 900);
     const [account] = world.accounts;
     const openMenu = async () =>
       page.rightClick(await page.find('option', /^Dona Marmota/));

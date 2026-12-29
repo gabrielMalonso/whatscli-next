@@ -16,11 +16,12 @@ import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { writable } from '../conversation/address.ts';
 import type { Writing } from '../conversation/writing.ts';
 import { unreadText } from '../unread.ts';
+import { Avatar } from './Avatar.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { Filter, Found, Item, ListModel } from './model.ts';
 import type { ChatRow } from './rows.ts';
-import { formatPhone, hue, initials, listTime, oneLine, rich } from './text.ts';
+import { formatPhone, listTime, oneLine, rich } from './text.ts';
 import type { Span } from './text.ts';
 import { between, layOut, shift } from './window.ts';
 import type { Layout } from './window.ts';
@@ -223,9 +224,8 @@ export function List({
     <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
       <header>
         <h1>{account.name}</h1>
-        <p>
+        <p title={account.host ?? undefined}>
           {formatPhone(`+${account.account}`)}
-          {account.host && ` · ${account.host}`}
         </p>
       </header>
       <div className="search">
@@ -474,12 +474,9 @@ function Chat({
   const draft =
     model.opened && chat.jids.includes(model.opened.jid) ? null : left;
   const unread = chat.unread === true;
-  const letters = named ? initials(title) : '';
   return (
     <>
-      <span className={`avatar person-${hue(jid)}`} aria-hidden="true">
-        {letters || <Icon name={jid.endsWith('@g.us') ? 'group' : 'person'} />}
-      </span>
+      <Avatar jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time className={unread ? 'fresh' : ''}>
         {listTime(chat.timestamp, model.now)}

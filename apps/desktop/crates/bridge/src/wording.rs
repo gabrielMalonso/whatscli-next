@@ -104,7 +104,8 @@ impl Row {
 }
 
 impl Contact {
-    fn title(&self, jid: &str, chat: Option<&str>) -> String {
+    /// Without the number, which is no name. `chat` is what the chat itself is called.
+    fn name(&self, jid: &str, chat: Option<&str>) -> Option<String> {
         let conflict = self.mapping.as_deref() == Some("conflict");
         let label = |field: &str| {
             self.labels
@@ -113,11 +114,15 @@ impl Contact {
                 .filter(|label| !conflict || label.jid.as_deref() == Some(jid))
                 .find_map(|label| line(label.value.as_deref()?))
         };
-        let phone = || line(self.phone.as_deref()?).map(|phone| format_phone(&phone));
         label("name")
             .or_else(|| line(chat?))
             .or_else(|| label("verifiedName"))
             .or_else(|| label("notify").map(|name| format!("~{name}")))
+    }
+
+    fn title(&self, jid: &str, chat: Option<&str>) -> String {
+        let phone = || line(self.phone.as_deref()?).map(|phone| format_phone(&phone));
+        self.name(jid, chat)
             .or_else(phone)
             .or_else(|| address_phone(jid))
             .unwrap_or_else(|| {
@@ -156,8 +161,17 @@ struct Source {
 }
 
 impl Person {
-    /// The name a conversation shows for this address.
+    /// What a conversation calls this address.
     pub fn title(self, jid: &str) -> String {
+        self.contact().title(jid, None)
+    }
+
+    /// Only a name that the runtime knows, never a number.
+    pub fn name(self, jid: &str) -> Option<String> {
+        self.contact().name(jid, None)
+    }
+
+    fn contact(self) -> Contact {
         let labels = self.contacts.into_iter().flat_map(|source| {
             let jid = source.jid;
             let fields = source.metadata.unwrap_or_default().into_iter();
@@ -167,12 +181,11 @@ impl Person {
                 jid: jid.clone(),
             })
         });
-        let contact = Contact {
+        Contact {
             labels: labels.collect(),
             phone: self.phone,
             mapping: self.mapping.and_then(|mapping| mapping.status),
-        };
-        contact.title(jid, None)
+        }
     }
 }
 
@@ -187,6 +200,8 @@ pub struct Message {
     timestamp: Option<i64>,
     deletion: Option<Deletion>,
     text: Option<String>,
+    /// Only a runtime that knows them says so, and only when there are any.
+    mentions: Option<Vec<String>>,
     content_type: Option<String>,
     stub_type: Option<i64>,
     edit_of: Option<IgnoredAny>,
@@ -258,8 +273,45 @@ impl Message {
                 .is_some_and(|at| stored / 1000 - at <= OLD_SECONDS)
     }
 
-    pub fn body(&self) -> String {
-        let said = self.text.as_deref().and_then(line);
+    /// Whom the text names, in its order: how each is written after an `@`, and the address,
+    /// without the device that some mentions have.
+    pub fn mentions(&self) -> Vec<(String, String)> {
+        let text = clean(self.text.as_deref().unwrap_or_default());
+        let mut found: Vec<(usize, String, String)> = Vec::new();
+        for jid in self.mentions.iter().flatten() {
+            let Some((user, server)) = jid.split_once('@').filter(|(user, _)| !user.is_empty())
+            else {
+                continue;
+            };
+            let person = user.split(':').next().unwrap_or(user);
+            for written in [user, person] {
+                let other = |(_, known, _): &(usize, String, String)| known != written;
+                if let Some(at) = text.find(&format!("@{written}"))
+                    && (written == user || found.iter().all(other))
+                {
+                    found.push((at, written.to_owned(), format!("{person}@{server}")));
+                }
+                if person == user {
+                    break;
+                }
+            }
+        }
+        found.sort_by_key(|(at, _, _)| *at);
+        let found = found.into_iter();
+        found.map(|(_, written, jid)| (written, jid)).collect()
+    }
+
+    /// For a message of this chat, before any name is known.
+    pub fn names(&self, chat: &str) -> Names {
+        Names {
+            known: HashMap::new(),
+            hide: is_group(chat) || self.mentions.is_some(),
+        }
+    }
+
+    pub fn body(&self, names: &Names) -> String {
+        let said = self.text.as_deref().map(clean);
+        let said = said.and_then(|text| shorten(&names.put_in(&text)));
         let Some((icon, kind)) = self.content_type.as_deref().and_then(media_kind) else {
             return said.unwrap_or_else(|| "Mensagem".to_owned());
         };
@@ -305,50 +357,90 @@ fn is_invisible(letter: char) -> bool {
             | '\u{1d173}'..='\u{1d17a}' | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
 }
 
-/// Untrusted text on one line, with a limit and without what nobody sees; `None` when empty.
-fn line(text: &str) -> Option<String> {
+/// Untrusted text on one line, without what nobody sees.
+fn clean(text: &str) -> String {
     let mut result = String::new();
-    let visible = text.chars().filter(|letter| !is_invisible(*letter));
-    let mut length = 0;
-    for letter in visible {
+    for letter in text.chars().filter(|letter| !is_invisible(*letter)) {
         if letter.is_whitespace() {
             if !result.is_empty() && !result.ends_with(' ') {
                 result.push(' ');
             }
         } else if !letter.is_control() {
-            if length == KEPT {
-                result.push('…');
-                break;
-            }
             result.push(letter);
-            length += 1;
         }
     }
     result.truncate(result.trim_end().len());
-    (!result.is_empty()).then_some(result)
+    result
 }
 
-/// A mention comes in the text as `@` and digits, which can be a LID's or a number's. WhatsApp
-/// shows a name. The runtime's `mentions` could give one, but only a new runtime has it.
-pub fn without_mentions(text: &str) -> String {
-    let mut result = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find('@') {
-        let (before, after) = rest.split_at(at);
-        let digits = after[1..]
-            .bytes()
-            .take_while(|byte| byte.is_ascii_digit())
-            .count();
-        let inside_word = before.ends_with(|letter: char| letter.is_alphanumeric());
-        result.push_str(before);
-        if digits >= 8 && !inside_word {
-            result.push_str("@contato");
-        } else {
-            result.push_str(&after[..=digits]);
+/// Spaces do not count for the limit. `None` when there is nothing.
+fn shorten(text: &str) -> Option<String> {
+    let mut letters = text
+        .char_indices()
+        .filter(|(_, letter)| !letter.is_whitespace());
+    let kept = match letters.nth(KEPT) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    };
+    (!kept.is_empty()).then_some(kept)
+}
+
+/// Both.
+fn line(text: &str) -> Option<String> {
+    shorten(&clean(text))
+}
+
+/// What to write for each mention of a text. The text itself has only `@` and digits, which can
+/// be a LID's or a number's.
+#[derive(Default)]
+pub struct Names {
+    /// By what is written; `None` for whom no name is known.
+    known: HashMap<String, Option<String>>,
+    /// Whether long digits after an `@` are taken for a mention that is not in `known`: an older
+    /// runtime does not say what is one, and in a group they are.
+    hide: bool,
+}
+
+impl Names {
+    pub fn add(&mut self, written: String, name: Option<String>) {
+        let known = self.known.entry(written).or_insert_with(|| name.clone());
+        // Two addresses are written the same: nothing tells which one it is.
+        if *known != name {
+            *known = None;
         }
-        rest = &after[1 + digits..];
     }
-    result + rest
+
+    fn put_in(&self, text: &str) -> String {
+        let starts_with_digit = |text: &str| text.starts_with(|next: char| next.is_ascii_digit());
+        let mut result = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find('@') {
+            let (before, after) = (&rest[..at], &rest[at + 1..]);
+            let inside_word = before.ends_with(|letter: char| letter.is_alphanumeric());
+            let digits = after
+                .bytes()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            let mention = self
+                .known
+                .iter()
+                .filter(|(written, _)| {
+                    let end = after.strip_prefix(written.as_str());
+                    end.is_some_and(|end| !starts_with_digit(end))
+                })
+                .max_by_key(|(written, _)| written.len());
+            let (name, length) = match mention {
+                Some((written, name)) => (name.as_deref().unwrap_or("contato"), written.len()),
+                None if self.hide && digits >= 8 && !inside_word => ("contato", digits),
+                None => ("", 0),
+            };
+            result.push_str(before);
+            result.push('@');
+            result.push_str(name);
+            rest = &after[length..];
+        }
+        result + rest
+    }
 }
 
 /// Grouped as WhatsApp writes it, for display only.
@@ -379,6 +471,8 @@ fn address_phone(jid: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const LID: &str = "9000100002@lid";
 
     fn message(change: Value) -> Message {
         let mut row = json!({
@@ -424,7 +518,7 @@ mod tests {
 
     #[test]
     fn the_body_is_one_safe_line() {
-        let body = |change| message(change).body();
+        let body = |change| message(change).body(&Names::default());
         assert_eq!(body(json!({ "text": " a\n\u{202e}b\t c\u{7} " })), "a b c");
         assert_eq!(body(json!({ "text": null })), "Mensagem");
         assert_eq!(
@@ -500,15 +594,97 @@ mod tests {
         );
     }
 
+    const GROUP: &str = "120363000000001000@g.us";
+
+    /// The text as shown, with the names of these people.
+    fn told(chat: &str, text: &str, mentions: Value, people: &[(&str, &str)]) -> String {
+        let message = message(json!({ "text": text, "mentions": mentions }));
+        let mut names = message.names(chat);
+        for (written, jid) in message.mentions() {
+            let person = people.iter().find(|(other, _)| *other == jid);
+            names.add(written, person.map(|(_, name)| (*name).to_owned()));
+        }
+        message.body(&names)
+    }
+
     #[test]
-    fn a_mention_shows_no_digits() {
+    fn an_older_runtime_hides_long_digits_only_in_groups() {
         for (text, shown) in [
             ("@9000100001 vem?", "@contato vem?"),
             ("Oi @12025550101, @9000100001", "Oi @contato, @contato"),
             ("bia@12345678.example @7 @ é", "bia@12345678.example @7 @ é"),
         ] {
-            assert_eq!(without_mentions(text), shown);
+            assert_eq!(told(GROUP, text, Value::Null, &[]), shown);
+            assert_eq!(told(LID, text, Value::Null, &[]), text);
         }
+    }
+
+    #[test]
+    fn a_mention_is_a_known_name_and_never_digits() {
+        let people = [(LID, "Bia")];
+        for (text, jid, shown) in [
+            ("@9000100002, e (@9000100002)", LID, "@Bia, e (@Bia)"),
+            ("@9000\u{200b}100002 oi", LID, "@Bia oi"),
+            ("\u{2068}@9000100002\u{2069} oi", LID, "@Bia oi"),
+            ("@9000100002 oi", "9000100002:3@lid", "@Bia oi"),
+            ("@9000100002:3 oi", "9000100002:3@lid", "@Bia oi"),
+            // Nothing says that these digits are that person.
+            ("@90001000022 oi", LID, "@contato oi"),
+            ("@9000100001 oi", "9000100001@lid", "@contato oi"),
+            (
+                "@12025550101-1500000000 oi",
+                "12025550101-1500000000@g.us",
+                "@contato oi",
+            ),
+            // No address at all.
+            ("bia@example.com @ 5", "@lid", "bia@example.com @ 5"),
+        ] {
+            for chat in [GROUP, "12025550101@s.whatsapp.net"] {
+                assert_eq!(told(chat, text, json!([jid]), &people), shown, "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_addresses_written_the_same_name_nobody() {
+        let number = "9000100002@s.whatsapp.net";
+        for mentions in [json!([LID, number]), json!([number, LID])] {
+            for people in [&[(LID, "Bia")][..], &[(LID, "Bia"), (number, "Caio")]] {
+                let shown = told(GROUP, "@9000100002 oi", mentions.clone(), people);
+                assert_eq!(shown, "@contato oi");
+            }
+        }
+    }
+
+    #[test]
+    fn mentions_come_in_the_order_of_the_text_and_only_if_there() {
+        let mentions = json!(["3@lid", "9000100001@lid", LID]);
+        let message = message(json!({ "text": "@9000100002 @9000100001", "mentions": mentions }));
+        let written = message.mentions().into_iter().map(|(written, _)| written);
+        assert_eq!(written.collect::<Vec<_>>(), ["9000100002", "9000100001"]);
+    }
+
+    #[test]
+    fn the_limit_does_not_count_spaces_nor_cut_a_mention_to_digits() {
+        let words = "a ".repeat(KEPT);
+        assert_eq!(told(LID, &words, Value::Null, &[]), words.trim_end());
+        let text = format!("{} @9000100002", "a".repeat(KEPT - 4));
+        let shown = told(LID, &text, json!([LID]), &[]);
+        assert!(shown.ends_with("a @con…"), "{shown}");
+    }
+
+    #[test]
+    fn a_number_is_no_name() {
+        let person = |metadata: Value| {
+            let answer = json!({
+                "phone": "+12025550101",
+                "contacts": [{ "jid": LID, "metadata": metadata }],
+            });
+            serde_json::from_value::<Person>(answer).unwrap().name(LID)
+        };
+        assert_eq!(person(json!({})), None);
+        let own = json!({ "notify": { "value": "Bia" } });
+        assert_eq!(person(own).as_deref(), Some("~Bia"));
     }
 
     #[test]

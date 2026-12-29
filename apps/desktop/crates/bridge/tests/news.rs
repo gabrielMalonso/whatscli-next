@@ -174,6 +174,30 @@ async fn a_busy_group_keeps_one_notification_and_is_heard_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_mention_says_the_name_the_runtime_knows() {
+    let mut desktop = Desktop::open(Detail::Text).await;
+    // Someone saved, someone who is only a LID, and someone who is only a number.
+    let mentions = [
+        "9000100002@lid",
+        "9000100001@lid",
+        "12025550121@s.whatsapp.net",
+    ];
+    let text = "@9000100002 @9000100001 @12025550121 vêm?";
+    let content = json!({ "text": text, "participant": PERSON, "mentions": mentions });
+    desktop.act(|world| world.bring(GROUP, content, "notify"));
+    let body = desktop.shown().await.body;
+    let (_, said) = body.split_once(": ").unwrap();
+    assert_eq!(said, "@Astronauta Pipoca @contato @contato vêm?");
+    // In a direct chat too, but there an older runtime's text stays as it is.
+    let content = json!({ "text": "@9000100002", "mentions": ["9000100002@lid"] });
+    desktop.act(|world| world.bring(PERSON, content, "notify"));
+    assert_eq!(desktop.shown().await.body, "@Astronauta Pipoca");
+    let content = json!({ "text": "@9000100002 vem?", "participant": PERSON });
+    desktop.act(|world| world.bring(GROUP, content, "notify"));
+    assert!(desktop.shown().await.body.ends_with(": @contato vem?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_account_can_hide_the_text_or_say_nothing() {
     let mut desktop = Desktop::open(Detail::Name).await;
     for chat in [PERSON, GROUP] {
@@ -287,9 +311,12 @@ struct Script {
     arrivals: Vec<(u64, &'static str, String)>,
     refused: &'static str,
     broken: bool,
+    /// Whom every message mentions, and the people that were looked up.
+    mentions: Vec<String>,
+    asked: Vec<String>,
 }
 
-fn scripted(script: &Script, request: &Value) -> Option<Vec<u8>> {
+fn scripted(script: &mut Script, request: &Value) -> Option<Vec<u8>> {
     use support::{answer, line};
     let refuse = |code: &str| line(json!({ "id": request["id"], "ok": false, "code": code }));
     let data = match request["command"].as_str().unwrap() {
@@ -310,13 +337,27 @@ fn scripted(script: &Script, request: &Value) -> Option<Vec<u8>> {
         "messages" if request["jid"] == script.refused => return refuse("INVALID_ARGUMENT"),
         "messages" => {
             let rows = script.arrivals.iter().rev();
+            let users = script
+                .mentions
+                .iter()
+                .map(|jid| jid.split('@').next().unwrap());
+            let named: String = users.map(|user| format!(" @{user}")).collect();
             rows.filter(|(_, jid, _)| request["jid"] == *jid)
                 .take(20)
                 .map(|(_, _, id)| {
                     json!({ "id": id, "fromMe": false, "timestamp": 1_000,
-                            "contentType": "conversation", "text": id })
+                            "contentType": "conversation", "text": format!("{id}{named}"),
+                            "mentions": script.mentions })
                 })
                 .collect()
+        }
+        "contact" => {
+            let jid = request["jid"].as_str().unwrap();
+            script.asked.push(jid.to_owned());
+            if jid == script.refused {
+                return refuse("INVALID_ARGUMENT");
+            }
+            json!({ "contacts": [{ "jid": jid, "metadata": { "name": { "value": "Bia" } } }] })
         }
         "chats" => [PERSON, OTHER]
             .map(|jid| json!({ "jid": jid, "contact": null, "lastMessage": { "id": "A" } }))
@@ -334,7 +375,7 @@ fn play(script: Script) -> (Arc<Mutex<Script>>, App, UnboundedReceiver<News>, Di
     let shared = script.clone();
     support::runtime(
         &directory,
-        Arc::new(move |request: &Value| scripted(&shared.lock().unwrap(), request)),
+        Arc::new(move |request: &Value| scripted(&mut shared.lock().unwrap(), request)),
     );
     let (send, news) = unbounded_channel();
     let options = Options {
@@ -365,6 +406,8 @@ const QUIET: Script = Script {
     arrivals: Vec::new(),
     refused: "",
     broken: false,
+    mentions: Vec::new(),
+    asked: Vec::new(),
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -414,4 +457,29 @@ async fn a_chat_the_runtime_refuses_does_not_silence_the_others() {
         script.beat = 3;
     }
     assert_eq!(next_shown(&mut news).await.body, "B");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn few_people_are_looked_up_for_a_message_and_one_refused_stops_nothing() {
+    let people = (1..=12).map(|index| format!("900010{index:04}@lid"));
+    // The runtime reads nobody by this address.
+    let mentions = std::iter::once("0@s.whatsapp.net".to_owned()).chain(people);
+    let (script, _app, mut news, _root) = play(Script {
+        refused: "9000100001@lid",
+        mentions: mentions.collect(),
+        ..QUIET
+    });
+    assert!(matches!(news.recv().await, Some(News::Badge(_))));
+    {
+        let mut script = script.lock().unwrap();
+        script.arrivals = vec![(2, PERSON, "A".to_owned())];
+        script.beat = 2;
+    }
+    let body = next_shown(&mut news).await.body;
+    // Ten places: the first two have no name, and neither do those after the tenth.
+    let expected = [&["@contato"; 2][..], &["@Bia"; 8], &["@contato"; 3]].concat();
+    assert_eq!(body, format!("A {}", expected.join(" ")));
+    let asked = script.lock().unwrap().asked.clone();
+    let expected = (1..=9).map(|index| format!("900010{index:04}@lid"));
+    assert_eq!(asked, expected.collect::<Vec<_>>());
 }
