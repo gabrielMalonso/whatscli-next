@@ -20,10 +20,12 @@ node dist/src/cli.js download --jid '12025550101@s.whatsapp.net' --id 'MSG_ID' -
 | `ok: true`                                | Command processed (not delivery)                                                                                               |
 | `attempt: "sdk-returned"` / `"uncertain"` | Baileys returned vs unknown completion (`errorObserved` may be `true`)                                                         |
 | `notSent: "upload-failed"`                | Only for `send-media`: proof that the message never left, although `attempt` is `"uncertain"`; the key still never sends again |
-| `acceptance: "server-ack"`                | Matching server ack observed                                                                                                   |
+| `acceptance: "server-ack"`                | The server took the message, also in a group                                                                                   |
 | `delivery: "delivered"` / `read: "read"`  | Matching delivery/read receipt observed (missing stays `"unknown"`)                                                            |
 
 A receipt can name one device of the person (WhatsApp Web, for example); it counts for the conversation, whether the send named the number or the LID.
+
+In a group `delivery` and `read` stay `"unknown"`, because each member answers alone. The message's row in `messages` has `receipts: {delivered, read}` instead: how many people were seen to receive and to read it. The account's own devices do not count, and a person seen under the number and the LID counts once while the pair is proven. The group's size is not in it, so never say that everyone received or read a message.
 
 - **Replay**: reusing the exact `--key` with identical args returns the stored record without re-sending (even offline or after restart). Changing any argument fails with `KEY_CONFLICT`.
 - **Timeouts/errors**: never cancel runtime work and never authorize a new `--key`. Inspect `request --key ORIGINAL_KEY`. Outgoing retry cache is disabled so Baileys cannot silently resend.
@@ -55,7 +57,7 @@ A reaction is a send: the other person sees it and may be notified. It has the s
 
 Naming the number also reaches a message stored in the LID chat, when the route is `proven` to that LID; without that proof the refusal names the LID in `details.storedIn`, or is `mapping-conflict` when the number answers with another LID. A message stored only under the phone number cannot be reacted to from here once the conversation moved to the LID.
 
-**What the CLI shows.** WhatsApp does not send a device its own reaction back, so the CLI stores what it sent. The target's `reactions` changes only once the server's acceptance is known (`acceptance: "server-ack"`); until then, or after an error, the earlier reaction stays. In a direct chat acceptance arrives with the first receipt. A group has no message status, so there the first receipt from any participant's device counts: it proves the server accepted the reaction, not that everyone got it, and `delivery` and `read` stay `"unknown"`. The reaction also has its own row in `messages` from the SDK's return, like any own send (`contentType: "reactionMessage"`, `status: 1` until accepted). If the runtime stopped before the SDK returned, a later receipt still updates `request --key`, but the reaction is not shown.
+**What the CLI shows.** WhatsApp does not send a device its own reaction back, so the CLI stores what it sent. The target's `reactions` changes only once the server's acceptance is known (`acceptance: "server-ack"`); until then, or after an error, the earlier reaction stays. Acceptance arrives with the server's own answer. When that answer was missed, the first receipt counts; in a group it can come from any participant's device, and proves that the server accepted the reaction, not that everyone got it. The reaction also has its own row in `messages` from the SDK's return, like any own send (`contentType: "reactionMessage"`, `status: 1` until accepted). If the runtime stopped before the SDK returned, a later receipt still updates `request --key`, but the reaction is not shown.
 
 **What it does not change.** It is not a message: `unread`, `archived` (also with `unarchiveChats`), `latestIncoming`, `lastMessage`, chat activity and the `--if-latest-incoming` guard stay as they were, and `read`/`unread` do not cite it. As with a reaction made on the phone, `archive` cites it when it is the newest row of the chat.
 

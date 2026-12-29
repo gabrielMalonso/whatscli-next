@@ -393,6 +393,7 @@ export function messageOutput(
   options: {
     deletion?: Deletion;
     reactions?: Reaction[];
+    receipts?: { delivered: number; read: number } | undefined;
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
@@ -453,6 +454,8 @@ export function messageOutput(
         }
       : null,
     reactions: options.reactions ?? [],
+    // Only what was observed of an own message in a group.
+    ...(options.receipts ? { receipts: options.receipts } : {}),
     /**
      * Set when this row is an edit whose original is not stored: the content
      * above is the edited content, and `id` is the edit envelope's own ID.
