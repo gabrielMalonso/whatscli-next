@@ -1,11 +1,18 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
+import { record } from '../json.ts';
 import { Pages, reason } from './pages.ts';
 import { preview, readFound, readLatest } from './previews.ts';
 import type { Brief, Latest, Preview } from './previews.ts';
 import { strange } from './rows.ts';
 import type { ChatRow } from './rows.ts';
-import { addressPhone, graphemes, plainSearch, unnamed } from './text.ts';
+import {
+  addressPhone,
+  firstName,
+  graphemes,
+  plainSearch,
+  unnamed,
+} from './text.ts';
 
 export type Filter = 'all' | 'unread' | 'archived';
 /** The owner's three, with the terminal interface's rule: unknown stays in the main list. */
@@ -15,7 +22,10 @@ const queries = {
   archived: { archived: true },
 } as const;
 
-/** A message the runtime found, with its whole text to locate what matched. */
+/**
+ * A message the runtime found, with its whole text to locate what matched. The starred ones have
+ * no query.
+ */
 export type Found = { jid: string; brief: Brief; text: string; query: string };
 /** `account` is only in a list of several accounts, and says whose the row is. */
 export type Item =
@@ -45,6 +55,7 @@ export type Opened = {
 export const searchMinimum = 2;
 export const searchDelayMs = 250;
 const foundPage = 50;
+const largestFoundPage = 100;
 /** Rows read beyond the screen, so scrolling rarely waits. */
 const ahead = 20;
 /** Reads of previews and names at once. The bridge runs four calls per account. */
@@ -84,6 +95,8 @@ function settled({ last, message }: Latest, now: number): boolean {
 export class ListModel {
   filter: Filter = 'all';
   query = '';
+  /** Whether it shows the starred messages, and no chats. */
+  starred = false;
   opened: Opened | null = null;
   /** The item the arrows are on. */
   cursor: string | null = null;
@@ -105,7 +118,7 @@ export class ListModel {
   private pages = this.open(queries.all);
   /** They stand first, and most are too old for the first pages. */
   private readonly pinned = this.open({ pinned: true });
-  /** Every chat, only while searching. */
+  /** Every chat, only while searching or for the names of the starred messages. */
   private pool: Pages | null = null;
   private scrollBefore = 0;
   private found: Found[] = [];
@@ -115,6 +128,8 @@ export class ListModel {
   /** What the message search is doing. */
   private searching: 'short' | 'waiting' | 'more' | 'done' | 'failed' = 'short';
   private foundReason = '';
+  /** The starred messages changed since they were read. */
+  private stale = false;
   private busy = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -161,8 +176,8 @@ export class ListModel {
     this.emit();
     return () => {
       if (--this.viewers) return;
-      // A search holds every chat, so it does not outlive the screen.
-      if (this.query) this.search('');
+      // Both hold every chat, so they do not outlive the screen.
+      if (this.query || this.starred) this.search('');
     };
   };
 
@@ -172,6 +187,11 @@ export class ListModel {
     this.pool?.touch();
     this.pages.touch();
     this.pinned.touch();
+    if (this.starred) {
+      this.stale = true;
+      this.searching = 'more';
+      this.moreFound();
+    }
     this.details();
   }
 
@@ -203,7 +223,7 @@ export class ListModel {
   }
 
   choose(filter: Filter): void {
-    if (this.query) this.search('');
+    if (this.query || this.starred) this.search('');
     if (filter !== this.filter) {
       this.filter = filter;
       this.pages = this.open(queries[filter]);
@@ -225,7 +245,41 @@ export class ListModel {
     return this.query.trim();
   }
 
+  /** Shows the starred messages, until a filter or a search, also an empty one. */
+  showStarred(): void {
+    if (this.starred) return;
+    if (this.query) this.search('');
+    this.scrollBefore = this.scroll;
+    this.starred = true;
+    this.pool = this.open({});
+    this.pool.look(new Set(), Infinity);
+    this.searching = 'more';
+    this.moreFound();
+    this.go(0);
+  }
+
+  private forget(): void {
+    clearTimeout(this.timer);
+    this.lookup++;
+    this.found = [];
+    this.offset = 0;
+    this.busy = this.stale = false;
+    this.searching = 'short';
+  }
+
+  private leave(): void {
+    this.pool = null;
+    this.pages.retry();
+    this.pinned.retry();
+    this.go(this.scrollBefore);
+  }
+
   search(query: string): void {
+    if (this.starred) {
+      this.starred = false;
+      this.forget();
+      this.leave();
+    }
     const before = this.searchText;
     this.query = query;
     const wanted = this.searchText;
@@ -233,19 +287,8 @@ export class ListModel {
       this.emit(false);
       return;
     }
-    clearTimeout(this.timer);
-    this.lookup++;
-    this.found = [];
-    this.offset = 0;
-    this.busy = false;
-    this.searching = 'short';
-    if (!wanted) {
-      this.pool = null;
-      this.pages.retry();
-      this.pinned.retry();
-      this.go(this.scrollBefore);
-      return;
-    }
+    this.forget();
+    if (!wanted) return this.leave();
     if (!before) this.scrollBefore = this.scroll;
     if (!this.pool) {
       this.pool = this.open({});
@@ -268,9 +311,10 @@ export class ListModel {
       : (this.pages.failed ??
         (this.filter === 'archived' ? null : this.pinned.failed));
     if (failed) return `Não deu para ler as conversas. ${failed}`;
-    return this.searching === 'failed'
-      ? `A busca nas mensagens falhou. ${this.foundReason}`
-      : null;
+    if (this.searching !== 'failed') return null;
+    return this.starred
+      ? `Não deu para ler as mensagens favoritas. ${this.foundReason}`
+      : `A busca nas mensagens falhou. ${this.foundReason}`;
   }
 
   retry(): void {
@@ -341,6 +385,25 @@ export class ListModel {
         ),
       ];
     }
+    const messages = this.found.map((found): Item => ({
+      type: 'found',
+      key: foundKey(found),
+      found,
+    }));
+    if (this.starred) {
+      const reading = this.searching === 'more';
+      // The problem has its own place.
+      if (messages.length ? !reading : this.searching === 'failed')
+        return messages;
+      return [
+        ...messages,
+        note(
+          'found',
+          reading ? 'Carregando mensagens…' : 'Nenhuma mensagem favorita.',
+          reading,
+        ),
+      ];
+    }
     const found = matching(pool.rows, this.searchText);
     const state = {
       short: `Digite ao menos ${searchMinimum} letras.`,
@@ -364,11 +427,7 @@ export class ListModel {
             ),
           ]),
       { type: 'heading', key: 'heading:found', text: 'Mensagens' },
-      ...this.found.map((found): Item => ({
-        type: 'found',
-        key: foundKey(found),
-        found,
-      })),
+      ...messages,
       ...(state ? [note('found', state, this.searching !== 'done')] : []),
     ];
   }
@@ -400,23 +459,30 @@ export class ListModel {
     this.details();
   }
 
-  /** Reads the next page of message results. */
+  /**
+   * Reads the next page of messages, or again as many as there are when their stars changed. Those
+   * past the largest page the runtime gives come back as the screen needs them.
+   */
   private moreFound(): void {
-    if (this.busy || this.searching !== 'more') return;
+    if (this.busy || this.searching !== 'more' || !this.viewers) return;
     this.busy = true;
     const query = this.searchText;
-    const { lookup } = this;
+    const { lookup, stale: again } = this;
+    this.stale = false;
     const current = () => lookup === this.lookup;
-    this.call({
-      command: 'search',
-      query,
-      limit: foundPage,
-      offset: this.offset,
-    })
+    const offset = again ? 0 : this.offset;
+    const limit =
+      again && this.offset > foundPage ? largestFoundPage : foundPage;
+    this.call(
+      this.starred
+        ? { command: 'starred', limit, offset }
+        : { command: 'search', query, limit, offset },
+    )
       .then((data) => {
         if (!current()) return;
         if (!Array.isArray(data)) throw new Error(strange);
-        const known = new Set(this.found.map(foundKey));
+        const before = again ? [] : this.found;
+        const known = new Set(before.map(foundKey));
         const more: Found[] = [];
         for (const item of data) {
           const row = readFound(item);
@@ -433,19 +499,24 @@ export class ListModel {
           known.add(key);
           more.push(found);
         }
-        this.found = [...this.found, ...more];
-        this.offset += data.length;
-        this.searching = data.length === foundPage ? 'more' : 'done';
+        this.found = [...before, ...more];
+        this.offset = offset + data.length;
+        this.searching = data.length === limit || this.stale ? 'more' : 'done';
       })
       .catch((error: unknown) => {
         if (!current()) return;
+        this.stale ||= again;
         this.searching = 'failed';
-        this.foundReason = reason(error);
+        this.foundReason =
+          this.starred && record(error)?.code === 'INVALID_ARGUMENT'
+            ? 'Atualize o runtime desta conta.'
+            : reason(error);
       })
       .finally(() => {
         if (!current()) return;
         this.busy = false;
         this.emit();
+        if (this.stale) this.moreFound();
       });
   }
 
@@ -500,6 +571,15 @@ export class ListModel {
     this.cursor = this.items[to]!.key;
     this.emit(false);
     return to;
+  }
+
+  /** Who wrote a starred message, before its text. A person's own chat already says it. */
+  authorOf({ jid, brief }: Found): string {
+    if (!this.starred) return '';
+    if (brief.fromMe) return 'Você: ';
+    return jid.endsWith('@g.us') && brief.participant
+      ? `${firstName(this.people.mentioned(brief.participant))}: `
+      : '';
   }
 
   previewOf(chat: ChatRow): Preview {
@@ -575,11 +655,13 @@ export class ListModel {
       ({ jid }) => this.previews.get(jid)?.latest ?? [],
     );
     return {
-      authors: latest
-        .flatMap(({ reaction, message }) => [reaction, message])
-        .flatMap((row) =>
-          row && !row.fromMe && row.participant ? [row.participant] : [],
-        ),
+      authors: [
+        ...latest.flatMap(({ reaction, message }) => [reaction, message]),
+        // A result of a search does not say who wrote it.
+        ...(this.starred ? this.visibleFound.map(({ brief }) => brief) : []),
+      ].flatMap((row) =>
+        row && !row.fromMe && row.participant ? [row.participant] : [],
+      ),
       mentions: [
         ...latest.flatMap(({ reaction, message }) => [
           ...(reaction?.target?.mentions ?? []),

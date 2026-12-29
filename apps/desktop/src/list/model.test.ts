@@ -31,6 +31,8 @@ function setup(rows: Row[]) {
     old: false,
     /** What the page of all the chats waits for; the pinned ones do not. */
     held: Promise.resolve(),
+    /** How many messages have a star. */
+    starred: 0,
   };
   const call = async (command: ReadCommand): Promise<unknown> => {
     asked.push(
@@ -124,6 +126,15 @@ function setup(rows: Row[]) {
       return command.after
         ? []
         : [{ sequence: 4, data: { key: 'agente', messageId: agent } }];
+    if (command.command === 'starred')
+      return Array.from({ length: state.starred }, (_, index) => ({
+        id: `s${index}`,
+        jid: index ? '3@lid' : 'g@g.us',
+        fromMe: index === 1,
+        participant: index ? null : '7@lid',
+        timestamp: 1000 - index,
+        text: `Guardada ${index}`,
+      })).slice(command.offset, command.offset + command.limit);
     return [
       { id: 'm', jid: '3@lid', fromMe: false, timestamp: 9, text: 'O farol' },
     ];
@@ -463,4 +474,70 @@ test('an old chat that comes to the end of exactly one full page shows', async (
   model.change();
   await settle();
   assert.equal(model.items.length, 101);
+});
+
+test('the starred messages are read again when something changes, and open their chat', async () => {
+  const { model, state, take, look } = setup(many(5));
+  state.rows[3]!.name = 'Capitão Farol';
+  state.starred = 120;
+  const found = () =>
+    model.items.flatMap((item) => (item.type === 'found' ? [item.found] : []));
+  const reads = () => take().filter((command) => command === 'starred').length;
+  const hide = model.show();
+  await rest();
+  model.scrolled(300);
+  model.showStarred();
+  assert.deepEqual(texts(model), ['Carregando mensagens…']);
+  await rest();
+  await look(0, 10);
+  assert.deepEqual([found().length, reads(), model.scroll], [50, 1, 0]);
+  assert.deepEqual(found().slice(0, 3).map(model.authorOf.bind(model)), [
+    'Fada: ',
+    'Você: ',
+    '',
+  ]);
+  await look(40, 50);
+  assert.equal(found().length, 100);
+  await look(90, 100);
+  assert.deepEqual([found().length, texts(model)], [120, []]);
+
+  // The star of the newest one went. Those past one page come back on scrolling.
+  take();
+  state.starred = 60;
+  model.change();
+  model.change();
+  await rest();
+  assert.deepEqual([found().length, reads()], [60, 2]);
+
+  model.pick(model.items[1]!.key);
+  assert.deepEqual(
+    [model.opened?.jid, model.opened?.title, model.opened?.messageId],
+    ['3@lid', 'Capitão Farol', 's1'],
+  );
+
+  state.starred = 0;
+  model.change();
+  await rest();
+  assert.deepEqual(texts(model), ['Nenhuma mensagem favorita.']);
+
+  state.broken = true;
+  model.change();
+  await rest();
+  assert.match(model.problem!, /desconect|não está conectada/);
+  state.broken = false;
+  state.starred = 1;
+  model.retry();
+  await rest();
+  assert.deepEqual([found().length, model.problem], [1, null]);
+
+  // A search or a filter leaves them, to the same place in the list.
+  model.search('');
+  assert.deepEqual([model.starred, model.scroll], [false, 300]);
+  assert.equal(jids(model).length, 5);
+  model.showStarred();
+  hide();
+  take();
+  model.change();
+  await rest();
+  assert.deepEqual([model.starred, take()], [false, []]);
 });

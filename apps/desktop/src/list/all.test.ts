@@ -51,13 +51,16 @@ function setup(chats: Record<string, Row[]>) {
           }),
         );
     }
-    if (command.command === 'search' && command.offset === 0)
+    if (
+      (command.command === 'search' || command.command === 'starred') &&
+      command.offset === 0
+    )
       return chats[account]!.map(({ jid, at }) => ({
         id: `${account} ${at}`,
         jid,
         fromMe: false,
         timestamp: at,
-        text: `${command.query} ${account}`,
+        text: `vera ${account}`,
         contentType: 'conversation',
       }));
     return [];
@@ -239,6 +242,31 @@ test('a search finds chats and messages of every account', async (t: TestContext
   assert.equal(lists.of(two).opened, null);
   list.search('');
   assert.equal(list.scroll, 70);
+  assert.deepEqual(shown(list), ['1 50', '2 40', '1 30']);
+  hide();
+});
+
+test('the starred messages of every account stand by time', async () => {
+  const { list } = setup({
+    [one]: [
+      { jid: vera, at: 50 },
+      { jid: '1@g.us', at: 30 },
+    ],
+    [two]: [{ jid: vera, at: 40 }],
+  });
+  const hide = list.show();
+  await settle();
+  list.scrolled(70);
+  list.showStarred();
+  await settle();
+  assert.deepEqual(shown(list), ['1 found 50', '2 found 40', '1 found 30']);
+  list.pick(list.items[1]!.key);
+  assert.deepEqual(
+    [list.opened?.account, list.opened?.messageId],
+    [two, `${two} 40`],
+  );
+  list.choose('all');
+  assert.deepEqual([list.starred, list.scroll], [false, 0]);
   assert.deepEqual(shown(list), ['1 50', '2 40', '1 30']);
   hide();
 });
