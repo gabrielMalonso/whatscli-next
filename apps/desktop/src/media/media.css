@@ -183,6 +183,7 @@
   }
 
   .document .file {
+    user-select: text;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

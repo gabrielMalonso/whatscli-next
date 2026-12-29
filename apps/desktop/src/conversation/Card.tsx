@@ -18,8 +18,14 @@ function Opens({ card }: { card: Exclude<Card, { kind: 'poll' }> }) {
     >
       {card.thumbnail && <Thumbnail base64={card.thumbnail} />}
       <span className="card-words">
-        <strong dir="auto">{card.title}</strong>
-        {card.about && <span dir="auto">{card.about}</span>}
+        <strong dir="auto">
+          <span className="selectable">{card.title}</span>
+        </strong>
+        {card.about && (
+          <span dir="auto">
+            <span className="selectable">{card.about}</span>
+          </span>
+        )}
         <span className="size">{card.end}</span>
       </span>
     </button>
@@ -47,14 +53,16 @@ export function MessageCard({
     case 'poll':
       return (
         <div className="poll">
-          <strong dir="auto">{card.question}</strong>
+          <strong dir="auto">
+            <span className="selectable">{card.question}</span>
+          </strong>
           <span className="size">
             {card.multiple ? 'Mais de uma resposta' : 'Uma resposta'}
           </span>
           <ul>
             {card.options.map((option, index) => (
               <li key={index} dir="auto">
-                {option}
+                <span className="selectable">{option}</span>
               </li>
             ))}
           </ul>
