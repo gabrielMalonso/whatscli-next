@@ -10,6 +10,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-chats.ts`: what is answered about a chat: the half that answers, its pending or accepted state, and the `chats` list. It writes nothing.
 - `store-unread.ts`, `store-unread-journal.ts`: the number of unread messages, and what an older build's journal says about it.
 - `store-own-send.ts`: the activity of this CLI's own sends.
+- `store-stars.ts`: the messages the account starred.
 - `group-receipts.ts`: who received and read an own message in a group.
 - `store-sql.ts`: SQL that the listings share.
 - `message-has.ts`: what `messages --has` lists, and the SQL that its indexes and queries share.
@@ -27,6 +28,7 @@ The classes in these files receive only the functions they need, never the `Stor
 - **`message_text`**: normalized top-level text/captions (`NFKC` + lowercase) for literal `instr()` substring search in descending `(timestamp, rowid)` order before decoding selected rows. Quotes, cards, filenames, and deleted bodies are excluded.
 - **`message_history(jid, timestamp)`**: reverse-index ordering with `rowid` tie-breaking. A row written again (redelivery, receipt, edit) keeps its `rowid`.
 - **`message_reaction_target`**: partial expression index on `(jid, target message ID)` matching `REACTION_TARGET` in `store-schema.ts` for fast reaction lookup without scanning the chat.
+- **Starred messages** (`src/store-stars.ts`): `star/[jid, id, fromMe, author]` holds the last star or unstar in each app-state collection, of another device (from the app-state notice) or accepted from this CLI, with its version and time. WhatsApp writes stars in `regular_high`, and other clients of the SDK in `regular_low`, whose versions do not compare: between the two the time decides. The author is only for another person's group message. The SDK's `messages.update` of a star is not stored: it does not name that author. In one collection the highest version wins, whatever the order of arrival, and it can come before the message. Without a record, `starred` of the stored message answers, as the history gives it; the partial index `message_starred` finds those.
 - **`message_with_file(jid, timestamp)`, `message_with_link(jid, timestamp)`**: partial indexes for `messages --has`, over the messages with a `mediaKey` and the texts with `http://` or `https://`. They only narrow the search: the exact kind is decided after decoding, and a page decodes at most 1,000 rows.
 - **`request_message_id`**: indexes message IDs inside immutable request JSON for receipt matching.
 - **Pinned chats** (`src/store-pins.ts`): `chats.json.pinned` is what WhatsApp said, in seconds from the history and milliseconds from the app state. `chat-pin/<jid>` holds the last pin or unpin, of another device (from the app-state notice) or accepted from this CLI, with the version of the app state that brought it (0 for the history), and answers first. The highest version wins, whatever the order of arrival. Both JIDs of a person get it, and only one with a chat, the LID first, keeps the time of the pin.

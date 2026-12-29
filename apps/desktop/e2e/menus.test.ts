@@ -172,15 +172,15 @@ scenario(
     await page.press('Escape');
 
     await page.click('textbox', 'Mensagem');
-    await page.type('As cinco');
+    await page.type('as cinco');
     await page.press('Enter');
-    await seesLast(page, 'As cinco');
+    await seesLast(page, 'as cinco');
     await until('the message to be delivered', async () => {
       const row = await lastRow(page);
       return row?.tick === 'Entregue';
     });
     const open = async () => {
-      await page.rightClick(await wordsOf(page, 'As cinco'));
+      await page.rightClick(await wordsOf(page, 'as cinco'));
       await page.click('menuitem', 'Editar');
       return page.find('dialog', 'Editar mensagem');
     };
@@ -191,7 +191,7 @@ scenario(
 
     // The text is there with the keyboard at its end. Esc leaves without saving.
     const dialog = await open();
-    assert.ok(await page.sees('As cinco', dialog));
+    assert.ok(await page.sees('as cinco', dialog));
     await page.type(' e meia');
     await page.press('Escape');
     await page.gone('dialog', 'Editar mensagem');
@@ -203,40 +203,40 @@ scenario(
     await page.press('Enter');
     await page.gone('dialog', 'Editar mensagem');
     await page.see('Editando…');
-    await seesLast(page, 'As cinco');
+    await seesLast(page, 'as cinco');
     release();
-    await seesLast(page, 'As cinco em ponto');
+    await seesLast(page, 'as cinco em ponto');
     await page.see('Editada');
     assert.deepEqual(edits(), [
-      ['12025550103@s.whatsapp.net', 'As cinco em ponto'],
+      ['12025550103@s.whatsapp.net', 'as cinco em ponto'],
     ]);
     // A mention has its name in the box, and goes back as its number. What was refused is still
     // there the next time.
     await account.order('mention');
-    await seesLast(page, 'As cinco em ponto @Astronauta Pipoca');
+    await seesLast(page, 'as cinco em ponto @Astronauta Pipoca');
     await account.order('refuse');
     await open();
-    await page.type(' na praça');
+    await page.type(' na praia');
     await page.press('Enter');
     await page.see('Não deu para editar:');
     await until('the end of it', async () => !(await page.sees('Editando…')));
     await account.order('normal');
-    await open();
-    await page.click('button', 'Salvar');
-    await seesLast(page, 'em ponto @Astronauta Pipoca na praça');
+    // A document of the conversation has a button of that name too.
+    await page.click('button', 'Salvar', await open());
+    await seesLast(page, 'em ponto @Astronauta Pipoca na praia');
     const mentioned = edits().slice(1);
     assert.equal(mentioned.length, 2);
     for (const [, text] of mentioned)
-      assert.match(String(text), /^As cinco em ponto @\d+ na praça$/);
+      assert.match(String(text), /^as cinco em ponto @\d+ na praia$/);
     // The box of the conversation has the keyboard again, and it is empty.
-    await page.type('Até');
+    await page.type('oi');
     const box = await page.find('textbox', 'Mensagem');
     assert.equal(
       await page.run(
         (box) => (box as HTMLTextAreaElement).value,
         box as unknown,
       ),
-      'Até',
+      'oi',
     );
     assert.deepEqual(other.actions, []);
   },

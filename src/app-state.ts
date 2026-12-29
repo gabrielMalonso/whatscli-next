@@ -8,6 +8,7 @@ import type {
   WAPatchName,
 } from 'baileys';
 import { isLid, isPn } from './identity.js';
+import type { RequestRecord } from './store-types.js';
 
 /**
  * What the SDK's app-state notices mean to the CLI. The fork only hands over
@@ -148,6 +149,38 @@ export function deletedGroupMessage({
     : undefined;
 }
 
+export type StarAction = {
+  jid: string;
+  id: string;
+  fromMe: boolean;
+  /** Only for another person's group message. */
+  author?: string;
+  starred: boolean;
+  time: number;
+};
+
+/** A message starred or unstarred on another device. */
+export function starAction({
+  index: [action, jid, id, fromMe, author],
+  syncAction: { value },
+}: ChatMutation): StarAction | undefined {
+  const starred = value?.starAction?.starred;
+  return action === 'star' &&
+    jid &&
+    id &&
+    (fromMe === '0' || fromMe === '1') &&
+    typeof starred === 'boolean'
+    ? {
+        jid,
+        id,
+        fromMe: fromMe === '1',
+        ...(author && author !== '0' ? { author } : {}),
+        starred,
+        time: optionalNumber(value?.timestamp) ?? Date.now(),
+      }
+    : undefined;
+}
+
 /**
  * What the raw reply to a CLI patch proves. Undefined for a missing reply or
  * one carrying an error: the outcome stays uncertain, whatever the SDK did.
@@ -178,4 +211,33 @@ export function patchResponse(
         status: 'response-received',
         ...(serverVersion === undefined ? {} : { serverVersion }),
       };
+}
+
+/** The answer as a request keeps it. Undefined for one that no patch of the CLI can get. */
+export function recordedResponse({
+  collection,
+  version,
+  status,
+  serverVersion,
+}: AppStatePatchResponse): RequestRecord['appStateResponse'] {
+  const known = (value: number, least: number) =>
+    Number.isSafeInteger(value) && value >= least;
+  if (
+    (collection !== 'regular_low' && collection !== 'regular_high') ||
+    !known(version, 1) ||
+    (serverVersion !== undefined && !known(serverVersion, 0))
+  )
+    return undefined;
+  const common = { collection, version, receivedAt: Date.now() };
+  if (status === 'version-matched')
+    return serverVersion === version
+      ? { ...common, status, serverVersion }
+      : undefined;
+  return status === 'response-received'
+    ? {
+        ...common,
+        status,
+        ...(serverVersion === undefined ? {} : { serverVersion }),
+      }
+    : undefined;
 }
