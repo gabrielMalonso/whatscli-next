@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import type { Change } from '../actions/doing.ts';
+import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { onlyEmoji } from '../emoji/emojis.ts';
 import { Icon } from '../list/icons.tsx';
@@ -318,12 +319,10 @@ export const Row = memo(function Row(props: RowProps) {
             className="more"
             tabIndex={-1}
             aria-label="Abrir menu da mensagem"
-            aria-haspopup="menu"
-            onClick={(event) => {
-              const { left, bottom } =
-                event.currentTarget.getBoundingClientRect();
-              props.onMenu(message, { x: left, y: bottom });
-            }}
+            {...opens('menu')}
+            onClick={(event) =>
+              props.onMenu(message, below(event.currentTarget))
+            }
           >
             <Icon name="menu" />
           </button>

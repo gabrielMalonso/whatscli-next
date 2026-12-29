@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
+import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import { oneLine, saidWithNames } from '../list/text.ts';
@@ -64,11 +65,8 @@ export function PinnedBar({
         type="button"
         className="open"
         aria-label="Abrir menu da mensagem fixada"
-        aria-haspopup="menu"
-        onClick={(event) => {
-          const { left, bottom } = event.currentTarget.getBoundingClientRect();
-          onMenu(message, { x: left, y: bottom });
-        }}
+        {...opens('menu')}
+        onClick={(event) => onMenu(message, below(event.currentTarget))}
       >
         <Icon name="menu" />
       </button>
