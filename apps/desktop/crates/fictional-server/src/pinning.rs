@@ -1,9 +1,11 @@
 //! How an invented account pins a chat at the top of its list: the CLI's `pin`.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_json::{Value, json};
 
 use crate::sending::refusal_line;
-use crate::{Mood, World, now};
+use crate::{Mood, World};
 
 /// As many as WhatsApp keeps.
 const MOST: usize = 3;
@@ -42,9 +44,13 @@ impl World {
         }
         let certain = self.mood != Mood::Uncertain;
         if certain {
-            // Two in the same second still have an order.
+            // In whole seconds, the pins of two accounts would tie.
+            let at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_millis() as u64);
+            // Two in the same millisecond still have an order.
             let last = self.chats.iter().filter_map(|chat| chat.pinned).max();
-            let at = (now() * 1000).max(last.unwrap_or(0) + 1);
+            let at = at.max(last.unwrap_or(0) + 1);
             for chat in self.chats.iter_mut().filter(|chat| is_named(&chat.jid)) {
                 chat.pinned = value.then_some(at);
             }
