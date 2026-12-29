@@ -494,6 +494,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   jid: item.jid,
   id: null,
   receipts: null,
+  times: { delivered: null, read: null, played: null },
   fromMe: true,
   participant: null,
   timestamp: item.at,

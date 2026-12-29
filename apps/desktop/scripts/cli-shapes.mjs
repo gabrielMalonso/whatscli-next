@@ -131,6 +131,9 @@ const source = {
         contentType: '',
       },
     },
+    // Of an own message in a direct chat, each only when it was seen.
+    { receipts: { deliveredAt: 0 } },
+    { receipts: { readAt: 0, playedAt: 0 } },
     // Only what the sender declared; the last two only with `include`.
     {
       media: {
@@ -155,6 +158,7 @@ const source = {
       offlineSyncStalled: false,
     },
     waVersion: null,
+    readReceipts: true,
   },
 };
 /** The demo keeps a whole message there; the runtime sends these (src/store-types.ts). */
