@@ -103,7 +103,7 @@
     height: var(--count);
     margin: 0;
     outline: none;
-    accent-color: var(--good);
+    accent-color: var(--main);
   }
 
   .recipient > span:last-child {
@@ -146,7 +146,7 @@
   }
 
   &[open] .send:enabled {
-    background: var(--good);
-    color: var(--background);
+    background: var(--main);
+    color: var(--on-main);
   }
 }

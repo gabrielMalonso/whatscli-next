@@ -73,7 +73,7 @@
   }
 
   input {
-    accent-color: var(--good);
+    accent-color: var(--main);
   }
 
   label {

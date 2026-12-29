@@ -230,7 +230,7 @@ export class Scroller extends Component<Props, State> {
     const { leftAt } = this.state;
     const [start, end] = rangeOf(items, this.state);
     return (
-      <div className="history" inert={this.props.behind}>
+      <div className="history pattern" inert={this.props.behind}>
         <div
           ref={this.area}
           className="area"

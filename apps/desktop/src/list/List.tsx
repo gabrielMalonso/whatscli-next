@@ -21,6 +21,7 @@ import { tickOf } from '../conversation/people.ts';
 import { composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { Avatar } from './Avatar.tsx';
+import { blocksOf } from './blocks.ts';
 import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
@@ -58,9 +59,30 @@ function rowHeights(whose: boolean): Record<Item['type'], number> {
   };
 }
 
+/** `fresh` when it was not read yet. */
+const classOf = (item: Item, active: boolean): string =>
+  [
+    'row',
+    active && 'active',
+    item.type === 'chat' && item.chat.unread === true && 'fresh',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
+
+/** Measured again when the person chooses other rows, which is a class of the root element. */
+function useRowHeights(whose: boolean): Record<Item['type'], number> {
+  const [heights, setHeights] = useState(() => rowHeights(whose));
+  useLayoutEffect(() => {
+    const observer = new MutationObserver(() => setHeights(rowHeights(whose)));
+    observer.observe(document.documentElement, { attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, [whose]);
+  return heights;
+}
 
 export function List({
   parts,
@@ -81,7 +103,7 @@ export function List({
   useSyncExternalStore(model.subscribe, model.snapshot);
   const search = useRef<HTMLInputElement>(null);
   const several = parts.length > 1;
-  const [heights] = useState(() => rowHeights(several));
+  const heights = useRowHeights(several);
   const [height, setHeight] = useState(0);
   const [top, setTop] = useState(0);
   const { items, place } = model;
@@ -90,6 +112,8 @@ export function List({
       layOut(items.map(({ key, type }) => ({ key, height: heights[type] }))),
     [items, heights],
   );
+  const blocks = useMemo(() => blocksOf(items), [items]);
+  const count = blocks.reduce((sum, { from, end }) => sum + end - from, 0);
 
   useEffect(() => model.show(), [model]);
   useEffect(() => {
@@ -252,6 +276,64 @@ export function List({
         item.account === opened?.account &&
         item.found.jid === opened?.jid &&
         item.found.brief.id === opened.messageId;
+  /** `others` corrects its place for the headings above it, and `above` is the top of its block. */
+  const row = (item: Item, index: number, others: number, above: number) => {
+    if (item.type === 'heading' || item.type === 'note') return null;
+    const part = partOf(parts, item);
+    if (!part) return null;
+    return (
+      <div
+        key={item.key}
+        id={`item-${index}`}
+        className={classOf(item, index === active)}
+        role="option"
+        aria-selected={isOpened(item)}
+        aria-setsize={count}
+        aria-posinset={index + 1 + others}
+        style={{
+          top: layout.tops[index]! - above,
+          height: heights[item.type],
+        }}
+        onClick={() => pick(item)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu(item, { x: event.clientX, y: event.clientY });
+        }}
+      >
+        {item.type === 'chat' ? (
+          <>
+            <Chat
+              chat={item.chat}
+              part={part}
+              opened={item.account === opened?.account ? opened : null}
+            />
+            {several && <Whose part={part} />}
+            {/* Only for the mouse: its name would join the name of the row. */}
+            <button
+              type="button"
+              className="more"
+              tabIndex={-1}
+              title="Abrir menu da conversa"
+              aria-hidden="true"
+              onClick={(event) => {
+                event.stopPropagation();
+                const { left, bottom } =
+                  event.currentTarget.getBoundingClientRect();
+                openMenu(item, { x: left, y: bottom });
+              }}
+            >
+              <Icon name="menu" />
+            </button>
+          </>
+        ) : (
+          <>
+            <FoundMessage found={item.found} model={part.model} />
+            {several && <Whose part={part} />}
+          </>
+        )}
+      </div>
+    );
+  };
   return (
     <section className="list" aria-label="Conversas" onKeyDown={onKeyDown}>
       <Heading
@@ -353,75 +435,42 @@ export function List({
         }}
       >
         <div className="all" style={{ height: layout.tops.at(-1) }}>
-          {items.slice(first, end).map((item, offset) => {
-            const index = first + offset;
-            const place = {
-              top: layout.tops[index],
-              height: heights[item.type],
-            };
-            if (item.type === 'heading' || item.type === 'note')
-              return (
-                <div
-                  key={item.key}
-                  className={item.type}
-                  role="presentation"
-                  style={place}
-                >
-                  {item.text}
-                </div>
-              );
-            const part = partOf(parts, item);
-            if (!part) return null;
-            return (
+          {items.slice(first, end).map((item, offset) =>
+            item.type === 'heading' || item.type === 'note' ? (
               <div
                 key={item.key}
-                id={`item-${index}`}
-                className={`row ${index === active ? 'active' : ''}`}
-                role="option"
-                aria-selected={isOpened(item)}
-                aria-setsize={items.length}
-                aria-posinset={index + 1}
-                style={place}
-                onClick={() => pick(item)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  openMenu(item, { x: event.clientX, y: event.clientY });
+                className={item.type}
+                role="presentation"
+                style={{
+                  top: layout.tops[first + offset],
+                  height: heights[item.type],
                 }}
               >
-                {item.type === 'chat' ? (
-                  <>
-                    <Chat
-                      chat={item.chat}
-                      part={part}
-                      opened={item.account === opened?.account ? opened : null}
-                    />
-                    {several && <Whose part={part} />}
-                    {/* Only for the mouse: its name would join the name of the row. */}
-                    <button
-                      type="button"
-                      className="more"
-                      tabIndex={-1}
-                      title="Abrir menu da conversa"
-                      aria-hidden="true"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        const { left, bottom } =
-                          event.currentTarget.getBoundingClientRect();
-                        openMenu(item, { x: left, y: bottom });
-                      }}
-                    >
-                      <Icon name="menu" />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <FoundMessage found={item.found} model={part.model} />
-                    {several && <Whose part={part} />}
-                  </>
-                )}
+                {item.text}
               </div>
-            );
-          })}
+            ) : null,
+          )}
+          {blocks
+            .filter((block) => block.end > first && block.from < end)
+            .map(({ key, name, from, end: last, before }) => {
+              const top = layout.tops[from]!;
+              const start = Math.max(first, from);
+              return (
+                <div
+                  key={key}
+                  className="block"
+                  role="group"
+                  aria-label={name ?? undefined}
+                  style={{ top, height: layout.tops[last]! - top }}
+                >
+                  {items
+                    .slice(start, Math.min(end, last))
+                    .map((item, offset) =>
+                      row(item, start + offset, before - from, top),
+                    )}
+                </div>
+              );
+            })}
         </div>
       </div>
       {menu && (
@@ -665,9 +714,7 @@ function Chat({
     <>
       <Avatar jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
-      <time className={unread ? 'fresh' : ''}>
-        {listTime(chat.shownAt, model.now)}
-      </time>
+      <time>{listTime(chat.shownAt, model.now)}</time>
       {draft ? (
         <span className="preview">
           <span className={draft.refused ? 'draft bad' : 'draft'}>

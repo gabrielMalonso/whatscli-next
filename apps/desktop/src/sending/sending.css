@@ -46,7 +46,7 @@
     inset: 0;
     place-items: center;
     margin: var(--space);
-    border: var(--ring) dashed var(--good);
+    border: var(--ring) dashed var(--main);
     border-radius: var(--radius-large);
     background: var(--over-photo);
     font-size: var(--font-size-name);
@@ -63,7 +63,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space);
     padding: 0 var(--space-large) calc(var(--space) * 1.5);
-    background: var(--background);
+    background: var(--pane);
   }
 
   .tray > * {
@@ -187,7 +187,7 @@
   }
 
   .strip-of-files [aria-current='true'] {
-    border: var(--ring) solid var(--good);
+    border: var(--ring) solid var(--main);
   }
 
   .strip-of-files img {
@@ -211,12 +211,12 @@
     height: var(--control);
     padding: 0;
     border: 0;
-    background: var(--good);
-    color: var(--background);
+    background: var(--main);
+    color: var(--on-main);
   }
 
   .tray .send:disabled {
-    background: var(--selected);
-    color: var(--text-soft);
+    background: var(--chosen);
+    color: var(--main-text);
   }
 }
