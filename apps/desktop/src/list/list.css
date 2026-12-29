@@ -318,6 +318,10 @@
 .list:focus-within .row.active {
   outline: var(--ring) solid var(--focus);
   outline-offset: calc(-1 * (var(--separator) + var(--ring)));
+}
+
+/* Only with the outline: the open row fills its block from side to side. */
+:root[data-keyboard] .list:focus-within .row.active {
   border-radius: var(--radius-row);
 }
 

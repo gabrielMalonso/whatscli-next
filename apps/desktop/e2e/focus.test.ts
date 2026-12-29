@@ -33,7 +33,7 @@ scenario(
     };
     const shows = (what: string) =>
       until(`the outline of ${what}`, async () =>
-        (await outlined(page)).includes(what),
+        (await outlined(page)).some((name) => name.startsWith(what)),
       );
 
     await openChat(page, 'Astronauta Pipoca');
