@@ -132,6 +132,15 @@ scenario(
     await page.find('button', 'Tocar o vídeo');
     // The last one is broken.
     const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
+    // What a click does on a Mac: the messages have the keyboard, and it stays with them.
+    const toMessages = () =>
+      page.run(() =>
+        document.querySelector<HTMLElement>('.conversation .area')!.focus(),
+      );
+    await page.run(() =>
+      addEventListener('mousedown', (event) => event.preventDefault()),
+    );
+    await toMessages();
     await page.clickOn(start);
     const video = await until('the video', () =>
       page.run(
@@ -153,11 +162,7 @@ scenario(
     await press(' ');
     await paused(true);
 
-    // What a click does on a Mac: the messages have the keyboard, and it stays with them.
-    await page.run(() => {
-      document.querySelector<HTMLElement>('.conversation .area')!.focus();
-      addEventListener('mousedown', (event) => event.preventDefault());
-    });
+    await toMessages();
     await page.clickOn(video);
     await paused(false);
     await press(' ');
@@ -166,7 +171,7 @@ scenario(
     await page.press('ArrowRight');
     await until(
       '5 seconds more',
-      async () => (await now()).currentTime === currentTime + 5,
+      async () => Math.abs((await now()).currentTime - currentTime - 5) < 0.01,
     );
     await page.press('ArrowLeft');
     await until(
@@ -174,10 +179,84 @@ scenario(
       async () => Math.abs((await now()).currentTime - currentTime) < 0.01,
     );
 
+    await toMessages();
     await page.click('button', 'Tocar');
     await page.find('button', 'Pausar');
     await press(' ');
     await page.gone('button', 'Pausar');
+    assert.equal((await now()).paused, true);
+
+    // Reached with Tab, a control has its own keys: nothing stops them on their way.
+    await page.clickOn(video);
+    await paused(false);
+    await press(' ');
+    await paused(true);
+    await page.run(() =>
+      addEventListener('keydown', ({ key }) => {
+        if (key === ' ') document.body.dataset.passed = 'yes';
+      }),
+    );
+    await page.press('Tab');
+    await press(' ');
+    assert.equal(await page.run(() => document.body.dataset.passed), 'yes');
     assert.equal(await draft(page), '');
+  },
+);
+
+/** The message whose video did not open. */
+const rowOf = (page: Page): Promise<Element> =>
+  page.run(
+    () =>
+      [...document.querySelectorAll('.video .trouble')].at(
+        -1,
+      ) as unknown as Element,
+  );
+
+scenario(
+  'a video that the player refuses is tried again without another download, and then offers a way out',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    const videos = await page.all('button', 'Tocar o vídeo');
+    /** The player takes a file that does not exist this many times, instead of the real one. */
+    const refuse = (times: number) =>
+      page.run((times) => {
+        const { set } = Object.getOwnPropertyDescriptor(
+          HTMLMediaElement.prototype,
+          'src',
+        )!;
+        Object.defineProperty(HTMLVideoElement.prototype, 'src', {
+          configurable: true,
+          set(this: HTMLVideoElement, url: string) {
+            set!.call(this, times-- > 0 ? 'blob:nothing' : url);
+          },
+        });
+      }, times);
+    const plays = () =>
+      until('it playing', () =>
+        page.run(
+          () => (document.querySelector('video')?.currentTime ?? 0) > 0.1,
+        ),
+      );
+
+    await refuse(2);
+    // The last one is broken.
+    await page.clickOn(videos.at(-2)!);
+    await plays();
+    assert.equal(await page.sees('O vídeo não abriu'), false);
+
+    await refuse(3);
+    await page.clickOn(videos[0]!);
+    await page.see('O vídeo não abriu');
+    await page.find('button', 'Salvar', await rowOf(page));
+    await page.click('button', 'Tentar de novo', await rowOf(page));
+    await plays();
+
+    const brought = account.commands
+      .filter(({ command }) => command === 'download')
+      .map(({ messageId }) => messageId);
+    assert.deepEqual(brought, [...new Set(brought)]);
   },
 );

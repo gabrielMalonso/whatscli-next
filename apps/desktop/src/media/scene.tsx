@@ -162,10 +162,10 @@ export function Failure({
   );
 }
 
-/** It came whole, but this system cannot draw or play it. */
+/** It came whole and of a known type, but this system could not draw or play it. */
 export const Unplayable = () => (
   <span className="trouble" role="status">
-    Este formato não abre aqui. Veja no celular.
+    Não abriu aqui. Veja no celular.
   </span>
 );
 

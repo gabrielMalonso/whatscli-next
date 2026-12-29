@@ -3,17 +3,20 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import type { Message } from '../conversation/message.ts';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
+import { SaveFile } from './Document.tsx';
 import { duration, ratioOf } from './look.ts';
 import {
   Arriving,
   Failure,
   Thumbnail,
-  Unplayable,
   player,
   useFile,
   useNear,
   useScene,
 } from './scene.tsx';
+
+/** WebKitGTK refuses some good videos of a few MB, and often takes the same bytes the next time. */
+const againAlone = 2;
 
 /** Waits for a click, comes whole, and plays in its place. */
 export function Video({ message }: { message: Message }) {
@@ -44,11 +47,23 @@ export function Video({ message }: { message: Message }) {
       message.contentType === 'ptvMessage' ? 1 : ratioOf(message.media!),
   } as CSSProperties;
   const { thumbnail, animated, seconds, bytes } = media;
+  const play = () => {
+    setBroken(false);
+    ask('play');
+  };
   return (
     <div ref={box} className="photo video" style={style}>
       {!url && thumbnail && <Thumbnail base64={thumbnail} />}
       {broken ? (
-        <Unplayable />
+        <div className="trouble">
+          <span role="status">
+            {animated ? 'O GIF não abriu.' : 'O vídeo não abriu.'}
+          </span>
+          <button type="button" onClick={play}>
+            Tentar de novo
+          </button>
+          <SaveFile message={message} />
+        </div>
       ) : url ? (
         <Playing
           url={url}
@@ -62,7 +77,7 @@ export function Video({ message }: { message: Message }) {
           type="button"
           className="start"
           aria-label={animated ? 'Tocar o GIF' : 'Tocar o vídeo'}
-          onClick={() => ask('play')}
+          onClick={play}
         >
           <Icon name="play" />
           <span className="size">
@@ -129,14 +144,21 @@ function Playing({
 }) {
   /** Tab goes on to the controls, and there the keys are theirs. */
   const clicked = useRef(false);
+  const refused = useRef(0);
   const hold = useCallback(
     (video: HTMLVideoElement) => {
       video.muted = gif;
       video.src = url;
-      // The button that started it had the keyboard, and is gone. Who went on to write keeps it.
-      if (start && !gif && document.activeElement?.matches('body, .area')) {
+      // The button that started it had the keyboard, and is gone. Who went on to write keeps it,
+      // and so does a selected text, which the focus would clear.
+      if (
+        start &&
+        !gif &&
+        document.activeElement?.matches('body, .area') &&
+        getSelection()?.isCollapsed !== false
+      ) {
         video.focus({ preventScroll: true });
-        clicked.current = true;
+        clicked.current = document.activeElement === video;
       }
       return () => {
         player.forget(video);
@@ -156,8 +178,10 @@ function Playing({
         if (event.key === 'Tab') clicked.current = false;
         else if (clicked.current) onVideoKey(event);
       }}
-      onBlur={() => {
-        clicked.current = false;
+      onBlur={(event) => {
+        // Not when it is the window that lost the keyboard: it comes back to the video.
+        if (document.activeElement !== event.currentTarget)
+          clicked.current = false;
       }}
       loop={gif}
       controls={!gif}
@@ -187,7 +211,11 @@ function Playing({
         else video.pause();
       }}
       onError={(event) => {
-        if (event.currentTarget.hasAttribute('src')) onBroken();
+        const video = event.currentTarget;
+        if (!video.hasAttribute('src')) return;
+        // In the same element: a new one, so long after the click, would not start by itself.
+        if (refused.current++ < againAlone) video.src = url;
+        else onBroken();
       }}
     />
   );
