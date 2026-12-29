@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use tokio::sync::{Notify, Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, oneshot, watch};
 use tokio::time::{sleep, timeout};
 
 use crate::action::{ActionCommand, Failed};
@@ -19,9 +19,12 @@ use crate::help::{self, Help};
 use crate::journal::Beat;
 use crate::media::{Media, MediaRequest, fetch};
 use crate::private::socket_path;
-use crate::protocol::{Answer, Fault, Include, ReadCommand, act, exchange, prepare_action};
+use crate::protocol::{
+    Answer, Fault, Include, ReadCommand, act, exchange, prepare, prepare_action,
+};
 use crate::settings::{AccountSettings, Detail, Place, RemoteDirectory};
 use crate::tunnel::{Tunnel, remote_directory};
+use crate::upload::{Offered, Progress, Upload, finish};
 use crate::{Event, Options, Sink};
 
 /// Calls of the interface at once, per account. The journal has its own turn, so slow calls
@@ -75,6 +78,8 @@ pub struct Account {
     current: Mutex<(AccountState, Option<Link>)>,
     calls: Semaphore,
     actions: Semaphore,
+    /// Apart from the actions, so that a text does not wait for a large file.
+    uploads: Semaphore,
     /// Ends the current wait: the window came back, or the link was lost.
     pub wake: Notify,
     /// Every time the journal's position was read, also when it did not move.
@@ -108,6 +113,7 @@ impl Account {
             current: Mutex::new((state, None)),
             calls: Semaphore::new(CALLS),
             actions: Semaphore::new(ACTIONS),
+            uploads: Semaphore::new(1),
             wake: Notify::new(),
             beats: watch::Sender::default(),
         }
@@ -444,6 +450,61 @@ impl Account {
         match answer {
             Ok(answer) => {
                 // The runtime checked the account itself, so what it did is done.
+                if answer.pid != link.pid {
+                    self.doubt(&link, &Fault::Restarted);
+                }
+                Ok(answer.data)
+            }
+            Err(failed) => {
+                self.doubt(&link, &failed.fault);
+                Err(failed)
+            }
+        }
+    }
+
+    /// Sends one file, once, after the ones asked before it. Until its last byte `stopped`
+    /// cancels it, which proves that nothing was sent.
+    pub async fn send_media(
+        &self,
+        upload: &Upload,
+        stopped: oneshot::Receiver<()>,
+        tell: impl Fn(Progress),
+    ) -> Result<Box<RawValue>, Failed> {
+        let offer = async {
+            let turn = self.uploads.acquire().await;
+            loop {
+                let link = self
+                    .link()
+                    .ok_or_else(|| Failed::unsent(Fault::NotConnected))?;
+                let command = upload.command();
+                let ready = prepare(&link.socket, &command, Some(&self.settings.number));
+                let ready = timeout(self.options.timeout, ready)
+                    .await
+                    .unwrap_or(Err(Fault::Timeout))
+                    .map_err(Failed::unsent)?;
+                match upload.offer(ready, self.options.media_wait, &tell).await {
+                    // Another client of the runtime is sending. It took nothing of this one.
+                    Err(failed) if failed.reason == Some("too-many-uploads") => {
+                        sleep(MEDIA_BUSY_WAIT).await;
+                    }
+                    Err(failed) => {
+                        self.doubt(&link, &failed.fault);
+                        return Err(failed);
+                    }
+                    Ok(offered) => return Ok((turn, link, offered)),
+                }
+            }
+        };
+        let (_turn, link, offered) = tokio::select! {
+            offered = offer => offered?,
+            _ = stopped => return Err(Failed::unsent(Fault::Cancelled)),
+        };
+        let answer = match offered {
+            Offered::Known(answer) => Ok(answer),
+            Offered::Held(stream, id) => finish(stream, &id, self.options.upload_wait, &tell).await,
+        };
+        match answer {
+            Ok(answer) => {
                 if answer.pid != link.pid {
                     self.doubt(&link, &Fault::Restarted);
                 }

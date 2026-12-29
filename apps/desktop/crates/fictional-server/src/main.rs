@@ -76,7 +76,8 @@ async fn main() -> Result<(), Failure> {
     println!("Start the text with @Name to choose the chat by a word of its name: 1 @Clube Oi!");
     println!("Only @ is the newest chat.");
     println!("Start it with ! to change how the account answers: 1 !normal, 1 !slow 5 (seconds),");
-    println!("!refuse, !uncertain, !lost (sent, but no answer), !offline, !online,");
+    println!("!refuse, !uncertain, !lost (sent, but no answer),");
+    println!("!not-uploaded (a file does not get to WhatsApp), !offline, !online,");
     println!("!read (everything, on the phone),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -124,6 +125,7 @@ fn obey(world: &mut World, order: &str) -> bool {
         "refuse" => world.set_mood(Mood::Refuse),
         "uncertain" => world.set_mood(Mood::Uncertain),
         "lost" => world.set_mood(Mood::Lost),
+        "not-uploaded" => world.set_mood(Mood::NotUploaded),
         "offline" => world.set_online(false),
         "online" => world.set_online(true),
         "read" => world.read_all(),

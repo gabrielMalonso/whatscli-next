@@ -150,7 +150,7 @@ export function createRuntime(
     network: options.connect,
     ready: () =>
       !stopped && connection === 'open' && receivedPendingNotifications,
-    reupload: async (message) => connected().updateMediaMessage(message),
+    connected,
     keep: Boolean(options.keepMedia),
     io: typeof options.keepMedia === 'object' ? options.keepMedia : undefined,
   });
@@ -525,6 +525,7 @@ export function createRuntime(
     owner: () => owner,
     persistAs,
     sendChatPatch,
+    sendMedia: (command, perform) => media.send(command, perform),
   });
   function open(): void {
     if (stopped || socket) return;
@@ -972,7 +973,9 @@ export function createRuntime(
             'Network access is disabled; restart without --offline (probe: use --connect)',
           );
         if (stopped)
-          throw new CommandError('PRECONDITION_FAILED', 'Runtime is stopping');
+          throw new CommandError('PRECONDITION_FAILED', 'Runtime is stopping', {
+            details: { reason: 'runtime-stopping' },
+          });
         if (
           recovery.state === 'intervention-required' &&
           (recovery.reason === 'socket-creation-failed' ||
@@ -993,6 +996,7 @@ export function createRuntime(
       case 'react':
       case 'send-contact':
       case 'send-file':
+      case 'send-media':
       case 'archive':
       case 'mark-read':
         return write(command, state);
@@ -1114,6 +1118,7 @@ export function createRuntime(
       const sending =
         command.command === 'send' ||
         command.command === 'send-file' ||
+        command.command === 'send-media' ||
         command.command === 'send-contact' ||
         command.command === 'react';
       try {

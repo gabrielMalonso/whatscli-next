@@ -29,6 +29,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`status`, `start`**: omit `data.issueHistory`; keep `data.media` (`{keeping, paused, files, bytes, queued}`) only when the keeping of [media](sending.md#kept-media) paused by itself; `status` with no runtime returns `{running: false, data: {running: false, alreadyStopped: false, next: "start"}}`; summarize `data.observability` to `{configured, enabled, effective, degraded, dropped, captureCompleteness}` (+ `preferenceWatchDegraded` if `!== false`).
 - **`archive`, `unarchive`, `read`, `unread`**: compact `data.localChat`. `data.request.patchJid` is present only when the patch went to the person's other JID, not the one named.
 - **`react`** and its `request`: the send record, with `operation: {kind: "react", jid, target, emoji}` (or `remove: true` instead of `emoji`) and `target: {jid, id, fromMe, participant}`, the message key the reaction named (`participant` is the author of another person's group message, else `null`).
+- **`request`** of a file sent by a client of the socket: `operation: {kind: "send-media", jid, media, mime, caption, bytes, sha256}` with `fileName`, `gif` and `quote` when given; `notSent: "upload-failed"` only when the message [certainly never left](sending.md#durable-keys-evidence-and-retries).
 - **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `group`, `pair`, `observability`): `data` unchanged.
 
 ### `media`

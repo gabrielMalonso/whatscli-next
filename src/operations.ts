@@ -6,6 +6,7 @@ import { isSendOperation } from './store.js';
 import { unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { CommandError } from './errors.js';
+import { NotSentError } from './send-media.js';
 import { sameSelector } from './quoted-text.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
@@ -33,6 +34,18 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.path === operation.path &&
         prior.mime === operation.mime &&
         prior.caption === operation.caption
+      );
+    case 'send-media':
+      return (
+        operation.kind === 'send-media' &&
+        prior.media === operation.media &&
+        prior.mime === operation.mime &&
+        prior.caption === operation.caption &&
+        prior.sha256 === operation.sha256 &&
+        prior.bytes === operation.bytes &&
+        prior.fileName === operation.fileName &&
+        prior.gif === operation.gif &&
+        sameSelector(prior.quote, operation.quote)
       );
     case 'send-contact':
       return (
@@ -208,7 +221,7 @@ export async function perform(
   }
   let outcome:
     | { returned: true; message: WAMessage | undefined | void }
-    | { returned: false };
+    | { returned: false; notSent?: NotSentError['reason'] };
   try {
     const destination = record.route?.jid ?? record.patchJid ?? operation.jid;
     observe?.('invoke');
@@ -223,8 +236,11 @@ export async function perform(
       throw new Error('SDK did not return the expected message');
     }
     outcome = { returned: true, message };
-  } catch {
-    outcome = { returned: false };
+  } catch (error) {
+    outcome = {
+      returned: false,
+      ...(error instanceof NotSentError ? { notSent: error.reason } : {}),
+    };
   }
   // Local persistence errors must escape, not become SDK uncertainty. Commit the
   // body, request outcome and journal together, preserving earlier independent receipts.
@@ -247,6 +263,14 @@ export async function perform(
       const latest = store.request(key) ?? record;
       if (outcome.returned) latest.attempt = 'sdk-returned';
       else latest.errorObserved = true;
+      // Any sign that the message is out there is worth more than this proof.
+      if (
+        !outcome.returned &&
+        outcome.notSent &&
+        latest.acceptance === 'unknown' &&
+        latest.delivery === 'unknown'
+      )
+        latest.notSent = outcome.notSent;
       store.saveRequest(latest);
       store.event(
         outcome.returned ? 'operation-sdk-returned' : 'operation-uncertain',
