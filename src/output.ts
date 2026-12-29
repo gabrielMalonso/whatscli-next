@@ -432,6 +432,8 @@ export function messageOutput(
     pinned?: MessagePin | undefined;
     /** The account starred it. */
     starred?: boolean;
+    /** Of a sticker that can be a favorite: whether it is one, when known. */
+    sticker?: { sha256: string; favorite: boolean | null } | undefined;
     /** Also the thumbnail, the waveform and the cards, which only a screen needs. */
     mediaPreview?: boolean;
   } = {},
@@ -493,6 +495,7 @@ export function messageOutput(
           fileName: 'fileName' in media ? (media.fileName ?? null) : null,
           bytes: byteCount(media.fileLength),
           ...mediaDetails(media, viewOnce, options.mediaPreview === true),
+          ...(options.sticker ? { sticker: options.sticker } : {}),
         }
       : null,
     ...(options.mediaPreview && !viewOnce ? messageCards(content) : {}),

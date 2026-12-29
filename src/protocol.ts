@@ -11,12 +11,14 @@ import { CommandError } from './errors.js';
 import type { ForwardSource } from './forward.js';
 import {
   downloadRequest,
+  favoriteRequest,
   mediaFile,
   stickerRequest,
   stickersRequest,
 } from './media-request.js';
 import type {
   DownloadRequest,
+  FavoriteRequest,
   MediaRequest,
   StickerRequest,
   StickersRequest,
@@ -231,6 +233,7 @@ export type Command =
       duration?: PinDuration;
     } & AckWaitOption)
   | DownloadRequest
+  | FavoriteRequest
   | StickersRequest
   | {
       command: 'archive' | 'mark-read';
@@ -659,6 +662,8 @@ export function parseCommand(value: Record<string, unknown>): Command {
       return downloadRequest(value);
     case 'stickers':
       return stickersRequest(value);
+    case 'favorite-sticker':
+      return favoriteRequest(value);
     case 'pin':
       if (typeof value.value !== 'boolean')
         throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');

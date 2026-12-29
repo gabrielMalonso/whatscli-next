@@ -67,6 +67,22 @@ export function commandOf(
       },
     };
   };
+  /** The one exact message that a command acts on. */
+  const target = (): MessageSelector => {
+    const fromMe = required(values['from-me'], 'from-me');
+    if (!['true', 'false'].includes(fromMe))
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        '--from-me must be true or false',
+      );
+    return {
+      id: required(values.id, 'id'),
+      fromMe: fromMe === 'true',
+      ...(values.participant === undefined
+        ? {}
+        : { participant: required(values.participant, 'participant') }),
+    };
+  };
   switch (action) {
     case 'backup':
       only('out', 'with-media');
@@ -293,6 +309,27 @@ export function commandOf(
         ...waitAck(),
       };
       break;
+    case 'favorite-sticker':
+      only('key', 'sticker', 'jid', 'id', 'from-me', 'participant', 'remove');
+      if (
+        values.sticker !== undefined &&
+        (['jid', 'id', 'from-me', 'participant'] as const).some(
+          (name) => values[name] !== undefined,
+        )
+      )
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'Use --sticker, or a message with --jid, --id and --from-me, not both',
+        );
+      command = {
+        command: action,
+        key: key(),
+        value: !values.remove,
+        ...(values.sticker === undefined
+          ? { jid: jid(), target: target() }
+          : { sticker: required(values.sticker, 'sticker') }),
+      };
+      break;
     case 'react': {
       only(
         'jid',
@@ -304,12 +341,7 @@ export function commandOf(
         'remove',
         'wait-ack-ms',
       );
-      const fromMe = required(values['from-me'], 'from-me');
-      if (!['true', 'false'].includes(fromMe))
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          '--from-me must be true or false',
-        );
+      const reacted = target();
       if ((values.emoji === undefined) === (values.remove === undefined))
         throw new CommandError(
           'INVALID_ARGUMENT',
@@ -319,13 +351,7 @@ export function commandOf(
         command: action,
         jid: jid(),
         key: key(),
-        target: {
-          id: required(values.id, 'id'),
-          fromMe: fromMe === 'true',
-          ...(values.participant === undefined
-            ? {}
-            : { participant: required(values.participant, 'participant') }),
-        },
+        target: reacted,
         ...(values.remove
           ? { remove: true as const }
           : { emoji: required(values.emoji, 'emoji') }),

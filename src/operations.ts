@@ -55,6 +55,14 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.value === operation.value &&
         sameSelector(prior.target, operation.target)
       );
+    // The sticker of a message is found once, when the key is new.
+    case 'favorite-sticker':
+      return (
+        operation.kind === 'favorite-sticker' &&
+        prior.value === operation.value &&
+        sameSelector(prior.target, operation.target) &&
+        (prior.target !== undefined || prior.sha256 === operation.sha256)
+      );
     case 'delete-for-me':
       return (
         operation.kind === 'delete-for-me' &&
@@ -129,7 +137,8 @@ export function recorded(
   key: string,
   operation: Operation,
 ): RequestRecord | undefined {
-  recipientJid(operation.jid);
+  // A sticker taken by its hash is of no chat.
+  if (operation.jid !== undefined) recipientJid(operation.jid);
   if (!key || key.length > 200)
     throw new CommandError(
       'INVALID_ARGUMENT',
@@ -321,7 +330,9 @@ export async function perform(
     | { returned: true; message: WAMessage | undefined | void }
     | { returned: false; notSent?: NotSentError['reason'] };
   try {
-    const destination = record.route?.jid ?? record.patchJid ?? operation.jid;
+    // Empty for the one change that is of no chat.
+    const destination =
+      record.route?.jid ?? record.patchJid ?? operation.jid ?? '';
     observe?.('invoke');
     const message = await invoke(record.messageId, destination, record);
     if (

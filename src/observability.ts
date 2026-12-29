@@ -64,6 +64,7 @@ const ACTIONS = new Set([
   'edit',
   'pin',
   'star',
+  'favorite-sticker',
   'pin-message',
   'download',
   'media',

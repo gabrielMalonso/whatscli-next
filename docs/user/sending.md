@@ -84,7 +84,7 @@ node dist/src/cli.js stickers --recent --limit 20
 node dist/src/cli.js stickers --favorites
 ```
 
-It only reads: nothing of the account changes, and the CLI cannot add or remove a favorite. `--recent` is the default, and `--limit` goes up to 200. `data` has:
+It only reads: nothing of the account changes. `--recent` is the default, and `--limit` goes up to 200. `data` has:
 
 - **`list`**, **`source`** and **`items`**: `[{sha256, animated, bytes, kept, label}]`, the last one first, each file once. Every one of them can go again with `send-sticker --sticker`. `kept`: the file is on this machine; otherwise the send brings it, if WhatsApp or the phone still has it. `label` is what the sender says that it shows, or `null`. `truncated: true`: there are more than `--limit`.
 - **Recent** (`source: "messages"`): what the account sent, also from the phone, in the messages stored here. It is not WhatsApp's own list of recent stickers, and it knows nothing from before the stored history.
@@ -94,6 +94,21 @@ It only reads: nothing of the account changes, and the CLI cannot add or remove 
   - **`reason`** says why something is missing: `not-connected`, `read-failed` (a later request tries again, after 1 minute, then 10, then an hour) or `not-keeping` (the disk is [full or in trouble](#kept-media); `media off` does not hold the favorites). Otherwise it is `null`.
   - Only favorites whose file is here are in `items`. `coming` counts those still on their way, and `unavailable` those that cannot be shown: WhatsApp no longer has the file or gives no link to it, it is in Lottie or has a sound, or `media delete-all` came. It stays so until somebody adds it to the favorites again, or a message brings the file.
   - A favorite with a sound is only known by a message stored here that shows it, because the SDK does not say it. Without that message it is listed, and goes without its sound.
+
+### Adding and removing a favorite (`favorite-sticker`)
+
+```sh
+node dist/src/cli.js favorite-sticker --key 'favorite-001' --sticker SHA256
+node dist/src/cli.js favorite-sticker --key 'favorite-002' --jid '12025550101@s.whatsapp.net' --id MESSAGE_ID --from-me false
+node dist/src/cli.js favorite-sticker --key 'favorite-003' --sticker SHA256 --remove
+```
+
+It changes the favorites of WhatsApp itself, on the phone too. No message is sent, nobody is told, and no file goes up: the record points to the upload that a message or the favorite already has.
+
+- **Which sticker**: `--sticker` with a `sha256` of `stickers`, or one exact message, received or sent, named as in [`react`](#reactions-react).
+- **The answer** is the record of the request. `appStateResponse.status: "version-matched"` says that WhatsApp took it, and only then the list here changes. Anything else is uncertain: the runtime never tries again by itself, and the same key never does. When the answer was lost and WhatsApp had taken it, the next sync brings it to the list, while the record stays uncertain. After `response-received` the list here may never show it. Ask `stickers --favorites`; if it is still not as wanted, a new key is safe, because it only asks for the same state again.
+- **One that is a favorite already** can be added again: it goes to the top of the list.
+- **Refused, with nothing recorded**: `sticker-not-kept`, `not-a-sticker`, `unsupported-sticker` (Lottie or with sound), `view-once`, `sticker-link-missing` (the link, key or hash of its file is not stored) and `connection-not-open`. With `--allow-jid`, only a message of that chat can name the sticker (`recipient-not-allowed`).
 
 ## Files, contact cards, routes, and downloads
 

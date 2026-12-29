@@ -33,6 +33,8 @@ export function help(): Record<string, unknown> {
         'send-sticker':
           '--jid JID --key KEY (--file WEBP_PATH | --sticker SHA256) [--quote-id ... as in send] [--wait-ack-ms MS]',
         stickers: '[--favorites | --recent] [--limit 20]',
+        'favorite-sticker':
+          '--key KEY (--sticker SHA256 | --jid, --id ... as in react) [--remove]',
         'send-contact':
           '--jid JID --key KEY --name NAME --phone +INTERNATIONAL_DIGITS [--wait-ack-ms MS]',
         react:

@@ -174,6 +174,7 @@ export class Store {
     isStarred: (message, key) => this.stars.isStarred(message, key),
     messageReceipts: (key) => this.messageReceipts.of(key),
     heard: (message) => this.voicePlays.heard(message),
+    messageRowid: (key) => this.messageRowid(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     orphanEditRows: (jid, id) => this.stored.orphanEditRows(jid, id),
@@ -551,7 +552,7 @@ export class Store {
   invalidateChatState(
     key: string,
     operation: Operation,
-    half = operation.jid,
+    half = operation.jid ?? '',
   ): void {
     if (isSendOperation(operation)) {
       // Neither is a message: the acknowledgment unarchives nothing.
@@ -654,6 +655,8 @@ export class Store {
       key: request.key,
       ...request.appStateResponse,
     });
+    // The notice of the patch itself changes the list, with the link it carries.
+    if (request.operation.kind === 'favorite-sticker') return;
     const jid = request.patchJid ?? request.operation.jid;
     if (
       request.operation.kind === 'mark-read' &&
@@ -1763,7 +1766,7 @@ export class Store {
       this.ownSendActivity.stored(jid, id);
   }
 
-  private statement(sql: string): StatementSync {
+  statement(sql: string): StatementSync {
     let statement = this.statements.get(sql);
     if (!statement) {
       statement = this.db.prepare(sql);
@@ -2120,7 +2123,7 @@ export class Store {
       this.establishRouteChat(
         request.key,
         messageId,
-        request.operation.jid,
+        request.operation.jid!,
         request.route,
       );
     this.unarchiveForOwnSend(request.key, destination, messageId);

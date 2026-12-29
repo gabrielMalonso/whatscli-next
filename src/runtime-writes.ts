@@ -211,17 +211,19 @@ export function chatWrites({
     };
     return { quote, prepare };
   }
-  function validateTarget(named: string, sending = false): void {
+  /** Without a chat, only that the runtime may change something outside of one. */
+  function validateTarget(named: string | undefined, sending = false): void {
     checkTarget(named, sending);
     connected();
   }
-  function checkTarget(named: string, sending: boolean): void {
+  function checkTarget(named: string | undefined, sending: boolean): void {
     if ((requireAllowedJid || allowedJid !== undefined) && named !== allowedJid)
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Mutation requires the exact --test-jid / allowed recipient JID',
         { details: { reason: 'recipient-not-allowed' } },
       );
+    if (named === undefined) return;
     // A send goes by the exact JID named. A mark needs the person's conversation,
     // which can be under the other JID.
     const jid = sending ? named : store.activeHalf(named);
@@ -390,6 +392,7 @@ export function chatWrites({
       }
       case 'react':
       case 'star':
+      case 'favorite-sticker':
       case 'pin-message':
       case 'delete':
       case 'edit':

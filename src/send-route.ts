@@ -46,10 +46,15 @@ export function unprovenRoute(
  * leaves the route `unproven`, on the PN.
  */
 export function peerRecipientAttributes(
-  operationJid: string,
+  operationJid: string | undefined,
   route: SendRoute | undefined,
 ): { additionalAttributes: { peer_recipient_pn: string } } | undefined {
-  if (route?.status !== 'proven' || !isPn(operationJid) || !isLid(route.jid))
+  if (
+    route?.status !== 'proven' ||
+    !operationJid ||
+    !isPn(operationJid) ||
+    !isLid(route.jid)
+  )
     return;
   return { additionalAttributes: { peer_recipient_pn: operationJid } };
 }

@@ -66,6 +66,13 @@ export type StickersRequest = {
   limit: number;
 };
 
+/** A sticker by the SHA-256 of its file, or by a message that shows it. */
+export type FavoriteRequest = {
+  command: 'favorite-sticker';
+  key: string;
+  value: boolean;
+} & ({ sticker: string } | { jid: string; target: MessageSelector });
+
 const mediaTypes: Record<MediaKind, RegExp> = {
   image: /^image\/(jpeg|png)$/,
   video: /^video\/mp4$/,
@@ -207,6 +214,30 @@ export function stickersRequest(
     command: 'stickers',
     list,
     limit: integer(value.limit ?? 20, 1, 200),
+  };
+}
+
+export function favoriteRequest(
+  value: Record<string, unknown>,
+): FavoriteRequest {
+  if (typeof value.value !== 'boolean')
+    throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
+  const named = [value.jid, value.target].filter((one) => one !== undefined);
+  if (named.length !== (value.sticker === undefined ? 2 : 0))
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'Use sticker, or jid with target, not both',
+    );
+  return {
+    command: 'favorite-sticker',
+    key: string(value.key, 'key'),
+    value: value.value,
+    ...(value.sticker === undefined
+      ? {
+          jid: recipientJid(string(value.jid, 'jid')),
+          target: exactMessage(value.target, 'target'),
+        }
+      : { sticker: hashOf(value.sticker, 'sticker') }),
   };
 }
 

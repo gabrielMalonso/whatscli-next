@@ -108,6 +108,13 @@ export function appStateEvidence({
           if (!sent.accepted) store.recordAppStateResponse(response);
           else if (response.status === 'version-matched')
             sent.accepted(response);
+          // WhatsApp never sends back what this device changed.
+          const favorite = favoriteStickerAction({
+            index: patch.index,
+            syncAction: { value: patch.syncAction },
+          });
+          if (favorite && response.status === 'version-matched')
+            noteFavorites(store, [favorite], version);
         }),
       );
       return;

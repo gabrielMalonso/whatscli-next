@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   encodeSyncdPatch,
   generateWAMessage,
+  initAuthCreds,
   newLTHashState,
   proto,
 } from 'baileys';
@@ -25,6 +26,7 @@ import type { Command } from '../../src/protocol.js';
 import { createRuntime } from '../../src/runtime.js';
 import type { FavoriteStickers } from '../../src/favorite-stickers.js';
 import { Store } from '../../src/store.js';
+import { appStateSeam, patchReply } from './app-state.js';
 import { encrypted, mediaKey } from './media-files.js';
 
 export const jid = '12025550101@s.whatsapp.net';
@@ -147,6 +149,7 @@ export function stickerRuntime(
     files?: Record<string, Buffer | number | Promise<Buffer | number>>;
     server?: Collection;
     connect?: boolean;
+    allowedJid?: string;
   } = {},
 ) {
   const directory =
@@ -156,11 +159,16 @@ export function stickerRuntime(
   const seed = new Store(directory);
   for (const [id, key] of Object.entries(server.keys))
     seed.set('app-state-sync-key', id, key);
+  const creds = initAuthCreds();
+  creds.me = { id: '12025550199:39@s.whatsapp.net' };
+  if (!options.directory) seed.set('auth', 'creds', creds);
   seed.close();
   const asked: string[] = [];
   const queries: BinaryNode[] = [];
   const sent: proto.IMessage[] = [];
   const reuploads: string[] = [];
+  const patches: WAPatchCreate[] = [];
+  const appState = appStateSeam();
   const state = {
     now: NOW,
     free: 100 * 1024 ** 3,
@@ -171,6 +179,8 @@ export function stickerRuntime(
     change: (snapshot: proto.SyncdSnapshot) => snapshot,
     changePatch: (patch: proto.SyncdPatch) => patch,
     hold: undefined as Promise<void> | undefined,
+    /** What becomes of an own change, instead of WhatsApp taking it. */
+    patched: undefined as ((patch: WAPatchCreate) => unknown) | undefined,
   };
   let blob = Buffer.alloc(0);
   const realFetch = globalThis.fetch;
@@ -258,6 +268,7 @@ export function stickerRuntime(
     {
       dataDir: directory,
       connect: options.connect ?? true,
+      ...(options.allowedJid ? { allowedJid: options.allowedJid } : {}),
       keepMedia: {
         now: () => state.now,
         freeBytes: () => state.free,
@@ -274,10 +285,17 @@ export function stickerRuntime(
     },
     (config) => {
       notice = config.onAppState;
+      appState.connect(config);
       return {
         ev: events,
         ws: { isClosed: true },
         query,
+        appPatch: async (patch: WAPatchCreate) => {
+          patches.push(patch);
+          if (state.patched) return state.patched(patch);
+          await server.add(patch);
+          appState.reply(patch, server.version, patchReply(server.version));
+        },
         getMediaHost: () => 'mmg.whatsapp.net',
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
@@ -337,6 +355,9 @@ export function stickerRuntime(
     queries,
     sent,
     reuploads,
+    patches,
+    /** An answer of WhatsApp to an own change. */
+    answer: appState.reply,
     events,
     live,
     execute: (command: Command) => live.execute(command),

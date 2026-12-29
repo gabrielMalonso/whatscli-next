@@ -68,7 +68,8 @@ export type Attempt = {
   at: number;
   key: string;
   kind: RequestRecord['operation']['kind'];
-  jid: string;
+  /** None of a sticker that was named by its hash. */
+  jid?: string;
   messageId: string | null;
 };
 /** Text left unsent, and whether both JIDs of a person were one chat then. */
