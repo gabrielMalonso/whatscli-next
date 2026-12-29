@@ -12,6 +12,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-cli-reads.ts`: the reads this CLI asks for: the range one covers, its acceptance by the server, and what ends it.
 - `store-unread.ts`, `store-unread-journal.ts`: the number of unread messages, and what an older build's journal says about it.
 - `store-own-send.ts`: the activity of this CLI's own sends.
+- `voice-plays.ts`: which received voice messages the account played.
 - `store-stars.ts`: the messages the account starred.
 - `store-chat-pins.ts`: which chats the account pinned.
 - `store-message-pins.ts`: the messages pinned in each chat.
@@ -40,6 +41,7 @@ The classes in these files receive only the functions they need, never the `Stor
 - **Activity of own sends** (`src/store-own-send.ts`): applied when the accepted message is stored, or when the evidence arrives after it. `group-send-receipt/<jid> <id>` keeps a group receipt that came before the SDK's return; the entry stays if the send then fails. Evidence older than the chat's deletion moves nothing. Nor does a send to a chat that has no row yet: the chat stays without activity until its next message. A deletion by a build that did not store `chat-deleted-through` is not known to the fill. `OwnSendActivity.fill` applies it once, at start and after the unread seed, to sends older builds left with recorded acceptance or a journaled `participant-receipts` entry. It only raises activity, journals `own-send-activity-filled` `{sends, chats}` or `own-send-activity-fill-failed`, and does not keep the earlier values.
 - **`group_receipts(jid, id, person, read)`** (`src/message-receipts.ts`): one row for each person seen to receive an own group message; `read` never goes back to `0`. It has no names and no times. Receipts journaled by older builds are not brought in, and neither are those inside a history snapshot.
 - **`direct_receipts(jid, id, delivered_at, read_at, played_at)`** (`src/message-receipts.ts`): the first time of each receipt of an own message in a direct chat, in milliseconds, under the JID the receipt came with, taken before the SDK's buffer, which keeps only the last one. The message is found under either JID of a proven person. What older builds journaled and what a history snapshot carries are not brought in either.
+- **`voice-play/<jid> <id>`** (`src/voice-plays.ts`, in `values_store`): `true` once the account played a voice message; before that, the watch under which it was known as not played. Older builds ignore it, so there is no migration ([rules](read-unread.md#voice-messages-the-account-played)).
 - **`events` `diagnostic` journal**: one `{issue, scope?}` row per issue occurrence since the first build (`scope` is a fixed label: `conversation`, `status` or `other`; never a JID). At startup the runtime fills the first time and total of codes the `probe/issue-log` value recorded before it kept timing, and loads the last 24 hours for `last24h`.
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.

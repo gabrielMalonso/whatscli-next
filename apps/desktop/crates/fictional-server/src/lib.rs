@@ -258,6 +258,16 @@ impl World {
         let chat = world.chats.last_mut().expect("just added");
         chat.unread = Some(false);
         chat.archived = Some(false);
+        // Most people have their answer: there the account wrote last. The samples stay whole.
+        let samples = pn(base + 23);
+        for chat in &mut world.chats {
+            let read = chat.unread == Some(false) && chat.archived != Some(true);
+            let person = !chat.jid.ends_with("@g.us") && chat.jid != samples;
+            let own = chat.messages.iter().position(|row| row["fromMe"] == true);
+            if let Some(own) = own.filter(|_| read && person) {
+                chat.messages.drain(..own);
+            }
+        }
         world.log("connection", json!({ "connection": "open" }));
         // Sent by an agent: an old message, and one that is the last of its chat.
         for (person, index) in [(2, 1), (3, 4)] {

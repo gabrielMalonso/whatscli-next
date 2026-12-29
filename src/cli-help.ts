@@ -15,7 +15,7 @@ export function help(): Record<string, unknown> {
         'pair qr': '',
         'pair code': '--phone INTERNATIONAL_DIGITS',
         chats:
-          '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--with-messages] [--kind all|direct,group,broadcast,other] [--include contact,last-message] [--limit 100] [--offset 0] [--max-text N]',
+          '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--with-messages] [--kind all|direct,group,broadcast,other] [--include contact,last-message[-text]] [--limit 100] [--offset 0] [--max-text N]',
         chat: '--jid JID',
         resolve: '--phone +INTERNATIONAL_DIGITS',
         contact: '--jid PN_OR_LID_JID',
@@ -63,7 +63,7 @@ export function help(): Record<string, unknown> {
       nextField:
         'details.next / data.next: command to run next, after the program and --account/--data-dir (plus --expect-account, except on start); fill any <placeholder> with one shell word. For start, keep the options it last ran with (--allow-jid, --offline).',
       maxTextOption:
-        '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); truncates text and quote text to N chars with textTruncated: true.',
+        '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); cuts text and quotes to N chars with textTruncated: true.',
       linkedPeerField:
         'linkedPeer (on chat/messages/incoming): the other half of a proven person, already included in the answer.',
       helpOption: '--help | -h',

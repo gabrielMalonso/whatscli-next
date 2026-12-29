@@ -4,6 +4,7 @@ import {
   chooseAccount,
   inConversation,
   openChat,
+  search,
   seesLast,
   wordsOf,
 } from './support/conversation.ts';
@@ -56,7 +57,11 @@ scenario(
     await account.receive('Dona', 'Cheguei');
     await account.receive('Clube', 'Reunião hoje');
     await page.see('Reunião hoje');
-    await stands(page, ['Capitão Cenoura', 'Dona Marmota', 'Clube do Balão']);
+    await stands(page, [
+      'Capitão Cenoura',
+      'Dona Marmota',
+      'Astronauta Pipoca',
+    ]);
 
     await choose(page, 'Clube do Balão', 'Fixar conversa');
     await stands(page, ['Clube do Balão', 'Capitão Cenoura', 'Dona Marmota']);
@@ -98,9 +103,9 @@ scenario(
     await page.see(`${first.name}: Conversa fixada`);
     await choose(page, `${vera} .*${second.name}$`, 'Fixar conversa');
     await page.see(`${second.name}: Conversa fixada`);
-    await first.receive('Clube', 'Reunião hoje');
+    await first.receive('Astronauta', 'Reunião hoje');
     await page.see('Reunião hoje');
-    await stands(page, [vera, vera, 'Clube do Balão']);
+    await stands(page, [vera, vera, 'Astronauta Pipoca']);
     const whose = await page.run(() =>
       [...document.querySelectorAll('[role=option]')]
         .slice(0, 2)
@@ -243,7 +248,8 @@ scenario(
     assert.deepEqual(notices, ['Você fixou uma mensagem.']);
 
     await chooseAccount(page, 'Todas as contas');
-    // Each account has a chat of that name.
+    // Each account has a chat of that name, below the ones that wait.
+    await search(page, 'Clube do Balão');
     await page.click('option', club);
     await inConversation(page, 'Clube do Balão');
     await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');

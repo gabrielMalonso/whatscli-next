@@ -44,6 +44,7 @@ import type { KeeperIO } from './media-keeper.js';
 import { MediaService } from './media-service.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
+import { FOLLOWS_PLAYS } from './voice-plays.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
 import { protocolTag } from './frame-census.js';
@@ -106,6 +107,7 @@ export function createRuntime(
     store.event('accepted-archives-repair-failed', {});
   }
   const auth = sqliteAuth(store);
+  store.voicePlays.device = () => auth.state.creds.me?.id;
   try {
     store.repairOwnReadReceipts(auth.state.creds.me);
   } catch {
@@ -419,6 +421,7 @@ export function createRuntime(
     connection = 'close';
     try {
       store.event('connection', {
+        ...FOLLOWS_PLAYS,
         connection,
         receivedPendingNotifications,
         disconnectCode: null,
@@ -709,6 +712,7 @@ export function createRuntime(
         }
         if (update.connection) connection = update.connection;
         store.event('connection', {
+          ...FOLLOWS_PLAYS,
           connection,
           receivedPendingNotifications,
           disconnectCode: disconnectCode(update.lastDisconnect?.error) ?? null,
