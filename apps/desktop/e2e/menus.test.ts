@@ -133,3 +133,71 @@ scenario(
   },
   { actions: ['send', 'delete'] },
 );
+
+scenario(
+  'a message is edited in a window that shows it, and changes only when WhatsApp accepts',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await account.receive('Capitão', 'Que horas?');
+    await seesLast(page, 'Que horas?');
+    const hers = await messageWith(page, 'Que horas?');
+    await page.rightClick(hers);
+    await page.find('menuitem', 'Apagar');
+    assert.deepEqual(await page.all('menuitem', 'Editar'), []);
+    await page.press('Escape');
+
+    await page.click('textbox', 'Mensagem');
+    await page.type('As cinco');
+    await page.press('Enter');
+    await seesLast(page, 'As cinco');
+    await until('the message to be delivered', async () => {
+      const row = await lastRow(page);
+      return row?.tick === 'Entregue';
+    });
+    const open = async () => {
+      await page.rightClick(await messageWith(page, 'As cinco'));
+      await page.click('menuitem', 'Editar');
+      return page.find('dialog', 'Editar mensagem');
+    };
+    const edits = () =>
+      account.actions
+        .filter(({ command }) => command === 'edit')
+        .map(({ jid, text }) => [jid, text]);
+
+    // The text is there with the keyboard at its end. Esc leaves without saving.
+    const dialog = await open();
+    assert.ok(await page.sees('As cinco', dialog));
+    await page.type(' e meia');
+    await page.press('Escape');
+    await page.gone('dialog', 'Editar mensagem');
+    assert.deepEqual(edits(), []);
+
+    const release = account.holdAnswersTo('edit');
+    await open();
+    await page.type(' em ponto');
+    await page.press('Enter');
+    await page.gone('dialog', 'Editar mensagem');
+    await page.see('Editando…');
+    await seesLast(page, 'As cinco');
+    release();
+    await seesLast(page, 'As cinco em ponto');
+    await page.see('Editada');
+    assert.deepEqual(edits(), [
+      ['12025550103@s.whatsapp.net', 'As cinco em ponto'],
+    ]);
+    // The box of the conversation has the keyboard again, and it is empty.
+    await page.type('Até');
+    const box = await page.find('textbox', 'Mensagem');
+    assert.equal(
+      await page.run(
+        (box) => (box as HTMLTextAreaElement).value,
+        box as unknown,
+      ),
+      'Até',
+    );
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['send', 'edit'] },
+);

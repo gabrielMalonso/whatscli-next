@@ -48,7 +48,11 @@
     font-size: var(--font-size-small);
     white-space: nowrap;
   }
+}
 
+/* The text box, here and where a message is edited. */
+.composer,
+.editing {
   .writing {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

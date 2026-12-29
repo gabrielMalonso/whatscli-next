@@ -11,10 +11,12 @@ import { explain, refusalOf } from './refusals.ts';
 
 /** The emoji WhatsApp offers first, in the form phones send. */
 export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
-/** How long the runtime waits for WhatsApp to accept a reaction or a deletion before it answers. */
+/** How long the runtime waits for WhatsApp to accept a change to a message before it answers. */
 const ackMs = 5000;
 /** Later, the devices of the others can ignore it, so the runtime refuses. */
 const deletionMs = 2 * 24 * 60 * 60 * 1000;
+/** As on every device of WhatsApp, which ignores a later one. */
+const editionMs = 15 * 60 * 1000;
 const confirmedMs = 2500;
 
 /** Content that acts on another message, or that nobody reads as one. */
@@ -86,7 +88,30 @@ export function deletable(
   );
 }
 
+const written = new Set(['conversation', 'extendedTextMessage']);
+const captioned = new Set(['imageMessage', 'videoMessage']);
+
+/** The exact selector of an own text or caption that WhatsApp still lets change, else null. */
+export function editable(
+  message: Message,
+  chat: ChatAddress,
+  now = Date.now(),
+): Selector | null {
+  const { fromMe, text, forwarded, timestamp, media } = message;
+  const type = message.contentType ?? '';
+  return fromMe &&
+    text &&
+    !forwarded &&
+    (written.has(type) || (captioned.has(type) && !media?.viewOnce)) &&
+    timestamp &&
+    now - timestamp * 1000 <= editionMs
+    ? reactable(message, chat)
+    : null;
+}
+
 export type Mark = 'archive' | 'mark-read';
+/** What is being done to a message, in the words that show in it. */
+export type Change = 'Apagando…' | 'Editando…';
 
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
@@ -95,8 +120,13 @@ export class Doing {
   private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
-  /** The messages being deleted, by their key. */
-  private deletions: ReadonlySet<string> = new Set();
+  /** The messages being deleted or edited, by their key. */
+  private changes: ReadonlyMap<string, Change> = new Map();
+  /** The new text of an edit that did not surely go, and the one it was for, by message. */
+  private readonly drafts = new Map<
+    string,
+    { text: string; over: string | null }
+  >();
   private readonly marking = new Set<string>();
   private said: { readonly text: string } | null = null;
   private busy: string | null = null;
@@ -117,7 +147,12 @@ export class Doing {
 
   /** The same map until something changes. */
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
-  readonly deleting = (): ReadonlySet<string> => this.deletions;
+  readonly changing = (): ReadonlyMap<string, Change> => this.changes;
+  /** What was written for a message that still has its old text, to go on from there. */
+  unsaved({ key, text }: Message): string | null {
+    const draft = this.drafts.get(key);
+    return draft?.over === text ? draft!.text : null;
+  }
   /** What was just done, which passes by itself, or what is being done. */
   readonly word = (): string | null => this.said?.text ?? this.busy;
   /** What was refused or not confirmed. Each stays until the owner closes them. */
@@ -169,7 +204,8 @@ export class Doing {
       const refusal = refusalOf(error);
       // The request is right, so a runtime that finds it wrong does not know it yet.
       const old =
-        command.command === 'delete' && refusal?.code === 'INVALID_ARGUMENT';
+        (command.command === 'delete' || command.command === 'edit') &&
+        refusal?.code === 'INVALID_ARGUMENT';
       const why =
         refusal &&
         explain(
@@ -181,6 +217,15 @@ export class Doing {
       this.warn(why ? `Não deu para ${verb}: ${why}` : unconfirmed);
       return null;
     }
+  }
+
+  private setChange(keys: readonly string[], change: Change | null): void {
+    const changes = new Map(this.changes);
+    for (const key of keys)
+      if (change) changes.set(key, change);
+      else changes.delete(key);
+    this.changes = changes;
+    this.changed();
   }
 
   private setReaction(key: string, emoji: string | null | undefined): void {
@@ -244,13 +289,12 @@ export class Doing {
     if (!online)
       return this.warn('Não deu para apagar: sem conexão com o WhatsApp.');
     const mine = messages.filter(
-      ({ message }) => !this.deletions.has(message.key),
+      ({ message }) => !this.changes.has(message.key),
     );
-    this.deletions = new Set([
-      ...this.deletions,
-      ...mine.map(({ message }) => message.key),
-    ]);
-    this.changed();
+    this.setChange(
+      mine.map(({ message }) => message.key),
+      'Apagando…',
+    );
     const unconfirmed = 'Sem confirmação ao apagar. Confira no celular.';
     for (const { message, target } of mine) {
       const { key, jid } = message;
@@ -272,11 +316,44 @@ export class Doing {
           : fields(answer?.appStateResponse)?.status === 'version-matched';
       if (answer && !accepted) this.warn(unconfirmed);
       await reread();
-      this.deletions = new Set(
-        [...this.deletions].filter((one) => one !== key),
-      );
-      this.changed();
+      this.setChange([key], null);
     }
+  }
+
+  /**
+   * Puts another text in an own message, asked once. The message keeps its old text, with a mark,
+   * until the runtime reports the new one, which `reread` waits for.
+   */
+  async edit(
+    message: Message,
+    target: Selector,
+    text: string,
+    online: boolean,
+    reread: () => Promise<void>,
+  ): Promise<void> {
+    const { key, jid } = message;
+    if (this.changes.has(key)) return;
+    this.drafts.set(key, { text, over: message.text });
+    if (!online)
+      return this.warn('Não deu para editar: sem conexão com o WhatsApp.');
+    this.setChange([key], 'Editando…');
+    const unconfirmed = 'Sem confirmação ao editar. Confira no celular.';
+    const answer = await this.ask(
+      {
+        command: 'edit',
+        key: newKey(),
+        jid,
+        target,
+        text,
+        waitAckMs: ackMs,
+      },
+      'editar',
+      unconfirmed,
+    );
+    if (answer?.acceptance === 'server-ack') this.drafts.delete(key);
+    else if (answer) this.warn(unconfirmed);
+    await reread();
+    this.setChange([key], null);
   }
 
   /**

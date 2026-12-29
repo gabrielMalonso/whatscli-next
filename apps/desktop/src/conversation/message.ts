@@ -66,6 +66,9 @@ export type Message = {
    * did, nor how many there are.
    */
   receipts: { delivered: number; read: number } | null;
+  forwarded: boolean;
+  /** The text came from an edit. Without the mark, nobody knows. */
+  edited: boolean;
   /** The runtime has this edit but not the original message. */
   edit: boolean;
   quote: Quote | null;
@@ -142,6 +145,8 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       stubType: number(row.stubType),
       status: number(row.status),
       receipts: receiptsOf(row.receipts),
+      forwarded: row.forwarded === true,
+      edited: row.edited === true || fields(row.editOf) !== null,
       edit: fields(row.editOf) !== null,
       quote: quoteOf(row.quote),
       cards: list(fields(row.contacts)?.cards).flatMap(

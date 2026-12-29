@@ -59,6 +59,7 @@ impl World {
             Some("react") => self.react(request),
             Some("forward") => self.forward(request),
             Some("delete") => self.delete_asked(request),
+            Some("edit") => self.edit_asked(request),
             _ => self.mark(request),
         }
     }
@@ -221,6 +222,66 @@ impl World {
             } else {
                 record["appStateResponse"] = json!({ "status": "version-matched" });
             }
+            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
+        }
+        self.reply_with(request, record)
+    }
+
+    /// Changes the text or the caption of an own message, which shows it once accepted.
+    fn edit_asked(&mut self, request: &Value) -> Option<Value> {
+        if let Some((code, reason)) = self.refusal(request) {
+            return refuse(request, code, &reason);
+        }
+        let (jid, target) = (&request["jid"], &request["target"]);
+        let named = jid.as_str().unwrap_or_default();
+        if named.ends_with("@s.whatsapp.net") && self.peer(named).is_some() {
+            return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
+        }
+        let certain = self.mood != Mood::Uncertain;
+        let found = self
+            .chats
+            .iter_mut()
+            .filter(|chat| *jid == chat.jid.as_str())
+            .flat_map(|chat| &mut chat.messages)
+            .find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"]);
+        let Some(row) = found.filter(|row| row["deletion"]["source"].is_null()) else {
+            return refuse(request, "PRECONDITION_FAILED", &Value::Null);
+        };
+        let age = now().saturating_sub(row["timestamp"].as_u64().unwrap_or(0));
+        let kinds = [
+            "conversation",
+            "extendedTextMessage",
+            "imageMessage",
+            "videoMessage",
+        ];
+        let kind = row["contentType"].as_str().unwrap_or_default();
+        let reason = if row["fromMe"] != true {
+            Some("not-own-message")
+        } else if !kinds.contains(&kind)
+            || row["text"].as_str().is_none_or(str::is_empty)
+            || row["media"]["viewOnce"] == true
+        {
+            Some("not-editable")
+        } else if row["forwarded"] == true {
+            Some("forwarded-message")
+        } else if row["text"] == request["text"] {
+            Some("same-text")
+        } else if age > 15 * 60 {
+            Some("too-old-to-edit")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return refuse(request, "PRECONDITION_FAILED", &json!(reason));
+        }
+        if certain {
+            row["text"] = request["text"].clone();
+            row["edited"] = json!(true);
+        }
+        let operation = json!({ "kind": "edit", "jid": jid, "text": request["text"] });
+        let mut record = self.record(request, &operation, None);
+        if certain {
+            record["acceptance"] = json!("server-ack");
             self.log("operation-sdk-returned", json!({ "key": request["key"] }));
         }
         self.reply_with(request, record)
