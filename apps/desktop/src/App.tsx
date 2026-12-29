@@ -38,7 +38,7 @@ function describe({
     case 'offline':
       return ['Desconectada', 'bad', 'close'];
     case 'wrong-account':
-      return ['Conta errada', 'bad', 'alert'];
+      return ['Conta errada', 'bad', 'blocked'];
   }
 }
 
@@ -71,12 +71,12 @@ function Account({
     <button
       type="button"
       className="account"
+      // Also its name: what is drawn inside is hidden, so nothing is said twice.
       title={words}
-      aria-label={words}
       aria-current={current}
       onClick={onChoose}
     >
-      <span className="tile">
+      <span className="tile" aria-hidden="true">
         {initials(account.name) || account.account.slice(-2)}
         {count && <span className="unread">{count[0]}</span>}
         <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>

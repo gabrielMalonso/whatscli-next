@@ -32,7 +32,7 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 ## The accounts
 
-They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp or holds another account, and a cross when the runtime does not answer. Pointing at one shows its whole name and says the same in words.
+They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. Pointing at one shows its whole name and says the same in words.
 
 ## The chat list
 

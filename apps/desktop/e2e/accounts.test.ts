@@ -4,6 +4,7 @@ import {
   openChat,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
 
 scenario(
   'an account without a runtime says why, and the others go on',
@@ -14,8 +15,20 @@ scenario(
     await page.find('button', new RegExp(`^${second.name}, Conectada`));
 
     await second.order('offline');
-    await page.find('button', /^Oficina Exemplo, Sem WhatsApp/);
+    const offline = await page.find('button', /^Oficina Exemplo, Sem WhatsApp/);
+    // What is drawn is not what a screen reader hears, so both are looked at.
+    const drawn = () =>
+      page.run((button) => {
+        const { textContent } = button as unknown as HTMLElement;
+        const sign = (button as unknown as HTMLElement).querySelector('svg');
+        return [textContent, sign !== null];
+      }, offline);
+    await until('the number and the sign', async () => {
+      const [text, sign] = await drawn();
+      return text === 'OE3' && sign;
+    });
     await second.order('online');
+    await until('no sign', async () => (await drawn())[1] === false);
 
     await chooseAccount(page, world.stopped);
     await page.see('A pasta da conta existe, mas o runtime está parado.');

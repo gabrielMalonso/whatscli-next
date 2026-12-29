@@ -63,6 +63,11 @@ strong {
   scrollbar-width: none;
 }
 
+/* For a WebKit that does not know `scrollbar-width`. */
+.accounts::-webkit-scrollbar {
+  display: none;
+}
+
 .account {
   display: grid;
   flex: none;
@@ -93,6 +98,8 @@ strong {
   width: var(--control);
   height: var(--control);
   border-radius: var(--radius-full);
+  /* The initials stand a little lower, so that the number does not cover an accent. */
+  padding-top: calc(var(--space) / 2);
   background: var(--selected);
   font-weight: var(--font-weight-strong);
 }
@@ -106,7 +113,7 @@ strong {
 }
 
 .unread {
-  top: calc(var(--space) / -2);
+  top: calc(var(--space) * -0.75);
   min-width: var(--count);
   padding: 0 calc(var(--space) / 2);
   background: var(--good);
