@@ -41,8 +41,8 @@ test('only what the runtime can send again is offered', () => {
   assert.deepEqual(of(), source);
   assert.deepEqual(of({ contentType: 'extendedTextMessage' }), source);
   assert.deepEqual(of(photo), source);
+  assert.deepEqual(of({ ...photo, contentType: 'stickerMessage' }), source);
   for (const contentType of [
-    'stickerMessage',
     'lottieStickerMessage',
     'contactMessage',
     'pollCreationMessageV3',

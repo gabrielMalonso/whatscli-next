@@ -5,13 +5,14 @@ use serde_json::{Value, json};
 use crate::sending::refusal_line;
 use crate::{Mood, World, message_id};
 
-const KINDS: [&str; 6] = [
+const KINDS: [&str; 7] = [
     "conversation",
     "extendedTextMessage",
     "imageMessage",
     "videoMessage",
     "audioMessage",
     "documentMessage",
+    "stickerMessage",
 ];
 
 impl World {

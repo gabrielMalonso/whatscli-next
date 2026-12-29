@@ -42,7 +42,9 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
     if request["command"] == "events" && waits {
         return waiting::answer(&mut stream, &line, &request, world).await;
     }
-    let sends = request["command"] == "send" || request["command"] == "forward";
+    let sends = ["send", "forward", "send-sticker"]
+        .iter()
+        .any(|name| request["command"] == *name);
     let answer = if sending::is_action(&request) {
         let mood = lock().mood;
         // A sent message is listed before its answer; a reaction or mark shows once accepted.

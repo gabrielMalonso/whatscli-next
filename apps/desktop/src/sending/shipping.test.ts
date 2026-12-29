@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FileRequest, SendProgress } from '../bridge.ts';
+import type { ActionCommand, FileRequest, SendProgress } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { nameOf } from './attached.ts';
 import { filesOf, pastedFiles } from './given.ts';
@@ -27,6 +27,12 @@ function start() {
   const stopped: string[] = [];
   const consulted: string[] = [];
   const urls = new Set<string>();
+  const acted: {
+    command: ActionCommand;
+    answer: (value: unknown) => void;
+    fail: (error: unknown) => void;
+  }[] = [];
+  const kept: [string, Blob][] = [];
   const records = new Map<string, unknown>();
   const shipping = new Shipping(
     {
@@ -34,6 +40,9 @@ function start() {
         new Promise((answer, fail) =>
           asked.push({ request, blob, progress, answer, fail }),
         ),
+      act: (_account, command) =>
+        new Promise((answer, fail) => acted.push({ command, answer, fail })),
+      stuck: { keep: (id, blob) => kept.push([id, blob]) },
       stop: (ticket) => stopped.push(ticket),
       giveBack: (_account, { text }) => givenBack.push(text),
       call: (_account, command) => {
@@ -76,7 +85,17 @@ function start() {
     '12025550100',
     () => 1_000_000,
   );
-  return { shipping, asked, givenBack, stopped, consulted, urls, records };
+  return {
+    shipping,
+    asked,
+    acted,
+    kept,
+    givenBack,
+    stopped,
+    consulted,
+    urls,
+    records,
+  };
 }
 
 const photo = (name = 'praia.jpg') =>
@@ -554,6 +573,7 @@ test('a voice message holds the closing until it left or was thrown away', async
   const shippings = new Shippings(
     {
       ship: () => new Promise((_, reject) => (fail = reject)),
+      act: () => Promise.resolve(null),
       stop: () => {},
       call: () => Promise.resolve(null),
       giveBack: () => {},
@@ -579,4 +599,67 @@ test('a voice message holds the closing until it left or was thrown away', async
   assert.ok(!shipping.refusedVoice([other]));
   shipping.discard(shipping.outbox()[0]!.key);
   assert.deepEqual([held, shippings.holds()], [[true, false], false]);
+});
+
+const sticker = {
+  sha256: 'a'.repeat(64),
+  blob: new Blob(['RIFF'], { type: 'image/webp' }),
+};
+
+test('a sticker goes by its name alone, once, as an answer, and its message keeps the picture', async () => {
+  const { shipping, asked, acted, kept, stopped, urls } = start();
+  const quoted = { key: 'q', jid: other } as Message;
+  const selector = { id: 'Q', fromMe: false };
+  const key = shipping.stick(chat, false, sticker, {
+    message: quoted,
+    selector,
+  });
+  const [{ command, answer }] = acted as [(typeof acted)[0]];
+  assert.deepEqual(command, {
+    command: 'send-sticker',
+    key,
+    // Where what it answers is stored.
+    jid: other,
+    sticker: sticker.sha256,
+    quote: selector,
+  });
+  assert.equal(shipping.find(key)!.state, 'sending');
+  // It left already: there is nothing to give up.
+  shipping.cancel(key);
+  assert.deepEqual(stopped, []);
+  answer({ messageId: 'M', attempt: 'sdk-returned' });
+  await settled();
+  assert.equal(shipping.find(key)!.state, 'sent');
+  assert.deepEqual(kept, [['M', sticker.blob]]);
+  shipping.listed(
+    [other],
+    [{ id: 'M', fromMe: true, timestamp: 1000 } as Message],
+    () => undefined,
+  );
+  assert.equal(shipping.find(key), null);
+  assert.equal(urls.size, 0);
+  assert.deepEqual([asked.length, acted.length], [0, 1]);
+});
+
+test('a sticker without an answer is never sent again, and a refused one only on a click', async () => {
+  const { shipping, acted, consulted } = start();
+  const key = shipping.stick(chat, false, sticker, null);
+  acted[0]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await settled();
+  assert.equal(shipping.find(key)!.state, 'uncertain');
+  shipping.retry(key);
+  assert.deepEqual([acted.length, consulted], [1, [key]]);
+
+  const second = shipping.stick(chat, false, sticker, null);
+  acted[1]!.fail({ code: 'STICKERS_OUTDATED', sent: 'no' });
+  await settled();
+  assert.equal(
+    shipping.find(second)!.refusal,
+    'atualize o runtime desta conta para enviar figurinhas.',
+  );
+  shipping.retry(second);
+  await settled();
+  const [, , again] = acted;
+  assert.equal(again!.command.command, 'send-sticker');
+  assert.notEqual(again!.command.key, second);
 });

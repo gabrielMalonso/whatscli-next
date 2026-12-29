@@ -8,10 +8,17 @@ import type { Film, Picture } from './picture.ts';
 const largest = 64 * 1024 * 1024;
 
 /** One file that the person chose, as it would go. */
-export type Attached = {
+export type Attached = Filed &
+  (
+    | { readonly kind: FileRequest['kind'] }
+    /** The runtime has its file, by this SHA-256, and only its name leaves. */
+    | { readonly kind: 'sticker'; readonly sha256: string }
+  );
+type Chosen = Extract<Attached, { kind: FileRequest['kind'] }>;
+
+type Filed = {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'image' | 'video' | 'audio' | 'document';
   readonly mimetype: string;
   /** What goes: the photo drawn again, or the file itself, read only when its turn comes. */
   readonly blob: Blob;
@@ -178,13 +185,33 @@ export const spoken = ({ blob, seconds, waveform }: Voice): Attached => ({
   place: false,
 });
 
+/** A sticker of the account, already here to be seen. */
+export const stuck = (
+  sha256: string,
+  blob: Blob,
+  toUrl: Camera['toUrl'],
+): Attached => ({
+  id: crypto.randomUUID(),
+  name: 'Figurinha',
+  kind: 'sticker',
+  sha256,
+  mimetype: blob.type,
+  blob,
+  seconds: null,
+  // The runtime knows its measures.
+  picture: { url: toUrl(blob), width: 0, height: 0, thumbnail: '' },
+  voice: null,
+  note: null,
+  place: false,
+});
+
 /** As a message with it has it. */
 export const mediaOf = (file: Attached): MediaInfo => ({
   mimetype: file.mimetype,
   fileName: file.name,
   bytes: file.blob.size,
-  width: file.picture?.width ?? null,
-  height: file.picture?.height ?? null,
+  width: file.picture?.width || null,
+  height: file.picture?.height || null,
   seconds: file.seconds,
   pages: null,
   voice: file.voice !== null,
@@ -199,7 +226,7 @@ export const takesText = ({ kind }: Attached): boolean => kind !== 'audio';
 
 /** What the Rust side needs to know, which the bytes do not say. */
 export const describe = (
-  { kind, name, mimetype, picture, seconds, voice }: Attached,
+  { kind, name, mimetype, picture, seconds, voice }: Chosen,
   caption: string,
 ): Omit<FileRequest, 'key' | 'jid'> => ({
   kind,

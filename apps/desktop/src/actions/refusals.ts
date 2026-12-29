@@ -44,6 +44,8 @@ const refusals: Record<string, string> = {
   'group-not-verified':
     'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
   'not-forwardable': 'esta mensagem não pode ser encaminhada.',
+  'sticker-not-kept': 'esta figurinha não está mais guardada aqui.',
+  STICKERS_OUTDATED: 'atualize o runtime desta conta para enviar figurinhas.',
   'view-once': 'esta mensagem só pode ser vista uma vez, no celular.',
   'source-changed': 'a mensagem mudou enquanto era preparada.',
   'media-not-brought': 'o arquivo não pôde ser baixado.',

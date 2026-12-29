@@ -102,6 +102,16 @@ export function ShipmentBody({ message }: { message: Message }) {
     <Refused item={item} shipping={shipping} />
   );
   const going = refusal === null && step !== 'done';
+  if (kind === 'sticker')
+    return (
+      <>
+        {/* Its hour says that it is on its way. */}
+        <div className="sticker">
+          <img src={picture!.url} alt="Figurinha" draggable={false} />
+        </div>
+        {refused}
+      </>
+    );
   if (voice !== null)
     return (
       <>

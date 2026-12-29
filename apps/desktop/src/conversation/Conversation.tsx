@@ -51,6 +51,7 @@ import type { Writing } from './writing.ts';
 import { recordings } from '../recording/all.ts';
 import { player } from '../media/scene.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
+import type { OnSticker } from '../stickers/StickerButton.tsx';
 import { ShippingContext } from '../sending/Shipment.tsx';
 import { useGiven } from '../sending/given.ts';
 import { takesText } from '../sending/attached.ts';
@@ -284,6 +285,22 @@ function Open({
         writing.quote(jid, null);
       scroller.current?.toEnd();
     });
+  };
+  /** It goes alone, as an answer if there is one: what is written and the files stay. */
+  const onSticker: OnSticker = (sticker) => {
+    const quote = answered();
+    const stays = 'A figurinha não foi enviada.';
+    // It is old news once another one is chosen.
+    if (writing.notice(jid)?.endsWith(stays)) writing.dismiss(jid);
+    const problem = whyNotNow(false, online, quote, stays);
+    if (problem) {
+      writing.warn(jid, problem);
+      return null;
+    }
+    const key = shipping.stick(jid, joinedNow, sticker, quote);
+    if (quote) writing.quote(jid, null);
+    scroller.current?.toEnd();
+    return key;
   };
   const ship = ({ items }: Tray): boolean => {
     const text = writing.draft(jid)?.text.trim() ?? '';
@@ -533,6 +550,7 @@ function Open({
           <ChoiceBar acts={acts} picks={picks} />
         ) : (
           <Composer
+            account={id}
             whose={whose}
             writing={writing}
             jid={jid}
@@ -544,6 +562,7 @@ function Open({
             recording={recording}
             onRecord={loaded ? onRecord : null}
             onSendVoice={onSendVoice}
+            onSticker={loaded ? onSticker : null}
             tray={tray}
             shipping={shipping}
             holder={holder}

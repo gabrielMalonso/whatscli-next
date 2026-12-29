@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
-import type { BridgeEvent, MediaRequest, Said } from '../bridge.ts';
+import type {
+  BridgeEvent,
+  MediaRequest,
+  StickerRequest,
+  Said,
+} from '../bridge.ts';
 import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Files, OpenFiles } from './files.ts';
@@ -60,9 +65,11 @@ const message = (id: string, row: object = {}): Message =>
 const voice = (id: string) =>
   message(id, { contentType: 'audioMessage', media: { voice: true } });
 
+type Request = MediaRequest | StickerRequest;
+
 /** Files that come when the test says so. */
 function pretend() {
-  const asked: { id: string; ticket: string; request: MediaRequest }[] = [];
+  const asked: { id: string; ticket: string; request: Request }[] = [];
   const answers = new Map<string, (answer: Blob | object) => void>();
   const arrive = new Map<string, (bytes: number) => void>();
   const cancelled: string[] = [];
@@ -70,10 +77,11 @@ function pretend() {
   let urls = 0;
   const source: Source = {
     bring: (_account, ticket, request, onArrived) => {
-      arrive.set(request.messageId, onArrived);
-      asked.push({ id: request.messageId, ticket, request });
+      const id = 'sticker' in request ? request.sticker : request.messageId;
+      arrive.set(id, onArrived);
+      asked.push({ id, ticket, request });
       return new Promise((resolve, reject) =>
-        answers.set(request.messageId, (answer) =>
+        answers.set(id, (answer) =>
           answer instanceof Blob ? resolve(answer) : reject(answer),
         ),
       );
@@ -761,4 +769,21 @@ test('the words of an audio show in turn, the first at once, and none is lost', 
   // Each word has its own span only among the first ones.
   assert.ok(show(long).flat().length < 100);
   assert.equal(show(long).flat().at(-1)!.at, 1);
+});
+
+test('a sticker comes by its hash, and keeps less in memory than a chat', async () => {
+  const net = pretend();
+  const files = new Files(net.source, 'one', true, 10);
+  const want = (sticker: string) =>
+    files.wantAs(sticker, { sticker, show: 'image' });
+  const drop = want('a');
+  assert.deepEqual(net.asked[0]!.request, { sticker: 'a', show: 'image' });
+  await net.answer('a', new Blob(['12345678']));
+  drop();
+  await settle();
+  assert.equal(files.get('a')?.state, 'ready');
+  want('b');
+  await net.answer('b', new Blob(['12345678']));
+  assert.equal(files.get('a'), null);
+  assert.equal(net.alive.size, 1);
 });

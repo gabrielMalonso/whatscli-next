@@ -11,13 +11,15 @@ import { bringMedia, cancelMedia } from '../bridge.ts';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
+import { sentStickers } from '../stickers/files.ts';
 import { OpenFiles } from './files.ts';
 import type { Failed, File, Files, Show } from './files.ts';
 import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 
 export const openFiles = new OpenFiles({
-  bring: bringMedia,
+  bring: async (account, ticket, request, onArrived) =>
+    sentStickers.of(request) ?? bringMedia(account, ticket, request, onArrived),
   cancel: cancelMedia,
   toUrl: (blob) => URL.createObjectURL(blob),
   dropUrl: (url) => URL.revokeObjectURL(url),

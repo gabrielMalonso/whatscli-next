@@ -65,6 +65,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     });
     let source = json!({ "jid": "900000001@lid", "id": "M1", "fromMe": false });
     let forward = json!({ "command": "forward", "key": key(5), "jid": JID, "source": source });
+    let sticker = send_sticker(&"a".repeat(64));
     let pin = json!({ "command": "pin", "key": key(8), "jid": JID, "value": true, "queued": true });
     let everyone = json!({
         "command": "delete", "key": key(6), "jid": JID, "for": "everyone", "waitAckMs": 5000,
@@ -97,6 +98,8 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         archive.clone(),
         mark.clone(),
         forward.clone(),
+        sticker.clone(),
+        with(sticker.clone(), "quote", target.clone()),
         pin.clone(),
         with(
             forward.clone(),
@@ -150,6 +153,15 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         ),
         with(forward.clone(), "source", with(source, "id", json!(""))),
         with(forward.clone(), "text", json!("oi")),
+        // Only a hash, never a path of the runtime's machine.
+        send_sticker("/etc/hosts"),
+        send_sticker(&"A".repeat(64)),
+        with(
+            without(sticker.clone(), "sticker"),
+            "path",
+            json!("/etc/hosts"),
+        ),
+        with(sticker.clone(), "path", json!("/etc/hosts")),
         with(forward, "jid", json!("status@broadcast")),
         without(pin.clone(), "value"),
         without(pin.clone(), "queued"),
@@ -358,6 +370,10 @@ async fn a_message_without_an_answer_is_found_in_the_history_later() {
     assert_eq!(record["messageId"], rows[0]["id"]);
 }
 
+fn send_sticker(hash: &str) -> Value {
+    json!({ "command": "send-sticker", "key": key(8), "jid": JID, "sticker": hash })
+}
+
 fn forward(id: &str) -> Value {
     json!({
         "command": "forward", "key": key(9), "jid": JID,
@@ -426,6 +442,74 @@ async fn a_forward_waits_its_turn_and_says_what_the_runtime_lacks() {
             (failed.fault.code(), failed.sent, failed.reason),
             (code, sent, reason),
             "{id}"
+        );
+    }
+    // None of them was asked again.
+    assert_eq!(asked(), 7);
+}
+
+#[tokio::test]
+async fn a_sticker_waits_its_turn_and_is_asked_once() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let busy = Arc::new(Mutex::new(2));
+    let hash = |letter: &str| letter.repeat(64);
+    let seen = runtime(
+        &directory,
+        Arc::new(move |request| {
+            let refuse = |code: &str, details: Value| {
+                line(json!({
+                    "id": request["id"], "ok": false, "code": code, "error": "x", "details": details,
+                }))
+            };
+            match request["sticker"].as_str().map(|hash| &hash[..1]) {
+                Some("a") if *busy.lock().unwrap() > 0 => {
+                    *busy.lock().unwrap() -= 1;
+                    refuse(
+                        "PRECONDITION_FAILED",
+                        json!({ "reason": "too-many-uploads" }),
+                    )
+                }
+                Some("b") => refuse("INVALID_ARGUMENT", Value::Null),
+                Some("c") => refuse(
+                    "PRECONDITION_FAILED",
+                    json!({ "reason": "sticker-not-kept" }),
+                ),
+                Some("d") => line(json!({
+                    "id": request["id"], "ok": true, "pid": 1, "connection": "open",
+                    "data": { "attempt": "uncertain", "notSent": "upload-failed" },
+                })),
+                Some("e") => Some(Vec::new()),
+                _ => answer(request, ONE, 1),
+            }
+        }),
+    );
+    let mut app = App::start(vec![local(ONE, &directory)], options());
+    app.until_status(ONE, Status::Connected).await;
+    assert!(app.act(ONE, send_sticker(&hash("a"))).await.is_ok());
+    let asked = || {
+        let seen = seen.lock().unwrap();
+        seen.iter()
+            .filter(|command| *command == "send-sticker")
+            .count()
+    };
+    assert_eq!(asked(), 3);
+    for (letter, code, sent, reason) in [
+        ("b", "STICKERS_OUTDATED", Sent::No, None),
+        (
+            "c",
+            "PRECONDITION_FAILED",
+            Sent::No,
+            Some("sticker-not-kept"),
+        ),
+        ("d", "SEND_NOT_UPLOADED", Sent::No, None),
+        ("e", "NOT_RUNNING", Sent::Unknown, None),
+    ] {
+        let failed = app.act(ONE, send_sticker(&hash(letter))).await.unwrap_err();
+        assert_eq!(
+            (failed.fault.code(), failed.sent, failed.reason),
+            (code, sent, reason),
+            "{letter}"
         );
     }
     // None of them was asked again.

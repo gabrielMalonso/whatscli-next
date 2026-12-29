@@ -1,4 +1,4 @@
-//! One file of a message, streamed by the runtime into memory: nothing is written to disk.
+//! One file of a message, or one sticker of the account, streamed by the runtime into memory: nothing is written to disk.
 //! The framing is the CLI's (docs/internals/overview.md, "Media over the socket").
 
 use std::path::Path;
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufRead, AsyncReadExt};
 use tokio::time::{Instant, timeout};
 
+use crate::action::valid_hash;
 use crate::protocol::{Fault, Response, prepare, read_line, send};
 
 /// As the runtime's own limit for one file.
@@ -15,10 +16,17 @@ const MAX_FILE: usize = 64 * 1024 * 1024;
 /// How often it says how much of a file is here.
 const TELL_EVERY: Duration = Duration::from_millis(100);
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum MediaRequest {
+    Message(MessageFile),
+    Sticker(StickerFile),
+}
+
 /// Which message, and how the interface will show it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MediaRequest {
+pub struct MessageFile {
     jid: String,
     message_id: String,
     from_me: bool,
@@ -32,6 +40,16 @@ pub struct MediaRequest {
     show: Option<Show>,
 }
 
+/// A sticker by the SHA-256 of its file: a favorite one can be of no message.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StickerFile {
+    sticker: String,
+    #[serde(default)]
+    reupload: bool,
+    show: Show,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Show {
@@ -42,16 +60,27 @@ pub enum Show {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct Download<'a> {
     command: &'static str,
     stream: bool,
-    jid: &'a str,
-    message_id: &'a str,
-    from_me: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    participant: Option<&'a str>,
+    #[serde(flatten)]
+    of: Of<'a>,
     reupload: bool,
+}
+
+#[derive(Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+enum Of<'a> {
+    Message {
+        jid: &'a str,
+        message_id: &'a str,
+        from_me: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        participant: Option<&'a str>,
+    },
+    Sticker {
+        sticker: &'a str,
+    },
 }
 
 /// A whole file, and its type as its own first bytes tell it.
@@ -97,17 +126,34 @@ pub async fn fetch(
     wait: Duration,
     arrived: impl Fn(usize),
 ) -> Result<Media, Fault> {
+    let (of, reupload, show) = match request {
+        MediaRequest::Message(file) => (
+            Of::Message {
+                jid: &file.jid,
+                message_id: &file.message_id,
+                from_me: file.from_me,
+                participant: file.participant.as_deref(),
+            },
+            file.reupload,
+            file.show,
+        ),
+        MediaRequest::Sticker(file) if valid_hash(&file.sticker) => (
+            Of::Sticker {
+                sticker: &file.sticker,
+            },
+            file.reupload,
+            Some(file.show),
+        ),
+        MediaRequest::Sticker(_) => return Err(Fault::NotAllowed),
+    };
     let command = Download {
         command: "download",
         stream: true,
-        jid: &request.jid,
-        message_id: &request.message_id,
-        from_me: request.from_me,
-        participant: request.participant.as_deref(),
-        reupload: request.reupload,
+        of,
+        reupload,
     };
     let (id, mut stream) = send(prepare(socket, &command, Some(expect)).await?).await?;
-    let first = if request.reupload { wait * 2 } else { wait };
+    let first = if reupload { wait * 2 } else { wait };
     let header = within(first, answer(&mut stream, &id)).await?;
     if header.pid != pid {
         return Err(Fault::Restarted);
@@ -122,7 +168,7 @@ pub async fn fetch(
     }
     // Only this line says that the file is whole and is the one that was sent.
     within(wait, answer(&mut stream, &id)).await?;
-    let mimetype = match request.show {
+    let mimetype = match show {
         Some(show) => Some(type_of(show, &bytes).ok_or(Fault::MediaType)?),
         None => None,
     };
@@ -143,7 +189,7 @@ async fn answer(stream: &mut (impl AsyncBufRead + Unpin), id: &str) -> Result<Re
     }
     Err(match (response.reason(), response.code.as_deref()) {
         (Some("media-expired"), _) => Fault::MediaExpired,
-        (Some("media-unavailable"), _) => Fault::MediaGone,
+        (Some("media-unavailable" | "sticker-not-kept"), _) => Fault::MediaGone,
         (Some("media-reupload-timeout"), _) => Fault::MediaLate,
         (Some("too-many-media-streams"), _) => Fault::MediaBusy,
         (Some("view-once"), _) => Fault::ViewOnce,

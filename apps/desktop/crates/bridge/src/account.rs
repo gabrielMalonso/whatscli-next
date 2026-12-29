@@ -102,7 +102,7 @@ pub struct Account {
     acting: AtomicUsize,
     calls: Semaphore,
     actions: Semaphore,
-    /// Apart from the actions, so that a text does not wait for a large file.
+    /// Apart from the actions, so that a text does not wait for a large file. Stickers too.
     uploads: Semaphore,
     /// Also apart: a forward can bring a file and send it up again before it answers.
     forwards: Semaphore,
@@ -606,7 +606,14 @@ impl Account {
     /// Does one thing, once. Nothing is tried again, also when the link is lost midway.
     pub async fn act(&self, command: &ActionCommand) -> Result<Box<RawValue>, Failed> {
         if let ActionCommand::Forward { .. } = command {
-            return self.forward(command).await;
+            return self
+                .carry(command, &self.forwards, Fault::ForwardOutdated)
+                .await;
+        }
+        if let ActionCommand::SendSticker { .. } = command {
+            return self
+                .carry(command, &self.uploads, Fault::StickersOutdated)
+                .await;
         }
         let before = async {
             let turn = self.actions.acquire().await;
@@ -624,9 +631,15 @@ impl Account {
         self.told(&link, answer)
     }
 
-    /// Forwards one message, once, after the ones asked before it.
-    async fn forward(&self, command: &ActionCommand) -> Result<Box<RawValue>, Failed> {
-        let _turn = self.forwards.acquire().await;
+    /// Asks once for what sends a file that the runtime has, after the ones asked before it.
+    /// `outdated` is for a runtime that does not know the command.
+    async fn carry(
+        &self,
+        command: &ActionCommand,
+        turns: &Semaphore,
+        outdated: Fault,
+    ) -> Result<Box<RawValue>, Failed> {
+        let _turn = turns.acquire().await;
         loop {
             let link = self
                 .link()
@@ -649,7 +662,7 @@ impl Account {
                     fault: Fault::Refused("INVALID_ARGUMENT"),
                     reason: None,
                     ..
-                }) => return Err(Failed::unsent(Fault::ForwardOutdated)),
+                }) => return Err(Failed::unsent(outdated)),
                 answer => return self.told(&link, answer),
             }
         }

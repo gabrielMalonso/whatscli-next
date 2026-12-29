@@ -1,4 +1,4 @@
-import type { BridgeEvent, MediaRequest } from '../bridge.ts';
+import type { BridgeEvent, MediaRequest, StickerRequest } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { text } from '../list/rows.ts';
@@ -11,11 +11,13 @@ export type File =
   | Failed;
 export type Failed = { state: 'failed'; code: string; reason: string };
 
+type Request = MediaRequest | StickerRequest;
+
 export type Source = {
   bring: (
     account: string,
     ticket: string,
-    request: MediaRequest,
+    request: Request,
     onArrived: (bytes: number) => void,
   ) => Promise<Blob>;
   cancel: (ticket: string) => void;
@@ -24,7 +26,7 @@ export type Source = {
 };
 
 type Entry = {
-  request: MediaRequest;
+  request: Request;
   file: File;
   size: number;
   users: number;
@@ -36,8 +38,8 @@ type Entry = {
 const atOnce = 2;
 /** Large ones come one at a time, so there is always a place for photos and voices. */
 const large: readonly Show[] = ['video', 'pdf'];
-/** What is kept in memory for coming back to it. */
-const limit = 32 * 1024 * 1024;
+/** What a chat keeps in memory for coming back to it. */
+const most = 32 * 1024 * 1024;
 
 const waiting: File = { state: 'waiting', arrived: 0 };
 
@@ -71,8 +73,15 @@ export class Files {
   readonly account: string;
   private connected = false;
   private closed = false;
+  private readonly limit: number;
 
-  constructor(source: Source, account: string, connected: boolean) {
+  constructor(
+    source: Source,
+    account: string,
+    connected: boolean,
+    limit = most,
+  ) {
+    this.limit = limit;
     this.source = source;
     this.account = account;
     this.connected = connected;
@@ -89,9 +98,13 @@ export class Files {
 
   /** Brings the file, and keeps it until the returned function is called. */
   want(message: Message, show: Show): () => void {
-    const { key } = message;
+    return this.wantAs(message.key, { ...requestOf(message), show });
+  }
+
+  /** The same for one that is of no message. */
+  wantAs(key: string, request: Request): () => void {
     const entry: Entry = this.entries.get(key) ?? {
-      request: { ...requestOf(message), show },
+      request,
       file: waiting,
       size: 0,
       users: 0,
@@ -175,7 +188,7 @@ export class Files {
     let total = 0;
     for (const { size } of this.entries.values()) total += size;
     for (const [key, entry] of this.entries) {
-      if (total <= limit) return;
+      if (total <= this.limit) return;
       if (entry.users || !entry.size) continue;
       total -= entry.size;
       this.drop(key, entry);
@@ -239,9 +252,11 @@ export class OpenFiles {
   private readonly open = new Map<string, { chat: object; files: Files }>();
   private readonly connected = new Set<string>();
   private readonly source: Source;
+  private readonly limit: number | undefined;
 
-  constructor(source: Source) {
+  constructor(source: Source, limit?: number) {
     this.source = source;
+    this.limit = limit;
   }
 
   /** Files leave with the connection, also in an account that is not on screen. */
@@ -260,7 +275,12 @@ export class OpenFiles {
     const known = this.open.get(account);
     if (known?.chat === chat) return known.files;
     known?.files.close();
-    const files = new Files(this.source, account, this.connected.has(account));
+    const files = new Files(
+      this.source,
+      account,
+      this.connected.has(account),
+      this.limit,
+    );
     this.open.set(account, { chat, files });
     return files;
   }

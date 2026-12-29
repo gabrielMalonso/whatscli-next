@@ -112,6 +112,17 @@ async fn brings_each_kind_whole_and_tells_why_one_does_not_come() {
         bring(&app, "a", request(&once, "image")).await,
         Err("VIEW_ONCE")
     );
+    let query = json!({ "command": "stickers", "list": "favorites", "limit": 200 });
+    let shelf = app.call(ONE, query).await.unwrap();
+    let by_hash = |hash: &Value| json!({ "sticker": hash, "show": "image" });
+    let listed = &shelf["items"][0];
+    let sticker = bring(&app, "a", by_hash(&listed["sha256"])).await.unwrap();
+    assert_eq!(sticker.mimetype, Some("image/webp"));
+    assert_eq!(listed["bytes"], sticker.bytes.len());
+    let unknown = by_hash(&json!("0".repeat(64)));
+    assert_eq!(bring(&app, "a", unknown).await, Err("MEDIA_GONE"));
+    let path = by_hash(&json!("/etc/hosts"));
+    assert_eq!(bring(&app, "a", path).await, Err("NOT_ALLOWED"));
     let slow = request(&text("Esta demora"), "image");
     let (slow, ()) = tokio::join!(bring(&app, "slow", slow), async {
         tokio::time::sleep(Duration::from_millis(100)).await;

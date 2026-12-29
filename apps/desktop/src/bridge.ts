@@ -86,6 +86,8 @@ export type ReadCommand =
   | { command: 'pinned-messages'; jid: string }
   /** At once what the runtime has; it asks WhatsApp for the others. An older one refuses it. */
   | { command: 'profile-pictures'; jids: string[] }
+  /** The stickers that the account can send, the newest first. An older runtime refuses it. */
+  | { command: 'stickers'; list: 'favorites' | 'recent'; limit: number }
   /** Asks WhatsApp about one number, on a click: a first message only goes to one it confirms. */
   | { command: 'resolve'; phone: string }
   | { command: 'request'; key: string };
@@ -105,6 +107,8 @@ export type ActionCommand = { key: string; jid: string } & (
     }
   /** To a chat of the same account, from any chat of it. */
   | { command: 'forward'; source: Selector & { jid: string } }
+  /** One that the account has, by the SHA-256 of its file. */
+  | { command: 'send-sticker'; sticker: string; quote?: Selector }
   /**
    * This and the marks below are answered once they are saved, before WhatsApp has them, with
    * `queued`. A runtime from before that ignores it, and answers at the end.
@@ -285,11 +289,18 @@ export type MediaRequest = {
   show: 'image' | 'audio' | 'video' | 'pdf';
 };
 
+/** A sticker of the account, by the SHA-256 of its file: it can be of no message. */
+export type StickerRequest = {
+  sticker: string;
+  reupload?: boolean;
+  show: 'image';
+};
+
 /** A whole file, in memory only. The Rust side tells its type from its bytes. */
 export async function bringMedia(
   account: string,
   ticket: string,
-  request: MediaRequest,
+  request: MediaRequest | StickerRequest,
   /** Hears how many bytes are here, now and then. */
   onArrived: (bytes: number) => void,
 ): Promise<Blob> {

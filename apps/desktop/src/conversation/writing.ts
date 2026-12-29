@@ -163,6 +163,12 @@ export class Writing {
     return this.notices.get(jid) ?? null;
   }
 
+  /** Says in a chat why something else did not go. */
+  warn(jid: string, notice: string): void {
+    this.notices.set(jid, notice);
+    this.changed();
+  }
+
   dismiss(jid: string): void {
     if (this.notices.delete(jid)) this.changed();
   }
