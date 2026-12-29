@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { inConversation, search, seesMessage } from './support/conversation.ts';
+import {
+  inConversation,
+  search,
+  seesLast,
+  seesMessage,
+  wordsOf,
+} from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 
 scenario('filters show the chats they name', async (world) => {
   const page = await world.open();
   await page.click('button', /^Não lidas/);
-  await page.find('option', /^Astronauta Pipoca .*Não lida$/);
-  assert.deepEqual(await page.all('option', /(?<!Não lida)$/), []);
+  await page.find('option', /^Astronauta Pipoca .* não lidas?$/);
+  assert.deepEqual(await page.all('option', /(?<!não lidas?)$/i), []);
 
   await page.click('button', 'Arquivadas');
   await page.find('option', /^Senhora Nuvem/);
@@ -16,6 +22,33 @@ scenario('filters show the chats they name', async (world) => {
   await page.find('option', /^Astronauta Pipoca/);
   assert.deepEqual(await page.all('option', /^Senhora Nuvem/), []);
 });
+
+scenario(
+  'a chat says how many messages are unread, when the runtime knows',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    // Tall enough for the chat without scrolling.
+    await page.resize(960, 900);
+    const menu = async (item: string) => {
+      await page.rightClick(await page.find('option', /^Dona Marmota/));
+      await page.click('menuitem', item);
+    };
+    await menu('Marcar como lida');
+    await page.find('option', /^Dona Marmota(?!.*não lida)/);
+    // By hand there is no message to count.
+    await menu('Marcar como não lida');
+    await page.find('option', /^Dona Marmota .*Não lida$/);
+    await account.receive('Dona', 'Oi');
+    await page.find('option', /^Dona Marmota .* \d+ mensage(m|ns) não lidas?$/);
+    // In a group some may be missing.
+    await page.find(
+      'option',
+      /^Clube do Balão .* ou mais mensagens não lidas$/,
+    );
+  },
+  { actions: ['mark-read'] },
+);
 
 scenario(
   'a search opens the chat, and an old message under either address of a person',
@@ -48,5 +81,9 @@ scenario(
       await inConversation(page, 'Astronauta Pipoca');
       await seesMessage(page, text);
     }
+    // To the newest message at once, also when it is too far to be drawn already.
+    await page.clickOn(await wordsOf(page, 'O bilhete verde'));
+    await page.press('End');
+    await seesLast(page, 'Outro assunto');
   },
 );

@@ -20,7 +20,7 @@ import { checkAncestors, createPrivateFile } from './private-paths.js';
 /** The manifest describes the verified artifact, never later counts from the live Store. */
 type BackupResult = {
   state: 'complete';
-  scope: 'sqlite-only';
+  scope: 'sqlite-only' | 'sqlite-and-media';
   sensitive: true;
   directory: string;
   path: string;
@@ -32,6 +32,8 @@ type BackupResult = {
   startedAt: number;
   verifiedAt: number;
   excluded: string[];
+  /** Kept media files copied to `media/` of the backup, each checked against its name. */
+  media?: { files: number; bytes: number };
   /** The kept media files the database names; they stay in the data directory. */
   mediaNotIncluded: { files: number; bytes: number };
 };
@@ -64,6 +66,8 @@ export async function createBackup(
   directory: string,
   copy = backup,
   inspect: (path: string) => Stats = lstatSync,
+  /** Copies kept files beside the database, and says which are there. */
+  copyMedia?: (names: readonly string[]) => Promise<ReadonlySet<string>>,
 ): Promise<BackupResult> {
   if (
     !isAbsolute(directory) ||
@@ -123,7 +127,7 @@ export async function createBackup(
     // rollback-journal DB; no source checkpoint, VACUUM, logical rewrite or rowid change.
     const artifact = new DatabaseSync(path);
     let schemaVersion: number;
-    let media: Record<string, unknown> | undefined;
+    let files: { sha256: string; bytes: number }[];
     try {
       if (
         artifact.prepare('PRAGMA journal_mode=DELETE').get()?.journal_mode !==
@@ -137,11 +141,13 @@ export async function createBackup(
         artifact.prepare('PRAGMA user_version').get()?.user_version,
       );
       if (schemaVersion !== 1) throw new Error('Unsupported backup schema');
-      media = artifact
-        .prepare(
-          'SELECT count(*) AS files, COALESCE(sum(bytes),0) AS bytes FROM media_files',
-        )
-        .get();
+      files = artifact
+        .prepare('SELECT sha256,bytes FROM media_files')
+        .all()
+        .map((row) => ({
+          sha256: String(row.sha256),
+          bytes: Number(row.bytes),
+        }));
     } finally {
       artifact.close();
     }
@@ -163,9 +169,25 @@ export async function createBackup(
     } finally {
       await file.close();
     }
+    const there = await copyMedia?.(files.map(({ sha256 }) => sha256));
+    const totals = (part: typeof files) => ({
+      files: part.length,
+      bytes: part.reduce((sum, file) => sum + file.bytes, 0),
+    });
+    // The copy of media can take minutes; what was verified must still be here.
+    const directoryNow = privatePath(directory, 'directory');
+    const databaseNow = privatePath(path, 'file');
+    if (
+      directoryNow.ino !== ownedDirectory.ino ||
+      directoryNow.dev !== ownedDirectory.dev ||
+      databaseNow.ino !== reserved.ino ||
+      databaseNow.dev !== reserved.dev ||
+      databaseNow.size !== bytes
+    )
+      throw new Error('Backup output changed');
     const result: BackupResult = {
       state: 'complete',
-      scope: 'sqlite-only',
+      scope: copyMedia ? 'sqlite-and-media' : 'sqlite-only',
       sensitive: true,
       directory,
       path,
@@ -182,12 +204,14 @@ export async function createBackup(
         'logs',
         'pairing-images',
         'external-files',
-        'kept-media',
+        ...(copyMedia ? [] : ['kept-media']),
       ],
-      mediaNotIncluded: {
-        files: Number(media?.files),
-        bytes: Number(media?.bytes),
-      },
+      ...(there
+        ? { media: totals(files.filter(({ sha256 }) => there.has(sha256))) }
+        : {}),
+      mediaNotIncluded: totals(
+        files.filter(({ sha256 }) => !there?.has(sha256)),
+      ),
     };
     const pending = join(directory, 'backup.pending.json');
     const manifest = createPrivateFile(pending);

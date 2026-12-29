@@ -7,7 +7,7 @@ import { Media } from '../media/Media.tsx';
 import { parseInline } from './format.ts';
 import { clock, kindOf, mediaKind, size } from './message.ts';
 import type { Item, Message, Sender } from './message.ts';
-import { Text, inline } from './Text.tsx';
+import { Text, inline, useNames } from './Text.tsx';
 
 /** Quotes show two lines, so there is no reason to read more. */
 const quotedLength = 300;
@@ -62,9 +62,18 @@ export function QuoteBox({
       mediaKind(quote.contentType)?.[1] ??
       'Mensagem indisponível');
   const short = useMemo(
-    () => parseInline(safeText(text.slice(0, quotedLength))),
+    // Without half a mention at the cut, which would show as a number.
+    () =>
+      parseInline(
+        safeText(
+          text.length > quotedLength
+            ? text.slice(0, quotedLength).replace(/@\d*$/, '')
+            : text,
+        ),
+      ),
     [text],
   );
+  const named = useNames(quote.mentions);
   return (
     <div
       className={`quote ${author.tone === null ? '' : `tone-${author.tone}`}`}
@@ -73,7 +82,7 @@ export function QuoteBox({
         <bdi>{author.name}</bdi>
       </div>
       <div className="quoted" dir="auto">
-        {inline(short)}
+        {inline(short, named)}
       </div>
     </div>
   );
@@ -100,7 +109,7 @@ function Body({ message }: { message: Message }) {
   return (
     <>
       <Attachment message={message} />
-      {message.text && <Text text={message.text} />}
+      {message.text && <Text text={message.text} mentions={message.mentions} />}
     </>
   );
 }

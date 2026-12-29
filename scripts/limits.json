@@ -3,11 +3,11 @@
   "lines": {
     "apps/desktop/crates/fictional-server/src/lib.rs": 1100,
     "apps/tui/src/tui-model.ts": 1400,
-    "src/runtime.ts": 2000,
+    "src/runtime.ts": 1700,
     "src/store.ts": 2500
   },
   "tokens": {
-    "help": 990,
+    "help": 1004,
     "triage": 1178,
     "chats-states-pending": 209,
     "history-quotes-cards-deletions": 345,

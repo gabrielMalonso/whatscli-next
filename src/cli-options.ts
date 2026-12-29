@@ -34,6 +34,8 @@ const optionSpec = {
   mime: { type: 'string' },
   caption: { type: 'string' },
   out: { type: 'string' },
+  'with-media': { type: 'boolean' },
+  'confirm-files': { type: 'string' },
   id: { type: 'string' },
   participant: { type: 'string' },
   'from-me': { type: 'string' },

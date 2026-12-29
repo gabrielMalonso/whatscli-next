@@ -7,17 +7,7 @@ import makeWASocket, {
   USyncUser,
 } from 'baileys';
 import { basename } from 'node:path';
-import type {
-  AuthenticationCreds,
-  BinaryNode,
-  BaileysEventMap,
-  ChatUpdate,
-  WAMessageKey,
-  WAPatchCreate,
-  WASocket,
-} from 'baileys';
-import { chatAppStateAction, patchResponse } from './app-state.js';
-import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
+import type { AuthenticationCreds, BinaryNode, WASocket } from 'baileys';
 import { hasLinkedCredentials, sqliteAuth } from './auth.js';
 import {
   CLIENT_VERSION_REJECTED,
@@ -45,6 +35,8 @@ import {
   sameBrazilMobile,
 } from './identity.js';
 import type { RecipientCheck } from './identity.js';
+import { appStateEvidence } from './runtime-app-state.js';
+import { recordChatEvents } from './runtime-chat-events.js';
 import { ackWaits } from './runtime-ack-waits.js';
 import { issueHistory } from './runtime-issues.js';
 import { sdkLogger } from './runtime-sdk-log.js';
@@ -65,10 +57,7 @@ import type { KeeperIO } from './media-keeper.js';
 import { MediaService } from './media-service.js';
 import { savePairingQr } from './pairing.js';
 import { decode, encode, Store } from './store.js';
-import type { PendingChatState, RequestRecord } from './store.js';
-import { isUnreadCount } from './output.js';
-import { ownRead } from './own-read.js';
-import { withoutDerivedMessageEdit } from './message-edits.js';
+import type { RequestRecord } from './store.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
 import { protocolTag } from './frame-census.js';
@@ -193,11 +182,6 @@ export function createRuntime(
   });
   let started = false;
   let owner: object | undefined;
-  /** The CLI's own app-state patches, matched to the SDK's notices by identity. */
-  const ownPatches = new WeakMap<
-    WAPatchCreate,
-    { key: string; response?: AppStatePatchResponse }
-  >();
   let cancelTimer: (() => void) | undefined;
   let retryToken: object | undefined;
   let cancelWatchdogTimer: (() => void) | undefined;
@@ -672,70 +656,12 @@ export function createRuntime(
     settleAckWaits();
     media.wake();
   }
-  /**
-   * The SDK's app-state notices, before the chat events of the same actions.
-   * Only projections reach the store: a notice carries raw SDK data.
-   */
-  function observeAppState(token: object, notice: AppStateNotice): void {
-    if (notice.kind === 'patch-response') {
-      const sent = ownPatches.get(notice.patch);
-      if (!sent) return;
-      const { patch, version, reply } = notice;
-      const response = patchResponse(patch, version, reply, sent.key);
-      if (!response) return;
-      sent.response = response;
-      persistAs(token, () =>
-        store.transaction(() => store.recordAppStateResponse(response)),
-      );
-      return;
-    }
-    const { collection, version, initialSync, mutations } = notice;
-    const context = {
-      source: 'sync',
-      collection,
-      version,
-      initialSync,
-    } as const;
-    // Projected before persisting: only a local write failure is fatal.
-    const actions = mutations.flatMap(
-      (mutation) => chatAppStateAction(mutation, context) ?? [],
-    );
-    persistAs(token, () =>
-      store.transaction(() => {
-        for (const action of actions) store.recordAppStateChatAction(action);
-      }),
-    );
-  }
-  /**
-   * Sends one read/archive patch. The SDK resolving is not enough: without a
-   * usable server reply the outcome is uncertain, so this rejects. Then the
-   * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
-   */
-  async function sendChatPatch(
-    key: string,
-    patch: WAPatchCreate,
-  ): Promise<void> {
-    const current = connected();
-    const token = owner;
-    const sent: { key: string; response?: AppStatePatchResponse } = { key };
-    ownPatches.set(patch, sent);
-    await current.appPatch(patch);
-    const { response } = sent;
-    if (!response) throw new Error('No usable app-state response');
-    const echo = chatAppStateAction(
-      { index: patch.index, syncAction: { value: patch.syncAction } },
-      {
-        source: 'local-echo',
-        collection: patch.type,
-        version: response.version,
-        requestId: key,
-      },
-    );
-    if (token && echo)
-      persistAs(token, () =>
-        store.transaction(() => store.recordAppStateChatAction(echo)),
-      );
-  }
+  const { observeAppState, sendChatPatch } = appStateEvidence({
+    store,
+    persistAs,
+    connected,
+    owner: () => owner,
+  });
   function open(): void {
     if (stopped || socket) return;
     connection = 'connecting';
@@ -862,109 +788,14 @@ export function createRuntime(
       closed = resolve;
     });
     const persist = (action: () => void): void => persistAs(token, action);
-    const persistAll = (action: () => void): void =>
-      persist(() => store.transaction(action));
-    // The SDK's app-state notices (observeAppState) precede these chat events.
-    // Apply accepted state before buffering can sum absolute actions with deltas.
-    const emit = current.ev.emit.bind(current.ev);
-    const latestCaptures = new Map<
-      string,
-      Partial<Record<keyof PendingChatState, number>>
-    >();
-    let captureOrder = 0;
-    const captureChat = (
-      chat: ChatUpdate,
-      source: 'history' | 'snapshot' | 'update',
-      failedReplayTimes?: ReadonlySet<number>,
-    ): void => {
-      if (!chat.id) return;
-      const jid = chat.id;
-      const pendingKeys = {
-        unread: store.readIntentKey(jid),
-        archived: store.archiveIntentKey(jid),
-      };
-      // A conditional capture can activate later; a PN intent persisted after
-      // this capture must not be superseded by it.
-      const peerPendingKeys = store.peerPendingKeys(jid);
-      const order = ++captureOrder;
-      const raw = { ...chat };
-      delete raw.conditional;
-      const activate = (): void => {
-        persistAll(() => {
-          const latest = latestCaptures.get(jid) ?? {};
-          const accepted = { ...raw };
-          if (
-            isUnreadCount(raw.unreadCount) ||
-            typeof raw.markedAsUnread === 'boolean'
-          ) {
-            if (order > (latest.unread ?? 0)) latest.unread = order;
-            else {
-              delete accepted.unreadCount;
-              delete accepted.markedAsUnread;
-            }
-          }
-          if (typeof raw.archived === 'boolean') {
-            if (order > (latest.archived ?? 0)) latest.archived = order;
-            else delete accepted.archived;
-          }
-          latestCaptures.set(jid, latest);
-          store.observeChat(
-            accepted,
-            source,
-            pendingKeys,
-            failedReplayTimes,
-            peerPendingKeys,
-          );
-        });
-      };
-      const conditional = chat.conditional;
-      if (source === 'update' && conditional && current.ev.isBuffering())
-        chat.conditional = (data) => {
-          const matched = conditional(data);
-          if (matched === true) activate();
-          return matched;
-        };
-      else activate();
-    };
-    const projectChat = (chat: ChatUpdate): void => {
-      const metadata = { ...chat };
-      // State was already applied at capture, or its condition was not accepted.
-      // A consolidated callback cannot apply it again or resolve a newer intent.
-      delete metadata.unreadCount;
-      delete metadata.markedAsUnread;
-      delete metadata.archived;
-      store.observeChat(metadata, 'buffered');
-    };
-    current.ev.emit = (event, value) => {
-      if (event === 'messages.update')
-        return emit(
-          'messages.update',
-          (value as BaileysEventMap['messages.update']).map(
-            withoutDerivedMessageEdit,
-          ),
-        );
-      if (event === 'chats.update' || event === 'chats.upsert') {
-        const chats = value as BaileysEventMap['chats.update' | 'chats.upsert'];
-        persistAll(() => {
-          for (const chat of chats)
-            captureChat(chat, event === 'chats.upsert' ? 'snapshot' : 'update');
-        });
-      }
-      if (event === 'messaging-history.set') {
-        const history = value as BaileysEventMap['messaging-history.set'];
-        persistAll(() => {
-          const replayTimes = store.failedReplayTimes(history.messages);
-          for (const chat of history.chats)
-            if (chat.id) captureChat(chat, 'history', replayTimes.get(chat.id));
-          store.announceMessages(history.messages);
-        });
-      }
-      if (event === 'messages.upsert') {
-        const { messages } = value as BaileysEventMap['messages.upsert'];
-        persistAll(() => store.announceMessages(messages, true));
-      }
-      return emit(event, value);
-    };
+    recordChatEvents(current, {
+      store,
+      persist,
+      issue,
+      isOwner: () => owner === token,
+      me: () => auth.state.creds.me,
+      observability,
+    });
     current.ev.on('creds.update', (update) =>
       persist(() => {
         // Keep explicit undefined clears while detaching every mutable field from the SDK.
@@ -1046,127 +877,6 @@ export function createRuntime(
           recovery: recovery.state,
         });
     });
-    current.ev.on('messaging-history.set', (history) =>
-      persistAll(() => {
-        for (const chat of history.chats) projectChat(chat);
-        for (const contact of history.contacts)
-          store.observeContact(contact, 'messaging-history.set');
-        for (const mapping of history.lidPnMappings ?? [])
-          store.observeMapping(
-            mapping.pn,
-            mapping.lid,
-            'messaging-history.set',
-          );
-        for (const message of history.messages) store.observeMessage(message);
-        store.event('history-chunk', {
-          chats: history.chats.length,
-          messages: history.messages.length,
-          progress: history.progress ?? null,
-          isLatest: history.isLatest ?? null,
-          syncType: history.syncType ?? null,
-        });
-      }),
-    );
-    current.ev.on('messaging-history.status', (status) =>
-      persist(() => {
-        store.event('history-status', status);
-        if (status.status === 'paused' || !status.explicit)
-          issue('history-completion-not-explicit');
-      }),
-    );
-    current.ev.on('chats.upsert', (chats) =>
-      persistAll(() => {
-        for (const chat of chats) projectChat(chat);
-        store.event(
-          'chats.upsert',
-          chats.map((chat) => ({ id: chat.id })),
-        );
-      }),
-    );
-    current.ev.on('chats.update', (chats) =>
-      persistAll(() => {
-        for (const chat of chats) projectChat(chat);
-        store.event('chats.update', chats);
-      }),
-    );
-    current.ev.on('chats.delete', (jids) =>
-      persistAll(() => {
-        // Keep historical records, but signal that their current existence is no longer known.
-        for (const jid of jids) store.observeChatDeletion(jid);
-        store.event('chats.delete', jids);
-        store.unreadNumber.followed();
-      }),
-    );
-    current.ev.on('messages.upsert', (event) =>
-      persistAll(() => {
-        for (const message of event.messages)
-          store.observeMessage(message, true, event.type);
-        // A receipt absorbed into A cannot cover an untracked B later in this batch.
-        for (const message of event.messages) {
-          for (const receipt of message.userReceipt ?? [])
-            observeOwnRead(message.key, receipt);
-        }
-        store.event('messages.upsert', {
-          type: event.type,
-          keys: event.messages.map((message) => message.key),
-        });
-      }),
-    );
-    current.ev.on('messages.update', (updates) => {
-      persistAll(() => {
-        for (const { key, update } of updates) {
-          store.updateMessage({ key, update });
-        }
-        store.event(
-          'messages.update',
-          updates.map(({ key, update }) => ({
-            key,
-            status: update.status ?? null,
-          })),
-        );
-      });
-      if (owner !== token) return;
-      for (const { key, update } of updates)
-        if (update.status !== undefined) observeMessageKey(key, update.status);
-    });
-    current.ev.on('contacts.upsert', (contacts) =>
-      persistAll(() => {
-        for (const contact of contacts)
-          store.observeContact(contact, 'contacts.upsert');
-      }),
-    );
-    current.ev.on('contacts.update', (contacts) =>
-      persistAll(() => {
-        for (const contact of contacts)
-          store.observeContact(contact, 'contacts.update');
-      }),
-    );
-    current.ev.on('lid-mapping.update', (mapping) =>
-      persistAll(() => {
-        store.observeMapping(mapping.pn, mapping.lid, 'lid-mapping.update');
-        store.event('lid-mapping', { pn: mapping.pn, lid: mapping.lid });
-      }),
-    );
-    current.ev.on('message-receipt.update', (receipts) =>
-      persistAll(() => {
-        store.event('participant-receipts', receipts);
-        for (const { key, receipt } of receipts) {
-          observeOwnRead(key, receipt);
-          store.ownSendActivity.groupReceipt(key);
-          observeMessageKey(key);
-        }
-      }),
-    );
-    function observeOwnRead(
-      key: WAMessageKey,
-      receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
-    ): void {
-      const read = ownRead(auth.state.creds.me, { key, receipt });
-      if (read) store.observeOwnReadReceipt(read.key, read.readAt);
-    }
-    current.ev.on('messages.delete', (event) =>
-      persist(() => store.deleteMessages(event)),
-    );
   }
   /**
    * Adds the envelope's `linkedPeer` and, for the listings, `joined`, read in
@@ -1191,7 +901,7 @@ export function createRuntime(
             'PRECONDITION_FAILED',
             'Runtime is stopping or another backup is in progress',
           );
-        backupWork = backupDatabase(store.db, command.path);
+        backupWork = media.backup(command, backupDatabase);
         try {
           return await backupWork;
         } finally {
@@ -1568,7 +1278,7 @@ export function createRuntime(
       case 'download':
         return media.download(command, state.cancel);
       case 'media':
-        return media.command(command.action);
+        return media.command(command);
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;
@@ -1715,29 +1425,6 @@ export function createRuntime(
       case 'stop':
         return { stopping: true };
     }
-  }
-  function observeMessageKey(
-    key: {
-      id?: string | null;
-      remoteJid?: string | null;
-      fromMe?: boolean | null;
-      participant?: string | null;
-    },
-    status?: number | null,
-  ): void {
-    if (!observability.enabled) return;
-    observability.record('diagnostic', {
-      label: 'receipt',
-      message: observability.opaque('message', key.id ?? ''),
-      destination: observability.opaque('resource', key.remoteJid ?? ''),
-      participant: observability.opaque('resource', key.participant ?? ''),
-      fromMe: key.fromMe ?? undefined,
-      // The SDK's status is evidence only; participant receipt events remain separate and unclassified.
-      acceptance: status === 2 ? 'server-ack' : undefined,
-      delivery: status === 3 ? 'delivered' : undefined,
-      read: status === 4 ? 'read' : undefined,
-      errorObserved: status === 0 ? true : undefined,
-    });
   }
   function fatal(): never {
     observability.record('diagnostic', {

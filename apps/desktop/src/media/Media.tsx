@@ -362,7 +362,7 @@ function Large({ message }: { message: Message }) {
       {url ? <img src={url} alt="Foto" onError={onError} /> : pending}
       {message.text && (
         <figcaption>
-          <Text text={message.text} />
+          <Text text={message.text} mentions={message.mentions} />
         </figcaption>
       )}
     </figure>

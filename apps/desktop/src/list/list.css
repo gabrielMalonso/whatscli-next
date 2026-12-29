@@ -323,7 +323,7 @@
   gap: calc(var(--space) / 2);
 }
 
-/* In the place of WhatsApp's number (--count): the runtime does not say how many are unread. */
+/* Unread: a number as in WhatsApp, or only a mark when the runtime does not know how many. */
 .mark {
   align-self: center;
   justify-self: end;
@@ -331,6 +331,19 @@
   height: var(--mark);
   border-radius: var(--radius-mark);
   background: var(--good);
+}
+
+.mark.counted {
+  width: auto;
+  min-width: var(--count);
+  height: var(--count);
+  padding: 0 calc(var(--space) / 2);
+  color: var(--background);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-strong);
+  line-height: var(--count);
+  text-align: center;
 }
 
 .bold {
