@@ -53,13 +53,80 @@
   }
 
   .answering .quote {
+    position: relative;
+    overflow: hidden;
     margin: 0;
+    padding-left: calc(var(--stripe) + var(--space));
+    border: 0;
     background: var(--opened);
+  }
+
+  /* Not a border, because it is drawn. */
+  .answering .quote::before {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--stripe);
+    background: var(--tone, var(--main-text));
+    transform-origin: 50% 100%;
+    content: '';
   }
 
   .cancel {
     display: flex;
     padding: var(--space);
+  }
+
+  /* It is drawn: the stripe from below, the name and then the words from the left, and the X. */
+  [data-moves] .quote {
+    --turns: motion-show;
+
+    > * {
+      animation:
+        composer-slides var(--time-answer) var(--ease-back) backwards,
+        var(--turns) var(--time-answer) var(--ease-back) backwards;
+    }
+  }
+
+  [data-moves='comes'] {
+    .quote {
+      animation: motion-show calc(var(--time-answer) * 0.5) ease-out;
+    }
+
+    .quote::before {
+      animation: composer-stripe var(--time-answer) var(--ease-pop);
+    }
+
+    .quote > * {
+      animation-delay: calc(var(--time-answer) * 0.28);
+    }
+
+    .quote > .quoted {
+      animation-delay: calc(var(--time-answer) * 0.47);
+    }
+
+    /* Only the drawing: the button takes a click from the first frame. */
+    .cancel > .icon {
+      animation:
+        composer-cross var(--time-answer) var(--ease-pop)
+          calc(var(--time-answer) * 0.44) backwards,
+        motion-show var(--time-answer) ease-out calc(var(--time-answer) * 0.44)
+          backwards;
+    }
+  }
+
+  /* Other words in the same place are never gone. */
+  [data-moves='turns'] .quote {
+    --turns: motion-turn;
+  }
+
+  /* A picture of what was answered: see src/motion.ts. */
+  .answering.leaving {
+    position: fixed;
+    z-index: 1;
+    pointer-events: none;
+    animation:
+      composer-drops var(--time-answer-back) ease-in forwards,
+      motion-gone var(--time-answer-back) ease-in forwards;
   }
 
   .answers {
@@ -194,5 +261,31 @@
   .send {
     /* Beside the last line. */
     margin-bottom: calc((var(--writing) - var(--control)) / 2);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes composer-stripe {
+    from {
+      transform: scaleY(0);
+    }
+  }
+
+  @keyframes composer-slides {
+    from {
+      transform: translateX(calc(-1 * var(--far-answer)));
+    }
+  }
+
+  @keyframes composer-cross {
+    from {
+      transform: scale(var(--pop)) rotate(calc((var(--pop) - 1) * 150deg));
+    }
+  }
+
+  @keyframes composer-drops {
+    to {
+      transform: translateY(var(--far-answer)) scale(0.97);
+    }
   }
 }

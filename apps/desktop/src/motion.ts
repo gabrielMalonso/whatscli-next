@@ -26,8 +26,12 @@ function pictureOf(element: HTMLElement, className: string): HTMLElement {
   return picture;
 }
 
-function show(picture: HTMLElement, scrolled: readonly number[]): void {
-  document.body.append(picture);
+function show(
+  picture: HTMLElement,
+  scrolled: readonly number[],
+  parent: Element = document.body,
+): void {
+  parent.append(picture);
   [...picture.querySelectorAll('*')].forEach((part, index) => {
     if (scrolled[index]) part.scrollTop = scrolled[index];
   });
@@ -53,13 +57,15 @@ function hold(picture: HTMLElement, element: HTMLElement): void {
 /**
  * Leaves a picture of `element` to fade in its place, when it goes from the document. The element
  * itself goes at once: nothing waits for the picture, which has no name, focus or click. Call it
- * from the cleanup of a layout effect. The style of `className` with `leaving` says how it fades.
- * `ready` runs once the page is as it will be, and says whether the picture is wanted.
+ * from the cleanup of a layout effect, or before an update. The style of `className` with
+ * `leaving` says how it fades. `ready` runs once the page is as it will be, and says whether the
+ * picture is wanted. `parent` is for one that takes its style from what is around it.
  */
 export function leave(
   element: HTMLElement,
   className: string,
   ready?: (picture: HTMLElement) => boolean,
+  parent?: Element,
 ): void {
   const picture = pictureOf(element, className);
   if (ready) hold(picture, element);
@@ -67,7 +73,7 @@ export function leave(
   queueMicrotask(() => {
     // Only the effect ran again, as StrictMode does.
     if (element.isConnected) return;
-    if (ready?.(picture) ?? true) show(picture, scrolled);
+    if (ready?.(picture) ?? true) show(picture, scrolled, parent);
   });
 }
 

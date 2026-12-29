@@ -4,7 +4,6 @@ import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { EmojiButton } from '../emoji/EmojiButton.tsx';
 import { useSuggestions } from '../emoji/Suggestions.tsx';
-import { Icon } from '../list/icons.tsx';
 import { formatPhone } from '../list/text.ts';
 import { recordings } from '../recording/all.ts';
 import { RecordingBar, Tool } from '../recording/RecordingBar.tsx';
@@ -14,8 +13,8 @@ import type { OnFiles } from '../sending/Add.tsx';
 import { takesText } from '../sending/attached.ts';
 import { Files } from '../sending/Files.tsx';
 import type { Shipping, Tray } from '../sending/shipping.ts';
+import { Answering } from './Answering.tsx';
 import type { Message } from './message.ts';
-import { QuoteBox } from './Row.tsx';
 import type { Author } from './Row.tsx';
 import { writable } from './address.ts';
 import { composing } from './typing.ts';
@@ -174,35 +173,7 @@ export function Composer({
           box.current.focus();
         }}
       >
-        {quote && (
-          <div
-            className="answering"
-            role="group"
-            aria-label={`Respondendo a ${authorOf(quote).name}`}
-          >
-            <QuoteBox
-              original={quote}
-              quote={{
-                jid: quote.jid,
-                id: quote.id,
-                participant: null,
-                deleted: quote.deletion !== null,
-                text: quote.text,
-                mentions: quote.mentions,
-                contentType: quote.contentType,
-              }}
-              author={authorOf(quote)}
-            />
-            <button
-              type="button"
-              className="cancel only-icon"
-              aria-label="Cancelar a resposta"
-              onClick={cancel}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-        )}
+        <Answering quote={quote} authorOf={authorOf} onCancel={cancel} />
         {waits && (
           <Files
             tray={tray}
