@@ -54,7 +54,7 @@ import {
 } from './protocol-signals.js';
 import type { FrameSink } from './frame-census.js';
 
-import { object } from './protocol.js';
+import { ackWaitOf, object } from './protocol.js';
 import type { Command } from './protocol.js';
 
 // pnpm build stamps this literal into the emitted runtime, never a separate mutable sidecar.
@@ -1147,22 +1147,15 @@ export function createRuntime(
       const fields = commandFields(observability, command);
       let result: unknown;
       let code = 'OK';
-      const sending =
-        command.command === 'send' ||
-        command.command === 'send-file' ||
-        command.command === 'send-media' ||
-        command.command === 'forward' ||
-        command.command === 'send-contact' ||
-        command.command === 'react' ||
-        command.command === 'delete' ||
-        command.command === 'edit';
       try {
         result = await execute(command, state);
         // A concurrent same-key call may already be waiting on this record.
         // perform() commits its final state outside persist(), so wake waiters here.
-        if (sending) settleAckWaits();
-        if (sending && command.waitAckMs && result)
-          result = await waitForAck(command.key, command.waitAckMs);
+        if ('key' in command) {
+          settleAckWaits();
+          const wait = ackWaitOf(command);
+          if (wait && result) result = await waitForAck(command.key, wait);
+        }
         if (envelope && state.envelope) Object.assign(envelope, state.envelope);
         return result;
       } catch (error) {

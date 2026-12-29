@@ -119,10 +119,34 @@ export function isIncomingUserMessage(message: WAMessage): boolean {
   return !message.key.remoteJid?.endsWith('@g.us') || hasPersonContent(message);
 }
 
+/** Whether a message of the account pins or unpins another one. */
+function ownPinKind(
+  message: Pick<proto.IWebMessageInfo, 'key' | 'message'>,
+): 'pin' | 'unpin' | undefined {
+  const pin = normalizeMessageContent(message.message)?.pinInChatMessage;
+  if (!pin || !message.key?.fromMe) return undefined;
+  const { Type } = proto.Message.PinInChatMessage;
+  // A stored one can have the name of the kind.
+  const { type } = proto.Message.PinInChatMessage.fromObject(pin);
+  return type === Type.PIN_FOR_ALL ? 'pin' : 'unpin';
+}
+
+/** Not an own message that waits for the server, or that it refused. */
+const accepted = ({ status }: Pick<WAMessage, 'status'>): boolean =>
+  status !== proto.WebMessageInfo.Status.PENDING &&
+  status !== proto.WebMessageInfo.Status.ERROR;
+
+/** WhatsApp keeps the chat where it was: a deletion for everyone, or an own unpin. */
+export const movesNoChat = (message: proto.IWebMessageInfo): boolean =>
+  isRevocation(message) || isOwnUnpin(message);
+
+export const isOwnUnpin = (message: proto.IWebMessageInfo): boolean =>
+  ownPinKind(message) === 'unpin';
+
 /**
  * A message a person wrote: an incoming user message as the guard counts it,
  * or an own message with content that is not a reaction, protocol or edit
- * envelope, system stub or group call offer.
+ * envelope, unpin, system stub or group call offer.
  */
 export function isPersonMessage(message: WAMessage): boolean {
   if (message.key.fromMe === false) return isIncomingUserMessage(message);
@@ -130,8 +154,9 @@ export function isPersonMessage(message: WAMessage): boolean {
     message.key.fromMe === true &&
     !hasStubType(message) &&
     !isEnvelope(message) &&
-    // A pin moves no chat, as a reaction does not.
-    !contentKeys(message).includes('pinInChatMessage') &&
+    // "You pinned a message", once it is so; an unpin leaves no notice.
+    !isOwnUnpin(message) &&
+    (!ownPinKind(message) || accepted(message)) &&
     hasPersonContent(message)
   );
 }

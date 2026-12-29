@@ -269,26 +269,79 @@ test('a pin or unpin that the server accepted counts, also when the SDK did not 
   }
 });
 
-test('a pin of the account moves no chat and is not its last message', async () => {
+test('a pin of the account moves the chat once accepted, as in WhatsApp, and an unpin does not', async () => {
   const f = fixture();
   const chat = async () => {
-    const [found] = (
+    const found = (
       (await f.runtime.execute({
         command: 'chats',
         limit: 100,
         offset: 0,
         include: ['last-message'],
-      })) as { jid: string; activity: object; lastMessage: object }[]
-    ).filter(({ jid }) => jid === lid);
-    return { activity: found!.activity, last: found!.lastMessage };
+      })) as {
+        jid: string;
+        activity: { timestamp: number };
+        lastMessage: { id: string; contentType: string };
+      }[]
+    ).find(({ jid }) => jid === lid)!;
+    return { at: found.activity.timestamp, last: found.lastMessage };
   };
+  /** What the SDK makes of a message of the phone. */
+  const phone = (message: WAMessage) => {
+    f.ev.emit('chats.update', [
+      {
+        id: lid,
+        messages: [{ message }],
+        conversationTimestamp: message.messageTimestamp!,
+      },
+    ]);
+    arrive(f, message);
+  };
+  const target = { id: 'theirs', fromMe: false };
   try {
     const before = await chat();
+    const refused = await f.send(pin(lid, 'theirs', { key: 'refused' }));
+    assert.deepEqual(await chat(), before);
+    f.status(lid, refused.messageId!, proto.WebMessageInfo.Status.ERROR);
+    assert.deepEqual(await chat(), before);
     const { messageId } = await f.send(pin(lid, 'theirs'));
     assert.deepEqual(await chat(), before);
     f.ack(lid, messageId!);
-    assert.deepEqual(await listed(f, lid), ['theirs']);
-    assert.deepEqual(await chat(), before);
+    const moved = await chat();
+    assert.ok(moved.at >= now);
+    assert.equal(moved.last.id, messageId);
+    assert.equal(moved.last.contentType, 'pinInChatMessage');
+    f.ack(lid, (await f.send(unpin(lid, 'theirs'))).messageId!);
+    assert.deepEqual(await listed(f, lid), []);
+    assert.deepEqual(await chat(), moved);
+    // The same from the phone.
+    phone(pinned(lid, 'p1', { target, fromMe: true, at: now + 50 }));
+    const again = await chat();
+    assert.deepEqual([again.at, again.last.id], [now + 50, 'p1']);
+    phone(
+      pinned(lid, 'p2', {
+        target,
+        fromMe: true,
+        type: UNPIN_FOR_ALL,
+        at: now + 60,
+      }),
+    );
+    assert.deepEqual(await chat(), again);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a pin waits for the answer of the server when it is asked to', async () => {
+  const f = fixture();
+  try {
+    const sent = f.send(pin(lid, 'theirs', { waitAckMs: 5000 }));
+    // Well after the SDK returns.
+    while ((await f.request('pin theirs'))?.attempt !== 'sdk-returned')
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    f.ack(lid, f.generated[0]!.key.id!);
+    assert.equal((await sent).acceptance, 'server-ack');
   } finally {
     await f.close();
   }

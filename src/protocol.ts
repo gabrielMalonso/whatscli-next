@@ -57,6 +57,9 @@ const messageIncludes = ['media-preview'] as const;
 export const MAX_WAIT_ACK_MS = 30000;
 /** Response option only: never part of the immutable operation or its idempotency comparison. */
 export type AckWaitOption = { waitAckMs?: number };
+/** Parsing leaves it only in a command that waits, so no list of them is needed. */
+export const ackWaitOf = (command: Command): number | undefined =>
+  (command as AckWaitOption).waitAckMs;
 
 /** One emoji, or the removal of the account's own reaction. Never both or neither. */
 export type ReactionChoice = { emoji: string } | { remove: true };

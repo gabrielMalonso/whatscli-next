@@ -57,9 +57,11 @@ import {
   fold,
   incomingLevel,
   isIncomingUserMessage,
+  isOwnUnpin,
   isPersonMessage,
   isReaction,
   isRevocation,
+  movesNoChat,
   replacesPlaceholder,
   unreadWeight,
 } from './store-classify.js';
@@ -1674,14 +1676,20 @@ export class Store {
       // processHistoryMessage can derive this field from such a message, even
       // when that incoming message is not the chat's one embedded message.
       if (
-        field === 'lastMessageRecvTimestamp' &&
-        settled?.has(activityTimestamp(chat[field]) ?? 0)
+        (field === 'lastMessageRecvTimestamp' &&
+          settled?.has(activityTimestamp(chat[field]) ?? 0)) ||
+        // The SDK gives the time of the one live message that it embeds.
+        (field === 'conversationTimestamp' &&
+          messages.length === 1 &&
+          isOwnUnpin(messages[0]!) &&
+          activityTimestamp(messages[0]!.messageTimestamp) ===
+            activityTimestamp(chat[field]))
       )
         continue;
       this.observeActivity(chat.id, chat[field], `chat.${field}`);
     }
     for (const message of messages) {
-      if (isMessageEdit(message) || isRevocation(message)) continue;
+      if (isMessageEdit(message) || movesNoChat(message)) continue;
       if (
         message.key?.remoteJid === chat.id &&
         !this.stored.isFailedReplay(message)
@@ -1852,7 +1860,7 @@ export class Store {
     // Seeing a message proves the conversation exists, not its archive/read state.
     if (chatObserved) this.observeChatExistence(jid);
     // WhatsApp keeps the chat at the time of its last message.
-    if (chatObserved && !isRevocation(message))
+    if (chatObserved && !movesNoChat(message))
       this.observeActivity(
         jid,
         message.messageTimestamp,
