@@ -51,9 +51,9 @@ jobs:
           package_json_file: apps/desktop/package.json
           run_install: false
 
-      - name: Install the system's web view library, its WebDriver, its audio and a virtual screen
+      - name: Install the system's web view and TLS libraries, the web view's WebDriver, its audio and a virtual screen
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev webkit2gtk-driver xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
       - name: Restore Rust dependencies and builds
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

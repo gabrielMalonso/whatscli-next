@@ -75,6 +75,8 @@ test('the interface has only the permissions listed here', () => {
         'allow-cancel-media',
         'allow-save-media',
         'allow-open-document',
+        'allow-transcribe',
+        'allow-set-groq-key',
         'allow-set-visible',
         'allow-set-open-chat',
       ],
@@ -106,6 +108,35 @@ test('style sheets take every color from the theme', () => {
     ),
   );
   assert.deepEqual(found, []);
+});
+
+test('the Rust side knows one address outside the runtimes, and one file talks to it', () => {
+  const sources = globSync('{crates/bridge,src-tauri}/src/**/*.rs')
+    .sort()
+    .map((path) => ({
+      path,
+      // What the tests do comes last in each file.
+      code: readFileSync(path, 'utf8').split('#[cfg(test)]\nmod tests')[0]!,
+    }));
+  assert.deepEqual(
+    sources.flatMap(({ path, code }) =>
+      [...code.matchAll(/\bhttps?:\/\/[^"\s]*/g)].map(([url]) => [path, url]),
+    ),
+    [
+      [
+        'crates/bridge/src/transcription.rs',
+        'https://api.groq.com/openai/v1/audio/transcriptions',
+      ],
+      // The development server, only in a development build.
+      ['src-tauri/src/main.rs', 'http://localhost:1420/'],
+    ],
+  );
+  assert.deepEqual(
+    sources
+      .filter(({ code }) => /\bureq::|\bTcpStream\b/.test(code))
+      .map(({ path }) => path),
+    ['crates/bridge/src/transcription.rs'],
+  );
 });
 
 test('style sheets take letters and corners from the theme', () => {

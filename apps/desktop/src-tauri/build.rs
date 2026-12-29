@@ -8,6 +8,8 @@ fn main() {
         "cancel_media",
         "save_media",
         "open_document",
+        "transcribe",
+        "set_groq_key",
         "set_visible",
         "set_open_chat",
     ]);
