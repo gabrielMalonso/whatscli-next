@@ -148,7 +148,7 @@
   }
 
   .unheard .ribbon stop:not(.played) {
-    stop-color: var(--main-text);
+    stop-color: var(--main-mark);
   }
 
   .ribbon .played {

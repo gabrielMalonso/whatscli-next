@@ -42,6 +42,8 @@
   position: fixed;
   inset: 0;
   z-index: 1;
+  /* As the open photo was. */
+  color-scheme: dark;
   overflow: hidden;
   pointer-events: none;
 

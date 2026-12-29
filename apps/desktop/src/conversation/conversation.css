@@ -377,7 +377,7 @@
     /* Closer to the edge than the text. */
     margin: 0 calc(var(--bubble-top) - var(--bubble-side)) var(--bubble-parts);
     padding: calc(var(--space) / 2) var(--space);
-    border-left: var(--stripe) solid var(--tone, var(--main-text));
+    border-left: var(--stripe) solid var(--tone, var(--main-mark));
     border-radius: var(--radius-small);
     background: var(--shade);
   }
