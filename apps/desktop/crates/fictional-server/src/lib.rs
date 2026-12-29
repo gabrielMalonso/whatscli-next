@@ -257,14 +257,14 @@ impl World {
         let chat = world.chats.last_mut().expect("just added");
         chat.unread = Some(false);
         chat.archived = Some(false);
-        // Most people have their answer: there the account wrote last. The third one waits.
-        let third = pn(base + 3);
+        // Most people have their answer: there the account wrote last. The samples stay whole.
+        let samples = pn(base + 23);
         for chat in &mut world.chats {
             let read = chat.unread == Some(false) && chat.archived != Some(true);
-            let person = !chat.jid.ends_with("@g.us") && chat.jid != third;
-            let own = chat.messages.get(1).is_some_and(|row| row["fromMe"] == true);
-            if read && person && own {
-                chat.messages.remove(0);
+            let person = !chat.jid.ends_with("@g.us") && chat.jid != samples;
+            let own = chat.messages.iter().position(|row| row["fromMe"] == true);
+            if let Some(own) = own.filter(|_| read && person) {
+                chat.messages.drain(..own);
             }
         }
         world.log("connection", json!({ "connection": "open" }));

@@ -7,6 +7,7 @@ import {
   fits,
   lastRow,
   messageWith,
+  search,
 } from './support/conversation.ts';
 import { choose } from './support/files.ts';
 import { scenario } from './support/scenario.ts';
@@ -19,6 +20,8 @@ const all = 'Todas as contas';
 
 /** Opens her chat of that account, and waits for the text box to be of that account too. */
 async function openHers(page: Page, account: string): Promise<void> {
+  // Answered, she is below everyone who waits, in both accounts.
+  await search(page, vera);
   await page.click('option', new RegExp(`^${vera} .*${account}$`));
   await until(`the text box of ${account}`, () =>
     page.run(
@@ -286,6 +289,7 @@ scenario(
     await second.receive('Clube', 'Sábado tem balão');
     const page = await world.open();
     await chooseAccount(page, all);
+    await search(page, 'Sábado tem');
     await page.click('option', /Sábado tem balão/);
     await inConversation(page, 'Clube do Balão');
     await page.click('button', 'Clube do Balão');
