@@ -9,7 +9,8 @@ const giveMicrophone = (page: Page): Promise<void> =>
   page.run(() => {
     const given: MediaStreamTrack[] = [];
     Object.assign(window, { given });
-    navigator.mediaDevices.getUserMedia = () => {
+    // WebKit can drop what is set on `navigator.mediaDevices` itself, and make it again.
+    MediaDevices.prototype.getUserMedia = () => {
       const context = new AudioContext();
       const end = context.createMediaStreamDestination();
       const loud = new GainNode(context, { gain: 0.3 });
