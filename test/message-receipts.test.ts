@@ -142,8 +142,43 @@ test('who received a group message is told only when asked, and agrees with the 
         { jid: carol, read: true },
       ],
     };
-    // In every form of the answer.
-    for (const extra of [{}, { afterId: null }]) {
+    // In every form of the answer, and each `include` brings only its own.
+    f.ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [
+        text(
+          group,
+          'photo',
+          { fromMe: true },
+          {
+            messageTimestamp: base + 5,
+            message: {
+              imageMessage: {
+                mimetype: 'image/jpeg',
+                mediaKey: Buffer.alloc(32, 1),
+                jpegThumbnail: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+              },
+            },
+          },
+        ),
+      ],
+    });
+    seen(bob, { receiptTimestamp: base }, 'photo');
+    const photo = async (include?: string[]) => {
+      const { messages } = (await ask({ has: 'media', include })) as {
+        messages: (Row & { media: { thumbnail?: string } })[];
+      };
+      const [{ media, receipts }] = messages as [(typeof messages)[number]];
+      return [media.thumbnail !== undefined, receipts!.people !== undefined];
+    };
+    assert.deepEqual(await photo(), [false, false]);
+    assert.deepEqual(await photo(['receipt-people']), [false, true]);
+    assert.deepEqual(await photo(['media-preview']), [true, false]);
+    assert.deepEqual(await photo(['media-preview', 'receipt-people']), [
+      true,
+      true,
+    ]);
+    for (const extra of [{}, { afterId: null }, { beforeId: 'photo' }]) {
       const read = async (more: object) => {
         const data = await ask({ ...extra, ...more });
         return mine(
@@ -153,12 +188,10 @@ test('who received a group message is told only when asked, and agrees with the 
       assert.deepEqual(await read({ include }), all);
       assert.equal((await read({}))!.people, undefined);
     }
-    const page = (await ask({ include, has: 'media' })) as { messages: Row[] };
-    assert.deepEqual(page.messages, []);
     // Of a message of another person, and of a direct chat, it says nothing more.
     seen(bob, { receiptTimestamp: base }, 'theirs');
     const rows = (await ask({ include })) as Row[];
-    assert.equal(rows.filter(({ receipts }) => receipts).length, 1);
+    assert.equal(rows.filter(({ receipts }) => receipts).length, 2);
     f.ev.emit('message-receipt.update', [
       {
         key: { remoteJid: lid, id: 'mine', fromMe: true },
