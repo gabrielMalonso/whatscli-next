@@ -236,11 +236,15 @@
     color: var(--bad);
   }
 
-  /* In line with the words of the boxes below it. */
+  /* In line with the words of the boxes. */
   .body > .problem {
     margin-right: auto;
     margin-left: auto;
     padding: 0 var(--space-large);
+  }
+
+  .box + .problem {
+    margin-top: var(--space);
   }
 
   /* The same as the switch of a phone: the mark goes to the side that is on. */
