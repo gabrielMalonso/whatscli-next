@@ -4,6 +4,7 @@ import type { Change } from '../actions/doing.ts';
 import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { onlyEmoji } from '../emoji/emojis.ts';
+import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
@@ -195,6 +196,9 @@ type RowProps = {
   sender: Sender;
   /** Shown above the first message of each person in a group. */
   author: string | null;
+  /** The account that sees the picture of the author, and the name for its initials. */
+  account: string;
+  named: string | null;
   quoted: string | null;
   quotedTone: number | null;
   /** The message it quotes, when it is loaded. */
@@ -261,6 +265,13 @@ export const Row = memo(function Row(props: RowProps) {
         />
       )}
       {day && <h3 className="day">{day}</h3>}
+      {author !== null && message?.participant && (
+        <Avatar
+          account={props.account}
+          jid={message.participant}
+          name={props.named}
+        />
+      )}
       {message ? (
         <div
           className={bubbleOf(message)}

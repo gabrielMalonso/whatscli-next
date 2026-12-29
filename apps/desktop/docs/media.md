@@ -83,7 +83,7 @@ The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-taur
 
 ## Profile pictures
 
-`src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, and the windows. The initials are there at once. The picture is drawn over them, in the same place, so nothing moves. `src/AccountPicture.tsx` does the same with an account's own picture in the bar, under its count and state. Where an account only says whose a chat is, it keeps its letters: two accounts can have the same picture.
+`src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, the windows, and [beside the messages of a group](conversation.md#what-it-shows). The initials are there at once. The picture is drawn over them, in the same place, so nothing moves. `src/AccountPicture.tsx` does the same with an account's own picture in the bar, under its count and state. Where an account only says whose a chat is, it keeps its letters: two accounts can have the same picture.
 
 - **Only those on screen are asked for**, once they stay there for a moment, up to 50 in one [`profile-pictures`](../../../docs/internals/overview.md#profile-pictures). The runtime answers at once with what it has, and asks WhatsApp slowly for the others: while it does, the app asks again every 2 seconds.
 - **A change** shows within 5 minutes on screen. Nobody tells the app of it, so it asks the runtime again, which has its own copy and knows. Nothing is asked while the window is hidden.
