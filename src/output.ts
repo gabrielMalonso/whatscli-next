@@ -7,6 +7,7 @@ import {
 } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
 import { isLid, isPn } from './identity.js';
+import type { ReceiptTimes } from './message-receipts.js';
 import type { MessagePin, PinNotice } from './store-message-pins.js';
 
 export type Deletion = {
@@ -396,7 +397,7 @@ export function messageOutput(
   options: {
     deletion?: Deletion;
     reactions?: Reaction[];
-    receipts?: { delivered: number; read: number } | undefined;
+    receipts?: { delivered: number; read: number } | ReceiptTimes | undefined;
     quoteVisibility?: (
       ref: QuoteReference,
     ) => 'deleted' | 'unknown' | undefined;
@@ -476,7 +477,7 @@ export function messageOutput(
         }
       : null,
     reactions: options.reactions ?? [],
-    // Only what was observed of an own message in a group.
+    // Only what was observed of an own message: people in a group, times in a direct chat.
     ...(options.receipts ? { receipts: options.receipts } : {}),
     /**
      * Set when this row is an edit whose original is not stored: the content

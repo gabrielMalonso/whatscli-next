@@ -41,7 +41,7 @@ export function Choice({
 export type SelectAction = {
   label: string;
   icon: IconName;
-  /** Why it cannot be done with these, or null. */
+  /** Why it cannot be done with these, or null. Empty when another action says it. */
   problem: string | null;
   run: () => void;
 };

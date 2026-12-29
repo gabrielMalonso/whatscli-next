@@ -27,6 +27,8 @@ A receipt can name one device of the person (WhatsApp Web, for example); it coun
 
 In a group `delivery` and `read` stay `"unknown"`, because each member answers alone. The message's row in `messages` has `receipts: {delivered, read}` instead: how many people were seen to receive and to read it. The account's own devices do not count, and a person seen under the number and the LID counts once while the pair is proven. The group's size is not in it, so never say that everyone received or read a message.
 
+In a direct chat that row has the times instead: `receipts: {deliveredAt?, readAt?, playedAt?}`, in milliseconds, as WhatsApp gave them in the receipts this runtime saw. With several devices, the first time of each stays. A missing one is unknown and is never guessed: `readAt` alone means that the delivery was not seen, not that it did not happen. A person who turned read receipts off gives no `readAt`, and messages from before this version have only what arrives later.
+
 - **Replay**: reusing the exact `--key` with identical args returns the stored record without re-sending (even offline or after restart). Changing any argument fails with `KEY_CONFLICT`.
 - **Timeouts/errors**: never cancel runtime work and never authorize a new `--key`. Inspect `request --key ORIGINAL_KEY`. Outgoing retry cache is disabled so Baileys cannot silently resend.
 - **`--wait-ack-ms MS`** (`0`–`30000`, recommended `5000`): waits for `server-ack` or error without resending; not part of the intent. Adds `wait: {requestedMs, waitedMs, outcome: "accepted"|"error"|"timeout"|"interrupted"}`.

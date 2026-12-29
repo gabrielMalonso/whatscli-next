@@ -95,6 +95,9 @@ export function createSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS group_receipts (
       jid TEXT NOT NULL, id TEXT NOT NULL, person TEXT NOT NULL, read INTEGER NOT NULL, PRIMARY KEY(jid,id,person)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS direct_receipts (
+      jid TEXT NOT NULL, id TEXT NOT NULL, delivered_at INTEGER, read_at INTEGER, played_at INTEGER, PRIMARY KEY(jid,id)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS media_files (
       sha256 TEXT PRIMARY KEY, bytes INTEGER NOT NULL, stored_at INTEGER NOT NULL
     );

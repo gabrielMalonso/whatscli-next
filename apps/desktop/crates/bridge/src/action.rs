@@ -70,6 +70,13 @@ pub enum ActionCommand {
         text: String,
         wait_ack_ms: u32,
     },
+    /// Only on the account's devices.
+    Star {
+        key: String,
+        jid: String,
+        target: Selector,
+        value: bool,
+    },
     Archive {
         key: String,
         jid: String,
@@ -180,6 +187,9 @@ impl ActionCommand {
                 jid,
                 target.valid() && target.from_me && valid_text(text) && *wait_ack_ms <= MAX_WAIT_MS,
             ),
+            Self::Star {
+                key, jid, target, ..
+            } => (key, jid, target.valid()),
             Self::Archive {
                 key,
                 jid,
@@ -309,7 +319,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 37] = [
+const REASONS: [&str; 38] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -342,6 +352,7 @@ const REASONS: [&str; 37] = [
     "not-own-message",
     "not-deletable",
     "too-old-to-delete",
+    "not-starrable",
     "not-editable",
     "forwarded-message",
     "same-text",
