@@ -55,7 +55,7 @@ function compactActivity(result: Record<string, unknown>): void {
   }
 }
 
-function compactChat(value: unknown): unknown {
+function compactChat(value: unknown, maxText?: number): unknown {
   const chat = record(value);
   if (!chat) return value;
   const result = { ...chat };
@@ -69,7 +69,9 @@ function compactChat(value: unknown): unknown {
   if (last) {
     const slim = { ...last };
     if (isPlainText(slim.contentType)) delete slim.contentType;
-    result.lastMessage = slim;
+    // With its text, it has the fields and the defaults of a row of `messages`.
+    result.lastMessage =
+      'text' in last ? compactMessage(last, { maxText }) : slim;
   }
   const pending = record(chat.pending);
   if (pending && Object.keys(pending).length === 0) delete result.pending;
@@ -343,7 +345,8 @@ export function formatResponse(
       data = compactStatus(data);
       break;
     case 'chats':
-      if (Array.isArray(data)) data = data.map(compactChat);
+      if (Array.isArray(data))
+        data = data.map((chat) => compactChat(chat, maxText));
       break;
     case 'chat':
       data = compactChat(data);
