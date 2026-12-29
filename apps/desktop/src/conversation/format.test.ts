@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as fc from 'fast-check';
 import { parseInline, parseText } from './format.ts';
 
 test('marks become a tree, also inside each other', () => {
@@ -71,6 +72,8 @@ test('an address without http is a link, and what only looks like one is not', (
     ],
     ['Site:example.io', 'https://example.io'],
     ['Example.COM:8080/a', 'https://Example.COM:8080/a'],
+    ['➡️example.com', 'https://example.com'],
+    ['1️⃣fulano@example.com', 'mailto:fulano@example.com'],
     ['x-y.example.com#a', 'https://x-y.example.com#a'],
     [
       'a example.com, b example.org!',
@@ -98,6 +101,14 @@ test('an address without http is a link, and what only looks like one is not', (
     ['açãoexample.com'],
     ['ftp://example.com'],
     ['example.comé'],
+    // The end of a longer name is somebody else's.
+    ["d'avila@example.com"],
+    ['a&b@example.com'],
+    ['joa\u0303o@example.com'],
+    ['ame\u0301lie.com'],
+    ['example.com\u0301'],
+    ['example.com\u200d.example.org'],
+    ["'fulano@example.com'", 'mailto:fulano@example.com'],
   ] as const)
     assert.deepEqual(links(text), found, text);
 });
@@ -117,6 +128,28 @@ test('an address without http leaves the marks around it alone', () => {
   ]);
 });
 
+test('no text is lost, whatever looks like an address or a mark', () => {
+  const textOf = (nodes: ReturnType<typeof parseInline>): string =>
+    nodes
+      .map((node) => {
+        if (typeof node === 'string') return node;
+        if ('text' in node) return node.text;
+        return textOf(node.children);
+      })
+      .join('');
+  for (const text of ['1.5/1.5', 'Dose 2.5 (2.5)', 'p.m/p.m', 'a.b a.b'])
+    assert.equal(textOf(parseInline(text)), text);
+  const parts = ['a', '1', '.', 'é', '@', ' ', '-', '_', '*', '~', '/', '.com'];
+  const bare = (value: string) => value.replace(/[*_~]/g, '');
+  void fc.assert(
+    fc.property(fc.array(fc.constantFrom(...parts)), (picked) => {
+      const text = picked.join('');
+      assert.equal(bare(textOf(parseInline(text))), bare(text));
+    }),
+    { numRuns: 5000 },
+  );
+});
+
 test('a long text without an address costs little', () => {
   for (const part of [
     'a',
@@ -133,6 +166,12 @@ test('a long text without an address costs little', () => {
     parseInline(text);
     assert.ok(performance.now() - start < 500, part);
   }
+});
+
+test('a run of dots inside a word costs little', () => {
+  const started = performance.now();
+  parseInline(`a${'.'.repeat(65_534)}a`);
+  assert.ok(performance.now() - started < 500);
 });
 
 test('lines become lists, quotes and code', () => {

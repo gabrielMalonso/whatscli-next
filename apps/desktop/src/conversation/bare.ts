@@ -13,9 +13,9 @@ const endings = new Set(
   ).split(' '),
 );
 
-/** What can be an address without `http`: from the start of a word, up to a dot and on. */
+/** What can be an address without `http`: from the start of a word, up to a dot and on. Emoji end in the two marks that are let through. */
 export const bareStart =
-  '(?<![\\p{L}\\p{N}_.@%+/-])[a-z0-9][a-z0-9_%+@-]*\\.[a-z0-9._%+@-]*';
+  '(?<![\\p{L}\\p{N}\\u200d_.@%+/-]|(?![\\ufe0f\\u20e3])\\p{M})[a-z0-9][a-z0-9_%+@-]*\\.[a-z0-9._%+@-]*';
 
 const host = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,})$/i;
 const isHost = (name: string): boolean =>
@@ -24,17 +24,22 @@ const isHost = (name: string): boolean =>
 /**
  * What opens for an address written without `http`, as in WhatsApp Web: a site
  * with its path, or somebody's mail. A file name or a word after a dot is
- * neither. `word` matched `bareStart`, and `after` is the text from its end.
+ * neither. `word` matched `bareStart` between `before` and `after`.
  */
 export function bareLink(
+  before: string,
   word: string,
   after: string,
 ): { text: string; before: 'https://' | 'mailto:' } | null {
-  if (/^[\p{L}\p{N}]/u.test(after)) return null;
-  const name = word.replace(/[._%+@-]+$/, '');
+  // The rest of a longer name, which would be somebody else's.
+  if (/^[\p{L}\p{N}\p{M}\u200d]/u.test(after)) return null;
+  const name = word.replace(/(?<![._%+@-])[._%+@-]+$/, '');
   const [mailbox, server, ...more] = name.split('@');
   if (server !== undefined)
-    return !more.length && !/[.%]$|\.\.|%/.test(mailbox!) && isHost(server)
+    return !more.length &&
+      !/[\p{L}\p{N}\p{M}]['’&!#$*=?^{|}~]$/u.test(before) &&
+      !/[.%]$|\.\.|%/.test(mailbox!) &&
+      isHost(server)
       ? { text: name, before: 'mailto:' }
       : null;
   if (!isHost(name)) return null;

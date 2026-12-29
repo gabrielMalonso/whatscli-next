@@ -50,8 +50,12 @@ export function parseInline(text: string, inside = ''): Inline[] {
   for (let found; (found = special.exec(text));) {
     const at = found.index;
     const mark = found[0];
-    if (mark.length > 3 && !mark.endsWith('//')) {
-      const link = bareLink(mark, text.slice(at + mark.length));
+    if (mark.includes('.')) {
+      const link = bareLink(
+        text.slice(Math.max(0, at - 3), at),
+        mark,
+        text.slice(at + mark.length),
+      );
       if (link) {
         const shown = trimmed(link.text);
         add(at, at + shown.length, { ...link, type: 'link', text: shown });
