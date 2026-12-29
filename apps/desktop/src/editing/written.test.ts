@@ -25,6 +25,9 @@ test('a name that could be two people stays a number', () => {
   for (const [text, mentions, called] of [
     ['@900000001 @900000002', [ana, maria], () => 'Ana'],
     ['@900000001', [ana, '900000001@s.whatsapp.net'], (jid: string) => jid],
+    // The words after the name would make it someone else's, or nobody's.
+    ['@900000001 Maria chegou, @900000002', [ana, maria], name],
+    ['@900000001s chegaram', [ana], name],
     // The person wrote it, and it mentions nobody.
     ['@Ana @900000001', [ana], name],
   ] as const) {

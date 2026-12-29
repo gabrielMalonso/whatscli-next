@@ -40,7 +40,7 @@
     background: var(--background);
   }
 
-  > p {
+  > p:not(:empty) {
     padding: var(--space) var(--space-large) 0;
     color: var(--waiting);
   }

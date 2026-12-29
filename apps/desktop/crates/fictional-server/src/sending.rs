@@ -237,6 +237,12 @@ impl World {
         if named.ends_with("@s.whatsapp.net") && self.peer(named).is_some() {
             return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
         }
+        // Others may already see an edit that is not known to be accepted.
+        let waiting = self.requests.iter().any(|record| {
+            record["operation"]["kind"] == "edit"
+                && record["operation"]["target"]["id"] == target["id"]
+                && record["attempt"] == "uncertain"
+        });
         let certain = self.mood != Mood::Uncertain;
         let found = self
             .chats
@@ -264,7 +270,7 @@ impl World {
             Some("not-editable")
         } else if row["forwarded"] == true {
             Some("forwarded-message")
-        } else if row["text"] == request["text"] {
+        } else if row["text"] == request["text"] && !waiting {
             Some("same-text")
         } else if age > 15 * 60 {
             Some("too-old-to-edit")
@@ -278,7 +284,9 @@ impl World {
             row["text"] = request["text"].clone();
             row["edited"] = json!(true);
         }
-        let operation = json!({ "kind": "edit", "jid": jid, "text": request["text"] });
+        let operation = json!({
+            "kind": "edit", "jid": jid, "target": target, "text": request["text"],
+        });
         let mut record = self.record(request, &operation, None);
         if certain {
             record["acceptance"] = json!("server-ack");

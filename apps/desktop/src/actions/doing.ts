@@ -6,6 +6,7 @@ import { record as fields } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { newKey } from './key.ts';
 import { explain, refusalOf } from './refusals.ts';
+import type { Refusal } from './refusals.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
 
@@ -113,6 +114,9 @@ export type Mark = 'archive' | 'mark-read';
 /** What is being done to a message, in the words that show in it. */
 export type Change = 'Apagando…' | 'Editando…';
 
+/** What was written for a message, and whether others may see it already. */
+export type Unsaved = { text: string; uncertain: boolean };
+
 /** The reactions and marks of one account. Each is asked once, and nothing shows as done before the runtime says so. */
 export class Doing {
   private readonly act: Act;
@@ -122,10 +126,10 @@ export class Doing {
   private reactions: ReadonlyMap<string, string | null> = new Map();
   /** The messages being deleted or edited, by their key. */
   private changes: ReadonlyMap<string, Change> = new Map();
-  /** The new text of an edit that did not surely go, and the one it was for, by message. */
+  /** Edits that did not surely go, by message, and the text each was for. */
   private readonly drafts = new Map<
     string,
-    { text: string; over: string | null }
+    Unsaved & { over: string | null }
   >();
   private readonly marking = new Set<string>();
   private said: { readonly text: string } | null = null;
@@ -149,9 +153,9 @@ export class Doing {
   readonly reacting = (): ReadonlyMap<string, string | null> => this.reactions;
   readonly changing = (): ReadonlyMap<string, Change> => this.changes;
   /** What was written for a message that still has its old text, to go on from there. */
-  unsaved({ key, text }: Message): string | null {
+  unsaved({ key, text }: Message): Unsaved | null {
     const draft = this.drafts.get(key);
-    return draft?.over === text ? draft!.text : null;
+    return draft?.over === text ? draft! : null;
   }
   /** What was just done, which passes by itself, or what is being done. */
   readonly word = (): string | null => this.said?.text ?? this.busy;
@@ -197,6 +201,8 @@ export class Doing {
     command: ActionCommand,
     verb: string,
     unconfirmed: string,
+    /** What else to say when it was refused. */
+    refused: (refusal: Refusal) => string = () => '',
   ): Promise<Record<string, unknown> | null> {
     try {
       return fields(await this.act(this.account, command)) ?? {};
@@ -214,7 +220,9 @@ export class Doing {
             ? 'atualize o runtime desta conta.'
             : 'o runtime recusou o pedido.',
         );
-      this.warn(why ? `Não deu para ${verb}: ${why}` : unconfirmed);
+      this.warn(
+        why ? `Não deu para ${verb}: ${why}${refused(refusal)}` : unconfirmed,
+      );
       return null;
     }
   }
@@ -333,11 +341,16 @@ export class Doing {
   ): Promise<void> {
     const { key, jid } = message;
     if (this.changes.has(key)) return;
-    this.drafts.set(key, { text, over: message.text });
+    const uncertain = this.unsaved(message)?.uncertain ?? false;
+    const keep = (uncertain: boolean) =>
+      this.drafts.set(key, { text, uncertain, over: message.text });
+    keep(uncertain);
     if (!online)
       return this.warn('Não deu para editar: sem conexão com o WhatsApp.');
     this.setChange([key], 'Editando…');
     const unconfirmed = 'Sem confirmação ao editar. Confira no celular.';
+    // Until it is refused, it may have gone.
+    keep(true);
     const answer = await this.ask(
       {
         command: 'edit',
@@ -349,6 +362,13 @@ export class Doing {
       },
       'editar',
       unconfirmed,
+      ({ reason }) => {
+        keep(uncertain);
+        // The menu no longer offers to go on from there.
+        return reason === 'too-old-to-edit'
+          ? ` O que você escreveu: “${text}”`
+          : '';
+      },
     );
     if (answer?.acceptance === 'server-ack') this.drafts.delete(key);
     else if (answer) this.warn(unconfirmed);

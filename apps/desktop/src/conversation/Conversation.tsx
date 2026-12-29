@@ -237,7 +237,9 @@ function Open({
   const closeMenu = useCallback(() => setMenu(null), []);
   const [forwarded, setForwarded] = useState<Source | null>(null);
   const [unwanted, setUnwanted] = useState<Message | null>(null);
-  const [edited, setEdited] = useState<Message | null>(null);
+  const [editing, setEdited] = useState<Message | null>(null);
+  const edited =
+    editing && (messages.find(({ key }) => key === editing.key) ?? editing);
   const changing = useSyncExternalStore(doing.subscribe, doing.changing);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);

@@ -20,6 +20,7 @@ export function Editing({
   reread,
   onClose,
 }: {
+  /** As it is now: it can change with the window open. */
   message: Message;
   /** The message, as the conversation draws it. */
   bubble: ReactNode;
@@ -35,11 +36,17 @@ export function Editing({
   const field = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const stored = message.text ?? '';
-  // The names as they were, so that each still goes back to its number.
-  const [{ text: before, back }] = useState(() =>
-    written(doing.unsaved(message) ?? stored, message.mentions, name),
-  );
-  const [text, setText] = useState(before);
+  // As it opened, so that each name still goes back to its number.
+  const [first] = useState(() => {
+    const unsaved = doing.unsaved(message);
+    return {
+      stored,
+      // Then others may see another text, and putting this one back is a change too.
+      uncertain: unsaved?.uncertain ?? false,
+      ...written(unsaved?.text ?? stored, message.mentions, name),
+    };
+  });
+  const [text, setText] = useState(first.text);
   const [late, setLate] = useState(false);
   useEffect(() => {
     dialog.current!.showModal();
@@ -47,15 +54,16 @@ export function Editing({
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
   }, []);
-  const next = back(text).trim();
+  const next = first.back(text).trim();
   const problem = !online
     ? 'Sem conexão com o WhatsApp.'
-    : late
+    : late || message.deletion
       ? 'Esta mensagem não pode mais ser editada. Copie o texto se precisar dele.'
       : tooLong(next)
         ? 'O texto é longo demais para uma mensagem.'
         : null;
-  const ready = !problem && next !== '' && next !== stored.trim();
+  const ready =
+    !problem && next !== '' && (first.uncertain || next !== stored.trim());
   const save = () => {
     if (done.current || !ready) return;
     const target = editable(message, chat);
@@ -91,12 +99,17 @@ export function Editing({
         <h2 id="editing-title">Editar mensagem</h2>
       </header>
       <div className="before">
-        {/* To be read: its photo, links and menu are for the conversation. */}
+        {/* Only to be seen: its photo, links and menu are for the conversation. */}
         <ol className="entries" inert>
           {bubble}
         </ol>
       </div>
-      {problem && <p role="status">{problem}</p>}
+      {/* Always there, or a screen reader would not say what comes. */}
+      <p role="status">
+        {problem ??
+          (stored !== first.stored &&
+            'Esta mensagem mudou em outro aparelho. Salvar troca o texto acima pelo seu.')}
+      </p>
       <div className="writing">
         <div className="field" data-text={`${text}\n`}>
           <textarea

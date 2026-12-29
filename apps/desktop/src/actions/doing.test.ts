@@ -368,7 +368,7 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
     });
   await edit('Olá', false);
   assert.match(doing.problems()[0]!, /^Não deu para editar: sem conexão/);
-  assert.deepEqual([asked.length, doing.unsaved(one)], [0, 'Olá']);
+  assert.deepEqual([asked.length, doing.unsaved(one)?.text], [0, 'Olá']);
   doing.dismiss();
 
   const first = edit('Olá');
@@ -395,9 +395,16 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
     reason: 'too-old-to-edit',
   });
   await first;
-  assert.match(doing.problems()[0]!, /^Não deu para editar: já passaram 15/);
+  assert.match(
+    doing.problems()[0]!,
+    /^Não deu para editar: já passaram 15.*“Olá”$/,
+  );
   assert.deepEqual([doing.changing().size, read], [0, 1]);
-  assert.equal(doing.unsaved(one), 'Olá');
+  const draft = () => {
+    const { text, uncertain } = doing.unsaved(one)!;
+    return [text, uncertain];
+  };
+  assert.deepEqual(draft(), ['Olá', false]);
   // It was for the text that the message had.
   assert.equal(doing.unsaved({ ...one, text: 'Do celular' }), null);
   doing.dismiss();
@@ -406,10 +413,13 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   answers[1]!.ok({ acceptance: 'unknown' });
   await unknown;
   assert.match(doing.problems()[0]!, /^Sem confirmação ao editar/);
+  assert.deepEqual(draft(), ['Olá', true]);
   doing.dismiss();
   const old = edit('Olá');
   answers[2]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
   await old;
+  // The one before may still have gone.
+  assert.deepEqual(draft(), ['Olá', true]);
   assert.match(doing.problems()[0]!, /atualize o runtime/);
   doing.dismiss();
 

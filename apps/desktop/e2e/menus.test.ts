@@ -187,6 +187,23 @@ scenario(
     assert.deepEqual(edits(), [
       ['12025550103@s.whatsapp.net', 'As cinco em ponto'],
     ]);
+    // A mention has its name in the box, and goes back as its number. What was refused is still
+    // there the next time.
+    await account.order('mention');
+    await seesLast(page, 'As cinco em ponto @Astronauta Pipoca');
+    await account.order('refuse');
+    await open();
+    await page.type(' na praça');
+    await page.press('Enter');
+    await page.see('Não deu para editar:');
+    await account.order('normal');
+    await open();
+    await page.click('button', 'Salvar');
+    await seesLast(page, 'em ponto @Astronauta Pipoca na praça');
+    const mentioned = edits().slice(1);
+    assert.equal(mentioned.length, 2);
+    for (const [, text] of mentioned)
+      assert.match(String(text), /^As cinco em ponto @\d+ na praça$/);
     // The box of the conversation has the keyboard again, and it is empty.
     await page.type('Até');
     const box = await page.find('textbox', 'Mensagem');

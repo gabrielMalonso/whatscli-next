@@ -6,7 +6,7 @@ const literal = (text: string): string =>
 /**
  * A stored text as a person writes it, with a name for who it mentions, and the way back to the
  * numbers the message carries. A name that could be two people, or that the text already has,
- * stays a number.
+ * stays a number, and all of them do when the way back would not end where it began.
  */
 export function written(
   text: string,
@@ -37,12 +37,14 @@ export function written(
     `(?:${found.map(literal).join('|')})(?![\\p{L}\\p{N}])`,
     'gu',
   );
-  return {
-    text: text.replace(/@(\d+)/g, (number, user: string) => {
-      const said = users.get(user);
-      return said && numbers.has(said) ? said : number;
-    }),
-    back: (text) =>
-      found.length ? text.replace(anyName, (said) => numbers.get(said)!) : text,
-  };
+  const shown = text.replace(/@(\d+)/g, (number, user: string) => {
+    const said = users.get(user);
+    return said && numbers.has(said) ? said : number;
+  });
+  const back = (said: string) =>
+    found.length ? said.replace(anyName, (one) => numbers.get(one)!) : said;
+  // What follows a name can make it another one, or none: "@Ana Maria", "@Anas".
+  return back(shown) === text
+    ? { text: shown, back }
+    : { text, back: (said) => said };
 }

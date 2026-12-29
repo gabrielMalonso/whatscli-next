@@ -80,6 +80,7 @@ async fn main() -> Result<(), Failure> {
     println!("!not-uploaded (a file does not get to WhatsApp), !offline, !online,");
     println!("!read (everything, on the phone), !seen (everyone in the groups read yours),");
     println!("!unsend (your newest message in each group is deleted),");
+    println!("!mention (your newest message of now in each chat mentions someone),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -132,6 +133,7 @@ fn obey(world: &mut World, order: &str) -> bool {
         "read" => world.read_all(),
         "seen" => world.see_all(),
         "unsend" => world.unsend(),
+        "mention" => world.mention(),
         "split" => world.set_joined(false),
         "join" => world.set_joined(true),
         _ => return false,
