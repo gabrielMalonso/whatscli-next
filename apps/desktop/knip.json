@@ -1,5 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6.53.0/schema.json",
-  "entry": ["src/main.tsx", "{src,test,e2e}/**/*.test.ts", "scripts/*.mjs"],
+  "entry": [
+    "src/main.tsx",
+    "{src,test,e2e}/**/*.test.ts",
+    "e2e/support/like-ci.ts",
+    "scripts/*.mjs"
+  ],
   "project": ["{src,test,e2e}/**/*.{ts,tsx}", "scripts/*.mjs"]
 }

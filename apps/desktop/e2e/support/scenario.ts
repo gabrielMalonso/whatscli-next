@@ -7,7 +7,12 @@ import { World } from './world.ts';
 
 /** Kept out of commits. CI uploads it: everything in it is invented. */
 const app = join(import.meta.dirname, '../..');
-const results = join(app, '.tmp/e2e');
+const results = join(
+  app,
+  '.tmp/e2e',
+  // `pnpm e2e:ci` can run a test many times.
+  process.env.WHATSCLI_E2E_ROUND ?? '',
+);
 
 type Options = {
   /** The actions that this test does on purpose. Any other that reaches a runtime fails it. */

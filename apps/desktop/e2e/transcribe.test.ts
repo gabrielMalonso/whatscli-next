@@ -119,6 +119,8 @@ scenario(
     );
     await keeps(page, words, () => page.click('button', 'Ver tudo'));
     const less = await page.find('button', 'Ver menos');
+    // The words took it below the text box.
+    await scrollTo(page, less, 200);
     await keeps(page, less, () => page.clickOn(less));
     await page.find('button', 'Ver tudo');
     await scrollTo(page, button, 200);

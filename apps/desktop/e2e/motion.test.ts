@@ -67,21 +67,32 @@ scenario(
     assert.equal(await way(), 'up');
     await still(page);
     const [open, picture] = await page.run(() => {
+      // As it comes: on a slow machine it can be gone at the next turn of the page.
+      type Picture = (string | boolean | null)[];
+      let picture = null as Picture | null;
+      const seen = new MutationObserver(() => {
+        const left = document.querySelector<HTMLElement>('.leaving');
+        if (left)
+          picture ??= [
+            left.inert,
+            left.getAnimations().length > 0,
+            left.querySelector('h2')!.textContent,
+          ];
+      });
+      seen.observe(document.body, { childList: true });
       document.activeElement!.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
-      return new Promise<[number, (string | boolean | null)[]]>((done) => {
+      return new Promise<[number, Picture | null]>((done) => {
         setTimeout(() => {
-          const left = document.querySelector<HTMLElement>('.leaving')!;
-          done([
-            document.querySelectorAll('dialog.settings').length,
-            [left.inert, left.querySelector('h2')!.textContent],
-          ]);
+          seen.disconnect();
+          done([document.querySelectorAll('dialog.settings').length, picture]);
         });
       });
     });
     assert.equal(open, 0);
-    assert.deepEqual(picture, [true, 'Lista']);
+    // Nobody reaches it, and it fades: one that does not would never be seen.
+    assert.deepEqual(picture, [true, true, 'Lista']);
     await page.click('textbox', 'Mensagem');
     await page.type('oi');
     assert.equal(await draft(page), 'oi');

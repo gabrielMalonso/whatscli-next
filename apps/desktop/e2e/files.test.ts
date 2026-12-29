@@ -202,12 +202,24 @@ scenario(
       await page.drawn();
       return page.run(() => document.querySelector('video') === null);
     });
-    await page.click('button', /^Tocar o vídeo/, video);
-    const from = await until(
-      'the video again',
-      async () => (await played(page, video)) || null,
+    // It can play from its start for an instant, until WebKit knows how long it is. One that stays
+    // there never gets ahead of the clock.
+    await page.run(() =>
+      addEventListener(
+        'play',
+        () => Object.assign(window, { since: performance.now() }),
+        true,
+      ),
     );
-    assert.ok(from > 1.5, `from ${from}`);
+    await page.click('button', /^Tocar o vídeo/, video);
+    await until('the video to go on from where it was', () =>
+      page.run((row) => {
+        const { since } = window as unknown as { since?: number };
+        const video = (row as HTMLElement).querySelector('video');
+        if (!video || video.paused || !since) return false;
+        return video.currentTime > 1 + (performance.now() - since) / 1000;
+      }, video as unknown),
+    );
   },
 );
 
@@ -303,7 +315,10 @@ scenario(
     await world.answerSave('Escape');
     await page.click('button', /^Salvar .*caixasvsc\.csv$/, sheet);
     await world.answerSave('Enter');
-    await until('the file to be saved', () => world.saved.length > 0);
+    // Until it is whole it has a hidden name.
+    await until('the file to be saved', () =>
+      world.saved.some(({ name }) => !name.startsWith('.')),
+    );
     // The arrow was a ring meanwhile, and it still has the keyboard.
     assert.match(
       await page.run(

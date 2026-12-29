@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { moved } from './page.ts';
 import type { Element, Page } from './page.ts';
 import { until } from './until.ts';
 
@@ -25,11 +26,28 @@ export const findChat = (page: Page, name: RegExp): Promise<Element> =>
     return undefined;
   });
 
-/** What a person does in the list and in a conversation, over the page. */
-export async function openChat(page: Page, name: string): Promise<void> {
-  const row = new RegExp(`^${name}`);
-  await findChat(page, row);
-  await page.click('option', row);
+/** Clicks the row of a chat. What comes meanwhile can take it out of what the list draws. */
+const clickChat = (page: Page, name: RegExp): Promise<true> =>
+  until(
+    `a click on the row of ${name}`,
+    async () => {
+      await page.clickOn(await findChat(page, name));
+      return true as const;
+    },
+    undefined,
+    moved,
+  );
+
+/**
+ * What a person does in the list and in a conversation, over the page. Both accounts have some
+ * chats of the same name and hour: in the list of all, say whose it is.
+ */
+export async function openChat(
+  page: Page,
+  name: string,
+  account = '',
+): Promise<void> {
+  await clickChat(page, new RegExp(`^${name}.*${account}`));
   await inConversation(page, name);
 }
 

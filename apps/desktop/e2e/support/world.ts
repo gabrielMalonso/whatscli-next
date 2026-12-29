@@ -221,6 +221,7 @@ export class World {
       {
         PATH: `${tools}:${process.env.PATH}`,
         LANG: 'C.UTF-8',
+        ...(process.env.TZ && { TZ: process.env.TZ }),
         HOME: root,
         TMPDIR: root,
         XDG_DATA_HOME: `${root}/data`,
@@ -315,11 +316,18 @@ echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
 
   /** The files that the app wrote where the person chose, also hidden ones. */
   get saved(): { name: string; mode: number; text: string }[] {
-    return readdirSync(this.folder).map((name) => {
-      const path = join(this.folder, name);
-      const mode = statSync(path).mode & 0o777;
-      return { name, mode, text: readFileSync(path, 'utf8') };
-    });
+    const names = readdirSync(this.folder);
+    try {
+      return names.map((name) => {
+        const path = join(this.folder, name);
+        const mode = statSync(path).mode & 0o777;
+        return { name, mode, text: readFileSync(path, 'utf8') };
+      });
+    } catch (error) {
+      // It took its own name meanwhile. One that stays without it is still seen.
+      if (names.join() !== readdirSync(this.folder).join()) return this.saved;
+      throw error;
+    }
   }
 
   /** What the programs wrote, and every command each account got. */

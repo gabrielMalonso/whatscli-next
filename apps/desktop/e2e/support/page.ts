@@ -52,7 +52,31 @@ type Key = keyof typeof keys | (string & {});
 const shifted = /[A-Z~!@#$%^&*()_+{}|:"<>?]/;
 
 /** What a click says when the page was drawn again meanwhile. Nothing was clicked. */
-const moved = /stale element|no such element|not interactable|intercepted/;
+export const moved =
+  /stale element|no such element|not interactable|intercepted|not reached/;
+
+/**
+ * Says what keeps the pointer from an element, or null. When its middle is out of what scrolls
+ * around it, brings it there, for the next time.
+ */
+const reaching = `const [element, done] = arguments;
+  const place = () => {
+    const { left, right, top, bottom } =
+      element.getClientRects()[0] ?? element.getBoundingClientRect();
+    return [Math.max(left, 0), Math.min(right, innerWidth),
+      Math.max(top, 0), Math.min(bottom, innerHeight)];
+  };
+  const before = place().join();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!element.isConnected) return done(null); // The driver says so.
+    const now = place();
+    if (now.join() !== before) return done('it moves');
+    const [left, right, top, bottom] = now;
+    const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    if (there && element.contains(there)) return done(null);
+    element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    done('under ' + (there ? there.outerHTML.slice(0, 80) : 'nothing'));
+  }));`;
 
 /** The app's window, through WebKit's own WebDriver, as a person sees and uses it. */
 export class Page {
@@ -169,7 +193,8 @@ export class Page {
         const [element] = await this.all(role, name, inside);
         // A click on a disabled one is lost without a word.
         if (!element || (await this.isDisabled(element))) return false;
-        await this.clickOn(element);
+        await this.reachNow(element);
+        await this.clickNow(element);
         return true;
       },
       undefined,
@@ -185,8 +210,44 @@ export class Page {
   }
 
   async clickOn(element: Element): Promise<void> {
+    await this.reach(element);
+    await this.clickNow(element);
+  }
+
+  /** The driver's own click. */
+  private async clickNow(element: Element): Promise<void> {
     const url = `${this.url}/element/${element[reference]}`;
     await request('POST', `${url}/click`, {});
+  }
+
+  /** Waits for the pointer to be able to go to an element. */
+  private async reach(element: Element): Promise<void> {
+    await until(
+      'the pointer to reach an element',
+      async () => {
+        await this.reachNow(element);
+        return true;
+      },
+      undefined,
+      /not reached/,
+    );
+  }
+
+  /**
+   * Fails unless the pointer can go to an element, as that of a person does: it is on screen, with
+   * nothing over its middle, and in the same place for two frames. The driver scrolls to it and
+   * clicks at once, before the page hears of the scroll: the click then lands on what came there.
+   *
+   * Only the mouse waits. A key goes to what has the keyboard, and the app must be ready for it
+   * before the next frame: a wait here would hide it when it is not.
+   */
+  private async reachNow(element: Element): Promise<void> {
+    const why = await request<string | null>(
+      'POST',
+      `${this.url}/execute/async`,
+      { script: reaching, args: [element] },
+    );
+    if (why !== null) throw new Error(`not reached: ${why}`);
   }
 
   /** Waits for a text on screen, in the whole window or inside one element. */
@@ -305,6 +366,8 @@ export class Page {
         },
       ],
     });
+    // The page hears that it scrolled only with the next frame.
+    await this.drawn();
   }
 
   /**
@@ -313,10 +376,7 @@ export class Page {
    */
   async rightClick(over: Element): Promise<void> {
     this.rightClicked = true;
-    // Unlike a click, the pointer does not bring what is out of sight.
-    await this.run((element) => {
-      (element as unknown as HTMLElement).scrollIntoView({ block: 'nearest' });
-    }, over);
+    await this.reach(over);
     await this.act({
       type: 'pointer',
       id: 'mouse',
@@ -331,6 +391,7 @@ export class Page {
 
   /** Puts the pointer over an element. */
   async hover(over: Element): Promise<void> {
+    await this.reach(over);
     await this.act({
       type: 'pointer',
       id: 'mouse',
