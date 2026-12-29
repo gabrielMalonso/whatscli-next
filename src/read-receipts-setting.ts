@@ -1,3 +1,4 @@
+import { getBinaryNodeChild } from 'baileys';
 import type { BinaryNode, WASocket } from 'baileys';
 
 /**
@@ -26,11 +27,9 @@ export class ReadReceiptsSetting {
 
   /** The SDK reads this notice without telling of it. */
   follow(socket: WASocket, isOwner: () => boolean): void {
-    socket.ws.on(
-      'CB:notification,type:account_sync,privacy',
-      (_node: BinaryNode) => {
-        if (isOwner()) void this.ask(socket);
-      },
-    );
+    socket.ws.on('CB:notification,type:account_sync', (node: BinaryNode) => {
+      if (isOwner() && getBinaryNodeChild(node, 'privacy'))
+        void this.ask(socket);
+    });
   }
 }

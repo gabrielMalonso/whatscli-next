@@ -40,8 +40,13 @@ test('status says whether the account shows read receipts, and null when it was 
     const status = await runtime.execute({ command: 'status' });
     return (status as { readReceipts: boolean | null }).readReceipts;
   };
-  const changed = () =>
-    ws.emit('CB:notification,type:account_sync,privacy', {});
+  const notice = (...tags: string[]) =>
+    ws.emit('CB:notification,type:account_sync', {
+      tag: 'notification',
+      attrs: { type: 'account_sync' },
+      content: tags.map((tag) => ({ tag, attrs: {} })),
+    });
+  const changed = () => notice('devices', 'privacy');
   try {
     runtime.start();
     assert.equal(asked.length, 0);
@@ -66,8 +71,13 @@ test('status says whether the account shows read receipts, and null when it was 
     changed();
     asked[5]!({ last: 'all' });
     assert.equal(await setting(), null);
+    notice('devices');
     assert.equal(asked.length, 6);
     assert.equal(runtime.snapshot().connection, 'open');
+    // A closed connection asks nothing.
+    ev.emit('connection.update', { connection: 'close' });
+    changed();
+    assert.equal(asked.length, 6);
   } finally {
     await runtime.close();
     ev.destroy();
