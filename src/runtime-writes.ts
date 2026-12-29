@@ -33,8 +33,9 @@ type WriteCommand = Extract<
 type Source = {
   store: Store;
   clock: Pick<RecoveryClock, 'now'>;
-  /** When set, the only JID that a command may write to. */
+  /** When set, the only JID that a command may name. A mark can still patch the person's other JID. */
   allowedJid: string | undefined;
+  /** Refuses every write while `allowedJid` is not set. */
   requireAllowedJid: boolean | undefined;
   /** The linked account. */
   me: () => Contact | undefined;
@@ -47,7 +48,7 @@ type Source = {
   sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<void>;
 };
 
-/** The commands that send or mark something in a chat: each saves its intent before the SDK call. */
+/** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
 export function chatWrites({
   store,
   clock,
