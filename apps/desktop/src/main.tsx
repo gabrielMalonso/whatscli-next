@@ -45,6 +45,14 @@ import './motion.css';
 import './list/list.css';
 
 const root = createRoot(document.getElementById('root')!);
+/**
+ * The list measures its words before it draws them, so the letters of `theme.css` come first.
+ * Without them the app opens all the same, with those of the system. The page has the style
+ * sheet, which names them, only at `load`: it can come after this script.
+ */
+const letters = new Promise((done) => addEventListener('load', done)).then(() =>
+  Promise.allSettled(Array.from(document.fonts, (face) => face.load())),
+);
 const snoozes = new Snoozes(setSnoozed);
 const pendings = new Pendings();
 const accounts = new Accounts(call, snoozes, pendings);
@@ -130,6 +138,7 @@ subscribe(
   },
 )
   .then(readPreferences)
+  .finally(() => letters)
   .then(
     (values) => {
       const preferences = new Preferences(values, keepPreferences, prefer);

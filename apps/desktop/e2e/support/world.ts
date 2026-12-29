@@ -193,21 +193,6 @@ export class World {
       `#!/bin/sh\nprintf '%s\\n' "$@" >> '${root}/opened'\n`,
       { mode: 0o755 },
     );
-    // The letters of CI on every machine: how wide they are decides what fits, and what is drawn.
-    const fonts = join(root, 'config/fontconfig');
-    mkdirSync(fonts, { recursive: true });
-    writeFileSync(
-      join(fonts, 'fonts.conf'),
-      `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>${[
-        'sans-serif',
-        'system-ui',
-      ]
-        .map(
-          (name) =>
-            `<match target="pattern"><test name="family"><string>${name}</string></test><edit name="family" mode="prepend" binding="strong"><string>DejaVu Sans</string></edit></match>`,
-        )
-        .join('')}</fontconfig>`,
-    );
     this.installCli(tools);
     const port = await freePort();
     processes.start(

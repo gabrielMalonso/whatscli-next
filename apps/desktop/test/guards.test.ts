@@ -423,6 +423,20 @@ test('the colors of the app come from one, which is the first of those to choose
   assert.equal(theme.split(main).length, 4);
 });
 
+// In a test the letters come before the first chat even without this: only a slower computer shows it.
+test('nothing is drawn before the letters of the theme are there', () => {
+  const [before, after] = readFileSync('src/main.tsx', 'utf8').split(
+    /\.finally\(\(\) => letters\)\s*\.then\(/,
+  );
+  assert.ok(after, 'src/main.tsx waits for `letters`');
+  assert.match(
+    before!,
+    /const letters = [^;]*'load'[^;]*document\.fonts[^;]*\.load\(\)/,
+  );
+  assert.doesNotMatch(before!, /\.render\(/);
+  assert.match(after, /\.render\(/);
+});
+
 test('the window has the color of the theme before anything is drawn', () => {
   const [window] = json('src-tauri/tauri.conf.json').app.windows;
   assert.ok(theme.includes(`  --background: ${window.backgroundColor};`));
