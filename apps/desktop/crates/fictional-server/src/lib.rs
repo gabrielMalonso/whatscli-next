@@ -638,9 +638,10 @@ impl World {
                 { "emoji": "❤️", "fromMe": !own, "sender": null, "timestamp": at + 60 }
             ]);
             if jid.ends_with("@g.us") {
-                let by = |person: u32, emoji: &str| json!({ "emoji": emoji, "fromMe": false, "sender": pn(self.base + person), "timestamp": at + 70 });
+                let by = |sender: String, emoji: &str| json!({ "emoji": emoji, "fromMe": false, "sender": sender, "timestamp": at + 70 });
                 message["reactions"] = json!([
-                    by(2, "👍"), by(22, "❤️"),
+                    by(pn(self.base + 2), "👍"), by(pn(self.base + 22), "❤️"),
+                    by(format!("9000{}001@lid", self.base), "👍"),
                     { "emoji": "👍", "fromMe": true, "sender": pn(self.base), "timestamp": at + 60 },
                 ]);
             }

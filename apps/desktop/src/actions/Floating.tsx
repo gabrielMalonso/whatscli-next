@@ -21,7 +21,7 @@ export function Floating({
   label: string;
   at: MenuPlace;
   onClose: () => void;
-  onKey?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -73,9 +73,14 @@ export function Floating({
         if (event.key === 'Escape' || event.key === 'Tab') {
           event.preventDefault();
           onClose();
-        } else onKey?.(event);
+        } else onKey(event);
       }}
-      onContextMenu={(event) => event.preventDefault()}
+      // It can be drawn from inside a message, which has clicks and a menu of its own.
+      onClick={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
     >
       {children}
     </div>,

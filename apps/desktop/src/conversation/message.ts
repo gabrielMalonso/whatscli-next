@@ -84,7 +84,12 @@ export type Message = {
   cards: string[];
   media: MediaInfo | null;
   /** The last reaction of each person, as the runtime knows them. */
-  reactions: { emoji: string; own: boolean; sender: string | null }[];
+  reactions: {
+    emoji: string;
+    /** Null when the runtime does not know. */
+    fromMe: boolean | null;
+    sender: string | null;
+  }[];
   /** The emoji this account reacted with. */
   reaction: string | null;
   /** Whether it pins another message or unpins it, or null when nobody said. */
@@ -124,9 +129,10 @@ function reactionsOf(value: unknown): Message['reactions'] {
   return list(value).flatMap((item) => {
     const reaction = fields(item);
     const emoji = safeText(string(reaction?.emoji) ?? '');
-    const own = reaction?.fromMe === true;
+    const known = reaction?.fromMe;
+    const fromMe = typeof known === 'boolean' ? known : null;
     const sender = string(reaction?.sender) || null;
-    return emoji ? [{ emoji, own, sender }] : [];
+    return emoji ? [{ emoji, fromMe, sender }] : [];
   });
 }
 
@@ -155,15 +161,10 @@ function receiptsOf(value: unknown): Message['receipts'] {
   return delivered ? { delivered, read: read ?? 0 } : null;
 }
 
-const ownReactionIn = (value: unknown): string | null =>
-  list(value)
-    .map(fields)
-    .map((item) => (item?.fromMe === true ? string(item.emoji) : null))
-    .find((emoji) => emoji) ?? null;
-
 /** Reads one page as the runtime gives it, newest first. `chat` is the chat asked for. */
 export const readMessages = (answer: unknown, chat: string): Message[] =>
   rows(answer).map((row) => {
+    const reactions = reactionsOf(row.reactions);
     const jid = string(row.jid) ?? chat;
     const id = string(row.id);
     const fromMe = row.fromMe === true;
@@ -208,8 +209,8 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         thumbnail: string(media.thumbnail),
         waveform: string(media.waveform),
       },
-      reactions: reactionsOf(row.reactions),
-      reaction: ownReactionIn(row.reactions),
+      reactions,
+      reaction: reactions.find(({ fromMe }) => fromMe)?.emoji ?? null,
       pins: typeof pin?.value === 'boolean' ? pin.value : null,
     };
   });

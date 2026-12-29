@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `pinned-messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `pinned-messages`, `chat`, `contact`, `status` and `events`, and marks nothing. The actions are `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
 
 ## What it shows
 

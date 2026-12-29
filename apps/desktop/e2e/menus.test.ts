@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  draft,
   lastRow,
   openChat,
   seesLast,
@@ -63,7 +64,7 @@ scenario(
     );
     await page.click('button', /./, reactions);
     const who = await page.find('dialog', 'Quem reagiu');
-    await page.see('3 reações', who);
+    await page.see('4 reações', who);
     const lines = () =>
       page.run(
         (box) =>
@@ -75,23 +76,37 @@ scenario(
     await until(
       'the names',
       async () =>
-        (await lines()).join() === 'Você,Baronesa Abacate,~Pipa Vermelha',
+        (await lines()).join() ===
+        'Você,Baronesa Abacate,~Pipa Vermelha,Contato sem nome',
     );
+    // Neither a click on another line nor the right button leaves the box.
+    const other = await page.run(
+      (box) =>
+        (box as unknown as HTMLElement).querySelectorAll(
+          'bdi',
+        )[1] as unknown as Element,
+      who,
+    );
+    await page.clickOn(other);
+    await page.rightClick(other);
+    assert.deepEqual(await page.all('menuitem', /./), []);
+    await page.type('oi');
     await page.press('Escape');
     await page.gone('dialog', 'Quem reagiu');
     assert.deepEqual(account.actions, []);
+    assert.equal(await draft(page), '');
 
     await page.click('button', /./, reactions);
     await page.click('button', /Clique para remover/);
     await page.gone('dialog', 'Quem reagiu');
-    await until('two reactions', () =>
+    await until('one less', () =>
       page.run(
-        (box) => (box as unknown as HTMLElement).textContent === '👍❤️',
+        (box) => (box as unknown as HTMLElement).textContent === '👍 2❤️',
         reactions,
       ),
     );
     await page.click('button', /./, reactions);
-    await page.see('2 reações');
+    await page.see('3 reações');
     await page.gone('button', /Clique para remover/);
     assert.deepEqual(
       account.actions.map(({ command, remove }) => [command, remove]),

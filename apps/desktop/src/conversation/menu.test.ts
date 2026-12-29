@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActionCommand } from '../bridge.ts';
 import { Doing } from '../actions/doing.ts';
-import { menuOf, pinnedMenu, starring } from './menu.ts';
+import { menuOf, pinnedMenu, starring, unreact } from './menu.ts';
 import { pinKey, readMessages } from './message.ts';
 
 const jid = '12025550101@s.whatsapp.net';
@@ -172,4 +172,17 @@ test('a message stored twice is pinned in both, and one of the account is anothe
       .filter((label) => /ixar$/.test(label)),
   );
   assert.deepEqual(labels, [['Desafixar'], ['Fixar']]);
+});
+
+test('a reaction is taken off once, and never where the runtime would refuse', async () => {
+  const { asked, acting } = setup();
+  assert.equal(unreact(waiting, acting), null);
+  unreact(plain, acting)!();
+  assert.equal(unreact(plain, acting), null);
+  await new Promise(setImmediate);
+  assert.ok(unreact(plain, acting));
+  assert.deepEqual(
+    asked.map((command) => 'remove' in command && command.remove),
+    [true],
+  );
 });

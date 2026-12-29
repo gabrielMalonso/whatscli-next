@@ -5,13 +5,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { KeyboardEvent } from 'react';
 import { Floating } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { countsOf } from './message.ts';
 import type { Message } from './message.ts';
-import { isPerson } from './people.ts';
+import { reactorsOf } from './people.ts';
 import { PeopleContext } from './Text.tsx';
 
 /** Under a bubble: how many reacted with each emoji. A click says who. */
@@ -29,6 +30,8 @@ export function Reactions({
   const [at, setAt] = useState<MenuPlace | null>(null);
   const onClose = useCallback(() => setAt(null), []);
   const { reactions } = message;
+  // It would open again by itself with the next one.
+  if (at && !reactions.length) setAt(null);
   return (
     <div className="reactions" aria-label="Reações">
       {reactions.length > 0 && (
@@ -57,7 +60,7 @@ export function Reactions({
           <Icon name="clock" label="Reação a caminho" />
         </span>
       )}
-      {at && reactions.length > 0 && (
+      {at && (
         <Reactors
           message={message}
           at={at}
@@ -69,8 +72,10 @@ export function Reactions({
   );
 }
 
+const step = 48;
+
 function Reactors({
-  message: { jid, reactions },
+  message,
   at,
   unreact,
   onClose,
@@ -82,18 +87,37 @@ function Reactors({
 }) {
   const people = useContext(PeopleContext)!;
   useSyncExternalStore(people.subscribe, people.snapshot);
-  // In a direct chat, the runtime does not always say who the other person is.
-  const other = isPerson(jid) ? jid : null;
-  const who = reactions
-    .map(({ sender, ...rest }) => ({ ...rest, sender: sender ?? other }))
-    .sort((a, b) => Number(b.own) - Number(a.own));
+  const who = reactorsOf(message, (jid) => people.isSelf(jid));
   useEffect(
-    () => people.want(reactions.flatMap(({ sender }) => sender ?? other ?? [])),
-    [people, reactions, other],
+    () => people.want(message.reactions.flatMap(({ sender }) => sender ?? [])),
+    [people, message.reactions],
   );
-  const count = reactions.length;
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const list = event.currentTarget.querySelector('ul')!;
+    const button = list.querySelector('button');
+    if (event.key === 'ArrowDown' && button !== document.activeElement)
+      button?.focus();
+    const by = {
+      ArrowDown: step,
+      ArrowUp: -step,
+      PageDown: list.clientHeight,
+      PageUp: -list.clientHeight,
+      End: list.scrollHeight,
+      Home: -list.scrollHeight,
+    }[event.key];
+    if (by === undefined) return;
+    event.preventDefault();
+    list.scrollBy({ top: by });
+  };
+  const count = who.length;
   return (
-    <Floating role="dialog" label="Quem reagiu" at={at} onClose={onClose}>
+    <Floating
+      role="dialog"
+      label="Quem reagiu"
+      at={at}
+      onClose={onClose}
+      onKey={onKey}
+    >
       <h4>{count === 1 ? '1 reação' : `${count} reações`}</h4>
       <ul className="reactors">
         {who.map(({ emoji, own, sender }, index) => {

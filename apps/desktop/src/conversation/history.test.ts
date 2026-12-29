@@ -132,7 +132,7 @@ test('older pages find their place when others arrived first', async () => {
   assert.equal(view.messages.length, 190);
 });
 
-const balloon = { emoji: '🎈', own: false, sender: null };
+const balloon = { emoji: '🎈', fromMe: null, sender: null };
 
 test('what is on screen is read again after a change', async () => {
   const { state, history, settled } = runtime(400);

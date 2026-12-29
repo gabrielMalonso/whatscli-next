@@ -61,7 +61,7 @@ export function Panel({ kind, ...props }: Props & { kind: PanelKind }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (composing(event)) return;
-      if (document.querySelector('dialog[open], [role=menu]')) return;
+      if (document.querySelector('dialog[open], .menu')) return;
       event.preventDefault();
       onClose();
     };

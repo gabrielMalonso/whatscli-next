@@ -63,7 +63,7 @@ export function SelectBar({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       // A menu, a window or a search closes first.
-      if (document.querySelector('dialog[open], [role=menu]')) return;
+      if (document.querySelector('dialog[open], .menu')) return;
       if ((event.target as Element).matches('input:not([type=checkbox])'))
         return;
       event.preventDefault();

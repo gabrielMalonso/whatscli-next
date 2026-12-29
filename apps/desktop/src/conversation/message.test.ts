@@ -247,9 +247,9 @@ test('each reaction says whose it is, and the bubble only how many of each', () 
     ],
   });
   assert.deepEqual(message!.reactions, [
-    { emoji: '👍', own: false, sender: '1@lid' },
-    { emoji: '❤️', own: true, sender: null },
-    { emoji: '👍', own: false, sender: null },
+    { emoji: '👍', fromMe: false, sender: '1@lid' },
+    { emoji: '❤️', fromMe: true, sender: null },
+    { emoji: '👍', fromMe: null, sender: null },
   ]);
   assert.deepEqual(countsOf(message!.reactions), [
     ['👍', 2],
