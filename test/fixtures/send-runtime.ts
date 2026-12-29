@@ -51,7 +51,7 @@ export function fixture(
     connect?: boolean;
     group?: { isCommunityAnnounce?: boolean } | null;
     send?: (messageId: string) => Promise<void> | void;
-    onRoute?: () => void;
+    onRoute?: () => unknown;
     /** The server's reply to an app-state patch; none when it returns undefined. */
     patched?: () => BinaryNode | undefined;
   } = {},
@@ -107,7 +107,7 @@ export function fixture(
           if (reply) appState.reply(patch, version, reply);
         },
         executeUSyncQuery: async () => {
-          options.onRoute?.();
+          await options.onRoute?.();
           return {
             list: options.route ? [{ id: pn, lid: options.route }] : [],
             sideList: [],
