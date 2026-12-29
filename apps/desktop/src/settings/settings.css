@@ -272,8 +272,13 @@
   }
 
   .colors {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(7, auto);
     gap: calc(var(--space) * 1.5);
+  }
+
+  .colors:has(> .follows) {
+    grid-template-columns: repeat(8, auto);
   }
 
   .colors input {
@@ -333,9 +338,10 @@
     color: var(--text);
   }
 
-  /* The same as all the accounts: their sign, in their color. */
+  /* The same as all the accounts: their sign, in their color. Beside both lines of the others. */
   .follows {
     display: grid;
+    grid-row: 1 / 3;
 
     > * {
       grid-area: 1 / 1;
@@ -446,7 +452,7 @@
   }
 
   .option .main:hover {
-    background: var(--main-text);
+    background: var(--main-over);
   }
 
   .key .named {
@@ -501,7 +507,8 @@
   }
 
   .sample .agent {
-    background: var(--by-agent);
+    background: var(--background);
+    box-shadow: inset 0 0 0 var(--outline) var(--agent-line);
   }
 }
 

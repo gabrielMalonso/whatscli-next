@@ -16,7 +16,7 @@
 }
 
 .go:hover {
-  background: var(--main-text);
+  background: var(--main-over);
 }
 
 .go:disabled {

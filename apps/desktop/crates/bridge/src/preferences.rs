@@ -23,11 +23,19 @@ const MAX_BYTES: u64 = 64 * 1024;
 #[serde(rename_all = "lowercase")]
 pub enum Color {
     Green,
-    Turquoise,
-    Violet,
-    Pink,
+    Lime,
+    Yellow,
     Orange,
-    Sand,
+    Coral,
+    Red,
+    Pink,
+    Magenta,
+    Violet,
+    Blue,
+    Sky,
+    Cyan,
+    Turquoise,
+    White,
 }
 
 /// What is behind everything. The other colors of each one are in `src/theme.css`.
@@ -431,12 +439,13 @@ mod tests {
             ("{}", &default),
             (r#"{ "colors": ["orange"] }"#, &default),
             (
-                r#"{ "colors": { "12025550100": "orange", "12025550101": "plaid" } }"#,
+                // The second one is a color that the app had.
+                r#"{ "colors": { "12025550100": "orange", "12025550101": "sand" } }"#,
                 &orange,
             ),
             (r#"{ "text": false }"#, &quieter),
             (
-                r#"{ "color": "plaid", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "color": "sand", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {

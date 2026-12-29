@@ -350,7 +350,20 @@ export const setMuted = (
 
 /** Each one is `--choice-…` in the theme. */
 export type Color =
-  'green' | 'turquoise' | 'violet' | 'pink' | 'orange' | 'sand';
+  | 'green'
+  | 'lime'
+  | 'yellow'
+  | 'orange'
+  | 'coral'
+  | 'red'
+  | 'pink'
+  | 'magenta'
+  | 'violet'
+  | 'blue'
+  | 'sky'
+  | 'cyan'
+  | 'turquoise'
+  | 'white';
 
 /** Each one is `[data-background]` in the theme. */
 export type Background =
