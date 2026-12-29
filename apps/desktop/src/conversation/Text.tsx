@@ -109,17 +109,21 @@ export const Text = memo(function Text({
   return blocks.map((block, index) => {
     switch (block.type) {
       case 'code':
-        return <pre key={index}>{drawn(named(block.text))}</pre>;
+        return (
+          <pre key={index}>
+            <span className="selectable">{drawn(named(block.text))}</span>
+          </pre>
+        );
       case 'quote':
         return (
           <blockquote key={index} dir="auto">
-            {inline(block.children, named)}
+            <span className="selectable">{inline(block.children, named)}</span>
           </blockquote>
         );
       case 'list': {
         const items = block.items.map((item, at) => (
           <li key={at} dir="auto">
-            {inline(item, named)}
+            <span className="selectable">{inline(item, named)}</span>
           </li>
         ));
         return block.start === null ? (
@@ -132,7 +136,7 @@ export const Text = memo(function Text({
       }
       case 'text':
         return (
-          <span key={index} className="text">
+          <span key={index} className="text selectable">
             {inline(block.children, named)}
           </span>
         );

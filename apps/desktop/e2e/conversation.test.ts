@@ -225,3 +225,89 @@ scenario(
     assert.equal((await page.all('link', /arquivo/)).length, 0);
   },
 );
+
+scenario(
+  'a selection over several messages shows only behind what they say, and copies it in order',
+  async (world) => {
+    const page = await world.open();
+    await openChat(page, 'Mostruário de Mensagens');
+    await seesLast(page, '🎈');
+    const before = await page.screenshot();
+    const copied = await page.run(() => {
+      const row = (text: string) =>
+        [...document.querySelectorAll<HTMLElement>('.entry')].find((row) =>
+          row.innerText.includes(text),
+        )!;
+      // From the empty space beside a message to the end of a later one.
+      getSelection()!.setBaseAndExtent(
+        row('Uma notícia'),
+        0,
+        row('Várias reações').querySelector('.text')!,
+        1,
+      );
+      return getSelection()!.toString();
+    });
+    assert.deepEqual(
+      copied.split('\n').map((line) => line.trim()),
+      [
+        'Uma notícia fictícia',
+        'Texto corrigido depois',
+        'Mostruário de Mensagens',
+        'Mensagem apagada',
+        'Resposta a algo apagado',
+        'Texto corrigido',
+        'Mensagem apagada',
+        'Conteúdo indisponível',
+        'Aguardando esta mensagem',
+        'Várias reações',
+      ],
+    );
+    const after = await page.screenshot();
+    // Only the pixels tell: WebKit paints the empty space of a block without saying so.
+    const painted = await page.run(
+      async (...images) => {
+        const [one, other] = await Promise.all(
+          images.map(async (image) => {
+            const bytes = Uint8Array.from(atob(image as string), (letter) =>
+              letter.charCodeAt(0),
+            );
+            const bitmap = await createImageBitmap(new Blob([bytes]));
+            const canvas = new OffscreenCanvas(innerWidth, innerHeight);
+            const context = canvas.getContext('2d')!;
+            context.drawImage(bitmap, 0, 0, innerWidth, innerHeight);
+            return context.getImageData(0, 0, innerWidth, innerHeight).data;
+          }),
+        );
+        const area = document
+          .querySelector('.conversation .area')!
+          .getBoundingClientRect();
+        const texts = [...document.querySelectorAll('.selectable')].flatMap(
+          (element) => [...element.getClientRects()],
+        );
+        const inside = (x: number, y: number) =>
+          texts.some(
+            ({ left, right, top, bottom }) =>
+              x >= left - 1 &&
+              x <= right + 1 &&
+              y >= top - 1 &&
+              y <= bottom + 1,
+          );
+        const count = { inside: 0, outside: 0 };
+        for (let y = Math.ceil(area.top); y < area.bottom - 1; y++)
+          for (let x = Math.ceil(area.left); x < area.right - 1; x++) {
+            const at = (y * innerWidth + x) * 4;
+            if (
+              [0, 1, 2].every((part) => one![at + part] === other![at + part])
+            )
+              continue;
+            count[inside(x, y) ? 'inside' : 'outside']++;
+          }
+        return count;
+      },
+      before.toString('base64'),
+      after.toString('base64'),
+    );
+    assert.equal(painted.outside, 0);
+    assert.ok(painted.inside > 1000, `${painted.inside} pixels of text`);
+  },
+);
