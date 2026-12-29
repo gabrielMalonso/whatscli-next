@@ -51,6 +51,15 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **Time**: there are no progress lines. A client that hears nothing for 150 s is disconnected and the forward goes on: the same key waits for it and returns its record.
 - **`notSent: "upload-failed"`** means the same as in [sending a file](#sending-a-file).
 
+### Editing a message
+
+`edit` changes the text of one message of the account, for everyone in the chat. The CLI has no command for it.
+
+- **Request**: `{"id", "command": "edit", "jid", "key", "target": {"id", "fromMe": true}, "text"}`. Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID.
+- **What goes**: the new text, and the mentions of the message whose `@` is still in it. The quote does not go, as in WhatsApp Web: every device keeps it.
+- **When it shows here**: once the server accepts it or, in a group, at the first receipt of a participant. The message keeps its ID, place and time, and gets `edited: true`. Until then, or after an error, it stays as it was. A newer edit from the phone wins over one accepted late.
+- **Refusals before anything is recorded**: `not-own-message`, `not-editable` (anything but a text, also a caption), `forwarded-message`, `same-text`, `too-old-to-edit` (more than 15 minutes, when WhatsApp stops offering it), `cross-domain-route`. A deleted or not stored message has no reason.
+
 ### Deleting a message
 
 `delete` with `"for": "everyone"` asks WhatsApp to delete one message of the account for everyone in the chat. With `"for": "me"` it deletes a message only [on the account's own devices](#only-for-the-account). The CLI has no command for it, and there is no undo.

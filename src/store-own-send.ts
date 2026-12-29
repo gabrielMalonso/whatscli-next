@@ -4,7 +4,7 @@ import type { WAMessageKey, WAMessageUpdate } from 'baileys';
 import { chatKind } from './identity.js';
 import { isPersonMessage } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
-import { isSendOperation } from './store-types.js';
+import { actsOnMessage, isSendOperation } from './store-types.js';
 import type { RequestRecord } from './store-types.js';
 
 /** What the activity of this CLI's own sends needs from the store. */
@@ -23,9 +23,7 @@ const destination = ({ operation, route }: RequestRecord): string =>
   route?.status === 'proven' ? route.jid : operation.jid;
 
 const isMessage = ({ operation }: RequestRecord): boolean =>
-  isSendOperation(operation) &&
-  operation.kind !== 'react' &&
-  operation.kind !== 'delete';
+  isSendOperation(operation) && !actsOnMessage(operation);
 
 /**
  * A message this CLI sent moves its chat, as in WhatsApp, once there is evidence
@@ -56,7 +54,7 @@ export class OwnSendActivity {
    * A group reports only per-participant receipts, never a message status. Any
    * device's receipt for a message this CLI sent proves the server accepted
    * it, and says nothing about the other members. It counts when the server's own
-   * answer was missed: a reaction may then show, a deletion take effect, and a
+   * answer was missed: a reaction may then show, a deletion or an edit take effect, and a
    * message move the chat's activity, while the request's `acceptance` of a message
    * still waits for that answer.
    */
@@ -68,8 +66,7 @@ export class OwnSendActivity {
     if (
       requests.some(
         ({ operation, acceptance }) =>
-          (operation.kind === 'react' || operation.kind === 'delete') &&
-          acceptance === 'unknown',
+          actsOnMessage(operation) && acceptance === 'unknown',
       )
     )
       this.store.updateMessage({
@@ -133,14 +130,17 @@ export class OwnSendActivity {
     store.set('store-repair', marker, { at: Date.now(), ...filled });
   }
 
-  /** Whether this is a deletion this CLI sent that the server did not accept yet. */
-  awaitsDeletion({ id, fromMe }: WAMessageKey): boolean {
+  /** Whether this is a deletion, or an edit, this CLI sent that the server did not accept yet. */
+  awaitsAcceptance(
+    { id, fromMe }: WAMessageKey,
+    kind: 'delete' | 'edit',
+  ): boolean {
     return (
       fromMe === true &&
       !!id &&
       this.requests(id).some(
         ({ operation, acceptance }) =>
-          operation.kind === 'delete' && acceptance === 'unknown',
+          operation.kind === kind && acceptance === 'unknown',
       )
     );
   }

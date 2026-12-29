@@ -33,6 +33,13 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.for === operation.for &&
         sameSelector(prior.target, operation.target)
       );
+    // Its mentions and time are read once, when the key is new.
+    case 'edit':
+      return (
+        operation.kind === 'edit' &&
+        prior.text === operation.text &&
+        sameSelector(prior.target, operation.target)
+      );
     case 'delete-for-me':
       return (
         operation.kind === 'delete-for-me' &&

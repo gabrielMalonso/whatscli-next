@@ -26,6 +26,7 @@ import type {
 } from 'baileys';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
 import { deletedKey } from './delete-message.js';
+import { newText } from './edit-message.js';
 import { CommandError } from './errors.js';
 import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
@@ -67,7 +68,7 @@ import { MessageHistory } from './store-history.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
 import { createSchema } from './store-schema.js';
-import { isSendOperation } from './store-types.js';
+import { actsOnMessage, isSendOperation } from './store-types.js';
 import type {
   ActivitySource,
   ArchiveBasis,
@@ -506,7 +507,7 @@ export class Store {
   ): void {
     if (isSendOperation(operation)) {
       // Neither is a message: the acknowledgment unarchives nothing.
-      if (operation.kind === 'react' || operation.kind === 'delete') return;
+      if (actsOnMessage(operation)) return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
@@ -1963,6 +1964,11 @@ export class Store {
       this.event('message-edit-unavailable', { reason: 'inconsistent-target' });
       return;
     }
+    // One of this CLI takes effect in `receipt`, once the server accepts it.
+    if (this.ownSendActivity.awaitsAcceptance(envelope.key, 'edit')) {
+      this.hideEdit(envelope.key);
+      return;
+    }
     if (this.stored.deletion(target) || this.stored.deletion(envelope.key))
       return;
     const original = this.stored.message(target);
@@ -2024,13 +2030,19 @@ export class Store {
           envelope.key.remoteJid!,
           envelope.key.id,
         );
-      this.set('resolved-message-edit', identity, true);
-      const row = this.stored.messageRow(envelope.key);
-      if (row)
-        this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
-          Number(row.rowid),
-        );
+      this.hideEdit(envelope.key);
     }
+  }
+
+  /** Leaves an edit envelope out of the listings and the search. */
+  private hideEdit(key: WAMessageKey): void {
+    const identity = encode(this.stored.deletionKey(key));
+    this.set('resolved-message-edit', identity, true);
+    const row = this.stored.messageRow(key);
+    if (row)
+      this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
+        Number(row.rowid),
+      );
   }
 
   private applyMessageEdit(
@@ -2076,7 +2088,7 @@ export class Store {
       return;
     }
     // One of this CLI takes effect in `receipt`, once the server accepts it.
-    if (this.ownSendActivity.awaitsDeletion(message.key)) return;
+    if (this.ownSendActivity.awaitsAcceptance(message.key, 'delete')) return;
     const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
@@ -2097,7 +2109,11 @@ export class Store {
     const key = receiptChat(named);
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
-      if (update.key && this.ownSendActivity.awaitsDeletion(update.key)) return;
+      if (
+        update.key &&
+        this.ownSendActivity.awaitsAcceptance(update.key, 'delete')
+      )
+        return;
       const notification = update.key
         ? this.stored.message(update.key)
         : undefined;
@@ -2193,6 +2209,17 @@ export class Store {
           Date.now(),
           key.id,
         );
+      if (request.operation.kind === 'edit' && request.target) {
+        const target = deletedKey(request.target);
+        const original = this.stored.message(target);
+        if (original?.message)
+          this.applyMessageEdit(
+            target,
+            original,
+            newText(request.operation),
+            request.operation.at,
+          );
+      }
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,

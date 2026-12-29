@@ -134,6 +134,14 @@ export type Command =
       for: 'everyone' | 'me';
     } & AckWaitOption)
   | ({
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'edit';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+      text: string;
+    } & AckWaitOption)
+  | ({
       command: 'download';
       jid: string;
       messageId: string;
@@ -270,6 +278,13 @@ function contactQuery(value: unknown): string {
   return query;
 }
 
+function messageText(value: unknown): string {
+  const text = string(value, 'text');
+  if (Buffer.byteLength(text) > 65536)
+    throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
+  return text;
+}
+
 export function parseCommand(value: Record<string, unknown>): Command {
   switch (value.command) {
     case 'status':
@@ -400,14 +415,11 @@ export function parseCommand(value: Record<string, unknown>): Command {
       return { command: value.command, phone };
     }
     case 'send': {
-      const text = string(value.text, 'text');
-      if (Buffer.byteLength(text) > 65536)
-        throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
-        text,
+        text: messageText(value.text),
         ...(value.quote === undefined
           ? {}
           : { quote: exactMessage(value.quote, 'quote') }),
@@ -421,6 +433,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
         ...reactionChoice(value),
+        ...ackWait(value),
+      };
+    case 'edit':
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        text: messageText(value.text),
         ...ackWait(value),
       };
     case 'delete':

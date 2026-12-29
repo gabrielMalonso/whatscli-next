@@ -13,6 +13,7 @@ import {
   ownDevicesPatch,
   ownDevicesTarget,
 } from './delete-message.js';
+import { editTarget } from './edit-message.js';
 import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -42,6 +43,7 @@ type WriteCommand = Extract<
       | 'send'
       | 'react'
       | 'delete'
+      | 'edit'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
@@ -356,6 +358,46 @@ export function chatWrites({
           {
             ...sendPreparation,
             target: () => deletionTarget(store, jid, target, clock.now()),
+          },
+        );
+      }
+      case 'edit': {
+        const { jid, target, text } = command;
+        const find = () => editTarget(store, jid, target, text, clock.now());
+        const operation = { kind: 'edit' as const, jid, target, text, at: 0 };
+        return perform(
+          state,
+          store,
+          command.key,
+          operation,
+          () => validateTarget(jid, true),
+          async (messageId, destination, record) => {
+            const { mentions } = record.operation as Extract<
+              Operation,
+              { kind: 'edit' }
+            >;
+            return connected().sendMessage(
+              destination,
+              {
+                text,
+                linkPreview: null,
+                ...(mentions ? { mentions } : {}),
+                edit: deletedKey(record.target!),
+              },
+              { messageId: messageId!, ...peerRecipient(record) },
+            );
+          },
+          {
+            ...sendPreparation,
+            prepare: async () => {
+              const { at, mentions } = find();
+              return {
+                ...operation,
+                ...(mentions ? { mentions } : {}),
+                at,
+              };
+            },
+            target: () => find().target,
           },
         );
       }
