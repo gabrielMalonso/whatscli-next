@@ -145,6 +145,30 @@ test('what is on screen is read again after a change', async () => {
   assert.equal(view.messages[206], messages[206]);
 });
 
+test('a message that something was done to is read again wherever it is', async () => {
+  const { state, history, settled } = runtime(400);
+  void history.refresh();
+  await settled();
+  history.older();
+  await settled();
+  history.older();
+  const { messages } = await settled();
+  state.rows[205]!.reactions = [{ emoji: '🎈' }];
+  await history.refresh(messages[205]!.key);
+  const { messages: after } = history.snapshot();
+  assert.deepEqual(after[205]!.reactions, [{ emoji: '🎈', count: 1 }]);
+  assert.equal(after.length, messages.length);
+
+  // Again while it is being read, for something that came after.
+  state.asked = [];
+  const first = history.refresh(messages[205]!.key);
+  while (!state.asked.at(-1)) await Promise.resolve();
+  state.rows[205]!.reactions = [];
+  state.rows[205]!.text = 'Outro texto';
+  await Promise.all([first, history.refresh(messages[205]!.key)]);
+  assert.equal(history.snapshot().messages[205]!.text, 'Outro texto');
+});
+
 test('a chat that was cleared shows only what is left', async () => {
   const { state, history, settled } = runtime(250);
   void history.refresh();

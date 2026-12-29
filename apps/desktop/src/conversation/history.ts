@@ -13,6 +13,7 @@ import type { Message } from './message.ts';
 import type { People } from './people.ts';
 import type { Window } from './window.ts';
 
+const gone = 'A mensagem não aparece mais nesta conversa.';
 /** How far a page goes over what is known, since messages can arrive while reading. */
 const overlap = 10;
 /** The most pages read at once for one purpose, such as reaching a message: 2000 messages. */
@@ -89,6 +90,8 @@ export class History {
   private task = Promise.resolve();
   private stale = false;
   private wantsOlder = false;
+  /** Messages that something was done to, to be read again. */
+  private readonly changed = new Set<string>();
   private sought: { id: string; pages: number } | null = null;
   /** The last choice in the list that `seek` answered. */
   private turn: number | null = null;
@@ -122,8 +125,12 @@ export class History {
     if (!open) this.landed();
   }
 
-  /** Reads the newest messages, and what is on screen, again. Ends when both were read. */
-  readonly refresh = (): Promise<void> => {
+  /**
+   * Reads the newest messages, what is on screen and the message of `key`, wherever it is, again.
+   * Ends when all were read.
+   */
+  readonly refresh = (key?: string): Promise<void> => {
+    if (key) this.changed.add(key);
     this.stale = true;
     this.people.start();
     return this.work();
@@ -179,10 +186,14 @@ export class History {
       while (this.open) {
         if (this.stale) {
           this.stale = false;
+          // Taken out now: one asked for meanwhile is for the next read.
+          const changed = [...this.changed];
+          this.changed.clear();
           try {
-            await this.readNewest();
+            await this.readNewest(changed);
           } catch (error) {
             this.stale = true;
+            for (const key of changed) this.changed.add(key);
             throw error;
           }
           this.show({ loaded: true, problem: null });
@@ -211,7 +222,7 @@ export class History {
     );
   }
 
-  private async readNewest(): Promise<void> {
+  private async readNewest(changed: readonly string[]): Promise<void> {
     const known = this.view.messages;
     const [first, chat] = await Promise.all([
       this.page(0),
@@ -237,9 +248,9 @@ export class History {
     }
     messages ??= reuse(known, page);
     // What is on screen can also have changed: ticks, reactions, deletions.
-    const shown = this.place?.key;
-    const index = shown ? messages.findIndex(({ key }) => key === shown) : -1;
-    if (index >= pageSize / 2) {
+    for (const wanted of new Set([this.place?.key, ...changed])) {
+      const index = messages.findIndex(({ key }) => key === wanted);
+      if (index < pageSize / 2) continue;
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
     }
@@ -284,6 +295,7 @@ export class History {
     };
     if (found) {
       const kind = kindOf(found);
+      if (found.deletion && kind === 'hidden') return finish({ notice: gone });
       return finish(
         kind === 'hidden' || kind === 'system'
           ? {
@@ -292,10 +304,7 @@ export class History {
           : { target: { key: found.key } },
       );
     }
-    if (!this.view.hasOlder)
-      return finish({
-        notice: 'A mensagem não aparece mais nesta conversa.',
-      });
+    if (!this.view.hasOlder) return finish({ notice: gone });
     if (sought.pages >= pageLimit)
       return finish({
         notice:

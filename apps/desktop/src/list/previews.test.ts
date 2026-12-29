@@ -45,6 +45,34 @@ test('says who, the kind and the text, as text', () => {
     [gone.icon, gone.note, gone.text],
     ['blocked', true, 'Dona: Mensagem apagada'],
   );
+  // Deleted only for the account, it gives its place to the one before that shows.
+  const here = {
+    contentType: null,
+    text: null,
+    deletion: { source: 'messages.delete' },
+  };
+  const older = [
+    message({
+      id: 'l',
+      contentType: 'reactionMessage',
+      text: null,
+      timestamp: 80,
+    }),
+    message({ ...here, id: 'k' }),
+    message({ id: 'j', text: 'Antes', timestamp: 70 }),
+  ];
+  assert.equal(line([message(here), ...older]).text, 'Dona: Antes');
+  assert.equal(line([message(here)]).text, '');
+  const reaction = {
+    id: 'r',
+    contentType: 'reactionMessage',
+    text: null,
+    timestamp: 100,
+  };
+  assert.equal(
+    line([message(reaction), message(here), ...older]).text,
+    'Dona: Antes',
+  );
   assert.equal(
     line([message({ contentType: null, text: null, stubType: 2 })]).text,
     'Dona: Aguardando esta mensagem',

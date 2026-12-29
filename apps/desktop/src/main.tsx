@@ -45,7 +45,7 @@ const shippings = new Shippings({
     dropUrl: (url) => URL.revokeObjectURL(url),
   },
 });
-const doings = new Doings(act);
+const doings = new Doings(act, holdClosing('delete'));
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const closing = new Closing();
 

@@ -1,7 +1,7 @@
 import type { ReadCommand } from '../bridge.ts';
 import { record as fields } from '../json.ts';
-import { mediaKinds } from '../list/previews.ts';
-import type { MediaIcon } from '../list/previews.ts';
+import { mediaKinds } from '../list/kinds.ts';
+import type { MediaIcon } from '../list/kinds.ts';
 import { list, mentionsOf, number, text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
 
@@ -217,6 +217,9 @@ export function place(
 
 // The rules and words below come from the CLI's terminal interface: tui-bubble.ts and tui-parts.ts in apps/tui/src.
 
+/** The `deletion.source` of a message that was deleted only on the account's devices. */
+export const deletedHere = 'messages.delete';
+
 const hiddenTypes = new Set([
   'reactionMessage',
   'encReactionMessage',
@@ -235,6 +238,8 @@ export const goneText = (deletion: string): string =>
 export function kindOf(
   message: Message,
 ): 'hidden' | 'system' | 'waiting' | 'normal' {
+  // Deleted only for the account: it is gone, as in WhatsApp.
+  if (message.deletion === deletedHere) return 'hidden';
   if (message.deletion) return 'normal';
   // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
   if (message.stubType === 2) return 'waiting';

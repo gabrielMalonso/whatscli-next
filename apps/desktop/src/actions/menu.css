@@ -51,6 +51,18 @@
   border-bottom: var(--separator) solid var(--line);
 }
 
+.menu button + .apart {
+  position: relative;
+  margin-top: calc(var(--space) + var(--separator));
+
+  &::before {
+    position: absolute;
+    inset: calc(var(--space) / -2 - var(--separator)) 0 auto;
+    border-top: var(--separator) solid var(--line);
+    content: '';
+  }
+}
+
 .menu .emoji button {
   justify-content: center;
   padding: 0;
