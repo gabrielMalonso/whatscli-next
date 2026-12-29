@@ -131,6 +131,8 @@ const source = {
         contentType: '',
       },
     },
+    // Of an own message in a group, the people only with `include`.
+    { receipts: { delivered: 0, read: 0, people: [{ jid: '', read: true }] } },
     // Of an own message in a direct chat, each only when it was seen.
     { receipts: { deliveredAt: 0 } },
     { receipts: { readAt: 0, playedAt: 0 } },

@@ -221,7 +221,7 @@ scenario(
 );
 
 scenario(
-  'a message of yours in a group says how many were seen to receive and read it',
+  'a message of yours in a group says who was seen to receive and read it',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
@@ -230,10 +230,21 @@ scenario(
     await page.click('menuitem', 'Dados da mensagem');
     const panel = await page.find('region', 'Dados da mensagem');
     await page.see('Chegou sim, pode buscar quando quiser', panel);
+    const names = async (list: RegExp) =>
+      page.run(
+        (found) =>
+          [...(found as HTMLElement).querySelectorAll('bdi')].map(
+            (name) => name.textContent,
+          ),
+        (await page.find('list', list)) as unknown,
+      );
     await page.see('Entregue a 3', panel);
+    assert.equal((await names(/^Entregue a 3$/)).length, 3);
     await account.order('seen');
     await page.see('Lida por 11', panel);
-    await page.see('Entregue a 11', panel);
+    // Who read it is not named again.
+    assert.equal(new Set(await names(/^Lida por 11$/)).size, 11);
+    assert.equal(await page.sees('Entregue', panel), false);
     // It is no longer known, which is not the same as nobody.
     await account.order('unsend');
     await page.see('Mensagem apagada', panel);

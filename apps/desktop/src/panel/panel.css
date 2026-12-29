@@ -156,6 +156,16 @@
     font-size: inherit;
   }
 
+  .seen h4 {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+  }
+
+  .seen ul + h4 {
+    margin-top: var(--space-large);
+  }
+
   .members .search {
     margin: 0 0 var(--space);
   }

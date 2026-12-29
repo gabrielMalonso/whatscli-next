@@ -43,7 +43,9 @@ export type ReadCommand =
       jid: string;
       limit: number;
       offset: number;
-      include?: 'media-preview'[];
+      /** `receipt-people`: who the numbers of an own message in a group are. An older runtime
+       * refuses it as wrong. */
+      include?: ('media-preview' | 'receipt-people')[];
       /** Only messages with one. The answer is then an object; an older runtime ignores this. */
       has?: 'media' | 'documents' | 'links';
       /** The `next` of the answer before. */
