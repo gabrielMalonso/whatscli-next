@@ -31,6 +31,9 @@ export type ChatFilters = {
   /** Over the socket only: the pinned chats, the last one pinned first. */
   pinned?: true;
 };
+/** How long a message stays pinned, as WhatsApp Web offers. */
+const pinDurations = ['24h', '7d', 'forever'] as const;
+export type PinDuration = (typeof pinDurations)[number];
 /** Opt-in, read-only enrichment of chats rows. */
 export const chatIncludes = ['contact', 'last-message'] as const;
 export type ChatInclude = (typeof chatIncludes)[number];
@@ -102,6 +105,8 @@ export type Command =
     }
   /** Over the socket only: the starred messages, of every chat or of one. */
   | { command: 'starred'; jid?: string; limit: number; offset: number }
+  /** Over the socket only: the messages pinned in a chat, for everyone in it. */
+  | { command: 'pinned-messages'; jid: string }
   | { command: 'group'; jid: string }
   | { command: 'events'; after: number; tail?: number; kind?: string }
   | { command: 'request'; key: string }
@@ -178,6 +183,15 @@ export type Command =
       target: MessageSelector;
       value: boolean;
     }
+  | ({
+      /** Over the socket only: the CLI has no command for it. */
+      command: 'pin-message';
+      key: string;
+      jid: string;
+      target: MessageSelector;
+      value: boolean;
+      duration?: PinDuration;
+    } & AckWaitOption)
   | ({
       command: 'download';
       jid: string;
@@ -423,6 +437,11 @@ export function parseCommand(value: Record<string, unknown>): Command {
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
       };
+    case 'pinned-messages':
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+      };
     case 'group': {
       const jid = recipientJid(string(value.jid, 'jid'));
       if (!jid.endsWith('@g.us'))
@@ -520,6 +539,25 @@ export function parseCommand(value: Record<string, unknown>): Command {
         target: exactMessage(value.target, 'target'),
         value: value.value,
       };
+    case 'pin-message': {
+      const duration = pinDurations.find((one) => one === value.duration);
+      if (typeof value.value !== 'boolean')
+        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
+      if (value.value ? !duration : value.duration !== undefined)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          `A pin needs a duration (${pinDurations.join(', ')}), and an unpin takes none`,
+        );
+      return {
+        command: value.command,
+        jid: recipientJid(string(value.jid, 'jid')),
+        key: string(value.key, 'key'),
+        target: exactMessage(value.target, 'target'),
+        value: value.value,
+        ...(duration ? { duration } : {}),
+        ...ackWait(value),
+      };
+    }
     case 'delete':
       if (value.for !== 'everyone' && value.for !== 'me')
         throw new CommandError(

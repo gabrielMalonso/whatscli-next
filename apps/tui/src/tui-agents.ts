@@ -61,6 +61,13 @@ function describe(
         icon.edited,
         operation?.kind === 'edit' ? `Editou: ${operation.text}` : 'Editou',
       ];
+    case 'pin-message':
+      return [
+        icon.pin,
+        operation?.kind === 'pin-message' && !operation.value
+          ? 'Desafixou uma mensagem'
+          : 'Fixou uma mensagem',
+      ];
     case 'star':
       return [
         icon.star,

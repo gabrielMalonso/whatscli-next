@@ -48,6 +48,7 @@ import {
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
 import { GroupReceipts } from './group-receipts.js';
+import { acceptedPin } from './pin-message.js';
 import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
@@ -93,6 +94,7 @@ import type {
   StoreRecords,
   UnreadMarker,
 } from './store-types.js';
+import { MessagePins } from './store-message-pins.js';
 import { Stars, withoutStar } from './store-stars.js';
 import { UnreadNumber } from './store-unread.js';
 
@@ -150,8 +152,15 @@ export class Store {
     visibleMessage: (message) => this.stored.visibleMessage(message),
     deletion: (key) => this.stored.deletion(key),
   });
+  readonly messagePins = new MessagePins({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    visibleMessage: (message) => this.stored.visibleMessage(message),
+    deletion: (key) => this.stored.deletion(key),
+  });
   private readonly history = new MessageHistory({
     ...this.records,
+    messagePins: (jid) => this.messagePins.of(jid),
     isStarred: (message, key) => this.stars.isStarred(message, key),
     groupReceipts: (key) => this.groupReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
@@ -2201,6 +2210,8 @@ export class Store {
             request.operation.at,
           );
       }
+      const pin = acceptedPin(request, destination);
+      if (pin && !this.stored.message(pin.key)) this.observeMessage(pin, false);
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,

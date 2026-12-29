@@ -21,6 +21,7 @@ import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
 import type { MediaService } from './media-service.js';
 import { perform as performOperation } from './operations.js';
+import { pinContent, pinningOf } from './pin-message.js';
 import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
 import {
@@ -48,6 +49,7 @@ type WriteCommand = Extract<
       | 'edit'
       | 'pin'
       | 'star'
+      | 'pin-message'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
@@ -361,6 +363,31 @@ export function chatWrites({
             ...sendPreparation,
             target: find,
             patchJid: () => store.pins.recordJid(jid),
+          },
+        );
+      }
+      case 'pin-message': {
+        const pin = pinningOf(store, command, () => clock.now());
+        return perform(
+          state,
+          store,
+          command.key,
+          pin.operation,
+          () => {
+            validateTarget(command.jid, true);
+            pin.target();
+          },
+          async (messageId, destination, record) =>
+            connected().sendMessage(
+              destination,
+              pinContent(record.operation, deletedKey(record.target!), me()),
+              { messageId: messageId!, ...peerRecipient(record) },
+            ),
+          {
+            ...sendPreparation,
+            target: pin.target,
+            prepare: () => pin.prepare(connected, me()),
+            finish: pin.finish,
           },
         );
       }

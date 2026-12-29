@@ -1,0 +1,458 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { proto } from 'baileys';
+import type { WAMessage } from 'baileys';
+import { parseCommand } from '../src/protocol.js';
+import type { Command } from '../src/protocol.js';
+import type { Store } from '../src/store.js';
+import {
+  bob,
+  fixture,
+  group,
+  lid,
+  pn,
+  refusal,
+  text,
+} from './fixtures/send-runtime.js';
+
+process.umask(0o077);
+const now = Math.floor(Date.now() / 1000);
+const day = 86_400;
+const own = '900000000000299@lid';
+const { PIN_FOR_ALL, UNPIN_FOR_ALL } = proto.Message.PinInChatMessage.Type;
+
+type Fixture = ReturnType<typeof fixture>;
+type Row = {
+  id: string;
+  pinned?: { at: number; until: number | null };
+};
+const pin = (jid: string, id: string, change: object = {}): Command =>
+  ({
+    command: 'pin-message',
+    key: `pin ${id}`,
+    jid,
+    target: { id, fromMe: false },
+    value: true,
+    duration: '7d',
+    ...change,
+  }) as Command;
+const unpin = (jid: string, id: string, change: object = {}) =>
+  pin(jid, id, {
+    key: `unpin ${id}`,
+    value: false,
+    duration: undefined,
+    ...change,
+  });
+const listed = async (f: Fixture, jid: string) =>
+  ((await f.runtime.execute({ command: 'pinned-messages', jid })) as Row[]).map(
+    ({ id, pinned }) => {
+      assert.ok(pinned);
+      return id;
+    },
+  );
+const row = async (f: Fixture, jid: string, id: string) =>
+  ((await f.rows(jid)) as unknown as Row[]).find((one) => one.id === id);
+/** A pin that arrives as a message of someone in the chat. */
+const pinned = (
+  jid: string,
+  id: string,
+  {
+    target,
+    type = PIN_FOR_ALL,
+    seconds = 7 * day,
+    at = now,
+    fromMe = false,
+  }: {
+    target: proto.IMessageKey;
+    type?: proto.Message.PinInChatMessage.Type;
+    seconds?: number;
+    at?: number;
+    fromMe?: boolean;
+  },
+): WAMessage =>
+  text(
+    jid,
+    id,
+    { fromMe, ...(jid === group && !fromMe ? { participant: bob } : {}) },
+    {
+      messageTimestamp: at,
+      message: {
+        pinInChatMessage: {
+          key: { remoteJid: jid, ...target },
+          type,
+          senderTimestampMs: at * 1000,
+        },
+        messageContextInfo: { messageAddOnDurationInSecs: seconds },
+      },
+    },
+  );
+const arrive = (f: Fixture, ...messages: WAMessage[]) =>
+  f.ev.emit('messages.upsert', { type: 'notify', messages });
+/** Five messages of the group, `m1` the oldest one. */
+const five = (store: Store) => {
+  for (const n of [1, 2, 3, 4, 5])
+    store.observeMessage(
+      {
+        ...text(group, `m${n}`, { participant: bob }),
+        messageTimestamp: now - 1000 + n,
+      },
+      false,
+    );
+};
+
+test('a pin goes as WhatsApp Web sends it, and shows here once the server accepts it', async () => {
+  const f = fixture({ route: lid });
+  try {
+    const { messageId } = await f.send(pin(lid, 'theirs'));
+    const content = f.sends[0]![1] as {
+      pin: object;
+      type: number;
+      time: number;
+    };
+    assert.deepEqual(content.pin, {
+      remoteJid: lid,
+      id: 'theirs',
+      fromMe: false,
+    });
+    assert.deepEqual(await listed(f, lid), []);
+    f.ack(lid, messageId!);
+    assert.deepEqual(await listed(f, lid), ['theirs']);
+    const { at, until } = (await row(f, lid, 'theirs'))!.pinned!;
+    assert.equal(until, at + 7 * day * 1000);
+    assert.equal((await f.send(pin(lid, 'theirs'))).messageId, messageId);
+    assert.equal(f.sends.length, 1);
+    await assert.rejects(f.send(pin(lid, 'theirs', { duration: '24h' })), {
+      code: 'KEY_CONFLICT',
+    });
+    const undone = await f.send(unpin(lid, 'theirs'));
+    assert.deepEqual(await listed(f, lid), ['theirs']);
+    f.ack(lid, undone.messageId!);
+    assert.deepEqual(await listed(f, lid), []);
+    assert.equal((await row(f, lid, 'theirs'))!.pinned, undefined);
+  } finally {
+    await f.close();
+  }
+});
+
+test('the wire has the author, the kind and the seconds, and always is a zero', async () => {
+  const f = fixture();
+  try {
+    for (const command of [
+      pin(group, 'theirs', { duration: '24h' }),
+      pin(group, 'mine', {
+        target: { id: 'mine', fromMe: true },
+        duration: 'forever',
+      }),
+      unpin(group, 'theirs'),
+    ])
+      f.ack(group, (await f.send(command)).messageId!);
+    const sent = (await f.rows(group)) as unknown as { id: string }[];
+    assert.ok(sent.length);
+    assert.deepEqual(
+      f.generated.map((message) => {
+        const bytes = proto.Message.encode(message.message!).finish();
+        const { pinInChatMessage, messageContextInfo } =
+          proto.Message.decode(bytes);
+        const { id, participant } = pinInChatMessage!.key!;
+        return [
+          id,
+          participant,
+          pinInChatMessage!.type,
+          messageContextInfo!.messageAddOnDurationInSecs,
+        ];
+      }),
+      [
+        ['theirs', bob, PIN_FOR_ALL, day],
+        ['mine', own, PIN_FOR_ALL, 0],
+        ['theirs', bob, UNPIN_FOR_ALL, 0],
+      ],
+    );
+    assert.deepEqual(await listed(f, group), ['mine']);
+    assert.equal((await row(f, group, 'mine'))!.pinned!.until, null);
+  } finally {
+    await f.close();
+  }
+});
+
+test('the pins of other people and of the phone count, the last one wins, and each has an end', async () => {
+  const target = { id: 'theirs', fromMe: true, participant: bob };
+  const mine = { id: 'mine', fromMe: false, participant: own };
+  const f = fixture({
+    seed: (store) => {
+      // From before the update, and over already.
+      store.observeMessage(
+        pinned(group, 'old', { target, seconds: day, at: now - 2 * day }),
+        false,
+      );
+    },
+  });
+  try {
+    assert.deepEqual(await listed(f, group), []);
+    arrive(f, pinned(group, 'p1', { target: mine, at: now - 50 }));
+    assert.deepEqual(await listed(f, group), ['mine']);
+    arrive(f, pinned(group, 'p2', { target, fromMe: true, at: now - 40 }));
+    assert.equal((await listed(f, group)).length, 2);
+    arrive(
+      f,
+      pinned(group, 'p3', { target: mine, type: UNPIN_FOR_ALL, at: now - 30 }),
+      // An older one that comes late.
+      pinned(group, 'p4', { target: mine, at: now - 45 }),
+    );
+    assert.deepEqual(await listed(f, group), ['theirs']);
+    // A deleted message is not a pinned one.
+    f.ev.emit('messages.delete', {
+      keys: [
+        { remoteJid: group, id: 'theirs', fromMe: false, participant: bob },
+      ],
+    });
+    assert.deepEqual(await listed(f, group), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a fifth pin is refused and names the one WhatsApp would replace', async () => {
+  const f = fixture({ seed: five });
+  try {
+    // The oldest message, though the last one pinned.
+    for (const id of ['m2', 'm3', 'm4', 'm1'])
+      f.ack(group, (await f.send(pin(group, id))).messageId!);
+    assert.deepEqual(await listed(f, group), ['m4', 'm3', 'm2', 'm1']);
+    await assert.rejects(f.send(pin(group, 'm5')), (error: unknown) => {
+      assert.ok(refusal('too-many-pinned-messages')(error));
+      assert.deepEqual(
+        (error as { details: { oldest: object } }).details.oldest,
+        { id: 'm1', fromMe: false, participant: bob },
+      );
+      return true;
+    });
+    assert.equal(await f.request('pin m5'), null);
+    // One already pinned is no fifth.
+    await f.send(pin(group, 'm2', { key: 'again', duration: '24h' }));
+    f.ack(group, (await f.send(unpin(group, 'm1'))).messageId!);
+    // Two at once for one place.
+    const asked = await Promise.allSettled(
+      ['m1', 'm5'].map((id) => f.send(pin(group, id, { key: `last ${id}` }))),
+    );
+    assert.deepEqual(asked.map(({ status }) => status).sort(), [
+      'fulfilled',
+      'rejected',
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a pin or unpin that the server accepted counts, also when the SDK did not return it', async () => {
+  const send = () => {
+    throw new Error('Fictional failure');
+  };
+  const first = fixture({ send });
+  const pinning = pin(lid, 'theirs', { duration: 'forever' });
+  assert.equal((await first.send(pinning)).attempt, 'uncertain');
+  await first.close();
+  const f = fixture({ directory: first.directory, send });
+  try {
+    const { messageId } = await f.send(pinning);
+    assert.deepEqual(await listed(f, lid), []);
+    f.ack(lid, messageId!);
+    assert.deepEqual(await listed(f, lid), ['theirs']);
+    assert.equal((await row(f, lid, 'theirs'))!.pinned!.until, null);
+    const undone = await f.send(unpin(lid, 'theirs'));
+    assert.equal(undone.attempt, 'uncertain');
+    assert.deepEqual(await listed(f, lid), ['theirs']);
+    f.ack(lid, undone.messageId!);
+    assert.deepEqual(await listed(f, lid), []);
+    assert.equal(f.sends.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a pin of the account moves no chat and is not its last message', async () => {
+  const f = fixture();
+  const chat = async () => {
+    const [found] = (
+      (await f.runtime.execute({
+        command: 'chats',
+        limit: 100,
+        offset: 0,
+        include: ['last-message'],
+      })) as { jid: string; activity: object; lastMessage: object }[]
+    ).filter(({ jid }) => jid === lid);
+    return { activity: found!.activity, last: found!.lastMessage };
+  };
+  try {
+    const before = await chat();
+    const { messageId } = await f.send(pin(lid, 'theirs'));
+    assert.deepEqual(await chat(), before);
+    f.ack(lid, messageId!);
+    assert.deepEqual(await listed(f, lid), ['theirs']);
+    assert.deepEqual(await chat(), before);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a message stored twice is one pinned message, and each copy says so', async () => {
+  const f = fixture({
+    route: lid,
+    seed: (store) => {
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+      // The history has the author only in the message.
+      store.observeMessage(
+        text(group, 'theirs', {}, { participant: bob }),
+        false,
+      );
+    },
+  });
+  try {
+    arrive(
+      f,
+      // Stored under the number and under the LID.
+      pinned(lid, 'p1', { target: { id: 'theirs', fromMe: true } }),
+      pinned(group, 'p2', {
+        target: { id: 'theirs', fromMe: false, participant: bob },
+      }),
+    );
+    for (const jid of [lid, group]) {
+      assert.deepEqual(await listed(f, jid), ['theirs']);
+      const copies = ((await f.rows(jid)) as unknown as Row[]).filter(
+        ({ id }) => id === 'theirs',
+      );
+      assert.equal(copies.length, 2);
+      assert.ok(copies.every(({ pinned }) => pinned));
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test('in a direct chat a pin is found also when its key is as the account sees it', async () => {
+  const ids = ['d1', 'd2', 'd3', 'd4'];
+  const f = fixture({
+    seed: (store) => {
+      for (const id of ids) store.observeMessage(text(lid, id), false);
+    },
+  });
+  const change = (
+    kind: string,
+    type: proto.Message.PinInChatMessage.Type,
+    fromMe: boolean,
+    at: number,
+  ) =>
+    arrive(
+      f,
+      ...ids.map((id) =>
+        pinned(lid, `${kind} ${id}`, {
+          target: { id, fromMe },
+          type,
+          seconds: 0,
+          at,
+        }),
+      ),
+    );
+  try {
+    // The history can give it so, and the live one is as its sender sees it.
+    change('pin', PIN_FOR_ALL, false, now - 60);
+    assert.deepEqual((await listed(f, lid)).sort(), ids);
+    change('unpin', UNPIN_FOR_ALL, true, now);
+    assert.deepEqual(await listed(f, lid), []);
+    await f.send(pin(lid, 'theirs'));
+    assert.equal(f.sends.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a pinned message that is not stored here takes a place', async () => {
+  const f = fixture({ seed: five });
+  try {
+    for (const n of [1, 2, 3, 4])
+      arrive(f, pinned(group, `p${n}`, { target: { id: `away ${n}` } }));
+    assert.deepEqual(await listed(f, group), []);
+    await assert.rejects(
+      f.send(pin(group, 'm1')),
+      refusal('too-many-pinned-messages'),
+    );
+    arrive(
+      f,
+      pinned(group, 'p5', { target: { id: 'away 1' }, type: UNPIN_FOR_ALL }),
+    );
+    await f.send(pin(group, 'm1'));
+    assert.equal(f.sends.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a pin that WhatsApp refused does not count', async () => {
+  const f = fixture();
+  try {
+    const { messageId } = await f.send(pin(lid, 'theirs'));
+    f.status(lid, messageId!, proto.WebMessageInfo.Status.ERROR);
+    assert.deepEqual(await listed(f, lid), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test('who cannot pin, and what cannot be pinned, is refused before anything is recorded', async () => {
+  const restricted = {
+    restrict: true,
+    participants: [{ id: own, admin: null as string | null }],
+  };
+  const f = fixture({
+    group: restricted,
+    seed: (store) =>
+      store.observeMessage(
+        pinned(lid, 'envelope', { target: { id: 'theirs' } }),
+        false,
+      ),
+  });
+  try {
+    await assert.rejects(
+      f.send(pin(group, 'theirs')),
+      refusal('only-admins-can-pin'),
+    );
+    await assert.rejects(f.send(pin(lid, 'envelope')), refusal('not-pinnable'));
+    await assert.rejects(f.send(pin(lid, 'missing')), refusal());
+    assert.equal(await f.request('pin theirs'), null);
+    assert.equal(f.sends.length, 0);
+    Object.assign(restricted.participants[0]!, { admin: 'admin' });
+    await f.send(pin(group, 'theirs'));
+    assert.equal(f.sends.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a person with a number and a LID has one set of pinned messages', async () => {
+  const f = fixture({
+    route: lid,
+    seed: (store) => {
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+      store.observeMessage(text(pn, 'by number'), false);
+    },
+  });
+  try {
+    arrive(f, pinned(lid, 'p1', { target: { id: 'by number', fromMe: true } }));
+    assert.deepEqual(await listed(f, pn), ['by number']);
+    assert.deepEqual(await listed(f, lid), ['by number']);
+    assert.ok((await row(f, lid, 'by number'))!.pinned);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a pin says which message, whether to pin it and for how long', () => {
+  const command = pin(lid, 'theirs') as unknown as Record<string, unknown>;
+  assert.deepEqual(parseCommand(command), command);
+  for (const change of [
+    { value: undefined },
+    { duration: undefined },
+    { duration: '30d' },
+    { value: false },
+  ])
+    assert.throws(() => parseCommand({ ...command, ...change }));
+});

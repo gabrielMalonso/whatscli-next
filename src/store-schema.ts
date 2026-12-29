@@ -11,6 +11,9 @@ export const REACTION_TARGET = `(CASE WHEN json_valid(json) THEN COALESCE(json_e
 /** Whether the stored message itself says that it is starred. Queries must repeat it to use the partial index. */
 export const STARRED = `instr(json,'"starred":true')>0`;
 
+/** Whether a stored message can pin another one in its chat. Queries must repeat it to use the partial index. */
+export const MESSAGE_PIN = `instr(json,'"pinInChatMessage"')>0`;
+
 /**
  * Notes a message with media, or whose media or link changed, in the transaction that stores it (`media-keeper.ts` takes it from
  * there). In the database, it also works while an older build runs.
@@ -62,6 +65,7 @@ export function createSchema(db: DatabaseSync): void {
       WHERE ${REACTION_TARGET} IS NOT NULL;
     CREATE INDEX IF NOT EXISTS message_starred ON messages(timestamp) WHERE ${STARRED};
     CREATE INDEX IF NOT EXISTS message_with_file ON messages(jid,timestamp) WHERE ${HAS_FILE('json')};
+    CREATE INDEX IF NOT EXISTS message_pin ON messages(jid,timestamp) WHERE ${MESSAGE_PIN};
     CREATE TABLE IF NOT EXISTS message_deletions (
       jid TEXT, id TEXT, from_me INTEGER, participant TEXT, at INTEGER NOT NULL,
       source TEXT NOT NULL, audit_json TEXT,

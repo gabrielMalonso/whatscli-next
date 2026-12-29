@@ -55,7 +55,11 @@ export function fixture(
     route?: string;
     allowedJid?: string;
     connect?: boolean;
-    group?: { isCommunityAnnounce?: boolean } | null;
+    group?: {
+      isCommunityAnnounce?: boolean;
+      restrict?: boolean;
+      participants?: { id: string; admin: string | null }[];
+    } | null;
     send?: (messageId: string) => Promise<void> | void;
     onRoute?: () => unknown;
     /** The server's reply to an app-state patch; none when it returns undefined. */
@@ -91,6 +95,8 @@ export function fixture(
   const ev = makeEventBuffer(pino({ level: 'silent' }));
   const ws = Object.assign(new EventEmitter(), { isClosed: true });
   const sends: Parameters<WASocket['sendMessage']>[] = [];
+  /** What the SDK makes of each send. */
+  const generated: WAMessage[] = [];
   const patches: WAPatchCreate[] = [];
   const appState = appStateSeam();
   let appVersion = 0;
@@ -129,11 +135,13 @@ export function fixture(
         sendMessage: async (...args: Parameters<WASocket['sendMessage']>) => {
           sends.push(args);
           await options.send?.(args[2]!.messageId!);
-          return generateWAMessage(args[0], args[1], {
+          const message = await generateWAMessage(args[0], args[1], {
             userJid: me,
             ...args[2],
             upload: async () => assert.fail('No uploads'),
           });
+          generated.push(message);
+          return message;
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
       } as unknown as WASocket;
@@ -164,6 +172,7 @@ export function fixture(
     runtime,
     ev,
     sends,
+    generated,
     patches,
     request,
     rows,

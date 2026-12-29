@@ -130,6 +130,8 @@ export function isPersonMessage(message: WAMessage): boolean {
     message.key.fromMe === true &&
     !hasStubType(message) &&
     !isEnvelope(message) &&
+    // A pin moves no chat, as a reaction does not.
+    !contentKeys(message).includes('pinInChatMessage') &&
     hasPersonContent(message)
   );
 }

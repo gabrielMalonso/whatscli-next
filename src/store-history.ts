@@ -25,6 +25,7 @@ import { decodeMessage } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
 import type { StoredMessages } from './store-messages.js';
 import { REACTION_TARGET } from './store-schema.js';
+import type { MessagePins } from './store-message-pins.js';
 import type { Stars } from './store-stars.js';
 import { deletionJoin, eitherHalf, notResolvedEdit } from './store-sql.js';
 import type {
@@ -74,6 +75,7 @@ type Source = Pick<
   > & {
     groupReceipts: GroupReceipts['of'];
     isStarred: Stars['isStarred'];
+    messagePins: MessagePins['of'];
   };
 
 /** What is built from stored messages: message views, search, arrivals, and the ranges that a chat mutation cites. */
@@ -334,12 +336,16 @@ export class MessageHistory {
       after,
       limit,
     );
+    const pins = this.store.messagePins(jid);
     return {
       jid,
       after,
       afterStored,
       messages: rows.map((row) => ({
-        ...this.messageView(this.store.visibleMessage(decodeMessage(row.json))),
+        ...this.messageView(
+          this.store.visibleMessage(decodeMessage(row.json)),
+          { pins },
+        ),
         available: row.available,
       })),
       truncated,
@@ -591,12 +597,23 @@ export class MessageHistory {
     messages: readonly WAMessage[],
     options: { mediaPreview?: boolean } = {},
   ) {
-    return messages.map((message) => this.messageView(message, options));
+    // The pins of a chat are read once for all its rows.
+    const chats = new Map<string, ReturnType<MessagePins['of']>>();
+    return messages.map((message) => {
+      const jid = message.key.remoteJid ?? '';
+      const pins = chats.get(jid) ?? this.store.messagePins(jid);
+      chats.set(jid, pins);
+      return this.messageView(message, { ...options, pins });
+    });
   }
 
   messageView(
     message: WAMessage,
-    options: { reactions?: boolean; mediaPreview?: boolean } = {},
+    options: {
+      reactions?: boolean;
+      mediaPreview?: boolean;
+      pins?: ReturnType<MessagePins['of']>;
+    } = {},
   ) {
     const orphan = this.store.orphanEdit(message);
     // The envelope stands in for its missing original: the original's deletion
@@ -620,6 +637,7 @@ export class MessageHistory {
           }
         : {}),
       edited: this.store.isEdited(message.key),
+      pinned: deletion ? undefined : options.pins?.(message.key),
       starred: !deletion && this.store.isStarred(message, orphan?.target),
       // Reactions and receipts follow the body: deletion evidence withholds them too.
       ...(options.reactions === false || deletion
