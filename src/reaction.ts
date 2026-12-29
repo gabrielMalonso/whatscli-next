@@ -58,6 +58,18 @@ export function reactionKey(target: ReactionTarget): WAMessageKey {
   };
 }
 
+/** What a send must know about the group first. */
+export async function readGroup(socket: WASocket, jid: string) {
+  try {
+    return await socket.groupMetadata(jid);
+  } catch {
+    return refuse(
+      'group-not-verified',
+      'The group could not be read from WhatsApp; nothing was sent',
+    );
+  }
+}
+
 /**
  * WhatsApp encrypts reactions in a community's announcement group with the
  * target's secret; the SDK only sends plain ones, which nobody would see there.
@@ -66,15 +78,7 @@ export async function checkReactionGroup(
   socket: WASocket,
   jid: string,
 ): Promise<void> {
-  let metadata: Awaited<ReturnType<WASocket['groupMetadata']>>;
-  try {
-    metadata = await socket.groupMetadata(jid);
-  } catch {
-    refuse(
-      'group-not-verified',
-      'The group could not be read from WhatsApp; nothing was sent',
-    );
-  }
+  const metadata = await readGroup(socket, jid);
   if (metadata.isCommunityAnnounce)
     refuse(
       'community-announcement-group',

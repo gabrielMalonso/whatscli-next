@@ -68,6 +68,9 @@ fn answers_have_the_shapes_of_the_cli() {
         assert!((28..=32).contains(&chats.len()), "{}", chats.len());
         for chat in chats {
             ask(json!({ "command": "chat", "jid": chat["jid"] }));
+            if chat["jid"].as_str().unwrap().ends_with("@g.us") {
+                ask(json!({ "command": "group", "jid": chat["jid"] }));
+            }
             if !chat["contact"].is_null() {
                 ask(json!({ "command": "contact", "jid": chat["jid"] }));
             }
@@ -106,6 +109,14 @@ fn filters_and_refusals_work_as_in_the_cli() {
         ask(json!({ "command": "send" }))["code"],
         "INVALID_ARGUMENT"
     );
+    // Both chats of a proven person, under either address.
+    let found = |jid: &str| {
+        ask(json!({ "command": "search", "query": "a", "jid": jid, "limit": 100 }))["data"].clone()
+    };
+    let both = found("12025550101@s.whatsapp.net");
+    assert_eq!(both, found("9000100002@lid"));
+    let homes = both.as_array().unwrap().iter().map(|row| &row["jid"]);
+    assert_eq!(homes.collect::<std::collections::HashSet<_>>().len(), 2);
     // Without the chat that holds only a notice, and without status posts.
     let talked = json!({ "command": "chats", "limit": 100, "withMessages": true });
     assert_eq!(ask(talked)["data"].as_array().unwrap().len(), all - 2);

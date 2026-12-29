@@ -136,10 +136,15 @@ export class History {
     void this.work();
   };
 
-  /** Goes back to a message, within `pageLimit` pages, once for each `turn`. */
+  /** Goes to the message chosen in the list, once for each `turn`. */
   seek(id: string, turn: number): void {
     if (turn === this.turn) return;
     this.turn = turn;
+    this.go(id);
+  }
+
+  /** Goes back to a message, within `pageLimit` pages. */
+  go(id: string): void {
     this.sought = { id, pages: 0 };
     this.show({ target: null, notice: null });
     void this.work();

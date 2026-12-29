@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Page } from './support/page.ts';
-import { chooseAccount, draft } from './support/conversation.ts';
+import { chooseAccount, draft, fits } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -111,6 +111,35 @@ scenario(
     assert.equal(first.actions.length, 0);
   },
   { actions: ['send'] },
+);
+
+scenario(
+  'the panel of a chat says its account and searches only there, also in a narrow window',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Combinado, livraria!');
+    await second.receive('Vera', 'Combinado, oficina!');
+    const page = await world.open();
+    await page.resize(480, 640);
+    await chooseAccount(page, all);
+    await openHers(page, second.name);
+    await fits(page);
+    await page.click('button', vera);
+    const details = await page.find('region', 'Dados do contato');
+    await page.see(second.name, details);
+    await fits(page);
+
+    await page.click('button', 'Buscar', details);
+    const panel = await page.find('region', 'Buscar na conversa');
+    await page.see(second.name, panel);
+    await page.type('combinado,');
+    await page.find('button', /Combinado, oficina!/, panel);
+    assert.equal(await page.sees('Combinado, livraria!', panel), false);
+    await fits(page);
+    const searches = (account: typeof first) =>
+      account.commands.filter(({ command }) => command === 'search').length;
+    assert.deepEqual([searches(first), searches(second) > 0], [0, true]);
+  },
 );
 
 scenario('one account alone has no list of all', async (world) => {

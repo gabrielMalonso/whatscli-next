@@ -27,10 +27,6 @@
     min-width: 0;
   }
 
-  > header > .whose {
-    max-width: 45%;
-  }
-
   .more-of-it {
     display: flex;
     gap: calc(var(--space) * 1.5);
@@ -44,6 +40,33 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     user-select: text;
+  }
+
+  /* The whole bar opens the panel; this is what the keyboard reaches. */
+  > header .about,
+  > header .find {
+    max-width: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    font-weight: inherit;
+    text-overflow: ellipsis;
+    color: inherit;
+  }
+
+  > header .find {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+    border-radius: var(--radius-full);
+  }
+
+  > header .find:hover {
+    background: var(--hover);
   }
 
   .unnamed,

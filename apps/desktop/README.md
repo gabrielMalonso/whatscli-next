@@ -4,7 +4,7 @@ A light desktop window for several WhatsApp accounts, on top of the CLI in this 
 
 The CLI's runtime keeps the WhatsApp connection and the messages. This app shows them and sends what you write: it talks to each account's private control socket, on this computer or on another one over SSH. Agents keep using the CLI at the same time.
 
-Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers, audio, videos and documents](docs/media.md). You can write, answer and react in a chat, and archive it or mark it read or unread. On macOS, from an `.app`, new messages show [notifications](docs/notifications.md). Opening a chat marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
+Status: early work. It shows the state of each account, its chats as WhatsApp Web lists them, a search, and [the conversation](docs/conversation.md) with its [photos, stickers, audio, videos and documents](docs/media.md). A panel beside the chat says who it is with and searches inside it. You can write, answer and react in a chat, and archive it or mark it read or unread. On macOS, from an `.app`, new messages show [notifications](docs/notifications.md). Opening a chat marks nothing read and sends nothing. The interface is in Brazilian Portuguese. See [the plan](docs/plan.md).
 
 ## Requirements
 
@@ -34,7 +34,7 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. Pointing at one shows its whole name and says the same in words.
 
-With more than one account, the first of the bar is **Todas**: the chats of every account in one list, by time, with the same filters and search. Each row says its account, and so do the header of the open chat and the text box, with the number that answers. The same person in two accounts is two chats. A draft, an answer, a reaction or a mark stays in the account of its chat, and there is no way to answer by another one. When an account is down, the list names it and goes on with the others; a count with a `+` can then have more.
+With more than one account, the first of the bar is **Todas**: the chats of every account in one list, by time, with the same filters and search. Each row says its account, and so do the header of the open chat, its panel, and the text box, with the number that answers. The same person in two accounts is two chats. A draft, an answer, a reaction or a mark stays in the account of its chat, and there is no way to answer by another one. When an account is down, the list names it and goes on with the others; a count with a `+` can then have more.
 
 ## The chat list
 

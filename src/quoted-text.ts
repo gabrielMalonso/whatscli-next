@@ -1,5 +1,5 @@
 import { getContentType, normalizeMessageContent } from 'baileys';
-import type { WAMessage } from 'baileys';
+import type { Contact, WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import { isLid, isPn } from './identity.js';
 import { messageParticipant } from './output.js';
@@ -38,37 +38,57 @@ export function sameSelector(
         a.participant === b.participant;
 }
 
+const withoutDevice = (jid: string) => receiptUserJid(jid) ?? jid;
+
 /** Select current visible content only. Never read deletion audit, nested quotes or identity aliases. */
 export function prepareQuote(
   store: Store,
   jid: string,
   ref: MessageSelector,
-  selfId: string | undefined,
+  me: Pick<Contact, 'id' | 'lid'> | undefined,
+  /** The group names its people by LID. */
+  groupByLid = false,
 ): QuoteSnapshot {
-  if (jid.endsWith('@g.us') && !ref.participant)
+  const group = jid.endsWith('@g.us');
+  if (group && !ref.fromMe && !ref.participant)
     throw new CommandError(
       'PRECONDITION_FAILED',
       'A quote in a group requires the exact stored participant',
     );
-  const target = store.locateMessage({ jid, ...ref });
+  const { id, fromMe } = ref;
+  // An own message needs no author: there is only one.
+  const target = store.locateMessage({
+    jid,
+    id,
+    fromMe,
+    ...(!fromMe && ref.participant ? { participant: ref.participant } : {}),
+  });
   // Group history sync can carry the author only on the message, not its key.
-  const participant = messageParticipant(target);
+  const stored = messageParticipant(target);
+  // The SDK stores our own group sends with this device's suffix.
+  const participant = fromMe && stored ? withoutDevice(stored) : stored;
   // Only direct chats can lack a separate author. Preserve the stored participant as evidence.
   const authorParticipant =
-    (isPn(jid) || isLid(jid)) && participant === '' ? null : participant;
-  const self = selfId ? receiptUserJid(selfId) : undefined;
+    participant === '' && (fromMe || !group) ? null : participant;
+  const pn = me?.id ? receiptUserJid(me.id) : undefined;
+  const lid = me?.lid ? receiptUserJid(me.lid) : undefined;
   let author: string;
   if (ref.fromMe) {
-    // The SDK generates own quoted authors from creds.me.id (PN), with an explicit LID TODO.
+    // As WhatsApp does: the account's LID in a group that names people so, else its number.
+    const byLid = group && groupByLid;
+    const self = byLid ? lid : pn;
+    // The message can be stored with either identity.
+    const own = (author: string | null | undefined) =>
+      author == null || author === pn || author === lid;
     if (
       !self ||
-      !isPn(self) ||
-      isLid(jid) ||
-      (authorParticipant !== null && authorParticipant !== self)
+      !(byLid ? isLid(self) : isPn(self)) ||
+      !own(authorParticipant) ||
+      !own(ref.participant)
     ) {
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'Own-message quote requires a known PN author matching the stored identity; own LID quotes are unsupported',
+        "Own-message quote requires the account's own identity, matching the stored author",
       );
     }
     author = self;
@@ -130,7 +150,10 @@ export function prepareQuote(
 
 /** Reconstruct only the minimum SDK quote; cryptographic/media fields and quoted chains never enter it. */
 export function quotedMessage(snapshot: QuoteSnapshot): WAMessage {
-  const { reference, text, contentType } = snapshot;
+  const { reference, author, text, contentType } = snapshot;
+  // The SDK names the account's number as the author of every own message. As a participant,
+  // it takes the author it is given.
+  const ownLid = reference.fromMe && isLid(author);
   const message =
     contentType === 'conversation'
       ? { conversation: text }
@@ -145,10 +168,12 @@ export function quotedMessage(snapshot: QuoteSnapshot): WAMessage {
     key: {
       remoteJid: reference.jid,
       id: reference.id,
-      fromMe: reference.fromMe,
-      ...(reference.participant === null
-        ? {}
-        : { participant: reference.participant }),
+      fromMe: reference.fromMe && !ownLid,
+      ...(ownLid
+        ? { participant: author }
+        : reference.participant === null
+          ? {}
+          : { participant: reference.participant }),
     },
     message,
   };

@@ -21,6 +21,7 @@ import { List } from './list/List.tsx';
 import type { AllChats } from './list/all.ts';
 import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
+import type { PanelKind } from './panel/Panel.tsx';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
 import { unreadIn, unreadInWords, unreadText } from './unread.ts';
@@ -163,6 +164,7 @@ function Chats({
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [reading, setReading] = useState(clicked);
+  const [panel, setPanel] = useState<PanelKind | null>(null);
   const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -201,7 +203,11 @@ function Chats({
         onOpen={() => {
           // The chosen chat is drawn before it gets the keyboard, so what is typed from now
           // on is for it, and nothing typed before is.
-          flushSync(() => setReading(true));
+          // Its panel could be over it.
+          flushSync(() => {
+            setReading(true);
+            setPanel(null);
+          });
           if (box.current) write(box.current);
           else back.current?.focus();
         }}
@@ -233,6 +239,8 @@ function Chats({
             writing={part.writing}
             doing={part.doing}
             box={box}
+            panel={panel}
+            onPanel={setPanel}
           />
         ) : (
           <p className="empty">Escolha uma conversa</p>

@@ -33,7 +33,7 @@ export type ReadCommand =
       withMessages?: true;
     }
   | { command: 'status' }
-  | { command: 'chat' | 'contact'; jid: string }
+  | { command: 'chat' | 'contact' | 'group'; jid: string }
   | {
       command: 'messages';
       jid: string;
@@ -41,7 +41,14 @@ export type ReadCommand =
       offset: number;
       include?: 'media-preview'[];
     }
-  | { command: 'search'; query: string; limit: number; offset: number }
+  | {
+      command: 'search';
+      query: string;
+      /** Only this conversation. */
+      jid?: string;
+      limit: number;
+      offset: number;
+    }
   | { command: 'events'; after: number; tail?: number; kind: string }
   | { command: 'request'; key: string };
 
@@ -141,8 +148,8 @@ export const transcribe = (
 export const setGroqKey = (key: string | null): Promise<void> =>
   invoke('set_groq_key', { key });
 
-/** Must be done before a frame goes to that address, each time. */
-export const openDocument = (url: string): Promise<void> =>
+/** Must be done before a frame goes to that address, each time; and with null once it is closed. */
+export const openDocument = (url: string | null): Promise<void> =>
   invoke('open_document', { url });
 
 /** Ends the transfer with that ticket, if it still runs. */

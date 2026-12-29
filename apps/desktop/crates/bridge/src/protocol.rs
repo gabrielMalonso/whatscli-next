@@ -44,6 +44,10 @@ pub enum ReadCommand {
     Contact {
         jid: String,
     },
+    /// The runtime asks WhatsApp, so it needs its connection.
+    Group {
+        jid: String,
+    },
     Messages {
         jid: String,
         limit: u32,
