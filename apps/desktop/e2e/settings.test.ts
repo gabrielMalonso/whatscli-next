@@ -191,16 +191,16 @@ scenario(
       'rgb(244, 114, 168)',
       'rgb(167, 139, 250)',
     ];
+    const choose = async (name: string, color: string) => {
+      const settings = await page.find('dialog', 'Configurações');
+      await page.click('button', new RegExp(`^${name}`), settings);
+      const colors = await page.find('radiogroup', `Cor de ${name}`);
+      await page.click('radio', color, colors);
+    };
     await page.click('button', 'Configurações');
-    for (const [name, color] of [
-      [first.name, 'Rosa'],
-      [second.name, 'Violeta'],
-    ] as const)
-      await page.click(
-        'radio',
-        color,
-        await page.find('radiogroup', `Cor de ${name}`),
-      );
+    await page.click('button', 'Contas');
+    await choose(first.name, 'Rosa');
+    await choose(second.name, 'Violeta');
     await until('both to be kept', () => {
       try {
         const { colors } = JSON.parse(
@@ -264,11 +264,8 @@ scenario(
 
     // Back to the color of the app, which it then follows.
     await page.click('button', 'Configurações');
-    await page.click(
-      'radio',
-      'Igual a Todas',
-      await page.find('radiogroup', `Cor de ${second.name}`),
-    );
+    await page.click('button', 'Contas');
+    await choose(second.name, 'Igual a Todas');
     await page.press('Escape');
     await until(
       'the color of the app in the chat',

@@ -23,6 +23,10 @@ const state = (
   online,
   reason: null,
   command: null,
+  next: null,
+  keepRunning: false,
+  outside: false,
+  addedHere: false,
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 /** Time goes by, and what it starts ends. */

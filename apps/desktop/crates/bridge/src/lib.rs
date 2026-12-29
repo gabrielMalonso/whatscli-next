@@ -1,10 +1,12 @@
 //! Several running whatscli-next runtimes at once, one private socket per account: what they
-//! know, and the few actions of the owner. It knows nothing about the window, and never
-//! starts, stops or upgrades a runtime.
+//! know, and the few actions of the owner. It knows nothing about the window. It turns on and off
+//! only runtimes of this machine, for the accounts that the person has on, and upgrades none.
 
 mod account;
 mod action;
+mod cli;
 pub mod copies;
+mod counts;
 mod help;
 mod journal;
 mod kept;
@@ -12,9 +14,11 @@ pub mod links;
 mod media;
 mod muted;
 mod news;
+mod power;
 mod preferences;
 mod private;
 mod protocol;
+mod roster;
 pub mod saved;
 pub mod settings;
 mod snoozed;
@@ -26,11 +30,11 @@ mod wording;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::sync::{Mutex, oneshot};
@@ -40,14 +44,17 @@ use tokio::time::{sleep, timeout};
 use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
+pub use help::Next;
 pub use media::{Media, MediaRequest};
 use muted::Muted;
 pub use muted::{Lasts, Mute};
 use news::Newsroom;
 pub use news::{News, NewsSink, Notice};
+use power::Power;
 pub use preferences::{Color, Hour, Preferences};
 pub use protocol::{Fault, ReadCommand};
-use settings::{AccountSettings, Place};
+use roster::Roster;
+use settings::{AccountSettings, Place, account_label};
 use snoozed::Snoozed;
 pub use snoozed::{Snooze, Until};
 pub use upload::Progress;
@@ -61,6 +68,36 @@ pub enum Event {
     /// The account's journal moved: what was read before may be old.
     Changed {
         account: String,
+    },
+    /// The person took it out of the app.
+    Removed {
+        account: String,
+    },
+}
+
+/// What the person changes in one account, and nothing else of the accounts file.
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "change",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Change {
+    Activate {},
+    Deactivate {},
+    /// Its runtime was off, or could not be turned on before.
+    TurnOn {},
+    Rename {
+        name: String,
+    },
+    KeepRunning {
+        value: bool,
+    },
+    /// `unlink` also takes it out of the linked devices of the phone. Its data stays on this
+    /// computer.
+    Remove {
+        unlink: bool,
     },
 }
 
@@ -95,6 +132,12 @@ pub struct Options {
     pub preferences: Option<PathBuf>,
     /// The same with the chats that the owner snoozed.
     pub snoozed: Option<PathBuf>,
+    /// The accounts file, where what the person changes in an account is kept.
+    pub accounts: Option<PathBuf>,
+    /// The file with the runtimes that the app turned on. Without it, it turns none on or off.
+    pub runtimes: Option<PathBuf>,
+    /// Where to look for whatscli-next and Node.js. `None` is the usual places.
+    pub programs: Option<Vec<PathBuf>>,
 }
 
 impl Default for Options {
@@ -114,6 +157,9 @@ impl Default for Options {
             muted: None,
             preferences: None,
             snoozed: None,
+            accounts: None,
+            runtimes: None,
+            programs: None,
         }
     }
 }
@@ -121,12 +167,24 @@ impl Default for Options {
 /// How many tickets given up early are remembered.
 const GIVEN_UP: usize = 256;
 
+/// How long the end of the app waits for the runtimes to hear that they stop.
+const TURN_OFF: Duration = Duration::from_secs(5);
+
+/// An account, and what follows it while it is on.
+struct Held {
+    account: Arc<Account>,
+    work: Mutex<JoinSet<()>>,
+    /// One change at a time.
+    changing: Mutex<()>,
+}
+
 pub struct Bridge {
-    accounts: Vec<Arc<Account>>,
+    accounts: RwLock<Vec<Arc<Held>>>,
     visible: Arc<AtomicBool>,
-    tasks: Mutex<JoinSet<()>>,
-    acting: AtomicUsize,
     newsroom: Option<Arc<Newsroom>>,
+    sink: Sink,
+    roster: Roster,
+    power: Option<Arc<Power>>,
     muted: Arc<Muted>,
     preferences: preferences::Kept,
     snoozed: Arc<Snoozed>,
@@ -137,17 +195,9 @@ pub struct Bridge {
     given_up: Lock<VecDeque<String>>,
 }
 
-/// Counts one action until it ends, however it ends.
-struct Acting<'a>(&'a AtomicUsize);
-
-impl Drop for Acting<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
 impl Bridge {
-    /// Connects to every account, each on its own. Needs a running tokio runtime.
+    /// Connects to every account that is on, each on its own, and turns on the runtimes of this
+    /// machine that are off. Needs a running tokio runtime.
     pub fn start(settings: Vec<AccountSettings>, options: Options, sink: Sink) -> Self {
         if settings
             .iter()
@@ -160,9 +210,9 @@ impl Bridge {
         let snoozed = Arc::new(Snoozed::open(options.snoozed.clone(), &numbers));
         let preferences = preferences::Kept::open(options.preferences.clone());
         let newsroom = options.news.clone().map(|news| {
-            let numbers = numbers.into_iter();
+            let on = settings.iter().filter(|one| one.active);
             Arc::new(Newsroom::new(
-                numbers,
+                on.map(|one| one.number.clone()),
                 (muted.clone(), snoozed.clone()),
                 preferences.get(),
                 news,
@@ -177,34 +227,39 @@ impl Bridge {
                 sink(event);
             }),
         };
+        let roster = Roster::new(options.accounts.clone());
+        let power = options
+            .runtimes
+            .clone()
+            .map(|path| Arc::new(Power::open(Some(path), options.programs.clone())));
         let options = Arc::new(options);
         let visible = Arc::new(AtomicBool::new(true));
-        let accounts: Vec<_> = settings
-            .into_iter()
-            .map(|settings| {
-                Arc::new(Account::new(
-                    settings,
-                    options.clone(),
-                    visible.clone(),
-                    sink.clone(),
-                ))
+        let accounts = settings.into_iter().map(|settings| {
+            let active = settings.active;
+            let account = Arc::new(Account::new(
+                settings,
+                options.clone(),
+                visible.clone(),
+                sink.clone(),
+            ));
+            let work = if active {
+                follow(&account, newsroom.as_ref(), power.as_ref())
+            } else {
+                JoinSet::new()
+            };
+            Arc::new(Held {
+                account,
+                work: Mutex::new(work),
+                changing: Mutex::default(),
             })
-            .collect();
-        let mut tasks = JoinSet::new();
-        for account in &accounts {
-            if let Some(newsroom) = newsroom.clone() {
-                let account = account.clone();
-                tasks.spawn(async move { match news::follow(account, newsroom).await {} });
-            }
-            let account = account.clone();
-            tasks.spawn(async move { match account.run().await {} });
-        }
+        });
         Self {
-            accounts,
+            accounts: RwLock::new(accounts.collect()),
             visible,
-            tasks: Mutex::new(tasks),
-            acting: AtomicUsize::new(0),
             newsroom,
+            sink,
+            roster,
+            power,
             muted,
             preferences,
             snoozed,
@@ -213,11 +268,18 @@ impl Bridge {
         }
     }
 
+    fn accounts(&self) -> Vec<Arc<Held>> {
+        self.accounts
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Every account, in the order of the settings.
     pub fn states(&self) -> Vec<AccountState> {
-        self.accounts
+        self.accounts()
             .iter()
-            .map(|account| account.state())
+            .map(|held| held.account.state())
             .collect()
     }
 
@@ -228,26 +290,134 @@ impl Bridge {
         self.find(account)?.call(&command).await
     }
 
-    fn find(&self, account: &str) -> Result<&Account, Fault> {
-        self.accounts
-            .iter()
-            .find(|other| other.state().account == account)
-            .map(Arc::as_ref)
+    fn held(&self, account: &str) -> Result<Arc<Held>, Fault> {
+        self.accounts()
+            .into_iter()
+            .find(|held| held.account.number() == account)
             .ok_or(Fault::UnknownAccount)
+    }
+
+    fn find(&self, account: &str) -> Result<Arc<Account>, Fault> {
+        Ok(self.held(account)?.account.clone())
+    }
+
+    /// Does what the person asked of one account. It is kept in the accounts file and counts at
+    /// once.
+    pub async fn manage(&self, account: &str, change: Change) -> Result<(), Fault> {
+        let held = self.held(account)?;
+        let _one = held.changing.lock().await;
+        // It can have been removed while this waited.
+        let held = self.held(account)?;
+        let is_on = held.account.state().status != Status::Inactive;
+        match change {
+            Change::Activate {} if !is_on => {
+                self.roster.set(account, "active", None)?;
+                self.turn_on(&held).await;
+            }
+            Change::Deactivate {} if is_on => {
+                self.free(&held)?;
+                self.roster.set(account, "active", Some(false.into()))?;
+                self.turn_off(&held).await;
+            }
+            Change::Activate {} | Change::Deactivate {} => {}
+            Change::TurnOn {} => {
+                if let Some(power) = self.power.as_ref().filter(|_| is_on) {
+                    held.account.set_connecting();
+                    held.account.turn_on(power).await;
+                }
+            }
+            Change::Rename { name } => {
+                let name = account_label(&name).ok_or(Fault::NotAllowed)?;
+                self.roster.set(account, "name", Some(name.into()))?;
+                held.account.rename(name);
+            }
+            Change::KeepRunning { value } => {
+                let keep = value.then_some(true.into());
+                self.roster.set(account, "keepRunning", keep)?;
+                held.account.set_keep_running(value);
+            }
+            Change::Remove { unlink } => {
+                self.free(&held)?;
+                if unlink {
+                    self.unlink(&held.account, is_on).await?;
+                }
+                self.roster.remove(account)?;
+                self.turn_off(&held).await;
+                self.accounts
+                    .write()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .retain(|one| !Arc::ptr_eq(one, &held));
+                (self.sink)(Event::Removed {
+                    account: account.to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// What was asked to be sent is not cut in the middle.
+    fn free(&self, held: &Held) -> Result<(), Fault> {
+        if held.account.is_acting() {
+            return Err(Fault::Busy);
+        }
+        Ok(())
+    }
+
+    async fn turn_on(&self, held: &Held) {
+        held.account.set_connecting();
+        if let Some(newsroom) = &self.newsroom {
+            newsroom.add(held.account.number());
+        }
+        *held.work.lock().await =
+            follow(&held.account, self.newsroom.as_ref(), self.power.as_ref());
+    }
+
+    async fn turn_off(&self, held: &Held) {
+        held.work.lock().await.shutdown().await;
+        held.account.set_inactive();
+        if let Some(newsroom) = &self.newsroom {
+            newsroom.remove(held.account.number());
+        }
+        if let (Some(power), Some(directory)) = (&self.power, held.account.directory()) {
+            power.off(directory).await;
+        }
+    }
+
+    /// Only for a runtime of this machine: on another one, agents go on with the account.
+    async fn unlink(&self, account: &Account, is_on: bool) -> Result<(), Fault> {
+        let (Some(power), Some(directory)) = (&self.power, account.directory()) else {
+            return Err(Fault::NotAllowed);
+        };
+        let done = power.unlink(directory, account.number()).await;
+        if done.is_err() && !is_on {
+            // It was turned on only for this.
+            power.off(directory).await;
+        }
+        done
+    }
+
+    /// The folder of whatscli-next, which the person had to say. What waited for it goes on.
+    pub async fn choose_cli(&self, folder: PathBuf) -> Result<(), Fault> {
+        let power = self.power.as_ref().ok_or(Fault::NotAllowed)?;
+        power.choose_cli(folder)?;
+        for held in self.accounts() {
+            let state = held.account.state();
+            if state.next == Some(Next::ChooseCli) {
+                self.manage(&state.account, Change::TurnOn {}).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Does one of the owner's actions in one account. It is checked before any socket is
     /// touched, done at most once, and a failure says whether it can have happened.
     pub async fn act(&self, account: &str, request: Value) -> Result<Box<RawValue>, Failed> {
-        self.acting.fetch_add(1, Ordering::Relaxed);
-        let _acting = Acting(&self.acting);
         let command: ActionCommand =
             serde_json::from_value(request).map_err(|_| Failed::unsent(Fault::NotAllowed))?;
         command.check().map_err(Failed::unsent)?;
-        self.find(account)
-            .map_err(Failed::unsent)?
-            .act(&command)
-            .await
+        let account = self.find(account).map_err(Failed::unsent)?;
+        let _acting = account.acts();
+        account.act(&command).await
     }
 
     /// Sends one file of the owner, at most once. `request` describes it and is checked before any
@@ -261,9 +431,8 @@ impl Bridge {
         bytes: Vec<u8>,
         tell: impl Fn(Progress),
     ) -> Result<Box<RawValue>, Failed> {
-        self.acting.fetch_add(1, Ordering::Relaxed);
-        let _acting = Acting(&self.acting);
         let account = self.find(account).map_err(Failed::unsent)?;
+        let _acting = account.acts();
         let (stop, stopped) = oneshot::channel();
         {
             let mut tickets = self.tickets();
@@ -285,7 +454,7 @@ impl Bridge {
 
     /// Whether an action still waits for its answer.
     pub fn is_acting(&self) -> bool {
-        self.acting.load(Ordering::Relaxed) > 0
+        self.accounts().iter().any(|held| held.account.is_acting())
     }
 
     /// Brings one file of a message, until `cancel_media` names its ticket. `arrived` hears
@@ -331,8 +500,8 @@ impl Bridge {
     /// Reads the journals less often while nobody sees the window.
     pub fn set_visible(&self, visible: bool) {
         if !self.visible.swap(visible, Ordering::Relaxed) && visible {
-            for account in &self.accounts {
-                account.wake.notify_one();
+            for held in self.accounts() {
+                held.account.wake.notify_one();
             }
         }
     }
@@ -401,7 +570,9 @@ impl Bridge {
     }
 
     /// Closes every tunnel. A crash or a kill does the same through the kernel. A request that
-    /// was just made gets `grace` to reach its runtime, which then finishes it on its own.
+    /// was just made gets `grace` to reach its runtime, which then finishes it on its own. The
+    /// runtimes that the app turned on stop, but those that the person wants to go on, and those
+    /// that still do something.
     pub async fn shutdown(&self, grace: Duration) {
         let _ = timeout(grace, async {
             while self.is_acting() {
@@ -409,6 +580,43 @@ impl Bridge {
             }
         })
         .await;
-        self.tasks.lock().await.shutdown().await;
+        let mut ends = JoinSet::new();
+        for held in self.accounts() {
+            let power = self.power.clone();
+            ends.spawn(async move {
+                held.work.lock().await.shutdown().await;
+                // The runtime itself finishes what it was asked to do, and the app that opens
+                // next still knows that it is its own.
+                if let (Some(power), Some(directory)) = (power, held.account.directory())
+                    && !held.account.state().keep_running
+                    && !held.account.is_acting()
+                {
+                    power.off(directory).await;
+                }
+            });
+        }
+        // What is left is known when the app opens again.
+        let _ = timeout(TURN_OFF, ends.join_all()).await;
     }
+}
+
+/// Turns on the runtime of an account, when it is of this machine, and follows it.
+fn follow(
+    account: &Arc<Account>,
+    newsroom: Option<&Arc<Newsroom>>,
+    power: Option<&Arc<Power>>,
+) -> JoinSet<()> {
+    let mut work = JoinSet::new();
+    if let Some(newsroom) = newsroom {
+        let (account, newsroom) = (account.clone(), newsroom.clone());
+        work.spawn(async move { match news::follow(account, newsroom).await {} });
+    }
+    let (account, power) = (account.clone(), power.cloned());
+    work.spawn(async move {
+        if let Some(power) = power {
+            account.turn_on(&power).await;
+        }
+        match account.run().await {}
+    });
+    work
 }

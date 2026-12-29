@@ -105,6 +105,7 @@ subscribe(
   },
   closing.show,
   choices.open,
+  accounts.remove,
 )
   .then(readPreferences)
   .then(

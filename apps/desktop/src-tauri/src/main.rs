@@ -1,12 +1,10 @@
-//! The window. It gives the interface seventeen commands, and nothing else.
+//! The window. It gives the interface the commands listed in `main`, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
 mod notify;
 
-#[cfg(target_os = "macos")]
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,8 +20,8 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
-    AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
-    Progress, Sent, Snooze, Until, copies, links, saved, settings,
+    AccountState, Bridge, Change, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options,
+    Preferences, Progress, Sent, Snooze, Until, copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -167,6 +165,32 @@ async fn call(
     Ok(shell.bridge()?.call(&account, command).await?)
 }
 
+/// Changes one account in this app: on or off, its name, or out of it. Only what [`Change`] lists.
+#[tauri::command]
+async fn manage_account(
+    shell: State<'_, Shell>,
+    account: String,
+    change: Change,
+) -> Result<(), Failure> {
+    let ends = matches!(change, Change::Deactivate {} | Change::Remove { .. });
+    if ends && shell.waiting.load(Ordering::Relaxed) {
+        return Err(Fault::Busy.into());
+    }
+    Ok(shell.bridge()?.manage(&account, change).await?)
+}
+
+/// Asks the person for the folder of whatscli-next. False when they chose none. The page never
+/// learns the path.
+#[tauri::command]
+async fn choose_cli(window: WebviewWindow, shell: State<'_, Shell>) -> Result<bool, Failure> {
+    let ask = |dialog: rfd::AsyncFileDialog| dialog.pick_folder();
+    let Some(folder) = ask_system(&window, ask).await else {
+        return Ok(false);
+    };
+    shell.bridge()?.choose_cli(folder).await?;
+    Ok(true)
+}
+
 /// Brings one file of a message, in memory only: its bytes, its type, and one byte with the
 /// length of the type. At the end, so a large file is not copied to make room for it.
 #[tauri::command]
@@ -199,17 +223,19 @@ fn cancel_media(shell: State<'_, Shell>, ticket: &str) {
     }
 }
 
-/// Where the person wants the file, or None. The dialog belongs to the system: the page never
-/// learns the path.
-async fn ask_place(window: &WebviewWindow, name: String) -> Option<PathBuf> {
+/// What the person chose in a dialog of the system, or None. The page never learns the path.
+async fn ask_system<Answer>(
+    window: &WebviewWindow,
+    ask: impl FnOnce(rfd::AsyncFileDialog) -> Answer + Send + 'static,
+) -> Option<PathBuf>
+where
+    Answer: Future<Output = Option<rfd::FileHandle>> + Send + 'static,
+{
     let (tell, mut told) = tauri::async_runtime::channel(1);
     let owner = window.clone();
     let ask = move || {
         // Only the main thread may open it.
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_parent(&owner)
-            .set_file_name(name)
-            .save_file();
+        let dialog = ask(rfd::AsyncFileDialog::new().set_parent(&owner));
         tauri::async_runtime::spawn(async move { tell.send(dialog.await).await });
     };
     window.run_on_main_thread(ask).ok()?;
@@ -228,7 +254,9 @@ async fn save_media(
     name: String,
     arrived: Channel<Option<usize>>,
 ) -> Result<bool, Failure> {
-    let Some(path) = ask_place(&window, saved::file_name(&name)).await else {
+    let name = saved::file_name(&name);
+    let ask = |dialog: rfd::AsyncFileDialog| dialog.set_file_name(name).save_file();
+    let Some(path) = ask_system(&window, ask).await else {
         return Ok(false);
     };
     let tell = |bytes| drop(arrived.send(Some(bytes)));
@@ -503,18 +531,17 @@ impl Badge {
 
 /// Hands the news to the system. Only macOS for now.
 #[cfg(target_os = "macos")]
-fn news(
-    app: &AppHandle,
-    icon: Badge,
-    notifications: Option<notify::Notifications>,
-    names: HashMap<String, String>,
-) -> NewsSink {
+fn news(app: &AppHandle, icon: Badge, notifications: Option<notify::Notifications>) -> NewsSink {
     let app = app.clone();
     Arc::new(move |news| match (news, notifications) {
         (News::Badge(badge), _) => icon.set(&app, badge),
         (News::Show(notice), Some(notifications)) => {
-            let name = names.get(&notice.account).filter(|_| names.len() > 1);
-            notifications.show(&notice, name.map(String::as_str));
+            let shell = app.try_state::<Shell>();
+            let bridge = shell.as_ref().and_then(|shell| shell.bridge().ok());
+            let accounts = bridge.map(Bridge::states).unwrap_or_default();
+            let mut names = accounts.iter().filter(|_| accounts.len() > 1);
+            let own = names.find(|one| one.account == notice.account);
+            notifications.show(&notice, own.map(|one| one.name.as_str()));
         }
         (News::Withdraw { account, chat }, Some(notifications)) => {
             notifications.withdraw(&account, &chat);
@@ -555,17 +582,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 }
             });
             #[cfg(target_os = "macos")]
-            let news = {
-                let names = accounts
-                    .iter()
-                    .map(|one| (one.number.clone(), one.name.clone()));
-                Some(news(
-                    app.handle(),
-                    badge.clone(),
-                    notifications,
-                    names.collect(),
-                ))
-            };
+            let news = Some(news(app.handle(), badge.clone(), notifications));
             #[cfg(not(target_os = "macos"))]
             let news = None;
             let options = Options {
@@ -574,6 +591,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 muted: Some(path.with_file_name("muted.json")),
                 preferences: Some(path.with_file_name("preferences.json")),
                 snoozed: Some(path.with_file_name("snoozed.json")),
+                runtimes: Some(path.with_file_name("runtimes.json")),
+                accounts: Some(path.clone()),
                 ..Options::default()
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
@@ -675,6 +694,13 @@ fn main() {
             {
                 let _ = page.eval(say_buttons(!full));
             }
+            // As the other apps of a Mac do: the accounts stay on, and the Dock brings it back.
+            #[cfg(target_os = "macos")]
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.app_handle().hide();
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event
                 && let Some(shell) = window.try_state::<Shell>()
                 && !may_close(&shell)
@@ -686,6 +712,8 @@ fn main() {
             subscribe,
             call,
             act,
+            manage_account,
+            choose_cli,
             send_media,
             media,
             cancel_media,

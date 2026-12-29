@@ -138,6 +138,12 @@ export class World {
     return join(this.root, 'preferences.json');
   }
 
+  /** The accounts file, which the app changes too. */
+  get listed(): Record<string, unknown>[] {
+    const text = readFileSync(join(this.root, 'accounts.json'), 'utf8');
+    return JSON.parse(text).accounts;
+  }
+
   /** Where the app keeps the key of Groq. */
   get groqKey(): string {
     return join(this.root, 'groq.key');

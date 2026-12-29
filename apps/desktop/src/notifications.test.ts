@@ -26,9 +26,13 @@ function setup() {
       online: null,
       reason: null,
       command: null,
+      next: null,
+      keepRunning: false,
+      outside: false,
+      addedHere: false,
     })),
   });
-  return { lists, choices: new Choices(accounts, lists) };
+  return { accounts, lists, choices: new Choices(accounts, lists) };
 }
 
 test('a click opens its account and chat, also one the list did not read', () => {
@@ -61,6 +65,18 @@ test('with every account on screen, a click opens the chat there, in its account
   assert.equal(choices.snapshot().clicked, true);
   const { opened } = lists.all([one, two]);
   assert.deepEqual([opened?.account, opened?.jid], [two, jid]);
+});
+
+test('with one account turned off, the list of all of them is the one of the others', () => {
+  const { accounts, lists, choices } = setup();
+  const [off] = accounts.snapshot();
+  accounts.receive({ type: 'state', ...off!, status: 'inactive' });
+  choices.choose(everyAccount);
+  choices.open(two, jid);
+  assert.equal(lists.all([two]).opened?.jid, jid);
+  const before = choices.snapshot();
+  choices.open(one, jid);
+  assert.equal(choices.snapshot(), before);
 });
 
 test('a click for an account that is no longer there changes nothing', () => {

@@ -1,0 +1,147 @@
+/* An account that the person turned off: still there. Whatever stands for it, the first thing
+   inside, is faded. */
+.faded > :first-child {
+  opacity: 0.4;
+}
+
+.go {
+  min-height: var(--control);
+  padding: 0 var(--space-large);
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: var(--main);
+  color: var(--on-main);
+  font: inherit;
+  font-weight: var(--font-weight-strong);
+}
+
+.go:hover {
+  background: var(--main-text);
+}
+
+.go:disabled {
+  opacity: 0.4;
+}
+
+.turned-off {
+  display: grid;
+  gap: var(--space-large);
+  align-content: safe center;
+  justify-items: center;
+  text-align: center;
+
+  h1 {
+    margin: 0;
+  }
+}
+
+.fix {
+  margin-bottom: var(--space-large);
+}
+
+.settings .managed {
+  .who {
+    display: flex;
+    flex: 1;
+    gap: var(--space-large);
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+  }
+
+  .who .tile {
+    flex: none;
+  }
+
+  .who .named {
+    min-width: 0;
+  }
+
+  .who .icon,
+  small,
+  p.option {
+    color: var(--text-soft);
+  }
+
+  small {
+    display: block;
+    font-size: var(--font-size-small);
+  }
+
+  .more {
+    border-top: var(--separator) solid var(--line);
+    background: var(--hover);
+  }
+
+  input[type='text'] {
+    flex: 0 1 calc(var(--reading-width) / 2);
+    min-width: 0;
+    padding: calc(var(--space) / 2) calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-small);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+  }
+
+  /* The label stays whole: in a narrow window the field goes below it. */
+  .named:has(+ input[type='text']) {
+    flex: 1 0 auto;
+  }
+
+  .problem {
+    margin: 0 var(--space-large) var(--space);
+  }
+}
+
+.settings .managed + .managed {
+  border-top: var(--separator) solid var(--line);
+}
+
+.settings .managed .remove,
+.removing .remove {
+  color: var(--bad);
+}
+
+.removing {
+  margin: auto;
+  max-width: var(--reading-width);
+  padding: var(--space-large);
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-size-name);
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin: var(--space) 0 0;
+    color: var(--text-soft);
+  }
+
+  .problem {
+    color: var(--bad);
+  }
+
+  label {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    margin-top: var(--space-large);
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+    justify-content: flex-end;
+    margin-top: calc(var(--space-large) * 1.5);
+  }
+}

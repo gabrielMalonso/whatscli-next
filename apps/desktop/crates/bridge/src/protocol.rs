@@ -192,6 +192,12 @@ pub enum Fault {
     Cancelled,
     /// The app could not write what the person chose.
     NotKept,
+    /// Something of the account is still being sent.
+    Busy,
+    /// The folder has no whatscli-next that can run.
+    NotTheCli,
+    /// WhatsApp did not say that the account was taken out of the phone.
+    NotUnlinked,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -224,6 +230,9 @@ impl Fault {
             Self::NotUploaded => "SEND_NOT_UPLOADED",
             Self::Cancelled => "CANCELLED",
             Self::NotKept => "NOT_KEPT",
+            Self::Busy => "BUSY",
+            Self::NotTheCli => "NOT_THE_CLI",
+            Self::NotUnlinked => "NOT_UNLINKED",
             Self::Refused(code) => code,
         }
     }
@@ -261,6 +270,9 @@ impl Fault {
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",
             Self::Cancelled => "Envio cancelado.",
             Self::NotKept => "Não foi possível gravar isso neste computador.",
+            Self::Busy => "Ainda há algo sendo enviado.",
+            Self::NotTheCli => "Esta pasta não tem o whatscli-next pronto.",
+            Self::NotUnlinked => "O WhatsApp não confirmou a saída do celular.",
             Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }

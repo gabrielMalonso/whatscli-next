@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use fictional_server::World;
 use serde_json::{Value, json};
 use support::{App, Directory, answer, line, local, options, runtime};
-use whatscli_bridge::{Event, Status};
+use whatscli_bridge::{Event, Next, Status};
 
 const ONE: &str = "12025550100";
 const TWO: &str = "12025550150";
@@ -343,19 +343,15 @@ async fn tells_a_missing_account_from_a_stopped_runtime() {
     let directory = root.account("a");
     let mut app = App::start(vec![local(ONE, &directory)], options());
     let reason = app.until_status(ONE, Status::Offline).await;
-    assert!(reason.contains("o runtime está parado"), "{reason}");
-    let command = app.bridge.states()[0].command.clone().unwrap();
-    let path = directory.display();
-    assert_eq!(
-        command,
-        format!("node dist/src/cli.js --data-dir '{path}' start")
-    );
+    assert_eq!(reason, "A conta está desligada.");
+    let state = app.bridge.states().remove(0);
+    assert_eq!((state.command, state.next), (None, Some(Next::TurnOn)));
 
     // And it is found once it starts, status first.
     let seen = runtime(&directory, Arc::new(|request| answer(request, ONE, 1)));
     app.until_status(ONE, Status::Connected).await;
     assert_eq!(seen.lock().unwrap()[0], "status");
-    assert_eq!(app.bridge.states()[0].command, None);
+    assert_eq!(app.bridge.states()[0].next, None);
 }
 
 #[tokio::test]

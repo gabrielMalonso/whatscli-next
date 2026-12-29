@@ -1,11 +1,38 @@
-# The accounts file
+# Accounts
 
-The app reads `accounts.json` once, when it opens. It is in the app's data directory:
+**Configurações > Contas** turns each account on and off, changes its name, says whether it goes on with the app closed, and removes it. A change counts at once.
+
+## On and off
+
+|                       | On this computer                                                                      | On another one (`ssh`)             |
+| --------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
+| **The app opens**     | It turns on the runtime of each active account that is off                            | It only connects                   |
+| **The app ends**      | It turns off what it turned on, but the accounts in "Continua"                        | It only disconnects                |
+| **Desativar**         | The account stays in the bar, faded; its runtime stops if the app turned it on        | It leaves the app; agents go on    |
+| **Remover**           | It leaves the app, and the phone when the app made it or the person ticks that choice | It leaves the app, never the phone |
+| **The window closes** | On macOS nothing: the Dock brings it back. On Linux that ends the app                 | The same                           |
+
+- **What the app turned on** is in `runtimes.json`, beside the accounts file: the directory and the process. An app that crashed finds there, the next time it opens, what is still its own. A runtime that was already on, of an agent, a terminal or a supervisor, is never turned off: the settings say "Ligada por fora do app".
+- **Nothing starts with the computer.** WhatsApp takes out a linked device after [30 days without use](https://faq.whatsapp.com/378279804439436/), and all of them when the phone itself is not used for more than 14 days.
+- **It runs `start` of the CLI, without other options.** An account that needs `--allow-jid` or `--offline` must be turned on outside, before the app opens, or be off in the app.
+- **It never makes an account in a directory that has none**, such as a mistyped one.
+- **A runtime that stops while the app is open stays off**, because someone can be upgrading it. "Ligar" turns it on.
+- **While something is being sent**, an account is neither turned off nor removed. When the app ends then, that runtime goes on to finish it, and stops the next time the app ends.
+- **Removing deletes no history.** The data directory of the account stays as it is, with its messages, media and old credentials.
+- **Leaving the phone** counts only when WhatsApp confirms it. Without that the account stays, and the person can take it out of the app alone.
+
+## Where the CLI is
+
+The app looks for `whatscli` in `PATH` and in the usual places of programs, and for a Node.js 24.18 or later 24 there, in Homebrew, nvm, fnm, mise and Volta. When it does not find the CLI, the account says so, with a button to show the folder of whatscli-next, which must be built. That folder is kept in `runtimes.json`. The app runs `node FOLDER/dist/src/cli.js --data-dir DIRECTORY start`, and nothing else of it.
+
+## The file
+
+The app reads `accounts.json` when it opens, and changes in it only what the person changes in the settings: the rest stays as it was written. Without it there is no account. It is in the app's data directory:
 
 - macOS: `~/Library/Application Support/com.gabrielmalonso.whatscli-desktop/`
 - Linux: `~/.local/share/com.gabrielmalonso.whatscli-desktop/`
 
-`WHATSCLI_DESKTOP_SETTINGS=/path/to/file` names another file. The app never writes it.
+`WHATSCLI_DESKTOP_SETTINGS=/path/to/file` names another file.
 
 ```sh
 dir="$HOME/Library/Application Support/com.gabrielmalonso.whatscli-desktop"   # macOS
@@ -22,11 +49,14 @@ It must be a regular file, yours, and closed to other users (`chmod 600`). See t
 | `account`       | The CLI's `--account` name. Or use `dataDir`, never both                                                                        |
 | `dataDir`       | The CLI's `--data-dir`, as an absolute path on the machine of the runtime                                                       |
 | `ssh`           | A host of your SSH configuration, when the runtime is on another machine (Linux, for `account`). Leave it out for this computer |
+| `active`        | `false`: off in the app. Left out, it is on                                                                                     |
+| `keepRunning`   | `true`: its runtime goes on when the app ends                                                                                   |
+| `addedHere`     | `true`: the app itself made it, so removing it takes it out of the phone too                                                    |
 | `notifications` | What a notification says: `text`, `name` or `off` ([notifications](notifications.md)). Any other value counts as `name`         |
 
-There is no field for a password or key: any unknown field is refused, and then no account opens. A version of the app from before `notifications` refuses that one too: to go back to it, remove the line.
+There is no field for a password or key: any unknown field is refused, and then no account opens. A version of the app from before a field refuses it too: to go back to it, remove the line.
 
-## What the app does with it
+## What the app does with an account
 
 - **Another machine**: it runs the system's `ssh` with your own configuration, without prompts, and forwards only that account's control socket into a private temporary directory. With `account`, it first asks the host for its state directory. It reconnects after a drop. The tunnel ends with the app, even if the app crashes or is killed. Any `LocalForward` in your configuration for that host is opened too, so two accounts on such a host conflict: use a `Host` entry without it.
 - **The number**: before anything else, and again after every reconnection, the app asks the runtime which account it holds. If it is not `expectAccount`, it reads nothing from it. Every later request also names the expected account, so the runtime itself refuses a mismatch.
@@ -34,13 +64,14 @@ There is no field for a password or key: any unknown field is refused, and then 
 
 ## When an account does not connect
 
-The app tells these cases apart, and shows a command for you to run. It never runs it.
+The app tells these cases apart, and shows a command for you to run, which it never runs, or a button for what it does itself.
 
 | Case                                        | How it knows                                                                                      |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | SSH failed                                  | `ssh` ended; its last line is shown                                                               |
 | No CLI account at that path (this computer) | The directory does not exist                                                                      |
-| Runtime stopped (this computer)             | The directory exists, and nothing listens on its socket                                           |
+| Runtime stopped (this computer)             | The directory exists, and nothing listens on its socket. "Ligar" turns it on                      |
+| No CLI on this computer                     | It is not in the usual places. "Escolher a pasta" shows where it is                               |
 | No account, or runtime stopped (over SSH)   | SSH reports both the same way, so the app says it cannot tell, with a command that can            |
 | No number paired                            | The runtime answers without a linked account                                                      |
 | Runtime too old                             | It ignores an option the app needs. With no chat stored this cannot be seen, and the app connects |

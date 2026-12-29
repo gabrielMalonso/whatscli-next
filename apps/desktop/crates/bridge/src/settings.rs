@@ -6,7 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::private::{self, Unread, socket_path};
 
-const MAX_BYTES: u64 = 64 * 1024;
+pub(crate) const MAX_BYTES: u64 = 64 * 1024;
+const MAX_NAME: usize = 60;
 
 /// One account, already validated.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +19,12 @@ pub struct AccountSettings {
     pub account: Option<String>,
     pub place: Place,
     pub notifications: Detail,
+    /// One that is not stays in the bar, off: nothing is asked of its runtime.
+    pub active: bool,
+    /// Its runtime goes on when the app ends.
+    pub keep_running: bool,
+    /// The app itself made it, so nothing else counts on it.
+    pub added_here: bool,
 }
 
 /// What a notification of the account says.
@@ -66,13 +73,15 @@ pub enum RemoteDirectory {
     Path(String),
 }
 
-/// Reads and validates the file. Errors are for the person, in Portuguese.
+/// Reads and validates the file, which there is once an account is added. Errors are for the
+/// person, in Portuguese.
 pub fn load(path: &Path) -> Result<Vec<AccountSettings>, String> {
-    let text = private::read(path, MAX_BYTES).map_err(|why| match why {
-        Unread::Missing => {
-            "O arquivo de contas ainda não existe. Veja como criar em docs/accounts.md."
-        }
-        Unread::Unopened => {
+    let read = private::read(path, MAX_BYTES);
+    if read == Err(Unread::Missing) {
+        return Ok(Vec::new());
+    }
+    let text = read.map_err(|why| match why {
+        Unread::Missing | Unread::Unopened => {
             "Não foi possível abrir o arquivo de contas. Ele deve ser um arquivo comum, seu."
         }
         Unread::NotOwn => "O arquivo de contas deve ser um arquivo comum, seu.",
@@ -98,8 +107,7 @@ pub fn parse(text: &str) -> Result<Vec<AccountSettings>, String> {
     let rows = root
         .get("accounts")
         .and_then(Value::as_array)
-        .filter(|rows| !rows.is_empty())
-        .ok_or("O arquivo de contas precisa de uma lista \"accounts\" com pelo menos uma conta.")?;
+        .ok_or("O arquivo de contas precisa de uma lista \"accounts\".")?;
     let mut accounts: Vec<AccountSettings> = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let account = account(row).map_err(|error| format!("Conta {}: {error}", index + 1))?;
@@ -136,6 +144,9 @@ fn account(value: &Value) -> Result<AccountSettings, String> {
             "dataDir",
             "expectAccount",
             "notifications",
+            "active",
+            "keepRunning",
+            "addedHere",
         ],
         "a conta",
     )?;
@@ -144,10 +155,13 @@ fn account(value: &Value) -> Result<AccountSettings, String> {
         Some(Value::String(text)) => Ok(Some(text.as_str())),
         Some(_) => Err(format!("\"{field}\" deve ser um texto.")),
     };
-    let name = text("name")?.unwrap_or_default().trim();
-    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
-        return Err("\"name\" deve ter de 1 a 60 caracteres, em uma linha.".to_owned());
-    }
+    let choice = |field: &str, missing: bool| match object.get(field) {
+        None => Ok(missing),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(format!("\"{field}\" deve ser true ou false.")),
+    };
+    let name = account_label(text("name")?.unwrap_or_default())
+        .ok_or("\"name\" deve ter de 1 a 60 caracteres, em uma linha.")?;
     let number = text("expectAccount")?.and_then(phone_digits).ok_or(
         "\"expectAccount\" deve ser o número da conta com código do país, como \"+12025550100\".",
     )?;
@@ -164,7 +178,18 @@ fn account(value: &Value) -> Result<AccountSettings, String> {
         account: text("account")?.map(str::to_ascii_lowercase),
         place,
         notifications: Detail::parse(object.get("notifications")),
+        active: choice("active", true)?,
+        keep_running: choice("keepRunning", false)?,
+        added_here: choice("addedHere", false)?,
     })
+}
+
+/// What the app shows as the name of an account.
+pub(crate) fn account_label(name: &str) -> Option<&str> {
+    let name = name.trim();
+    let fits =
+        (1..=MAX_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control);
+    fits.then_some(name)
 }
 
 fn phone_digits(value: &str) -> Option<&str> {
@@ -353,11 +378,23 @@ mod tests {
         );
         assert!(one(&long).unwrap_err().contains("100 bytes"));
         assert!(parse("{").unwrap_err().contains("JSON"));
-        assert!(
-            parse(r#"{"accounts":[]}"#)
-                .unwrap_err()
-                .contains("accounts")
+        assert!(parse("{}").unwrap_err().contains("accounts"));
+        assert_eq!(parse(r#"{"accounts":[]}"#), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_account_is_active_and_ends_with_the_app_unless_the_file_says_otherwise() {
+        let choices = |field: &str| {
+            let account =
+                format!(r#"{{"name":"A","account":"a","expectAccount":"12025550100"{field}}}"#);
+            one(&account).map(|account| (account.active, account.keep_running))
+        };
+        assert_eq!(choices(""), Ok((true, false)));
+        assert_eq!(
+            choices(r#","active":false,"keepRunning":true"#),
+            Ok((false, true))
         );
+        assert!(choices(r#","active":"no""#).unwrap_err().contains("active"));
     }
 
     #[test]
@@ -403,7 +440,7 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("wcd-settings-{}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("accounts.json");
-        assert!(load(&path).unwrap_err().contains("não existe"));
+        assert_eq!(load(&path), Ok(Vec::new()));
         std::fs::write(&path, include_str!("../../../docs/accounts.example.json")).unwrap();
         std::fs::set_permissions(&path, PermissionsExt::from_mode(0o644)).unwrap();
         assert!(load(&path).unwrap_err().contains("chmod 600"));

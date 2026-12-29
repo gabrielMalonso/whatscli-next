@@ -95,7 +95,7 @@ scenario(
 
     await account.down();
     await page.see('As mensagens podem estar atrasadas.');
-    await page.see('o runtime está parado');
+    await page.see('A conta está desligada.');
     await staysAt(page, place);
 
     await account.receive('Capitão', 'Escrita durante a queda');

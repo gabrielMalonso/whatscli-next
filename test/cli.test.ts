@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { start } from '../src/cli-start.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { WAMessage } from 'baileys';
@@ -177,6 +178,14 @@ test('offline CLI lifecycle, pagination, literal Unicode search, validation and 
   const again = await cli(directory, 'start', '--offline');
   assert.equal(again.alreadyRunning, true);
   assert.equal(again.pid, first.pid);
+  // The other start came between the first look and this one.
+  let looks = 0;
+  const raced = await start(directory, { offline: true }, (...asked) => {
+    if (looks++) return rpc(...asked);
+    throw new RpcError('NOT_RUNNING', 'Not running yet');
+  });
+  assert.equal(raced.alreadyRunning, true);
+  assert.equal(raced.pid, first.pid);
   const changedRecipient = await cli(
     directory,
     'start',

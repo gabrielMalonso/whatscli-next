@@ -1,7 +1,13 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Selector } from './conversation/address.ts';
 
-type Status = 'connecting' | 'connected' | 'offline' | 'wrong-account';
+type Status =
+  | 'connecting'
+  | 'connected'
+  | 'offline'
+  | 'wrong-account'
+  /** The person turned it off here. */
+  | 'inactive';
 /** As in the Rust bridge. `account` is the expected number and names it everywhere. */
 export type AccountState = {
   account: string;
@@ -14,6 +20,14 @@ export type AccountState = {
   reason: string | null;
   /** For the person to run. The app never runs it. */
   command: string | null;
+  /** What the app can do about it when the person asks. */
+  next: 'turn-on' | 'choose-cli' | null;
+  /** Its runtime goes on when the app ends. */
+  keepRunning: boolean;
+  /** Its runtime, on this computer, was turned on by someone else, who turns it off. */
+  outside: boolean;
+  /** The app itself made it. Agents can count on any other. */
+  addedHere: boolean;
 };
 export type BridgeEvent =
   | {
@@ -201,6 +215,22 @@ export type Act = (account: string, command: ActionCommand) => Promise<unknown>;
 export const act: Act = (account, command) =>
   invoke('act', { account, command });
 
+/** What the person changes in an account of this app. It resolves once it is so. */
+export type AccountChange =
+  | { change: 'activate' | 'deactivate' | 'turn-on' }
+  | { change: 'rename'; name: string }
+  | { change: 'keep-running'; value: boolean }
+  /** `unlink` also takes it out of the phone: never one of another computer. */
+  | { change: 'remove'; unlink: boolean };
+
+export const manageAccount = (
+  account: string,
+  change: AccountChange,
+): Promise<void> => invoke('manage_account', { account, change });
+
+/** The person shows where whatscli-next is. False when they gave up. */
+export const chooseCli = (): Promise<boolean> => invoke('choose_cli');
+
 /** Which file of which message, and how it will be shown. */
 export type MediaRequest = {
   jid: string;
@@ -374,15 +404,19 @@ export function subscribe(
   onClosing: () => void,
   /** The notification of a chat was clicked. */
   onOpen: (account: string, jid: string) => void,
+  /** An account is no longer in the app. */
+  onRemoved: (account: string) => void,
 ): Promise<void> {
   const channel = new Channel<
     | BridgeEvent
     | { type: 'closing' }
     | { type: 'open'; account: string; jid: string }
+    | { type: 'removed'; account: string }
   >();
   channel.onmessage = (event) => {
     if (event.type === 'closing') return onClosing();
     if (event.type === 'open') return onOpen(event.account, event.jid);
+    if (event.type === 'removed') return onRemoved(event.account);
     onEvent(event);
     if (event.type === 'changed')
       changeListeners.get(event.account)?.forEach((listener) => listener());

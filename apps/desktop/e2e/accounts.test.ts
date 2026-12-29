@@ -31,7 +31,8 @@ scenario(
     await until('no sign', async () => (await drawn())[1] === false);
 
     await chooseAccount(page, world.stopped);
-    await page.see('A pasta da conta existe, mas o runtime está parado.');
+    // Nobody ever made an account there, so the app does not start one.
+    await page.see('Não há conta do CLI nesse caminho.');
     await page.see('node dist/src/cli.js --data-dir');
 
     // While its reason is on screen, the others hear what is new.

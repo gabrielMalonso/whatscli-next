@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -15,9 +15,11 @@ use tokio::sync::{Notify, Semaphore, oneshot, watch};
 use tokio::time::{sleep, timeout};
 
 use crate::action::{ActionCommand, Failed};
-use crate::help::{self, Help};
+use crate::cli::Trouble;
+use crate::help::{self, Help, Next};
 use crate::journal::Beat;
 use crate::media::{Media, MediaRequest, fetch};
+use crate::power::Power;
 use crate::private::socket_path;
 use crate::protocol::{
     Answer, Fault, Include, ReadCommand, act, exchange, prepare, prepare_action,
@@ -42,6 +44,8 @@ pub enum Status {
     Connected,
     Offline,
     WrongAccount,
+    /// The person turned it off here: nothing is asked of its runtime.
+    Inactive,
 }
 
 /// What the interface knows about an account.
@@ -59,6 +63,14 @@ pub struct AccountState {
     pub reason: Option<String>,
     /// For the person to run, never run here.
     pub command: Option<String>,
+    /// What the person can ask of the app about it.
+    pub next: Option<Next>,
+    /// Its runtime goes on when the app ends.
+    pub keep_running: bool,
+    /// Its runtime, on this machine, was turned on by someone else, who turns it off.
+    pub outside: bool,
+    /// The app itself made it. Agents can count on any other.
+    pub added_here: bool,
 }
 
 /// A confirmed runtime. Without one, nothing is asked.
@@ -76,6 +88,10 @@ pub struct Account {
     visible: Arc<AtomicBool>,
     sink: Sink,
     current: Mutex<(AccountState, Option<Link>)>,
+    /// Why the app could not turn its runtime on.
+    trouble: Mutex<Option<Trouble>>,
+    /// Actions that wait for their answer.
+    acting: AtomicUsize,
     calls: Semaphore,
     actions: Semaphore,
     /// Apart from the actions, so that a text does not wait for a large file.
@@ -102,10 +118,18 @@ impl Account {
                 Place::Local(_) => None,
                 Place::Remote { host, .. } => Some(host.clone()),
             },
-            status: Status::Connecting,
+            status: if settings.active {
+                Status::Connecting
+            } else {
+                Status::Inactive
+            },
             online: None,
             reason: None,
             command: None,
+            next: None,
+            keep_running: settings.keep_running,
+            outside: false,
+            added_here: settings.added_here,
         };
         Self {
             settings,
@@ -113,6 +137,8 @@ impl Account {
             visible,
             sink,
             current: Mutex::new((state, None)),
+            trouble: Mutex::default(),
+            acting: AtomicUsize::new(0),
             calls: Semaphore::new(CALLS),
             actions: Semaphore::new(ACTIONS),
             uploads: Semaphore::new(1),
@@ -134,6 +160,24 @@ impl Account {
         &self.settings.number
     }
 
+    /// Its data directory, when its runtime is on this machine.
+    pub fn directory(&self) -> Option<&Path> {
+        match &self.settings.place {
+            Place::Local(directory) => Some(directory),
+            Place::Remote { .. } => None,
+        }
+    }
+
+    /// Counts one action until what it returns is dropped.
+    pub fn acts(&self) -> Acting<'_> {
+        self.acting.fetch_add(1, Ordering::Relaxed);
+        Acting(&self.acting)
+    }
+
+    pub fn is_acting(&self) -> bool {
+        self.acting.load(Ordering::Relaxed) > 0
+    }
+
     pub fn detail(&self) -> Detail {
         self.settings.notifications
     }
@@ -143,24 +187,66 @@ impl Account {
     }
 
     fn set(&self, status: Status, online: Option<bool>, help: Option<Help>, link: Option<Link>) {
-        let (reason, command) = help.map_or((None, None), |help| (Some(help.reason), help.command));
-        let state = {
-            let mut current = self.current();
-            let state = AccountState {
+        let (reason, command, next) = help.map_or((None, None, None), |help| {
+            (Some(help.reason), help.command, help.next)
+        });
+        self.change(|current| {
+            current.1 = link;
+            current.0 = AccountState {
                 status,
                 online,
                 reason,
                 command,
+                next,
                 ..current.0.clone()
             };
-            current.1 = link;
-            if state == current.0 {
+        });
+    }
+
+    /// Tells the interface when what it knows is another thing.
+    fn change(&self, change: impl FnOnce(&mut (AccountState, Option<Link>))) {
+        let state = {
+            let mut current = self.current();
+            let before = current.0.clone();
+            change(&mut current);
+            if current.0 == before {
                 return;
             }
-            current.0 = state.clone();
-            state
+            current.0.clone()
         };
         (self.sink)(Event::State(state));
+    }
+
+    pub fn rename(&self, name: &str) {
+        self.change(|(state, _)| name.clone_into(&mut state.name));
+    }
+
+    pub fn set_keep_running(&self, keep: bool) {
+        self.change(|(state, _)| state.keep_running = keep);
+    }
+
+    /// Nothing is asked from here on, and what is asked is refused.
+    pub fn set_inactive(&self) {
+        self.set(Status::Inactive, None, None, None);
+    }
+
+    pub fn set_connecting(&self) {
+        self.set(Status::Connecting, None, None, None);
+    }
+
+    /// Makes sure that its runtime is on, when it is on this machine.
+    pub async fn turn_on(&self, power: &Arc<Power>) {
+        let Some(directory) = self.directory() else {
+            return;
+        };
+        let trouble = power.on(directory).await.err();
+        *self.trouble() = trouble;
+        self.change(|(state, _)| state.outside = trouble.is_none() && !power.owns(directory));
+        self.wake.notify_one();
+    }
+
+    fn trouble(&self) -> MutexGuard<'_, Option<Trouble>> {
+        self.trouble.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn lose(&self, directory: &str, fault: &Fault) {
@@ -169,7 +255,8 @@ impl Account {
             Fault::Restarted => Status::Connecting,
             _ => Status::Offline,
         };
-        let help = help::runtime(&self.settings, directory, fault);
+        let trouble = *self.trouble();
+        let help = help::runtime(&self.settings, directory, fault, trouble);
         self.set(status, None, Some(help), None);
     }
 
@@ -550,6 +637,15 @@ impl Account {
 
     async fn wait(&self, time: Duration) {
         let _ = timeout(time, self.wake.notified()).await;
+    }
+}
+
+/// Counts one action until it ends, however it ends.
+pub struct Acting<'a>(&'a AtomicUsize);
+
+impl Drop for Acting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 

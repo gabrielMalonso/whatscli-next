@@ -111,6 +111,9 @@ pub fn local(number: &str, directory: &Path) -> AccountSettings {
         account: None,
         notifications: Detail::default(),
         place: Place::Local(directory.to_owned()),
+        active: true,
+        keep_running: false,
+        added_here: false,
     }
 }
 
@@ -141,6 +144,9 @@ pub fn options() -> Options {
         muted: None,
         preferences: None,
         snoozed: None,
+        accounts: None,
+        runtimes: None,
+        programs: None,
     }
 }
 
@@ -183,7 +189,7 @@ impl App {
             .await;
         match event {
             Event::State(state) => state.reason.unwrap_or_default(),
-            Event::Changed { .. } => unreachable!(),
+            Event::Changed { .. } | Event::Removed { .. } => unreachable!(),
         }
     }
 

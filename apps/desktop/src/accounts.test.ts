@@ -16,6 +16,10 @@ const state = (
   online: status === 'connected' ? true : null,
   reason: null,
   command: null,
+  next: null,
+  keepRunning: false,
+  outside: false,
+  addedHere: false,
 });
 const chats = (count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -143,6 +147,31 @@ test('a lost account shows no count, even from a late answer', async () => {
   assert.deepEqual(counts(), [null]);
 });
 
+test('an account is added and removed, and the others stay as they were', async () => {
+  const { accounts, asked, counts } = setup();
+  accounts.receive({
+    type: 'accounts',
+    accounts: [state('1')],
+    muted: [],
+    snoozed: [],
+  });
+  asked[0]!.answer(chats(2));
+  await settle();
+  accounts.receive({ type: 'state', ...state('2', 'connecting') });
+  assert.deepEqual(counts(), [2, null]);
+  accounts.receive({ type: 'state', ...state('2') });
+  asked[1]!.answer(chats(1));
+  await settle();
+  assert.deepEqual(counts(), [2, 1]);
+  accounts.receive({ type: 'state', ...state('1', 'inactive') });
+  assert.deepEqual(counts(), [null, 1]);
+  accounts.remove('1');
+  assert.deepEqual(
+    accounts.snapshot().map(({ account }) => account),
+    ['2'],
+  );
+});
+
 test('all accounts say which is not counted, which can be late, and which of two names', () => {
   const view = (
     account: string,
@@ -157,6 +186,10 @@ test('all accounts say which is not counted, which can be late, and which of two
     online,
     reason: null,
     command: null,
+    next: null,
+    keepRunning: false,
+    outside: false,
+    addedHere: false,
     unread: count === null ? null : { count, more: false },
     readReceipts: null,
   });

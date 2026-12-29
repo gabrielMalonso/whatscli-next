@@ -126,6 +126,8 @@ export async function start(
     try {
       const status = await call(directory, { command: 'status' }, 500);
       checkConfiguration(status);
+      // Another start can have won: then this child ends at the writer lock.
+      if (status.pid !== child.pid) return { ...status, alreadyRunning: true };
       return { ...status, logPath: log };
     } catch (error) {
       if (!(error instanceof RpcError && error.code === 'NOT_RUNNING'))
