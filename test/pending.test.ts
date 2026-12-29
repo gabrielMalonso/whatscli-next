@@ -627,6 +627,8 @@ test('decision: reading chat, messages, incoming and search never marks read or 
   runtime.start();
   try {
     events.emit('connection.update', { connection: 'open' });
+    // Opening the connection asks for the account's settings; no reading does.
+    assert.deepEqual(sdkAccess.splice(0), ['fetchPrivacySettings']);
     events.emit('chats.upsert', [
       { id: pn, archived: false, unreadCount: 2, conversationTimestamp: 200 },
     ]);

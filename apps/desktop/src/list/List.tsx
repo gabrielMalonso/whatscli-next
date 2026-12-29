@@ -625,7 +625,7 @@ function Chat({
       <Avatar jid={jid} name={named ? title : null} />
       <Title jid={jid} title={title} named={named} />
       <time className={unread ? 'fresh' : ''}>
-        {listTime(chat.timestamp, model.now)}
+        {listTime(chat.shownAt, model.now)}
       </time>
       {draft ? (
         <span className="preview">

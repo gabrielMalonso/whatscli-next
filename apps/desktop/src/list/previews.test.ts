@@ -79,6 +79,44 @@ test('says who, the kind and the text, as text', () => {
   );
 });
 
+test('a pin of a message says who and when, and the chat keeps its place', () => {
+  const pin = { id: 'p', timestamp: 500, contentType: 'pinInChatMessage' };
+  const row = (extra: object = {}, last: object = {}) =>
+    chat({ lastMessage: { ...pin, fromMe: false, ...last }, ...extra });
+  const pinned = (extra: object = {}) =>
+    message({ ...pin, text: null, pin: { value: true }, ...extra });
+  const group = line([pinned(), message()], row());
+  assert.deepEqual(
+    [group.text, group.icon, group.note, group.status],
+    ['Dona Marmota fixou uma mensagem.', null, false, null],
+  );
+  // Until it is read, and with a runtime that does not tell, it can be an unpin.
+  assert.equal(line([], row()).text, '');
+  for (const pin of [undefined, { value: false }])
+    assert.equal(
+      line([pinned({ pin })], row()).text,
+      'Atualização da conversa',
+    );
+  assert.equal(
+    line([pinned({ participant: null })], row()).text,
+    'Alguém fixou uma mensagem.',
+  );
+  const own = line([pinned({ fromMe: true })], row({}, { fromMe: true }));
+  assert.equal(own.text, 'Você fixou uma mensagem.');
+  const person = row({ jid: '7@lid', name: 'Capitão Cenoura' });
+  assert.equal(
+    line([pinned({ participant: null })], person).text,
+    'Capitão Cenoura fixou uma mensagem.',
+  );
+
+  assert.deepEqual([person.timestamp, person.shownAt], [100, 500]);
+  // Something came after it that is not the last message, such as a reaction.
+  const later = row({ activity: { timestamp: 900 } });
+  assert.equal(later.shownAt, 900);
+  const plain = { id: 'm', contentType: 'conversation', timestamp: 90 };
+  assert.equal(chat({ lastMessage: plain }).shownAt, 100);
+});
+
 test('a reaction names its emoji and message only when that is proven', () => {
   const reaction = message({
     id: 'r',

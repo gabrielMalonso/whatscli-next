@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
-import { chooseAccount } from './support/conversation.ts';
+import {
+  chooseAccount,
+  inConversation,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -101,4 +106,41 @@ scenario(
     );
   },
   { actions: ['pin'] },
+);
+
+scenario(
+  'a message pinned in a chat shows on its row and inside it, and the chat keeps its place',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    const [account, other] = world.accounts;
+    const before = await top(page, 6);
+    await account.order('pinned Clube');
+    await account.order('pin Capitão');
+    const club =
+      /^Clube do Balão \d\d:\d\d .*Baronesa Abacate fixou uma mensagem\./;
+    const captain = /^Capitão Cenoura \d\d:\d\d .*Você fixou uma mensagem\./;
+    await page.find('option', club);
+    await page.find('option', captain);
+    assert.deepEqual(await top(page, 6), before);
+
+    await openChat(page, 'Capitão Cenoura');
+    await seesLast(page, 'Você fixou uma mensagem.');
+    // An unpin says nothing; the notice of the pin stays, and the row says it until a newer message.
+    await account.order('unpin Capitão');
+    await account.receive('Capitão', 'cheguei');
+    await seesLast(page, 'cheguei');
+    await page.gone('option', captain);
+    const notices = await page.run(() =>
+      [...document.querySelectorAll('.event')].map((line) => line.textContent),
+    );
+    assert.deepEqual(notices, ['Você fixou uma mensagem.']);
+
+    await chooseAccount(page, 'Todas as contas');
+    // Each account has a chat of that name.
+    await page.click('option', club);
+    await inConversation(page, 'Clube do Balão');
+    await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');
+    assert.deepEqual([account.actions, other.actions], [[], []]);
+  },
 );
