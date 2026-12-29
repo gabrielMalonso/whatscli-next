@@ -8,7 +8,6 @@ import { forwardable } from '../forward/forwarding.ts';
 import type { Forwarding } from '../forward/forwarding.ts';
 import { SelectBar } from '../select/Select.tsx';
 import { Pinning } from '../pinning/Pinning.tsx';
-import { GroqKey } from '../media/Transcript.tsx';
 import type { Acts } from './acting.ts';
 import { starring } from './menu.ts';
 import type { Message } from './message.ts';
@@ -88,18 +87,9 @@ export function Windows({
   name: People['mentioned'];
 }) {
   const { chat, online, doing, changing, reread } = acts.acting;
-  const { key, forwarded, unwanted, pinning, menu } = acts;
+  const { forwarded, unwanted, pinning, menu } = acts;
   return (
     <>
-      {key && (
-        <GroqKey
-          known={key}
-          onClose={() => {
-            acts.askKey(null);
-            acts.back();
-          }}
-        />
-      )}
       {forwarded && (
         <Forward
           account={account}

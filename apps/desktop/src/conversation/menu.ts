@@ -10,7 +10,6 @@ import {
 import type { Change, Doing } from '../actions/doing.ts';
 import type { MenuItem } from '../actions/Menu.tsx';
 import { forwardable } from '../forward/forwarding.ts';
-import { inPlace } from '../media/look.ts';
 import type { ChatAddress } from './address.ts';
 import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
@@ -99,7 +98,6 @@ export function menuOf(
     onInfo: () => void;
     onReply: () => void;
     onForward: () => void;
-    onKey: () => void;
     onPin: () => void;
     onEdit: () => void;
     onDelete: () => void;
@@ -154,12 +152,6 @@ export function menuOf(
       icon: 'share',
       run: on.onForward,
     },
-    inPlace(message) === 'audio' &&
-      message.media!.voice && {
-        label: 'Chave do Groq',
-        icon: 'key',
-        run: on.onKey,
-      },
     free &&
       target !== null &&
       !doing.isUnsurePin(message, !pinned) && {

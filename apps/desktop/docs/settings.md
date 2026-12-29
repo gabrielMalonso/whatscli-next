@@ -9,6 +9,7 @@ They are for all the accounts together, only in this app, on this computer. Noth
 | **Aparência**    | The color of the app, among six, and the drawing behind the messages, with a sample. An agent's bubble is always blue |
 | **Lista**        | Comfortable or compact rows                                                                                           |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), and the muted chats                                                |
+| **Transcrição**  | The [key of Groq](media.md#voice-messages-in-words): keep, change or delete it. It is not in the file below           |
 | **Atalhos**      | The keys that the app has                                                                                             |
 
 ## Where they are kept

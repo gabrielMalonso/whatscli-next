@@ -18,6 +18,7 @@ import { Either, Option, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 import { MutedChats } from './Muted.tsx';
 import type { Preferences } from './preferences.ts';
+import { Transcribing, transcribing } from './Transcribing.tsx';
 import './settings.css';
 
 type Props = {
@@ -25,6 +26,8 @@ type Props = {
   mutes: Mutes;
   views: readonly AccountView[];
   lists: Lists;
+  /** The section to start at, when something needs an answer from it. */
+  asked: string | null;
   onClose: () => void;
 };
 
@@ -37,6 +40,7 @@ const sections: readonly {
   { name: 'Aparência', icon: 'look', Content: Look },
   { name: 'Lista', icon: 'rows', Content: Rows },
   { name: 'Notificações', icon: 'bell', Content: Notifying },
+  { name: transcribing, icon: 'text', Content: Transcribing },
   { name: 'Atalhos', icon: 'keys', Content: Shortcuts },
 ];
 
@@ -45,7 +49,7 @@ const sections: readonly {
  * `dialog`, without being modal, so that their keys stand down as with any other.
  */
 export function Settings(props: Props) {
-  const { preferences, onClose } = props;
+  const { preferences, asked, onClose } = props;
   const values = useSyncExternalStore(
     preferences.subscribe,
     preferences.snapshot,
@@ -54,9 +58,11 @@ export function Settings(props: Props) {
     preferences.subscribe,
     preferences.problem,
   );
-  const [section, setSection] = useState(sections[0]!);
+  const [section, setSection] = useState(
+    () => sections.find(({ name }) => name === asked) ?? sections[0]!,
+  );
   /** In a narrow window, only the sections or the content are on screen. */
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(asked !== null);
   const chosen = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => chosen.current!.focus(), []);

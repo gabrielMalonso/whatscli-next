@@ -137,6 +137,15 @@ export class World {
     return join(this.root, 'preferences.json');
   }
 
+  /** Where the app keeps the key of Groq. */
+  get groqKey(): string {
+    return join(this.root, 'groq.key');
+  }
+
+  get hasGroqKey(): boolean {
+    return existsSync(this.groqKey);
+  }
+
   /** The addresses that the app gave to the browser. */
   get opened(): string[] {
     const file = join(this.root, 'opened');
