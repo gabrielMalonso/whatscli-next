@@ -37,7 +37,7 @@ The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own pac
 | `health:contract` | the CLI's responses changed and the desktop app's copy did not                                                                                                                         |
 | `verify:build`    | `dist` has missing, stale or unexpected output                                                                                                                                         |
 
-Findings that existed when a check arrived are listed in `eslint-suppressions.json`, the `ignoreIssues` of each `knip.json`, and `scripts/limits.json`. Remove an entry when you fix it (`pnpm lint --prune-suppressions`, `node scripts/health.ts lines tokens --lower`). To raise a limit, edit it by hand and say why in the PR.
+Findings that existed when a check arrived are listed in `eslint-suppressions.json` and `scripts/limits.json`. Remove an entry when you fix it (`pnpm lint --prune-suppressions`, `node scripts/health.ts lines tokens --lower`). To raise a limit, edit it by hand and say why in the PR.
 
 `pnpm prove` shows that a fix is tested: it runs the branch's changed tests on the code of the merge base, where at least one must fail, and on the branch, where all must pass.
 
