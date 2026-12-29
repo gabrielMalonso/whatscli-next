@@ -112,6 +112,8 @@ scenario(
   'after a click a video obeys the space bar and the arrows, an audio the space bar, and the text box gets nothing',
   async (world) => {
     const page = await world.open();
+    // Room for the video and the audio below it at once.
+    await page.resize(960, 700);
     await openChat(page, chat);
     await page.find('button', 'Tocar o vídeo');
     // The last one is broken, and this one plays also without a decoder of H.264.
@@ -212,7 +214,9 @@ scenario(
     const row = await rowOf(page, start);
     // Its upper edge is out of the screen, so what is read is below it.
     await page.run((row) => {
-      const area = document.querySelector('[aria-label="Mensagens"]')!;
+      const area = document.querySelector(
+        '[role=region][aria-label="Mensagens"]',
+      )!;
       area.scrollTop +=
         (row as HTMLElement).getBoundingClientRect().top -
         area.getBoundingClientRect().top +

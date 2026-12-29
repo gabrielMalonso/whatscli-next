@@ -131,7 +131,9 @@ scenario(
       page.run(
         () =>
           document
-            .querySelector<HTMLElement>('[aria-label="Mensagens"]')!
+            .querySelector<HTMLElement>(
+              '[role=region][aria-label="Mensagens"]',
+            )!
             .innerText.split('Você fixou uma mensagem.').length,
       );
     const pin = async (text: string, button = 'Fixar') => {

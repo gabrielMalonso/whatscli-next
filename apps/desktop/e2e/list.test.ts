@@ -8,6 +8,7 @@ import {
   wordsOf,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
 
 scenario('filters show the chats they name', async (world) => {
   const page = await world.open();
@@ -23,6 +24,63 @@ scenario('filters show the chats they name', async (world) => {
   await page.find('option', /^Astronauta Pipoca/);
   assert.deepEqual(await page.all('option', /^Senhora Nuvem/), []);
 });
+
+scenario(
+  'chats stand in blocks by day, with the rows the person chose, and an unread one opens without the list',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await page.resize(960, 640);
+    await account.receive('Capitão', 'Cheguei');
+    const today = await page.find('group', 'Hoje');
+    await page.find('option', /^Capitão Cenoura .*Cheguei/, today);
+
+    // The rows on screen, each right below the other, and whether the active one is whole there.
+    const rows = () =>
+      page.run(() => {
+        const box = document.querySelector('#chats')!.getBoundingClientRect();
+        const places = [...document.querySelectorAll('.block')].map((block) =>
+          [...block.querySelectorAll('[role=option]')].map((row) =>
+            row.getBoundingClientRect(),
+          ),
+        );
+        const active = document
+          .querySelector('.row.active')
+          ?.getBoundingClientRect();
+        return {
+          height: places[0]?.[0]?.height,
+          together: places.every((block) =>
+            block.every(
+              ({ top }, index) =>
+                !index || Math.abs(top - block[index - 1]!.bottom) < 1,
+            ),
+          ),
+          whole:
+            !!active &&
+            active.top >= box.top - 1 &&
+            active.bottom <= box.bottom + 1,
+        };
+      });
+    const before = (await rows()).height!;
+    await page.run(() => document.documentElement.classList.add('compact'));
+    await until('lower rows', async () => (await rows()).height! < before);
+    assert.ok((await rows()).together);
+    // The last row, far below the first ones, under its own heading.
+    await page.click('button', 'Tudo');
+    await page.run(() =>
+      document.querySelector<HTMLElement>('#chats')!.focus(),
+    );
+    await page.press('End');
+    await until('the last row', async () => (await rows()).whole);
+    await page.find('group', /^(Últimos 7 dias|Mais antigas)$/);
+    assert.ok((await rows()).together);
+
+    // With no chat open, the unread ones are also there to click.
+    await page.click('button', /^Capitão Cenoura .*Cheguei/);
+    await inConversation(page, 'Capitão Cenoura');
+    assert.deepEqual(account.actions, []);
+  },
+);
 
 scenario(
   'a chat says how many messages are unread, when the runtime knows',

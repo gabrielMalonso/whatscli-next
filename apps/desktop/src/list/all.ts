@@ -1,3 +1,4 @@
+import { inBlocks } from './blocks.ts';
 import { activeIn, chatKey, moved } from './model.ts';
 import type { Filter, Item, ListModel, Opened } from './model.ts';
 
@@ -137,6 +138,13 @@ export class AllChats {
     });
   }
 
+  /** The newest day that a list knows of: they do not all hear of it at once. */
+  private get now(): Date {
+    return new Date(
+      Math.max(...[...this.models.values()].map(({ now }) => now.getTime())),
+    );
+  }
+
   get items(): readonly Item[] {
     const sources = [...this.models.values()].map(({ items }) => items);
     if (
@@ -162,9 +170,15 @@ export class AllChats {
         origins.push(null);
       }
       const rows = this.merged(type);
-      for (const { row, origin } of rows) {
-        built.push(row);
-        origins.push(origin);
+      // A search has headings of its own, and each account's are of its chats alone.
+      const chats = rows.flatMap(({ row, origin }) =>
+        row.type === 'chat' && !heading ? [{ row, origin }] : [],
+      );
+      for (const item of chats.length
+        ? inBlocks(chats, ({ row }) => row, this.now)
+        : rows) {
+        built.push('row' in item ? item.row : item);
+        origins.push('row' in item ? item.origin : null);
       }
       // One account can have nothing, or still be reading, with rows of another on screen.
       const notes = all.flatMap(({ item }) =>

@@ -84,8 +84,6 @@ strong {
   align-items: center;
   padding: calc(var(--space) * 0.75) 0;
   overflow: hidden auto;
-  background: var(--surface);
-  border-right: var(--separator) solid var(--line);
   scrollbar-width: none;
 }
 
@@ -201,14 +199,14 @@ strong {
   position: absolute;
   right: calc(var(--space) / -2);
   border-radius: var(--radius-mark);
-  color: var(--background);
 }
 
 .unread {
   top: calc(var(--space) * -0.75);
   min-width: var(--count);
   padding: 0 calc(var(--space) / 2);
-  background: var(--good);
+  background: var(--main);
+  color: var(--on-main);
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-strong);
@@ -220,8 +218,9 @@ strong {
   bottom: calc(var(--space) / -2);
   min-width: var(--mark);
   min-height: var(--mark);
-  border: var(--ring) solid var(--surface);
+  border: var(--ring) solid var(--background);
   background: var(--tone);
+  color: var(--background);
 }
 
 .sign .icon {
@@ -266,8 +265,18 @@ strong {
   min-height: 0;
 }
 
+/* Loose over the window. */
+.reading-pane,
+.layout > .details {
+  margin: var(--space) var(--space) var(--space) 0;
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-pane);
+  background: var(--pane);
+}
+
 .reading-pane {
   position: relative;
+  overflow: clip;
   /* The arrow back is over the conversation, and under what is over both. */
   isolation: isolate;
   display: flex;
@@ -280,12 +289,86 @@ strong {
   display: none;
 }
 
-.empty {
-  margin: auto;
+/* Behind messages. The person can choose none of it. */
+.pattern {
+  background: var(--drawing) 0 0 / var(--drawing-size);
+}
+
+/* No chat is open: the unread ones to begin with. */
+.welcome {
+  display: grid;
+  flex: 1;
+  align-content: safe center;
+  justify-content: center;
+  grid-template-columns: min(100%, var(--welcome-width));
+  min-height: 0;
   padding: var(--space-page);
-  color: var(--text-soft);
-  overflow-wrap: anywhere;
-  text-align: center;
+  overflow: hidden auto;
+
+  > img {
+    width: calc(var(--avatar-small) * 2);
+    height: calc(var(--avatar-small) * 2);
+    margin-bottom: var(--space-large);
+  }
+
+  > img:only-child {
+    justify-self: center;
+  }
+
+  h2 {
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-strong);
+  }
+
+  ul {
+    display: grid;
+    gap: var(--space);
+    margin-top: var(--space-large);
+    padding: 0;
+    list-style: none;
+  }
+
+  li button {
+    display: grid;
+    grid-template-columns: var(--avatar-small) minmax(0, 1fr) auto;
+    gap: 0 calc(var(--space) * 1.5);
+    align-items: center;
+    width: 100%;
+    padding: var(--space) calc(var(--space) * 1.5) var(--space) var(--space);
+    border: 0;
+    border-radius: var(--radius-medium);
+    background: var(--incoming);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+  }
+
+  li button:hover {
+    background: linear-gradient(var(--hover), var(--hover)) var(--incoming);
+  }
+
+  li .avatar {
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+  }
+
+  li button:has(.whose) .avatar {
+    grid-row: 1 / 4;
+  }
+
+  li .whose {
+    grid-column: 2 / -1;
+  }
+
+  .title {
+    font-size: var(--font-size);
+  }
+
+  .preview,
+  time {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
 }
 
 /* One pane at a time. The other keeps its place and size, so its scrolling stays. */

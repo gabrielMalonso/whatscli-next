@@ -66,7 +66,7 @@
     width: var(--count);
     height: var(--count);
     margin: 0 0 0 calc(var(--space) / 2);
-    accent-color: var(--good);
+    accent-color: var(--main);
   }
 
   input:disabled {

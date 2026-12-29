@@ -19,6 +19,7 @@ const candidates = {
   checkbox: 'input[type=checkbox]',
   radio: 'input[type=radio]',
   dialog: 'dialog, [role=dialog]',
+  group: '[role=group]',
   alert: '[role=alert]',
   region: 'section[aria-label], [role=region]',
 } as const;

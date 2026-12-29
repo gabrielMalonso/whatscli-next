@@ -24,6 +24,7 @@ import type { Mutes } from './muting/mutes.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
+import { Welcome } from './list/Welcome.tsx';
 import { AllChats } from './list/all.ts';
 import type { Lists } from './list/lists.ts';
 import type { ListModel } from './list/model.ts';
@@ -269,7 +270,7 @@ function Chats({
             onChat={(jid) => goTo(part.account.account, jid)}
           />
         ) : (
-          <p className="empty">Escolha uma conversa</p>
+          <Welcome parts={parts} model={model} onOpen={showChat} />
         )}
       </main>
       <Finder

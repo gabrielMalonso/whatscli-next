@@ -6,24 +6,40 @@
 :root {
   color-scheme: dark;
 
-  /* Colors. The window itself has --background too, in src-tauri/tauri.conf.json. */
-  --background: #161717;
-  /* Over it: accounts, menus, notices. */
-  --surface: #1d1f1f;
+  /*
+   * The color of the app. Every color of the app's own comes from it, here and nowhere else, so
+   * setting it on the root element changes them all. The bubble of an agent and the state of an
+   * account do not.
+   */
+  --main: #21c063;
+  /* Words in that color, and what is written over it. */
+  --main-text: color-mix(in oklab, var(--main) 72%, #ffffff);
+  --on-main: color-mix(in oklab, var(--main) 18%, #000000);
+  /* The open chat, the filter in use, the reaction already given. */
+  --chosen: color-mix(in oklab, var(--main) 22%, #181b1a);
+  /* What the owner sent. */
+  --own: color-mix(in oklab, var(--main) 34%, #101413);
+
+  /* Other colors. The window itself has --background too, in src-tauri/tauri.conf.json. */
+  --background: #0e100f;
+  /* Loose over it: the conversation, and each block of the list. */
+  --pane: #171a19;
+  /* Over both: menus, windows, notices. */
+  --surface: #202423;
   --selected: rgb(255 255 255 / 10%);
   --hover: rgb(255 255 255 / 6%);
-  --line: rgb(255 255 255 / 10%);
+  --line: rgb(255 255 255 / 8%);
   --text: #fafafa;
+  /* A name already read, and the words of an unread message. */
+  --text-calm: rgb(255 255 255 / 86%);
   --text-soft: rgb(255 255 255 / 60%);
+  /* The state of an account, which keeps its colors. */
   --good: #21c063;
   --waiting: #d9b566;
   --bad: #f0928a;
   --read: #85ccf5;
   --agent: #8fd0f0;
   --focus: #a9c9ea;
-  /* The filter in use, and the reaction already given. */
-  --chosen: #103529;
-  --chosen-text: #d9fdd3;
 
   /*
    * Behind the initials of each account, in the order of the accounts file, and then again. All
@@ -37,9 +53,8 @@
   --account-4: rgb(255 255 255 / 10%);
   --account-5: rgb(255 255 255 / 10%);
 
-  /* Messages: received, sent by the owner, sent by an agent. */
-  --incoming: #242626;
-  --own: #144d37;
+  /* Messages: received, and sent by an agent. */
+  --incoming: #262a29;
   --by-agent: #06478f;
   --message-soft: rgb(255 255 255 / 70%);
   --found: #6d6136;
@@ -67,10 +82,11 @@
   --font-code: ui-monospace, monospace;
   /* Initials in the small sign of an account, which its name follows. */
   --font-size-sign: 9px;
-  /* Hours and other details; messages and most text; names; emoji to choose. */
+  /* Hours and other details; messages and most text; names; whose list it is; emoji to choose. */
   --font-size-small: 12px;
   --font-size: 14px;
   --font-size-name: 16px;
+  --font-size-title: 20px;
   --font-size-emoji: 22px;
   --font-weight: 400;
   --font-weight-strong: 600;
@@ -84,8 +100,10 @@
   --radius-small: 10px;
   --radius-medium: 16px;
   --radius-inside: 13px;
-  /* A row of a list; the text box; and as much as fits: photos of people, buttons, filters. */
+  /* A row of a list; what is loose over the window; the text box; and as much as fits: photos
+     of people, buttons, filters. */
   --radius-row: 18px;
+  --radius-pane: 20px;
   --radius-large: 26px;
   --radius-full: 999px;
   /* Dots and numbers. */
@@ -97,8 +115,7 @@
   --space-page: 28px;
   /* Beside the messages: a part of the width they have. */
   --space-side: clamp(16px, 6cqi, 62px);
-  /* Between two rows of the list; two messages in a row; and when the turn changes. */
-  --gap-row: 4px;
+  /* Between two messages in a row; and when the turn changes. */
   --gap: 2px;
   --gap-turn: 12px;
   /* Inside a bubble: above, beside, below; and around a photo. */
@@ -123,10 +140,11 @@
   --accounts-width: 64px;
   --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
+  --welcome-width: 320px;
   --panel-width: 360px;
   --conversation-width: 880px;
   --bubble-width: 600px;
-  --avatar: 48px;
+  --avatar: 46px;
   --avatar-small: 40px;
   --avatar-large: 112px;
   --icon: 16px;
@@ -146,12 +164,16 @@
   --menu-item: 36px;
   --menu-shadow: 0 12px 16px -4px rgb(0 0 0 / 10%);
 
-  /* The list reads these heights to draw only the rows on screen: in px, with --gap-row. */
-  --row-chat: 76px;
-  --row-found: 68px;
+  /* The drawing behind the messages, and the side of the square that repeats. */
+  --drawing: url('./drawing.svg');
+  --drawing-size: 240px;
+
+  /* The list reads these heights to draw only the rows on screen: in px. */
+  --row-chat: 66px;
+  --row-found: 64px;
   /* What a chat or found message gets higher by, to say its account. */
   --row-whose: 20px;
-  --row-heading: 40px;
+  --row-heading: 36px;
   --row-note: 44px;
 }
 
@@ -165,10 +187,22 @@
     --radius-medium: 10px;
     --radius-inside: 8px;
     --radius-row: 11px;
+    --radius-pane: 13px;
     --radius-large: 16px;
     --radius-full: 12px;
     --radius-mark: 4px;
   }
+}
+
+/* Two choices of the person, as classes of the root element. The list measures its rows again. */
+:root.plain {
+  --drawing: none;
+}
+
+:root.compact {
+  --avatar: 36px;
+  --row-chat: 54px;
+  --row-found: 54px;
 }
 
 /* A low window keeps its room for the messages. */
