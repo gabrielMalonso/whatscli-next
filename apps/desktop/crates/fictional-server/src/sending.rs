@@ -13,7 +13,7 @@ pub enum Mood {
     Normal,
     /// Sent, but the answer takes this many seconds.
     Slow(u64),
-    /// Refused with nothing done.
+    /// Refused with nothing done. Who is in a group is not told either.
     Refuse,
     /// Recorded, but WhatsApp did not say whether it got it: nobody ever knows.
     Uncertain,
