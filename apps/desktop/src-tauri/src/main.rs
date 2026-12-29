@@ -1,4 +1,4 @@
-//! The window. It gives the interface fourteen commands, and nothing else.
+//! The window. It gives the interface fifteen commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -21,8 +21,8 @@ use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
-    AccountState, Bridge, Event, Failed, Fault, MediaRequest, Options, Progress, Sent, copies,
-    links, saved, settings,
+    AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Progress, Sent,
+    copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -41,6 +41,8 @@ enum Message {
     Accounts {
         r#type: &'static str,
         accounts: Vec<AccountState>,
+        /// The chats that the owner muted here, in all of them.
+        muted: Vec<Mute>,
     },
     /// The window was asked to close while an action is on its way.
     Closing {
@@ -124,6 +126,7 @@ fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), S
     let first = Message::Accounts {
         r#type: "accounts",
         accounts: bridge.states(),
+        muted: bridge.muted(),
     };
     channel.send(first).map_err(|error| error.to_string())?;
     // A new page has nothing open.
@@ -263,6 +266,17 @@ fn set_groq_key(shell: State<'_, Shell>, key: Option<&str>) -> Result<(), Failur
         None => shell.transcriber.forget_key()?,
     }
     Ok(())
+}
+
+/// Mutes a chat for the notifications of this app alone, or unmutes it. Returns every muted one.
+#[tauri::command]
+fn set_muted(
+    shell: State<'_, Shell>,
+    account: &str,
+    jids: Vec<String>,
+    lasts: Option<Lasts>,
+) -> Result<Vec<Mute>, Failure> {
+    Ok(shell.bridge()?.mute(account, jids, lasts)?)
 }
 
 /// Lets a frame go to this document, which the page is about to show. None when it was closed.
@@ -514,6 +528,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let news = None;
             let options = Options {
                 news,
+                // Beside the accounts, in a file of its own.
+                muted: Some(path.with_file_name("muted.json")),
                 ..Options::default()
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
@@ -611,6 +627,7 @@ fn main() {
             open_link,
             transcribe,
             set_groq_key,
+            set_muted,
             set_visible,
             set_waiting,
             set_open_chat

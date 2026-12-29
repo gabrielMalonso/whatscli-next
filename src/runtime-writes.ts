@@ -678,7 +678,7 @@ export function chatWrites({
             const token = owner();
             if (token && command.command === 'mark-read' && command.value)
               persistAs(token, () =>
-                store.trackReadRange(command.key, half, {
+                store.cliReads.trackReadRange(command.key, half, {
                   lastMessageTimestamp: lastMessages.lastMessageTimestamp,
                   ids: (lastMessages.messages ?? []).flatMap(
                     ({ key }) => key?.id ?? [],

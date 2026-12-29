@@ -81,6 +81,8 @@ async fn main() -> Result<(), Failure> {
     println!("!read (everything, on the phone), !seen (everyone in the groups read yours),");
     println!("!unsend (your newest message in each group is deleted),");
     println!("!mention (your newest message of now in each chat mentions someone),");
+    println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
+    println!("person does), !unpin Name,");
     println!("!older (quotes only what has text),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -121,10 +123,10 @@ async fn main() -> Result<(), Failure> {
 }
 
 fn obey(world: &mut World, order: &str) -> bool {
-    let (order, seconds) = order.split_once(' ').unwrap_or((order, "5"));
+    let (order, rest) = order.split_once(' ').unwrap_or((order, ""));
     match order {
         "normal" => world.set_mood(Mood::Normal),
-        "slow" => world.set_mood(Mood::Slow(seconds.parse().unwrap_or(5))),
+        "slow" => world.set_mood(Mood::Slow(rest.parse().unwrap_or(5))),
         "refuse" => world.set_mood(Mood::Refuse),
         "uncertain" => world.set_mood(Mood::Uncertain),
         "lost" => world.set_mood(Mood::Lost),
@@ -136,6 +138,9 @@ fn obey(world: &mut World, order: &str) -> bool {
         "seen" => world.see_all(),
         "unsend" => world.unsend(),
         "mention" => world.mention(),
+        "pin" => return world.notice_pin(rest, true, true),
+        "pinned" => return world.notice_pin(rest, false, true),
+        "unpin" => return world.notice_pin(rest, true, false),
         "split" => world.set_joined(false),
         "join" => world.set_joined(true),
         _ => return false,

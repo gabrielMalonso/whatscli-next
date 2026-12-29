@@ -16,7 +16,7 @@ export type AccountState = {
   command: string | null;
 };
 export type BridgeEvent =
-  | { type: 'accounts'; accounts: AccountState[] }
+  | { type: 'accounts'; accounts: AccountState[]; muted: Mute[] }
   | ({ type: 'state' } & AccountState)
   | { type: 'changed'; account: string };
 
@@ -51,6 +51,8 @@ export type ReadCommand =
       limit: number;
       offset: number;
     }
+  /** The newest message first. An older runtime refuses it as wrong. */
+  | { command: 'starred'; limit: number; offset: number }
   | { command: 'events'; after: number; tail?: number; kind: string }
   | { command: 'request'; key: string };
 
@@ -222,6 +224,23 @@ export const transcribe = (
 /** Keeps the key of Groq, or forgets it with null. There is no way to read it. */
 export const setGroqKey = (key: string | null): Promise<void> =>
   invoke('set_groq_key', { key });
+
+/** A chat that the owner muted here. Neither WhatsApp nor the runtime knows. */
+export type Mute = {
+  account: string;
+  /** Every address of the chat. */
+  jids: string[];
+  /** In milliseconds, or null until the owner says otherwise. */
+  until: number | null;
+};
+export type Lasts = '8h' | '1w' | 'always';
+
+/** Mutes a chat for the notifications of this app, or unmutes it. Resolves to every muted one. */
+export const setMuted = (
+  account: string,
+  jids: readonly string[],
+  lasts: Lasts | null,
+): Promise<Mute[]> => invoke('set_muted', { account, jids, lasts });
 
 /** Must be done before a frame goes to that address, each time; and with null once it is closed. */
 export const openDocument = (url: string | null): Promise<void> =>

@@ -54,7 +54,6 @@ import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
   activityTimestamp,
-  chatUnreadSql,
   fold,
   incomingLevel,
   isIncomingUserMessage,
@@ -65,6 +64,7 @@ import {
   unreadWeight,
   withoutPinArrival,
 } from './store-classify.js';
+import { CliReads } from './store-cli-reads.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import { Contacts } from './store-contacts.js';
 import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
@@ -78,7 +78,6 @@ import type {
   ActivitySource,
   ArchiveBasis,
   ChatExistence,
-  CliRead,
   ContactSummary,
   CounterFrontier,
   Joined,
@@ -208,6 +207,16 @@ export class Store {
     latestIncoming: (jid) => this.history.latestIncoming(jid),
     lastMessage: (jid) => this.history.lastMessage(jid),
     pins: this.pins,
+  });
+  readonly cliReads = new CliReads({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    visibleMessage: (message) => this.stored.visibleMessage(message),
+    hasIncoming: (jid, id) => this.history.hasIncoming(jid, id),
+    unreadBasis: (jid) => this.chatViews.unreadBasis(jid),
+    evidence: this.evidence,
+    unreadNumber: this.unreadNumber,
+    setOrClear: (category, id, value) => this.setOrClear(category, id, value),
   });
 
   readonly ownSendActivity = new OwnSendActivity({
@@ -432,7 +441,7 @@ export class Store {
   }
 
   observeChatDeletion(jid: string): void {
-    this.dropCliRead(jid);
+    this.cliReads.dropCliRead(jid);
     this.statement('DELETE FROM chats WHERE jid=?').run(jid);
     // A late receipt for a message from before the deletion reads nothing.
     // WhatsApp keeps one chat per person, under the LID: deleting it covers what
@@ -657,122 +666,7 @@ export class Store {
     else if (request.operation.kind === 'star') this.stars.accepted(request);
     else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
-    else this.acceptRead(request.key, jid, request.appStateResponse);
-  }
-
-  /**
-   * Remembers the range a `read` is about to send, so its acceptance can count
-   * as read. Not when the CLI knows of a counted incoming message the range
-   * cannot answer for: one counted or announced but not stored, or one without
-   * a timestamp. That read stays pending until an observation.
-   */
-  trackReadRange(
-    key: string,
-    jid: string,
-    range: {
-      lastMessageTimestamp?: Parameters<typeof toNumber>[0];
-      ids: string[];
-    },
-  ): void {
-    const timestamp = toNumber(range.lastMessageTimestamp ?? 0);
-    const unknown =
-      timestamp <= 0 ||
-      this.statement(
-        `SELECT 1 FROM values_store WHERE category='unstored-arrival'
-          AND id>?1||' ' AND id<?1||'!' LIMIT 1`,
-      ).get(jid) !== undefined ||
-      this.evidence.unstoredInState(jid).length > 0 ||
-      this.get<CounterFrontier>('counter-frontier', jid)?.ids.some(
-        (id) => !this.history.hasIncoming(jid, id),
-      ) ||
-      this.statement(
-        'SELECT json FROM messages WHERE jid=? AND from_me=0 AND timestamp<=0',
-      )
-        .all(jid)
-        .some(({ json }) =>
-          unreadWeight(this.stored.visibleMessage(decodeMessage(String(json)))),
-        ) ||
-      this.evidence.unstoredInPeer(jid, timestamp);
-    const arrival = Number(
-      this.statement(
-        'SELECT MAX(sequence) AS sequence FROM message_arrivals',
-      ).get()?.sequence ?? 0,
-    );
-    this.set(
-      'cli-read',
-      jid,
-      unknown
-        ? null
-        : ({ key, timestamp, ids: range.ids, arrival } satisfies CliRead),
-    );
-  }
-
-  /**
-   * As `acceptArchive`, for a `read`: the server stored the patch, and an
-   * observation often never follows. Other devices apply it only to the messages
-   * its range covers, so it counts only while `cli-read` still stands: nothing
-   * unread outside that range was seen since it was sent.
-   */
-  private acceptRead(
-    key: string,
-    jid: string,
-    response: { serverVersion: number; receivedAt: number },
-  ): boolean {
-    const pending = this.get<PendingChatState>('pending-chat', jid);
-    const read = this.get<CliRead>('cli-read', jid);
-    if (
-      !pending?.unread ||
-      pending.unread.superseded ||
-      // A newer intent or an observation has already dropped or replaced it.
-      read?.key !== key
-    )
-      return false;
-    const accepted = {
-      serverVersion: response.serverVersion,
-      at: response.receivedAt,
-    };
-    delete pending.unread;
-    this.setOrClear('pending-chat', jid, pending);
-    this.set('cli-read', jid, { ...read, accepted } satisfies CliRead);
-    this.unreadNumber.accepted(jid, read);
-    this.event('chat-read-effective', {
-      jid,
-      ...this.chatViews.unreadBasis(jid),
-    });
-    return true;
-  }
-
-  /**
-   * Ends this CLI's `read`: something it does not cover may be unread. Before
-   * the server's response, the intent stays pending; after it, the chat returns
-   * to what was observed, except that an older zero is no longer known to hold.
-   */
-  private dropCliRead(jid: string): void {
-    const accepted = this.chatViews.unreadBasis(jid);
-    this.set('cli-read', jid, null);
-    if (!accepted) return;
-    const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
-    delete sdkReported.unread;
-    this.setOrClear('sdk-chat-state', jid, sdkReported);
-    this.forgetObservedZero(jid);
-  }
-
-  private forgetObservedZero(jid: string): void {
-    this.statement(
-      `UPDATE chats SET json=json_set(json,'$.unreadCount',NULL,'$.markedAsUnread',NULL)
-        WHERE jid=? AND ${chatUnreadSql('json')}=0`,
-    ).run(jid);
-  }
-
-  private checkCliRead(message: WAMessage): void {
-    const jid = message.key.remoteJid;
-    if (!jid) return;
-    // A read answers for the whole person, whichever half the message is in.
-    for (const half of this.contacts.halves(jid)) {
-      const read = this.get<CliRead>('cli-read', half);
-      if (read && this.evidence.outsideRead(read, message))
-        this.dropCliRead(half);
-    }
+    else this.cliReads.acceptRead(request.key, jid, request.appStateResponse);
   }
 
   /**
@@ -798,7 +692,7 @@ export class Store {
         );
         if (live) this.unreadNumber.announced(message);
       }
-      this.checkCliRead(message);
+      this.cliReads.checkCliRead(message);
     }
   }
 
@@ -1212,7 +1106,7 @@ export class Store {
     this.set('read-reconciliation', event.jid, null);
     if (event.action.read) this.set('unread-marker', event.jid, null);
     else {
-      this.dropCliRead(event.jid);
+      this.cliReads.dropCliRead(event.jid);
       this.markUnread(event.jid, {
         source: 'app-state',
         at: timestamp ?? Date.now(),
@@ -1437,7 +1331,7 @@ export class Store {
       })
     )
       return;
-    this.forgetObservedZero(jid);
+    this.cliReads.forgetObservedZero(jid);
     this.set('chat-read-observation', jid, null);
     // Unknown here does not hide an unread state known from the other half.
     if (!this.chatViews.chatView(jid)?.unread)
@@ -1586,40 +1480,6 @@ export class Store {
       }
       if (receipts.size) this.event('own-read-receipts-repaired', counts);
       this.set('store-repair', marker, { at: Date.now(), ...counts });
-    });
-  }
-
-  /**
-   * One-off repair, run once per data directory when the runtime starts: puts
-   * in effect the `read` patches the server accepted while an older build kept
-   * them pending, through `acceptRead`. A chat wrongly shown as read hides a
-   * message, so any doubt leaves the intent pending. One transaction with its
-   * completion marker; sends nothing. The journal gets the counts per reason,
-   * never a chat.
-   */
-  repairAcceptedReads(): void {
-    const marker = 'accepted-reads';
-    if (this.get<unknown>('store-repair', marker) !== undefined) return;
-    this.transaction(() => {
-      const candidates = this.evidence
-        .acceptedIntents('unread')
-        .filter(({ intent }) => !intent.value);
-      const ranges = this.evidence.journaledReadRanges(candidates);
-      const doubts = this.evidence.acceptedReadDoubts(candidates, ranges);
-      const skipped: Record<string, number> = {};
-      let accepted = 0;
-      for (const { jid, intent, response } of candidates) {
-        let doubt = doubts.get(jid);
-        if (!doubt) {
-          this.trackReadRange(intent.key, jid, ranges.get(intent.key)!);
-          if (this.acceptRead(intent.key, jid, response)) accepted++;
-          else doubt = 'unknown-message';
-        }
-        if (doubt) skipped[doubt] = (skipped[doubt] ?? 0) + 1;
-      }
-      const result = { accepted, skipped };
-      if (candidates.length) this.event('accepted-reads-repaired', result);
-      this.set('store-repair', marker, { at: Date.now(), ...result });
     });
   }
 
@@ -1847,7 +1707,7 @@ export class Store {
       this.history.recordArrival(jid, id, participantSlot, level);
       this.set('unstored-arrival', `${jid} ${id}`, null);
     }
-    this.checkCliRead(merged);
+    this.cliReads.checkCliRead(merged);
     if (previousRow)
       this.statement('DELETE FROM message_text WHERE message_rowid=?').run(
         Number(previousRow.rowid),
