@@ -9,6 +9,7 @@ import type { MediaIcon } from './kinds.ts';
 import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import {
+  eventText,
   firstName,
   oneLine,
   pinText,
@@ -30,6 +31,8 @@ export type Brief = {
   mentions: readonly string[];
   /** Said by the app, not by the message. */
   note: boolean;
+  /** It pins another message. False for an unpin, and when the runtime does not tell. */
+  pins: boolean;
 };
 /** `target` is null when no loaded message proves what the reaction was for. */
 export type Reaction = {
@@ -81,6 +84,7 @@ function readBrief(value: unknown): Brief {
       : said || file || (waiting ? 'Aguardando esta mensagem' : 'Mensagem'),
     mentions: mentionsOf(row),
     note: deleted || (!said && !file),
+    pins: record(row.pin)?.value === true,
   };
 }
 
@@ -245,15 +249,15 @@ export function preview(
   }
   const message = latest?.last === chat.last.id ? latest.message : null;
   if (chat.last.contentType === pinType) {
-    const { fromMe } = chat.last;
-    const author = message?.participant;
-    const name = author
-      ? personName(author)
+    // Until it is read, it can also be an unpin, which an older runtime lists too.
+    if (!message) return line;
+    const { fromMe, participant, pins } = message;
+    const name = participant
+      ? personName(participant)
       : group
-        ? message && 'Alguém'
+        ? 'Alguém'
         : chat.title;
-    // Until it is read, nobody knows who in a group.
-    if (fromMe || name) line.text = [{ text: pinText(fromMe ? null : name) }];
+    line.text = [{ text: pins ? pinText(fromMe ? null : name) : eventText }];
     return line;
   }
   const last = message ?? chat.last;

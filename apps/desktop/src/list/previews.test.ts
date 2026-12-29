@@ -90,16 +90,24 @@ test('a pin of a message says who and when, and the chat keeps its place', () =>
     [group.text, group.icon, group.note, group.status],
     ['Dona Marmota fixou uma mensagem.', null, false, null],
   );
-  // Until it is read, nobody knows who; the account and the only other person are known.
+  // Until it is read, and with a runtime that does not tell, it can be an unpin.
   assert.equal(line([], row()).text, '');
+  for (const pin of [undefined, { value: false }])
+    assert.equal(
+      line([pinned({ pin })], row()).text,
+      'Atualização da conversa',
+    );
   assert.equal(
     line([pinned({ participant: null })], row()).text,
     'Alguém fixou uma mensagem.',
   );
-  const own = line([], row({}, { fromMe: true }));
+  const own = line([pinned({ fromMe: true })], row({}, { fromMe: true }));
   assert.equal(own.text, 'Você fixou uma mensagem.');
   const person = row({ jid: '7@lid', name: 'Capitão Cenoura' });
-  assert.equal(line([], person).text, 'Capitão Cenoura fixou uma mensagem.');
+  assert.equal(
+    line([pinned({ participant: null })], person).text,
+    'Capitão Cenoura fixou uma mensagem.',
+  );
 
   assert.deepEqual([person.timestamp, person.shownAt], [100, 500]);
   // Something came after it that is not the last message, such as a reaction.

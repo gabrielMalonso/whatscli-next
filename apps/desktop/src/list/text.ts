@@ -165,6 +165,8 @@ export const firstName = (name: string): string =>
 
 /** The content of the notice that someone pinned a message of the chat, or unpinned one. */
 export const pinType = 'pinInChatMessage';
+/** A notice of the chat of which the app says no more. */
+export const eventText = 'Atualização da conversa';
 /** What that notice says, with null for the account itself. */
 export const pinText = (name: string | null): string =>
   `${name === null ? 'Você' : name} fixou uma mensagem.`;
