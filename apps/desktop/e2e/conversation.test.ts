@@ -283,6 +283,10 @@ scenario(
           const area = document
             .querySelector('.conversation .area')!
             .getBoundingClientRect();
+          // As wide as the messages: beside them the scrollbar fades by itself.
+          const { left, right } = document
+            .querySelector('.conversation .entry')!
+            .getBoundingClientRect();
           const texts = [...document.querySelectorAll('.selectable')].flatMap(
             (element) => [...element.getClientRects()],
           );
@@ -294,9 +298,9 @@ scenario(
                 y >= top - 1 &&
                 y <= bottom + 1,
             );
-          const count = { inside: 0, outside: 0 };
+          const painted = { inside: 0, outside: [] as string[] };
           for (let y = Math.ceil(area.top); y < area.bottom - 1; y++)
-            for (let x = Math.ceil(area.left); x < area.right - 1; x++) {
+            for (let x = Math.ceil(left); x < right - 1; x++) {
               const at = (y * innerWidth + x) * 4;
               // The round corners of a bubble can be drawn again a shade away, which nobody sees.
               if (
@@ -306,19 +310,24 @@ scenario(
                 )
               )
                 continue;
-              count[inside(x, y) ? 'inside' : 'outside']++;
+              if (inside(x, y)) painted.inside++;
+              else
+                painted.outside.push(
+                  `${x},${y} ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 60)}: ${[one, other].map((photo) => photo!.slice(at, at + 3).join()).join(' > ')}`,
+                );
             }
-          return count;
+          painted.outside.splice(20);
+          return painted;
         },
         before.toString('base64'),
         after.toString('base64'),
       );
     // The photo can be older than the selection. What is painted is judged once the words are.
-    let painted = { inside: 0, outside: 0 };
+    let painted = { inside: 0, outside: [] as string[] };
     await until('the selection to be painted', async () => {
       painted = await paintedIn(await page.screenshot());
       return painted.inside > 1000;
     });
-    assert.equal(painted.outside, 0);
+    assert.deepEqual(painted.outside, []);
   },
 );
