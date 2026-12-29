@@ -62,9 +62,17 @@ scenario(
     await page.gone('textbox', 'Mensagem');
     assert.deepEqual(await microphones(page), [true]);
 
+    // Nothing is recorded under the settings.
+    await page.press('Control', ',');
+    await page.find('dialog', 'Configurações');
+    assert.deepEqual(await microphones(page), [false]);
+    await page.press('Escape');
+    await page.click('button', 'Continuar gravando');
+    await reaches(page, 2);
+
     // Nothing is recorded, or sent, out of its chat and its account.
     await openChat(page, 'Clube do Balão');
-    assert.deepEqual(await microphones(page), [false]);
+    assert.deepEqual(await microphones(page), [false, false]);
     await page.find('button', 'Gravar áudio');
     await page.find('option', /^Capitão Cenoura.*Rascunho:.*Áudio/);
     await chooseAccount(page, other.name);
@@ -72,12 +80,12 @@ scenario(
     await chooseAccount(page, account.name);
     await openChat(page, 'Capitão Cenoura');
     const before = await time(page);
-    assert.ok(before >= 1);
+    assert.ok(before >= 2);
 
     await page.click('button', 'Continuar gravando');
     await reaches(page, before + 1);
     await page.click('button', 'Pausar');
-    assert.deepEqual(await microphones(page), [false, false]);
+    assert.deepEqual(await microphones(page), [false, false, false]);
     await page.click('button', 'Ouvir');
     await page.find('button', 'Parar de ouvir');
     // To its end, and it can be heard again.
@@ -100,7 +108,7 @@ scenario(
       [voice!.kind, voice!.mime, voice!.voice, voice!.caption],
       ['audio', 'audio/ogg; codecs=opus', true, undefined],
     );
-    assert.ok(Number(voice!.seconds) >= 2 && Number(voice!.seconds) <= 6);
+    assert.ok(Number(voice!.seconds) >= 3 && Number(voice!.seconds) <= 8);
     const waveform = Buffer.from(String(voice!.waveform), 'base64');
     assert.equal(waveform.length, 64);
     assert.ok(Math.max(...waveform) > 30, 'it was not silence');
@@ -116,7 +124,7 @@ scenario(
       await page.run(() => (document.activeElement as HTMLInputElement).value),
       'Oi',
     );
-    assert.deepEqual(await microphones(page), [false, false, false]);
+    assert.deepEqual(await microphones(page), [false, false, false, false]);
     assert.equal(sent().length, 1);
   },
   { actions: ['send-media'] },

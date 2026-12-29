@@ -344,6 +344,8 @@ function Open({
       takeAway(section.current!);
       void recording.pause();
     };
+    // The settings leave it in sight of nobody, but in its place.
+    if (!shown) void recording.pause();
     look();
     window.addEventListener('resize', look);
     return () => window.removeEventListener('resize', look);
