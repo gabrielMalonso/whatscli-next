@@ -237,6 +237,27 @@
     background: var(--shade);
   }
 
+  /* Beside both lines, and as high as they are. */
+  .quote:has(> .thumbnail) {
+    position: relative;
+    padding-right: calc(var(--icon) * 3 + var(--space));
+  }
+
+  .quote > .thumbnail {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: calc(var(--icon) * 3);
+    height: 100%;
+    border-radius: var(--radius-small);
+    object-fit: cover;
+  }
+
+  .forwarded {
+    font-size: var(--font-size-small);
+    line-height: var(--icon);
+    user-select: none;
+  }
+
   .quoted {
     display: -webkit-box;
     overflow: hidden;
@@ -247,7 +268,8 @@
     white-space: pre-line;
   }
 
-  .bubble .icon {
+  .bubble .icon,
+  .quoted .icon {
     vertical-align: text-bottom;
   }
 

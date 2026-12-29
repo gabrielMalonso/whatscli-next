@@ -378,19 +378,23 @@ test('a word that comes after the answer changes nothing', async () => {
   assert.equal(shipping.outbox()[0]!.step, 'done');
 });
 
-test('a refused quote is left out of the next try', async () => {
-  const { shipping, asked } = start();
-  await shipping.add(chat, false, [pdf()], 'document');
-  const message = { jid: chat, text: 'Oi' } as Message;
-  const selector = { id: 'Q', fromMe: false };
-  shipping.send(chat, false, true, { message, selector });
-  asked[0]!.fail({ code: 'PRECONDITION_FAILED', reason: null, sent: 'no' });
-  await settled();
-  const [item] = shipping.outbox();
-  assert.match(item!.refusal!, /citada/);
-  shipping.retry(item!.key);
-  assert.equal(asked[1]!.request.quote, undefined);
-});
+for (const [text, reason] of [
+  ['Oi', /não pode ser citada\. “Tentar/],
+  [null, /o runtime desta conta é antigo/],
+] as const)
+  test(`a refused quote ${text ? 'with' : 'without'} text is left out of the next try`, async () => {
+    const { shipping, asked } = start();
+    await shipping.add(chat, false, [pdf()], 'document');
+    const message = { jid: chat, text } as Message;
+    const selector = { id: 'Q', fromMe: false };
+    shipping.send(chat, false, true, { message, selector });
+    asked[0]!.fail({ code: 'PRECONDITION_FAILED', reason: null, sent: 'no' });
+    await settled();
+    const [item] = shipping.outbox();
+    assert.match(item!.refusal!, reason);
+    shipping.retry(item!.key);
+    assert.equal(asked[1]!.request.quote, undefined);
+  });
 
 test('nothing leaves without a connection, or when the addresses changed', async () => {
   const { shipping, asked } = start();
