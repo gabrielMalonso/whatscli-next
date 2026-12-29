@@ -7,6 +7,7 @@ import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
+import { Forwardings } from './forward/forwarding.ts';
 import { openFiles } from './media/scene.tsx';
 import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
@@ -21,6 +22,7 @@ const lists = new Lists(call, everyone);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
 const doings = new Doings(act);
+const forwardings = new Forwardings(act, call, doings);
 const closing = new Closing();
 
 // The menu of the web view offers to reload, which would lose what was written.
@@ -37,6 +39,7 @@ subscribe(
     everyone.receive(event);
     lists.receive(event);
     writings.receive(event);
+    forwardings.receive(event);
     openFiles.receive(event);
   },
   closing.show,
@@ -51,6 +54,7 @@ subscribe(
           choices={choices}
           writings={writings}
           doings={doings}
+          forwardings={forwardings}
           closing={closing}
         />
       </StrictMode>,

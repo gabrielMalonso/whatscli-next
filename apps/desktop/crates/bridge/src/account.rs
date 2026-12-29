@@ -24,7 +24,7 @@ use crate::protocol::{
 };
 use crate::settings::{AccountSettings, Detail, Place, RemoteDirectory};
 use crate::tunnel::{Tunnel, remote_directory};
-use crate::upload::{Offered, Progress, Upload, finish};
+use crate::upload::{Offered, Progress, Upload, finish, settled};
 use crate::{Event, Options, Sink};
 
 /// Calls of the interface at once, per account. The journal has its own turn, so slow calls
@@ -80,6 +80,8 @@ pub struct Account {
     actions: Semaphore,
     /// Apart from the actions, so that a text does not wait for a large file.
     uploads: Semaphore,
+    /// Also apart: a forward can bring a file and send it up again before it answers.
+    forwards: Semaphore,
     /// Ends the current wait: the window came back, or the link was lost.
     pub wake: Notify,
     /// Every time the journal's position was read, also when it did not move.
@@ -114,6 +116,7 @@ impl Account {
             calls: Semaphore::new(CALLS),
             actions: Semaphore::new(ACTIONS),
             uploads: Semaphore::new(1),
+            forwards: Semaphore::new(1),
             wake: Notify::new(),
             beats: watch::Sender::default(),
         }
@@ -434,6 +437,9 @@ impl Account {
 
     /// Does one thing, once. Nothing is tried again, also when the link is lost midway.
     pub async fn act(&self, command: &ActionCommand) -> Result<Box<RawValue>, Failed> {
+        if let ActionCommand::Forward { .. } = command {
+            return self.forward(command).await;
+        }
         let before = async {
             let turn = self.actions.acquire().await;
             let link = self.link().ok_or(Fault::NotConnected)?;
@@ -447,16 +453,51 @@ impl Account {
         let answer = timeout(self.options.action_timeout, act(ready))
             .await
             .unwrap_or(Err(Failed::unknown(Fault::Timeout)));
+        self.told(&link, answer)
+    }
+
+    /// Forwards one message, once, after the ones asked before it.
+    async fn forward(&self, command: &ActionCommand) -> Result<Box<RawValue>, Failed> {
+        let _turn = self.forwards.acquire().await;
+        loop {
+            let link = self
+                .link()
+                .ok_or_else(|| Failed::unsent(Fault::NotConnected))?;
+            let ready = prepare_action(&link.socket, command, &self.settings.number);
+            let ready = timeout(self.options.timeout, ready)
+                .await
+                .unwrap_or(Err(Fault::Timeout))
+                .map_err(Failed::unsent)?;
+            let answer = timeout(self.options.upload_wait, act(ready))
+                .await
+                .unwrap_or(Err(Failed::unknown(Fault::Timeout)));
+            match answer.and_then(settled) {
+                // A file is on its way there. The runtime recorded nothing of this one.
+                Err(failed) if failed.reason == Some("too-many-uploads") => {
+                    sleep(MEDIA_BUSY_WAIT).await;
+                }
+                // The request is right, so this runtime does not know the command yet.
+                Err(Failed {
+                    fault: Fault::Refused("INVALID_ARGUMENT"),
+                    reason: None,
+                    ..
+                }) => return Err(Failed::unsent(Fault::ForwardOutdated)),
+                answer => return self.told(&link, answer),
+            }
+        }
+    }
+
+    fn told(&self, link: &Link, answer: Result<Answer, Failed>) -> Result<Box<RawValue>, Failed> {
         match answer {
             Ok(answer) => {
                 // The runtime checked the account itself, so what it did is done.
                 if answer.pid != link.pid {
-                    self.doubt(&link, &Fault::Restarted);
+                    self.doubt(link, &Fault::Restarted);
                 }
                 Ok(answer.data)
             }
             Err(failed) => {
-                self.doubt(&link, &failed.fault);
+                self.doubt(link, &failed.fault);
                 Err(failed)
             }
         }
@@ -503,18 +544,7 @@ impl Account {
             Offered::Known(answer) => Ok(answer),
             Offered::Held(stream, id) => finish(stream, &id, self.options.upload_wait, &tell).await,
         };
-        match answer {
-            Ok(answer) => {
-                if answer.pid != link.pid {
-                    self.doubt(&link, &Fault::Restarted);
-                }
-                Ok(answer.data)
-            }
-            Err(failed) => {
-                self.doubt(&link, &failed.fault);
-                Err(failed)
-            }
-        }
+        self.told(&link, answer)
     }
 
     async fn wait(&self, time: Duration) {

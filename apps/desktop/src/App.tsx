@@ -16,6 +16,7 @@ import type { Closing } from './closing.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { typeInto } from './conversation/typing.ts';
 import type { Writings } from './conversation/writing.ts';
+import type { Forwardings } from './forward/forwarding.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
 import type { AllChats } from './list/all.ts';
@@ -238,6 +239,7 @@ function Chats({
             people={part.model.people}
             writing={part.writing}
             doing={part.doing}
+            forwarding={part.forwarding}
             box={box}
             panel={panel}
             onPanel={setPanel}
@@ -293,6 +295,7 @@ export function App({
   choices,
   writings,
   doings,
+  forwardings,
   closing,
 }: {
   accounts: Accounts;
@@ -300,6 +303,7 @@ export function App({
   choices: Choices;
   writings: Writings;
   doings: Doings;
+  forwardings: Forwardings;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
@@ -320,6 +324,7 @@ export function App({
     model: everything?.of(account.account) ?? lists.of(account.account),
     writing: writings.of(account.account),
     doing: doings.of(account.account),
+    forwarding: forwardings.of(account.account),
   });
   const parts = all ? views.map(partFor) : [partFor(current)];
   const model = everything ?? parts[0]!.model;

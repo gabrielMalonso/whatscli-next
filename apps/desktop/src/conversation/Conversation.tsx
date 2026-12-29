@@ -21,6 +21,9 @@ import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
+import { Forward } from '../forward/Forward.tsx';
+import { forwardable } from '../forward/forwarding.ts';
+import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
 import { Composer } from './Composer.tsx';
@@ -49,6 +52,7 @@ type Props = {
   people: People;
   writing: Writing;
   doing: Doing;
+  forwarding: Forwarding;
   /** The text box, for whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
   jid: string;
@@ -108,6 +112,7 @@ function Open({
   people,
   writing,
   doing,
+  forwarding,
   box,
   history,
   title: listed,
@@ -200,6 +205,7 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [forwarded, setForwarded] = useState<Source | null>(null);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const itemsFor = (message: Message): MenuItem[] => {
@@ -223,6 +229,7 @@ function Open({
           };
         })
       : [];
+    const source = forwardable(message);
     const picked = selected.current;
     const text =
       (picked?.key === message.key && picked.text) ||
@@ -236,6 +243,15 @@ function Open({
               label: 'Responder',
               icon: 'reply' as const,
               run: () => onReply(message),
+            },
+          ]
+        : []),
+      ...(source
+        ? [
+            {
+              label: 'Encaminhar',
+              icon: 'share' as const,
+              run: () => setForwarded(source),
             },
           ]
         : []),
@@ -519,6 +535,15 @@ function Open({
               askKey(null);
               giveBack(box);
             }}
+          />
+        )}
+        {forwarded && (
+          <Forward
+            account={account}
+            whose={whose}
+            source={forwarded}
+            forwarding={forwarding}
+            onClose={() => setForwarded(null)}
           />
         )}
         {menu && (
