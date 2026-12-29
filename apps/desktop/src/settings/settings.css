@@ -355,6 +355,61 @@
     overflow: hidden;
   }
 
+  .called {
+    display: flex;
+    gap: calc(var(--space) * 0.75);
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* The app as it is in a theme. Its `color-scheme` changes every color in it. */
+  .minis,
+  .mini {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: 100%;
+  }
+
+  .mini {
+    grid-template-columns: 30% 1fr;
+    background: var(--background);
+
+    > span {
+      display: grid;
+      gap: calc(var(--space) * 0.75);
+      align-content: start;
+      padding: calc(var(--space) * 1.25) var(--space);
+    }
+
+    > span + span {
+      align-content: end;
+      border-left: var(--separator) solid var(--line);
+    }
+
+    u {
+      height: calc(var(--space) * 0.75);
+      border-radius: var(--radius-mark);
+      background: var(--line-strong);
+    }
+
+    i {
+      width: 55%;
+      height: calc(var(--space) * 1.5);
+      border-radius: var(--radius-paper);
+      background: var(--incoming);
+    }
+
+    i + i {
+      justify-self: end;
+      background: var(--own);
+    }
+  }
+
+  /* Half as wide, and so with half the space. */
+  .minis .mini > span {
+    padding: calc(var(--space) * 1.25) calc(var(--space) / 2);
+  }
+
   /* A few rows of the list, without words. */
   .rows-of {
     display: grid;
@@ -410,7 +465,7 @@
       width: calc(var(--space) * 2.5);
       height: calc(var(--space) * 2.5);
       border-radius: var(--radius-small);
-      background: var(--main-text);
+      background: var(--main-mark);
     }
 
     .hop {
