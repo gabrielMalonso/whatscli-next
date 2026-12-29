@@ -4,7 +4,14 @@ import type { Act, ActionCommand } from '../bridge.ts';
 import { readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { readPage } from '../list/rows.ts';
-import { Doing, deletable, editable, reactable, sameEmoji } from './doing.ts';
+import {
+  Doing,
+  Doings,
+  deletable,
+  editable,
+  reactable,
+  sameEmoji,
+} from './doing.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -324,6 +331,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
     await done;
     assert.ok(!('waitAckMs' in asked.at(-1)!));
     assert.equal(doing.problems().length, status === 'version-matched' ? 0 : 1);
+    assert.equal(doing.word(), 'Mensagem apagada para mim');
   }
 });
 
@@ -434,4 +442,26 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   answers[3]!.ok({ acceptance: 'server-ack' });
   await good;
   assert.deepEqual([doing.problems(), doing.unsaved(one)], [[], null]);
+});
+
+test('closing is held while any account has messages to delete', async () => {
+  const answers: ((data: unknown) => void)[] = [];
+  const held: boolean[] = [];
+  const doings = new Doings(
+    () => new Promise((ok) => answers.push(ok)),
+    (waiting) => held.push(waiting),
+  );
+  const one = {
+    message: message({ fromMe: true, status: 3, timestamp: 1 }),
+    target: { id: 'm1', fromMe: true },
+  };
+  const [first, second] = ['1', '2'].map((account) =>
+    doings.of(account).delete([one], 'everyone', true, async () => {}),
+  );
+  answers[0]!({ acceptance: 'server-ack' });
+  await first;
+  assert.deepEqual(held, [true, true, true]);
+  answers[1]!({ acceptance: 'server-ack' });
+  await second;
+  assert.equal(held.at(-1), false);
 });

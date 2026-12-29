@@ -23,20 +23,21 @@ const underName = ({ jid, phone, title }: ChatRow): string => {
   return number && number !== title ? number : '';
 };
 
-/** Chooses who gets a message. Only chats of its own account, and nothing leaves until "Enviar". */
+/** Chooses who gets the messages. Only chats of its own account, and nothing leaves until "Enviar". */
 export function Forward({
   account,
   whose,
-  source,
+  sources,
   forwarding,
   onClose,
 }: {
   account: AccountView;
   /** Says the account, when others are in the same list. */
   whose: Named | null;
-  source: Source;
+  /** In the order they go. */
+  sources: readonly Source[];
   forwarding: Forwarding;
-  onClose: () => void;
+  onClose: (sent: boolean) => void;
 }) {
   const id = account.account;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -67,7 +68,7 @@ export function Forward({
   const send = () => {
     if (sent.current || !chosen.length || !online) return;
     sent.current = true;
-    forwarding.send(source, chosen, text);
+    forwarding.send(sources, chosen, text);
     dialog.current?.close();
   };
   /** The arrows go from the search to the chats, and among them. */
@@ -88,7 +89,7 @@ export function Forward({
       ref={dialog}
       className="forward"
       aria-labelledby="forward-title"
-      onClose={onClose}
+      onClose={() => onClose(sent.current)}
     >
       <header>
         <button
@@ -98,7 +99,11 @@ export function Forward({
         >
           <Icon name="close" />
         </button>
-        <h2 id="forward-title">Encaminhar mensagem para</h2>
+        <h2 id="forward-title">
+          {sources.length > 1
+            ? 'Encaminhar mensagens para'
+            : 'Encaminhar mensagem para'}
+        </h2>
         {whose && <Whose part={whose} />}
       </header>
       <div className="search" onKeyDown={onArrow}>

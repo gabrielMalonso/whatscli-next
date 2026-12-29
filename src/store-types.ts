@@ -100,6 +100,7 @@ export type Operation =
       at: number;
     }
   | { kind: 'delete'; jid: string; target: MessageSelector; for: 'everyone' }
+  | { kind: 'pin'; jid: string; value: boolean }
   | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);

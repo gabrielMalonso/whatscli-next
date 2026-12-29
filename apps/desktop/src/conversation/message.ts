@@ -37,6 +37,7 @@ export type MediaInfo = {
   waveform: string | null;
 };
 export type Quote = {
+  id: string | null;
   participant: string | null;
   deleted: boolean;
   text: string | null;
@@ -94,6 +95,7 @@ function quoteOf(value: unknown): Quote | null {
   const quote = fields(value);
   if (!quote) return null;
   return {
+    id: string(fields(quote.reference)?.id),
     participant: string(fields(quote.reference)?.participant) || null,
     deleted: quote.state === 'deleted',
     text: string(quote.text),

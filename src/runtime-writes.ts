@@ -15,6 +15,7 @@ import {
 } from './delete-message.js';
 import { editContent, editTarget } from './edit-message.js';
 import { CommandError } from './errors.js';
+import type { AppStatePatchResponse } from './app-state.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
@@ -44,6 +45,7 @@ type WriteCommand = Extract<
       | 'react'
       | 'delete'
       | 'edit'
+      | 'pin'
       | 'send-contact'
       | 'send-file'
       | 'send-media'
@@ -68,7 +70,11 @@ type Source = {
   owner: () => object | undefined;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
-  sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<void>;
+  sendChatPatch: (
+    key: string,
+    patch: WAPatchCreate,
+    accepted?: (response: AppStatePatchResponse) => void,
+  ) => Promise<AppStatePatchResponse>;
   /** Brings and sends the file, through the `perform` given. */
   sendMedia: (
     command: Extract<Command, { command: 'send-media' | 'forward' }>,
@@ -98,6 +104,22 @@ export function chatWrites({
       else state.replay = true;
     };
     return performOperation(...args);
+  }
+  let pinning: Promise<unknown> = Promise.resolve();
+  /** As WhatsApp Web does, or the chat would come back pinned. Never rejects. */
+  async function unpinArchived(key: string, named: string): Promise<void> {
+    if (!store.pins.at(named)) return;
+    const jid = store.pins.recordJid(named);
+    const token = owner();
+    const { status } = await sendChatPatch(
+      key,
+      chatModificationToAppPatch({ pin: false }, jid),
+      ({ version }) => store.pins.changed(jid, false, version, clock.now()),
+    ).catch(() => ({ status: 'unknown' }));
+    if (token)
+      persistAs(token, () =>
+        store.event('archived-chat-unpin', { key, jid, status }),
+      );
   }
   // From the persisted intent: the operator's PN and the route pinned before invocation.
   const peerRecipient = (record: RequestRecord) =>
@@ -331,8 +353,9 @@ export function chatWrites({
             command.key,
             { kind: 'delete-for-me', jid, target },
             () => validateTarget(jid),
-            (_messageId, half) =>
-              sendChatPatch(command.key, ownDevicesPatch(find(), half)),
+            async (_messageId, half) => {
+              await sendChatPatch(command.key, ownDevicesPatch(find(), half));
+            },
             {
               ...sendPreparation,
               target: () => find().target,
@@ -494,6 +517,35 @@ export function chatWrites({
             },
           );
         });
+      case 'pin': {
+        const { jid, value } = command;
+        const run = () =>
+          perform(
+            state,
+            store,
+            command.key,
+            { kind: 'pin', jid, value },
+            () => {
+              validateTarget(jid);
+              if (value) checkPin(store, jid);
+            },
+            async (_messageId, half) => {
+              await sendChatPatch(
+                command.key,
+                chatModificationToAppPatch({ pin: value }, half),
+              );
+            },
+            {
+              ...sendPreparation,
+              patchJid: () => store.pins.recordJid(jid),
+            },
+          );
+        if (!value || store.request(command.key)) return run();
+        // One at a time, or two at once would both find the last place free.
+        const done = pinning.then(run);
+        pinning = done.catch(() => undefined);
+        return done;
+      }
       case 'archive':
       case 'mark-read': {
         const guard = command.ifLatestIncoming;
@@ -508,6 +560,7 @@ export function chatWrites({
         const messageRange = (jid: string) =>
           (command.command === 'mark-read' ? store.chatReadRange(jid) : null) ??
           store.chatArchiveRange(jid);
+        let archived = false;
         const request = await perform(
           state,
           store,
@@ -588,16 +641,22 @@ export function chatWrites({
               command.command === 'archive'
                 ? { archive: command.value, lastMessages }
                 : { markRead: command.value, lastMessages };
-            await sendChatPatch(
+            const { status } = await sendChatPatch(
               command.key,
               chatModificationToAppPatch(modification, half),
             );
+            archived =
+              command.command === 'archive' &&
+              command.value &&
+              status === 'version-matched';
           },
           {
             ...sendPreparation,
             patchJid: () => store.activeHalf(command.jid),
           },
         );
+        // The archive is done and recorded: this one does not hold its answer.
+        if (archived) void unpinArchived(command.key, command.jid);
         const localChat = store.chatView(command.jid);
         const field = command.command === 'archive' ? 'archived' : 'unread';
         const pending = localChat?.pending[field];
@@ -640,6 +699,26 @@ export function chatWrites({
       }
     }
   };
+}
+
+/** WhatsApp keeps at most three pinned chats, and never unpins one by itself. */
+function checkPin(store: Store, jid: string): void {
+  const refuse = (reason: string, message: string) => {
+    throw new CommandError('PRECONDITION_FAILED', message, {
+      details: { reason },
+    });
+  };
+  if (store.chatView(jid)?.archived)
+    refuse(
+      'archived-chat',
+      'An archived chat cannot be pinned; nothing was changed',
+    );
+  if (store.chatView(jid)?.pinnedAt) return;
+  if (store.chats(100, 0, { pinned: true }).length >= 3)
+    refuse(
+      'too-many-pinned',
+      'Three chats are already pinned; unpin one first. Nothing was changed',
+    );
 }
 
 /** One shell word: plain IDs and JIDs stay bare, anything else is single-quoted. */

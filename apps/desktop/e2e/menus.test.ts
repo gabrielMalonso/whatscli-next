@@ -4,6 +4,7 @@ import {
   messageWith,
   openChat,
   seesLast,
+  wordsOf,
 } from './support/conversation.ts';
 import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
@@ -129,6 +130,29 @@ scenario(
       [chat, 'everyone'],
       [chat, 'me'],
     ]);
+
+    // Several chosen in the bar go together, after one question.
+    await account.receive('Capitão', 'Primeira das duas');
+    await account.receive('Capitão', 'Segunda das duas');
+    await seesLast(page, 'Segunda das duas');
+    await page.rightClick(await messageWith(page, 'Segunda das duas'));
+    await page.click('menuitem', 'Encaminhar');
+    await page.click('checkbox', /^Selecionar: Primeira das/);
+    await page.see('2 selecionadas');
+    await page.click('button', 'Apagar');
+    await page.see('Deseja apagar as mensagens?');
+    await page.click('button', 'Cancelar');
+    await page.see('2 selecionadas');
+    assert.equal(deletions().length, 2);
+    await page.click('button', 'Apagar');
+    await page.click('button', 'Apagar para mim');
+    await until('both to go', async () => !(await page.sees('das duas', hers)));
+    await page.see('2 mensagens apagadas para mim');
+    await page.gone('button', 'Cancelar a seleção');
+    assert.deepEqual(deletions().slice(2), [
+      [chat, 'me'],
+      [chat, 'me'],
+    ]);
     assert.deepEqual(other.actions, []);
   },
   { actions: ['send', 'delete'] },
@@ -142,7 +166,7 @@ scenario(
     await openChat(page, 'Capitão Cenoura');
     await account.receive('Capitão', 'Que horas?');
     await seesLast(page, 'Que horas?');
-    const hers = await messageWith(page, 'Que horas?');
+    const hers = await wordsOf(page, 'Que horas?');
     await page.rightClick(hers);
     await page.find('menuitem', 'Apagar');
     assert.deepEqual(await page.all('menuitem', 'Editar'), []);
@@ -157,7 +181,7 @@ scenario(
       return row?.tick === 'Entregue';
     });
     const open = async () => {
-      await page.rightClick(await messageWith(page, 'As cinco'));
+      await page.rightClick(await wordsOf(page, 'As cinco'));
       await page.click('menuitem', 'Editar');
       return page.find('dialog', 'Editar mensagem');
     };

@@ -124,6 +124,9 @@ export type Unsaved = { text: string | null; uncertain: boolean };
 export class Doing {
   private readonly act: Act;
   private readonly account: string;
+  private readonly onWaiting: () => void;
+  /** How many deletions have messages that can still wait for their turn. */
+  waiting = 0;
   private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
@@ -139,9 +142,10 @@ export class Doing {
   private busy: string | null = null;
   private troubles: readonly string[] = [];
 
-  constructor(act: Act, account: string) {
+  constructor(act: Act, account: string, onWaiting = () => {}) {
     this.act = act;
     this.account = account;
+    this.onWaiting = onWaiting;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -307,6 +311,9 @@ export class Doing {
       'Apagando…',
     );
     const unconfirmed = 'Sem confirmação ao apagar. Confira no celular.';
+    let done = 0;
+    this.waiting++;
+    this.onWaiting();
     for (const { message, target } of mine) {
       const { key, jid } = message;
       const answer = await this.ask(
@@ -325,10 +332,20 @@ export class Doing {
         whom === 'everyone'
           ? answer?.acceptance === 'server-ack'
           : fields(answer?.appStateResponse)?.status === 'version-matched';
-      if (answer && !accepted) this.warn(unconfirmed);
+      if (accepted) done++;
+      else if (answer) this.warn(unconfirmed);
       await reread();
       this.setChange([key], null);
     }
+    this.waiting--;
+    this.onWaiting();
+    // These leave nothing in their place.
+    if (whom === 'me' && done)
+      this.confirm(
+        done === 1
+          ? 'Mensagem apagada para mim'
+          : `${done} mensagens apagadas para mim`,
+      );
   }
 
   /**
@@ -433,15 +450,22 @@ export class Doing {
 export class Doings {
   private readonly accounts = new Map<string, Doing>();
   private readonly act: Act;
+  private readonly setWaiting: (waiting: boolean) => void;
 
-  constructor(act: Act) {
+  /** `setWaiting` says whether closing the app now would leave something without being asked. */
+  constructor(act: Act, setWaiting: (waiting: boolean) => void = () => {}) {
     this.act = act;
+    this.setWaiting = setWaiting;
   }
 
   of(account: string): Doing {
     const known = this.accounts.get(account);
     if (known) return known;
-    const doing = new Doing(this.act, account);
+    const doing = new Doing(this.act, account, () =>
+      this.setWaiting(
+        [...this.accounts.values()].some(({ waiting }) => waiting > 0),
+      ),
+    );
     this.accounts.set(account, doing);
     return doing;
   }

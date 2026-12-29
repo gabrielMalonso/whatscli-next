@@ -8,6 +8,7 @@ import type { Refusal } from '../actions/refusals.ts';
 import { isLid, isPn, selectorIn, writable } from './address.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import type { Message } from './message.ts';
+import { unquotable } from './quoted.ts';
 import type { Attached } from '../sending/attached.ts';
 
 // The rules and words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
@@ -53,22 +54,28 @@ export type Outgoing = {
   readonly file?: Attached;
 };
 
-const quotableTypes = new Set([
-  'conversation',
-  'extendedTextMessage',
+const words = new Set(['conversation', 'extendedTextMessage']);
+/** These can be quoted without text too. */
+const things = new Set([
   'imageMessage',
   'videoMessage',
+  'ptvMessage',
+  'audioMessage',
   'documentMessage',
+  'stickerMessage',
+  'lottieStickerMessage',
+  'contactMessage',
+  'contactsArrayMessage',
 ]);
 /**
- * The exact selector of a message the runtime can quote, else null. It quotes text and
- * captions, and own messages only where they carry the account's number. A message stored
- * under a number known to continue in a LID cannot be quoted: the answer would go to the
- * LID, which does not have it.
+ * The exact selector of a message the runtime can quote, else null. It quotes own messages
+ * only where they carry the account's number. A message stored under a number known to
+ * continue in a LID cannot be quoted: the answer would go to the LID, which does not have it.
  */
 export function quotable(message: Message, chat: ChatAddress): Selector | null {
   const { jid, fromMe, participant, text } = message;
-  if (!quotableTypes.has(message.contentType ?? '') || !text || tooLong(text))
+  const type = message.contentType ?? '';
+  if (!(things.has(type) || (words.has(type) && text)) || tooLong(text ?? ''))
     return null;
   const group = jid.endsWith('@g.us');
   const own = `${chat.account}@s.whatsapp.net`;
@@ -375,7 +382,7 @@ export class Writing {
     // The runtime names no reason when it refuses the quote itself.
     const problem =
       quote && refusal.code === 'PRECONDITION_FAILED' && !refusal.reason
-        ? 'Não enviada: esta mensagem não pode ser citada. Cancele a resposta para enviar sem ela.'
+        ? `Não enviada: ${unquotable(quote)}. Cancele a resposta para enviar sem ela.`
         : `${others}: ${explain(refusal, 'o runtime recusou a mensagem.')}`;
     this.notices.set(from, problem);
     // The two addresses can have separated while it was on its way.
@@ -502,6 +509,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   edited: false,
   edit: false,
   quote: item.quote && {
+    id: item.quote.id,
     participant: item.quote.fromMe
       ? `${account}@s.whatsapp.net`
       : (item.quote.participant ?? item.quote.jid),
