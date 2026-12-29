@@ -122,6 +122,11 @@ scenario(
     );
     await page.press('Escape');
     await page.see('Descartar os 2 arquivos?');
+    // Enter is for the question, also after a click on the file shown: it does not send.
+    await page.click('button', 'carta.txt');
+    await page.press('Enter');
+    await page.see('Descartar os 2 arquivos?');
+    assert.equal(sent().length, 2);
     await page.click('button', 'Descartar');
     await page.gone('textbox', 'Legenda');
 

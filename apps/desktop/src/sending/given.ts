@@ -32,8 +32,12 @@ export const pastedFiles = (data: Transfer | null) =>
     ? filesOf(data!)
     : { files: [], folders: 0 };
 
-/** An open photo, for one: the files would wait behind it, unseen. */
-const covered = (): boolean => !!document.querySelector('dialog[open]');
+/** By an open photo, or by the panel in a small window: the files would wait behind it, unseen. */
+const covered = (): boolean =>
+  !!document.querySelector('dialog[open]') ||
+  !document
+    .querySelector('.conversation')
+    ?.checkVisibility({ visibilityProperty: true });
 
 /** A file dropped where nothing takes it does nothing, instead of opening in the window. */
 export function refuseStrayFiles(): void {

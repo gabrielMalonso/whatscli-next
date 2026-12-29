@@ -92,7 +92,8 @@ export function TrayView({
   const show = (file: string) => {
     choose(file);
     // Another one gives the keyboard to its caption; the one already here has to take it back.
-    if (file === id) (field.current ?? whole.current)?.focus();
+    // Never under the question, where Enter means its answer.
+    if (file === id && !leaving) (field.current ?? whole.current)?.focus();
   };
   const leave = () => (items.length ? setLeaving(true) : shipping.empty(jid));
   const onKeyDown = (event: KeyboardEvent) => {
@@ -108,6 +109,7 @@ export function TrayView({
     // An audio has no caption to press it in.
     if (
       event.key === 'Enter' &&
+      !leaving &&
       event.target === whole.current &&
       item?.file.kind === 'audio'
     ) {
@@ -223,9 +225,10 @@ export function TrayView({
                 onClick={() => show(file.id)}
                 // With a correction waiting in the caption, macOS keeps the press to itself, so
                 // there is no click, and what comes next would go in the caption of another file.
-                // A release whose press did come may end a selection of text instead.
+                // A release whose press did come, here or elsewhere, may end a selection of text.
                 onMouseUp={({ button }) => {
-                  if (button === 0 && !pressed.current) show(file.id);
+                  const kept = document.activeElement === field.current;
+                  if (button === 0 && kept && !pressed.current) show(file.id);
                 }}
               >
                 {file.picture ? (
