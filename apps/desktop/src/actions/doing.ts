@@ -358,6 +358,9 @@ export class Doing {
       this.warn(`Não deu para ${verb}: sem conexão com o WhatsApp.`);
     else {
       for (const item of jids) this.marking.add(item);
+      // What it could take back may no longer be the last change.
+      this.said = null;
+      this.changed();
       return true;
     }
     return false;

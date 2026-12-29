@@ -385,9 +385,14 @@
   margin-right: calc(var(--space) * -0.75);
 }
 
-.row:hover .acts + time,
-.list:focus-within .reached .acts + time {
+.row:hover .acts + time {
   display: none;
+}
+
+/* A screen reader still says it with the row that the arrows reached. */
+.list:focus-within .reached .acts + time {
+  position: absolute;
+  opacity: 0;
 }
 
 .title,

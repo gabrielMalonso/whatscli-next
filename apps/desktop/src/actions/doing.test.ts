@@ -195,6 +195,13 @@ test('a mark can be undone once, under the same condition', async () => {
     assert.equal(doing.undo(), null);
   }
   assert.equal(ended, 4);
+  // The next change takes the place of what could be undone, also when nobody knows its end.
+  await mark('archive', true);
+  const next = doing.mark(row({ unread: true }), 'mark-read', true, true);
+  assert.equal(doing.undo(), null);
+  answers.at(-1)!.fail({ sent: 'unknown' });
+  await next;
+  doing.dismiss();
   // Nobody said whether it was read, so there is nothing to go back to.
   await mark('mark-read', null);
   assert.equal(doing.word(), 'Conversa marcada como lida');
