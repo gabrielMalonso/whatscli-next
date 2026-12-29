@@ -316,7 +316,8 @@
   grid-row: 1 / 4;
 }
 
-.row:hover {
+/* Also one that is looked at, with the mouse on what that shows. */
+.row:is(:hover, .looked) {
   --under: var(--pointed);
 }
 

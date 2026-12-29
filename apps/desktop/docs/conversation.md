@@ -10,7 +10,7 @@ Opening a chat marks it read, as in WhatsApp (owner, 2026-12-29; the owner has n
 - **A message that comes while it is open** is read too, at the end of the conversation. Further up, it waits until the person gets there.
 - **Once for each newest message, from when the chat is opened until it is left.** So one marked unread by hand, here or on the phone, stays unread while it is open, until a new message comes or the person goes elsewhere and back. To go to another window is not to leave it.
 - **In silence.** It takes the path of the [marks of a chat](#menus), with the same guard, in the account of that chat alone, but without a word or "Desfazer". When it did not happen, the row goes back to what the runtime says, without a notice, and it is tried again the next time that the chat is opened. An account without a connection waits.
-- However it was opened: from the list, a notification, the search window, the starred messages or the empty screen. Pointing at a chat, moving over it with the arrows or opening its menu reads nothing.
+- However it was opened: from the list, a notification, the search window, the starred messages or the empty screen. Pointing at a chat, moving over it with the arrows, opening its menu or [looking at it](peeking.md) from the list reads nothing.
 - **What the other person sees does not change.** It is the `read` of the runtime, which [sends no read receipt](../../../docs/user/chat-state.md): their ticks do not turn blue by it, whatever the setting of the account. An audio is not marked as heard either.
 
 Only this app does it: the CLI, what agents read and the terminal interface still mark nothing by reading.

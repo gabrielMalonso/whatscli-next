@@ -354,6 +354,10 @@
   /* What the app says at the foot of the list, and how much shows of one behind another. */
   --toast-width: 356px;
   --toast-behind: 12px;
+  /* What a chat of the list shows beside it, and the longer side of a photo there. */
+  --peeked-width: 350px;
+  --peeked-height: 330px;
+  --peeked-photo: 240px;
   --menu-width: 184px;
   --reactors-width: 288px;
   --menu-item: 36px;

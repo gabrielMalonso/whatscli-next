@@ -18,6 +18,8 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import type { Color } from '../bridge.ts';
 import { command, composing } from '../conversation/typing.ts';
 import { Muting } from '../muting/Muting.tsx';
+import { Peeked } from '../peeking/Peeked.tsx';
+import { usePeek } from '../peeking/peeking.ts';
 import { recordings } from '../recording/all.ts';
 import { AwayChats } from '../snoozing/AwayChats.tsx';
 import './numbers.css';
@@ -95,10 +97,16 @@ function readTheme(whose: boolean): Theme {
 }
 
 /** `fresh` when it was not read yet. */
-const classOf = (item: Item, active: boolean, tall: boolean): string =>
+const classOf = (
+  item: Item,
+  active: boolean,
+  tall: boolean,
+  looked: boolean,
+): string =>
   [
     'row',
     active && 'active',
+    looked && 'looked',
     item.type === 'chat' && tall && 'tall',
     item.type === 'chat' && item.chat.unread === true && 'fresh',
     item.type === 'found' && 'starred',
@@ -268,6 +276,7 @@ export function List({
     },
     [model, box, items, layout, listed],
   );
+  const { peek, peeked } = usePeek(parts, model, box);
   const pick = (item: Item | undefined) => {
     if (item?.type !== 'chat' && item?.type !== 'found') return;
     model.pick(item.key);
@@ -353,7 +362,11 @@ export function List({
       // The buttons of the row go when the arrows leave it.
       if (event.target instanceof Element && event.target.closest('.row'))
         box.current!.focus();
-      reveal(model.move(steps));
+      const to = model.move(steps);
+      reveal(to);
+      peek.follow(model.items[to]?.key ?? '');
+    } else if (event.key === ' ' && inBox && items[model.active]) {
+      if (!event.repeat) peek.toggle(items[model.active]!.key);
     } else if (
       event.key === 'Enter' &&
       // Held since a menu, it is still for the menu.
@@ -413,6 +426,7 @@ export function List({
           item,
           index === active,
           heightOf(item) > heights.chat,
+          item.key === peeked?.item.key,
         )}
         role="option"
         aria-selected={isOpened(item)}
@@ -636,6 +650,7 @@ export function List({
           />
         </Tint>
       )}
+      <Peeked peeked={peeked} onOpen={pick} />
       {muting && <Muting {...muting} onClose={() => setMuting(null)} />}
     </section>
   );
