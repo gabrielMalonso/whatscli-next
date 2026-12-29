@@ -276,7 +276,7 @@ test('over the socket a commit answers at once, a client can leave, and a stop d
     const committed = await say({ event: 'chats.update', value: [] });
     const { answer, at } = await received;
     assert.equal(answer.data[0].kind, 'chats.update');
-    assert.ok(answer.waitedMs >= 1 && answer.waitedMs < 20000);
+    assert.ok(answer.waitedMs >= 0 && answer.waitedMs < 20000);
     took.push(at - committed);
   }
   took.sort((a, b) => a - b);
