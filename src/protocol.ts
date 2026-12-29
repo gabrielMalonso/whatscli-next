@@ -9,8 +9,18 @@ import type { ChatKind } from './identity.js';
 import { contactName } from './contact-card.js';
 import { CommandError } from './errors.js';
 import type { ForwardSource } from './forward.js';
-import { mediaFile, stickerRequest } from './media-request.js';
-import type { MediaRequest, StickerRequest } from './media-request.js';
+import {
+  downloadRequest,
+  mediaFile,
+  stickerRequest,
+  stickersRequest,
+} from './media-request.js';
+import type {
+  DownloadRequest,
+  MediaRequest,
+  StickerRequest,
+  StickersRequest,
+} from './media-request.js';
 import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
 import {
@@ -220,17 +230,8 @@ export type Command =
       value: boolean;
       duration?: PinDuration;
     } & AckWaitOption)
-  | ({
-      command: 'download';
-      jid: string;
-      messageId: string;
-      fromMe?: boolean;
-      participant?: string;
-    } & (
-      | { path: string }
-      /** Over the socket only. `reupload` lets it ask the phone for an expired file. */
-      | { stream: true; reupload?: boolean }
-    ))
+  | DownloadRequest
+  | StickersRequest
   | {
       command: 'archive' | 'mark-read';
       key: string;
@@ -654,48 +655,10 @@ export function parseCommand(value: Record<string, unknown>): Command {
         );
       return { command: value.command, action };
     }
-    case 'download': {
-      if (value.fromMe !== undefined && typeof value.fromMe !== 'boolean')
-        throw new CommandError('INVALID_ARGUMENT', 'fromMe must be a boolean');
-      if (value.stream !== undefined && value.stream !== true)
-        throw new CommandError('INVALID_ARGUMENT', 'stream must be true');
-      if (value.stream && value.path !== undefined)
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'download takes a path or stream, not both',
-        );
-      if (value.reupload !== undefined && typeof value.reupload !== 'boolean')
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'reupload must be a boolean',
-        );
-      if (value.reupload !== undefined && !value.stream)
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'reupload is only for stream; a path always asks the phone',
-        );
-      return {
-        command: value.command,
-        jid: recipientJid(string(value.jid, 'jid')),
-        messageId: string(value.messageId, 'messageId'),
-        ...(value.stream
-          ? {
-              stream: true as const,
-              ...(value.reupload === undefined
-                ? {}
-                : { reupload: value.reupload }),
-            }
-          : { path: string(value.path, 'path') }),
-        ...(value.fromMe === undefined ? {} : { fromMe: value.fromMe }),
-        ...(value.participant === undefined
-          ? {}
-          : {
-              participant: recipientJid(
-                string(value.participant, 'participant'),
-              ),
-            }),
-      };
-    }
+    case 'download':
+      return downloadRequest(value);
+    case 'stickers':
+      return stickersRequest(value);
     case 'pin':
       if (typeof value.value !== 'boolean')
         throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');

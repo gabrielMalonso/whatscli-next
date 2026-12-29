@@ -1,16 +1,12 @@
-import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { WAMessage, WASocket } from 'baileys';
 import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
 import { dirname } from 'node:path';
 import { CommandError } from './errors.js';
-import {
-  checkUnchanged,
-  forwardedMessage,
-  keptSticker,
-  textContent,
-} from './forward.js';
+import { FavoriteStickers } from './favorite-stickers.js';
+import { checkUnchanged, forwardedMessage, textContent } from './forward.js';
+import { sha256Of } from './media-facts.js';
 import { MediaKeeper } from './media-keeper.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaLibrary } from './media-library.js';
@@ -27,17 +23,19 @@ import type { Account } from './own-jids.js';
 import { ProfilePictures } from './profile-pictures.js';
 import type { Command } from './protocol.js';
 import { fileContent, MediaSender } from './send-media.js';
-import type { MediaSending, SendMediaCommand } from './send-media.js';
+import type {
+  FileContent,
+  MediaSending,
+  SendMediaCommand,
+} from './send-media.js';
 import {
   MAX_STICKER_BYTES,
   STICKER_MIME,
   stickerSize,
   stickerTooLarge,
 } from './sticker.js';
+import { messageSticker, recentStickers } from './sent-stickers.js';
 import type { RequestRecord, Store } from './store.js';
-
-const sha256Of = (file: Buffer) =>
-  createHash('sha256').update(file).digest('hex');
 
 /** Left free by a backup with media. */
 const SPARE_BYTES = 1024 ** 3;
@@ -48,6 +46,22 @@ type Media = {
   /** The size, as the sender declared it. */
   declared: number | null;
 };
+const mediaOf = (message: WAMessage): Media => {
+  const media = mediaContent(message);
+  return { message, media, declared: byteCount(media.fileLength) };
+};
+const notBrought = (reason: unknown, cause?: unknown) =>
+  new CommandError(
+    'PRECONDITION_FAILED',
+    'The file could not be brought, so nothing was sent',
+    { cause, details: { reason } },
+  );
+const notListed = () =>
+  new CommandError(
+    'PRECONDITION_FAILED',
+    'No message or favorite here shows a sticker with that SHA-256. Use one that stickers lists, or send the file itself',
+    { details: { reason: 'sticker-not-kept' } },
+  );
 type StoredFile = NonNullable<Awaited<ReturnType<MediaLibrary['read']>>>;
 
 type Source = {
@@ -69,6 +83,7 @@ export class MediaService {
   private readonly ending = new AbortController();
   readonly pictures: ProfilePictures;
   private readonly keeper: MediaKeeper;
+  private readonly favorites: FavoriteStickers;
   private readonly library: MediaLibrary;
   private readonly io: KeeperIO;
   private readonly sender = new MediaSender(this.ending.signal);
@@ -96,6 +111,13 @@ export class MediaService {
       source.ready(),
     );
     this.pictures = new ProfilePictures(store, source, this.io);
+    this.favorites = new FavoriteStickers(
+      store,
+      this.keeper,
+      library,
+      source,
+      this.io,
+    );
   }
 
   start(): void {
@@ -106,6 +128,7 @@ export class MediaService {
   /** Something may have arrived, or the connection changed. */
   wake(): void {
     this.keeper.wake();
+    if (this.source.keep) this.favorites.wake();
   }
 
   stop(): void {
@@ -117,7 +140,18 @@ export class MediaService {
   }
 
   async close(): Promise<void> {
-    await Promise.all([this.keeper.close(), this.pictures.close(), this.own]);
+    await Promise.all([
+      this.keeper.close(),
+      this.favorites.close(),
+      this.pictures.close(),
+      this.own,
+    ]);
+  }
+
+  stickers({ list, limit }: Extract<Command, { command: 'stickers' }>) {
+    return list === 'recent'
+      ? recentStickers(this.store, limit)
+      : this.favorites.list(limit);
   }
 
   summary() {
@@ -232,7 +266,7 @@ export class MediaService {
     const path = 'path' in command ? command.path : undefined;
     const sticker = 'sticker' in command ? command.sticker : undefined;
     const select = () =>
-      sticker === undefined ? undefined : keptSticker(this.store, sticker);
+      sticker === undefined ? undefined : this.known(sticker);
     const operation = {
       kind: 'send-media' as const,
       jid,
@@ -254,7 +288,8 @@ export class MediaService {
             hold();
             const kept = select();
             const file = kept
-              ? await this.bytes(kept.message)
+              ? ((await this.library.whole(sticker!).catch(() => undefined)) ??
+                (await this.bytes(kept.message)))
               : (await prepareFile(path!, MAX_STICKER_BYTES, stickerTooLarge))
                   .buffer;
             const sha256 = sha256Of(file);
@@ -279,6 +314,17 @@ export class MediaService {
         this.sending(perform),
       ),
     );
+  }
+
+  /** A sticker that a message or the favorites show, by the hash of its file. */
+  private known(sha256: string): {
+    media: Omit<FileContent, 'caption'>;
+    message?: WAMessage;
+  } {
+    const media = this.favorites.find(sha256);
+    const found = messageSticker(this.store, sha256) ?? (media && { media });
+    if (!found) throw notListed();
+    return found;
   }
 
   /**
@@ -343,9 +389,9 @@ export class MediaService {
   }
 
   /** The whole file of a message: the kept one, or else from WhatsApp or the phone. */
-  private async bytes(message: WAMessage): Promise<Buffer> {
-    const media = mediaContent(message);
-    const source = { message, media, declared: byteCount(media.fileLength) };
+  private async bytes(message: WAMessage | undefined): Promise<Buffer> {
+    if (!message) throw notBrought('media-not-brought');
+    const source = mediaOf(message);
     let stored: StoredFile | undefined;
     try {
       if (source.declared !== null && source.declared > MAX_FILE_BYTES)
@@ -363,11 +409,7 @@ export class MediaService {
     } catch (cause) {
       const known =
         cause instanceof CommandError ? cause.details?.reason : null;
-      throw new CommandError(
-        'PRECONDITION_FAILED',
-        'The file of that message could not be brought, so nothing was sent',
-        { cause, details: { reason: known ?? 'media-not-brought' } },
-      );
+      throw notBrought(known ?? 'media-not-brought', cause);
     } finally {
       stored?.source.destroy();
     }
@@ -396,32 +438,18 @@ export class MediaService {
     command: Extract<Command, { command: 'download' }>,
     left: AbortSignal | undefined,
   ) {
+    if ('sticker' in command) return this.stickerFile(command, left);
     const message = this.store.mediaMessage({
       ...command,
       id: command.messageId,
     });
-    const media = mediaContent(message);
-    const declared = byteCount(media.fileLength);
-    if (declared !== null && declared > MAX_FILE_BYTES)
+    const source = mediaOf(message);
+    if (source.declared !== null && source.declared > MAX_FILE_BYTES)
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Media exceeds the 64 MiB limit',
       );
-    const streamed = 'stream' in command;
-    if (streamed && isViewOnce(message.message))
-      throw new CommandError(
-        'PRECONDITION_FAILED',
-        'This message can be seen once, on the phone only',
-        { details: { reason: 'view-once' } },
-      );
-    if (streamed && this.streams >= MAX_MEDIA_STREAMS)
-      throw new CommandError(
-        'PRECONDITION_FAILED',
-        `Already streaming ${MAX_MEDIA_STREAMS} files; try again when one ends`,
-        { details: { reason: 'too-many-media-streams' } },
-      );
-    const source = { message, media, declared };
-    if (!streamed) {
+    if (!('stream' in command)) {
       const stored = await this.stored(source);
       try {
         return await saveMedia(command.path, async () =>
@@ -436,6 +464,57 @@ export class MediaService {
         stored?.source.destroy();
       }
     }
+    if (isViewOnce(message.message))
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        'This message can be seen once, on the phone only',
+        { details: { reason: 'view-once' } },
+      );
+    return this.streaming(left, async (options) =>
+      this.open(source, await this.stored(source), {
+        reupload: command.reupload === true,
+        ...options,
+      }),
+    );
+  }
+
+  /** The file of a sticker that `stickers` lists, for a client that draws it. */
+  private stickerFile(
+    { sticker, reupload }: { sticker: string; reupload?: boolean },
+    left: AbortSignal | undefined,
+  ) {
+    const { message, media } = this.known(sticker);
+    return this.streaming(left, async (options) => {
+      // One that cannot be read is as if it were not here.
+      const kept = await this.library.read(sticker).catch(() => undefined);
+      if (kept)
+        return MediaStream.stored(kept.source, {
+          ...options,
+          data: { mimetype: media.mime, bytes: kept.bytes },
+        });
+      if (!message) throw notListed();
+      const source = mediaOf(message);
+      return this.open(source, await this.stored(source), {
+        reupload: reupload === true,
+        ...options,
+      });
+    });
+  }
+
+  /** Takes one of the places for a stream until it ends. */
+  private async streaming(
+    left: AbortSignal | undefined,
+    open: (options: {
+      cancel: AbortSignal;
+      onEnd: () => void;
+    }) => Promise<MediaStream>,
+  ): Promise<MediaStream> {
+    if (this.streams >= MAX_MEDIA_STREAMS)
+      throw new CommandError(
+        'PRECONDITION_FAILED',
+        `Already streaming ${MAX_MEDIA_STREAMS} files; try again when one ends`,
+        { details: { reason: 'too-many-media-streams' } },
+      );
     this.streams++;
     let held = true;
     const onEnd = () => {
@@ -443,8 +522,7 @@ export class MediaService {
       held = false;
     };
     try {
-      return await this.open(source, await this.stored(source), {
-        reupload: command.reupload === true,
+      return await open({
         cancel: left
           ? AbortSignal.any([left, this.ending.signal])
           : this.ending.signal,

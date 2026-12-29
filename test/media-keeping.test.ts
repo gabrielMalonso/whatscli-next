@@ -22,7 +22,7 @@ import { proto } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import { commandOf } from '../src/cli-command.js';
 import type { CommandError } from '../src/errors.js';
-import { linkExpiry } from '../src/media-keeper.js';
+import { linkExpiry } from '../src/media-facts.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';

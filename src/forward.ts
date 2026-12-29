@@ -7,7 +7,6 @@ import type { MessageSelector } from './request-fields.js';
 import type { FileContent } from './send-media.js';
 import { STICKER_MIME } from './sticker.js';
 import { isReactable } from './store-classify.js';
-import { decodeMessage } from './store-codec.js';
 import type { Store } from './store.js';
 
 /** One exact stored message, with the chat it is in. */
@@ -47,7 +46,7 @@ function refuse(reason: string, message: string): never {
 }
 
 /** What can go again of a message; nothing when it could not go whole. */
-function takenFrom(message: WAMessage): Forwarded | undefined {
+export function takenFrom(message: WAMessage): Forwarded | undefined {
   // Stored bytes are base64 text; this makes them bytes again.
   const content = proto.Message.fromObject(
     normalizeMessageContent(message.message) ?? {},
@@ -147,25 +146,6 @@ export function forwardedMessage(
       'not-forwardable',
       'Only text, photos, videos, audio, documents and stickers with readable content can be forwarded',
     )
-  );
-}
-
-/** A sticker by the hash of its file, from the newest message that still shows it. */
-export function keptSticker(store: Store, sha256: string) {
-  const rows = store.db
-    .prepare(
-      'SELECT json FROM messages WHERE rowid IN (SELECT message_rowid FROM media_messages WHERE sha256=?) ORDER BY rowid DESC',
-    )
-    .iterate(sha256);
-  for (const { json } of rows) {
-    const message = decodeMessage(String(json));
-    if (isViewOnce(message.message) || store.deletion(message.key)) continue;
-    const { media } = takenFrom(message) ?? {};
-    if (media?.media === 'sticker') return { message, media };
-  }
-  return refuse(
-    'sticker-not-kept',
-    'No message here shows a kept sticker with that SHA-256. Use the sha256 that download answers while media status says keeping, or send the file itself',
   );
 }
 

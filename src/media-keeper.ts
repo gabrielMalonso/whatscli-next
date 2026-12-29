@@ -4,6 +4,8 @@ import { CommandError } from './errors.js';
 import { chatKind } from './identity.js';
 import type { MediaLibrary } from './media-library.js';
 import { MAX_FILE_BYTES } from './media-request.js';
+import { declaredHash, hex, httpStatus, linkExpiry } from './media-facts.js';
+import type { Media } from './media-facts.js';
 import { mediaContent, MediaStream } from './media.js';
 import { byteCount, isViewOnce } from './output.js';
 import { decodeMessage } from './store-codec.js';
@@ -58,44 +60,7 @@ type Filled = { done: number; last: number };
 type Pause = { until: number; length: number };
 const NO_PAUSE: Pause = { until: 0, length: 0 };
 const NO_TROUBLE = { failures: 0, rests: 0, rest: NO_PAUSE };
-type Media = ReturnType<typeof mediaContent>;
 type Found = { message: WAMessage; media: Media };
-
-/** Protobuf JSON keeps bytes as base64 text; the SDK's own objects keep them as bytes. */
-function hex(value: unknown): string | undefined {
-  const bytes =
-    typeof value === 'string'
-      ? Buffer.from(value, 'base64')
-      : value instanceof Uint8Array
-        ? Buffer.from(value)
-        : undefined;
-  return bytes?.length === 32 ? bytes.toString('hex') : undefined;
-}
-
-const declaredHash = (media: Media): string | undefined =>
-  hex(media.fileSha256);
-
-/** Until when WhatsApp's link says it is good (`oe`), unless it makes no sense. */
-export function linkExpiry(media: Media, sentAt: number): number | null {
-  const link = [media.url, media.directPath].find((value) =>
-    value?.includes('oe='),
-  );
-  const value = link && /[?&]oe=([0-9a-f]{8})(?:&|$)/i.exec(link)?.[1];
-  if (!value) return null;
-  const at = parseInt(value, 16) * 1000;
-  return at > sentAt && at < sentAt + 366 * DAY ? at : null;
-}
-
-/** The HTTP status anywhere in a failure's causes. */
-function httpStatus(error: unknown): number | undefined {
-  for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    const status = Number(
-      (cause as { output?: { statusCode?: unknown } }).output?.statusCode,
-    );
-    if (Number.isSafeInteger(status)) return status;
-  }
-  return undefined;
-}
 
 /**
  * Keeps the account's media before WhatsApp loses them: downloads each once, stores it in the
@@ -179,7 +144,7 @@ export class MediaKeeper {
     if (files !== confirmed)
       throw new CommandError(
         'PRECONDITION_FAILED',
-        'The number of kept files is not the confirmed one; nothing was deleted. Turn the keeping off so that it stops changing, and have the person confirm the number again',
+        'The number of kept files is not the confirmed one; nothing was deleted. Turn the keeping off, so that only favorite stickers can still change it, read media status and have the person confirm the number again',
         { details: { reason: 'confirm-files', files } },
       );
     const undo = this.library.discardAll();
@@ -187,7 +152,10 @@ export class MediaKeeper {
       this.store.transaction(() => {
         // Without its hash a message is not looked for again.
         this.store.db.exec(
-          "UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL; DELETE FROM media_files",
+          `UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL;
+          UPDATE favorite_stickers SET state='deleted'
+            WHERE state IN ('queued','stored') OR sha256 IN (SELECT sha256 FROM media_files);
+          DELETE FROM media_files`,
         );
         this.store.set('media', 'off', true);
       });
@@ -343,11 +311,41 @@ export class MediaKeeper {
     }
   }
 
+  /** No favorite can be kept: the disk is full or in trouble. `media off` is not for them. */
+  resting(): boolean {
+    return !this.started || !this.roomy();
+  }
+
+  /** Keeps the file of a favorite, unless a deletion of everything came meanwhile. */
+  async keepFile(sha256: string, file: Buffer): Promise<boolean> {
+    const { erasures } = this;
+    const copy = this.resting()
+      ? undefined
+      : await this.local(() => this.library.receive());
+    if (!copy) return false;
+    try {
+      const kept = await this.local(async () => {
+        await copy.write(file);
+        const over = () => this.closed || erasures !== this.erasures;
+        if (over() || !(await copy.publish(sha256)) || over()) return false;
+        this.add(sha256, file.length);
+        return true;
+      });
+      return kept === true;
+    } finally {
+      await copy.discard().catch(() => {});
+    }
+  }
+
+  private add(sha256: string, bytes: number): void {
+    this.store.db
+      .prepare('INSERT OR REPLACE INTO media_files VALUES (?,?,?)')
+      .run(sha256, bytes, this.io.now());
+  }
+
   private record(rowid: number, sha256: string, bytes: number): void {
     this.store.transaction(() => {
-      this.store.db
-        .prepare('INSERT OR REPLACE INTO media_files VALUES (?,?,?)')
-        .run(sha256, bytes, this.io.now());
+      this.add(sha256, bytes);
       this.set(rowid, 'stored', { sha256 });
     });
   }
@@ -357,12 +355,13 @@ export class MediaKeeper {
     this.diskPause = this.pause(MINUTE);
   }
 
-  /** Runs disk work; a failure pauses the keeping instead of failing the caller. */
+  /** Runs disk work; a failure pauses the keeping, unless a deletion of everything made it fail. */
   private async local<T>(work: () => Promise<T>): Promise<T | undefined> {
+    const { erasures } = this;
     try {
       return await work();
     } catch {
-      this.diskTrouble();
+      if (erasures === this.erasures) this.diskTrouble();
       return undefined;
     }
   }
@@ -480,8 +479,8 @@ export class MediaKeeper {
     }
   }
 
-  /** The messages remember the hash: the file, if it comes back, is still theirs. */
-  private lost(sha256: string): void {
+  /** A file that is missing or damaged. The messages remember its hash: if it comes back, it is still theirs. */
+  lost(sha256: string): void {
     this.store.transaction(() => {
       this.store.db
         .prepare('DELETE FROM media_files WHERE sha256=?')

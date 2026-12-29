@@ -2,6 +2,7 @@ import type { BaileysEventMap, WAPatchCreate, WASocket } from 'baileys';
 import {
   chatAppStateAction,
   deletedGroupMessage,
+  favoriteStickerAction,
   isRefusal,
   notTaken,
   patchResponse,
@@ -10,6 +11,7 @@ import {
 } from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import { noteSyncedPatch } from './chat-changes.js';
+import { noteFavorites } from './favorite-stickers.js';
 import type { Store } from './store.js';
 
 type Source = {
@@ -22,6 +24,8 @@ type Source = {
     | 'stars'
     | 'get'
     | 'set'
+    | 'db'
+    | 'event'
   >;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
@@ -134,6 +138,10 @@ export function appStateEvidence({
       collection === 'regular_low'
         ? mutations.flatMap((mutation) => pinAction(mutation) ?? [])
         : [];
+    const favorites =
+      collection === 'regular_low'
+        ? mutations.flatMap((mutation) => favoriteStickerAction(mutation) ?? [])
+        : [];
     const stars = mutations.flatMap((mutation) => starAction(mutation) ?? []);
     persistAs(token, () =>
       store.transaction(() => {
@@ -143,6 +151,7 @@ export function appStateEvidence({
           store.chatPins.changed(jid, pinned, version, timestamp);
         for (const star of stars)
           store.stars.changed(star, collection, version);
+        noteFavorites(store, favorites, version);
       }),
     );
   }

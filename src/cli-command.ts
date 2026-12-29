@@ -374,6 +374,19 @@ export function commandOf(
         ...waitAck(),
       };
       break;
+    case 'stickers':
+      only('favorites', 'recent', 'limit');
+      if (values.favorites && values.recent)
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'Use --favorites or --recent, not both',
+        );
+      command = {
+        command: action,
+        list: values.favorites ? 'favorites' : 'recent',
+        limit: count('limit', 20),
+      };
+      break;
     case 'download':
       only('jid', 'id', 'out', 'from-me', 'participant');
       if (

@@ -14,6 +14,9 @@ export const STARRED = `instr(json,'"starred":true')>0`;
 /** Whether a stored message can pin another one in its chat. Queries must repeat it to use the partial index. */
 export const MESSAGE_PIN = `instr(json,'"pinInChatMessage"')>0`;
 
+/** Whether a message that the account sent can be a sticker, or quote one. Queries must repeat it to use the partial index. */
+export const SENT_STICKER = `from_me=1 AND instr(json,'"stickerMessage"')>0`;
+
 /**
  * Notes a message with media, or whose media or link changed, in the transaction that stores it (`media-keeper.ts` takes it from
  * there). In the database, it also works while an older build runs.
@@ -66,6 +69,7 @@ export function createSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS message_starred ON messages(timestamp) WHERE ${STARRED};
     CREATE INDEX IF NOT EXISTS message_with_file ON messages(jid,timestamp) WHERE ${HAS_FILE('json')};
     CREATE INDEX IF NOT EXISTS message_pin ON messages(jid,timestamp) WHERE ${MESSAGE_PIN};
+    CREATE INDEX IF NOT EXISTS message_sent_sticker ON messages(timestamp) WHERE ${SENT_STICKER};
     CREATE TABLE IF NOT EXISTS message_deletions (
       jid TEXT, id TEXT, from_me INTEGER, participant TEXT, at INTEGER NOT NULL,
       source TEXT NOT NULL, audit_json TEXT,
@@ -107,6 +111,10 @@ export function createSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS media_message_state ON media_messages(state,next_at);
     CREATE INDEX IF NOT EXISTS media_message_file ON media_messages(sha256) WHERE sha256 IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS favorite_stickers (
+      sha256 TEXT PRIMARY KEY, favorite INTEGER NOT NULL, version INTEGER NOT NULL, changed_at INTEGER NOT NULL, link TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'queued', animated INTEGER, next_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS profile_pictures (
       jid TEXT PRIMARY KEY, sha256 TEXT, observed_at INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0
     );

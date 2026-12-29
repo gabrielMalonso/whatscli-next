@@ -181,6 +181,52 @@ export function starAction({
     : undefined;
 }
 
+export type FavoriteSticker = {
+  /** Of the file itself, which the index of the record names. */
+  sha256: string;
+  favorite: boolean;
+  time: number;
+  /** Where its file is and what opens it, as in the message that brought it. */
+  link: {
+    directPath: string | null;
+    /** In base64. */
+    mediaKey: string | null;
+    fileEncSha256: string | null;
+    mimetype: string | null;
+    width: number | null;
+    height: number | null;
+    /** Of another format, or with a sound that would be lost. The SDK's decoder drops the sound today. */
+    other: boolean;
+  };
+};
+
+/** A sticker added to the favorites of the account, or taken out, on another device. */
+export function favoriteStickerAction({
+  index: [name, hash = ''],
+  syncAction: { value },
+}: ChatMutation): FavoriteSticker | undefined {
+  const action = value?.stickerAction;
+  const sha256 = Buffer.from(hash, 'base64');
+  if (name !== 'favoriteSticker' || !action || sha256.length !== 32)
+    return undefined;
+  const text = (bytes: Uint8Array | null | undefined) =>
+    bytes?.length ? Buffer.from(bytes).toString('base64') : null;
+  return {
+    sha256: sha256.toString('hex'),
+    favorite: action.isFavorite === true,
+    time: optionalNumber(value.timestamp) ?? Date.now(),
+    link: {
+      directPath: action.directPath || null,
+      mediaKey: text(action.mediaKey),
+      fileEncSha256: text(action.fileEncSha256),
+      mimetype: action.mimetype || null,
+      width: action.width || null,
+      height: action.height || null,
+      other: Boolean(action.isLottie || action.audio),
+    },
+  };
+}
+
 /**
  * What the raw reply to a CLI patch proves. Undefined for a missing reply or
  * one carrying an error: the outcome stays uncertain, whatever the SDK did.
