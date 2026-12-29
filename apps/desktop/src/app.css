@@ -50,31 +50,31 @@ strong {
   pointer-events: none;
 }
 
+/* Only signs, as in WhatsApp Web: it scrolls when they do not fit. */
 .accounts {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-row);
-  padding: calc(var(--space) / 2);
+  gap: calc(var(--space) / 2);
+  align-items: center;
+  padding: calc(var(--space) * 0.75) 0;
   overflow: hidden auto;
   background: var(--surface);
   border-right: var(--separator) solid var(--line);
+  scrollbar-width: none;
 }
 
 .account {
-  position: relative;
-  display: flex;
+  display: grid;
   flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: calc(var(--space) / 2);
-  padding: calc(var(--space) * 1.5) calc(var(--space) / 4);
+  place-items: center;
+  width: calc(var(--control) + 1.5 * var(--space));
+  height: calc(var(--control) + 1.5 * var(--space));
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-full);
   background: none;
-  color: inherit;
+  color: var(--text-soft);
   font: inherit;
-  font-size: var(--font-size-small);
-  text-align: center;
 }
 
 .account:hover {
@@ -83,43 +83,53 @@ strong {
 
 .account[aria-current='true'] {
   background: var(--selected);
-}
-
-.tile {
-  display: grid;
-  place-items: center;
-  width: var(--avatar-small);
-  height: var(--avatar-small);
-  border-radius: var(--radius-full);
-  background: var(--selected);
-  color: var(--text-soft);
-  font-size: var(--font-size);
-  font-weight: var(--font-weight-strong);
-}
-
-.account[aria-current='true'] .tile {
   color: var(--text);
 }
 
-.name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-full);
+  background: var(--selected);
+  font-weight: var(--font-weight-strong);
+}
+
+.unread,
+.sign {
+  position: absolute;
+  right: calc(var(--space) / -2);
+  border-radius: var(--radius-mark);
+  color: var(--background);
 }
 
 .unread {
-  position: absolute;
-  top: var(--space);
-  left: calc(50% + var(--avatar-small) / 4);
+  top: calc(var(--space) / -2);
   min-width: var(--count);
   padding: 0 calc(var(--space) / 2);
-  border-radius: var(--radius-mark);
   background: var(--good);
-  color: var(--background);
+  font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-strong);
   line-height: var(--count);
+}
+
+/* A plain mark when connected; anything else is also a drawing. */
+.sign {
+  bottom: calc(var(--space) / -2);
+  min-width: var(--mark);
+  min-height: var(--mark);
+  border: var(--ring) solid var(--surface);
+  background: var(--tone);
+}
+
+.sign .icon {
+  display: block;
+  /* Clear of the initials. */
+  width: calc(var(--icon) * 0.75);
+  height: calc(var(--icon) * 0.75);
 }
 
 .state {
@@ -127,11 +137,6 @@ strong {
   align-items: center;
   gap: var(--space);
   color: var(--text-soft);
-}
-
-.account .state {
-  gap: calc(var(--space) / 2);
-  white-space: nowrap;
 }
 
 .state::before {

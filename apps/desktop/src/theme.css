@@ -105,8 +105,8 @@
   --writing: 52px;
   /* Six lines; then it scrolls. */
   --writing-max: 152px;
-  --accounts-width: 112px;
-  --list-width: clamp(320px, 36vw, 444px);
+  --accounts-width: 64px;
+  --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
   --conversation-width: 880px;
   --bubble-width: 600px;

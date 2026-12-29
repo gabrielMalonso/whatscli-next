@@ -1,7 +1,6 @@
 import {
   chooseAccount,
   inConversation,
-  onOneLine,
   openChat,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
@@ -11,13 +10,11 @@ scenario(
   async (world) => {
     const page = await world.open();
     const [first, second] = world.accounts;
-    await page.find('button', new RegExp(`${first.name} Conectada`));
-    await page.find('button', new RegExp(`${second.name} Conectada`));
+    await page.find('button', new RegExp(`^${first.name}, Conectada`));
+    await page.find('button', new RegExp(`^${second.name}, Conectada`));
 
-    // Two words, which must not break in the narrow bar.
     await second.order('offline');
-    const offline = await page.find('button', /Oficina Exemplo Sem WhatsApp/);
-    await onOneLine(page, offline, 'Sem WhatsApp');
+    await page.find('button', /^Oficina Exemplo, Sem WhatsApp/);
     await second.order('online');
 
     await chooseAccount(page, world.stopped);
@@ -25,9 +22,15 @@ scenario(
     await page.see('node dist/src/cli.js --data-dir');
 
     // While its reason is on screen, the others hear what is new.
-    await page.find('button', /^3 conversas não lidas Oficina/);
+    await page.find(
+      'button',
+      /^Oficina Exemplo, Conectada, 3 conversas não lidas$/,
+    );
     await second.receive('Rei', 'O botão dourado apareceu');
-    await page.find('button', /^4 conversas não lidas Oficina/);
+    await page.find(
+      'button',
+      /^Oficina Exemplo, Conectada, 4 conversas não lidas$/,
+    );
     await chooseAccount(page, second.name);
     await page.find('option', /^Rei dos Botões .*O botão dourado apareceu/);
     await chooseAccount(page, first.name);
