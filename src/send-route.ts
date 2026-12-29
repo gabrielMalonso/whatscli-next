@@ -1,4 +1,5 @@
 import { jidDecode, jidEncode, jidNormalizedUser } from 'baileys';
+import type { WAMessageKey } from 'baileys';
 import { isLid, isPn } from './identity.js';
 
 type RouteObservation = {
@@ -51,6 +52,15 @@ export function peerRecipientAttributes(
   if (route?.status !== 'proven' || !isPn(operationJid) || !isLid(route.jid))
     return;
   return { additionalAttributes: { peer_recipient_pn: operationJid } };
+}
+
+/** The chat of an own message, when a receipt names one device of the person instead. */
+export function receiptChat(key: WAMessageKey): WAMessageKey {
+  const jid =
+    key.fromMe && !key.participant && key.remoteJid
+      ? receiptUserJid(key.remoteJid)
+      : undefined;
+  return jid && jid !== key.remoteJid ? { ...key, remoteJid: jid } : key;
 }
 
 /** Accept only a canonical user/device JID in its own domain, using SDK normalization. */

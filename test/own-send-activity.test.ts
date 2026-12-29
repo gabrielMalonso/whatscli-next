@@ -17,10 +17,11 @@ process.umask(0o077);
 // Fictional identities only.
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
+const lid = '900000000000101@lid';
 const group = '120363000000000001@g.us';
 const member = '900000000000102@lid';
 const base = 1700000000;
-const { ERROR, PENDING, SERVER_ACK, DELIVERY_ACK } =
+const { ERROR, PENDING, SERVER_ACK, DELIVERY_ACK, READ } =
   proto.WebMessageInfo.Status;
 
 const incoming = (chat: string, id: string, timestamp: number): WAMessage => ({
@@ -238,6 +239,73 @@ test('a proven route: a receipt from one device of the recipient moves the LID c
     });
     for (const half of [jid, lid])
       assert.equal(activity(store, half).timestamp, base + 20);
+  }));
+
+test('receipts from one device of the person count for a send to the exact JID', () =>
+  withStore(async (store) => {
+    for (const [index, to] of [lid, jid].entries()) {
+      store.observeMessage(incoming(to, `seed-${index}`, base));
+      const at = base + 20 + index;
+      const { id: messageId } = await send(store, to, at);
+      const status = () =>
+        store.messages(to).find(({ key }) => key.id === messageId)?.status;
+      const update = (remoteJid: string, value: number) =>
+        store.updateMessage({
+          key: { remoteJid, id: messageId, fromMe: true },
+          update: { status: value },
+        });
+      update(to, SERVER_ACK);
+      const before = store.request(`key-${at}`);
+      // Another person, and a device address the SDK does not accept.
+      update(member, READ);
+      update(to.replace('@', ':99@'), READ);
+      assert.deepEqual(store.request(`key-${at}`), before);
+
+      update(to.replace('@', ':29@'), DELIVERY_ACK);
+      assert.equal(status(), DELIVERY_ACK);
+      update(to.replace('@', ':29@'), READ);
+      assert.equal(status(), READ);
+      assert.partialDeepStrictEqual(store.request(`key-${at}`), {
+        acceptance: 'server-ack',
+        delivery: 'delivered',
+        read: 'read',
+      });
+    }
+  }));
+
+test('deleting a message for everyone does not move its chat', () =>
+  withStore(async (store) => {
+    for (const [fromMe, id] of [
+      [false, `in-${base}`],
+      [true, 'mine'],
+    ] as const) {
+      if (fromMe)
+        store.observeMessage({
+          key: { remoteJid: jid, id, fromMe },
+          messageTimestamp: base,
+          message: { conversation: 'Fictional answer' },
+        });
+      const revocation: WAMessage = {
+        key: { remoteJid: jid, id: `revoke-${id}`, fromMe },
+        messageTimestamp: base + 50,
+        message: {
+          protocolMessage: {
+            type: proto.Message.ProtocolMessage.Type.REVOKE,
+            key: { remoteJid: jid, id, fromMe: true },
+          },
+        },
+      };
+      store.observeMessage(revocation, true, 'notify');
+      store.observeChat({ id: jid, messages: [{ message: revocation }] });
+      assert.equal(
+        store.deletion({ remoteJid: jid, id, fromMe })?.source,
+        'revoke',
+      );
+      assert.equal(store.chatView(jid)?.activity.timestamp, base);
+    }
+    // Any other message still does.
+    store.observeMessage(incoming(jid, 'later', base + 60), true, 'notify');
+    assert.equal(store.chatView(jid)?.activity.timestamp, base + 60);
   }));
 
 test('a late receipt does not move a chat deleted since and started again', () =>

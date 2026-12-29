@@ -43,7 +43,7 @@ import {
   isMissing,
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
-import { receiptUserJid } from './send-route.js';
+import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
   activityTimestamp,
@@ -53,6 +53,7 @@ import {
   isIncomingUserMessage,
   isPersonMessage,
   isReaction,
+  isRevocation,
   replacesPlaceholder,
   unreadWeight,
 } from './store-classify.js';
@@ -1661,7 +1662,7 @@ export class Store {
       this.observeActivity(chat.id, chat[field], `chat.${field}`);
     }
     for (const message of messages) {
-      if (isMessageEdit(message)) continue;
+      if (isMessageEdit(message) || isRevocation(message)) continue;
       if (
         message.key?.remoteJid === chat.id &&
         !this.stored.isFailedReplay(message)
@@ -1834,7 +1835,8 @@ export class Store {
     this.stored.indexMessage(Number(written!.rowid), jid, timestamp, merged);
     // Seeing a message proves the conversation exists, not its archive/read state.
     if (chatObserved) this.observeChatExistence(jid);
-    if (chatObserved)
+    // WhatsApp keeps the chat at the time of its last message.
+    if (chatObserved && !isRevocation(message))
       this.observeActivity(
         jid,
         message.messageTimestamp,
@@ -2066,7 +2068,8 @@ export class Store {
     );
   }
 
-  private writeMessageUpdate({ key, update }: WAMessageUpdate): void {
+  private writeMessageUpdate({ key: named, update }: WAMessageUpdate): void {
+    const key = receiptChat(named);
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
       const notification = update.key
@@ -2123,7 +2126,8 @@ export class Store {
     );
   }
 
-  receipt(key: WAMessageKey, status: number): void {
+  receipt(named: WAMessageKey, status: number): void {
+    const key = receiptChat(named);
     if (key.fromMe !== true || !key.id || !key.remoteJid) return;
     if (
       !Number.isInteger(status) ||
@@ -2140,10 +2144,8 @@ export class Store {
         request.route?.status === 'proven'
           ? request.route.jid
           : request.operation.jid;
-      if (request.route?.status === 'proven') {
-        if (key.participant || receiptUserJid(key.remoteJid) !== destination)
-          continue;
-      } else if (destination !== key.remoteJid) continue;
+      if (destination !== key.remoteJid) continue;
+      if (request.route?.status === 'proven' && key.participant) continue;
       const accepted = request.acceptance === 'server-ack';
       // Monotonic evidence: late PENDING/ERROR events cannot erase an observed receipt.
       if (status === proto.WebMessageInfo.Status.ERROR)
