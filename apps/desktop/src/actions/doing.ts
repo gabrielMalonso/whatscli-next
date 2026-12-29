@@ -261,7 +261,7 @@ export class Doing {
     target: Selector,
     emoji: string | null,
     online: boolean,
-    reread: () => Promise<void>,
+    reread: (key: string) => Promise<void>,
   ): Promise<void> {
     const { key, jid } = message;
     const verb = emoji === null ? 'remover a reação' : 'reagir';
@@ -287,7 +287,7 @@ export class Doing {
     );
     if (answer && answer.acceptance !== 'server-ack') this.warn(unconfirmed);
     // The accepted reaction and the end of the pending one show together.
-    await reread();
+    await reread(key);
     this.setReaction(key, undefined);
   }
 
@@ -299,7 +299,7 @@ export class Doing {
     messages: readonly { message: Message; target: Selector }[],
     whom: 'everyone' | 'me',
     online: boolean,
-    reread: () => Promise<void>,
+    reread: (key: string) => Promise<void>,
   ): Promise<void> {
     if (!online)
       return this.warn('Não deu para apagar: sem conexão com o WhatsApp.');
@@ -334,7 +334,7 @@ export class Doing {
           : fields(answer?.appStateResponse)?.status === 'version-matched';
       if (accepted) done++;
       else if (answer) this.warn(unconfirmed);
-      await reread();
+      await reread(key);
       this.setChange([key], null);
     }
     this.waiting--;
@@ -358,7 +358,7 @@ export class Doing {
     /** `typed` has names where `text` has the numbers of who it mentions. */
     { text, typed }: { text: string; typed: string },
     online: boolean,
-    reread: () => Promise<void>,
+    reread: (key: string) => Promise<void>,
   ): Promise<void> {
     const { key, jid } = message;
     if (this.changes.has(key)) return;
@@ -394,7 +394,7 @@ export class Doing {
     );
     if (answer?.acceptance === 'server-ack') this.drafts.delete(key);
     else if (answer) this.warn(unconfirmed);
-    await reread();
+    await reread(key);
     this.setChange([key], null);
   }
 

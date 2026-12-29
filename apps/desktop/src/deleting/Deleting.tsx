@@ -22,7 +22,7 @@ export function Deleting({
   chat: ChatAddress;
   online: boolean;
   doing: Doing;
-  reread: () => Promise<void>;
+  reread: (key: string) => Promise<void>;
   /** `done` is false when the person gave up. */
   onClose: (done: boolean) => void;
 }) {

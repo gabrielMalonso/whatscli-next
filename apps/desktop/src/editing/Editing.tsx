@@ -29,7 +29,7 @@ export function Editing({
   doing: Doing;
   /** What the message calls who it mentions. */
   name: (jid: string) => string;
-  reread: () => Promise<void>;
+  reread: (key: string) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
