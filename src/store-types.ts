@@ -2,7 +2,11 @@ import type { StatementSync } from 'node:sqlite';
 import type { IdentitySource } from './identity.js';
 import type { ForwardSource } from './forward.js';
 import type { MediaKind } from './media-request.js';
-import type { MessageSelector, ReactionChoice } from './protocol.js';
+import type {
+  MessageSelector,
+  ReactionChoice,
+  PinDuration,
+} from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
 import type { SendRoute } from './send-route.js';
@@ -99,6 +103,15 @@ export type Operation =
       /** When it was asked for: a newer edit wins over it. */
       at: number;
     }
+  | {
+      kind: 'pin-message';
+      jid: string;
+      target: MessageSelector;
+      value: boolean;
+      /** Only of a pin. */
+      duration?: PinDuration;
+      at: number;
+    }
   | { kind: 'delete'; jid: string; target: MessageSelector; for: 'everyone' }
   | { kind: 'pin'; jid: string; value: boolean }
   | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
@@ -117,7 +130,8 @@ export function isSendOperation(operation: Operation): operation is Extract<
       | 'send-contact'
       | 'react'
       | 'delete'
-      | 'edit';
+      | 'edit'
+      | 'pin-message';
   }
 > {
   return (
@@ -132,7 +146,7 @@ export function isSendOperation(operation: Operation): operation is Extract<
 
 /** A send that is no message of its own: it changes one already in the chat. */
 export const actsOnMessage = ({ kind }: Operation): boolean =>
-  kind === 'react' || kind === 'delete' || kind === 'edit';
+  ['react', 'delete', 'edit', 'pin-message'].includes(kind);
 
 export type RequestRecord = {
   key: string;
@@ -140,7 +154,7 @@ export type RequestRecord = {
   messageId: string | null;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;
-  /** The message reacted to, edited, starred or deleted, as its key went to the SDK. */
+  /** The message reacted to, edited, starred, pinned or deleted, as its key went to the SDK. */
   readonly target?: ReactionTarget;
   /** The half of a proven person a mark patched, when not the JID it names. */
   readonly patchJid?: string;

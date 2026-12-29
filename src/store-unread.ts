@@ -5,6 +5,7 @@ import { chatOutput, isUnreadCount } from './output.js';
 import {
   activityTimestamp,
   countsAsUnread,
+  isPin,
   unreadWeight,
 } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
@@ -52,6 +53,12 @@ const counted = `FROM messages m
 
 const kept = `NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.jid=m.jid
   AND d.id=m.id AND d.from_me=0 AND d.participant=m.participant)`;
+
+/** Without weight, but not a pin, which builds before it was known kept as a message. */
+function uncertain(json: string): boolean {
+  const message = decodeMessage(json);
+  return unreadWeight(message) === null && !isPin(message);
+}
 
 /** Whether a message is at or before the position of a base. */
 function within(base: UnreadBase, id: string, timestamp: number): boolean {
@@ -137,7 +144,7 @@ export class UnreadNumber {
       if (Number(row.timestamp) === base.timestamp || row.unavailable)
         atLeast = true;
       else if (countsAsUnread(json)) later.add(id);
-      else if (unreadWeight(decodeMessage(json)) === null) atLeast = true;
+      else if (uncertain(json)) atLeast = true;
     }
     const deleted = base.total ? this.deletedInside(halves, base) : 0;
     const count = base.total + later.size - deleted;

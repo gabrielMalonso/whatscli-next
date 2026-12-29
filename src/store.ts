@@ -48,6 +48,7 @@ import {
 } from './private-paths.js';
 import type { ChatFilters, ChatInclude } from './protocol.js';
 import { GroupReceipts } from './group-receipts.js';
+import { acceptedPin } from './pin-message.js';
 import { receiptChat } from './send-route.js';
 import { ChatViews } from './store-chats.js';
 import {
@@ -56,11 +57,12 @@ import {
   fold,
   incomingLevel,
   isIncomingUserMessage,
-  isPersonMessage,
+  isLastMessage,
   isReaction,
-  isRevocation,
+  movesNoChat,
   replacesPlaceholder,
   unreadWeight,
+  withoutPinArrival,
 } from './store-classify.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
 import { Contacts } from './store-contacts.js';
@@ -93,6 +95,7 @@ import type {
   StoreRecords,
   UnreadMarker,
 } from './store-types.js';
+import { MessagePins } from './store-message-pins.js';
 import { Stars, withoutStar } from './store-stars.js';
 import { UnreadNumber } from './store-unread.js';
 
@@ -150,8 +153,16 @@ export class Store {
     visibleMessage: (message) => this.stored.visibleMessage(message),
     deletion: (key) => this.stored.deletion(key),
   });
+  readonly messagePins = new MessagePins({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
+    visibleMessage: (message) => this.stored.visibleMessage(message),
+    deletion: (key) => this.stored.deletion(key),
+  });
   private readonly history = new MessageHistory({
     ...this.records,
+    messagePins: (jid) => this.messagePins.of(jid),
+    pinNotice: (message) => this.messagePins.notice(message),
     isStarred: (message, key) => this.stars.isStarred(message, key),
     groupReceipts: (key) => this.groupReceipts.of(key),
     knownPeer: (jid) => this.contacts.knownPeer(jid),
@@ -258,8 +269,8 @@ export class Store {
       this.db.function('chat_kind', { deterministic: true }, (value) =>
         chatKind(String(value)),
       );
-      this.db.function('person_message', { deterministic: true }, (value) =>
-        Number(isPersonMessage(decodeMessage(String(value)))),
+      this.db.function('last_message', { deterministic: true }, (value) =>
+        Number(isLastMessage(decodeMessage(String(value)))),
       );
       // The same exact PN/LID test as contactSummary, so SQL pages agree with it.
       this.db.function('contact_jid', { deterministic: true }, (value) =>
@@ -1054,6 +1065,7 @@ export class Store {
         isMessageEdit(message)
       )
         this.observeMessage({ ...message, key: message.key }, false);
+    if (source === 'update') chat = withoutPinArrival(chat);
     if (source === 'update' && this.evidence.coveredIncrement(chat)) {
       // The own device already read these messages: not a new unread one.
       chat = { ...chat };
@@ -1638,7 +1650,7 @@ export class Store {
         !jid ||
         message.key?.fromMe !== false ||
         timestamp === null ||
-        !(this.stored.isFailedReplay(message) || isRevocation(message))
+        !(this.stored.isFailedReplay(message) || movesNoChat(message))
       )
         continue;
       const chatTimes = times.get(jid) ?? new Set<number>();
@@ -1672,7 +1684,7 @@ export class Store {
       this.observeActivity(chat.id, chat[field], `chat.${field}`);
     }
     for (const message of messages) {
-      if (isMessageEdit(message) || isRevocation(message)) continue;
+      if (isMessageEdit(message) || movesNoChat(message)) continue;
       if (
         message.key?.remoteJid === chat.id &&
         !this.stored.isFailedReplay(message)
@@ -1843,7 +1855,7 @@ export class Store {
     // Seeing a message proves the conversation exists, not its archive/read state.
     if (chatObserved) this.observeChatExistence(jid);
     // WhatsApp keeps the chat at the time of its last message.
-    if (chatObserved && !isRevocation(message))
+    if (chatObserved && !movesNoChat(message))
       this.observeActivity(
         jid,
         message.messageTimestamp,
@@ -2201,6 +2213,8 @@ export class Store {
             request.operation.at,
           );
       }
+      const pin = acceptedPin(request, destination);
+      if (pin && !this.stored.message(pin.key)) this.observeMessage(pin, false);
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,
