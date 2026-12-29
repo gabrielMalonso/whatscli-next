@@ -2125,7 +2125,8 @@ export class Store {
     );
   }
 
-  receipt(key: WAMessageKey, status: number): void {
+  receipt(named: WAMessageKey, status: number): void {
+    const key = receiptChat(named);
     if (key.fromMe !== true || !key.id || !key.remoteJid) return;
     if (
       !Number.isInteger(status) ||
