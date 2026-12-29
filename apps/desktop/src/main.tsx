@@ -34,6 +34,7 @@ import { pictures } from './list/Avatar.tsx';
 import { beTitleBar } from './titlebar.ts';
 import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
+import { drawScrollbars } from './scrollbar.ts';
 import { dress, Preferences } from './settings/preferences.ts';
 import './theme.css';
 import './app.css';
@@ -49,6 +50,7 @@ const writings = new Writings(act, call);
 refuseStrayFiles();
 followKeyboard();
 beTitleBar();
+drawScrollbars();
 const shippings = new Shippings(
   {
     ship: sendMedia,

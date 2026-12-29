@@ -210,13 +210,18 @@ scenario(
         ] as [number, number, number, number];
       }, over);
       const shot = async (hidden: boolean) => {
-        await page.run((hidden) => {
-          const rows = document.querySelector<HTMLElement>('.rows')!;
-          rows.style.overflowY = hidden ? 'hidden' : '';
-          // One that floats shows only after a scroll.
-          rows.scrollBy(0, 40);
-          rows.scrollBy(0, -40);
-        }, hidden);
+        // It shows only for a moment after a scroll.
+        await until('the bar of the list', () =>
+          page.run((hidden) => {
+            const rows = document.querySelector('.rows')!;
+            rows.dispatchEvent(new Event('scroll'));
+            const bar = rows.parentElement!.querySelector<HTMLElement>(
+              ':scope > scroll-bar',
+            );
+            if (bar) bar.style.visibility = hidden ? 'hidden' : '';
+            return !!bar && getComputedStyle(bar).opacity === '1';
+          }, hidden),
+        );
         await page.drawn();
         return page.screenshot();
       };

@@ -280,7 +280,10 @@ export class Page {
   }
 
   /** Turns the mouse wheel over an element: down, or up when negative. */
-  async wheel(over: Element, pixels: number): Promise<void> {
+  async wheel(
+    over: Element | { x: number; y: number },
+    pixels: number,
+  ): Promise<void> {
     // The driver turns it by the difference from the last time: the same number again is
     // nothing, and letting the wheel go turns it back.
     this.turned += pixels;
@@ -290,12 +293,12 @@ export class Page {
       actions: [
         {
           type: 'scroll',
-          x: 0,
-          y: 0,
           deltaX: 0,
           deltaY: this.turned,
           duration: 0,
-          origin: over,
+          ...(reference in over
+            ? { x: 0, y: 0, origin: over }
+            : { x: Math.round(over.x), y: Math.round(over.y) }),
         },
       ],
     });
@@ -376,6 +379,34 @@ export class Page {
         pause,
         ...beyond.flat(),
         { type: 'pointerUp', button: 0 },
+      ],
+    });
+  }
+
+  /** Moves the mouse to a place in the window, and then presses or lets go its button. */
+  async point(
+    { x, y }: { x: number; y: number },
+    button?: 'down' | 'up',
+  ): Promise<void> {
+    await this.act({
+      type: 'pointer',
+      id: 'mouse',
+      parameters: { pointerType: 'mouse' },
+      actions: [
+        {
+          type: 'pointerMove',
+          x: Math.round(x),
+          y: Math.round(y),
+          duration: 0,
+        },
+        ...(button
+          ? [
+              {
+                type: button === 'down' ? 'pointerDown' : 'pointerUp',
+                button: 0,
+              },
+            ]
+          : []),
       ],
     });
   }
