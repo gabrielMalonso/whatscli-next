@@ -254,7 +254,8 @@ export type PairingStep =
   | { step: 'qr'; png: string }
   /** The code that was asked for is no longer good. */
   | { step: 'code-over' }
-  | { step: 'linked'; number: string };
+  /** The second one is of a number that the app already has: nothing was added. */
+  | { step: 'linked' | 'already-here'; number: string };
 
 /** Starts to add an account. It resolves when the phone confirms, or when someone gave up. */
 export const pair = (onStep: (step: PairingStep) => void): Promise<void> => {

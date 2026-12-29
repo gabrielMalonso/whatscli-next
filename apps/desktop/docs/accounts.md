@@ -9,7 +9,7 @@
 - **It is an account of the CLI**, of this computer, with a name of its own: `app-1`, `app-2` and so on, the first that is free. Agents use it with `--account app-1`.
 - **Until it has a name it is in no list.** Given up before the phone confirms, its runtime stops, and the next one to be added takes its directory: nothing is erased. Once the phone has confirmed, only the name is missing, also when the app ended there: "+" then goes straight to it.
 - **The number is the one of WhatsApp**, never the one that was typed.
-- **An account that the app already has** is not added twice: the new link leaves the phone, and the one that was there stays.
+- **An account that the app already has** is not added twice: the new link leaves the phone, and the one that was there stays. The window says which one it is, and "Abrir conta" shows it.
 - **The QR and the code link the account to whoever has them.** They come through the private socket, are only on screen, and are in no file, log or diagnostic. An older whatscli-next would write the QR to a private file, once: the app then asks to update it.
 
 ## On and off
@@ -22,7 +22,7 @@
 | **Remover**           | It leaves the app, and the phone when the app made it or the person ticks that choice | It leaves the app, never the phone |
 | **The window closes** | On macOS nothing: the Dock brings it back. On Linux that ends the app                 | The same                           |
 
-- **What the app turned on** is in `runtimes.json`, beside the accounts file: the directory and the process. An app that crashed finds there, the next time it opens, what is still its own. A runtime that was already on, of an agent, a terminal or a supervisor, is never turned off: the settings say "Ligada por fora do app". Only in the directory of an account that is being added, which the app chose and no list has, whatever is on is the app's.
+- **What the app turned on** is in `runtimes.json`, beside the accounts file: the directory and the process. An app that crashed finds there, the next time it opens, what is still its own. A runtime that was already on, of an agent, a terminal or a supervisor, is never turned off: the settings say "Ligada por fora do app" while the account is on. Only in the directory of an account that is being added, which the app chose and no list has, whatever is on is the app's.
 - **Nothing starts with the computer.** WhatsApp takes out a linked device after [30 days without use](https://faq.whatsapp.com/378279804439436/), and all of them when the phone itself is not used for more than 14 days.
 - **It runs `start` of the CLI, without other options.** An account that needs `--allow-jid` or `--offline` must be turned on outside, before the app opens, or be off in the app.
 - **It never makes an account in a directory that has none**, such as a mistyped one, but in the one of an account that is being added.

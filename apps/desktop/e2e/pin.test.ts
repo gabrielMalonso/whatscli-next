@@ -163,7 +163,7 @@ scenario(
 
     await page.rightClick(await wordsOf(page, 'Quinto'));
     await page.click('menuitem', 'Fixar');
-    await page.see('Esta será desafixada: “Primeiro”');
+    await page.see('Primeiro', await page.find('dialog', 'Fixar para todos'));
     await page.click('button', 'Cancelar');
     await page.gone('dialog', /./);
     await pin('Quinto', 'Substituir');

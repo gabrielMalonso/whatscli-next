@@ -173,9 +173,9 @@ subscribe(
       );
       root.render(
         <StrictMode>
-          <WithAdding onAdded={choices.choose}>
-            {(add) => (
-              <PreferencesContext value={preferences}>
+          <PreferencesContext value={preferences}>
+            <WithAdding accounts={accounts} onAdded={choices.choose}>
+              {(add) => (
                 <App
                   accounts={accounts}
                   agents={agents}
@@ -193,9 +193,9 @@ subscribe(
                   order={order}
                   onAdd={add}
                 />
-              </PreferencesContext>
-            )}
-          </WithAdding>
+              )}
+            </WithAdding>
+          </PreferencesContext>
         </StrictMode>,
       );
     },

@@ -78,13 +78,21 @@ scenario(
     newcomer.phone = 'read';
     await page.see('Conectando…');
     newcomer.phone = 'confirmed';
-    await page.see('Esta conta já está no app.');
+    await page.see('Esta conta já está no app');
     const unlinked = newcomer.commands.filter(
       ({ command }) => command === 'unlink',
     );
     assert.equal(unlinked.length, 1);
-    await page.click('button', 'Fechar');
+    // Another try would end the same: it opens the one that is there.
+    await page.see(second.name, await page.find('dialog', 'Adicionar conta'));
+    await page.click('button', 'Abrir conta');
     await page.gone('dialog', 'Adicionar conta');
+    const current = await page.run(
+      () =>
+        document.querySelector<HTMLElement>('.account[aria-current=true]')!
+          .title,
+    );
+    assert.ok(current.startsWith(second.name));
     assert.equal(newcomer.isUp, false);
     assert.equal(world.listed.length, 3);
     await page.find('button', new RegExp(`^${second.name}, Conectada`));

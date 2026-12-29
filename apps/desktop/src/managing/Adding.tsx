@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { ReactNode, SubmitEvent } from 'react';
+import { AccountPicture } from '../AccountPicture.tsx';
+import type { Accounts } from '../accounts.ts';
 import {
   chooseCli,
   codeFor,
@@ -11,6 +19,9 @@ import type { PairingStep } from '../bridge.ts';
 import { Icon } from '../list/icons.tsx';
 import { formatPhone } from '../list/text.ts';
 import { failureOf } from '../media/files.ts';
+import { usePreferences } from '../settings/context.ts';
+import { colorOf } from '../settings/preferences.ts';
+import { tinted } from '../tint.tsx';
 import { useChanging } from './changing.ts';
 import './managing.css';
 import './adding.css';
@@ -22,9 +33,11 @@ type Failure = ReturnType<typeof failureOf>;
  * changes all that is on screen, and must not open the dialog again.
  */
 export function WithAdding({
-  onAdded,
   children,
+  ...props
 }: {
+  accounts: Accounts;
+  /** An account to show: the new one, or the one that was there already. */
   onAdded: (account: string) => void;
   children: (add: () => void) => ReactNode;
 }) {
@@ -32,7 +45,7 @@ export function WithAdding({
   return (
     <>
       {children(() => setAdding(true))}
-      {adding && <Adding onAdded={onAdded} onClose={() => setAdding(false)} />}
+      {adding && <Adding {...props} onClose={() => setAdding(false)} />}
     </>
   );
 }
@@ -42,9 +55,11 @@ export function WithAdding({
  * confirms, it leaves nothing on and nothing in the list.
  */
 function Adding({
+  accounts,
   onAdded,
   onClose,
 }: {
+  accounts: Accounts;
   onAdded: (account: string) => void;
   onClose: () => void;
 }) {
@@ -75,10 +90,15 @@ function Adding({
     setTurn((turn) => turn + 1);
   };
   const linked = step.step === 'linked';
+  const here = step.step === 'already-here';
   const close = useCallback(async () => {
     // At this very moment the phone can have confirmed: then the account waits for its name.
     if (await stopPairing().catch(() => true)) dialog.current?.close();
   }, []);
+  const show = (account: string) => {
+    onAdded(account);
+    dialog.current!.close();
+  };
   return (
     <dialog
       ref={dialog}
@@ -103,13 +123,9 @@ function Adding({
           </button>
         )}
         {step.step === 'linked' ? (
-          <Naming
-            number={step.number}
-            onAdded={(account) => {
-              onAdded(account);
-              dialog.current!.close();
-            }}
-          />
+          <Naming number={step.number} onAdded={show} />
+        ) : step.step === 'already-here' ? (
+          <Here accounts={accounts} number={step.number} onOpen={show} />
         ) : failure ? (
           <Failed failure={failure} onAgain={again} />
         ) : step.step === 'linking' ? (
@@ -130,7 +146,7 @@ function Adding({
             <Where />
           </>
         )}
-        {!linked && !failure && step.step !== 'linking' && (
+        {!linked && !here && !failure && step.step !== 'linking' && (
           <button
             type="button"
             className="other"
@@ -243,6 +259,45 @@ function Naming({
         Pronto
       </button>
     </form>
+  );
+}
+
+/** The number that the phone gave is of an account of the app, which can be opened instead. */
+function Here({
+  accounts,
+  number,
+  onOpen,
+}: {
+  accounts: Accounts;
+  number: string;
+  onOpen: (account: string) => void;
+}) {
+  const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
+  const { values } = usePreferences();
+  const view = views.find(({ account }) => account === number);
+  return (
+    <>
+      <h2>Esta conta já está no app</h2>
+      {view && (
+        <div className="here">
+          <span
+            {...tinted(colorOf(values, views, view), 'tile')}
+            aria-hidden="true"
+          >
+            <AccountPicture account={view} />
+          </span>
+          <bdi>{view.name}</bdi>
+        </div>
+      )}
+      <button
+        type="button"
+        className="go"
+        autoFocus
+        onClick={() => onOpen(number)}
+      >
+        Abrir conta
+      </button>
+    </>
   );
 }
 

@@ -438,7 +438,7 @@ scenario(
     const ask = async (text: string) => {
       await page.rightClick(await wordsOf(page, text));
       await page.click('menuitem', 'Apagar');
-      await page.see('Deseja apagar a mensagem?');
+      await page.see('Apagar mensagem?');
     };
     const deletions = () =>
       account.actions
@@ -484,7 +484,7 @@ scenario(
     await page.click('checkbox', /^Selecionar: Primeira das/);
     await page.see('2 selecionadas');
     await page.click('button', 'Apagar');
-    await page.see('Deseja apagar as mensagens?');
+    await page.see('Apagar 2 mensagens?');
     await page.click('button', 'Cancelar');
     await page.see('2 selecionadas');
     assert.equal(deletions().length, 2);
@@ -619,7 +619,7 @@ scenario(
     await page.see('2 selecionadas');
 
     await page.click('button', 'Apagar');
-    await page.see('Deseja apagar as mensagens?');
+    await page.see('Apagar 2 mensagens?');
     // Between the two there is no action on its way, only one that waits.
     const read = account.holdAnswersTo('messages');
     await page.click('button', 'Apagar para mim');

@@ -218,8 +218,6 @@ pub enum Fault {
     NotAPhone,
     /// WhatsApp gave no code for that number.
     NoCode,
-    /// The phone confirmed an account that the app already has.
-    AlreadyHere,
     /// Too many requests wait for an event there: this one must not wait.
     TooManyWaits,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
@@ -263,7 +261,6 @@ impl Fault {
             Self::NotStarted => "NOT_STARTED",
             Self::NotAPhone => "NOT_A_PHONE",
             Self::NoCode => "NO_CODE",
-            Self::AlreadyHere => "ALREADY_HERE",
             Self::Refused(code) => code,
         }
     }
@@ -310,7 +307,6 @@ impl Fault {
             Self::NotStarted => "Não foi possível ligar a conta nova.",
             Self::NotAPhone => "Use o número com o código do país.",
             Self::NoCode => "O WhatsApp não deu um código para esse número.",
-            Self::AlreadyHere => "Esta conta já está no app.",
             Self::TooManyWaits | Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }

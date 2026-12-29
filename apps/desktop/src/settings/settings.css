@@ -229,41 +229,6 @@
     margin-left: auto;
   }
 
-  /* The same as the switch of a phone: the mark goes to the side that is on. */
-  [role='switch'] {
-    display: flex;
-    flex: none;
-    align-items: center;
-    width: calc(var(--control) - var(--ring));
-    height: calc(var(--icon) * 1.5);
-    margin: 0;
-    padding: calc(var(--ring) * 1.5);
-    border-radius: var(--radius-small);
-    background: var(--selected);
-    appearance: none;
-  }
-
-  [role='switch']::before {
-    content: '';
-    height: 100%;
-    aspect-ratio: 1;
-    border-radius: var(--radius-small);
-    background: var(--knob);
-    box-shadow: var(--knob-shadow);
-    transition: transform var(--time-menu) var(--ease-pop);
-  }
-
-  [role='switch']:checked {
-    background: var(--main);
-  }
-
-  /* As far as it can go, so that it is seen to go there. */
-  [role='switch']:checked::before {
-    transform: translateX(
-      calc(var(--control) - var(--ring) - var(--icon) * 1.5)
-    );
-  }
-
   /* Not `:focus-visible`, which WebKitGTK forgets after an arrow among some choices. With the mouse
      this has no color. */
   input:focus,
@@ -624,6 +589,40 @@
   }
 }
 
+/* The same as the switch of a phone: the mark goes to the side that is on. Also in a
+   window over the settings. */
+[role='switch'] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: calc(var(--control) - var(--ring));
+  height: calc(var(--icon) * 1.5);
+  margin: 0;
+  padding: calc(var(--ring) * 1.5);
+  border-radius: var(--radius-small);
+  background: var(--selected);
+  appearance: none;
+}
+
+[role='switch']::before {
+  content: '';
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-small);
+  background: var(--knob);
+  box-shadow: var(--knob-shadow);
+  transition: transform var(--time-menu) var(--ease-pop);
+}
+
+[role='switch']:checked {
+  background: var(--main);
+}
+
+/* As far as it can go, so that it is seen to go there. */
+[role='switch']:checked::before {
+  transform: translateX(calc(var(--control) - var(--ring) - var(--icon) * 1.5));
+}
+
 /* Another section, from the side it is at in the list. On its own, it comes with the whole page. */
 @media (min-width: 761px) {
   .settings:not(.leaving) > .options[data-way] {
@@ -637,7 +636,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings [role='switch']::before,
+  [role='switch']::before,
   .settings .news {
     transition: none;
   }

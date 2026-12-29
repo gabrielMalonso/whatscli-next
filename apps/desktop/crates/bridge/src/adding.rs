@@ -98,7 +98,8 @@ impl Bridge {
             // When WhatsApp does not say so, the next try comes back here.
             gone?;
             power.set_pairing(None)?;
-            return Err(Fault::AlreadyHere);
+            tell(Step::AlreadyHere { number });
+            return Ok(());
         }
         self.adding().linked = Some(number.clone());
         tell(Step::Linked { number });

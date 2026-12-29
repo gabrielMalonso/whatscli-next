@@ -12,6 +12,11 @@
   color: var(--text);
   text-align: center;
 
+  &::backdrop {
+    background: var(--veil);
+    animation: motion-show var(--time-menu) ease-out;
+  }
+
   /* Not the dialog itself, which WebKit then stretches to the whole window. */
   .step,
   form {
@@ -55,6 +60,21 @@
 
   .blank {
     background: var(--hover);
+  }
+
+  .here {
+    display: grid;
+    gap: var(--space);
+    justify-items: center;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+
+    .tile {
+      width: var(--avatar-account);
+      height: var(--avatar-account);
+      padding-top: 0;
+      font-size: var(--font-size-title);
+    }
   }
 
   .where {
