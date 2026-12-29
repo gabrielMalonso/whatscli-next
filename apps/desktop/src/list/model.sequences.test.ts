@@ -115,8 +115,6 @@ async function play(
   steps: readonly Step[],
   size: number,
   fails: boolean,
-  /** Whether the chats are of today, and so wait for an answer also when they were read. */
-  recent: boolean,
 ) {
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -161,8 +159,7 @@ async function play(
             (filter !== 'unread' || unread)),
       )
       .toSorted((a, b) => b.at - a.at);
-  const waits = ({ by, unread }: Chat) =>
-    (recent || unread) && by.at(-1) === 'person';
+  const waits = ({ by, unread }: Chat) => unread && by.at(-1) === 'person';
   /** What the list shows with a filter, in its order. */
   const expectedIn = (filter: Filter) => {
     const rows = listed(filter);
@@ -198,7 +195,6 @@ async function play(
           ...(jids.length > 1 && { joined: { jid: jids[0], jids } }),
           contact: null,
           unread,
-          ...(!unread && { readObservation: { readAt: at } }),
           archived,
           pending: {},
           activity: { timestamp: at },
@@ -258,7 +254,7 @@ async function play(
     );
   };
   const people = new People((_account, command) => call(command), '1');
-  const model = new ListModel(call, people, () => (recent ? 5000 : 1e9) * 1000);
+  const model = new ListModel(call, people, () => 5_000_000);
   const change = () => {
     people.change();
     model.change();
@@ -515,8 +511,7 @@ test('no order of events repeats, loses or leaves behind a chat of the list', as
       // 125 and 251 leave exactly one and two pages in the main list.
       fc.constantFrom(0, 1, 40, 125, 126, 251, 260),
       fc.boolean(),
-      fc.boolean(),
-      (steps, size, fails, recent) => play(t, steps, size, fails, recent),
+      (steps, size, fails) => play(t, steps, size, fails),
     ),
     options,
   );

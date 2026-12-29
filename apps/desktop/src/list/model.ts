@@ -4,8 +4,8 @@ import { awayIn } from '../snoozing/snoozes.ts';
 import type { Away } from '../snoozing/snoozes.ts';
 import type { People } from '../conversation/people.ts';
 import { byAgents } from './agents.ts';
-import { Answers } from './answers.ts';
-import { inBlocks, recentSince } from './blocks.ts';
+import { Answers, canWait } from './answers.ts';
+import { inBlocks } from './blocks.ts';
 import { queries, withPins } from './filters.ts';
 import { Kept } from './kept.ts';
 import { Lines } from './lines.ts';
@@ -20,7 +20,6 @@ import type { ChatRow } from './rows.ts';
 import { Texts } from './sayings.ts';
 import { Stars } from './stars.ts';
 import { addressPhone, firstName, graphemes, unnamed } from './text.ts';
-import { Waiting } from './waiting.ts';
 
 export type Filter = 'all' | 'unread' | 'agent' | 'archived';
 
@@ -83,7 +82,7 @@ export class ListModel {
   /** Where the list is scrolled to, and a number that changes when it must go there. */
   scroll = 0;
   place = 0;
-  /** Days change without any message, so `refreshTime` brings a new one. */
+  /** Days change without any message, so the window's focus brings a new one. */
   now: Date;
 
   /** Whether the chats that are away show below their heading. */
@@ -125,7 +124,6 @@ export class ListModel {
   private readonly lines: Lines;
   private readonly texts: Texts;
   private readonly answers: Answers;
-  private readonly waiting: Waiting;
   /** How many chats the screen needs. */
   private reach = ahead;
 
@@ -149,7 +147,6 @@ export class ListModel {
     this.clock = clock;
     this.now = new Date(clock());
     this.answers = new Answers(call, () => this.emit());
-    this.waiting = new Waiting(this.answers, pending);
     this.texts = new Texts(call);
     this.kept = new Kept(
       this.texts.page,
@@ -210,9 +207,10 @@ export class ListModel {
   change(): void {
     this.lines.change();
     this.pool?.touch();
+    // First, so that a chat with a new message does not stand in its day for a moment.
+    this.unread.touch();
     this.pages.touch();
     this.pinned.touch();
-    this.unread.touch();
     this.sought?.touch();
     this.kept.touch();
     this.stars?.touch();
@@ -220,14 +218,10 @@ export class ListModel {
     this.lines.read();
   }
 
-  /** Time went by, perhaps to another day, or past the time of one that waited for an answer. */
-  readonly refreshTime = (): void => {
-    const now = new Date(this.clock());
-    if (
-      now.toDateString() !== this.now.toDateString() ||
-      this.waiting.isOver(now.getTime() / 1000)
-    )
-      this.emit();
+  /** The window has the keyboard again, perhaps on another day. */
+  readonly refreshDay = (): void => {
+    if (new Date(this.clock()).toDateString() !== this.now.toDateString())
+      this.emit(false);
   };
 
   scrolled(to: number): void {
@@ -238,9 +232,9 @@ export class ListModel {
   private get shown(): Pages[] {
     if (this.pool) return [this.pool];
     return [
+      ...(this.filter === 'all' ? [this.unread] : []),
       this.pages,
       ...(withPins(this.filter) ? [this.pinned] : []),
-      ...(this.filter === 'all' ? [this.unread] : []),
     ];
   }
 
@@ -254,15 +248,12 @@ export class ListModel {
         if (shown()) this.emit();
       },
       // Who waits for an answer stands above the days, and who is away has a count, so all of
-      // them are read at once: the unread ones, and those that can have been read lately.
+      // them are read at once.
       () =>
         pages === this.unread
           ? 0
           : pages === this.pages && this.filter === 'all'
-            ? Math.min(
-                recentSince(new Date(this.clock())),
-                this.away?.oldest() ?? Infinity,
-              )
+            ? (this.away?.oldest() ?? Infinity)
             : Infinity,
       this.pending,
     );
@@ -420,10 +411,22 @@ export class ListModel {
     );
   }
 
+  /** The unread chats of people with no other place in the list. Who wrote last there waits. */
+  private get asking(): ChatRow[] {
+    if (this.filter !== 'all' || this.pool) return [];
+    return this.unread.rows.filter(
+      (chat) =>
+        canWait(chat) && !this.isAway(chat) && this.backAt(chat) === null,
+    );
+  }
+
   /** Whether others can still be found to wait for an answer. */
   get moreWait(): boolean {
-    const { filter, waiting, unread, pages, now } = this;
-    return filter === 'all' && waiting.more(unread, pages, now);
+    return (
+      this.filter === 'all' &&
+      (!this.unread.complete ||
+        this.asking.some((chat) => this.answers.lastIsOwn(chat) === undefined))
+    );
   }
 
   private byAgents() {
@@ -433,7 +436,7 @@ export class ListModel {
 
   /** Reads who wrote last where the rows do not tell it, as far as the screen needs. */
   private findOut(): void {
-    if (this.filter === 'all') this.waiting.findOut();
+    if (this.filter === 'all') this.answers.readLast(this.asking);
     if (this.filter !== 'agent') return;
     const { rows, reads, settled } = this.byAgents();
     this.answers.read(reads);
@@ -464,15 +467,7 @@ export class ListModel {
         ...place,
         says: this.lines.says(chat),
       }));
-    const { pages, pool, unread } = this;
-    if (pool || this.filter !== 'all') this.waiting.clear();
-    else
-      this.waiting.find(
-        unread,
-        pages,
-        (chat) => !this.isAway(chat) && this.backAt(chat) === null,
-        this.now.getTime() / 1000,
-      );
+    const { pages, pool } = this;
     if (!pool && this.filter === 'agent') {
       const { rows, settled, unknown } = this.byAgents();
       const more = !(settled && pages.complete);
@@ -523,9 +518,9 @@ export class ListModel {
             })),
           ]
         : [];
-      const waiting = this.waiting.rows.filter(
-        ({ jids }) => !jids.some((jid) => above.has(jid)),
-      );
+      const waiting = this.answers
+        .unanswered(this.asking)
+        .filter(({ jids }) => !jids.some((jid) => above.has(jid)));
       // Until all are read, a pinned chat would jump, or look like the only one.
       if (!waits && first.length + rest.length + waiting.length) {
         const back = rest
@@ -716,7 +711,7 @@ export class ListModel {
       // Elsewhere they are not read again.
       ...(withPins(this.filter) ? this.pinned.rows : []),
       ...this.pages.rows,
-      ...this.waiting.rows,
+      ...this.asking,
       ...(this.kept.row ? [this.kept.row] : []),
       ...(this.sought?.rows ?? []),
     ].find(({ jids }) => jids.includes(jid));

@@ -19,7 +19,7 @@ const names = [
 ];
 
 /** When the last days began, in seconds. */
-export const recentSince = (now: Date): number =>
+const recentSince = (now: Date): number =>
   new Date(
     now.getFullYear(),
     now.getMonth(),
