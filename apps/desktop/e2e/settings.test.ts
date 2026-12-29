@@ -175,6 +175,7 @@ scenario(
       pattern: false,
       compact: true,
       pace: 'loose',
+      theme: 'dark',
       zoom: 100,
       notify: true,
       text: false,

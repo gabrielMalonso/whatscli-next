@@ -314,12 +314,9 @@ fn set_preferences(
     shell: State<'_, Shell>,
     preferences: Preferences,
 ) -> Result<(), Failure> {
-    let Preferences {
-        zoom, background, ..
-    } = preferences;
-    shell.bridge()?.set_preferences(preferences)?;
-    look::draw_at(window.as_ref(), zoom);
-    let _ = window.set_background_color(Some(look::window_color(background)));
+    shell.bridge()?.set_preferences(preferences.clone())?;
+    look::draw_at(window.as_ref(), preferences.zoom);
+    look::dress(&window, &preferences);
     Ok(())
 }
 
@@ -594,9 +591,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let Preferences {
-        zoom, background, ..
-    } = bridge
+    let chosen = bridge
         .as_ref()
         .map_or_else(|_| Preferences::default(), Bridge::preferences);
     let document = Arc::new(Mutex::new(None));
@@ -633,13 +628,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     spelling::turn_on();
     // Before anything is drawn, so that nothing flashes or moves.
     let window = window
-        .background_color(look::window_color(background))
-        .initialization_script(look::say_background(background));
+        .theme(look::window_theme(chosen.theme))
+        .background_color(look::window_color(&chosen))
+        .initialization_script(look::say_colors(&chosen));
     #[cfg(target_os = "macos")]
     let window = window
         .initialization_script("document.documentElement.classList.add('macos')")
         .initialization_script(look::say_buttons(true))
-        .initialization_script(look::say_zoom(zoom));
+        .initialization_script(look::say_zoom(chosen.zoom));
     let window = window
         // The window shows only the app itself, wherever a link points.
         .on_navigation(move |url| {
@@ -660,7 +656,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         // WebKit's menus and, on Linux, its PDF viewer have buttons that write to the disk.
         .on_download(|_, _| false)
         .build()?;
-    look::draw_at(window.as_ref(), zoom);
+    #[cfg(target_os = "linux")]
+    look::system::on_change({
+        let window = window.clone();
+        move || {
+            let shell = window.try_state::<Shell>();
+            if let Some(Ok(bridge)) = shell.as_ref().map(|shell| &shell.bridge) {
+                look::dress(&window, &bridge.preferences());
+            }
+        }
+    });
+    look::draw_at(window.as_ref(), chosen.zoom);
     #[cfg(target_os = "linux")]
     spelling::turn_on(&window);
     #[cfg(target_os = "macos")]
@@ -696,6 +702,14 @@ fn main() {
                 && let Ok(bridge) = &shell.bridge
             {
                 bridge.set_focused(*focused);
+            }
+            if let WindowEvent::ThemeChanged(theme) = event
+                && let Some(shell) = window.try_state::<Shell>()
+                && let Ok(bridge) = &shell.bridge
+                && let Some(page) = window.get_webview_window("main")
+            {
+                let color = look::color_in(*theme, bridge.preferences().background);
+                let _ = page.set_background_color(Some(color));
             }
             // Going in or out of full screen always changes the size.
             #[cfg(target_os = "macos")]

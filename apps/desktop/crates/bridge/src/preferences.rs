@@ -53,17 +53,28 @@ pub enum Background {
 
 impl Background {
     /// Red, green and blue, for the window, which is there before its page.
-    pub fn color(self) -> [u8; 3] {
-        match self {
-            Self::Black => [0x00, 0x00, 0x00],
-            Self::Coal => [0x0e, 0x10, 0x0f],
-            Self::Plum => [0x17, 0x10, 0x18],
-            Self::Ocean => [0x08, 0x0f, 0x16],
-            Self::Forest => [0x08, 0x11, 0x0c],
-            Self::Ember => [0x14, 0x0c, 0x09],
-            Self::Iris => [0x0f, 0x0c, 0x19],
-        }
+    pub fn color(self, light: bool) -> [u8; 3] {
+        let [bright, dark] = match self {
+            Self::Black => [[0xfd, 0xfd, 0xfd], [0x00, 0x00, 0x00]],
+            Self::Coal => [[0xf4, 0xf4, 0xf5], [0x0e, 0x10, 0x0f]],
+            Self::Plum => [[0xfb, 0xf3, 0xf5], [0x17, 0x10, 0x18]],
+            Self::Ocean => [[0xf1, 0xf6, 0xfb], [0x08, 0x0f, 0x16]],
+            Self::Forest => [[0xf0, 0xf8, 0xf3], [0x08, 0x11, 0x0c]],
+            Self::Ember => [[0xfa, 0xf7, 0xf0], [0x14, 0x0c, 0x09]],
+            Self::Iris => [[0xf6, 0xf3, 0xfb], [0x0f, 0x0c, 0x19]],
+        };
+        if light { bright } else { dark }
     }
+}
+
+/// Whether the app is dark or light. The colors of both are in `src/theme.css`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Dark,
+    Light,
+    /// As the system, also when it changes.
+    Auto,
 }
 
 /// How things move in the window. The times are in `src/theme.css`.
@@ -273,6 +284,8 @@ pub struct Preferences {
     pub color: Color,
     /// Of an account, by its number. One that leaves the accounts file keeps its own.
     pub colors: BTreeMap<String, Color>,
+    pub theme: Theme,
+    /// Of both themes: each has its own color for it.
     pub background: Background,
     /// The drawing behind the messages.
     pub pattern: bool,
@@ -318,6 +331,7 @@ impl Default for Preferences {
         Self {
             color: Color::Green,
             colors: BTreeMap::new(),
+            theme: Theme::Dark,
             background: Background::Black,
             pattern: true,
             compact: false,
@@ -457,6 +471,7 @@ mod tests {
         let wanted = Preferences {
             color: Color::Violet,
             colors: BTreeMap::from([("12025550100".to_owned(), Color::Orange)]),
+            theme: Theme::Auto,
             background: Background::Ocean,
             zoom: Zoom(125),
             text: false,
@@ -527,7 +542,7 @@ mod tests {
                 &quieter,
             ),
             (
-                r#"{ "color": "sand", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "color": "sand", "theme": "sepia", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "text": false }"#,
                 &quieter,
             ),
         ] {

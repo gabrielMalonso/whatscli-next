@@ -255,6 +255,8 @@
     max-height: none;
     padding: var(--space-large);
     border: 0;
+    /* In both themes. */
+    color-scheme: dark;
     /* A photo can grow a little too far. */
     overflow: hidden;
     background: none;

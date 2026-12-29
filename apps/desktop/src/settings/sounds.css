@@ -40,7 +40,7 @@
   .stage .ribbon {
     width: 100%;
     height: calc(2 * var(--control));
-    fill: var(--main-text);
+    fill: var(--main-mark);
   }
 
   .under {
@@ -123,7 +123,7 @@
     }
 
     .played {
-      stop-color: var(--main-text);
+      stop-color: var(--main-mark);
     }
   }
 }

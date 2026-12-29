@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 /**
  * Message text, names and files are untrusted, so these lists say all that the window may do.
@@ -252,12 +253,26 @@ test('every token that is used exists, and every token of the theme is used', ()
   );
 });
 
+/** In one line, without the spaces that the formatter puts in a long value. */
+const inLine = (value: string): string =>
+  value.replace(/\s+/g, ' ').replace(/\( | \)/g, (space) => space.trim());
 /** What is not in a rule for one background: each name has its first value. */
 const values = new Map(
   [...theme.matchAll(/^ {2}--([\w-]+):\s+([^;]+);/gm)]
     .toReversed()
-    .map(([, name, value]) => [name!, value!]),
+    .map(([, name, value]) => [name!, inLine(value!)]),
 );
+const themes = ['light', 'dark'] as const;
+type Theme = (typeof themes)[number];
+/** The part of a value that counts in a theme: the light one is always the first. */
+function of(theme: Theme, value: string): string {
+  const [, both] = /^light-dark\((.*)\)$/.exec(value) ?? [];
+  if (!both) return value;
+  // The comma that is in no parentheses of its own.
+  const parts = both.split(/, (?![^()]*(?:\([^()]*\)[^()]*)*\))/);
+  assert.equal(parts.length, 2, `two colors in "${value}"`);
+  return parts[theme === 'light' ? 0 : 1]!;
+}
 /** What a person can choose as the color of the app, and as what is behind everything. */
 const mains = [...values]
   .filter(([name]) => name.startsWith('choice-'))
@@ -267,7 +282,7 @@ const backgrounds = [
 ].map(([, name, rule]) => ({
   name: name!,
   values: [...rule!.matchAll(/--([\w-]+): ([^;]+);/g)].map(
-    ([, name, value]) => [name!, value!] as const,
+    ([, name, value]) => [name!, inLine(value!)] as const,
   ),
 }));
 
@@ -315,8 +330,14 @@ const fromOklab = (lab: number[]): number[] =>
 
 /** Red, green and blue, and how much of what is behind they hide. */
 type Color = [number, number, number, number];
-/** The colors that were worked out for one color of the app over one background. */
-type Colors = Map<string, Color>;
+/** The colors that were worked out for one color of the app over one background, in one theme. */
+class Colors extends Map<string, Color> {
+  readonly theme: Theme;
+  constructor(theme: Theme) {
+    super();
+    this.theme = theme;
+  }
+}
 const opaque = ([red, green, blue]: number[]): Color => [
   red!,
   green!,
@@ -325,7 +346,8 @@ const opaque = ([red, green, blue]: number[]): Color => [
 ];
 
 /** What the browser makes of a value of the theme. It knows only what the theme uses. */
-function colorOf(value: string, known: Colors): Color {
+function colorOf(ofBoth: string, known: Colors): Color {
+  const value = of(known.theme, ofBoth);
   const [, name] = /^var\(--([\w-]+)\)$/.exec(value) ?? [];
   if (name) {
     const before = known.get(name);
@@ -352,20 +374,23 @@ function colorOf(value: string, known: Colors): Color {
     const mixed = from!.map((of, at) => of * part + to![at]! * (1 - part));
     return opaque(space === 'srgb' ? mixed : fromOklab(mixed));
   }
-  const lch =
-    /^oklch\(from var\(--main\) (max\(l, )?([\d.]+)\)? (?:c|calc\(c \* ([\d.]+)\)) h\)$/.exec(
-      value,
-    );
-  assert.ok(lch, `the test does not know the color "${value}"`);
-  const [, least, lightness, chroma = 1] = lch;
+  const [, lightness, chroma] =
+    /^oklch\(from var\(--main\) (.+) (c|calc\(.+\)) h\)$/.exec(value) ?? [];
+  assert.ok(lightness, `the test does not know the color "${value}"`);
   const [l, a, b] = toOklab(colorOf('var(--main)', known).slice(0, 3));
-  return opaque(
-    fromOklab([
-      least ? Math.max(l!, Number(lightness)) : Number(lightness),
-      a! * Number(chroma),
-      b! * Number(chroma),
-    ]),
-  );
+  const worth = (sum: string, c: number): number =>
+    runInNewContext(sum, {
+      l,
+      c,
+      min: Math.min,
+      max: Math.max,
+      calc: Number,
+      clamp: (least: number, wanted: number, most: number) =>
+        Math.min(most, Math.max(least, wanted)),
+    });
+  // How much of the chroma stays, and so of both of its parts.
+  const kept = worth(chroma!, 1);
+  return opaque(fromOklab([worth(lightness, 1), a! * kept, b! * kept]));
 }
 /** What is seen of these colors, the first one behind the others. */
 const seen = (names: readonly string[], known: Colors): Color =>
@@ -392,7 +417,7 @@ function light(names: readonly string[], known: Colors): number {
   return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
 }
 
-test('every text of the theme can be read on what is behind it, in each color of the app and on each background', () => {
+test('every text can be read on what is behind it, in both themes, in each color of the app and on each background', () => {
   const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
   // With a box in them, such as a quote. That of an agent has the color of what is behind it.
   const bubbles = [
@@ -438,11 +463,12 @@ test('every text of the theme can be read on what is behind it, in each color of
     ...['pdf', 'text', 'sheet', 'slides', 'archive', 'image', 'other'].map(
       (kind): [string[], string[]] => [[`kind-${kind}`], ['on-kind']],
     ),
-    // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
-    [
-      ['#ffffff', 'over-photo'],
+    // The lightest photo and the darkest. What `found` lights for a moment is not here: it passes
+    // by itself.
+    ...['#ffffff', '#000000'].map((photo): [string[], string[]] => [
+      [photo, 'over-photo'],
       ['text', 'message-soft', 'read', 'waiting'],
-    ],
+    ]),
     ...people.map((text): [string[], string[]] => [
       [text.replace('-text', '')],
       [text],
@@ -452,13 +478,17 @@ test('every text of the theme can be read on what is behind it, in each color of
   pairs.push(
     ...bubbles.map(([bubble]): [string[], string[]] => [[bubble!], ['wave']]),
   );
-  const faint = backgrounds.flatMap((background) =>
+  const looks = themes.flatMap((theme) =>
+    backgrounds.map((background) => ({ theme, background })),
+  );
+  const faint = looks.flatMap(({ theme, background }) =>
     mains.flatMap(([main, color]) => {
-      const known: Colors = new Map(
-        [...background.values, ['main', color] as const].map(
-          ([name, value]) => [name, colorOf(value, new Map())],
-        ),
-      );
+      const known = new Colors(theme);
+      for (const [name, value] of [
+        ...background.values,
+        ['main', color] as const,
+      ])
+        known.set(name, colorOf(value, new Colors(theme)));
       return pairs.flatMap(([behind, texts]) =>
         texts.flatMap((text) => {
           const [low, high] = [
@@ -469,7 +499,7 @@ test('every text of the theme can be read on what is behind it, in each color of
           // WCAG AA for text of a normal size, and for what is drawn.
           return contrast < (text === 'wave' ? 3 : 4.5)
             ? [
-                `${main} on ${background.name}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
+                `${theme}, ${main} on ${background.name}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
               ]
             : [];
         }),
@@ -544,17 +574,19 @@ test('the emoji come from the fonts of the app before any of the system', () => 
 
 test('the window has the color of the theme before anything is drawn', () => {
   const [window] = json('src-tauri/tauri.conf.json').app.windows;
-  assert.equal(window.backgroundColor, values.get('background'));
+  // The Rust side gives it another before it shows, when another was chosen.
+  assert.equal(window.backgroundColor, of('dark', values.get('background')!));
   const rust = readFileSync('crates/bridge/src/preferences.rs', 'utf8');
   assert.deepEqual(
-    [
-      ...rust.matchAll(
-        /Self::(\w+) => \[0x([\da-f]{2}), 0x([\da-f]{2}), 0x([\da-f]{2})\]/g,
-      ),
-    ].map(([, name, ...parts]) => [name!.toLowerCase(), `#${parts.join('')}`]),
-    backgrounds.map(({ name, values }) => [
-      name,
-      new Map(values).get('background'),
-    ]),
+    [...rust.matchAll(/Self::(\w+) => \[\[([^\]]*)\], \[([^\]]*)\]\]/g)].map(
+      ([, name, ...both]) => [
+        name!.toLowerCase(),
+        ...both.map((parts) => `#${parts.replace(/0x|, /g, '')}`),
+      ],
+    ),
+    backgrounds.map(({ name, values }) => {
+      const both = new Map(values).get('background')!;
+      return [name, ...themes.map((theme) => of(theme, both))];
+    }),
   );
 });

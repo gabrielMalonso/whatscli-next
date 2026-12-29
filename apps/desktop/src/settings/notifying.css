@@ -51,7 +51,7 @@
     height: calc(var(--control) + 0.75 * var(--space));
     margin: var(--space) 0 calc(var(--space) * 0.75);
     border-radius: var(--radius-medium);
-    background: var(--surface);
+    background: var(--band);
     overflow: clip;
     touch-action: none;
     user-select: none;

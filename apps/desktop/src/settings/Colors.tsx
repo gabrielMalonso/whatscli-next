@@ -17,16 +17,16 @@ const colors: readonly [Color, string][] = [
   ['sky', 'Céu'],
   ['cyan', 'Ciano'],
   ['turquoise', 'Turquesa'],
-  ['white', 'Branco'],
+  ['white', 'Neutro'],
 ];
 
 const backgrounds: readonly [Background, string][] = [
-  ['black', 'Preto'],
-  ['coal', 'Carvão'],
+  ['black', 'Puro'],
+  ['coal', 'Cinza'],
   ['plum', 'Ameixa'],
   ['ocean', 'Oceano'],
   ['forest', 'Floresta'],
-  ['ember', 'Brasa'],
+  ['ember', 'Terra'],
   ['iris', 'Íris'],
 ];
 
