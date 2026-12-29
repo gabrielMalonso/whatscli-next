@@ -61,6 +61,8 @@ It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arqui
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
 | Esc                     | In the text box: cancel the answer                         |
 
+An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
+
 In a narrow window the list and the conversation take turns on screen.
 
 ### The search window
