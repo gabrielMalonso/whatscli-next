@@ -2,9 +2,9 @@ import { dragWindow, zoomWindow } from './bridge.ts';
 
 /** Where nothing is but the window itself. */
 const bare =
-  '#root, .layout, .accounts, .place, .reading-pane, .settings, .options';
+  '#root, .layout, .accounts, .place, .reading-pane, .settings, .options, .agents';
 const bars =
-  '.list > header, .conversation > header, .panel > header, .settings header, .viewer > header';
+  '.list > header, .conversation > header, .panel > header, .settings header, .agents > header, .viewer > header';
 /** What the mouse does something else with, in those bars. */
 const taken = 'button, input, .conversation > header :is(h2, .detail)';
 const isBar = ({ target }: MouseEvent): boolean =>

@@ -432,6 +432,11 @@ export type PreferenceValues = {
   emojiReacted: readonly string[];
   /** Those that the person put in the menu of a message, in their order. */
   emojiOwn: readonly string[];
+  /**
+   * The sends of agents that nobody confirmed and that the person went to see, for the days that
+   * they ask for them: the ID of each message, which is random, and when it was sent.
+   */
+  agentsSeen: Readonly<Record<string, number>>;
   /** The skins last chosen for an emoji, by the one without them: `1` to `5`, one or two. */
   emojiTones: Readonly<Record<string, string>>;
 };
