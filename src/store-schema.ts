@@ -23,12 +23,14 @@ const NOTE_MEDIA = `
     CREATE TRIGGER IF NOT EXISTS media_noted_insert
       AFTER INSERT ON messages WHEN instr(new.json,'"mediaKey"')
       BEGIN ${noteNew} END;
-    CREATE TRIGGER IF NOT EXISTS media_noted_update
+    DROP TRIGGER IF EXISTS media_noted_update;
+    CREATE TRIGGER IF NOT EXISTS media_changed
       AFTER UPDATE OF json ON messages WHEN instr(new.json,'"mediaKey"') AND
         ${mediaIdentity('new')} IS NOT ${mediaIdentity('old')}
       BEGIN
         ${noteNew}
-        UPDATE media_messages SET state='new',next_at=0,attempts=0,bad_content=0 WHERE message_rowid=new.rowid;
+        UPDATE media_messages SET state='new',next_at=0,attempts=0,bad_content=0
+          WHERE message_rowid=new.rowid AND state<>'deleted';
       END;`;
 
 /** Schema v1: SDK bodies and private audit stay outside the narrow search table. */

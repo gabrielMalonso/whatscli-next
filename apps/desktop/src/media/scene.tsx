@@ -33,6 +33,9 @@ type Scene = {
   messages: () => readonly Message[];
   /** Opens a photo or a document over the window. */
   open: (message: Message) => void;
+  /** Asks for the key of Groq, or offers to change the one there is. */
+  askKey: (known: 'missing' | 'kept') => void;
+  copy: (text: string) => void;
 };
 export const SceneContext = createContext<Scene | null>(null);
 export const useScene = (): Scene => useContext(SceneContext)!;

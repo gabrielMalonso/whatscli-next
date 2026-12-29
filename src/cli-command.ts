@@ -43,8 +43,12 @@ export function commandOf(
   };
   switch (action) {
     case 'backup':
-      only('out');
-      command = { command: action, path: resolve(required(values.out, 'out')) };
+      only('out', 'with-media');
+      command = {
+        command: action,
+        path: resolve(required(values.out, 'out')),
+        ...(values['with-media'] ? { withMedia: true } : {}),
+      };
       break;
     case 'status':
     case 'stop':
@@ -71,12 +75,27 @@ export function commandOf(
         );
       break;
     case 'media': {
-      only();
       const wanted = positionals[1];
+      if (wanted === 'delete-all') {
+        only('confirm-files');
+        const files = values['confirm-files'];
+        if (files === undefined || !/^\d{1,15}$/.test(files))
+          throw new CommandError(
+            'INVALID_ARGUMENT',
+            'media delete-all requires --confirm-files with the number of files in media status, confirmed by the person; nothing was deleted',
+          );
+        command = {
+          command: action,
+          action: wanted,
+          confirmFiles: Number(files),
+        };
+        break;
+      }
+      only();
       if (wanted !== 'status' && wanted !== 'on' && wanted !== 'off')
         throw new CommandError(
           'INVALID_ARGUMENT',
-          'Use media status, media on or media off',
+          'Use media status, media on, media off or media delete-all',
         );
       command = { command: action, action: wanted };
       break;
