@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
-import { chooseAccount, openChat, seesLast } from './support/conversation.ts';
+import {
+  chooseAccount,
+  inConversation,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -134,6 +139,7 @@ scenario(
     await chooseAccount(page, 'Todas as contas');
     // Each account has a chat of that name.
     await page.click('option', club);
+    await inConversation(page, 'Clube do Balão');
     await seesLast(page, 'Baronesa Abacate fixou uma mensagem.');
     assert.deepEqual([account.actions, other.actions], [[], []]);
   },
