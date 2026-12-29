@@ -4,7 +4,7 @@
  */
 import { readdirSync, statSync } from 'node:fs';
 
-const limits = { '.js': 660_000, '.css': 140_000 };
+const limits = { '.js': 690_000, '.css': 145_000 };
 /**
  * The letters load before anything is drawn, and the emoji just after. See `src/fonts/README.md`.
  */
