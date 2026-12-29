@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
-import { Accounts } from './accounts.ts';
+import { Accounts, allInWords, nameIn } from './accounts.ts';
+import type { AccountView } from './accounts.ts';
 import type { AccountState } from './bridge.ts';
 
 const state = (
@@ -81,4 +82,41 @@ test('a lost account shows no count, even from a late answer', async () => {
   asked[0]!.answer(chats(9));
   await settle();
   assert.deepEqual(counts(), [null]);
+});
+
+test('all accounts say which is not counted, which can be late, and which of two names', () => {
+  const view = (
+    account: string,
+    name: string,
+    online: boolean | null,
+    count: number | null,
+  ): AccountView => ({
+    account,
+    name,
+    host: null,
+    status: online === null ? 'offline' : 'connected',
+    online,
+    reason: null,
+    command: null,
+    unread: count === null ? null : { count, more: false },
+  });
+  const [shop, other] = [
+    view('12025550100', 'Loja', true, 2),
+    view('12025550150', 'Oficina', false, 5),
+  ];
+  // Without WhatsApp, its runtime still says what it has.
+  assert.equal(
+    allInWords([shop, other]),
+    'Todas as contas, 7 conversas não lidas, talvez faltem novas de Oficina',
+  );
+  const twin = view('12025550199', 'Loja', null, null);
+  assert.equal(nameIn([shop, other], shop), 'Loja');
+  assert.equal(
+    allInWords([shop, twin]),
+    'Todas as contas, 2+ conversas não lidas, sem contar Loja (+1 202 555-0199)',
+  );
+  assert.equal(
+    allInWords([view('1', 'Loja', true, 0), view('2', 'Oficina', true, 0)]),
+    'Todas as contas',
+  );
 });

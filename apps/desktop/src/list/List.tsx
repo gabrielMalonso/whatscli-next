@@ -219,14 +219,14 @@ export function List({
   const [first, end] = between(layout, top - step, top + height + 2 * step);
   const { active, opened } = model;
   const unread = unreadIn(parts.map(({ account }) => account));
-  const problems = parts.flatMap(({ account, model: { problem } }) =>
+  const problems = parts.flatMap(({ account, called, model: { problem } }) =>
     !problem
       ? []
       : !several
         ? [problem]
         : // Otherwise it is among the missing ones.
           account.status === 'connected'
-          ? [`${account.name}: ${problem}`]
+          ? [`${called}: ${problem}`]
           : [],
   );
   const activeId =
@@ -422,7 +422,7 @@ function Missing({ parts }: { parts: readonly Part[] }) {
     <p className="notice" role="status">
       {parts.length > 1
         ? `${missing
-            .map(({ account }) => `${account.name}: ${describe(account)[0]}.`)
+            .map(({ account, called }) => `${called}: ${describe(account)[0]}.`)
             .join(
               ' ',
             )} Pode faltar conversa ${missing.length > 1 ? 'dessas contas' : 'dessa conta'}, e os números podem estar incompletos.`

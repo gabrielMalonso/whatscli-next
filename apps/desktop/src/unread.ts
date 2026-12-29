@@ -8,6 +8,11 @@ export type Unread = { count: number; more: boolean };
 export const unreadText = ({ count, more }: Unread): string =>
   `${count}${more ? '+' : ''}`;
 
+export function unreadInWords(unread: Unread): string {
+  const count = unreadText(unread);
+  return count === '1' ? '1 conversa não lida' : `${count} conversas não lidas`;
+}
+
 /** Of several accounts. Those that do not say theirs can have others. */
 export const unreadIn = (
   accounts: readonly { unread: Unread | null }[],

@@ -303,8 +303,9 @@ export class History {
 }
 
 /**
- * The chat open in each account, kept with its place while another account is on screen. The list
- * of all accounts has its own, so that what is opened there changes no place here.
+ * The chat open in each account, kept with its place while another account is on screen, and the
+ * one open in the list of all, which lets go of none of the others. A chat open in both is one,
+ * with one place: two would know different things about it.
  */
 export class Histories {
   private readonly open = new Map<string, History>();
@@ -316,11 +317,10 @@ export class Histories {
 
   /** Another chat is another history: what the last one loaded is let go. */
   of(people: People, account: string, jid: string, inAll = false): History {
-    const place = `${account}${inAll ? ' in all' : ''}`;
-    const known = this.open.get(place);
-    if (known?.covers(account, jid)) return known;
-    const history = new History(this.call, people, account, jid);
-    this.open.set(place, history);
+    const history =
+      [...this.open.values()].find((open) => open.covers(account, jid)) ??
+      new History(this.call, people, account, jid);
+    this.open.set(inAll ? 'all' : account, history);
     return history;
   }
 }

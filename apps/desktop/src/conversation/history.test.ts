@@ -271,13 +271,17 @@ test('each account keeps its open chat, and a message is sought once', async () 
   await settled();
   assert.equal(history.snapshot().messages[0]!.id, 'm250');
   assert.equal(history.snapshot().target, null);
-  // Not a chat that is opened in the list of all accounts, which keeps its own.
-  const inAll = histories.of(people, '1', '12025550102@s.whatsapp.net', true);
+  // In the list of all it is the same one, and opening others there lets go of none here.
+  const [second, third] = ['102', '103'].map(
+    (end) => `12025550${end}@s.whatsapp.net`,
+  ) as [string, string];
+  assert.equal(histories.of(people, '1', jid, true), history);
+  const inAll = histories.of(people, '1', second, true);
+  assert.equal(histories.of(people, '1', second, true), inAll);
+  histories.of(people, '2', third, true);
   assert.equal(histories.of(people, '1', jid), history);
-  assert.equal(
-    histories.of(people, '1', '12025550102@s.whatsapp.net', true),
-    inAll,
-  );
+  // There, one chat is open at a time, whichever account it is in.
+  assert.notEqual(histories.of(people, '1', second, true), inAll);
   // Another chat takes its place.
   const other = histories.of(people, '1', '12025550102@s.whatsapp.net');
   assert.notEqual(other, history);

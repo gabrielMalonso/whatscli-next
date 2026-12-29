@@ -9,6 +9,7 @@ import {
 import { flushSync } from 'react-dom';
 import { describe, initialsOf, partOf, tileOf } from './account.tsx';
 import type { Part } from './account.tsx';
+import { allInWords, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Doing, Doings } from './actions/doing.ts';
 import type { Closing } from './closing.ts';
@@ -21,23 +22,14 @@ import type { AllChats } from './list/all.ts';
 import type { ListModel, Lists } from './list/model.ts';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
-import { unreadIn, unreadText } from './unread.ts';
-import type { Unread } from './unread.ts';
+import { unreadIn, unreadInWords, unreadText } from './unread.ts';
 
 /** How many chats are unread, in the mark and in words. Nothing at zero. */
 function countOf({ status, unread }: AccountView): [string, string] | null {
   if (status !== 'connected' || unread?.count === 0) return null;
   // A connected account's count can still not be known.
   if (!unread) return ['?', 'conversas não lidas: não se sabe'];
-  return inWords(unread);
-}
-
-function inWords(unread: Unread): [string, string] {
-  const count = unreadText(unread);
-  return [
-    count,
-    count === '1' ? '1 conversa não lida' : `${count} conversas não lidas`,
-  ];
+  return [unreadText(unread), unreadInWords(unread)];
 }
 
 /** Every account in one list. Its count is only of those that say theirs. */
@@ -51,31 +43,19 @@ function Everything({
   onChoose: () => void;
 }) {
   const unread = unreadIn(views);
-  const count = unread.count ? inWords(unread) : null;
-  const names = (which: (view: AccountView) => boolean) =>
-    views
-      .filter(which)
-      .map(({ name }) => name)
-      .join(', ');
-  const uncounted = names(({ unread }) => !unread);
-  const late = names(({ unread, online }) => !!unread && !online);
-  const words = [
-    'Todas as contas',
-    count?.[1],
-    uncounted && `sem contar ${uncounted}`,
-    late && `talvez faltem novas de ${late}`,
-  ];
   return (
     <button
       type="button"
       className="account"
-      title={words.filter(Boolean).join(', ')}
+      title={allInWords(views)}
       aria-current={current}
       onClick={onChoose}
     >
       <span className="tile account-all" aria-hidden="true">
         <Icon name="all" />
-        {count && <span className="unread">{count[0]}</span>}
+        {unread.count > 0 && (
+          <span className="unread">{unreadText(unread)}</span>
+        )}
       </span>
     </button>
   );
@@ -84,11 +64,13 @@ function Everything({
 /** One account in the bar: its initials. All the rest is in its name and in the hint. */
 function Account({
   account,
+  called,
   index,
   current,
   onChoose,
 }: {
   account: AccountView;
+  called: string;
   /** Its place in the accounts file, which gives its color. */
   index: number;
   current: boolean;
@@ -96,7 +78,7 @@ function Account({
 }) {
   const [state, tone, sign] = describe(account);
   const count = countOf(account);
-  const words = [account.name, state, count?.[1]].filter(Boolean).join(', ');
+  const words = [called, state, count?.[1]].filter(Boolean).join(', ');
   return (
     <button
       type="button"
@@ -256,11 +238,11 @@ function Chats({
         )}
       </main>
       <div className="words">
-        {parts.map(({ account, doing }) => (
+        {parts.map(({ account, called, doing }) => (
           <LastWords
             key={account.account}
             doing={doing}
-            name={parts.length > 1 ? account.name : null}
+            name={parts.length > 1 ? called : null}
           />
         ))}
       </div>
@@ -325,7 +307,7 @@ export function App({
   const partFor = (account: AccountView): Part => ({
     account,
     index: views.indexOf(account),
-    alike: views.some((view) => view !== account && view.name === account.name),
+    called: nameIn(views, account),
     model: everything?.of(account.account) ?? lists.of(account.account),
     writing: writings.of(account.account),
     doing: doings.of(account.account),
@@ -346,6 +328,7 @@ export function App({
           <Account
             key={view.account}
             account={view}
+            called={nameIn(views, view)}
             index={index}
             current={!all && view === current}
             onChoose={() => choices.choose(view.account)}

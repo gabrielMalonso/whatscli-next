@@ -1,9 +1,39 @@
 import type { AccountState, BridgeEvent, Call } from './bridge.ts';
-import { countUnread, unreadQuery } from './unread.ts';
+import { formatPhone } from './list/text.ts';
+import { countUnread, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
 import type { Unread } from './unread.ts';
 
 /** What the interface shows of an account. `unread` is null while it is not known. */
 export type AccountView = AccountState & { unread: Unread | null };
+
+/** Its name, and its number too when another account has the same one. */
+export const nameIn = (
+  views: readonly AccountView[],
+  { account, name }: AccountView,
+): string =>
+  views.some((view) => view.account !== account && view.name === name)
+    ? `${name} (${formatPhone(`+${account}`)})`
+    : name;
+
+/** What the button of all accounts says: how many are unread, and which accounts that misses. */
+export function allInWords(views: readonly AccountView[]): string {
+  const unread = unreadIn(views);
+  const names = (which: (view: AccountView) => boolean) =>
+    views
+      .filter(which)
+      .map((view) => nameIn(views, view))
+      .join(', ');
+  const uncounted = names(({ unread }) => !unread);
+  const late = names(({ unread, online }) => !!unread && !online);
+  return [
+    'Todas as contas',
+    unread.count > 0 && unreadInWords(unread),
+    uncounted && `sem contar ${uncounted}`,
+    late && `talvez faltem novas de ${late}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
 
 /**
  * Every account and its unread count, kept apart by account. It reads again only when the
