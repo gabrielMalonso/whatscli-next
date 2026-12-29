@@ -7,6 +7,8 @@
 }
 
 .conversation {
+  position: relative;
+
   .photo .over {
     position: absolute;
     inset: 0;
@@ -39,7 +41,9 @@
   .dropping {
     z-index: 2;
     display: grid;
-    grid-area: 1 / 1 / -1;
+    /* In the grid, it would push the rows out of their places. */
+    position: absolute;
+    inset: 0;
     place-items: center;
     margin: var(--space);
     border: var(--ring) dashed var(--good);
