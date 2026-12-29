@@ -86,6 +86,8 @@ export type ReadCommand =
   | { command: 'pinned-messages'; jid: string }
   /** At once what the runtime has; it asks WhatsApp for the others. An older one refuses it. */
   | { command: 'profile-pictures'; jids: string[] }
+  /** Asks WhatsApp about one number, on a click: a first message only goes to one it confirms. */
+  | { command: 'resolve'; phone: string }
   | { command: 'request'; key: string };
 
 /** How long a message stays pinned. */

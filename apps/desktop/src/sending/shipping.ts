@@ -51,12 +51,13 @@ type Answered = { message: Message; selector: Selector | null } | null;
 
 /** Why what waits in a chat cannot leave now, or null. */
 export const whyNotNow = (
-  moved: boolean,
+  /** The two addresses of a person were one chat, and are not any more. */
+  separated: boolean,
   online: boolean,
   quote: Answered,
   stays: string,
 ): string | null =>
-  moved
+  separated
     ? 'Os endereços desta pessoa mudaram. Confira para quem é e envie de novo.'
     : !online
       ? `Sem conexão com o WhatsApp. ${stays}`
@@ -254,7 +255,7 @@ export class Shipping {
     // First, because it is said only once.
     const problem =
       whyNotNow(
-        tray.joined !== joined,
+        tray.joined && !joined,
         online,
         quote,
         'Os arquivos continuam aqui.',

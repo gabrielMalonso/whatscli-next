@@ -1,0 +1,286 @@
+import assert from 'node:assert/strict';
+import {
+  draft,
+  findChat,
+  inConversation,
+  lastRow,
+  wordsOf,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
+import { choose } from './support/files.ts';
+import { giveMicrophone } from './support/microphone.ts';
+import type { Page } from './support/page.ts';
+import { scenario } from './support/scenario.ts';
+import { until } from './support/until.ts';
+
+const group = 'Clube do Balão';
+/** She writes in the group, and has no chat with the account. */
+const violeta = '~Violeta do Trampolim';
+const number = '12025550125@s.whatsapp.net';
+
+const closed = (page: Page) => page.gone('dialog', /./);
+/** The last message is this one, and arrived. */
+const delivered = (page: Page, words: string) =>
+  until(`${words} to be delivered`, async () => {
+    const row = await lastRow(page);
+    return row?.text.includes(words) && row.tick === 'Entregue';
+  });
+const focused = (page: Page): Promise<string | null> =>
+  page.run(() => document.activeElement?.textContent ?? null);
+
+scenario(
+  'the name and the picture of who wrote open who it is, and nobody is asked for by that',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.order('says lid9 Alguem tem uma escada?');
+    await account.order('says 125 Tenho uma, de tres metros.');
+    const page = await world.open();
+    await page.resize(1300, 800);
+    await openChat(page, group);
+    await seesLast(page, 'Tenho uma');
+    await page.click('button', violeta);
+    let card = await page.find('dialog', violeta);
+    await page.see('+1 202 555-0125', card);
+    await page.find('button', 'Conversar', card);
+    // The same click closes it, and so do Esc, another place and a scroll.
+    await page.click('button', violeta);
+    await closed(page);
+    await page.click('button', `Foto de ${violeta}`);
+    await page.find('dialog', violeta);
+    await page.press('Escape');
+    await closed(page);
+    await page.click('button', violeta);
+    await page.find('dialog', violeta);
+    await page.click('textbox', 'Mensagem');
+    await closed(page);
+    await page.click('button', violeta);
+    await page.find('dialog', violeta);
+    await page.wheel((await page.find('region', 'Mensagens'))!, -50);
+    await closed(page);
+    await page.wheel((await page.find('region', 'Mensagens'))!, 50);
+    // To drag over the name selects it.
+    await page.dragOut(await page.find('button', violeta));
+    assert.match(
+      await page.run(() => String(getSelection())),
+      /[a-z]/,
+      'some of the name is selected',
+    );
+    assert.deepEqual(await page.all('dialog', violeta), []);
+    await page.click('textbox', 'Mensagem');
+
+    // With the keyboard: back to the name, and what is typed goes to the text box.
+    await page.run(
+      (name) => {
+        (name as unknown as HTMLElement).focus();
+      },
+      await page.find('button', violeta),
+    );
+    await page.press('Enter');
+    await page.find('dialog', violeta);
+    await page.press('Tab');
+    assert.equal((await focused(page))?.trim(), 'Conversar');
+    await page.press('Escape');
+    await closed(page);
+    assert.equal(await focused(page), violeta);
+    await page.type('oi');
+    assert.equal(await draft(page), 'oi');
+
+    // Nobody knows the number of a LID, so there is nowhere to begin.
+    await page.click('button', 'Contato sem nome');
+    card = await page.find('dialog', 'Contato sem nome');
+    await page.see('Número desconhecido', card);
+    assert.deepEqual(await page.all('button', 'Conversar', card), []);
+    await page.click('button', 'Dados do contato', card);
+    const panel = await page.find('region', 'Dados do contato');
+    await page.see('Número desconhecido', panel);
+    assert.deepEqual(await page.all('button', 'Voltar', panel), []);
+    await page.press('Escape');
+    await page.gone('region', 'Dados do contato');
+    await page.type('!');
+    assert.equal(await draft(page), 'oi!');
+    // Nobody was asked for, and nothing was done.
+    assert.deepEqual(account.actions, []);
+  },
+);
+
+scenario(
+  'a new chat is only there once something is sent, goes to the number, and stays one as the answer comes',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.order('says 125 Tenho uma escada.');
+    const page = await world.open();
+    await page.resize(1300, 800);
+    await openChat(page, group);
+    await seesLast(page, 'Tenho uma');
+    const begin = async () => {
+      await page.click('button', violeta);
+      await page.click('button', 'Conversar');
+      await page.find('region', violeta);
+      await page.see('Diga oi');
+    };
+    await begin();
+    assert.deepEqual(
+      account.actions.map(({ command, phone }) => [command, phone]),
+      [['resolve', '+12025550125']],
+    );
+    // To leave without a word leaves nothing.
+    await openChat(page, group);
+    assert.deepEqual(await page.all('option', new RegExp(violeta)), []);
+    await begin();
+    await page.type('Me empresta a escada?');
+    await page.press('Enter');
+    await seesLast(page, 'Me empresta a escada?');
+    // It is the open one in the list too.
+    const isOpen = async () =>
+      page.run(
+        (row) => (row as unknown as HTMLElement).ariaSelected === 'true',
+        await findChat(page, new RegExp(`^${violeta}`)),
+      );
+    await until('its row, open', isOpen);
+    // Before any answer, what was sent can be corrected and has a reaction.
+    await delivered(page, 'Me empresta a escada?');
+    await page.rightClick(await wordsOf(page, 'Me empresta a escada?'));
+    await page.click('menuitem', 'Editar');
+    await page.find('dialog', 'Editar mensagem');
+    await page.type(' Hoje');
+    await page.press('Enter');
+    await seesLast(page, 'Me empresta a escada? Hoje');
+    await page.rightClick(await wordsOf(page, 'Me empresta a escada?'));
+    await page.click('menuitemradio', 'Reagir com 👍');
+    await until('the reaction', () => page.sees('👍'));
+
+    // One's own message is answered there too.
+    await page.rightClick(await wordsOf(page, 'Me empresta a escada?'));
+    await page.click('menuitem', 'Responder');
+    await page.type('Ou depois');
+    await page.press('Enter');
+    await delivered(page, 'Ou depois');
+
+    // The answer comes under the LID, and is of the same chat, which is read.
+    await account.receive('Violeta', 'Claro, passa aqui');
+    await seesLast(page, 'Claro, passa aqui');
+    await until('one row, open', isOpen);
+    await until('its mark', () => account.seen.length > 0);
+    await page.type('valeu');
+    await page.press('Enter');
+    await seesLast(page, 'valeu');
+    // What was left there before an answer is still there after it.
+    await page.type('Passo de ');
+    await openChat(page, group);
+    await account.receive('Violeta', 'Combinado');
+    await openChat(page, violeta);
+    await seesLast(page, 'Combinado');
+    await until('the draft', async () => (await draft(page)) === 'Passo de ');
+    // Everything went to the number, and nothing to a LID that took nothing.
+    assert.deepEqual(
+      account.actions.map(({ command, jid }) => [command, jid]),
+      [
+        ['resolve', undefined],
+        ['resolve', undefined],
+        ['send', number],
+        ['edit', number],
+        ['react', number],
+        ['send', number],
+        ['send', number],
+      ],
+    );
+  },
+  { actions: ['resolve', 'send', 'edit', 'react'] },
+);
+
+scenario(
+  'a file or a voice message can be the first one',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.order('says 125 Tenho uma escada.');
+    const page = await world.open();
+    await openChat(page, group);
+    await seesLast(page, 'Tenho uma');
+    await page.click('button', violeta);
+    await page.click('button', 'Conversar');
+    await page.find('region', violeta);
+    await choose(page, 'Escolher: Documento', ['mapa.txt']);
+    await page.click('button', 'Enviar');
+    await delivered(page, 'mapa');
+    await account.receive('Violeta', 'Recebi o mapa');
+    await seesLast(page, 'Recebi o mapa');
+
+    await openChat(page, group);
+    await page.click('button', group);
+    await page.click('button', '+1 202 555-0124');
+    await page.click('button', 'Conversar');
+    await page.find('region', '+1 202 555-0124');
+    await giveMicrophone(page);
+    await page.click('button', 'Gravar áudio');
+    await page.see('0:01');
+    await page.click('button', 'Enviar');
+    await until('the voice message', async () => {
+      const row = await lastRow(page);
+      return row?.tick === 'Entregue';
+    });
+    assert.deepEqual(
+      account.actions.map(({ command, jid, kind }) => [command, jid, kind]),
+      [
+        ['resolve', undefined, undefined],
+        ['send-media', number, 'document'],
+        ['resolve', undefined, undefined],
+        ['send-media', '12025550124@s.whatsapp.net', 'audio'],
+      ],
+    );
+  },
+  { actions: ['resolve', 'send-media'] },
+);
+
+scenario(
+  'a number that is not confirmed opens nothing, nor does an answer that comes late',
+  async (world) => {
+    const [account] = world.accounts;
+    await account.order('says 125 Tenho uma escada.');
+    const page = await world.open();
+    await page.resize(480, 640);
+    await openChat(page, group);
+    await seesLast(page, 'Tenho uma');
+    await account.order('refuse');
+    await page.click('button', violeta);
+    await page.click('button', 'Conversar');
+    await page.see('O WhatsApp não confirmou este número.');
+    await account.order('offline');
+    await page.see('sem conexão com o WhatsApp');
+    await page.click('button', 'Conversar');
+    await page.see('Sem conexão com o WhatsApp.');
+    assert.equal(account.actions.length, 1);
+    await account.order('online');
+    await account.order('older');
+    await until('the connection', async () =>
+      page.sees('sem conexão com o WhatsApp').then((is) => !is),
+    ).catch(() => {});
+    await page.press('Escape');
+    await page.click('button', violeta);
+    await page.click('button', 'Conversar');
+    await page.see('Atualize o runtime desta conta.');
+    await page.press('Escape');
+
+    // Closed before the answer.
+    await account.order('normal');
+    const release = account.holdAnswersTo('resolve');
+    await page.click('button', violeta);
+    await page.click('button', 'Conversar');
+    await until('the question', () => account.actions.length === 3);
+    await page.press('Escape');
+    await closed(page);
+    release();
+    await until('the answer', () => account.pending.length === 0);
+    await page.drawn();
+    await inConversation(page, group);
+    // The member's panel starts one in the same way.
+    await page.click('button', group);
+    await page.click('button', '+1 202 555-0124');
+    await page.click('button', 'Conversar');
+    await page.find('region', '+1 202 555-0124');
+    await page.type('Oi');
+    assert.equal(await draft(page), 'Oi');
+    assert.equal(account.actions.length, 4);
+  },
+  { actions: ['resolve'] },
+);

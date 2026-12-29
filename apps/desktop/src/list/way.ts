@@ -1,18 +1,20 @@
-import type { Item, Opened } from './model.ts';
+import type { Item } from './model.ts';
+import type { Opened } from './opened.ts';
+import { isOpen } from './opened.ts';
 
 /** Which way the list goes from one chat to another, or `aside` when it does not show both. */
 export type Way = 'down' | 'up' | 'aside';
 
 const placeOf = (
   items: readonly Item[],
-  { account, jid, messageId }: Opened,
+  { account, jids, messageId }: Opened,
 ): number => {
   const at = (test: (item: Item) => boolean) => items.findIndex(test);
   const found = at(
     (item) =>
       item.type === 'found' &&
       item.account === account &&
-      item.found.jid === jid &&
+      jids.includes(item.found.jid) &&
       item.found.brief.id === messageId,
   );
   if (found >= 0) return found;
@@ -20,7 +22,7 @@ const placeOf = (
     (item) =>
       item.type === 'chat' &&
       item.account === account &&
-      item.chat.jids.includes(jid),
+      isOpen(item.chat, { jids }),
   );
 };
 

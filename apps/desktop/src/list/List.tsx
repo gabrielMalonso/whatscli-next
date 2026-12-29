@@ -32,6 +32,7 @@ import { firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
 import { Widths } from './widths.ts';
+import { isOpen } from './opened.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone } from './text.ts';
 import { Tint } from '../tint.tsx';
@@ -385,12 +386,10 @@ export function List({
       : undefined;
   const isOpened = (item: Item) =>
     item.type === 'chat'
-      ? !!opened &&
-        item.account === opened.account &&
-        item.chat.jids.includes(opened.jid)
+      ? item.account === opened?.account && isOpen(item.chat, opened)
       : item.type === 'found' &&
         item.account === opened?.account &&
-        item.found.jid === opened?.jid &&
+        !!opened?.jids.includes(item.found.jid) &&
         item.found.brief.id === opened.messageId;
   /** `others` corrects its place for the headings above it, and `top` is its place in its block. */
   const row = (item: Item, index: number, others: number, top: number) => {

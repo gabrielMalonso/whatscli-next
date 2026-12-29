@@ -1,6 +1,12 @@
 import type { Call } from '../bridge.ts';
 import { record as fields } from '../json.ts';
-import { number, strange, text as string } from '../list/rows.ts';
+import {
+  joinedOf,
+  number,
+  strange,
+  text as string,
+  throughOf,
+} from '../list/rows.ts';
 import {
   kindOf,
   messagesQuery,
@@ -10,7 +16,7 @@ import {
   reuse,
   rows,
 } from './message.ts';
-import type { Message, Quote } from './message.ts';
+import type { Fields, Message, Quote } from './message.ts';
 import type { People } from './people.ts';
 import type { Window } from './window.ts';
 
@@ -65,14 +71,6 @@ export type HistoryView = {
   /** Why the last read failed. Reading again is up to the person or to a change. */
   problem: string | null;
 };
-
-/** A runtime from before joined conversations does not say it. */
-function joinedOf(value: unknown): string[] {
-  const jids = fields(value)?.jids;
-  return Array.isArray(jids)
-    ? jids.filter((jid): jid is string => typeof jid === 'string')
-    : [];
-}
 
 /** The bridge explains its own failures; anything else is an answer nobody expected. */
 const explain = (error: unknown): string =>
@@ -256,7 +254,7 @@ export class History {
     const known = this.view.messages;
     const [first, chat, pins] = await Promise.all([
       this.page(0),
-      this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
+      this.chat(this.jid),
       this.readPins(),
     ]);
     let page: readonly Message[] = first;
@@ -285,6 +283,12 @@ export class History {
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
     }
+    // Before what is on screen, where something can be done to it.
+    if (chat)
+      this.people.reach(
+        [this.jid, ...joinedOf(chat)],
+        await throughOf(this.chat, this.jid, chat),
+      );
     this.pins = pins;
     this.show({
       messages,
@@ -295,10 +299,13 @@ export class History {
         name: string(chat.name),
         archived: chat.archived === true,
         unread: chat.unread === true,
-        joined: joinedOf(chat.joined),
+        joined: joinedOf(chat),
       },
     });
   }
+
+  private readonly chat = async (jid: string): Promise<Fields | null> =>
+    fields(await this.call(this.account, { command: 'chat', jid }));
 
   private async readPins(): Promise<readonly Pin[]> {
     try {

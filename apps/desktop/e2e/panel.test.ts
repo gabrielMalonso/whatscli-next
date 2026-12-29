@@ -57,7 +57,7 @@ scenario(
       'Contato sem nome',
     ]);
 
-    // A member has a chat here, or it says that there is none.
+    // A member has a chat here, or a number for a new one: see contact.test.ts.
     const backToGroup = async () =>
       page.click(
         'button',
@@ -75,8 +75,7 @@ scenario(
     await page.type('0124');
     await page.gone('button', /^Baronesa Abacate Admin/);
     await page.click('button', '+1 202 555-0124');
-    await page.see('Ainda não há conversa com este contato nesta conta.');
-    await page.gone('button', 'Conversar');
+    await page.find('button', 'Conversar');
     await backToGroup();
     // The search is still there, and the keyboard on who was open.
     assert.equal(

@@ -62,10 +62,13 @@ export function useReading({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
     [people, version],
   );
-  // Both addresses of a proven person, and only those the runtime named.
+  // Both addresses of a proven person, and only those the runtime named: a number with nothing of
+  // its own can still have a draft here, from before the person answered under the LID.
   const joined = view.chat?.joined ?? [];
-  const named = (joined.includes(jid) ? joined : [jid]).join(' ');
-  const jids = useMemo(() => named.split(' '), [named]);
+  const named = (
+    joined.includes(jid) ? joined : [jid, people.number(jid) ?? jid]
+  ).join(' ');
+  const jids = useMemo(() => [...new Set(named.split(' '))], [named]);
   const outbox = useSyncExternalStore(writing.subscribe, writing.outbox);
   const shipments = useSyncExternalStore(shipping.subscribe, shipping.outbox);
   const outgoing = useMemo(

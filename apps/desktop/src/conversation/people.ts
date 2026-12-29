@@ -1,8 +1,8 @@
 import { Journal, OldRuntime } from '../agents/journal.ts';
 import { isChange } from '../bridge.ts';
-import type { BridgeEvent, Call } from '../bridge.ts';
+import type { Act, BridgeEvent, Call } from '../bridge.ts';
 import { record as fields } from '../json.ts';
-import { list, readLabels, text as string } from '../list/rows.ts';
+import { list, numberOfLid, readLabels, text as string } from '../list/rows.ts';
 import {
   addressPhone,
   formatPhone,
@@ -12,6 +12,7 @@ import {
   unnamed,
 } from '../list/text.ts';
 import type { Label } from '../list/text.ts';
+import { isLid } from './address.ts';
 import type { Message } from './message.ts';
 
 /** Contacts read at once, so the messages keep their turn at the bridge. */
@@ -82,6 +83,8 @@ export class People {
   private work: Promise<void> | undefined;
   /** Something changed while reading. */
   private again = false;
+
+  private readonly numbers = new Map<string, string>();
 
   constructor(call: Call, account: string) {
     this.call = call;
@@ -173,6 +176,22 @@ export class People {
     const phone = this.people.get(jid)?.phone;
     return phone ? formatPhone(oneLine(phone)) : null;
   }
+
+  /** The address of the number that is proven to be the person of a LID. */
+  number(jid: string): string | null {
+    const person = this.people.get(jid);
+    return numberOfLid(jid, !!person?.paired, person?.phone ?? null);
+  }
+
+  /** The runtime said how the LID of an open chat is reached: see `throughOf`. */
+  reach(jids: readonly string[], through: string | null): void {
+    for (const lid of jids.filter(isLid))
+      if (through) this.numbers.set(lid, through);
+      else this.numbers.delete(lid);
+  }
+
+  /** The address to name for a message of this one: a LID can take nothing by its own yet. */
+  readonly placeOf = (jid: string): string => this.numbers.get(jid) ?? jid;
 
   about(jid: string): string | null {
     const about = this.people.get(jid)?.about;
@@ -340,6 +359,15 @@ export class Everyone {
     this.accounts.set(account, people);
     return people;
   }
+
+  /** Names the address that takes each thing: see `placeOf`. */
+  readonly reached =
+    (act: Act): Act =>
+    (account, command) =>
+      act(account, {
+        ...command,
+        jid: this.of(account).placeOf(command.jid),
+      });
 
   readonly receive = (event: BridgeEvent): void => {
     if (isChange(event)) this.accounts.get(event.account)?.change();

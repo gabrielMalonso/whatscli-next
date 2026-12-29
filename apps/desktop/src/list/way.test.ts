@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Item, Opened } from './model.ts';
+import type { Item } from './model.ts';
+import type { Opened } from './opened.ts';
 import { wayTo } from './way.ts';
 
 const chat = (account: string, ...jids: string[]) =>
@@ -18,7 +19,14 @@ const found = (jid: string, id: string) =>
     found: { jid, brief: { id } },
   }) as unknown as Item;
 const open = (account: string, jid: string, messageId: string | null = null) =>
-  ({ account, jid, messageId, title: '', turn: 1 }) satisfies Opened;
+  ({
+    account,
+    jid,
+    jids: [jid],
+    messageId,
+    title: '',
+    turn: 1,
+  }) satisfies Opened;
 
 test('a chat comes from the side it is at in the list', () => {
   const items = [chat('one', 'a', 'a2'), chat('two', 'a'), chat('one', 'b')];

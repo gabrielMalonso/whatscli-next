@@ -66,6 +66,21 @@ function Tick({ status }: { status: number | null }) {
 
 export type Author = { name: string; tone: number | null };
 
+/** For what is pressed as a button and is not one of HTML, whose words nobody can select. */
+const pressed = (onPress: (event: MouseEvent<HTMLElement>) => void) => ({
+  role: 'button',
+  tabIndex: 0,
+  onClick: (event: MouseEvent<HTMLElement>) => {
+    // The end of a selection is no click. A key has no detail.
+    if (!event.detail || getSelection()?.isCollapsed !== false) onPress(event);
+  },
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    if (!event.repeat) event.currentTarget.click();
+  },
+});
+
 export function QuoteBox({
   quote,
   original,
@@ -98,21 +113,10 @@ export function QuoteBox({
   return (
     <div
       className={`quote ${author.tone === null ? '' : `tone-${author.tone}`}`}
-      // Not a button of HTML, whose words nobody can select.
       {...(onOpen && {
-        role: 'button',
-        tabIndex: 0,
+        // Also for the conversation, which then gives the keyboard to the text box.
+        ...pressed(onOpen),
         'aria-description': 'Ir para a mensagem',
-        onClick: ({ detail }: MouseEvent) => {
-          // The end of a selection is no click. A key has no detail.
-          if (!detail || getSelection()?.isCollapsed !== false) onOpen();
-        },
-        onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          // Also for the conversation, which then gives the keyboard to the text box.
-          if (!event.repeat) event.currentTarget.click();
-        },
       })}
     >
       {thumbnail && <Thumbnail base64={thumbnail} />}
@@ -205,6 +209,8 @@ type RowProps = {
   original: Message | null;
   /** At the top of the chat, for everyone in it. */
   pinned: boolean;
+  /** Opens the card of who wrote it, there. */
+  onAuthor: (jid: string, at: MenuPlace) => void;
   target: boolean;
   onLanded: () => void;
   /** Goes to what a message quotes. */
@@ -266,11 +272,23 @@ export const Row = memo(function Row(props: RowProps) {
       )}
       {day && <h3 className="day">{day}</h3>}
       {author !== null && message?.participant && (
-        <Avatar
-          account={props.account}
-          jid={message.participant}
-          name={props.named}
-        />
+        // Its name does the same, and is there for Tab.
+        <button
+          type="button"
+          className="portrait"
+          tabIndex={-1}
+          aria-label={`Foto de ${author}`}
+          {...opens('dialog')}
+          onClick={({ currentTarget }) =>
+            props.onAuthor(message.participant!, below(currentTarget))
+          }
+        >
+          <Avatar
+            account={props.account}
+            jid={message.participant}
+            name={props.named}
+          />
+        </button>
       )}
       {message ? (
         <div
@@ -281,7 +299,18 @@ export const Row = memo(function Row(props: RowProps) {
           }}
         >
           {author !== null && message.participant && (
-            <div className={`author tone-${hue(message.participant)}`}>
+            <div
+              className={`author tone-${hue(message.participant)}`}
+              {...pressed((event) => {
+                // Who came with the keyboard goes back to the name.
+                if (!event.detail) event.stopPropagation();
+                props.onAuthor(
+                  message.participant!,
+                  below(event.currentTarget),
+                );
+              })}
+              {...opens('dialog')}
+            >
               <bdi className="selectable">{author}</bdi>
             </div>
           )}

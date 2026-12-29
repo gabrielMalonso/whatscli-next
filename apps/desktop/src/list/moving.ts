@@ -5,15 +5,17 @@ type Place = Pick<ListModel, 'items' | 'cursor' | 'opened' | 'searchText'>;
 /** Where the arrows are in a list, else its open chat. */
 export function activeIn({ items, cursor, opened, searchText }: Place): number {
   // A row's own address can change to the person's other one.
-  const at = (key: string) =>
+  const at = (...keys: string[]) =>
     items.findIndex((item) =>
       item.type === 'chat'
-        ? item.chat.jids.some((jid) => chatKey(jid, item.account) === key)
-        : item.key === key,
+        ? item.chat.jids.some((jid) =>
+            keys.includes(chatKey(jid, item.account)),
+          )
+        : keys.includes(item.key),
     );
   const index = cursor === null ? -1 : at(cursor);
   if (index >= 0 || !opened || searchText) return index;
-  return at(chatKey(opened.jid, opened.account));
+  return at(...opened.jids.map((jid) => chatKey(jid, opened.account)));
 }
 
 /** Where that many chats and results from there is, or -1 without any. */
