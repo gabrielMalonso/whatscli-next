@@ -1,0 +1,93 @@
+/* How a photo grows from its bubble, turns to the next and goes back: see grow.ts. */
+
+/* Apart from the photo, which moves while this one only shows. */
+.viewer::backdrop {
+  background: var(--background);
+  animation: motion-show var(--time-photo) ease-out;
+}
+
+.viewer > :not(figure),
+.viewer figure:not([data-moved]) figcaption {
+  animation: motion-show var(--time-photo) ease-in;
+}
+
+.viewer figure[data-moved] {
+  --from: calc(-1 * var(--turn));
+  /* Never nothing between one photo and the next. */
+  --faint: 0.2;
+
+  animation:
+    media-turn var(--time-turn) var(--ease-back),
+    motion-show var(--time-turn) ease-out;
+}
+
+.viewer figure[data-moved='newer'] {
+  --from: var(--turn);
+}
+
+/* Where the small photo is: see grow.ts. */
+.viewer .grows {
+  transform-origin: 0 0;
+  animation: media-grow var(--time-photo) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer .grows {
+    animation: motion-show var(--time-photo);
+  }
+}
+
+/* What a photo that closed leaves for a moment, over the conversation. */
+.photo-leaves {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+
+  > div {
+    height: 100%;
+    background: var(--background);
+    animation: motion-gone var(--time-photo-back) ease-out forwards;
+  }
+
+  > img {
+    position: absolute;
+    transform-origin: 0 0;
+    animation: motion-gone var(--time-gone) ease-out forwards;
+  }
+
+  > .lands {
+    animation: media-land var(--time-photo-back) var(--ease-back) forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-leaves > .lands {
+    animation: motion-gone var(--time-photo-back) forwards;
+  }
+}
+
+@keyframes media-grow {
+  from {
+    transform: var(--there);
+    clip-path: var(--there-cut);
+  }
+
+  to {
+    clip-path: inset(0 round var(--radius-small));
+  }
+}
+
+@keyframes media-land {
+  to {
+    transform: var(--there);
+    clip-path: var(--there-cut);
+  }
+}
+
+@keyframes media-turn {
+  from {
+    transform: translateX(var(--from));
+  }
+}

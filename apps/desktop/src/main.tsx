@@ -38,6 +38,7 @@ import { drawScrollbars } from './scrollbar.ts';
 import { dress, Preferences } from './settings/preferences.ts';
 import './theme.css';
 import './app.css';
+import './motion.css';
 import './list/list.css';
 
 const root = createRoot(document.getElementById('root')!);

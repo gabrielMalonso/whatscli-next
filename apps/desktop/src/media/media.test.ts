@@ -7,6 +7,7 @@ import type { Message } from '../conversation/message.ts';
 import { Files, OpenFiles } from './files.ts';
 import type { Source } from './files.ts';
 import {
+  boxOf,
   duration,
   fileNameOf,
   inPlace,
@@ -22,6 +23,26 @@ import type { Sound } from './player.ts';
 import { Saves } from './saves.ts';
 import { paragraphsOf, pieceAt, sentencesOf } from './paragraphs.ts';
 import { Transcripts, told } from './transcripts.ts';
+
+test('a large photo stands exactly over the small one of the same message, cut as it is', () => {
+  const large = { left: 100, top: 50, width: 800, height: 400 };
+  // As wide for its height, so nothing is cut.
+  assert.deepEqual(
+    boxOf({ left: 600, top: 300, width: 200, height: 100 }, 10, large),
+    {
+      transform: 'translate(500px, 250px) scale(0.25)',
+      clipPath: 'inset(0px 0px round 40px)',
+    },
+  );
+  // A square of the panel shows only its middle.
+  assert.deepEqual(
+    boxOf({ left: 600, top: 300, width: 100, height: 100 }, 10, large),
+    {
+      transform: 'translate(450px, 250px) scale(0.25)',
+      clipPath: 'inset(0px 200px round 40px)',
+    },
+  );
+});
 
 const chat = '12025550101@s.whatsapp.net';
 const message = (id: string, row: object = {}): Message =>

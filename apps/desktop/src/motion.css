@@ -1,0 +1,12 @@
+/* What shows, and what goes: for every piece that moves. */
+@keyframes motion-show {
+  from {
+    opacity: var(--faint, 0);
+  }
+}
+
+@keyframes motion-gone {
+  to {
+    opacity: 0;
+  }
+}
