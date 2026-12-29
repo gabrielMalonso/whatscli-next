@@ -84,16 +84,176 @@ test('the interface has only the permissions listed here', () => {
   );
 });
 
+const theme = readFileSync('src/theme.css', 'utf8');
+/** Every style sheet but the theme, without its comments: lines keep their numbers. */
+const sheets = globSync('src/**/*.css')
+  .filter((path) => !path.endsWith('src/theme.css'))
+  .map((path) => ({
+    path,
+    text: readFileSync(path, 'utf8').replace(/\/\*[^]*?\*\//g, (comment) =>
+      comment.replace(/[^\n]/g, ' '),
+    ),
+  }));
+const lineOf = (text: string, index: number) =>
+  text.slice(0, index).split('\n').length;
+
 test('style sheets take every color from the theme', () => {
-  const color = /#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/i;
-  const found = globSync('src/**/*.css')
-    .filter((path) => !path.endsWith('src/theme.css'))
-    .flatMap((path) =>
-      readFileSync(path, 'utf8')
-        .split('\n')
-        .flatMap((line, index) =>
-          color.test(line) ? [`${path}:${index + 1}: ${line.trim()}`] : [],
-        ),
-    );
+  const color =
+    /#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(|(?<=[\s:])(?:white|black|gr[ae]y|silver|red|green|blue|yellow|orange|purple|pink|brown|cyan|magenta|teal|navy)(?![\w-])/gi;
+  const found = sheets.flatMap(({ path, text }) =>
+    [...text.matchAll(color)].map(
+      ({ 0: value, index }) => `${path}:${lineOf(text, index)}: ${value}`,
+    ),
+  );
   assert.deepEqual(found, []);
+});
+
+test('style sheets take letters and corners from the theme', () => {
+  // The start of the names that each property may use: one of them, and nothing else.
+  const tokens: [property: RegExp, names: string][] = [
+    [/^font-size$/, 'font-size'],
+    [/^font-weight$/, 'font-weight'],
+    [/^font-family$/, 'font'],
+    [/^border-(?:[a-z]+-){0,2}radius$/, 'radius'],
+    [/^corner-[a-z-]*shape$/, 'corner'],
+  ];
+  const isShorthand =
+    /^var\(--font-size[\w-]*\) \/ var\(--line-height\) var\(--font[\w-]*\)$/;
+  const allowed = (property: string, value: string): boolean => {
+    if (value === 'inherit' || (value === '0' && /radius$/.test(property)))
+      return true;
+    if (property === 'font') return isShorthand.test(value);
+    const names = tokens.find(([known]) => known.test(property))?.[1];
+    if (!names) return true;
+    const [, name] = /^var\(--([\w-]+)\)$/.exec(value) ?? [];
+    return !!name?.startsWith(names) && theme.includes(`  --${name}:`);
+  };
+  const found = sheets.flatMap(({ path, text }) =>
+    [...text.matchAll(/(?<=[\s;{])([a-z-]+)\s*:\s*([^;{}]+)(?=[;}])/g)]
+      .filter(([, property, value]) => !allowed(property!, value!.trim()))
+      .map(({ 0: line, index }) => `${path}:${lineOf(text, index)}: ${line}`),
+  );
+  assert.deepEqual(found, []);
+  const inline = globSync('src/**/*.tsx').filter((path) =>
+    /\b(?:font(?:Size|Weight|Family)|border\w*Radius|corner\w*Shape)\b/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(inline, []);
+});
+
+test('every token that is used exists, and every token of the theme is used', () => {
+  const names = (text: string, pattern: RegExp) =>
+    new Set([...text.matchAll(pattern)].map(([, name]) => name));
+  const all = sheets.map(({ text }) => text).join('\n');
+  const used = names(`${theme}\n${all}`, /var\((--[\w-]+)/g);
+  const defined = names(theme, /^ +(--[\w-]+):/gm);
+  // Set by the piece that uses it, here or in its `style`.
+  const own = names(`${all}\n--ratio: 1`, /(--[\w-]+):/g);
+  // Read by the list itself.
+  const read = [...defined].filter((name) => name!.startsWith('--row-'));
+  assert.deepEqual(
+    [...used].filter((name) => !defined.has(name) && !own.has(name)),
+    [],
+  );
+  assert.deepEqual(
+    [...defined].filter((name) => !used.has(name) && !read.includes(name)),
+    [],
+  );
+});
+
+/** Red, green and blue, and how much of what is behind they hide. */
+type Color = [number, number, number, number];
+function colorOf(name: string): Color {
+  const value = name.startsWith('#')
+    ? name
+    : new RegExp(`^  --${name}: ([^;]+);`, 'm').exec(theme)?.[1];
+  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
+  if (hex) {
+    const [red, green, blue] = hex.slice(1).map((part) => parseInt(part, 16));
+    return [red!, green!, blue!, 1];
+  }
+  const rgb = /^rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)$/.exec(value ?? '');
+  assert.ok(rgb, `--${name} is neither #rrggbb nor rgb(r g b / n%)`);
+  const [red, green, blue, part] = rgb.slice(1).map(Number);
+  return [red!, green!, blue!, part! / 100];
+}
+/** What is seen of these colors, the first one behind the others. */
+const seen = (names: readonly string[]): Color =>
+  names.map(colorOf).reduce((behind, [red, green, blue, part]) => {
+    const mix = (over: number, under: number) =>
+      over * part + under * (1 - part);
+    return [
+      mix(red, behind[0]),
+      mix(green, behind[1]),
+      mix(blue, behind[2]),
+      1,
+    ];
+  });
+function light(names: readonly string[]): number {
+  const [red, green, blue] = seen(names)
+    .slice(0, 3)
+    .map((value) => value / 255)
+    .map((part) =>
+      part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
+    );
+  return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+}
+
+test('every text of the theme can be read on what is behind it', () => {
+  const people = Array.from({ length: 7 }, (_, at) => `person-${at}-text`);
+  const bubbles = ['incoming', 'own', 'by-agent'];
+  const pairs: [behind: string[], texts: string[]][] = [
+    [['background'], ['text', 'text-soft', 'good', 'waiting', 'bad']],
+    [
+      ['background', 'selected'],
+      ['text', 'text-soft', 'good', 'bad'],
+    ],
+    [['surface'], ['text', 'text-soft', 'good', 'waiting', 'bad']],
+    [
+      ['surface', 'selected'],
+      ['text', 'text-soft', 'waiting', 'bad'],
+    ],
+    [['chosen'], ['chosen-text']],
+    [['good'], ['background']],
+    [['incoming'], [...people, 'text-soft']],
+    ...bubbles.map((bubble): [string[], string[]] => [
+      [bubble],
+      ['text', 'message-soft', 'read'],
+    ]),
+    ...bubbles.map((bubble): [string[], string[]] => [
+      [bubble, 'shade'],
+      [...people, 'text', 'message-soft', 'good'],
+    ]),
+    [['incoming'], ['waiting']],
+    [['own'], ['waiting']],
+    [['by-agent'], ['agent']],
+    // The lightest photo. What `found` lights for a moment is not here: it passes by itself.
+    [
+      ['#ffffff', 'over-photo'],
+      ['text', 'message-soft', 'read', 'agent', 'waiting'],
+    ],
+    ...people.map((text): [string[], string[]] => [
+      [text.replace('-text', '')],
+      [text],
+    ]),
+  ];
+  const faint = pairs.flatMap(([behind, texts]) =>
+    texts.flatMap((text) => {
+      const [low, high] = [light(behind), light([...behind, text])].sort(
+        (one, other) => one - other,
+      );
+      const contrast = (high! + 0.05) / (low! + 0.05);
+      // WCAG AA for text of a normal size.
+      return contrast < 4.5
+        ? [`--${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`]
+        : [];
+    }),
+  );
+  assert.deepEqual(faint, []);
+});
+
+test('the window has the color of the theme before anything is drawn', () => {
+  const [window] = json('src-tauri/tauri.conf.json').app.windows;
+  assert.ok(theme.includes(`  --background: ${window.backgroundColor};`));
 });
