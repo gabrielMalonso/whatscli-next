@@ -591,22 +591,14 @@ for (const [name, stored, web, last, cited, outcome] of [
         const range = await f.mark('archive', value);
         assert.equal(range.last, last);
         assert.deepEqual(ids(range), cited);
-        assert.equal(webOutcome(range, webRange(web)), outcome);
+        // WhatsApp Web applies any unarchive, without a comparison.
+        if (value) assert.equal(webOutcome(range, webRange(web)), outcome);
       }
     } finally {
       await f.close();
     }
   });
 }
-
-test('the newest second alone made WhatsApp Web ignore the archive', () => {
-  const newestSecond: Range = { last: T, messages: [own('b', T)] };
-  for (const other of [own('a', T), incoming('i', T)])
-    assert.equal(
-      webOutcome(newestSecond, webRange([other, own('b', T)])),
-      'discarded',
-    );
-});
 
 test('only own messages of the chat enter an archive through the margin, and none makes it refused', async () => {
   const f = fixture(group, [

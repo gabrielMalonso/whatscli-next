@@ -65,7 +65,7 @@ export class MessageRanges {
     const ownBefore = this.store
       .statement(
         `SELECT json FROM messages WHERE jid=? AND from_me=1
-          AND timestamp>0 AND timestamp>=? AND timestamp<?
+          AND timestamp>=? AND timestamp<?
           ORDER BY timestamp DESC,rowid DESC`,
       )
       .all(jid, last - OWN_CLOCK_MARGIN_SECONDS, last)
