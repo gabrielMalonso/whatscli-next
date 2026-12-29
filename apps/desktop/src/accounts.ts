@@ -2,7 +2,8 @@ import type { AccountState, BridgeEvent, Call } from './bridge.ts';
 import { record } from './json.ts';
 import { Pendings } from './list/pending.ts';
 import { formatPhone } from './list/text.ts';
-import { countUnread, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
+import type { ChatRow } from './list/rows.ts';
+import { unreadChats, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
 import type { Unread } from './unread.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
 
@@ -17,6 +18,8 @@ function readReceiptsIn(status: unknown): boolean | null {
   const known = record(status)?.readReceipts;
   return typeof known === 'boolean' ? known : null;
 }
+
+const none: readonly ChatRow[] = [];
 
 /** One that the person turned off stays in the bar, and in nothing else. */
 export const isOn = ({ status }: AccountView): boolean => status !== 'inactive';
@@ -62,6 +65,8 @@ export class Accounts {
   private readonly call: Call;
   /** The unread chats of each account as last read, and the turn at which they were asked for. */
   private readonly unread = new Map<string, { data: unknown; turn: number }>();
+  /** The chats that each count is of. */
+  private readonly chats = new Map<string, readonly ChatRow[]>();
   private readonly snoozes: Pick<Snoozes, 'until'> | undefined;
   private readonly pendings: Pendings;
 
@@ -144,15 +149,23 @@ export class Accounts {
     for (const listener of this.listeners) listener();
   }
 
+  /** The unread chats as last read, the newest first. The same array until they are read again. */
+  chatsUnread(account: string): readonly ChatRow[] {
+    return this.chats.get(account) ?? none;
+  }
+
   private count(account: string): Unread | null {
     const read = this.unread.get(account);
-    if (!read) return null;
-    return countUnread(
-      read.data,
-      (chat) => (this.snoozes?.until(account, chat) ?? null) !== null,
-      this.pendings.of(account),
-      read.turn,
-    );
+    const found =
+      read &&
+      unreadChats(
+        read.data,
+        (chat) => (this.snoozes?.until(account, chat) ?? null) !== null,
+        this.pendings.of(account),
+        read.turn,
+      );
+    this.chats.set(account, found?.chats ?? none);
+    return found ? { count: found.chats.length, more: found.more } : null;
   }
 
   private read(account: string): void {

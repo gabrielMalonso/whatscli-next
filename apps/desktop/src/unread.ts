@@ -28,29 +28,30 @@ export const unreadQuery: Extract<ReadCommand, { command: 'chats' }> = {
   command: 'chats',
   limit: page,
   offset: 0,
-  include: ['last-message'],
+  // The telephone of a LID also tells whether an agent wrote to them.
+  include: ['contact', 'last-message'],
   unread: true,
   archived: 'not-true',
   withMessages: true,
 };
 
 /**
- * Counts what the list would show: not chats with only system notices, nor status posts.
- * Null when the answer is not a page of chats.
+ * What the list would show: not chats with only system notices, nor status posts. Null when the
+ * answer is not a page of chats.
  */
-export function countUnread(
+export function unreadChats(
   data: unknown,
   /** Out of the list for now, so it does not count. */
   isAway: (chat: ChatRow) => boolean = () => false,
   /** What was asked for since that turn, when the page was. */
   pending = new Pending(),
   turn = 0,
-): Unread | null {
+): { chats: readonly ChatRow[]; more: boolean } | null {
   try {
     const read = readPage(data);
     const more = read.size >= page;
     const rows = pending.over([{ ...read, turn }], unreadQuery, !more);
-    return { count: rows.filter((chat) => !isAway(chat)).length, more };
+    return { chats: rows.filter((chat) => !isAway(chat)), more };
   } catch {
     return null;
   }

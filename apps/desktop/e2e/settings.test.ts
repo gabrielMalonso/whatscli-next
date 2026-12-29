@@ -197,6 +197,7 @@ scenario(
       emojiReacted: [],
       emojiOwn: ['✅'],
       emojiTones: {},
+      agentsSeen: {},
     });
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
   },

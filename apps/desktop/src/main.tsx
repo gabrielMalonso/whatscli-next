@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
+import { Agents } from './agents/agents.ts';
 import { App, Problem } from './App.tsx';
 import {
   act,
@@ -66,6 +67,7 @@ const snoozes = new Snoozes(setSnoozed);
 const pendings = new Pendings();
 const accounts = new Accounts(call, snoozes, pendings);
 const everyone = new Everyone(call);
+const agents = new Agents(call, everyone, accounts);
 const lists = new Lists(call, everyone, snoozes, pendings);
 const choices = new Choices(accounts, lists);
 const sentSound = new SentSound(call, chime);
@@ -135,6 +137,7 @@ subscribe(
     snoozes.receive(event);
     accounts.receive(event);
     everyone.receive(event);
+    agents.receive(event);
     lists.receive(event);
     writings.receive(event);
     markings.receive(event);
@@ -157,6 +160,7 @@ subscribe(
   .then(
     (values) => {
       const preferences = new Preferences(values, keepPreferences, prefer);
+      agents.remember(preferences);
       followZoom(
         () => preferences.snapshot().zoom,
         (zoom) => void preferences.set({ zoom }),
@@ -168,6 +172,7 @@ subscribe(
               <PreferencesContext value={preferences}>
                 <App
                   accounts={accounts}
+                  agents={agents}
                   lists={lists}
                   choices={choices}
                   writings={writings}

@@ -17,6 +17,8 @@ export type Choice = {
   settings: boolean;
   /** The section that a click in the conversation asked for: its answer leads back there. */
   section: string | null;
+  /** The page of the agents is over it, or its chat was opened from there and leads back. */
+  agents: 'page' | 'chat' | null;
 };
 
 /** Which account is on screen: the one chosen there, or that of a clicked notification. */
@@ -27,6 +29,7 @@ export class Choices {
     clicked: false,
     settings: false,
     section: null,
+    agents: null,
   };
   private readonly listeners = new Set<() => void>();
   private readonly accounts: Pick<Accounts, 'snapshot'>;
@@ -52,7 +55,7 @@ export class Choices {
   }
 
   readonly choose = (account: string): void =>
-    this.set({ account, clicked: false, settings: false });
+    this.set({ account, clicked: false, settings: false, agents: null });
 
   readonly showSettings = (
     settings: boolean,
@@ -60,22 +63,45 @@ export class Choices {
   ): void => this.set({ settings, section });
 
   /** A chat of any account that is on. A notification can be older than the accounts file. The list of all stays on screen. */
-  readonly open = (account: string, jid: string, title?: string): void => {
+  readonly open = (account: string, jid: string, title?: string): void =>
+    this.goTo(null, account, jid, null, title);
+
+  readonly showAgents = (shown: boolean): void =>
+    this.set({ agents: shown ? 'page' : null, settings: false });
+
+  /** A chat, or one message of it, that leads back to the page of the agents. */
+  readonly openFromAgents = (
+    ...chat: [
+      account: string,
+      jid: string,
+      messageId: string | null,
+      title: string,
+    ]
+  ): void => this.goTo('chat', ...chat);
+
+  private goTo(
+    agents: Choice['agents'],
+    account: string,
+    jid: string,
+    messageId: string | null,
+    title?: string,
+  ): void {
     const accounts = this.accounts
       .snapshot()
       .filter(isOn)
       .map((view) => view.account);
     if (!accounts.includes(account)) return;
     const all = this.choice.account === everyAccount;
-    if (all) this.lists.all(accounts).openChat(account, jid, null, title);
-    else this.lists.of(account).openChat(jid, null, title);
+    if (all) this.lists.all(accounts).openChat(account, jid, messageId, title);
+    else this.lists.of(account).openChat(jid, messageId, title);
     this.set({
       account: all ? everyAccount : account,
       clicks: this.choice.clicks + 1,
       clicked: true,
       settings: false,
+      agents,
     });
-  };
+  }
 }
 
 type OpenChat = [account: string, jid: string] | null;

@@ -91,6 +91,7 @@ async fn main() -> Result<(), Failure> {
     println!("!face 0 to 3 (another picture of the account), !face (none),");
     println!("!older (quotes only what has text, knows neither --has nor the texts of chats, and");
     println!("refuses to archive or read a chat with a message without content),");
+    println!("!agents 60 (that many visits of agents, back from now), !idle (they never came),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -154,6 +155,8 @@ fn obey(world: &mut World, order: &str) -> bool {
         "pinned" => return world.notice_pin(rest, false, true),
         "unpin" => return world.notice_pin(rest, true, false),
         "face" => return world.set_face(rest),
+        "agents" => world.employ(rest.parse().unwrap_or(60)),
+        "idle" => world.employ(0),
         "split" => world.set_joined(false),
         "join" => world.set_joined(true),
         _ => return false,

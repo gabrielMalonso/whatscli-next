@@ -1,6 +1,7 @@
 //! What the person chose in the settings of this app, on this computer. It says how the app looks
 //! and notifies, the color of each account, the emoji used of late and those of the person's own row
-//! of reactions. It has nothing about a chat, or about where an emoji went.
+//! of reactions. It has nothing about a chat, or about where an emoji went, but the random IDs of the
+//! few unconfirmed sends of agents that the person went to see.
 //!
 //! A new one is a field here, its value in `Default`, and the same field in `src/bridge.ts`.
 
@@ -276,6 +277,35 @@ impl From<Tones> for BTreeMap<String, String> {
     }
 }
 
+/// The IDs of messages, which are random letters and digits, and when each was sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "BTreeMap<String, u64>", into = "BTreeMap<String, u64>")]
+pub struct Sends(BTreeMap<String, u64>);
+
+impl TryFrom<BTreeMap<String, u64>> for Sends {
+    type Error = &'static str;
+
+    fn try_from(sends: BTreeMap<String, u64>) -> Result<Self, Self::Error> {
+        let is_id = |id: &String| {
+            (1..=64).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|one| one.is_ascii_alphanumeric() || one == b'-')
+        };
+        if sends.len() <= 100 && sends.keys().all(is_id) {
+            Ok(Self(sends))
+        } else {
+            Err("not a few sends")
+        }
+    }
+}
+
+impl From<Sends> for BTreeMap<String, u64> {
+    fn from(sends: Sends) -> Self {
+        sends.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[expect(clippy::struct_excessive_bools, reason = "each one is a switch")]
@@ -323,6 +353,8 @@ pub struct Preferences {
     /// None is a choice too.
     pub emoji_own: Own,
     pub emoji_tones: Tones,
+    /// Those that agents sent, that nobody confirmed, and that the person went to see.
+    pub agents_seen: Sends,
 }
 
 /// The app as it was before there was anything to choose, with the options of writing on.
@@ -362,6 +394,7 @@ impl Default for Preferences {
             emoji_reacted: Emoji::default(),
             emoji_own: Own::default(),
             emoji_tones: Tones::default(),
+            agents_seen: Sends::default(),
         }
     }
 }
@@ -490,6 +523,7 @@ mod tests {
             emoji_reacted: Emoji(vec!["🔥".to_owned()]),
             emoji_own: Own(vec!["⏳".to_owned()]),
             emoji_tones: Tones(BTreeMap::from([("🤝".to_owned(), "15".to_owned())])),
+            agents_seen: Sends(BTreeMap::from([("3EB0FICTICIA".to_owned(), 1)])),
             ..Preferences::default()
         };
         kept.set(&wanted).unwrap();
@@ -542,7 +576,7 @@ mod tests {
                 &quieter,
             ),
             (
-                r#"{ "color": "sand", "theme": "sepia", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "text": false }"#,
+                r#"{ "color": "sand", "theme": "sepia", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "agentsSeen": { "oi, tudo bem?": 1 }, "text": false }"#,
                 &quieter,
             ),
         ] {
