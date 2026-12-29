@@ -251,8 +251,12 @@
     white-space: pre-wrap;
   }
 
-  .link {
+  .link,
+  .mention {
     color: var(--read);
+  }
+
+  .link {
     text-decoration: underline;
     text-decoration-thickness: var(--separator);
   }

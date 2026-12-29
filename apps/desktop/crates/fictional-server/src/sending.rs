@@ -184,6 +184,9 @@ impl World {
                         &mut chat.unread
                     };
                     *state = Some(value == archive);
+                    if !archive {
+                        chat.by_hand = !value;
+                    }
                 }
             }
         }
@@ -246,11 +249,15 @@ impl World {
         } else {
             quoted["participant"].as_str().unwrap_or(jid).to_owned()
         };
-        Some(json!({
+        let mut quote = json!({
             "reference": { "jid": jid, "id": quoted["id"], "participant": author },
             "source": "embedded", "state": "available",
             "text": quoted["text"], "contentType": quoted["contentType"],
-        }))
+        });
+        if let Some(mentions) = quoted.get("mentions") {
+            quote["mentions"] = mentions.clone();
+        }
+        Some(quote)
     }
 
     /// Where a message to `jid` is stored, and its number there.

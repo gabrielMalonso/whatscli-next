@@ -32,9 +32,9 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 ## The chat list
 
-It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats with only system notices and status posts are hidden. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
+It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arquivadas. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
-- A green mark is a chat known to be unread; the runtime does not know how many messages are. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
+- A green number is how many messages of a chat are unread, `3+` when it is at least that many. When the runtime does not know how many, as after a chat is marked unread by hand or in an older runtime, there is only a green mark. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
 - One tick is sent, two are delivered, two in blue are read. The small robot marks what an agent sent.
 - The search box finds chats by name or number, without regard to accents, in every filter. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
 

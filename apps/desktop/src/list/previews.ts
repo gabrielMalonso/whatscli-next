@@ -3,9 +3,9 @@
  * wording come from the CLI's terminal interface (`apps/tui/src`, #119).
  */
 import { record } from '../json.ts';
-import { list, number, strange, text } from './rows.ts';
+import { list, mentionsOf, number, strange, text } from './rows.ts';
 import type { ChatRow } from './rows.ts';
-import { firstName, oneLine, rich } from './text.ts';
+import { firstName, oneLine, rich, withNames } from './text.ts';
 import type { Span } from './text.ts';
 
 export type MediaIcon =
@@ -36,6 +36,7 @@ export type Brief = {
   status: number | null;
   icon: MediaIcon | 'blocked' | null;
   text: string;
+  mentions: readonly string[];
   /** Said by the app, not by the message. */
   note: boolean;
 };
@@ -82,6 +83,7 @@ function readBrief(value: unknown): Brief {
     text: deleted
       ? 'Mensagem apagada'
       : said || file || (waiting ? 'Aguardando esta mensagem' : 'Mensagem'),
+    mentions: mentionsOf(row),
     note: deleted || (!said && !file),
   };
 }
@@ -169,6 +171,18 @@ export function readLatest(data: unknown, chat: ChatRow): Latest {
   };
 }
 
+/** The text with its styles, and names for who it mentions. */
+export const spansOf = (
+  { text, mentions }: Brief,
+  name: (jid: string) => string,
+): Span[] =>
+  rich(text).flatMap((span) =>
+    withNames(span.text, mentions, name).map(({ text }) => ({
+      ...span,
+      text,
+    })),
+  );
+
 /** A line of a row, ready to draw. */
 export type Preview = {
   agent: boolean;
@@ -212,7 +226,7 @@ export function preview(
           {
             text: say(`reagiu ${emoji ? `com ${oneLine(emoji)} ` : ''}a: "`),
           },
-          ...rich(target.text),
+          ...spansOf(target, personName),
           { text: '"' },
         ]
       : [{ text: say('atualizou uma reação') }];
@@ -239,6 +253,6 @@ export function preview(
       : [];
   line.icon = message.icon;
   line.note = message.note;
-  line.text = [...author, ...rich(message.text)];
+  line.text = [...author, ...spansOf(message, personName)];
   return line;
 }

@@ -215,7 +215,7 @@ async function play(
     for (const item of items)
       if (item.type === 'found')
         assert.ok(
-          query && item.found.excerpt?.match.toLowerCase() === query,
+          query && item.found.query === query,
           'a result of another search',
         );
       else if (item.type === 'chat' && query)

@@ -1,0 +1,86 @@
+import type { RefObject } from 'react';
+
+const mac = navigator.platform.startsWith('Mac');
+
+/** Whether a key writes something, alone or with the next one, as an accent does. */
+const writes = (event: KeyboardEvent): boolean =>
+  (Array.from(event.key).length === 1 || event.key === 'Dead') &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  // On a Mac, Option writes other characters.
+  (mac || !event.altKey);
+
+/** How far each key scrolls, as the web view does when the messages have the keyboard. */
+const scrolls: Record<string, (area: Element) => number> = {
+  ArrowUp: () => -40,
+  ArrowDown: () => 40,
+  PageUp: ({ clientHeight }) => -clientHeight * 0.875,
+  PageDown: ({ clientHeight }) => clientHeight * 0.875,
+  Home: ({ scrollTop }) => -scrollTop,
+};
+let reading: AbortController | undefined;
+
+/**
+ * A click on the messages leaves the keyboard with the text box. The first key would be too late
+ * for an accent: the system composes it only when a box has the keyboard before it. Until
+ * something is written, the keys that scroll still scroll the messages. Selected text stays
+ * selected, to be copied, and a video keeps its keys.
+ */
+export function clickedAround(
+  box: RefObject<HTMLTextAreaElement | null>,
+  target: EventTarget,
+  toEnd: () => void,
+): void {
+  const area = document.querySelector('.conversation .area');
+  if (
+    !box.current ||
+    !area ||
+    !(target instanceof Element) ||
+    target.closest('button, input, textarea, video, dialog') ||
+    // Letting go of the button that opened a menu can be a click too.
+    document.querySelector('[role=menu]') ||
+    getSelection()?.isCollapsed === false
+  )
+    return;
+  box.current.focus({ preventScroll: true });
+  reading?.abort();
+  const now = (reading = new AbortController());
+  const { signal } = now;
+  const stop = () => now.abort();
+  box.current.addEventListener(
+    'keydown',
+    (event) => {
+      const { key, shiftKey, ctrlKey, metaKey, altKey } = event;
+      const scroll = scrolls[key];
+      if (shiftKey || ctrlKey || metaKey || altKey) return;
+      if (!scroll && key !== 'End') return;
+      event.preventDefault();
+      if (scroll) area.scrollBy({ top: scroll(area) });
+      // The newest messages may not be drawn yet.
+      else toEnd();
+    },
+    { signal },
+  );
+  for (const event of ['input', 'compositionstart', 'pointerdown', 'blur'])
+    box.current.addEventListener(event, stop, { signal });
+}
+
+/**
+ * Gives the text box the keyboard before a key does its work, so what is typed with a message or
+ * its button in focus enters the box, at its caret. Nothing is taken from another box, a menu, or
+ * what is open over the conversation.
+ */
+export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.isComposing || !writes(event)) return;
+  if (document.querySelector('dialog[open], [role=menu]')) return;
+  const active = document.activeElement;
+  const button = active instanceof HTMLButtonElement;
+  if (button && event.key === ' ') return;
+  if (
+    !active ||
+    active === document.body ||
+    ((button || active.matches('.area')) &&
+      active.closest('.conversation')?.contains(box))
+  )
+    box.focus();
+}

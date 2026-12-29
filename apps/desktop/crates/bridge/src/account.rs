@@ -283,6 +283,7 @@ impl Account {
             include: vec![Include::Contact, Include::LastMessage],
             unread: None,
             archived: None,
+            with_messages: None,
         };
         let answer = self
             .ask(socket, &command, Some(&self.settings.number))

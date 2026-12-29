@@ -322,6 +322,7 @@ async fn chats(account: &Account, unread: Option<StateFilter>) -> Result<Vec<Row
         include: vec![Include::Contact, Include::LastMessage],
         unread,
         archived: Some(StateFilter::Other(OtherState::NotTrue)),
+        with_messages: None,
     };
     read(account, command).await
 }
