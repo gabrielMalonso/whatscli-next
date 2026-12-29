@@ -24,7 +24,7 @@ impl World {
         }
     }
 
-    /// Everyone reads the account's messages.
+    /// Everyone reads the account's messages, and plays the voice ones in direct chats.
     pub fn see_all(&mut self) {
         for chat in &mut self.chats {
             for row in &mut chat.messages {
@@ -36,6 +36,10 @@ impl World {
                 } else {
                     row["status"] = json!(4);
                     see(row, 2, now() - 60);
+                    if row["media"]["voice"] == true {
+                        row["status"] = json!(5);
+                        row["receipts"]["playedAt"] = json!(now() * 1000);
+                    }
                 }
             }
         }
