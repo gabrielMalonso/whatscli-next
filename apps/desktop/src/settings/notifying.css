@@ -1,0 +1,161 @@
+/* The sample of a notification, the hours of the silence and the muted chats. */
+.settings {
+  /* A notification, as the system shows one. */
+  .news {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--inside-row);
+    align-items: center;
+    /* Clear of the sign of the sound, on both sides, so that it is in the middle. */
+    width: min(
+      100% - 2 * (2 * var(--inside-row) + var(--icon)),
+      var(--panel-width)
+    );
+    padding: var(--inside-row);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-pane);
+    background: var(--surface);
+    box-shadow: var(--menu-shadow);
+    transition:
+      opacity var(--time-panel) ease-out,
+      transform var(--time-panel) var(--ease);
+
+    p {
+      grid-column: 2 / 4;
+      overflow: hidden;
+      color: var(--text-soft);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .news.none {
+    opacity: 0.25;
+    transform: scale(0.94);
+  }
+
+  .news + .icon {
+    position: absolute;
+    top: var(--inside-row);
+    right: var(--inside-row);
+    color: var(--text-soft);
+  }
+
+  .news + .icon.none {
+    opacity: 0.3;
+  }
+
+  /* A day, from midday to midday. What goes out at one side comes in at the other. */
+  .day {
+    position: relative;
+    height: calc(var(--control) + 0.75 * var(--space));
+    margin: var(--space) 0 calc(var(--space) * 0.75);
+    border-radius: var(--radius-medium);
+    background: var(--surface);
+    overflow: clip;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .silent,
+  .beside {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+
+    .icon {
+      color: var(--main-text);
+    }
+  }
+
+  .silent {
+    border-radius: var(--radius-medium);
+    background: var(--chosen);
+    cursor: grab;
+  }
+
+  .silent:active {
+    cursor: grabbing;
+  }
+
+  .beside {
+    padding: 0 calc(var(--space) * 1.5);
+    pointer-events: none;
+  }
+
+  .grip {
+    position: absolute;
+    top: var(--space);
+    bottom: var(--space);
+    width: var(--stripe);
+    margin-left: calc(var(--space) / 2);
+    border-radius: var(--radius-mark);
+    background: var(--main-text);
+    cursor: ew-resize;
+  }
+
+  .grip[data-grip='to'] {
+    margin-left: calc(-1 * var(--space));
+  }
+
+  /* The pointer finds it from outside: inside, it takes the whole. */
+  .grip::after {
+    position: absolute;
+    inset: calc(-1 * var(--space)) 0 calc(-1 * var(--space))
+      calc(-1.5 * var(--space));
+    content: '';
+  }
+
+  .grip[data-grip='to']::after {
+    right: calc(-1.5 * var(--space));
+    left: 0;
+  }
+
+  .ticks {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-soft);
+    font-size: var(--font-size-time);
+  }
+
+  .muted-chats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+  }
+
+  .muted-chat {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    max-width: 100%;
+    padding: calc(var(--space) * 0.75);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+
+    .avatar {
+      flex: none;
+      width: var(--avatar-tiny);
+      height: var(--avatar-tiny);
+      font-size: var(--font-size-small);
+    }
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    button {
+      display: flex;
+      flex: none;
+      padding: calc(var(--space) * 0.75);
+      border: 0;
+      border-radius: var(--radius-small);
+    }
+  }
+}

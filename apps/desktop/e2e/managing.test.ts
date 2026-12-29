@@ -11,9 +11,11 @@ scenario(
     await page.find('button', new RegExp(`^${second.name}, Conectada`));
     await openChat(page, 'Clube do Balão');
 
+    // The accounts are what the settings begin with.
     await page.click('button', 'Configurações');
-    await page.click('button', 'Contas');
-    await page.click('switch', `${second.name} ativa`);
+    await page.click('button', new RegExp(`^${second.name}`), await settings());
+    await page.find('group', second.name);
+    await page.click('switch', 'Ligada');
     await page.find('button', `${second.name}, Desativada`);
     assert.equal(world.listed[1]!.active, false);
     // The test started its runtime, so the app leaves it on, but asks nothing more of it.

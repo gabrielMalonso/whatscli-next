@@ -1,7 +1,6 @@
 import type { Background, Color } from '../bridge.ts';
 import { Icon } from '../list/icons.tsx';
 import { tinted } from '../tint.tsx';
-import { Option } from './controls.tsx';
 import type { Use } from './controls.tsx';
 
 const colors: readonly [Color, string][] = [
@@ -57,7 +56,7 @@ function Colors({
     />
   );
   return (
-    <span className="colors" role="radiogroup" aria-label={full}>
+    <div className="colors" role="radiogroup" aria-label={full}>
       {ofApp && (
         <span {...tinted(ofApp, 'follows')}>
           {choice(null, 'Igual a Todas', ofApp)}
@@ -65,7 +64,7 @@ function Colors({
         </span>
       )}
       {colors.map(([color, name]) => choice(color, name, color))}
-    </span>
+    </div>
   );
 }
 
@@ -95,37 +94,31 @@ export function ColorChoice({
   values,
   set,
 }: Use & { several: boolean }) {
-  const full = several ? 'Cor de todas as contas' : 'Cor do app';
   return (
-    <Option icon="look" label="Cor" full={full}>
-      <Colors
-        full={full}
-        value={values.color}
-        onChoose={(color) => color && void set({ color })}
-      />
-    </Option>
+    <Colors
+      full={several ? 'Cor de todas as contas' : 'Cor do app'}
+      value={values.color}
+      onChoose={(color) => color && void set({ color })}
+    />
   );
 }
 
 /** What is behind everything, in the whole app: no account has one of its own. */
 export function BackgroundChoice({ values, set }: Use) {
-  const full = 'Fundo do app';
   return (
-    <Option icon="bucket" label="Fundo" full={full}>
-      <span className="colors" role="radiogroup" aria-label={full}>
-        {backgrounds.map(([background, name]) => (
-          <input
-            key={background}
-            type="radio"
-            name={full}
-            aria-label={name}
-            title={name}
-            data-background={background}
-            checked={values.background === background}
-            onChange={() => void set({ background })}
-          />
-        ))}
-      </span>
-    </Option>
+    <div className="grounds" role="radiogroup" aria-label="Fundo do app">
+      {backgrounds.map(([background, name]) => (
+        <input
+          key={background}
+          type="radio"
+          name="background"
+          aria-label={name}
+          title={name}
+          data-background={background}
+          checked={values.background === background}
+          onChange={() => void set({ background })}
+        />
+      ))}
+    </div>
   );
 }
