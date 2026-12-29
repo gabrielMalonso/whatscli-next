@@ -186,10 +186,14 @@ export class History {
       while (this.open) {
         if (this.stale) {
           this.stale = false;
+          // Taken out now: one asked for meanwhile is for the next read.
+          const changed = [...this.changed];
+          this.changed.clear();
           try {
-            await this.readNewest();
+            await this.readNewest(changed);
           } catch (error) {
             this.stale = true;
+            for (const key of changed) this.changed.add(key);
             throw error;
           }
           this.show({ loaded: true, problem: null });
@@ -218,9 +222,8 @@ export class History {
     );
   }
 
-  private async readNewest(): Promise<void> {
+  private async readNewest(changed: readonly string[]): Promise<void> {
     const known = this.view.messages;
-    const changed = [...this.changed];
     const [first, chat] = await Promise.all([
       this.page(0),
       this.call(this.account, { command: 'chat', jid: this.jid }).then(fields),
@@ -251,7 +254,6 @@ export class History {
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
     }
-    for (const key of changed) this.changed.delete(key);
     this.show({
       messages,
       // Even when the oldest was known: a history sync can add others before it.

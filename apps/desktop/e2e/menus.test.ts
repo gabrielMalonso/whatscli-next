@@ -170,7 +170,10 @@ scenario(
     const deletions = () =>
       account.actions.filter(({ command }) => command === 'delete').length;
 
-    const answer = account.holdAnswersTo('delete');
+    // The app also hears of it from the journal, and would read the messages again.
+    const answer = account.holdAnswersTo(
+      ({ command }) => command === 'delete' || command === 'messages',
+    );
     await page.rightClick(await wordsOf(page, 'Uma'));
     await page.click('menuitem', 'Apagar');
     await page.click('button', 'Apagar para mim');

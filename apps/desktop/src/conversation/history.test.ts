@@ -158,6 +158,15 @@ test('a message that something was done to is read again wherever it is', async 
   const { messages: after } = history.snapshot();
   assert.deepEqual(after[205]!.reactions, [{ emoji: '🎈', count: 1 }]);
   assert.equal(after.length, messages.length);
+
+  // Again while it is being read, for something that came after.
+  state.asked = [];
+  const first = history.refresh(messages[205]!.key);
+  while (!state.asked.at(-1)) await Promise.resolve();
+  state.rows[205]!.reactions = [];
+  state.rows[205]!.text = 'Outro texto';
+  await Promise.all([first, history.refresh(messages[205]!.key)]);
+  assert.equal(history.snapshot().messages[205]!.text, 'Outro texto');
 });
 
 test('a chat that was cleared shows only what is left', async () => {
