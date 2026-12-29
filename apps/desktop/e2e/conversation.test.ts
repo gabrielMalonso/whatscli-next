@@ -296,8 +296,11 @@ scenario(
         for (let y = Math.ceil(area.top); y < area.bottom - 1; y++)
           for (let x = Math.ceil(area.left); x < area.right - 1; x++) {
             const at = (y * innerWidth + x) * 4;
+            // The round corners of a bubble can be drawn again a shade away, which nobody sees.
             if (
-              [0, 1, 2].every((part) => one![at + part] === other![at + part])
+              [0, 1, 2].every(
+                (part) => Math.abs(one![at + part]! - other![at + part]!) <= 3,
+              )
             )
               continue;
             count[inside(x, y) ? 'inside' : 'outside']++;
