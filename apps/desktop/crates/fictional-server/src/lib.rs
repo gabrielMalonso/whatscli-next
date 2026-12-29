@@ -491,7 +491,7 @@ impl World {
                 false,
                 json!({ "text": "Texto corrigido", "editOf": { "jid": jid, "id": "FICTICIA-sem-original", "participant": null } }),
             ),
-            (false, deletion("revoke")),
+            (false, forwarded(deletion("revoke"))),
             (true, deletion("chat-delete-boundary")),
             (false, json!({ "contentType": null, "stubType": 2 })),
             (

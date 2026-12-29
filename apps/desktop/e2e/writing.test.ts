@@ -142,6 +142,14 @@ scenario(
     const page = await world.open();
     const [account] = world.accounts;
     await openChat(page, 'Mostruário de Mensagens');
+    // It was a forwarded one, which the runtime still tells.
+    await page.see('Mensagem apagada');
+    assert.equal(
+      await page.run(() =>
+        /Encaminhada\s*Mensagem apagada/.test(document.body.innerText),
+      ),
+      false,
+    );
     // What the runtime does not tell comes from the quoted message.
     for (const [answer, told] of [
       ['Resposta a um áudio', /\d:\d\d Áudio/],

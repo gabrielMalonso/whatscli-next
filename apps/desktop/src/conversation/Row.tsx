@@ -213,7 +213,7 @@ export const Row = memo(function Row(props: RowProps) {
               <bdi>{author}</bdi>
             </div>
           )}
-          {message.forwarded && (
+          {message.forwarded && !message.deletion && (
             <div className="aside forwarded">
               <Icon name="share" /> Encaminhada
             </div>
