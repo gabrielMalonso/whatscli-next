@@ -169,7 +169,10 @@ export function recordChatEvents(
         store.observeContact(contact, 'messaging-history.set');
       for (const mapping of history.lidPnMappings ?? [])
         store.observeMapping(mapping.pn, mapping.lid, 'messaging-history.set');
-      for (const message of history.messages) store.observeMessage(message);
+      for (const message of history.messages) {
+        store.voicePlays.fromHistory(message);
+        store.observeMessage(message);
+      }
       store.event('history-chunk', {
         chats: history.chats.length,
         messages: history.messages.length,
@@ -211,8 +214,11 @@ export function recordChatEvents(
   );
   current.ev.on('messages.upsert', (event) =>
     persistAll(() => {
-      for (const message of event.messages)
+      for (const message of event.messages) {
+        // With `requestId` it is the phone's copy of an old one, not an arrival.
+        if (!event.requestId) store.voicePlays.arrived(message);
         store.observeMessage(message, true, event.type);
+      }
       // A receipt absorbed into A cannot cover an untracked B later in this batch.
       for (const message of event.messages) {
         for (const receipt of message.userReceipt ?? [])
@@ -271,7 +277,12 @@ export function recordChatEvents(
   );
   // The SDK reports only an acknowledgment with an error; the plain one says that the server
   // took the message, and is the only such evidence while nobody received it.
-  if (typeof current.ws?.on === 'function')
+  if (typeof current.ws?.on === 'function') {
+    // Before the SDK confirms it to the server, which then never repeats it.
+    for (const type of ['played', 'played-self'])
+      current.ws.on(`CB:receipt,type:${type}`, (node: BinaryNode) =>
+        persistAll(() => store.voicePlays.receipt(node, me())),
+      );
     current.ws.on('CB:ack,class:message', (node: BinaryNode) => {
       const { from, id, error } = node.attrs;
       // The SDK knows a refusal in both forms.
@@ -285,6 +296,7 @@ export function recordChatEvents(
       });
       observeMessageKey(key, status);
     });
+  }
   function observePerson(
     key: WAMessageKey,
     receipt: BaileysEventMap['message-receipt.update'][number]['receipt'],
