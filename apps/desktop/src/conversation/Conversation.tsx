@@ -21,6 +21,9 @@ import type { Doing } from '../actions/doing.ts';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
 import { Icon } from '../list/icons.tsx';
+import { Forward } from '../forward/Forward.tsx';
+import { forwardable } from '../forward/forwarding.ts';
+import type { Forwarding, Source } from '../forward/forwarding.ts';
 import { Panel, detailsName } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
 import { Composer } from './Composer.tsx';
@@ -54,6 +57,7 @@ type Props = {
   writing: Writing;
   shipping: Shipping;
   doing: Doing;
+  forwarding: Forwarding;
   /** The text box, for whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
   jid: string;
@@ -114,6 +118,7 @@ function Open({
   writing,
   shipping,
   doing,
+  forwarding,
   box,
   history,
   title: listed,
@@ -220,6 +225,7 @@ function Open({
   } | null>(null);
   const [key, askKey] = useState<'missing' | 'kept' | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [forwarded, setForwarded] = useState<Source | null>(null);
   // As the button went down: on macOS, the right button then selects the word under it.
   const selected = useRef<Selected | null>(null);
   const group = jid.endsWith('@g.us');
@@ -244,6 +250,7 @@ function Open({
           };
         })
       : [];
+    const source = forwardable(message);
     const picked = selected.current;
     const text =
       (picked?.key === message.key && picked.text) ||
@@ -251,6 +258,15 @@ function Open({
         saidWithNames(message.text, message.mentions, people.mentioned));
     return [
       ...reactions,
+      ...(group && message.fromMe && message.id && !message.deletion
+        ? [
+            {
+              label: 'Dados da mensagem',
+              icon: 'info' as const,
+              run: () => onPanel(message),
+            },
+          ]
+        : []),
       ...(quotable(message, chat)
         ? [
             {
@@ -269,12 +285,12 @@ function Open({
             },
           ]
         : []),
-      ...(group && message.fromMe && message.id && !message.deletion
+      ...(source
         ? [
             {
-              label: 'Dados da mensagem',
-              icon: 'info' as const,
-              run: () => onPanel(message),
+              label: 'Encaminhar',
+              icon: 'share' as const,
+              run: () => setForwarded(source),
             },
           ]
         : []),
@@ -578,6 +594,15 @@ function Open({
               askKey(null);
               giveBack(section.current!);
             }}
+          />
+        )}
+        {forwarded && (
+          <Forward
+            account={account}
+            whose={whose}
+            source={forwarded}
+            forwarding={forwarding}
+            onClose={() => setForwarded(null)}
           />
         )}
         {menu && (
