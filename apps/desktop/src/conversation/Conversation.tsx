@@ -1,10 +1,8 @@
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from 'react';
 import type { RefObject } from 'react';
@@ -12,30 +10,23 @@ import { flushSync } from 'react-dom';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
-import { hue, noticeText, saidWithNames } from '../list/text.ts';
+import { hue, noticeText } from '../list/text.ts';
 import { copyText } from '../actions/copy.ts';
-import { deletable, sameEmoji } from '../actions/doing.ts';
+import { sameEmoji } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
-import { Menu } from '../actions/Menu.tsx';
-import type { MenuItem, MenuPlace } from '../actions/Menu.tsx';
-import { Deleting } from '../deleting/Deleting.tsx';
+import { ChoiceBar, Windows } from './Windows.tsx';
 import { Editing } from '../editing/Editing.tsx';
-import { Forward } from '../forward/Forward.tsx';
-import { forwardable } from '../forward/forwarding.ts';
-import { SelectBar } from '../select/Select.tsx';
-import type { Forwarding, Source } from '../forward/forwarding.ts';
+import type { Forwarding } from '../forward/forwarding.ts';
 import { PinnedBar } from '../pinning/PinnedBar.tsx';
-import { Pinning } from '../pinning/Pinning.tsx';
 import { Panel } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
+import { useActing } from './acting.ts';
 import { Composer } from './Composer.tsx';
 import { MediaScene } from '../media/Media.tsx';
-import { GroqKey } from '../media/Transcript.tsx';
 import { Header, Strips } from './Header.tsx';
 import { Histories } from './history.ts';
 import type { History } from './history.ts';
-import { menuOf, pinnedMenu, starring } from './menu.ts';
-import { kindOf, pinKey } from './message.ts';
+import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
 import type { People } from './people.ts';
 import { originals } from './quoted.ts';
@@ -95,20 +86,6 @@ export function Conversation({ jid, ...props }: Props) {
   );
 }
 
-type Selected = { key: string | undefined; text: string };
-
-/** The text selected inside one message, which is then what is copied. */
-function readSelected(): Selected | null {
-  const selection = getSelection();
-  const node = selection?.anchorNode;
-  const row = (node instanceof Element ? node : node?.parentElement)?.closest(
-    '[data-key]',
-  );
-  return row instanceof HTMLElement && row.contains(selection!.focusNode)
-    ? { key: row.dataset.key, text: selection!.toString() }
-    : null;
-}
-
 function Open({
   account,
   whose,
@@ -148,89 +125,21 @@ function Open({
     },
     [writing, jid, box],
   );
-  const [menu, setMenu] = useState<{
-    items: readonly MenuItem[];
-    at: MenuPlace;
-  } | null>(null);
-  const [key, askKey] = useState<'missing' | 'kept' | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), [setMenu]);
   const section = useRef<HTMLElement>(null);
-  /** The keys of the messages being chosen, or null while none are. */
-  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
-  const onChoose = useCallback(
-    ({ key }: Message) =>
-      setChosen((before) => {
-        const now = new Set(before);
-        if (!now.delete(key)) now.add(key);
-        return now;
-      }),
-    [],
-  );
-  // As they are now, oldest first: one can be deleted while others are being chosen.
-  const picks =
-    chosen &&
-    messages
-      // One deleted for the account is not drawn, so nobody could take it out.
-      .filter((one) => chosen.has(one.key) && kindOf(one) !== 'hidden')
-      .reverse();
-  const sources = picks?.flatMap((message) => forwardable(message) ?? []);
-  const [forwarded, setForwarded] = useState<readonly Source[] | null>(null);
-  const endChoice = useCallback(() => {
-    // The text box is back before it gets the keyboard.
-    flushSync(() => setChosen(null));
-    giveBack(section.current!);
-  }, []);
-  const [unwanted, setUnwanted] = useState<readonly Message[] | null>(null);
-  const [pinning, setPinning] = useState<Message | null>(null);
-  const [editing, setEdited] = useState<Message | null>(null);
-  const edited =
-    editing && (messages.find(({ key }) => key === editing.key) ?? editing);
-  const changing = useSyncExternalStore(doing.subscribe, doing.changing);
-  // As the button went down: on macOS, the right button then selects the word under it.
-  const selected = useRef<Selected | null>(null);
-  const group = jid.endsWith('@g.us');
-  const pinned = useMemo(() => new Set(view.pinned.map(pinKey)), [view.pinned]);
-  useEffect(() => {
-    if (loaded) doing.pinsSeen(jids, pinned);
-    // Also as a change ends: a pin can show before nobody confirms it.
-  }, [doing, loaded, jids, pinned, changing]);
-  const acting = {
+  const acts = useActing({
     chat,
     online,
     doing,
-    changing,
-    pinned,
-    reread: history.refresh,
-  };
-  const itemsFor = (message: Message): MenuItem[] => {
-    const picked = selected.current;
-    return menuOf(message, acting, {
-      copied:
-        (picked?.key === message.key && picked.text) ||
-        (message.text &&
-          saidWithNames(message.text, message.mentions, people.mentioned)),
-      onInfo: () => onPanel(message),
-      onReply: () => onReply(message),
-      onForward: () => setChosen(new Set([message.key])),
-      onKey: () => askKey('kept'),
-      onPin: () => setPinning(message),
-      onEdit: () => setEdited(message),
-      onDelete: () => setUnwanted([message]),
-    });
-  };
-  const starAll = picks && starring(picks, acting);
-  // The rows are drawn again only for what they show, so they get one function for ever.
-  const latestItems = useRef(itemsFor);
-  useLayoutEffect(() => {
-    latestItems.current = itemsFor;
+    history,
+    view,
+    people,
+    section,
+    onInfo: onPanel,
+    onReply,
   });
-  const openMenu = useCallback(
-    (message: Message, at: MenuPlace) => {
-      const items = latestItems.current(message);
-      if (items.length) setMenu({ items, at });
-    },
-    [setMenu],
-  );
+  const { acting, chosen, picks, edited } = acts;
+  const { changing, pinned } = acting;
+  const group = jid.endsWith('@g.us');
   const reacting = useSyncExternalStore(doing.subscribe, doing.reacting);
   const reactingIn = ({ key, reaction }: Message): string | null => {
     const emoji = reacting.get(key);
@@ -324,9 +233,9 @@ function Open({
         unconfirmed={uncertain.has(item.key)}
         reacting={message ? reactingIn(message) : null}
         changing={(message && changing.get(message.key)) ?? null}
-        onMenu={openMenu}
+        onMenu={acts.openMenu}
         chosen={chosen && chosen.has(item.key)}
-        onChoose={onChoose}
+        onChoose={acts.onChoose}
       />
     );
   };
@@ -376,9 +285,7 @@ function Open({
         className={panel ? 'conversation with-panel' : 'conversation'}
         {...drop}
         aria-label={title}
-        onMouseDownCapture={() => {
-          selected.current = readSelected();
-        }}
+        onMouseDownCapture={acts.onPress}
         onClick={(event) =>
           clickedAround(box, event.target, () => scroller.current?.toEnd())
         }
@@ -406,9 +313,7 @@ function Open({
             messages={view.pinned}
             name={people.mentioned}
             onOpen={history.go}
-            onMenu={(message, at) =>
-              setMenu({ items: pinnedMenu(message, acting, history.go), at })
-            }
+            onMenu={acts.openPinnedMenu}
           />
         )}
         {view.loaded ? (
@@ -418,7 +323,7 @@ function Open({
             connected={connected}
             shown={shown}
             onCopy={onCopy}
-            onKey={askKey}
+            onKey={acts.askKey}
           >
             <ShippingContext value={shipping}>
               <Scroller
@@ -458,10 +363,7 @@ function Open({
                   doing={doing}
                   name={people.mentioned}
                   reread={history.refresh}
-                  onClose={() => {
-                    setEdited(null);
-                    giveBack(section.current!);
-                  }}
+                  onClose={acts.endEditing}
                 />
               )}
             </ShippingContext>
@@ -471,44 +373,8 @@ function Open({
             {connected && !view.problem && 'Carregando as mensagens…'}
           </p>
         )}
-        {picks && sources ? (
-          <SelectBar
-            count={picks.length}
-            actions={[
-              {
-                label: 'Favoritar',
-                icon: 'star',
-                // What takes no star is not deleted either, and that button says so.
-                problem: starAll ? null : '',
-                ...starAll,
-                run: () => {
-                  starAll?.run();
-                  // Without a connection they stay chosen.
-                  if (online) endChoice();
-                },
-              },
-              {
-                label: 'Encaminhar',
-                icon: 'share',
-                problem:
-                  sources.length < picks.length
-                    ? 'Nem todas podem ser encaminhadas.'
-                    : null,
-                run: () => setForwarded(sources),
-              },
-              {
-                label: 'Apagar',
-                icon: 'trash',
-                problem: picks.every(
-                  (one) => deletable(one, chat) && !changing.has(one.key),
-                )
-                  ? null
-                  : 'Nem todas podem ser apagadas.',
-                run: () => setUnwanted(picks),
-              },
-            ]}
-            onCancel={endChoice}
-          />
+        {picks ? (
+          <ChoiceBar acts={acts} picks={picks} />
         ) : (
           <Composer
             whose={whose}
@@ -536,65 +402,15 @@ function Open({
             back={box}
           />
         )}
-        {key && (
-          <GroqKey
-            known={key}
-            onClose={() => {
-              askKey(null);
-              giveBack(section.current!);
-            }}
-          />
-        )}
-        {forwarded && (
-          <Forward
-            account={account}
-            whose={whose}
-            sources={forwarded}
-            forwarding={forwarding}
-            onClose={(sent) => {
-              setForwarded(null);
-              if (sent) endChoice();
-            }}
-          />
-        )}
-        {unwanted && (
-          <Deleting
-            messages={unwanted}
-            chat={chat}
-            online={online}
-            doing={doing}
-            reread={history.refresh}
-            onClose={(done) => {
-              setUnwanted(null);
-              if (done) endChoice();
-              else giveBack(section.current!);
-            }}
-          />
-        )}
-        {pinning && (
-          <Pinning
-            message={latest(pinning)}
-            pinned={view.pinned}
-            chat={chat}
-            online={online}
-            doing={doing}
-            changing={changing}
-            name={people.mentioned}
-            reread={history.refresh}
-            onClose={() => {
-              setPinning(null);
-              giveBack(section.current!);
-            }}
-          />
-        )}
-        {menu && (
-          <Menu
-            label="Mensagem"
-            items={menu.items}
-            at={menu.at}
-            onClose={closeMenu}
-          />
-        )}
+        <Windows
+          acts={acts}
+          account={account}
+          whose={whose}
+          forwarding={forwarding}
+          pinned={view.pinned}
+          latest={latest}
+          name={people.mentioned}
+        />
       </section>
       {panel && (
         <Panel

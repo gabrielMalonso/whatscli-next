@@ -18,7 +18,7 @@ import { isPerson } from './people.ts';
 import { quotable } from './writing.ts';
 
 /** What an action needs to know of the open chat. */
-type Acting = {
+export type Acting = {
   chat: ChatAddress;
   online: boolean;
   doing: Doing;
