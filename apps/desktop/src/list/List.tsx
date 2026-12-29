@@ -21,13 +21,8 @@ import { Found, Spans } from './Found.tsx';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
-import type {
-  Filter,
-  Found as FoundRow,
-  Item,
-  ListModel,
-  Opened,
-} from './model.ts';
+import type { Filter, Item, ListModel, Opened } from './model.ts';
+import type { Found as FoundRow } from './results.ts';
 import type { ChatRow } from './rows.ts';
 import { formatPhone, listTime, oneLine } from './text.ts';
 import { unreadIn, unreadText } from '../unread.ts';

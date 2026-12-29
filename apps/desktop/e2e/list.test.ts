@@ -110,6 +110,11 @@ scenario(
     await starred();
     await page.see('Nenhuma mensagem favorita.');
     await page.press('Escape');
+    // The search is not there among them, and its keys bring it back.
+    await starred();
+    await search(page, 'marmota');
+    await page.find('option', /^Dona Marmota/);
+    await page.press('Escape');
     await star('Capitão Cenoura', 'Guarde isto');
     await star('Dona Marmota', 'E isto também');
 
