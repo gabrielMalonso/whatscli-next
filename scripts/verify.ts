@@ -72,6 +72,10 @@ const lanes: Lane[] = [
     ],
   },
   {
+    when: ({ cli }) => cli,
+    steps: [{ name: 'sdk', command: 'pnpm sdk:verify' }],
+  },
+  {
     when: ({ tui }) => tui,
     steps: [
       { name: 'tui:lint', command: 'pnpm lint', cwd: 'apps/tui' },

@@ -121,7 +121,9 @@ export function checkInstalledPackage(
     pkg.version !== manifest.version ||
     !isDeepStrictEqual(pkg.baileysFork, expected)
   )
-    throw new Error('Installed SDK does not match the validated owned release');
+    throw new Error(
+      'Installed SDK does not match the validated owned release. Run `pnpm install --frozen-lockfile --ignore-scripts`',
+    );
 }
 
 async function sdkResolution(
@@ -145,7 +147,9 @@ export async function checkLockfile(
   manifest: SdkRelease,
 ): Promise<void> {
   if ((await sdkResolution(text, manifest)).integrity !== manifest.integrity)
-    throw new Error('Locked SDK integrity differs from the owned release');
+    throw new Error(
+      'Locked SDK integrity is missing or differs from the owned release. If pnpm rewrote the lockfile, put back `integrity` from baileys.json',
+    );
 }
 
 export async function pinLockfileIntegrity(
