@@ -25,7 +25,8 @@ function setup(chats: Record<string, Row[]>) {
   const call: Call = async (account, command) => {
     if (down.has(account)) throw new Error('Esta conta não está conectada.');
     if (command.command === 'chats') {
-      if (!command.pinned) asked.push(`${account} ${command.offset}`);
+      if (!command.pinned && !command.unread)
+        asked.push(`${account} ${command.offset}`);
       return chats[account]!.filter(
         (row) =>
           (command.unread !== true || row.unread) &&

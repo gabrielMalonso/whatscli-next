@@ -6,8 +6,8 @@ const minuteMs = 60_000;
 /** After this long it stands out. */
 const longSeconds = 4 * 3600;
 
-/** Hears each minute, only while something on screen needs it. */
-const onMinute = (listener: () => void): (() => void) => {
+/** Hears each minute while the window shows, and when it shows again. */
+export const onMinute = (listener: () => void): (() => void) => {
   const timer = setInterval(() => {
     if (!document.hidden) listener();
   }, minuteMs);

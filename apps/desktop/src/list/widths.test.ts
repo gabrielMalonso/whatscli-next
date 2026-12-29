@@ -26,7 +26,7 @@ function setup(rows: Row[], plain = false) {
   };
   const call = async (command: ReadCommand): Promise<unknown> => {
     if (command.command === 'chats') {
-      if (command.pinned) return [];
+      if (command.pinned || command.unread) return [];
       const include = command.include!.at(-1)!;
       state.includes.push(include);
       if (state.plain && include === 'last-message-text')

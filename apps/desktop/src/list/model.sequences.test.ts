@@ -115,7 +115,7 @@ async function play(
   steps: readonly Step[],
   size: number,
   fails: boolean,
-  /** Whether the chats are of the last days, and so can wait for an answer. */
+  /** Whether the chats are of today, and so wait for an answer also when they were read. */
   recent: boolean,
 ) {
   t.mock.timers.reset();
@@ -161,7 +161,8 @@ async function play(
             (filter !== 'unread' || unread)),
       )
       .toSorted((a, b) => b.at - a.at);
-  const waits = ({ by }: Chat) => recent && by.at(-1) === 'person';
+  const waits = ({ by, unread }: Chat) =>
+    (recent || unread) && by.at(-1) === 'person';
   /** What the list shows with a filter, in its order. */
   const expectedIn = (filter: Filter) => {
     const rows = listed(filter);
@@ -197,6 +198,7 @@ async function play(
           ...(jids.length > 1 && { joined: { jid: jids[0], jids } }),
           contact: null,
           unread,
+          ...(!unread && { readObservation: { readAt: at } }),
           archived,
           pending: {},
           activity: { timestamp: at },

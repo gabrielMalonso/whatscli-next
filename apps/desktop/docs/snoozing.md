@@ -7,7 +7,7 @@
 - The [search window](../README.md) of Ctrl+K or Cmd+K offers both for the open chat, each time in a row of its own: "Adiar: amanhã, 9:00".
 - "Trazer de volta", in the same menu, brings it at once. That and putting it off can be undone for a moment.
 - **At its time** it stands in "De volta", after "Fixadas" and before "Esperando você", with a clock on its row, the last one to come back at the top. Its place by time can be far down the list, where nobody would see that it is back. It does not become unread and does not notify.
-- It leaves "De volta" when you open it in this app, and goes to its place by time, or to "Esperando você" when the person wrote last within 7 days. A message that comes, or archiving it, takes it out too. An answer from the phone or of an agent does not. One that nobody opens in 30 days goes to its place by itself.
+- It leaves "De volta" when you open it in this app, and goes to its place by time, or to "Esperando você" when the person still [waits](../README.md#the-chat-list). A message that comes, or archiving it, takes it out too. An answer from the phone or of an agent does not. One that nobody opens in 30 days goes to its place by itself.
 - After "Trazer de volta" it goes straight to its place by time.
 - **Unread**: while away it does not count, in the bar, in "Não lidas" or on the icon, and neither "Não lidas" nor "Do agente" show it.
 - **Notifications**: a message that comes brings the chat back and notifies, unless the chat is [muted](notifications.md#muting-a-chat). A notification that was already there stays.

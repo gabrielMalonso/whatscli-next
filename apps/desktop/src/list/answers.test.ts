@@ -5,6 +5,7 @@ import type { ReadCommand } from '../bridge.ts';
 import { People } from '../conversation/people.ts';
 import { AllChats } from './all.ts';
 import { ListModel } from './model.ts';
+import { Pending } from './pending.ts';
 import type { ChatRow } from './rows.ts';
 
 const now = new Date(2026, 11, 29, 12, 0);
@@ -30,6 +31,11 @@ type Row = {
   said: Said[];
   pinnedAt?: number;
   archived?: null;
+  /** Unread if nobody says, or null when the runtime does not know. */
+  unread?: boolean | null;
+  /** When another device read it, or an agent did. */
+  readAt?: number;
+  markedAt?: number;
 };
 const them: Said = { by: 'person' };
 const me: Said = { by: 'owner' };
@@ -44,11 +50,12 @@ function account(
   away: ReadonlyMap<string, number> = new Map(),
   /** When the time of each one that came back came. */
   back: ReadonlyMap<string, number> = new Map(),
+  pending?: Pending,
 ) {
   /** What was opened in its list. */
   const opened: string[] = [];
   /** `holds`: the second page of the chats is refused. */
-  const state = { refuses: '', reads: 0, holds: false };
+  const state = { refuses: '', reads: 0, holds: false, now: +now };
   const id = (row: Row, index: number) =>
     `${row.jid} ${row.said.length - index}`;
   const call = async (command: ReadCommand): Promise<unknown> => {
@@ -59,7 +66,10 @@ function account(
       throw new Error('Demorou.');
     if (command.command === 'chats')
       return rows
-        .filter(({ pinnedAt }) => !command.pinned || pinnedAt)
+        .filter(
+          ({ pinnedAt, unread = true }) =>
+            (!command.pinned || pinnedAt) && (!command.unread || unread),
+        )
         .toSorted((a, b) => (b.movedAt ?? b.at ?? 0) - (a.movedAt ?? a.at ?? 0))
         .slice(command.offset, command.offset + command.limit)
         .map((row) => {
@@ -71,6 +81,9 @@ function account(
             jid: row.jid,
             ...(row.pinnedAt && { pinnedAt: row.pinnedAt }),
             archived: row.archived === null ? null : false,
+            unread: row.unread === undefined ? true : row.unread,
+            ...(row.readAt && { readObservation: { readAt: row.readAt } }),
+            ...(row.markedAt && { unreadBasis: { at: row.markedAt * 1000 } }),
             activity: { timestamp: row.movedAt ?? row.at },
             contact: row.sentTo && {
               phone: `+${row.sentTo.split('@')[0]}`,
@@ -135,18 +148,24 @@ function account(
   };
   const people = new People((_account, command) => call(command), '1');
   return {
-    model: new ListModel(call, people, () => +now, {
-      until: ({ jids }: Pick<ChatRow, 'jids'>) => away.get(jids[0]!) ?? null,
-      back: ({ jids }: Pick<ChatRow, 'jids'>) => back.get(jids[0]!) ?? null,
-      open: (jids) => opened.push(...jids),
-      oldest: () =>
-        Math.min(
-          ...rows
-            .filter(({ jid }) => away.has(jid) || back.has(jid))
-            .map(({ at }) => at ?? 0),
-        ),
-      subscribe: () => () => {},
-    }),
+    model: new ListModel(
+      call,
+      people,
+      () => state.now,
+      {
+        until: ({ jids }: Pick<ChatRow, 'jids'>) => away.get(jids[0]!) ?? null,
+        back: ({ jids }: Pick<ChatRow, 'jids'>) => back.get(jids[0]!) ?? null,
+        open: (jids) => opened.push(...jids),
+        oldest: () =>
+          Math.min(
+            ...rows
+              .filter(({ jid }) => away.has(jid) || back.has(jid))
+              .map(({ at }) => at ?? 0),
+          ),
+        subscribe: () => () => {},
+      },
+      pending,
+    ),
     state,
     opened,
   };
@@ -179,8 +198,8 @@ test('who waits for an answer stands after the pinned ones, the newest first', a
     { jid: 'today@s.whatsapp.net', at: ago(0.04), said: [them, me] },
     // The app does not know whether it is archived, so it stays.
     { jid: 'unsure@lid', at: ago(1), said: [them], archived: null },
-    { jid: 'six-days@lid', at: ago(6), said: [them] },
     { jid: 'a-week@lid', at: ago(7), said: [them] },
+    { jid: 'read@lid', at: ago(8), said: [them], unread: false },
     { jid: 'undated@lid', at: null, said: [them] },
   ]);
   model.show();
@@ -190,14 +209,14 @@ test('who waits for an answer stands after the pinned ones, the newest first', a
     '# Esperando você',
     'today',
     'unsure',
-    'six-days',
+    'a-week',
     '# Hoje',
     'answered',
     'by-agent',
     'group',
     '0',
     '# Mais antigas',
-    'a-week',
+    'read',
     '# Sem data',
     'undated',
   ]);
@@ -234,6 +253,8 @@ test('the days of the block are read whole, also when the screen shows only the 
     jid: `${index}@${index === 240 ? 'lid' : 'g.us'}`,
     at: ago(index / 50),
     said: [them],
+    unread: false,
+    readAt: ago(0.5),
   }));
   const { model } = account(rows);
   model.show();
@@ -245,6 +266,156 @@ test('the days of the block are read whole, also when the screen shows only the 
       .map((item) => (item.type === 'chat' ? item.chat.jid : item.key)),
     ['heading:Esperando você', '240@lid', 'heading:Hoje'],
   );
+});
+
+const minutes = (count: number) => (count * 60) / day;
+
+test('an unread message waits for as long as it takes, and a read one for 24 hours more', async () => {
+  const read = { said: [them], unread: false };
+  const { model, state } = account([
+    { jid: '0@lid', at: ago(0.5), said: [me, them], unread: false },
+    { jid: '1@lid', at: ago(3), said: [them] },
+    { jid: '2@lid', at: ago(40), said: [them] },
+    // Read elsewhere, or marked here or by an agent.
+    { ...read, jid: '3@lid', at: ago(4), readAt: ago(1 - minutes(1)) },
+    { ...read, jid: '4@lid', at: ago(4.1), readAt: ago(1 + minutes(1)) },
+    { ...read, jid: '5@lid', at: ago(5), markedAt: ago(1 - minutes(30)) },
+    { ...read, jid: '6@lid', at: ago(5.1), markedAt: ago(1 + minutes(1)) },
+    // Read, without when: it counts from the message.
+    { ...read, jid: '7@lid', at: ago(1 - minutes(2)) },
+    { ...read, jid: '8@lid', at: ago(1 + minutes(1)) },
+    // The runtime does not know whether it was read.
+    { ...read, jid: '9@lid', at: ago(1 - minutes(3)), unread: null },
+    { ...read, jid: '10@lid', at: ago(2), unread: null },
+  ]);
+  const waiting = (items: readonly string[]) =>
+    items.slice(1, items.indexOf('# Hoje'));
+  model.show();
+  const expected = ['9', '7', '1', '3', '5', '2'];
+  assert.deepEqual(waiting(await shown(model)), expected);
+
+  // Only time goes by, and nothing is read.
+  const later = async (count: number) => {
+    state.now = +now + count * 60_000;
+    model.refreshTime();
+    return model.items.flatMap((item) =>
+      item.type === 'chat' && item.waiting ? [item.chat.jid.split('@')[0]] : [],
+    );
+  };
+  state.refuses = 'chats';
+  assert.deepEqual(await later(0.9), expected);
+  assert.deepEqual(await later(1.1), ['9', '7', '1', '5', '2']);
+  assert.deepEqual(await later(2.1), ['9', '1', '5', '2']);
+  assert.deepEqual(await later(3.1), ['1', '5', '2']);
+  assert.deepEqual(await later(31), ['1', '2']);
+  assert.deepEqual(await later(60 * 24 * 60), ['1', '2']);
+  assert.equal(model.problem, null);
+});
+
+test('a chat that is marked read waits from then on, and reading it again changes nothing', async () => {
+  const pending = new Pending();
+  const old: Row = { jid: '1@lid', at: ago(40), said: [them] };
+  const { model, state } = account(
+    [
+      // The list is not read down to the old one.
+      ...Array.from({ length: 150 }, (_, index) => ({
+        jid: `${100 + index}@g.us`,
+        at: ago(10),
+        said: [them],
+      })),
+      old,
+    ],
+    undefined,
+    undefined,
+    pending,
+  );
+  const waits = () =>
+    model.items.some((item) => item.type === 'chat' && item.waiting);
+  const at = (hours: number) => {
+    state.now = +now + hours * 3_600_000;
+    model.refreshTime();
+  };
+  const mark = (key: string, unread: boolean) =>
+    pending.ask({
+      key,
+      kind: 'unread',
+      value: unread,
+      chat: model.rowOf('1@lid')!,
+    });
+  model.show();
+  await shown(model);
+  assert.ok(waits());
+
+  at(5);
+  mark('read', false);
+  assert.ok(waits(), 'at once');
+  old.unread = false;
+  old.markedAt = +now / 1000 + 5 * 3600;
+  pending.settle('read');
+  model.change();
+  await shown(model);
+  assert.ok(waits(), 'once the runtime has it');
+  assert.equal(model.rowOf('1@lid')!.unread, false);
+
+  // An agent reads it again.
+  at(20);
+  old.markedAt = +now / 1000 + 20 * 3600;
+  model.change();
+  await shown(model);
+  at(28.9);
+  assert.ok(waits());
+  at(29.1);
+  assert.ok(!waits());
+
+  // Unread again, by hand on the phone.
+  old.unread = true;
+  model.change();
+  await shown(model);
+  assert.ok(waits());
+  // What was archived does not wait.
+  pending.ask({
+    key: 'archive',
+    kind: 'archived',
+    value: true,
+    chat: model.rowOf('1@lid')!,
+  });
+  assert.ok(!waits());
+});
+
+test('one read elsewhere, on a page that is not read again, still leaves in time', async () => {
+  const rows: Row[] = Array.from({ length: 150 }, (_, index) => ({
+    jid: `${index}@${index === 140 ? 'lid' : 'g.us'}`,
+    at: ago(index / 50),
+    said: [them],
+  }));
+  const { model, state } = account(rows);
+  const waits = () => model.items[0]?.key === 'heading:Esperando você';
+  model.show();
+  const rest = async () => {
+    model.look(0, 5);
+    for (let turn = 0; turn < 60; turn++) await settle();
+  };
+  await rest();
+  assert.ok(waits());
+  rows[140]!.unread = false;
+  model.change();
+  await rest();
+  assert.ok(waits());
+  state.now += day * 1000 + 1;
+  model.refreshTime();
+  assert.ok(!waits());
+  // The person writes again.
+  rows[140]!.unread = true;
+  rows[140]!.at = state.now / 1000;
+  rows[140]!.said = [them, them];
+  model.change();
+  await shown(model);
+  assert.ok(waits());
+  rows[140]!.said = [me, them, them];
+  rows[140]!.at! += 1;
+  model.change();
+  await shown(model);
+  assert.ok(!waits());
 });
 
 const long = (count: number) => Array.from({ length: count }, () => them);
@@ -474,7 +645,13 @@ test('one whose time came stands near the top, however old, and is said to be op
 test('a reaction moves the chat, but not since when the person waits', async () => {
   const rows: Row[] = [
     { jid: '1@lid', at: ago(3), movedAt: ago(0), said: [reaction, them] },
-    { jid: '2@lid', at: ago(20), movedAt: ago(0.1), said: [reaction, them] },
+    {
+      jid: '2@lid',
+      at: ago(20),
+      movedAt: ago(0.1),
+      said: [reaction, them],
+      unread: false,
+    },
     { jid: '3@lid', at: ago(1), said: [them] },
   ];
   const { model } = account(rows);
