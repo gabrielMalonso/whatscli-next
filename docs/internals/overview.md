@@ -51,14 +51,21 @@ Any client of the socket can receive a file without writing it to its own disk. 
 - **Time**: there are no progress lines. A client that hears nothing for 150 s is disconnected and the forward goes on: the same key waits for it and returns its record.
 - **`notSent: "upload-failed"`** means the same as in [sending a file](#sending-a-file).
 
-### Deleting a message for everyone
+### Deleting a message
 
-`delete` asks WhatsApp to delete one message of the account for everyone in the chat. The CLI has no command for it, and there is no undo.
+`delete` with `"for": "everyone"` asks WhatsApp to delete one message of the account for everyone in the chat. With `"for": "me"` it deletes a message only [on the account's own devices](#only-for-the-account). The CLI has no command for it, and there is no undo.
 
 - **Request**: `{"id", "command": "delete", "jid", "key", "target": {"id", "fromMe": true}, "for": "everyone"}`. Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID, as in [`react`](../user/sending.md#reactions-react).
 - **When it shows here**: once the server accepts it (`acceptance: "server-ack"`) or, in a group, at the first receipt of a participant. The message keeps its place and time, with `deletion: {"status": "deleted", "source": "revoke"}` and no content. Until then, or after an error, it stays as it was. That says nothing about each person's device: one that was offline, or an old version, can still show the message.
 - **Refusals before anything is recorded**: `not-own-message`, `not-deletable` (a reaction, notice, edit or other envelope, or a message WhatsApp refused), `too-old-to-delete` (more than 2 days: it is better to refuse than to show as deleted what the other person still sees), `cross-domain-route`. A message already deleted or not stored has no reason.
 - **What it does not change**: the archive state, the unread count and the chat's activity. A [kept file](storage.md#kept-media) of the message stays on the disk, as when the phone deletes it.
+
+#### Only for the account
+
+- **Request**: the same, with `"for": "me"` and without `waitAckMs`. `target` can also be a message of the other person, of any age. The other person is not told and keeps the message.
+- **How it goes**: as a `deleteMessageForMe` record in the app state, like `archive` and `read`, not as a message. Files that a phone saved in its gallery are left alone (`deleteMedia: false`).
+- **When it shows here**: once the server's response matches (`appStateResponse.status: "version-matched"`), with `deletion.source: "messages.delete"`. With another response, or none, the message stays. A new key can then ask again: doing it twice changes nothing.
+- **Refusals before anything is recorded**: `group-not-supported`, `not-deletable`, `no-timestamped-message`. In a group the record names the author, in a form this project has not observed yet.
 
 ## Persistence and evidence
 

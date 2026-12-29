@@ -7,7 +7,11 @@ import {
 } from 'baileys';
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
 import { contactCard } from './contact-card.js';
-import { deletedKey, deletionTarget } from './delete-message.js';
+import {
+  deletedKey,
+  deletionTarget,
+  ownDevicesTarget,
+} from './delete-message.js';
 import { CommandError } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -316,6 +320,36 @@ export function chatWrites({
       }
       case 'delete': {
         const { jid, target } = command;
+        if (command.for === 'me') {
+          const find = () => ownDevicesTarget(store, jid, target);
+          return perform(
+            state,
+            store,
+            command.key,
+            { kind: 'delete-for-me', jid, target },
+            () => validateTarget(jid),
+            (_messageId, half, record) =>
+              sendChatPatch(
+                command.key,
+                chatModificationToAppPatch(
+                  {
+                    deleteForMe: {
+                      key: deletedKey(record.target!),
+                      timestamp: find().timestamp,
+                      // Never the file a phone saved in its gallery.
+                      deleteMedia: false,
+                    },
+                  },
+                  half,
+                ),
+              ),
+            {
+              ...sendPreparation,
+              target: () => find().target,
+              patchJid: () => store.activeHalf(jid),
+            },
+          );
+        }
         return perform(
           state,
           store,

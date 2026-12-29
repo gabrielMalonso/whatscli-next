@@ -5,6 +5,7 @@ import type { WAMessage } from 'baileys';
 import { parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
 import type { Store } from '../src/store.js';
+import { patchReply } from './fixtures/app-state.js';
 import {
   bob,
   fixture,
@@ -326,12 +327,86 @@ test('a forward can be deleted, and a deleted message can no longer be forwarded
   }
 });
 
+test('a deletion for the account alone goes only to its own devices, and shows once accepted', async () => {
+  let version: number | undefined;
+  let reply = true;
+  const f = fixture({
+    seed: (store) => {
+      seed(store);
+      store.observeMapping(pn, lid, 'lid-mapping.update');
+      store.observeMessage(text(lid, 'answer'), false);
+    },
+    patched: () =>
+      reply ? patchReply(version, { name: 'regular_high' }) : undefined,
+  });
+  const forMe = (key: string, id: string, fromMe: boolean, jid = lid) =>
+    f.send(remove({ key, jid, target: { id, fromMe }, for: 'me' }));
+  try {
+    // An answer that does not say the version proves nothing.
+    const bare = await forMe('me-1', 'recent', true);
+    assert.equal(bare.attempt, 'sdk-returned');
+    assert.equal(bare.appStateResponse?.status, 'response-received');
+    assert.deepEqual(await shown(f), there);
+    reply = false;
+    const lost = await forMe('me-2', 'recent', true);
+    assert.equal(lost.attempt, 'uncertain');
+    assert.deepEqual(await shown(f), there);
+    reply = true;
+    version = 3;
+    const done = await forMe('me-3', 'recent', true);
+    assert.equal(done.messageId, null);
+    assert.partialDeepStrictEqual(done, {
+      operation: {
+        kind: 'delete-for-me',
+        jid: lid,
+        target: { id: 'recent', fromMe: true },
+      },
+      appStateResponse: {
+        collection: 'regular_high',
+        status: 'version-matched',
+      },
+    });
+    const deleted = [null, 'deleted', 'messages.delete'];
+    assert.deepEqual(await shown(f), deleted);
+    assert.partialDeepStrictEqual(f.patches[2], {
+      type: 'regular_high',
+      index: ['deleteMessageForMe', lid, 'recent', '1', '0'],
+      syncAction: {
+        deleteMessageForMeAction: {
+          deleteMedia: false,
+          messageTimestamp: now - 60,
+        },
+      },
+    });
+    // Also an old message of the other person, by their number.
+    version = 4;
+    await forMe('me-4', 'answer', false, pn);
+    assert.deepEqual(f.patches[3]?.index.slice(1, 4), [lid, 'answer', '0']);
+    assert.deepEqual(await shown(f, lid, 'answer'), deleted);
+    // The same key does nothing again, and does not serve the other deletion.
+    assert.deepEqual(await forMe('me-3', 'recent', true), done);
+    await assert.rejects(f.send(remove({ key: 'me-3' })), {
+      code: 'KEY_CONFLICT',
+    });
+    await assert.rejects(
+      forMe('me-5', 'recent', true, group),
+      refusal('group-not-supported'),
+    );
+    await assert.rejects(forMe('me-5', 'recent', true), refusal());
+    assert.equal(await f.request('me-5'), null);
+    assert.equal(f.patches.length, 4);
+    assert.equal(f.sends.length, 0);
+  } finally {
+    await f.close();
+  }
+});
+
 test('a deletion names one exact message and says for whom', () => {
   const command = remove() as unknown as Record<string, unknown>;
   assert.deepEqual(parseCommand(command), command);
   for (const change of [
     { for: undefined },
-    { for: 'me' },
+    { for: 'us' },
     { target: { id: 'recent' } },
     { target: undefined },
     { jid: 'someone' },

@@ -130,7 +130,8 @@ export type Command =
       key: string;
       jid: string;
       target: MessageSelector;
-      for: 'everyone';
+      /** `me`: on the account's own devices only. */
+      for: 'everyone' | 'me';
     } & AckWaitOption)
   | ({
       command: 'download';
@@ -423,15 +424,18 @@ export function parseCommand(value: Record<string, unknown>): Command {
         ...ackWait(value),
       };
     case 'delete':
-      if (value.for !== 'everyone')
-        throw new CommandError('INVALID_ARGUMENT', 'for must be "everyone"');
+      if (value.for !== 'everyone' && value.for !== 'me')
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'for must be "everyone" or "me"',
+        );
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
         for: value.for,
-        ...ackWait(value),
+        ...(value.for === 'everyone' ? ackWait(value) : {}),
       };
     case 'send-file':
       return {
