@@ -17,6 +17,7 @@ const reads: ReadonlySet<string> = new Set([
   'events',
   'search',
   'pinned-messages',
+  'starred',
   'request',
   'download',
 ]);

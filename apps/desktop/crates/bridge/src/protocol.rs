@@ -78,6 +78,11 @@ pub enum ReadCommand {
     PinnedMessages {
         jid: String,
     },
+    /// The messages with a star, newest first.
+    Starred {
+        limit: u32,
+        offset: u64,
+    },
     Request {
         key: String,
     },
@@ -158,6 +163,8 @@ pub enum Fault {
     NotUploaded,
     /// The person gave it up in time.
     Cancelled,
+    /// The app could not write what the person chose.
+    NotKept,
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -188,6 +195,7 @@ impl Fault {
             Self::SendType => "SEND_TYPE",
             Self::NotUploaded => "SEND_NOT_UPLOADED",
             Self::Cancelled => "CANCELLED",
+            Self::NotKept => "NOT_KEPT",
             Self::Refused(code) => code,
         }
     }
@@ -223,6 +231,7 @@ impl Fault {
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",
             Self::Cancelled => "Envio cancelado.",
+            Self::NotKept => "Não foi possível gravar isso neste computador.",
             Self::Refused(_) => "O runtime recusou o pedido.",
         }
     }

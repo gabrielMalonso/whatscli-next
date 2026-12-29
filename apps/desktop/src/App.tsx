@@ -18,6 +18,7 @@ import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
 import type { Writings } from './conversation/writing.ts';
 import type { Forwardings } from './forward/forwarding.ts';
+import type { Mutes } from './muting/mutes.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { Icon } from './list/icons.tsx';
 import { List } from './list/List.tsx';
@@ -311,6 +312,7 @@ export function App({
   shippings,
   doings,
   forwardings,
+  mutes,
   closing,
 }: {
   accounts: Accounts;
@@ -320,6 +322,7 @@ export function App({
   shippings: Shippings;
   doings: Doings;
   forwardings: Forwardings;
+  mutes: Mutes;
   closing: Closing;
 }) {
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
@@ -342,6 +345,7 @@ export function App({
     shipping: shippings.of(account.account),
     doing: doings.of(account.account),
     forwarding: forwardings.of(account.account),
+    mutes,
   });
   const parts = all ? views.map(partFor) : [partFor(current)];
   const model = everything ?? parts[0]!.model;

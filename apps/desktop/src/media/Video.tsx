@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Message } from '../conversation/message.ts';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
@@ -47,13 +48,24 @@ export function Video({ message }: { message: Message }) {
       message.contentType === 'ptvMessage' ? 1 : ratioOf(message.media!),
   } as CSSProperties;
   const { thumbnail, animated, seconds, bytes } = media;
-  const play = () => {
-    setBroken(false);
-    ask('play');
-  };
+  // At once, so that the player is made during the click.
+  const play = () =>
+    flushSync(() => {
+      setBroken(false);
+      ask('play');
+    });
   return (
     <div ref={box} className="photo video" style={style}>
       {!url && thumbnail && <Thumbnail base64={thumbnail} />}
+      {!broken && (url || asked === 'play') && (
+        <Playing
+          url={url || null}
+          gif={animated}
+          start={asked === 'play'}
+          timeRef={timeRef}
+          onBroken={() => setBroken(true)}
+        />
+      )}
       {broken ? (
         <div className="trouble">
           <span role="status">
@@ -64,15 +76,7 @@ export function Video({ message }: { message: Message }) {
           </button>
           <SaveFile message={message} />
         </div>
-      ) : url ? (
-        <Playing
-          url={url}
-          gif={animated}
-          start={asked === 'play'}
-          timeRef={timeRef}
-          onBroken={() => setBroken(true)}
-        />
-      ) : asked === 'no' || file?.state === 'ready' ? (
+      ) : url ? null : asked === 'no' || file?.state === 'ready' ? (
         <button
           type="button"
           className="start"
@@ -136,7 +140,8 @@ function Playing({
   timeRef,
   onBroken,
 }: {
-  url: string;
+  /** Null while the file comes. */
+  url: string | null;
   gif: boolean;
   start: boolean;
   timeRef: { current: number };
@@ -148,6 +153,12 @@ function Playing({
   const hold = useCallback(
     (video: HTMLVideoElement) => {
       video.muted = gif;
+      if (url === null) {
+        // On Linux WebKit may refuse to start a video with sound, unless its player loaded during
+        // a click. The file comes later.
+        video.load();
+        return () => {};
+      }
       video.src = url;
       // The button that started it had the keyboard, and is gone. Who went on to write keeps it,
       // and so does a selected text, which the focus would clear.
@@ -172,6 +183,7 @@ function Playing({
   return (
     <video
       ref={hold}
+      hidden={url === null}
       aria-label={gif ? 'GIF' : 'Vídeo'}
       autoPlay={start}
       onKeyDownCapture={(event) => {
@@ -216,7 +228,7 @@ function Playing({
         const video = event.currentTarget;
         if (!video.hasAttribute('src')) return;
         // In the same element: a new one, so long after the click, would not start by itself.
-        if (refused.current++ < againAlone) video.src = url;
+        if (refused.current++ < againAlone) video.src = url!;
         else onBroken();
       }}
     />

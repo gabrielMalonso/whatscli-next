@@ -50,9 +50,10 @@ impl World {
             .collect()
     }
 
-    /// The messages with this text, newest first, in every chat or in one conversation.
+    /// The messages with this text, or with a star, newest first, in every chat or in one
+    /// conversation.
     pub(crate) fn found(&self, request: &Value) -> Vec<Value> {
-        let query = request["query"].as_str().unwrap_or_default().to_lowercase();
+        let query = request["query"].as_str().map(str::to_lowercase);
         let wanted = |chat: &&Chat| match request["jid"].as_str() {
             Some(jid) => chat.jid == jid || self.other(chat).is_some_and(|half| half.jid == jid),
             None => true,
@@ -62,9 +63,12 @@ impl World {
             .iter()
             .filter(wanted)
             .flat_map(|chat| &chat.messages)
-            .filter(|message| {
-                let text = message["text"].as_str();
-                text.is_some_and(|text| text.to_lowercase().contains(&query))
+            .filter(|message| match &query {
+                Some(query) => {
+                    let text = message["text"].as_str();
+                    text.is_some_and(|text| text.to_lowercase().contains(query))
+                }
+                None => message["starred"] == true && message["deletion"]["source"].is_null(),
             })
             .cloned()
             .collect();

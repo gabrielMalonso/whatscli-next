@@ -7,7 +7,7 @@ import {
   placeOf,
   staysAt,
 } from './support/conversation.ts';
-import type { Command } from './support/account.ts';
+import type { Account, Command } from './support/account.ts';
 import type { Element, Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -66,6 +66,122 @@ scenario(
     await until('the video to play', async () => (await played(page, row)) > 1);
     assert.equal(await downloads(page, row, account.commands), 2);
     await staysAt(page, place);
+  },
+);
+
+/** A song, which comes only with a click: a voice message comes before. */
+const songIn = (page: Page) =>
+  page.run(
+    () =>
+      [...document.querySelectorAll('[data-key]')].find((row) =>
+        row.querySelector('.audio [aria-label="Áudio"]'),
+      ) as unknown as Element,
+  );
+
+/** How far the audio in this message is, in seconds. */
+const heard = async (page: Page, row: Element) =>
+  page.run(
+    (slider) => (slider as HTMLInputElement).valueAsNumber,
+    (await page.find('slider', 'Posição no áudio', row)) as unknown,
+  );
+
+/** Clicks, and gives what lets the file come. */
+async function ask(
+  page: Page,
+  account: Account,
+  name: string | RegExp,
+  row: Element,
+): Promise<() => void> {
+  const answer = account.holdAnswersTo(await isFor(page, row));
+  await page.click('button', name, row);
+  await page.see('Carregando…', row);
+  await until('the request', async () => {
+    return (await downloads(page, row, account.pending)) === 1;
+  });
+  return answer;
+}
+
+scenario(
+  'a video plays by itself although it comes after the click, and only one thing plays at a time',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, chat);
+    // WebKit lets a player with sound start alone for sure only when it was there at the click.
+    // One that is made later starts most times, and other times waits for a second click.
+    await page.run(() =>
+      addEventListener('click', () =>
+        Object.assign(window, { atClick: document.querySelector('video') }),
+      ),
+    );
+    const video = await messageWith(page, '0:12 · 200 kB');
+    const answer = await ask(page, account, /^Tocar o vídeo/, video);
+    const isTheSame = () =>
+      page.run(() => {
+        const { atClick } = window as unknown as { atClick: object | null };
+        return atClick !== null && atClick === document.querySelector('video');
+      });
+    assert.ok(await isTheSame(), 'no player at the click');
+    answer();
+    await until(
+      'the video to play',
+      async () => (await played(page, video)) > 0,
+    );
+    assert.ok(await isTheSame(), 'another player plays');
+
+    const song = await songIn(page);
+    (await ask(page, account, 'Tocar', song))();
+    await until('the audio to play', async () => (await heard(page, song)) > 0);
+    assert.equal(await played(page, video), 0);
+
+    const player = await page.run(
+      (row) =>
+        (row as HTMLElement).querySelector('video') as unknown as Element,
+      video as unknown,
+    );
+    await page.clickOn(player);
+    await until('the video again', async () => (await played(page, video)) > 0);
+    await page.find('button', 'Tocar', song);
+    assert.deepEqual(await page.all('button', 'Pausar', song), []);
+  },
+);
+
+scenario(
+  'a file that comes after the person left the chat plays nothing',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    // Also a player that is no longer in the page could be heard.
+    await page.run(() => {
+      const all = new Set<HTMLMediaElement>();
+      Object.assign(window, { all });
+      const { load, play } = HTMLMediaElement.prototype;
+      HTMLMediaElement.prototype.load = function (this: HTMLMediaElement) {
+        all.add(this);
+        load.call(this);
+      };
+      HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+        all.add(this);
+        return play.call(this);
+      };
+    });
+    const leave = async (name: string | RegExp, row: Element) => {
+      const answer = await ask(page, account, name, row);
+      await openChat(page, 'Clube do Balão');
+      answer();
+      await until('the answers', () => account.pending.length === 0);
+      await page.drawn();
+      const players = await page.run(() =>
+        [...(window as unknown as { all: Set<HTMLMediaElement> }).all].map(
+          (player) => player.paused && !player.hasAttribute('src'),
+        ),
+      );
+      assert.ok(players.every(Boolean), 'something plays');
+    };
+    await openChat(page, chat);
+    await leave(/^Tocar o vídeo/, await messageWith(page, '0:12 · 200 kB'));
+    await openChat(page, chat);
+    await leave('Tocar', await songIn(page));
   },
 );
 

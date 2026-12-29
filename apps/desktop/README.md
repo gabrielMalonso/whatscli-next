@@ -42,9 +42,11 @@ It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arqui
 
 - Pinned chats stand at the top of Tudo and Não lidas, with a pin on their row, the last one pinned first: a new message does not move them. The app asks the runtime for them apart, so also one from long ago is there at once. WhatsApp keeps three for each account. In Todas, those of every account stand together, by when they were pinned. A pinned chat without messages also takes one of the three places, and is hidden as any other without them. An older runtime does not say which are pinned.
 - When someone pins a message, the row says so, "Você fixou uma mensagem.", with the time of the pin, until there is a newer message. The chat keeps its place and gets nothing unread.
+- A crossed bell marks a chat [muted in this app](docs/notifications.md#muting-a-chat), which still counts as unread.
 - A green number is how many messages of a chat are unread, `3+` when it is at least that many. When the runtime does not know how many, as after a chat is marked unread by hand or in an older runtime, there is only a green mark. A number without a name is grouped for reading; without either, the row says "Contato sem nome" in gray, and pointing at it shows the identifier.
 - One tick is sent, two are delivered, two in blue are read. The small robot marks what an agent sent.
 - The search box finds chats by name or number, without regard to accents, in every filter. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
+- "Mais opções", at the top, has "Mensagens favoritas": the messages with a [star](docs/conversation.md#menus), newest first, each with its chat. They take the place of the list until the arrow or Esc, and choosing one opens it like a found one. In Todas, those of every account stand together. A star of a message that the runtime does not have is not there, and an older runtime has no such list.
 
 | Key                     | Action                                                     |
 | ----------------------- | ---------------------------------------------------------- |
@@ -52,7 +54,7 @@ It follows WhatsApp Web's main list, with the filters Tudo, Não lidas and Arqui
 | Page Up/Down, Home, End | Go further, in the list                                    |
 | Enter                   | Open what is chosen; from the search box, the first result |
 | Ctrl+K, Cmd+K or `/`    | Search                                                     |
-| Esc                     | Leave the search, back to the same place in the list       |
+| Esc                     | Leave the search or the starred messages, back to the list |
 | `1` to `3`              | Choose a filter, in the list                               |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                       |
 | Enter, Shift+Enter      | In the text box: send, break the line                      |
@@ -63,7 +65,7 @@ In a narrow window the list and the conversation take turns on screen.
 Known limits, both from the order the runtime gives:
 
 - A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.
-- Searching, or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
+- Searching, opening "Mensagens favoritas", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
 
 ## Develop
 
