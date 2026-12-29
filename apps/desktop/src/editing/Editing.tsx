@@ -122,6 +122,8 @@ export function Editing({
             ref={field}
             rows={1}
             dir="auto"
+            // With a correction waiting, macOS would keep the click on "Salvar" to itself.
+            autoCorrect="off"
             aria-label="Novo texto"
             value={text}
             onChange={(event) => setText(event.target.value)}
