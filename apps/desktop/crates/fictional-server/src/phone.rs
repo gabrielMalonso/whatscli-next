@@ -24,6 +24,36 @@ impl World {
         }
     }
 
+    /// Everyone in the groups reads the account's messages there.
+    pub fn see_all(&mut self) {
+        for chat in &mut self.chats {
+            for row in &mut chat.messages {
+                if chat.jid.ends_with("@g.us") && row["fromMe"] == true {
+                    row["receipts"] = json!({ "delivered": 11, "read": 11 });
+                }
+            }
+        }
+        self.log("participant-receipts", json!([]));
+    }
+
+    /// The newest message of the account in each group is deleted for everyone.
+    pub fn unsend(&mut self) {
+        for chat in &mut self.chats {
+            let mut own = chat.messages.iter_mut().filter(|row| row["fromMe"] == true);
+            if chat.jid.ends_with("@g.us")
+                && let Some(message) = own.next()
+            {
+                message["deletion"]["source"] = json!("revoke");
+                message["text"] = Value::Null;
+                message["contentType"] = Value::Null;
+                message
+                    .as_object_mut()
+                    .and_then(|row| row.remove("receipts"));
+            }
+        }
+        self.log("messages.update", json!([]));
+    }
+
     /// Nobody knows whether the chat was read.
     pub fn forget_unread(&mut self, jid: &str) {
         if let Some(chat) = self.chat_mut(jid) {

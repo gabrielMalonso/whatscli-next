@@ -510,6 +510,7 @@ export class Store {
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
+    if (operation.kind === 'delete-for-me') return;
     const pending = this.get<PendingChatState>('pending-chat', half) ?? {};
     if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
@@ -585,10 +586,14 @@ export class Store {
   }
 
   recordAppStateResponse(event: AppStatePatchResponse): void {
-    if (!event.requestId || event.collection !== 'regular_low') return;
+    const { collection } = event;
+    if (!event.requestId) return;
     const request = this.request(event.requestId);
     if (
       !request ||
+      (collection !== 'regular_low' && collection !== 'regular_high') ||
+      (collection === 'regular_high') !==
+        (request.operation.kind === 'delete-for-me') ||
       isSendOperation(request.operation) ||
       request.appStateResponse
     )
@@ -607,7 +612,7 @@ export class Store {
     )
       return;
     const common = {
-      collection: 'regular_low' as const,
+      collection,
       version: event.version,
       receivedAt: Date.now(),
     };
@@ -642,7 +647,16 @@ export class Store {
         at: request.appStateResponse.receivedAt,
       });
     if (request.appStateResponse.status !== 'version-matched') return;
-    if (request.operation.kind === 'archive')
+    if (request.operation.kind === 'delete-for-me') {
+      // The SDK never echoes the CLI's own record back as an event.
+      // The half the record named can hold its own copy of the same message.
+      const { target } = request;
+      for (const half of target ? new Set([target.jid, jid]) : [])
+        this.stored.deleteStored(
+          deletedKey({ ...target!, jid: half }),
+          'messages.delete',
+        );
+    } else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
     else this.acceptRead(request.key, jid, request.appStateResponse);
   }
@@ -1903,8 +1917,9 @@ export class Store {
     at: number,
   ): void {
     if ('keys' in event) {
-      for (const key of event.keys)
-        this.stored.deleteStored(key, 'messages.delete', at);
+      for (const named of event.keys)
+        for (const key of this.stored.asStored(named))
+          this.stored.deleteStored(key, 'messages.delete', at);
       return;
     }
     this.set(

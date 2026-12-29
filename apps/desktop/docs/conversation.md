@@ -29,6 +29,7 @@ A click on the bar of a chat opens a panel beside it, and the magnifying glass t
 
 - **A contact**: the name, the number to copy, and what the person wrote about themselves, when the runtime saw it.
 - **A group**: how many members it has. The runtime asks WhatsApp each time (`group`), so without a connection the panel says that this is not known.
+- **A message of yours in a group**, from "Dados da mensagem" in its menu: "Lida por 2" and "Entregue a 3". These are the people that the account saw receive and read it ([`receipts`](../../../docs/user/output.md)), and the panel says so: nobody knows how many there are, so the ticks never say that everyone read it. The numbers change while the panel is open, if the message is among the newest or near what is on screen.
 - **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
 
 What the runtime does not give is not there: photos of people, groups in common, and changing anything.
@@ -77,7 +78,7 @@ The files stay in memory only. Those that wait in line end with the app, unsent,
 
 The right button, or the arrow that shows when pointing, opens the menu of a message or of a row of the list. In the list, Shift+F10 or the menu key does too. `src/actions` holds the menu and what it does.
 
-- **A message**: six emoji, "Responder" and "Copiar", which copies the selected part when there is one. A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
+- **A message**: six emoji, "Responder" and "Copiar", which copies the selected part when there is one. One of yours in a group has "Dados da mensagem" ([the panel](#the-panel)). A voice message also has "Chave do Groq", to change or delete [that key](media.md#voice-messages-in-words). What the runtime would refuse is not offered: a message stored under a number that continues in a LID takes neither a reaction nor an answer.
 - **A reaction** shows with a clock until the runtime reports it, and the bubble changes only then. The marked emoji is the account's own; choosing it removes it. A message has one reaction on its way at a time.
 - **A chat**: archive or unarchive, mark read or unread, copy the number. The mark names the newest incoming message the row showed when the menu opened (`ifLatestIncoming`), so if another arrived the runtime refuses, nothing changes, and the app says so. A chat has one mark on its way at a time.
 - **What became of it** shows below the list: a passing word when it was done, and a notice that stays until it is closed when it was refused or not confirmed, also if something else is done meanwhile. Nothing is tried again.

@@ -4,13 +4,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateWAMessage, initAuthCreds, makeEventBuffer } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
+import type { BinaryNode, WAMessage, WAPatchCreate, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { CommandError } from '../../src/errors.js';
 import type { Command } from '../../src/protocol.js';
 import { createRuntime } from '../../src/runtime.js';
 import { Store } from '../../src/store.js';
 import type { RequestRecord } from '../../src/store.js';
+import { appStateSeam, patchReply } from './app-state.js';
 
 // Fictional identities only.
 export const me = '12025550199:7@s.whatsapp.net';
@@ -51,6 +52,8 @@ export function fixture(
     group?: { isCommunityAnnounce?: boolean } | null;
     send?: (messageId: string) => Promise<void> | void;
     onRoute?: () => void;
+    /** The server's reply to an app-state patch; none when it returns undefined. */
+    patched?: () => BinaryNode | undefined;
   } = {},
 ) {
   const directory =
@@ -82,6 +85,8 @@ export function fixture(
   const ev = makeEventBuffer(pino({ level: 'silent' }));
   const ws = Object.assign(new EventEmitter(), { isClosed: true });
   const sends: Parameters<WASocket['sendMessage']>[] = [];
+  const patches: WAPatchCreate[] = [];
+  const appState = appStateSeam();
   let groupQueries = 0;
   const runtime = createRuntime(
     {
@@ -89,10 +94,18 @@ export function fixture(
       connect: options.connect ?? true,
       ...(options.allowedJid ? { allowedJid: options.allowedJid } : {}),
     },
-    () =>
-      ({
+    (config) => {
+      appState.connect(config);
+      return {
         ev,
         ws,
+        appPatch: async (patch: WAPatchCreate) => {
+          const version = patches.push(patch);
+          const reply = options.patched
+            ? options.patched()
+            : patchReply(version, { name: patch.type });
+          if (reply) appState.reply(patch, version, reply);
+        },
         executeUSyncQuery: async () => {
           options.onRoute?.();
           return {
@@ -115,7 +128,8 @@ export function fixture(
           });
         },
         end: () => ev.emit('connection.update', { connection: 'close' }),
-      }) as unknown as WASocket,
+      } as unknown as WASocket;
+    },
   );
   runtime.start();
   if (options.connect !== false)
@@ -142,6 +156,7 @@ export function fixture(
     runtime,
     ev,
     sends,
+    patches,
     request,
     rows,
     groupQueries: () => groupQueries,
