@@ -1,6 +1,7 @@
 .menu-box {
   position: fixed;
-  z-index: 1;
+  /* Over the lines of `.layout`, which are over all that opens or leaves in it. */
+  z-index: 3;
   min-width: var(--menu-width);
   padding: calc(var(--space) / 2);
   border: var(--separator) solid var(--line);

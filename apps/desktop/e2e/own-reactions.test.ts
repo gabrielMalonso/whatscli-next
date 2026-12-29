@@ -22,6 +22,29 @@ const fits = (page: Page) =>
       left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight
     );
   });
+/**
+ * What is on top where the line under the strip passes the middle of the menu. No click ever
+ * lands on that line, so here it takes them: else the page would never name it.
+ */
+const onLine = (page: Page) =>
+  page.run(() => {
+    // The content policy of the page takes no new `<style>`.
+    const [sheet] = document.styleSheets;
+    const last = sheet!.cssRules.length;
+    sheet!.insertRule(
+      '.layout::before { pointer-events: auto !important; }',
+      last,
+    );
+    const { left, right, top, bottom } = document
+      .querySelector('[role=menu]')!
+      .getBoundingClientRect();
+    const layout = document.querySelector('.layout')!;
+    const line = parseFloat(getComputedStyle(layout, '::before').top) + 0.5;
+    const found = document.elementFromPoint((left + right) / 2, line);
+    sheet!.deleteRule(last);
+    if (line < top || line > bottom) return 'the menu is not there';
+    return found?.closest('[role=menu]') ? 'menu' : found?.className;
+  });
 
 scenario(
   'the emoji of the person are changed in the menu, which sends nothing, and then react once',
@@ -178,6 +201,8 @@ scenario(
     });
     await page.find('menuitemradio', 'Reagir com 🍇');
     assert.ok(await fits(page));
+    // It is high enough here to reach the line under the strip, which it covers.
+    assert.equal(await onLine(page), 'menu');
     await page.press('End');
     assert.ok(
       await page.run(() => {
