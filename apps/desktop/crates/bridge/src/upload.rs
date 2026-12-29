@@ -150,7 +150,7 @@ fn document_type(declared: Option<&str>) -> &str {
         !text.is_empty()
             && text
                 .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.+-".contains(&byte))
     };
     declared
         .filter(|text| text.len() <= 100)
@@ -404,6 +404,8 @@ mod tests {
             Some("pdf"),
             Some("a/b; c=\"d\""),
             Some("a/\n"),
+            // The runtime takes fewer signs than a type can have.
+            Some("application/a&b"),
         ] {
             assert_eq!(document_type(strange), "application/octet-stream");
         }

@@ -120,6 +120,29 @@
     white-space: pre-line;
   }
 
+  .said p {
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+
+  .said time {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  .about ul {
+    display: grid;
+    gap: var(--space);
+    padding: 0;
+    list-style: none;
+  }
+
+  .about li {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+  }
+
   ol {
     padding: 0 var(--space);
     list-style: none;

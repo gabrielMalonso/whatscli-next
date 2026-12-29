@@ -14,6 +14,7 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - **Why a proven PN→LID route is refused**: the envelope arrives in the LID chat, so a device looks for the target there, and the copy for the account's own devices has a key whose chat differs from the envelope's `destinationJid`. Whether a phone joins the two chats cannot be shown offline, so nothing is sent.
 - **Community announcement groups**: WhatsApp encrypts reactions there (`encReactionMessage`); the SDK can read them but only sends plain ones. `checkReactionGroup` reads the live metadata before the intent is persisted.
 - **Acceptance**: `emitOwnEvents: false` and WhatsApp's own behavior mean no event ever carries the CLI's reaction, so the envelope the SDK returns is stored, with status `PENDING`. `latestReactions` skips an own envelope below `SERVER_ACK`. The server's own answer (`CB:ack,class:message`) makes it `SERVER_ACK`, as for any send. When it was missed, a group has only `message-receipt.update`: `OwnSendActivity.groupReceipt` turns the first one for a `react` request into `SERVER_ACK`; other group sends keep `acceptance: "unknown"`.
+- **An own deletion** (`delete-message.ts`) works the same way: `awaitsDeletion` holds the stored envelope back, and `receipt` clears the target named in the intent at the first acceptance, so a crash before the SDK returns loses nothing.
 - **Chat state**: `invalidateChatState` captures no archive order for a reaction, so its acknowledgment never reaches `unarchiveForOwnSend`. This is narrower than the SDK, which unarchives on any observed reaction to an own message.
 
 ## Edit projection (`message-edits.ts`, `store-messages.ts`, `store.ts`)
@@ -35,6 +36,12 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 - Validates sender-relative revoke targets against account-relative envelopes. Admin revocations in groups require the original participant; own group echoes preserve single-author identity; inbound direct targets accept self PN/LID only via authenticated self identities.
 - Derived `REVOKE` updates require a consistent raw notification; lossy SDK projections cannot authorize cross-direction deletion.
 - Explicit `REVOKE` stubs and protocol revocations update body redaction, `message_text`, tombstones, and journals in one transaction.
+
+## Group messages deleted only for the account
+
+A `deleteMessageForMe` record of the app state names the message by `[action, chat, id, fromMe, author]`. The author is a LID (or a number) only for another person's message in a group, and `"0"` otherwise. The SDK's `messages.delete` event leaves it out, so `runtime-app-state.ts` reads it from the notice that comes before the event and puts it back. `StoredMessages.asStored` then finds the stored author: the same person with a device, or under the other JID of a `known` pair. When only other people wrote the stored messages with that ID, or the record names nobody, nothing is deleted and `message-deletion-unknown` is journaled.
+
+- **Limits**: a message that arrives after its deletion is recognized only under the author's JID that the record names. A deletion still in the SDK's buffer when the connection closes is lost, because the SDK already saved the version of the collection. Messages deleted before this rule are not repaired.
 
 ## Changes that arrive under the other JID
 

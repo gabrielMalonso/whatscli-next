@@ -593,6 +593,13 @@ impl World {
         }
         if own {
             message["status"] = json!(2 + index % 3);
+            // In a group nobody knows whether everyone did.
+            if jid.ends_with("@g.us") {
+                message["status"] = json!(2);
+                if !index.is_multiple_of(4) {
+                    message["receipts"] = json!({ "delivered": 3, "read": index % 4 - 1 });
+                }
+            }
         }
         if index % 8 == 2 {
             message["reactions"] = json!([

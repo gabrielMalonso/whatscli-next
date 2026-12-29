@@ -1,5 +1,9 @@
-import type { WAPatchCreate, WASocket } from 'baileys';
-import { chatAppStateAction, patchResponse } from './app-state.js';
+import type { BaileysEventMap, WAPatchCreate, WASocket } from 'baileys';
+import {
+  chatAppStateAction,
+  deletedGroupMessage,
+  patchResponse,
+} from './app-state.js';
 import type { AppStateNotice, AppStatePatchResponse } from './app-state.js';
 import type { Store } from './store.js';
 
@@ -17,7 +21,7 @@ type Source = {
 };
 
 /**
- * Sends the CLI's read and archive patches, and keeps the server's answers to
+ * Sends the CLI's read, archive and deletion patches, and keeps the server's answers to
  * them and every read or archive action that syncs, from any device.
  */
 export function appStateEvidence({
@@ -31,6 +35,25 @@ export function appStateEvidence({
     WAPatchCreate,
     { key: string; response?: AppStatePatchResponse }
   >();
+  /** Authors of the group deletions a socket announced, until its event for each. */
+  const deletionAuthors = new WeakMap<object, Map<string, Set<string>>>();
+  /** The SDK's deletion event, with the authors it left out. */
+  function withDeletionAuthors(
+    token: object,
+    event: BaileysEventMap['messages.delete'],
+  ): BaileysEventMap['messages.delete'] {
+    const announced = deletionAuthors.get(token);
+    if (!('keys' in event) || !announced) return event;
+    return {
+      keys: event.keys.flatMap((key) => {
+        const message = `${key.remoteJid} ${key.id}`;
+        const authors = announced.get(message);
+        if (key.fromMe !== false || key.participant || !authors) return [key];
+        announced.delete(message);
+        return [...authors].map((participant) => ({ ...key, participant }));
+      }),
+    };
+  }
   /**
    * The SDK's app-state notices, before the chat events of the same actions.
    * Only projections reach the store: a notice carries raw SDK data.
@@ -49,6 +72,15 @@ export function appStateEvidence({
       return;
     }
     const { collection, version, initialSync, mutations } = notice;
+    for (const mutation of mutations) {
+      const deleted = deletedGroupMessage(mutation);
+      if (!deleted) continue;
+      const announced = deletionAuthors.get(token) ?? new Map();
+      deletionAuthors.set(token, announced);
+      const message = `${deleted.remoteJid} ${deleted.id}`;
+      const authors = announced.get(message) ?? new Set();
+      announced.set(message, authors.add(deleted.participant!));
+    }
     const context = {
       source: 'sync',
       collection,
@@ -66,7 +98,7 @@ export function appStateEvidence({
     );
   }
   /**
-   * Sends one read/archive patch. The SDK resolving is not enough: without a
+   * Sends one read, archive or deletion patch. The SDK resolving is not enough: without a
    * usable server reply the outcome is uncertain, so this rejects. Then the
    * committed patch itself is the SDK's local evidence (`sdk-local-echo`).
    */
@@ -95,5 +127,5 @@ export function appStateEvidence({
         store.transaction(() => store.recordAppStateChatAction(echo)),
       );
   }
-  return { observeAppState, sendChatPatch };
+  return { observeAppState, sendChatPatch, withDeletionAuthors };
 }

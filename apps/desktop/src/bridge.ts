@@ -79,6 +79,63 @@ export const isChange = (
   event.type === 'changed' ||
   (event.type === 'state' && event.status === 'connected');
 
+/** A file of the owner. The Rust side tells the rest from its bytes. */
+export type FileRequest = {
+  key: string;
+  jid: string;
+  kind: 'image' | 'document';
+  /** Only of a document. */
+  fileName?: string;
+  mimetype?: string;
+  caption?: string;
+  quote?: Selector;
+  width?: number;
+  height?: number;
+  thumbnail?: string;
+};
+/** How many bytes left, then that all did, then that WhatsApp has them. */
+export type SendProgress = number | 'whole' | 'uploaded';
+/**
+ * Sends one file, at most once, and fails as `Act` does. `cancelMedia` with its ticket gives it
+ * up while it is not whole.
+ */
+export type SendMedia = (
+  account: string,
+  ticket: string,
+  request: FileRequest,
+  file: Blob,
+  onProgress: (progress: SendProgress) => void,
+) => Promise<unknown>;
+
+export const sendMedia: SendMedia = async (
+  account,
+  ticket,
+  request,
+  file,
+  onProgress,
+) => {
+  const progress = new Channel<SendProgress>();
+  progress.onmessage = onProgress;
+  const head = new TextEncoder().encode(
+    JSON.stringify({ account, ticket, request, progress }),
+  );
+  // One body for both, because only a whole body goes as bytes: the length of the head, it,
+  // and the file.
+  const body = new Uint8Array(4 + head.length + file.size);
+  new DataView(body.buffer).setUint32(0, head.length);
+  body.set(head, 4);
+  try {
+    body.set(new Uint8Array(await file.arrayBuffer()), 4 + head.length);
+  } catch {
+    throw {
+      code: 'SEND_GONE',
+      message: 'O arquivo mudou ou não está mais no lugar.',
+      sent: 'no',
+    };
+  }
+  return invoke('send_media', body);
+};
+
 /** What a runtime answers is untrusted: check it before use. */
 export type Call = (account: string, command: ReadCommand) => Promise<unknown>;
 

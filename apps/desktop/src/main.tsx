@@ -2,13 +2,22 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Accounts } from './accounts.ts';
 import { App, Problem } from './App.tsx';
-import { act, call, setVisible, subscribe } from './bridge.ts';
+import {
+  act,
+  call,
+  cancelMedia,
+  sendMedia,
+  setVisible,
+  subscribe,
+} from './bridge.ts';
 import { Doings } from './actions/doing.ts';
 import { Closing } from './closing.ts';
 import { Everyone } from './conversation/people.ts';
 import { Writings } from './conversation/writing.ts';
 import { Forwardings } from './forward/forwarding.ts';
 import { openFiles } from './media/scene.tsx';
+import { remake } from './sending/picture.ts';
+import { Shippings } from './sending/shipping.ts';
 import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
 import './theme.css';
@@ -21,6 +30,16 @@ const everyone = new Everyone(call);
 const lists = new Lists(call, everyone);
 const choices = new Choices(accounts, lists);
 const writings = new Writings(act, call);
+const shippings = new Shippings({
+  ship: sendMedia,
+  stop: cancelMedia,
+  call,
+  camera: {
+    remake,
+    toUrl: (blob) => URL.createObjectURL(blob),
+    dropUrl: (url) => URL.revokeObjectURL(url),
+  },
+});
 const doings = new Doings(act);
 const forwardings = new Forwardings(act, call, doings);
 const closing = new Closing();
@@ -40,6 +59,7 @@ subscribe(
     lists.receive(event);
     writings.receive(event);
     forwardings.receive(event);
+    shippings.receive(event);
     openFiles.receive(event);
   },
   closing.show,
@@ -53,6 +73,7 @@ subscribe(
           lists={lists}
           choices={choices}
           writings={writings}
+          shippings={shippings}
           doings={doings}
           forwardings={forwardings}
           closing={closing}

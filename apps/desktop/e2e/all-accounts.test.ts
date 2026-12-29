@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from './support/page.ts';
 import { chooseAccount, draft, fits } from './support/conversation.ts';
+import { choose } from './support/files.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -69,6 +70,54 @@ scenario(
     assert.equal(second.actions.length, 1);
   },
   { actions: ['send', 'mark-read'] },
+);
+
+scenario(
+  'a file chosen for a person in one account waits there and leaves only from it',
+  async (world) => {
+    const [first, second] = world.accounts;
+    await first.receive('Vera', 'Oi, livraria!');
+    await second.receive('Vera', 'Oi, oficina!');
+    const page = await world.open();
+    // The list says the name of a file that was sent too.
+    const hers = () => page.find('region', vera);
+    await chooseAccount(page, all);
+    await openHers(page, second.name);
+    await choose(page, 'Escolher documentos', ['conserto.txt']);
+    await page.find('button', 'Enviar 1');
+    // It says who receives it and from which account; the text box behind it says the account too.
+    const said = await page.run(
+      () => document.querySelector('.tray header')!.textContent,
+    );
+    for (const part of [`Enviar para ${vera}`, second.name, '+1 202 555-0150'])
+      assert.ok(said.includes(part), `${part} is not in: ${said}`);
+    await fits(page);
+
+    // The same person in the other account has no file waiting.
+    await openHers(page, first.name);
+    assert.equal(await page.sees('conserto.txt', await hers()), false);
+    assert.deepEqual(await page.all('button', 'Enviar 1'), []);
+
+    await openHers(page, second.name);
+    await page.see('conserto.txt', await hers());
+    await page.click('button', 'Enviar 1');
+    await until('the file to leave', () => second.actions.length === 1);
+    await page.gone('button', 'Enviar 1');
+    assert.deepEqual(
+      second.actions.map(({ command, jid, fileName, expectAccount }) => [
+        command,
+        jid,
+        fileName,
+        expectAccount,
+      ]),
+      [['send-media', jid, 'conserto.txt', '12025550150']],
+    );
+    await openHers(page, first.name);
+    assert.equal(await page.sees('conserto.txt', await hers()), false);
+    assert.deepEqual(first.actions, []);
+    assert.equal(second.actions.length, 1);
+  },
+  { actions: ['send-media'] },
 );
 
 scenario(

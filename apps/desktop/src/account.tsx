@@ -2,6 +2,7 @@ import type { AccountView } from './accounts.ts';
 import type { Doing } from './actions/doing.ts';
 import type { Writing } from './conversation/writing.ts';
 import type { Forwarding } from './forward/forwarding.ts';
+import type { Shipping } from './sending/shipping.ts';
 import type { IconName } from './list/icons.tsx';
 import type { ListModel } from './list/model.ts';
 import { formatPhone, initials } from './list/text.ts';
@@ -15,6 +16,7 @@ export type Part = {
   called: string;
   model: ListModel;
   writing: Writing;
+  shipping: Shipping;
   doing: Doing;
   forwarding: Forwarding;
 };

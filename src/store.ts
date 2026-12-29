@@ -25,6 +25,7 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
+import { deletedKey } from './delete-message.js';
 import { CommandError } from './errors.js';
 import { chatKind, isLid, isPn } from './identity.js';
 import type { IdentitySource, RecipientCheck } from './identity.js';
@@ -503,11 +504,12 @@ export class Store {
     half = operation.jid,
   ): void {
     if (isSendOperation(operation)) {
-      // A reaction is not a message: its acknowledgment unarchives nothing.
-      if (operation.kind === 'react') return;
+      // Neither is a message: the acknowledgment unarchives nothing.
+      if (operation.kind === 'react' || operation.kind === 'delete') return;
       this.captureSendArchiveOrder(key, operation.jid);
       return;
     }
+    if (operation.kind === 'delete-for-me') return;
     const pending = this.get<PendingChatState>('pending-chat', half) ?? {};
     if (operation.kind === 'archive') {
       pending.archived = { key, value: operation.value };
@@ -583,10 +585,14 @@ export class Store {
   }
 
   recordAppStateResponse(event: AppStatePatchResponse): void {
-    if (!event.requestId || event.collection !== 'regular_low') return;
+    const { collection } = event;
+    if (!event.requestId) return;
     const request = this.request(event.requestId);
     if (
       !request ||
+      (collection !== 'regular_low' && collection !== 'regular_high') ||
+      (collection === 'regular_high') !==
+        (request.operation.kind === 'delete-for-me') ||
       isSendOperation(request.operation) ||
       request.appStateResponse
     )
@@ -605,7 +611,7 @@ export class Store {
     )
       return;
     const common = {
-      collection: 'regular_low' as const,
+      collection,
       version: event.version,
       receivedAt: Date.now(),
     };
@@ -640,7 +646,16 @@ export class Store {
         at: request.appStateResponse.receivedAt,
       });
     if (request.appStateResponse.status !== 'version-matched') return;
-    if (request.operation.kind === 'archive')
+    if (request.operation.kind === 'delete-for-me') {
+      // The SDK never echoes the CLI's own record back as an event.
+      // The half the record named can hold its own copy of the same message.
+      const { target } = request;
+      for (const half of target ? new Set([target.jid, jid]) : [])
+        this.stored.deleteStored(
+          deletedKey({ ...target!, jid: half }),
+          'messages.delete',
+        );
+    } else if (request.operation.kind === 'archive')
       this.acceptArchive(request.key, jid, request.appStateResponse);
     else this.acceptRead(request.key, jid, request.appStateResponse);
   }
@@ -1901,8 +1916,9 @@ export class Store {
     at: number,
   ): void {
     if ('keys' in event) {
-      for (const key of event.keys)
-        this.stored.deleteStored(key, 'messages.delete', at);
+      for (const named of event.keys)
+        for (const key of this.stored.asStored(named))
+          this.stored.deleteStored(key, 'messages.delete', at);
       return;
     }
     this.set(
@@ -2055,6 +2071,8 @@ export class Store {
         this.stored.markDeleted(message.key, 'revoke');
       return;
     }
+    // One of this CLI takes effect in `receipt`, once the server accepts it.
+    if (this.ownSendActivity.awaitsDeletion(message.key)) return;
     const target = this.stored.revocationTarget(message);
     if (!target) {
       this.event('message-deletion-unknown', {
@@ -2075,6 +2093,7 @@ export class Store {
     const key = receiptChat(named);
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
+      if (update.key && this.ownSendActivity.awaitsDeletion(update.key)) return;
       const notification = update.key
         ? this.stored.message(update.key)
         : undefined;
@@ -2163,6 +2182,13 @@ export class Store {
       // Only the first acknowledgment: a later receipt cannot recreate a chat
       // whose deletion was observed after the send.
       if (accepted || request.acceptance !== 'server-ack') continue;
+      if (request.operation.kind === 'delete' && request.target)
+        this.stored.deleteStored(
+          deletedKey(request.target),
+          'revoke',
+          Date.now(),
+          key.id,
+        );
       if (request.route?.status === 'proven')
         this.establishRouteChat(
           request.key,

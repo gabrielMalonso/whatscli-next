@@ -87,6 +87,8 @@ export type Operation =
       jid: string;
       target: MessageSelector;
     } & ReactionChoice)
+  | { kind: 'delete'; jid: string; target: MessageSelector; for: 'everyone' }
+  | { kind: 'delete-for-me'; jid: string; target: MessageSelector }
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
 
@@ -99,7 +101,8 @@ export function isSendOperation(operation: Operation): operation is Extract<
       | 'send-media'
       | 'forward'
       | 'send-contact'
-      | 'react';
+      | 'react'
+      | 'delete';
   }
 > {
   return (
@@ -108,7 +111,8 @@ export function isSendOperation(operation: Operation): operation is Extract<
     operation.kind === 'send-media' ||
     operation.kind === 'forward' ||
     operation.kind === 'send-contact' ||
-    operation.kind === 'react'
+    operation.kind === 'react' ||
+    operation.kind === 'delete'
   );
 }
 
@@ -118,7 +122,7 @@ export type RequestRecord = {
   messageId: string | null;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;
-  /** The reacted message, as its key went to the SDK. */
+  /** The message reacted to or deleted, as its key went to the SDK. */
   readonly target?: ReactionTarget;
   /** The half of a proven person a mark patched, when not the JID it names. */
   readonly patchJid?: string;
@@ -130,7 +134,7 @@ export type RequestRecord = {
   /** Present only with proof that the message never left; `attempt` stays `uncertain`. */
   notSent?: 'upload-failed';
   appStateResponse?: {
-    collection: 'regular_low';
+    collection: 'regular_low' | 'regular_high';
     version: number;
     receivedAt: number;
   } & (
