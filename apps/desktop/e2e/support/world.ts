@@ -4,7 +4,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -14,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { Account } from './account.ts';
 import { Page } from './page.ts';
 import { Processes } from './processes.ts';
-import { askToClose } from './screen.ts';
+import { answerDialog, askToClose } from './screen.ts';
 import { until } from './until.ts';
 
 const target = resolve(
@@ -78,6 +80,8 @@ export class World {
   private readonly processes: Processes;
   private window: Page | null = null;
   private display = '';
+  /** Where the system's dialog saves, unless the person goes elsewhere. */
+  private readonly folder: string;
 
   private constructor(
     root: string,
@@ -85,6 +89,7 @@ export class World {
     accounts: readonly [Account, Account],
   ) {
     this.root = root;
+    this.folder = join(root, 'files');
     this.processes = processes;
     this.accounts = accounts;
   }
@@ -135,6 +140,7 @@ export class World {
     const { root, processes } = this;
     const stopped = join(root, '3');
     mkdirSync(stopped, { mode: 0o700 });
+    mkdirSync(this.folder);
     writeFileSync(join(root, 'accounts.json'), this.settings(stopped, alone), {
       mode: 0o600,
     });
@@ -157,23 +163,28 @@ export class World {
       { mode: 0o755 },
     );
     const port = await freePort();
-    processes.start(driver, [`--port=${port}`, '--host=127.0.0.1'], {
-      PATH: `${tools}:${process.env.PATH}`,
-      LANG: 'C.UTF-8',
-      HOME: root,
-      TMPDIR: root,
-      XDG_DATA_HOME: `${root}/data`,
-      XDG_CACHE_HOME: `${root}/cache`,
-      XDG_CONFIG_HOME: `${root}/config`,
-      XDG_RUNTIME_DIR: root,
-      DISPLAY: `:${display}`,
-      GDK_BACKEND: 'x11',
-      // Without a desktop session, asking for its services takes 25 seconds to fail.
-      DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
-      GST_PLUGIN_FEATURE_RANK: unused.map((name) => `${name}:NONE`).join(),
-      TAURI_WEBVIEW_AUTOMATION: 'true',
-      WHATSCLI_DESKTOP_SETTINGS: `${root}/accounts.json`,
-    });
+    processes.start(
+      driver,
+      [`--port=${port}`, '--host=127.0.0.1'],
+      {
+        PATH: `${tools}:${process.env.PATH}`,
+        LANG: 'C.UTF-8',
+        HOME: root,
+        TMPDIR: root,
+        XDG_DATA_HOME: `${root}/data`,
+        XDG_CACHE_HOME: `${root}/cache`,
+        XDG_CONFIG_HOME: `${root}/config`,
+        XDG_RUNTIME_DIR: root,
+        DISPLAY: `:${display}`,
+        GDK_BACKEND: 'x11',
+        // Without a desktop session, asking for its services takes 25 seconds to fail.
+        DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
+        GST_PLUGIN_FEATURE_RANK: unused.map((name) => `${name}:NONE`).join(),
+        TAURI_WEBVIEW_AUTOMATION: 'true',
+        WHATSCLI_DESKTOP_SETTINGS: `${root}/accounts.json`,
+      },
+      this.folder,
+    );
     const url = `http://127.0.0.1:${port}`;
     await until(
       'the WebDriver',
@@ -206,6 +217,20 @@ export class World {
   /** The person presses the close button of the window. The app can stay open. */
   async pressClose(): Promise<void> {
     await askToClose(this.display);
+  }
+
+  /** The person takes the name and the place that the system's dialog offers, or gives up. */
+  async answerSave(key: 'Enter' | 'Escape'): Promise<void> {
+    await answerDialog(this.display, 'Save File', key);
+  }
+
+  /** The files that the app wrote where the person chose, also hidden ones. */
+  get saved(): { name: string; mode: number; text: string }[] {
+    return readdirSync(this.folder).map((name) => {
+      const path = join(this.folder, name);
+      const mode = statSync(path).mode & 0o777;
+      return { name, mode, text: readFileSync(path, 'utf8') };
+    });
   }
 
   /** What the programs wrote, and every command each account got. */

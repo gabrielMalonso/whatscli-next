@@ -146,12 +146,20 @@ export class Page {
       `a click on ${role} ${name}`,
       async () => {
         const [element] = await this.all(role, name, inside);
-        if (!element) return false;
+        // A click on a disabled one is lost without a word.
+        if (!element || (await this.isDisabled(element))) return false;
         await this.clickOn(element);
         return true;
       },
       undefined,
       moved,
+    );
+  }
+
+  private isDisabled(element: Element): Promise<boolean> {
+    return this.run(
+      (element) => (element as HTMLElement).matches(':disabled'),
+      element as unknown,
     );
   }
 
@@ -168,12 +176,25 @@ export class Page {
   sees(text: string, inside?: Element): Promise<boolean> {
     return this.run(
       (wanted, element) =>
-        ((element as HTMLElement | null) ?? document.body).innerText
+        // A page that is still coming has no body.
+        ((element as HTMLElement | null) ?? document.body)?.innerText
           .replace(/\s+/g, ' ')
-          .includes(wanted),
+          .includes(wanted) ?? false,
       text,
       (inside ?? null) as unknown,
     );
+  }
+
+  /** Asks something inside the first frame of the first frame, as deep as `depth` says. */
+  async inFrame<T>(depth: number, ask: () => Promise<T>): Promise<T> {
+    const go = (id: number | null) =>
+      request('POST', `${this.url}/frame`, { id });
+    try {
+      for (let level = 0; level < depth; level++) await go(0);
+      return await ask();
+    } finally {
+      await go(null);
+    }
   }
 
   /** Presses the keys together, and lets them go. */
