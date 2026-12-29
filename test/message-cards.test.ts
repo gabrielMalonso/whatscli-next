@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WAMessage } from 'baileys';
+import { withinAnswer } from '../src/message-cards.js';
 import { messageOutput } from '../src/output.js';
 import { received } from './fixtures/media-daemon.js';
 
@@ -88,8 +89,42 @@ test('a link preview needs its address in the text, and something to show', () =
     { matchedText: 'https://banco.exemplo.invalid' },
     { matchedText: 'Veja https://loja.exemplo.invalid/promo' },
     { text: long, matchedText: long },
+    { ...bare, title: '\u200b' },
+    // As a damaged store could give them.
+    { text: 1, matchedText: '1' },
   ])
     assert.equal(preview(change), undefined);
+});
+
+test('a link preview never opens another site than the one that is read', () => {
+  const opens = (text: string, matchedText: string) =>
+    cards({ extendedTextMessage: { ...link, text, matchedText } }).linkPreview
+      ?.url === matchedText;
+  for (const [text, address] of [
+    ['https://banco.example.com/x', 'https://banco.example.co'],
+    ['https://banco.example.com.br', 'https://banco.example.com'],
+    ['https://banco.example/?u=outro.example', 'outro.example'],
+    ['https://banco.example/x', 'https://banco.example/'],
+    ['meubanco.example', 'banco.example'],
+    ['eu@banco.example', 'banco.example'],
+    ['banco.example-outro.example', 'banco.example'],
+    // What is not of the web, or hides how it reads.
+    ['oi', 'oi'],
+    ['3.50', '3.50'],
+    ['eu@banco.example', 'eu@banco.example'],
+    ['javascript:alert(1)', 'javascript:alert(1)'],
+    ['file:///etc/passwd', 'file:///etc/passwd'],
+    ['https://a.example/\u202egnp.exe', 'https://a.example/\u202egnp.exe'],
+  ] as const)
+    assert.equal(opens(text, address), false, text);
+  for (const [text, address] of [
+    ['Veja (https://a.example/b), hoje', 'https://a.example/b'],
+    ['*https://a.example/b*', 'https://a.example/b'],
+    ['https://a.example/b_(c)', 'https://a.example/b_(c)'],
+    ['a.example/b?', 'a.example/b'],
+    ['Linha\nHTTPS://A.example!', 'HTTPS://A.example'],
+  ] as const)
+    assert.equal(opens(text, address), true, text);
 });
 
 test('a location says where, never the address that its sender adds', () => {
@@ -106,6 +141,11 @@ test('a location says where, never the address that its sender adds', () => {
     latitude: 0,
     longitude: 0,
     caption: 'Indo',
+    live: true,
+  });
+  const still = { ...place, isLive: true, comment: 'Aqui' };
+  assert.partialDeepStrictEqual(cards({ locationMessage: still }).location, {
+    caption: 'Aqui',
     live: true,
   });
   for (const change of [
@@ -141,15 +181,30 @@ test('a poll says its question and options, never its key or its answer', () => 
   }).poll!;
   assert.equal(wide.options.length, 20);
   assert.deepEqual([wide.multiple, wide.truncated], [true, true]);
+  const two = { ...question, selectableOptionsCount: 2 };
+  assert.equal(cards({ pollCreationMessage: two }).poll!.multiple, true);
   assert.deepEqual(
     cards({ pollCreationMessage: { ...question, name: ' ' } }),
     none,
   );
 });
 
+test('a page that its texts almost fill comes without cards, as before them', () => {
+  const text = `${link.text} ${'a'.repeat(65_000)}`;
+  const jpegThumbnail = Buffer.alloc(16 * 1024, 1);
+  const rows = (length: number) =>
+    Array.from({ length }, () =>
+      row({ extendedTextMessage: { ...link, text, jpegThumbnail } }),
+    );
+  assert.ok(withinAnswer(rows(50)).every((one) => one.linkPreview));
+  const full = withinAnswer(rows(100));
+  assert.ok(full.every((one) => one.text === text && !one.linkPreview));
+  assert.ok(Buffer.byteLength(JSON.stringify(full)) < 7 * 1024 * 1024);
+});
+
 test('a full page of cards at their limits is far from the 8 MiB of an answer', () => {
   // No character takes more room in JSON.
-  const long = (count: number) => '\u0001'.repeat(count);
+  const long = (count: number) => `a${'\u0001'.repeat(count)}`;
   const url = `https://exemplo.invalid/${'a'.repeat(2024)}`;
   const jpegThumbnail = Buffer.alloc(16 * 1024, 1);
   const contents: Content[] = [

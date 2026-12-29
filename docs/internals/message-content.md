@@ -14,13 +14,13 @@ Implementation notes for contributors. See [sending](../user/sending.md) and [hi
 
 | Field         | Present                                                             | Content                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `linkPreview` | The address is in the text, with a title, a description or an image | `url` (2,048 characters or the card is left out), `title?` (300), `description?` (500), `thumbnail?`                                           |
+| `linkPreview` | The address is in the text, with a title, a description or an image | `url` (as it is written, so its scheme can be missing; 2,048 characters or no card), `title?` (300), `description?` (500), `thumbnail?`        |
 | `location`    | Both coordinates are on Earth                                       | `latitude`, `longitude`, `name?` (200), `address?` (500), `caption?` (500), `thumbnail?`, and `live?: true`, where the point is the stored one |
 | `poll`        | It has a question                                                   | `question` (300), `options` (the first 20, of 200), `truncated?: true` when there are more, `multiple?: true` when more than one can be chosen |
 
-- **The address must be in the text**: a card with another one could name a site and open a different one.
+- **The address must be written in the text**, whole and of the web: a card with another one, or with a part of a longer one, could show a site and open a different one.
 - **Left out on purpose**: the address that the sender adds to a location, the key that reads a poll's votes, its votes, and the right answer of a quiz.
-- **Size**: `thumbnail` is base64, of 16 KiB at most, half of a file's, and a larger one is left out. A full page of 100 messages with every field at its limit stays under 4 MiB, and an answer can have 8.
+- **Size**: `thumbnail` is base64, of 16 KiB at most, half of a file's, and a larger one is left out. The cards of a full page of 100 messages, all at their limits, take less than 4 MiB. An answer can have 8, and a message's text has no limit: when the rows take more than 7, that page comes without cards.
 
 ## Reactions (`reaction.ts`, `operations.ts`, `store-history.ts`, `store.ts`)
 

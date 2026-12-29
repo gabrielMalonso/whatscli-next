@@ -6,7 +6,10 @@ import type { proto } from 'baileys';
  */
 export type MessageCards = {
   linkPreview?: {
-    /** Written in the message's own text, so that the card cannot name another site. */
+    /**
+     * A whole address of the message's own text, so that the card cannot open another site than
+     * the one that is read there. It can lack its scheme, as people write them.
+     */
     url: string;
     title?: string;
     description?: string;
@@ -31,8 +34,9 @@ export type MessageCards = {
   };
 };
 
-/** A page has up to 100 messages, and an answer of the socket at most 8 MiB. */
 const MAX_CARD_THUMBNAIL_BYTES = 16 * 1024;
+/** An answer of the socket has at most 8 MiB, envelope included. */
+const MAX_PAGE_BYTES = 7 * 1024 * 1024;
 /** WhatsApp takes 12. */
 const MAX_OPTIONS = 20;
 
@@ -50,9 +54,10 @@ export function thumbnailOf(value: unknown, limit: number): string | undefined {
   return bytes && bytes.length <= limit ? bytes.toString('base64') : undefined;
 }
 
-/** Whole characters, at most so many; nothing when there is only space. */
+/** Whole characters, at most so many; nothing when none of them can be seen. */
 function words(value: unknown, limit: number): string | undefined {
-  if (typeof value !== 'string') return undefined;
+  if (typeof value !== 'string' || !/[^\p{C}\p{Z}]/u.test(value))
+    return undefined;
   const text = value.trim();
   // No character takes more than two units.
   return [...text.slice(0, limit * 2)].slice(0, limit).join('') || undefined;
@@ -64,12 +69,36 @@ const present = <T extends object>(fields: T) =>
     Object.entries(fields).filter(([, value]) => value !== undefined),
   ) as { [K in keyof T]: Exclude<T[K], undefined> };
 
+/** Of the web, with nothing in it that hides how it reads. A name of a site needs a dot. */
+function isWebAddress(address: string): boolean {
+  if (address.length > 2048 || /[\p{C}\p{Z}]/u.test(address)) return false;
+  const whole = /^https?:\/\//i.test(address);
+  const { hostname = '', username } =
+    URL.parse(whole ? address : `https://${address}`) ?? {};
+  // Without a scheme, a mail address and a number are not sites.
+  return whole ? hostname !== '' : !username && /\.\p{L}[^.]*$/u.test(hostname);
+}
+
+/**
+ * Whether the text has this address between spaces, but for the marks around it. A part of a
+ * longer one can be another site: `banco.example.co` of `banco.example.com`.
+ */
+const isWritten = (text: string, address: string): boolean =>
+  text.split(/\s+/).some((word) => {
+    const start = word.replace(/^[("'`“‘<[{*_~]+/, '');
+    return (
+      start === address ||
+      (start.startsWith(address) &&
+        /^[.,;:!?)\]}'"`>”’»…*_~]+$/.test(start.slice(address.length)))
+    );
+  });
+
 function linkPreview(
   message: proto.Message.IExtendedTextMessage,
 ): MessageCards['linkPreview'] {
-  const url = message.matchedText;
-  if (!url || url.length > 2048 || /\s/.test(url)) return undefined;
-  if (!message.text?.includes(url)) return undefined;
+  const { text, matchedText: url } = message;
+  if (typeof url !== 'string' || typeof text !== 'string') return undefined;
+  if (!isWebAddress(url) || !isWritten(text, url)) return undefined;
   const shown = present({
     title: words(message.title, 300),
     description: words(message.description, 500),
@@ -112,7 +141,7 @@ function poll(content: proto.IMessage): MessageCards['poll'] {
   const question = words(created?.name, 300);
   if (!created || !question) return undefined;
   const options = (created.options ?? []).flatMap(
-    ({ optionName }) => words(optionName, 200) ?? [],
+    (option) => words(option?.optionName, 200) ?? [],
   );
   return {
     question,
@@ -135,4 +164,15 @@ export function messageCards(
     poll: poll(content),
   };
   return present(cards);
+}
+
+/**
+ * The rows of one answer, without any card when they would take it over its limit: the text has
+ * no limit of its own, and a page that fails to load is worse than one without cards.
+ */
+export function withinAnswer<T extends MessageCards>(rows: T[]): T[] {
+  if (Buffer.byteLength(JSON.stringify(rows)) <= MAX_PAGE_BYTES) return rows;
+  return rows.map(
+    ({ linkPreview: _link, location: _place, poll: _poll, ...row }) => row as T,
+  );
 }
