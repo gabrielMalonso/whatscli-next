@@ -332,7 +332,7 @@ function Search({
             search.more();
         }}
       >
-        <ol>
+        <ol className="found">
           {hits.map(({ key, brief, text }) => (
             <li key={key}>
               <button

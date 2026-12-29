@@ -229,7 +229,7 @@ test('every token that is used exists, and every token of the theme is used', ()
   const defined = names(theme, /^ +(--[\w-]+):/gm);
   // Set by the piece that uses it, here or in its `style`.
   const own = names(
-    `${all}\n--ratio: 1; --part: 1; --there: 1; --there-cut: 1`,
+    `${all}\n--ratio: 1; --part: 1; --there: 1; --there-cut: 1; --there-mark: 1`,
     /(--[\w-]+):/g,
   );
   // Read by the list and the settings themselves.

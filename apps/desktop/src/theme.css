@@ -222,6 +222,14 @@
   --time-photo-back: 200ms;
   --time-turn: 140ms;
   --turn: 24px;
+  /* The panel, its search from the button of the chat, the search over everything, and what is found. */
+  --time-panel: 200ms;
+  --time-panel-back: 140ms;
+  --time-search: 220ms;
+  --time-finder: 130ms;
+  --time-row: 150ms;
+  --far-panel: 28px;
+  --far-row: 6px;
 
   /* The list reads these heights to draw only the rows on screen: in px. */
   --row-chat: 68px;
@@ -310,6 +318,13 @@
   --time-photo-back: 140ms;
   --time-turn: 90ms;
   --turn: 12px;
+  --time-panel: 130ms;
+  --time-panel-back: 90ms;
+  --time-search: 140ms;
+  --time-finder: 80ms;
+  --time-row: 100ms;
+  --far-panel: 14px;
+  --far-row: 3px;
 }
 
 /* It goes a little too far, and comes back. */
@@ -322,6 +337,13 @@
   --time-photo-back: 260ms;
   --time-turn: 190ms;
   --turn: 36px;
+  --time-panel: 280ms;
+  --time-panel-back: 180ms;
+  --time-search: 300ms;
+  --time-finder: 200ms;
+  --time-row: 230ms;
+  --far-panel: 42px;
+  --far-row: 9px;
   --ease: linear(
     0,
     0.3 12%,
@@ -345,6 +367,11 @@
     --time-photo-back: 80ms;
     --time-turn: 80ms;
     --turn: 0px;
+    --time-panel: 80ms;
+    --time-panel-back: 80ms;
+    --time-search: 80ms;
+    --time-finder: 80ms;
+    --time-row: 80ms;
   }
 }
 

@@ -18,6 +18,7 @@ import { ChoiceBar, Windows } from './Windows.tsx';
 import { Editing } from '../editing/Editing.tsx';
 import type { Forwarding } from '../forward/forwarding.ts';
 import { PinnedBar } from '../pinning/PinnedBar.tsx';
+import { growSearch } from '../panel/moves.ts';
 import { Panel } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
 import { useActing } from './acting.ts';
@@ -390,7 +391,17 @@ function Open({
           people={people}
           view={view}
           onDetails={() => onPanel('details')}
-          onSearch={() => openPanel('search', 'input')}
+          onSearch={() => {
+            const button = section
+              .current!.querySelector('.find')!
+              .getBoundingClientRect();
+            openPanel('search', 'input');
+            if (panel === 'search') return;
+            growSearch(
+              section.current!.parentElement!.querySelector('.panel')!,
+              button,
+            );
+          }}
         />
         <Strips account={account} view={view} history={history} />
         {view.pinned.length > 0 && (
