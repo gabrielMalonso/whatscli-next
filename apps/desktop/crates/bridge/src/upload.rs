@@ -333,7 +333,7 @@ pub async fn finish(
 }
 
 /// What came of it, unless the record proves that the message did not leave.
-fn settled(answer: Answer) -> Result<Answer, Failed> {
+pub(crate) fn settled(answer: Answer) -> Result<Answer, Failed> {
     let record: Option<Record> = serde_json::from_str(answer.data.get()).unwrap_or(None);
     match record.and_then(|record| record.not_sent) {
         Some(why) if why == "upload-failed" => Err(Failed::unsent(Fault::NotUploaded)),

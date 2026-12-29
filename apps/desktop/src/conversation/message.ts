@@ -61,6 +61,11 @@ export type Message = {
   contentType: string | null;
   stubType: number | null;
   status: number | null;
+  /**
+   * How many people of the group were seen to receive and to read an own message. Not how many
+   * did, nor how many there are.
+   */
+  receipts: { delivered: number; read: number } | null;
   /** The runtime has this edit but not the original message. */
   edit: boolean;
   quote: Quote | null;
@@ -103,6 +108,12 @@ function reactionsOf(value: unknown): Message['reactions'] {
   return [...counts].map(([emoji, count]) => ({ emoji, count }));
 }
 
+function receiptsOf(value: unknown): Message['receipts'] {
+  const receipts = fields(value);
+  const [delivered, read] = [receipts?.delivered, receipts?.read].map(number);
+  return delivered ? { delivered, read: read ?? 0 } : null;
+}
+
 const ownReactionIn = (value: unknown): string | null =>
   list(value)
     .map(fields)
@@ -130,6 +141,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       contentType: string(row.contentType),
       stubType: number(row.stubType),
       status: number(row.status),
+      receipts: receiptsOf(row.receipts),
       edit: fields(row.editOf) !== null,
       quote: quoteOf(row.quote),
       cards: list(fields(row.contacts)?.cards).flatMap(
@@ -205,6 +217,12 @@ const hiddenTypes = new Set([
   'senderKeyDistributionMessage',
   'pollUpdateMessage',
 ]);
+
+/** What a message without its content says, by `deletion`. */
+export const goneText = (deletion: string): string =>
+  deletion === 'chat-delete-boundary'
+    ? 'Conteúdo indisponível'
+    : 'Mensagem apagada';
 
 /** Content the runtime could not read yet, a system event, or a normal message. */
 export function kindOf(

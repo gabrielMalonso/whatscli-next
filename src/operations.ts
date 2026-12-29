@@ -33,6 +33,11 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.for === operation.for &&
         sameSelector(prior.target, operation.target)
       );
+    case 'delete-for-me':
+      return (
+        operation.kind === 'delete-for-me' &&
+        sameSelector(prior.target, operation.target)
+      );
     // The original byte snapshot remains authoritative even if the path changes later.
     case 'send-file':
       return (
@@ -212,7 +217,7 @@ export async function perform(
         'Quote transport route differs from the exact stored conversation; cross-domain quotes are unsupported',
       );
     }
-    if (target && cited !== destination)
+    if (target && isSendOperation(operation) && cited !== destination)
       // Receiving devices look for the target only in the chat the reaction
       // arrives in (sdk-shapes `own-reaction`): under the LID, not the PN.
       throw new CommandError(
