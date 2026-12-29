@@ -2078,6 +2078,7 @@ export class Store {
     const key = receiptChat(named);
     // update.key in a REVOKE is the notification key, not the target key.
     if (update.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
+      if (update.key && this.ownSendActivity.awaitsDeletion(update.key)) return;
       const notification = update.key
         ? this.stored.message(update.key)
         : undefined;

@@ -62,7 +62,18 @@ test('a message is deleted here only once the server accepts it, in the order of
     },
   });
   try {
-    const before = await f.runtime.execute({ command: 'chat', jid: lid });
+    const chat = async () => [
+      await f.runtime.execute({ command: 'chat', jid: lid }),
+      (
+        (await f.runtime.execute({
+          command: 'chats',
+          limit: 10,
+          offset: 0,
+          include: ['last-message'],
+        })) as { jid: string }[]
+      ).find((row) => row.jid === lid),
+    ];
+    const before = await chat();
     const first = await f.send(remove());
     assert.equal(first.attempt, 'sdk-returned');
     assert.equal(first.acceptance, 'unknown');
@@ -81,18 +92,23 @@ test('a message is deleted here only once the server accepts it, in the order of
     f.ack(group, first.messageId!);
     f.ack(lid, first.messageId!, { error: '479' });
     assert.deepEqual(await shown(f), there);
+    assert.deepEqual(await chat(), before);
     f.ack(lid, first.messageId!);
     assert.deepEqual(await shown(f), gone);
-    // The chat stays as it was: a deletion is not a message.
-    assert.deepEqual(
-      Object.entries(
-        (await f.runtime.execute({ command: 'chat', jid: lid })) as object,
-      ).filter(([field]) => ['archived', 'activityAt'].includes(field)),
-      Object.entries(before as object).filter(([field]) =>
-        ['archived', 'activityAt'].includes(field),
-      ),
+    // As when the phone deletes it: only the preview of the last message goes.
+    const seen = (value: unknown[]) =>
+      JSON.parse(
+        JSON.stringify(value, (field, inner: unknown) =>
+          field === 'lastMessage' ? null : inner,
+        ),
+      ) as unknown;
+    assert.deepEqual(seen(await chat()), seen(before));
+    // The same key returns its record, and only for the same message.
+    await assert.rejects(
+      f.send(remove({ target: { id: 'mine', fromMe: true } })),
+      { code: 'KEY_CONFLICT' },
     );
-    // The same key returns its record; another cannot delete twice.
+    // Once deleted, another key finds nothing to delete.
     assert.equal((await f.send(remove())).messageId, first.messageId);
     await assert.rejects(f.send(remove({ key: 'again' })), refusal());
     assert.equal(f.sends.length, 1);
@@ -190,6 +206,9 @@ test('what cannot be deleted for everyone is refused before anything is recorded
     // The number of the person reaches the message under the LID, by a proven route.
     await f.send(remove({ jid: pn }));
     assert.equal(f.sends[0]![0], lid);
+    assert.deepEqual(f.sends[0]![2]?.additionalAttributes, {
+      peer_recipient_pn: pn,
+    });
     f.ack(lid, (await f.request('delete-1'))!.messageId!);
     assert.deepEqual(await shown(f), gone);
   } finally {
@@ -213,11 +232,59 @@ test('an own deletion that a history sync shows as accepted counts', async () =>
       },
     });
     f.ev.emit('messages.upsert', { type: 'append', messages: [envelope(1)] });
+    // What the SDK derives from the same envelope waits too.
+    f.ev.emit('messages.update', [
+      {
+        key: { remoteJid: lid, id: 'recent', fromMe: true },
+        update: {
+          message: null,
+          messageStubType: proto.WebMessageInfo.StubType.REVOKE,
+          key: envelope(1).key,
+        },
+      },
+    ]);
     assert.deepEqual(await shown(f), there);
     f.ev.emit('messages.upsert', {
       type: 'append',
       messages: [envelope(SERVER_ACK)],
     });
+    assert.deepEqual(await shown(f), gone);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a message WhatsApp refused before the SDK returned is not deletable', async () => {
+  const f = fixture({ send: (id) => f.status(lid, id, ERROR) });
+  try {
+    const { messageId } = await f.send({
+      command: 'send',
+      key: 'text-1',
+      jid: lid,
+      text: 'Fictional text',
+    });
+    await assert.rejects(
+      f.send(remove({ target: { id: messageId!, fromMe: true } })),
+      refusal('not-deletable'),
+    );
+    assert.equal(await f.request('delete-1'), null);
+    // An acceptance seen later is worth more than the error.
+    f.ack(lid, messageId!);
+    const row = (await f.rows(lid)).find(({ id }) => id === messageId);
+    assert.equal(row?.status, SERVER_ACK);
+  } finally {
+    await f.close();
+  }
+});
+
+test('the acceptance wait also serves a deletion', async () => {
+  const f = fixture({
+    seed,
+    send: (id) => void setTimeout(() => f.ack(lid, id), 20),
+  });
+  try {
+    const waited = await f.runtime.execute(remove({ waitAckMs: 5000 }));
+    assert.match(JSON.stringify(waited), /"acceptance":"server-ack"/);
     assert.deepEqual(await shown(f), gone);
   } finally {
     await f.close();

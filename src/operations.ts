@@ -80,11 +80,17 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
 }
 
 /** The strongest evidence about a sent message, as the status of its row. */
-function observedStatus({ acceptance, delivery, read }: RequestRecord) {
-  const { SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
+function observedStatus({
+  acceptance,
+  delivery,
+  read,
+  errorObserved,
+}: RequestRecord) {
+  const { ERROR, SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
   if (read === 'read') return { status: READ };
   if (delivery === 'delivered') return { status: DELIVERY_ACK };
-  return acceptance === 'server-ack' ? { status: SERVER_ACK } : {};
+  if (acceptance === 'server-ack') return { status: SERVER_ACK };
+  return errorObserved ? { status: ERROR } : {};
 }
 
 /** A return from the SDK is not a server acknowledgment or a phone-side verification. */

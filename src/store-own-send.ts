@@ -56,8 +56,9 @@ export class OwnSendActivity {
    * A group reports only per-participant receipts, never a message status. Any
    * device's receipt for a message this CLI sent proves the server accepted
    * it, and says nothing about the other members. It counts when the server's own
-   * answer was missed: a reaction may then show, a deletion take effect, and a message moves the chat's
-   * activity, while the request's `acceptance` still waits for that answer.
+   * answer was missed: a reaction may then show, a deletion take effect, and a
+   * message move the chat's activity, while the request's `acceptance` of a message
+   * still waits for that answer.
    */
   groupReceipt({ remoteJid: jid, id, fromMe }: WAMessageKey): void {
     if (fromMe !== true || !id || !jid?.endsWith('@g.us')) return;
