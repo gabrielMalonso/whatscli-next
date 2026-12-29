@@ -1,4 +1,4 @@
-//! The window. It gives the interface fifteen commands, and nothing else.
+//! The window. It gives the interface seventeen commands, and nothing else.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -21,8 +21,8 @@ use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use whatscli_bridge::transcription::{Transcriber, Untold};
 use whatscli_bridge::{
-    AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Progress, Sent,
-    copies, links, saved, settings,
+    AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
+    Progress, Sent, copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink};
@@ -279,6 +279,18 @@ fn set_muted(
     Ok(shell.bridge()?.mute(account, jids, lasts)?)
 }
 
+/// What the person chose in the settings of this app.
+#[tauri::command]
+fn preferences(shell: State<'_, Shell>) -> Result<Preferences, Failure> {
+    Ok(shell.bridge()?.preferences())
+}
+
+/// Keeps all of it, on this computer. A value that the app does not know is refused.
+#[tauri::command]
+fn set_preferences(shell: State<'_, Shell>, preferences: Preferences) -> Result<(), Failure> {
+    Ok(shell.bridge()?.set_preferences(preferences)?)
+}
+
 /// Lets a frame go to this document, which the page is about to show. None when it was closed.
 #[tauri::command]
 fn open_document(shell: State<'_, Shell>, url: Option<String>) {
@@ -528,8 +540,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let news = None;
             let options = Options {
                 news,
-                // Beside the accounts, in a file of its own.
+                // Beside the accounts, each in a file of its own.
                 muted: Some(path.with_file_name("muted.json")),
+                preferences: Some(path.with_file_name("preferences.json")),
                 ..Options::default()
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })
@@ -628,6 +641,8 @@ fn main() {
             transcribe,
             set_groq_key,
             set_muted,
+            preferences,
+            set_preferences,
             set_visible,
             set_waiting,
             set_open_chat

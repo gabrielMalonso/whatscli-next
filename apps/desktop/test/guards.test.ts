@@ -80,6 +80,8 @@ test('the interface has only the permissions listed here', () => {
         'allow-transcribe',
         'allow-set-groq-key',
         'allow-set-muted',
+        'allow-preferences',
+        'allow-set-preferences',
         'allow-set-visible',
         'allow-set-waiting',
         'allow-set-open-chat',
@@ -197,8 +199,8 @@ test('every token that is used exists, and every token of the theme is used', ()
   const defined = names(theme, /^ +(--[\w-]+):/gm);
   // Set by the piece that uses it, here or in its `style`.
   const own = names(`${all}\n--ratio: 1; --part: 1`, /(--[\w-]+):/g);
-  // Read by the list itself.
-  const read = [...defined].filter((name) => name!.startsWith('--row-'));
+  // Read by the list and the settings themselves.
+  const read = [...defined].filter((name) => /^--(row|choice)-/.test(name!));
   assert.deepEqual(
     [...used].filter((name) => !defined.has(name) && !own.has(name)),
     [],
@@ -209,15 +211,10 @@ test('every token that is used exists, and every token of the theme is used', ()
   );
 });
 
-/** What a person can choose as the color of the app: the first is the one of the theme. */
-const mains = [
-  '#21c063',
-  '#22b8b0',
-  '#a78bfa',
-  '#f472a8',
-  '#f59e4b',
-  '#d6c7a1',
-];
+/** What a person can choose as the color of the app, in the settings: the first is the one of the theme. */
+const mains = [...theme.matchAll(/^ {2}--choice-\w+: (#[\da-f]{6});/gm)].map(
+  ([, color]) => color!,
+);
 let main = mains[0]!;
 
 /** To Oklab, or back with the inverse of each step, as CSS Color 4 mixes there. */
@@ -388,7 +385,8 @@ test('every text of the theme can be read on what is behind it, in each color of
 
 test('the colors of the app come from one, which is the first of those to choose', () => {
   assert.ok(theme.includes(`  --main: ${main};`));
-  assert.equal(theme.split(main).length, 3, 'and the state of an account');
+  // Also the first one to choose, and the state of an account.
+  assert.equal(theme.split(main).length, 4);
 });
 
 test('the window has the color of the theme before anything is drawn', () => {
