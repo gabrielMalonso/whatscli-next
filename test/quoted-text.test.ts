@@ -564,14 +564,101 @@ test('quoted snapshots retain only the text of the SDK-selected content field', 
     },
   ]);
   try {
-    await assert.rejects(
-      f.runtime.execute(command),
-      code('PRECONDITION_FAILED'),
+    const { quote } = (await f.runtime.execute(command)) as RequestRecord;
+    assert.equal(quote?.contentType, 'imageMessage');
+    assert.equal(quote.text, null);
+    assert.doesNotMatch(
+      JSON.stringify([quote, f.sends, f.generated]),
+      /Other text/,
     );
-    assert.equal(f.sends.length, 0);
-    assert.equal(await f.request(), null);
   } finally {
     await f.runtime.close();
+  }
+});
+
+test('a message without text is quoted by what its preview shows, never with its file', async () => {
+  const file = {
+    url: 'https://mmg.whatsapp.net/PRIVATE_URL',
+    directPath: '/PRIVATE_PATH',
+    mediaKey: Buffer.from('PRIVATE_MEDIA'),
+    fileSha256: Buffer.from('PRIVATE_HASH'),
+    fileEncSha256: Buffer.from('PRIVATE_HASH'),
+    contextInfo: { quotedMessage: { conversation: 'PRIVATE_NESTED' } },
+  };
+  const thumbnail = { jpegThumbnail: Buffer.from('PRIVATE_THUMB') };
+  const cases: [proto.IMessage, proto.IMessage][] = [
+    [
+      { imageMessage: { ...file, ...thumbnail, caption: '' } },
+      { imageMessage: {} },
+    ],
+    [
+      { videoMessage: { ...file, ...thumbnail, seconds: 7 } },
+      { videoMessage: { seconds: 7 } },
+    ],
+    [
+      { ptvMessage: { ...file, ...thumbnail, seconds: 8 } },
+      { ptvMessage: { seconds: 8 } },
+    ],
+    [
+      { audioMessage: { ...file, seconds: 9, ptt: true } },
+      { audioMessage: { seconds: 9, ptt: true } },
+    ],
+    [
+      { audioMessage: { ...file, seconds: 9, ptt: false } },
+      { audioMessage: { seconds: 9 } },
+    ],
+    [
+      { documentMessage: { ...file, ...thumbnail, fileName: 'doc.pdf' } },
+      { documentMessage: { fileName: 'doc.pdf' } },
+    ],
+    [{ stickerMessage: file }, { stickerMessage: {} }],
+    [
+      { lottieStickerMessage: { message: { stickerMessage: file } } },
+      { stickerMessage: {} },
+    ],
+    [
+      { contactMessage: { displayName: 'Ana', vcard: 'PRIVATE_CARD' } },
+      { contactMessage: { displayName: 'Ana' } },
+    ],
+    [
+      {
+        contactsArrayMessage: {
+          displayName: '2 contacts',
+          contacts: [{ displayName: 'PRIVATE_ONE', vcard: 'PRIVATE_CARD' }],
+        },
+      },
+      { contactsArrayMessage: { displayName: '2 contacts' } },
+    ],
+    [
+      { viewOnceMessageV2: { message: { imageMessage: file } } },
+      { imageMessage: { viewOnce: true } },
+    ],
+  ];
+  for (const [message, expected] of cases) {
+    const f = fixture([{ ...original(), message }]);
+    try {
+      const result = (await f.runtime.execute(command)) as RequestRecord;
+      assert.equal(result.attempt, 'sdk-returned');
+      assert.equal(result.quote?.text, null);
+      const sent = f.generated[0]!;
+      const quoted =
+        sent.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+      assert.deepEqual(
+        proto.Message.toObject(proto.Message.fromObject(quoted!)),
+        expected,
+      );
+      assert.doesNotMatch(
+        JSON.stringify([result, f.sends[0]?.[2]?.quoted, sent]),
+        /PRIVATE_|mediaKey|vcard/i,
+      );
+      assert.partialDeepStrictEqual(messageOutput(sent).quote, {
+        state: 'available',
+        text: null,
+        contentType: Object.keys(expected)[0],
+      });
+    } finally {
+      await f.runtime.close();
+    }
   }
 });
 
@@ -590,9 +677,11 @@ test('missing, deleted, boundary, unsupported, empty and oversized targets fail 
     },
     ...[
       null,
-      { audioMessage: { seconds: 1 } },
-      { contactMessage: { vcard: 'PRIVATE_CARD' } },
-      { imageMessage: {} },
+      { locationMessage: { name: 'PRIVATE_PLACE' } },
+      { pollCreationMessage: { name: 'PRIVATE_POLL' } },
+      { extendedTextMessage: { text: '' } },
+      { documentMessage: { caption: 'x'.repeat(65537) } },
+      { documentMessage: { fileName: 'x'.repeat(65537) } },
       { conversation: '' },
       { conversation: 'x'.repeat(65537) },
       {

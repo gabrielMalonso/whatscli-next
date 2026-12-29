@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { Whose } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { duration } from '../media/look.ts';
@@ -38,6 +40,7 @@ export function TrayView({
   shipping,
   jid,
   title,
+  whose,
   onFiles,
   onSend,
   back,
@@ -47,6 +50,8 @@ export function TrayView({
   jid: string;
   /** The name of the chat it goes to. */
   title: string;
+  /** The account it goes from, when others are in the same list. */
+  whose: Named | null;
   onFiles: OnFiles;
   onSend: () => void;
   /** What gets the keyboard once this closes. */
@@ -63,6 +68,8 @@ export function TrayView({
   const item = items[at];
   const id = item?.file.id;
   const whole = useRef<HTMLDivElement>(null);
+  /** Whether the mouse was pressed here since the last key. */
+  const pressed = useRef(false);
   // Without a caption to write yet, Esc must still be heard.
   useEffect(() => {
     const tray = whole.current!;
@@ -82,10 +89,16 @@ export function TrayView({
     const box = back.current;
     return () => box?.focus();
   }, [back]);
+  const show = (file: string) => {
+    choose(file);
+    // Another one gives the keyboard to its caption; the one already here has to take it back.
+    if (file === id) (field.current ?? whole.current)?.focus();
+  };
   const leave = () => (items.length ? setLeaving(true) : shipping.empty(jid));
   const onKeyDown = (event: KeyboardEvent) => {
     // No key reaches the chat behind.
     event.stopPropagation();
+    pressed.current = false;
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -109,8 +122,11 @@ export function TrayView({
       className="tray"
       tabIndex={-1}
       role="dialog"
-      aria-label={`Enviar para ${title}`}
+      aria-label={`Enviar para ${title}${whose ? ` por ${whose.called}` : ''}`}
       onKeyDown={onKeyDown}
+      onMouseDownCapture={() => {
+        pressed.current = true;
+      }}
     >
       <header>
         <button type="button" aria-label="Voltar" onClick={leave}>
@@ -120,6 +136,11 @@ export function TrayView({
           <strong>
             Enviar para <bdi>{title}</bdi>
           </strong>
+          {whose && (
+            <span className="size from">
+              Por <Whose part={whose} number />
+            </span>
+          )}
           <span className="size">
             {preparing ? 'Preparando…' : summary(tray)}
           </span>
@@ -199,7 +220,13 @@ export function TrayView({
                 type="button"
                 aria-label={file.name}
                 aria-current={file.id === id}
-                onClick={() => choose(file.id)}
+                onClick={() => show(file.id)}
+                // With a correction waiting in the caption, macOS keeps the press to itself, so
+                // there is no click, and what comes next would go in the caption of another file.
+                // A release whose press did come may end a selection of text instead.
+                onMouseUp={({ button }) => {
+                  if (button === 0 && !pressed.current) show(file.id);
+                }}
               >
                 {file.picture ? (
                   <img draggable={false} src={file.picture.url} alt="" />

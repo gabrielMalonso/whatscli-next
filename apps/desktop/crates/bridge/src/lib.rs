@@ -7,6 +7,7 @@ mod action;
 pub mod copies;
 mod help;
 mod journal;
+pub mod links;
 mod media;
 mod news;
 mod private;

@@ -39,6 +39,17 @@ test('an address keeps its marks and loses the punctuation after it', () => {
     { type: 'link', text: 'https://a.invalid/_x_y?z=*1' },
     ').',
   ]);
+  for (const address of ['https://a.invalid/b_(c)', 'https://a.invalid/b_'])
+    assert.deepEqual(parseInline(`(${address}).`), [
+      '(',
+      { type: 'link', text: address },
+      ').',
+    ]);
+  assert.deepEqual(parseInline('“https://a.invalid”…'), [
+    '“',
+    { type: 'link', text: 'https://a.invalid' },
+    '”…',
+  ]);
   assert.deepEqual(parseInline('*https://a.invalid*'), [
     { type: 'bold', children: [{ type: 'link', text: 'https://a.invalid' }] },
   ]);
@@ -81,5 +92,7 @@ test('a hostile text of the largest size is read in a moment', () => {
     '- *a_',
   ])
     parseText(piece.repeat(65_536 / piece.length));
+  parseText(`https://${'('.repeat(32_000)}${')'.repeat(32_000)}`);
+  parseText(`https://${')'.repeat(65_000)}`);
   assert.ok(performance.now() - started < 2000);
 });

@@ -8,7 +8,7 @@
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".
 - **Mentions** show a name in blue, in place of the number or LID the text carries, also in quotes, in the list, in a search and in what "Copiar" copies. Who is mentioned comes from the message's `mentions`; other numbers stay as written. Without a name it is the phone number, when one is known, or "@Contato sem nome", and the account itself is "@Você". An older runtime does not say who is mentioned: there, 14 digits or more after an `@`, longer than a phone number, count as a LID.
-- **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. Links are text and do not open.
+- **Formatting**: `*bold*`, `_italic_`, `~strikethrough~`, code, lists and quotes. A click on a link (`http` or `https`) opens it in the system's browser, and pointing at it shows the whole address. The app asks that address for nothing, so there are no previews, and the Rust side checks it again (`crates/bridge/src/links.rs`). In a quote a link is text, because the quote can cut it short.
 - **Media**: photos, stickers, audio, videos and documents ([media](media.md)). Anything else is a line with the kind, the file name and the size, above its caption.
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
 
@@ -39,7 +39,7 @@ What the runtime does not give is not there: photos of people, groups in common,
 
 - **Enter** sends and Shift+Enter breaks the line. Holding Enter, pressing it twice, or an Enter that ends an accent never sends twice. Pasting never sends. Opening a chat from the list gives its box the keyboard at once, so what was typed before stays where it was typed. So does coming back to an account whose chat stayed open. A kept draft is continued from its end.
 - **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys.
-- **Answers**: "Responder" in the menu of a message. It is offered only for what the runtime can quote: text and captions, stored where the answer will go. Esc or the X cancels it.
+- **Answers**: "Responder" in the menu of a message. It is offered only for text and captions, stored where the answer will go; the runtime can also quote media and contacts without text, which this app does not offer yet. Esc or the X cancels it.
 - **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
 
@@ -58,7 +58,7 @@ A message on its way is not part of the history. It goes away when the runtime l
 
 "+" beside the text box asks for photos and videos, a document, or audio. Files can also be dropped on the chat, or pasted while it is on screen. `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
 
-- **Nothing leaves when a file is chosen, dropped or pasted.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
+- **Nothing leaves when a file is chosen, dropped or pasted.** The files show first over the chat, with "Enviar para" and its name, a caption for each, and a way to take one out. In the list of all accounts, it also says which account they go from. They belong to that chat of that account, and wait there if another is opened. Esc goes back, and asks before it discards them.
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
 - **A video** goes as it is, not compressed, with a still image of its beginning. It can carry the place where it was filmed, and the preview says so. Only an MP4 that this system plays goes as a video; others, such as the MOV of an iPhone, go as documents, and the preview says why.
 - **An audio** goes as an audio file, never as a voice message, and has no caption. MP3, M4A, AAC, OGG and AMR; others go as documents.

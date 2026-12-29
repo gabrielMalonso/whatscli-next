@@ -18,7 +18,7 @@ import { openFiles } from './media/scene.tsx';
 import { film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
 import { Shippings } from './sending/shipping.ts';
-import { Lists } from './list/model.ts';
+import { Lists } from './list/lists.ts';
 import { Choices } from './notifications.ts';
 import './theme.css';
 import './app.css';

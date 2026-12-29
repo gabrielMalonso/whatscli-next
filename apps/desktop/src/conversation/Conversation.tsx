@@ -9,6 +9,8 @@ import {
 } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { Whose } from '../account.tsx';
+import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { call, onChanged } from '../bridge.ts';
 import { Avatar } from '../list/Avatar.tsx';
@@ -33,7 +35,7 @@ import { isPerson } from './people.ts';
 import type { People } from './people.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
-import { PeopleContext } from './Text.tsx';
+import { LinkContext, PeopleContext } from './Text.tsx';
 import { writable } from './address.ts';
 import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
@@ -48,6 +50,8 @@ import './conversation.css';
 
 type Props = {
   account: AccountView;
+  /** Says the account in the header and by the text box, when others are in the same list. */
+  whose: Named | null;
   people: People;
   writing: Writing;
   shipping: Shipping;
@@ -73,10 +77,12 @@ const histories = new Histories(call);
 /** One chat. Opening it marks nothing read; it sends only what the person writes in it. */
 export function Conversation({ jid, ...props }: Props) {
   const id = props.account.account;
-  const history = histories.of(props.people, id, jid);
+  const history = histories.of(props.people, id, jid, props.whose !== null);
   return (
     <PeopleContext value={props.people}>
-      <Open key={`${id} ${history.jid}`} {...props} history={history} />
+      <LinkContext value={props.doing}>
+        <Open key={`${id} ${history.jid}`} {...props} history={history} />
+      </LinkContext>
     </PeopleContext>
   );
 }
@@ -105,6 +111,7 @@ function late({ status, online, reason }: AccountView): string | null {
 
 function Open({
   account,
+  whose,
   people,
   writing,
   shipping,
@@ -430,7 +437,7 @@ function Open({
     <div className="split">
       <section
         ref={section}
-        className="conversation"
+        className={panel ? 'conversation with-panel' : 'conversation'}
         {...drop}
         aria-label={title}
         onMouseDownCapture={() => {
@@ -449,6 +456,7 @@ function Open({
               </button>
             </h2>
             <div className="more-of-it">
+              {whose && <Whose part={whose} />}
               {detail && <span className="detail">{detail}</span>}
               {view.chat?.archived && <span className="detail">arquivada</span>}
               {view.loaded && !people.agentsKnown && (
@@ -539,6 +547,7 @@ function Open({
           </p>
         )}
         <Composer
+          whose={whose}
           writing={writing}
           jid={jid}
           box={box}
@@ -555,12 +564,21 @@ function Open({
             shipping={shipping}
             jid={holder}
             title={title}
+            whose={whose}
             onFiles={onFiles}
             onSend={onShip}
             back={box}
           />
         )}
-        {key && <GroqKey known={key} onClose={() => askKey(null)} />}
+        {key && (
+          <GroqKey
+            known={key}
+            onClose={() => {
+              askKey(null);
+              giveBack(section.current!);
+            }}
+          />
+        )}
         {menu && (
           <Menu
             label="Mensagem"
@@ -573,6 +591,7 @@ function Open({
       {panel && (
         <Panel
           kind={panel}
+          whose={whose}
           account={account}
           people={people}
           doing={doing}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,7 +29,7 @@ const lid = '900000000000201@lid';
 const group = '120363000000000077@g.us';
 const bob = '900000000000202@lid';
 const base = 1700000000;
-const { ERROR, SERVER_ACK, DELIVERY_ACK } = proto.WebMessageInfo.Status;
+const { ERROR, SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
 
 const text = (
   jid: string,
@@ -100,6 +101,7 @@ function fixture(
     seed.close();
   }
   const ev = makeEventBuffer(pino({ level: 'silent' }));
+  const ws = Object.assign(new EventEmitter(), { isClosed: true });
   const sends: Parameters<WASocket['sendMessage']>[] = [];
   let groupQueries = 0;
   const runtime = createRuntime(
@@ -111,7 +113,7 @@ function fixture(
     () =>
       ({
         ev,
-        ws: { isClosed: true },
+        ws,
         executeUSyncQuery: async () => {
           options.onRoute?.();
           return {
@@ -152,6 +154,8 @@ function fixture(
       offset: 0,
     })) as {
       id: string;
+      status: number | null;
+      receipts?: { delivered: number; read: number };
       reactions: { emoji: string | null; fromMe: boolean | null }[];
     }[];
   return {
@@ -172,6 +176,11 @@ function fixture(
       ev.emit('messages.update', [
         { key: { remoteJid: jid, id, fromMe: true }, update: { status } },
       ]);
+    },
+    /** The server's own answer to a message, as the SDK's socket announces it. */
+    ack(from: string, id: string, extra: object = {}, content?: object[]) {
+      const attrs = { class: 'message', from, id, ...extra };
+      ws.emit('CB:ack,class:message', { tag: 'ack', attrs, content });
     },
     async close() {
       await runtime.close();
@@ -476,6 +485,71 @@ test('a phone-number chat reacts only while the send stays on that number', asyn
   }
 });
 
+test('the number reaches a message stored under its LID, only on the proven route to that LID', async () => {
+  const known = (store: Store) =>
+    store.observeMapping(pn, lid, 'lid-mapping.update');
+  const target = { id: 'mine', fromMe: true };
+  const quote = {
+    command: 'send',
+    key: 'react-1',
+    jid: pn,
+    text: 'Fictional answer',
+    quote: target,
+  } as Command;
+  for (const command of [react({ jid: pn, target }), quote]) {
+    const proven = fixture({ route: lid, seed: known, allowedJid: pn });
+    try {
+      const record = await proven.send(command);
+      assert.equal(record.operation.jid, pn);
+      const [to, content, options] = proven.sends[0]!;
+      assert.equal(to, lid);
+      assert.equal((record.target ?? record.quote?.reference)?.jid, lid);
+      assert.deepEqual(options?.additionalAttributes, {
+        peer_recipient_pn: pn,
+      });
+      if ('react' in content)
+        assert.deepEqual(content.react.key, { remoteJid: lid, ...target });
+      else assert.equal(options?.quoted?.key.remoteJid, lid);
+      // The allowlist still checks the JID named.
+      await assert.rejects(
+        proven.send({ ...command, jid: lid, key: 'react-2' } as Command),
+        refusal('recipient-not-allowed'),
+      );
+    } finally {
+      await proven.close();
+    }
+    let later: ReturnType<typeof fixture>;
+    for (const options of [
+      { seed: known },
+      { route: lid },
+      // Another LID now, from the server's answer or meanwhile: the chats separate.
+      { seed: known, route: bob },
+      {
+        seed: known,
+        route: lid,
+        onRoute: () => later.ev.emit('lid-mapping.update', { pn, lid: bob }),
+      },
+    ]) {
+      const f = (later = fixture(options));
+      try {
+        // No answer about the route, or no proof that both are one person.
+        await assert.rejects(f.send(command), (error: unknown) => {
+          assert.ok(refusal()(error));
+          assert.deepEqual(
+            (error as CommandError).details,
+            'seed' in options ? { storedIn: lid } : undefined,
+          );
+          return true;
+        });
+        assert.equal(f.sends.length, 0);
+        assert.equal(await f.request(), null);
+      } finally {
+        await f.close();
+      }
+    }
+  }
+});
+
 test('the allowlist, first contact and connection checks are those of any send', async () => {
   const stranger = '900000000000209@lid';
   const closed = fixture({ connect: false });
@@ -540,7 +614,7 @@ test('a group reaction shows at the first participant receipt, and announcement 
     early = true;
     await f.send(react({ key: 'react-2', jid: group, emoji: '🎉' }));
     assert.deepEqual(await f.emoji(group), ['🎉']);
-    // Other group sends keep reporting no acceptance.
+    // A message waits for the server's own answer.
     const sent = await f.send({
       command: 'send',
       key: 'text-1',
@@ -552,8 +626,151 @@ test('a group reaction shows at the first participant receipt, and announcement 
       'unknown',
       sent.messageId!,
     );
+    receipt(sent.messageId!);
+    assert.equal((await f.request('text-1'))?.acceptance, 'unknown');
+    f.ack(group, sent.messageId!);
+    assert.partialDeepStrictEqual(await f.request('text-1'), {
+      acceptance: 'server-ack',
+      delivery: 'unknown',
+      read: 'unknown',
+    });
   } finally {
     await f.close();
+  }
+});
+
+test("the server's answer accepts a send in any chat, before anyone receives it", async () => {
+  let answer: ((id: string) => void) | undefined;
+  const f = fixture({ send: (id) => answer?.(id) });
+  const row = async (jid: string, id: string) =>
+    (await f.rows(jid)).find((message) => message.id === id);
+  const words = (jid: string, key: string): Command =>
+    ({ command: 'send', key, jid, text: 'Fictional text' }) as Command;
+  try {
+    for (const jid of [group, lid]) {
+      const { messageId } = await f.send(words(jid, `late ${jid}`));
+      // An error, another chat or another message is no acceptance.
+      f.ack(jid, messageId!, { error: '479' });
+      f.ack(jid, messageId!, {}, [{ tag: 'error', attrs: { code: '479' } }]);
+      f.ack(jid === lid ? pn : lid, messageId!);
+      f.ack(jid, 'other');
+      assert.equal((await f.request(`late ${jid}`))?.acceptance, 'unknown');
+      assert.equal((await row(jid, messageId!))?.status, 1);
+      f.ack(jid, messageId!);
+      assert.equal((await f.request(`late ${jid}`))?.acceptance, 'server-ack');
+      assert.equal((await row(jid, messageId!))?.status, 2);
+      // As in a direct chat, a message that was sent brings its chat back.
+      assert.partialDeepStrictEqual(
+        await f.runtime.execute({ command: 'chat', jid }),
+        { archived: false, archivedBasis: { source: 'own-send' } },
+      );
+
+      // Before the SDK returns, which then says pending.
+      answer = (id) => f.ack(jid, id);
+      const early = await f.send(words(jid, `early ${jid}`));
+      answer = undefined;
+      assert.equal(early.acceptance, 'server-ack');
+      assert.equal((await row(jid, early.messageId!))?.status, 2);
+    }
+    for (const status of [DELIVERY_ACK, READ]) {
+      answer = (id) => f.status(lid, id, status);
+      const { messageId } = await f.send(words(lid, `early ${status}`));
+      answer = undefined;
+      assert.equal((await row(lid, messageId!))?.status, status);
+    }
+    // A quiet phone sends no receipt for a reaction, so this answer can be its only evidence.
+    for (const jid of [group, lid]) {
+      const key = `react ${jid}`;
+      const { messageId } = await f.send(
+        react({ key, jid, target: { id: 'mine', fromMe: true } }),
+      );
+      assert.deepEqual(await f.emoji(jid, 'mine'), []);
+      f.ack(jid, messageId!);
+      assert.deepEqual(await f.emoji(jid, 'mine'), ['👍']);
+      assert.equal((await f.request(key))?.acceptance, 'server-ack');
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test('an own message in a group counts who was seen to receive and to read it, once each', async () => {
+  const number = '12025550102@s.whatsapp.net';
+  const carol = '900000000000203@lid';
+  const seed = (store: Store) =>
+    store.observeMapping(number, bob, 'lid-mapping.update');
+  const f = fixture({ seed });
+  const at = base + 60;
+  const receipt = (id: string, userJid: string, times: object) => ({
+    key: { remoteJid: group, id, fromMe: true, participant: userJid },
+    receipt: { userJid, ...times },
+  });
+  const seen = (...receipts: ReturnType<typeof receipt>[]) =>
+    f.ev.emit('message-receipt.update', receipts);
+  const receipts = async (id: string) =>
+    (await f.rows(group)).find((row) => row.id === id)?.receipts;
+  try {
+    // The account's other devices are not members.
+    seen(
+      receipt('mine', '900000000000299@lid', { readTimestamp: at }),
+      receipt('mine', '12025550199@s.whatsapp.net', { receiptTimestamp: at }),
+    );
+    assert.equal(await receipts('mine'), undefined);
+    // A number is the same person as its LID, and a second device reads nothing.
+    seen(
+      receipt('mine', bob, { receiptTimestamp: at }),
+      receipt('mine', bob, { receiptTimestamp: at + 1 }),
+      receipt('mine', number, { receiptTimestamp: at }),
+      receipt('theirs', carol, { receiptTimestamp: at }),
+    );
+    assert.deepEqual(await receipts('mine'), { delivered: 1, read: 0 });
+    assert.equal(await receipts('theirs'), undefined);
+    // Read under the number alone; a late delivery takes no reading back.
+    seen(receipt('mine', number, { readTimestamp: at }));
+    seen(
+      receipt('mine', number, { receiptTimestamp: at }),
+      receipt('mine', carol, { receiptTimestamp: at }),
+    );
+    assert.deepEqual(await receipts('mine'), { delivered: 2, read: 1 });
+    seen(receipt('mine', carol, { readTimestamp: at }));
+    assert.deepEqual(await receipts('mine'), { delivered: 2, read: 2 });
+    f.ev.emit('messages.delete', {
+      keys: [{ remoteJid: group, id: 'mine', fromMe: true }],
+    });
+    assert.equal(await receipts('mine'), undefined);
+
+    // Sent from the phone: the SDK's buffer puts the receipt inside the message.
+    f.ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [
+        text(
+          group,
+          'phone',
+          { fromMe: true },
+          { userReceipt: [{ userJid: bob, receiptTimestamp: at }] },
+        ),
+      ],
+    });
+    assert.deepEqual(await receipts('phone'), { delivered: 1, read: 0 });
+  } finally {
+    await f.close();
+  }
+  // Without the account's own LID, a receipt from a LID may be its own.
+  const partial = fixture({
+    seed: (store) => {
+      const creds = initAuthCreds();
+      creds.me = { id: me };
+      store.set('auth', 'creds', creds);
+    },
+  });
+  try {
+    partial.ev.emit('message-receipt.update', [
+      receipt('mine', bob, { readTimestamp: at }),
+    ]);
+    const rows = await partial.rows(group);
+    assert.equal(rows.find(({ id }) => id === 'mine')?.receipts, undefined);
+  } finally {
+    await partial.close();
   }
 });
 

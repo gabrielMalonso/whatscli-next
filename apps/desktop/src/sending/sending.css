@@ -86,7 +86,14 @@
 
   .tray header div {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
+  }
+
+  .tray .from {
+    display: flex;
+    gap: calc(var(--space) * 0.75);
+    align-items: center;
   }
 
   .tray > .choices,
