@@ -1,7 +1,9 @@
 import type { Page } from './page.ts';
 import { until } from './until.ts';
 
-type Answer = { words: string } | { code: string; message: string };
+type Answer =
+  | { text: string; parts: { text: string; start: number }[] }
+  | { code: string; message: string };
 
 /**
  * A fictional Groq, in place of the command that sends the audio: with an invented key in the
@@ -27,9 +29,9 @@ export class Groq {
         while (groq.answer === null)
           await new Promise((done) => setTimeout(done, 20));
         const answer = groq.answer as Record<string, string>;
-        return new Response(JSON.stringify(answer.words ?? answer), {
+        return new Response(JSON.stringify(answer), {
           headers: {
-            'Tauri-Response': answer.words === undefined ? 'error' : 'ok',
+            'Tauri-Response': answer.text === undefined ? 'error' : 'ok',
             'content-type': 'application/json',
           },
         });
