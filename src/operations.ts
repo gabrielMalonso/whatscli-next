@@ -78,6 +78,7 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.bytes === operation.bytes &&
         prior.fileName === operation.fileName &&
         prior.gif === operation.gif &&
+        prior.voice === operation.voice &&
         sameSelector(prior.quote, operation.quote)
       );
     // What is taken from the source is read once, when the key is new.

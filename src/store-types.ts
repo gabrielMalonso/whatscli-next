@@ -65,6 +65,7 @@ export type Operation =
       sha256: string;
       fileName?: string;
       gif?: true;
+      voice?: true;
       quote?: MessageSelector;
     }
   | {

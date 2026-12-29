@@ -32,7 +32,7 @@ export class MediaUpload implements MediaTransfer {
   constructor(
     private readonly client: Socket,
     private readonly id: string,
-    private readonly file: { bytes: number; sha256: string },
+    private readonly file: { bytes: number; sha256: string; voice?: object },
     private readonly early: Buffer,
     private readonly idle = IDLE_MS,
   ) {
@@ -78,7 +78,13 @@ export class MediaUpload implements MediaTransfer {
       client.on('data', take);
       client.on('end', gone);
       client.on('close', gone);
-      this.tell({ ok: true, ready: true });
+      // An older runtime ignores `voice` and would send a sound file: without the word here, the
+      // client leaves before the bytes.
+      this.tell({
+        ok: true,
+        ready: true,
+        ...(this.file.voice ? { voice: true } : {}),
+      });
       client.resume();
       take(this.early);
     }).then((file) => {
