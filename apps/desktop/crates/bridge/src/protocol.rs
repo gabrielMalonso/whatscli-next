@@ -15,8 +15,9 @@ use crate::private::check_socket;
 const MAX_REQUEST: usize = 128 * 1024;
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 
-/// Everything the app may read from a runtime. A command that is neither here nor in
-/// [`ActionCommand`] cannot be written to a socket.
+/// Everything the app may read from a runtime. Only these, the ones of
+/// [`ActionCommand`], and a file that comes (`download`) or goes (`send-media`) can be written to
+/// a socket.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(
     tag = "command",

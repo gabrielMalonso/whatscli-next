@@ -19,7 +19,7 @@ const MAX_FILE: usize = 64 * 1024 * 1024;
 /// Base64 of 32 KiB.
 const MAX_THUMBNAIL: usize = 43_692;
 const MAX_NAME: usize = 255;
-const MAX_NUMBER: u32 = 1_000_000;
+const MAX_SIDE: u32 = 65_535;
 const BLOCK: usize = 64 * 1024;
 /// How often it says how much of the file has left.
 const TELL_EVERY: Duration = Duration::from_millis(100);
@@ -66,7 +66,6 @@ impl Description {
     fn valid(&self) -> bool {
         let seen = matches!(self.kind, Kind::Image | Kind::Video);
         let document = self.kind == Kind::Document;
-        let number = |value: Option<u32>| value.is_none_or(|value| value <= MAX_NUMBER);
         let caption = self.caption.as_ref();
         valid_key(&self.key)
             && valid_chat(&self.jid)
@@ -78,7 +77,9 @@ impl Description {
             })
             && self.quote.as_ref().is_none_or(Selector::valid)
             && self.thumbnail.as_ref().is_none_or(|base64| {
-                seen && base64.len() <= MAX_THUMBNAIL
+                // As every JPEG begins.
+                seen && base64.starts_with("/9j/")
+                    && base64.len() <= MAX_THUMBNAIL
                     && base64.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')
                     })
@@ -87,8 +88,8 @@ impl Description {
             && (seen || self.width.is_none())
             && [self.width, self.height]
                 .into_iter()
-                .all(|side| side != Some(0) && number(side))
-            && number(self.seconds)
+                .flatten()
+                .all(|side| (1..=MAX_SIDE).contains(&side))
             && (self.seconds.is_none() || matches!(self.kind, Kind::Video | Kind::Audio))
             && self.gif.is_none_or(|gif| gif && self.kind == Kind::Video)
     }
@@ -100,7 +101,7 @@ fn valid_name(name: &str) -> bool {
         && name.len() <= MAX_NAME
         && !name
             .chars()
-            .any(|character| character.is_control() || character == '/')
+            .any(|character| character.is_control() || matches!(character, '/' | '\\'))
 }
 
 /// The type that the first bytes prove. None when the file cannot go as that kind.
