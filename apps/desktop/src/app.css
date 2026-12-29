@@ -118,6 +118,23 @@ textarea + scroll-bar > i {
   min-height: calc(var(--scroll-least) / 2);
 }
 
+/* What is alone in it keeps its margin inside, so the strip above that drags the window too. */
+#root {
+  position: relative;
+  display: flow-root;
+}
+
+/* One line under the strip, from edge to edge, over everything in the window. */
+#root:not(:empty)::before {
+  position: absolute;
+  inset: var(--strip) 0 auto;
+  z-index: 2;
+  height: var(--separator);
+  background: var(--line);
+  pointer-events: none;
+  content: '';
+}
+
 .layout {
   display: grid;
   grid-template-columns: var(--accounts-width) minmax(0, 1fr);
@@ -146,9 +163,21 @@ textarea + scroll-bar > i {
   gap: calc(var(--space) / 2);
   align-items: center;
   /* Outside what scrolls, so that no account goes under the buttons of the window. */
-  margin-top: var(--buttons-height);
-  padding: calc(var(--space) * 0.75) 0;
+  margin-top: calc(var(--strip) + var(--separator));
+  padding: var(--space) 0 calc(var(--space) * 0.75);
   overflow: hidden auto;
+}
+
+/* Without the buttons, the first one is in the strip, and the others begin below it as they do. */
+:root:not(.window-buttons) .accounts {
+  margin-top: 0;
+  padding-top: calc(var(--space) / 2);
+
+  > .account:first-child {
+    width: calc(var(--strip) - var(--space));
+    height: calc(var(--strip) - var(--space));
+    margin-bottom: calc(var(--space) + var(--separator));
+  }
 }
 
 .account {
@@ -320,6 +349,13 @@ textarea + scroll-bar > i {
   --tone: var(--bad);
 }
 
+/* On its left, on the last px of the accounts, the line that parts them from it, as high as the
+   window. */
+.place,
+.settings {
+  box-shadow: calc(-1 * var(--separator)) 0 var(--line);
+}
+
 /* What the settings cover keeps its place and size, so its scrolling stays. */
 .place {
   display: grid;
@@ -348,13 +384,10 @@ textarea + scroll-bar > i {
   min-height: 0;
 }
 
-/* Loose over the window. */
-.reading-pane,
+/* Nothing scrolls into the strip. */
+.welcome,
 .place > .details {
-  margin: var(--window-edge) var(--window-edge) var(--window-edge) 0;
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-pane);
-  background: var(--background);
+  margin-top: calc(var(--strip) + var(--separator));
 }
 
 .reading-pane {
@@ -366,6 +399,7 @@ textarea + scroll-bar > i {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  border-left: var(--separator) solid var(--line);
 }
 
 .back {
@@ -464,6 +498,10 @@ textarea + scroll-bar > i {
     grid-area: 1 / 1;
   }
 
+  .reading-pane {
+    border-left: 0;
+  }
+
   .chats:not(.reading) > .reading-pane,
   .chats.reading > .list {
     visibility: hidden;
@@ -473,7 +511,7 @@ textarea + scroll-bar > i {
   .back {
     position: absolute;
     z-index: 1;
-    top: calc((var(--bar) - var(--avatar-small)) / 2);
+    top: calc((var(--strip) - var(--avatar-small)) / 2);
     left: var(--space);
     display: grid;
     place-items: center;
@@ -496,11 +534,22 @@ textarea + scroll-bar > i {
 
 /* The only thing in the window, without accounts. */
 #root > .details {
-  padding-top: calc(var(--space-page) + var(--buttons-height));
+  height: calc(100% - var(--strip) - var(--separator));
+  margin-top: calc(var(--strip) + var(--separator));
+}
+
+/* The buttons of an open photo or file, and its date, are in the strip too. */
+.conversation .viewer[open] > header {
+  justify-self: stretch;
+  width: auto;
+  height: var(--strip);
+  margin: calc(-1 * var(--space-large)) calc(-1 * var(--space-large)) 0;
+  padding: 0 var(--space-large) 0
+    calc(var(--space-large) + var(--buttons-width));
 }
 
 /* What opens over the window stands below its buttons. A photo or a file takes all of it, around
-   them, and the search window is already as low as a bar. */
+   them, and the search window is already below the strip. */
 dialog:modal:not(.viewer, .finder) {
   top: var(--buttons-height);
 }

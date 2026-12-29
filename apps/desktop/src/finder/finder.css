@@ -2,8 +2,11 @@
 .finder {
   width: min(var(--reading-width), 100% - 2 * var(--space-large));
   max-width: none;
-  max-height: min(var(--dialog-height), 100% - var(--bar) - var(--space-large));
-  margin: var(--bar) auto auto;
+  max-height: min(
+    var(--dialog-height),
+    100% - var(--strip) - var(--space-large)
+  );
+  margin: var(--strip) auto auto;
   padding: 0;
   border: var(--separator) solid var(--line);
   border-radius: var(--radius-large);

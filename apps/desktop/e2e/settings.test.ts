@@ -241,7 +241,12 @@ scenario(
         zoom,
       );
     }
-    assert.equal((await position(page))!.key, place.key);
+    // A narrower chat has lower photos, so the one before can show over it.
+    const after = (await position(page, place.key))!;
+    assert.ok(
+      Math.abs(after.bottom - place.bottom) < 100,
+      JSON.stringify([place, after]),
+    );
   },
 );
 

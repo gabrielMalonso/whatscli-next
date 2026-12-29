@@ -228,8 +228,8 @@
   --radius-medium: 16px;
   --radius-inside: 13px;
   --radius-paper: 5px;
-  /* A row of a list; what is loose over the window; the text box; and as much as fits: photos
-     of people, buttons. */
+  /* A row of a list; the text box, a panel of emoji and the sample of the settings; a window; and
+     as much as fits: photos of people, buttons. */
   --radius-row: 18px;
   --radius-pane: 20px;
   --radius-large: 26px;
@@ -241,12 +241,13 @@
   --space: 8px;
   --space-large: 16px;
   --space-page: 28px;
-  /* From the edge of the window to what is loose over it; and from the list to the conversation. */
+  /* From the foot of the window to the last thing over it; and from the rows of the list to the
+     line of the conversation. */
   --window-edge: 12px;
-  --between-columns: 12px;
-  /* Where the rows of the list begin; and from there to what is in them, which is where its title
+  --between-columns: 8px;
+  /* From the line of the accounts to the rows of the list; and from there to what is in them, which is where its title
      and headings begin too. Where all of the conversation begins, from the edge of its pane. */
-  --column-edge: 4px;
+  --column-edge: 8px;
   --inside-row: 12px;
   --pane-edge: 20px;
   /* Between two messages of the same person; and when the person changes. */
@@ -275,6 +276,9 @@
   --scroll-least: 32px;
 
   /* Measures. */
+  /* The strip along the top of the window: whatever is in it has the same middle. */
+  --strip: 56px;
+  /* The top of a window over it, and the bar for the messages that are chosen. */
   --bar: 64px;
   --control: 40px;
   --chip: 32px;
@@ -474,7 +478,9 @@
  * macOS draws the buttons of the window over the page, but not in full screen. The Rust side says
  * both with these classes. The place of the buttons is in tauri.conf.json, in the middle of the bar
  * of accounts, which is wider on macOS, also in full screen: the list keeps its width (owner,
- * 2026-12-29). The buttons keep their size and place with any zoom, so their room does too.
+ * 2026-12-29). They are in the middle of the strip along the top. They keep their size and place
+ * with any zoom, so the strip does too, but never less than a photo and the room around it take: from
+ * 125% on they are a little over its middle.
  */
 :root.macos {
   --accounts-width: max(64px, 80px / var(--zoom));
@@ -482,7 +488,8 @@
 
 :root.window-buttons {
   --buttons-width: var(--accounts-width);
-  --buttons-height: calc(40px / var(--zoom));
+  --strip: max(56px / var(--zoom), 48px);
+  --buttons-height: var(--strip);
 }
 
 /* The pace that the person chose. */

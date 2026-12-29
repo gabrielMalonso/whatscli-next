@@ -113,7 +113,8 @@
     flex: none;
     gap: var(--space);
     align-items: center;
-    height: var(--bar);
+    height: var(--strip);
+    margin-bottom: var(--separator);
     padding: 0 var(--space-large);
   }
 

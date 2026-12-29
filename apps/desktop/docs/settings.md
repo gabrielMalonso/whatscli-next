@@ -46,7 +46,7 @@ Asked for by the owner on 2026-12-29, who has not reviewed this text yet. Cmd an
 
 It is the zoom of the web view itself, the same on both systems. So letters and photos stay sharp, a large zoom in a small window shows one pane at a time, and what the page measures stays in its own pixels. The Rust side sets it: before the page is drawn, and as it keeps the choice. The page needs no permission for it. The list and the conversation stay where they were.
 
-The buttons of the window on macOS are of the system, and never grow. The Rust side tells the zoom to the style sheets there, in `--zoom`, so that their place in the page keeps its size.
+The buttons of the window on macOS are of the system, and never grow. The Rust side tells the zoom to the style sheets there, in `--zoom`, so that [the strip](plan.md#the-strip-along-the-top) they are in keeps its size too.
 
 ## Where they are kept
 

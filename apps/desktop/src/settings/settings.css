@@ -67,7 +67,8 @@
     flex: none;
     gap: var(--space);
     align-items: center;
-    height: var(--bar);
+    height: var(--strip);
+    margin-bottom: var(--separator);
     padding: 0 var(--space-large);
   }
 
@@ -90,12 +91,10 @@
     border-radius: var(--radius-small);
   }
 
-  /* Loose over the window, as the conversation. */
+  /* To the edges of the window, as the conversation. */
   .options {
-    margin: var(--window-edge) var(--window-edge) var(--window-edge) 0;
     overflow: clip;
-    border: var(--separator) solid var(--line);
-    border-radius: var(--radius-pane);
+    border-left: var(--separator) solid var(--line);
 
     /* Its name begins where the column below does, and all of it can still drag the window. */
     > header,
@@ -118,8 +117,8 @@
 
   nav {
     flex: none;
-    max-height: calc(100% - var(--bar) - var(--space));
-    margin: 0 var(--between-columns) 0 var(--column-edge);
+    max-height: calc(100% - var(--strip) - 2 * var(--space));
+    margin: var(--space) var(--between-columns) 0 var(--column-edge);
   }
 
   nav button {
@@ -150,7 +149,7 @@
   }
 
   .body {
-    padding: 0 var(--space-large) var(--space-page);
+    padding: var(--space-large) var(--space-large) var(--space-page);
   }
 
   /* It has the keyboard as it opens, and shows that by scrolling. */
@@ -222,6 +221,10 @@
   .problem {
     margin: 0 0 var(--space);
     color: var(--bad);
+  }
+
+  .options > .problem {
+    margin: var(--space) 0 0;
   }
 
   .body > .problem {
@@ -545,6 +548,10 @@
     .sections,
     .options {
       grid-area: 1 / 1;
+    }
+
+    .options {
+      border-left: 0;
     }
 
     .to-sections {

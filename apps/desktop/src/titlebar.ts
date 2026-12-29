@@ -1,25 +1,15 @@
 import { dragWindow, zoomWindow } from './bridge.ts';
 
 /** Where nothing is but the window itself. */
-const bare = '.layout, .accounts, .place, .chats, .settings';
+const bare = '#root, .layout, .accounts, .place, .reading-pane, .settings';
 const bars =
-  '.details > h1, .list > header, .conversation > header, .panel > header, .settings header, .viewer > header';
+  '.list > header, .conversation > header, .panel > header, .settings header, .viewer > header';
 /** What the mouse does something else with, in those bars. */
 const taken = 'button, input, .conversation > header :is(h2, .detail)';
-/** These are as high as the window, so only their top counts, as high as the bars beside them. */
-const tall = '.welcome, .details, .viewer';
-const isBar = ({ target, clientY }: MouseEvent): boolean => {
-  const root = document.documentElement;
-  if (!root.classList.contains('window-buttons')) return false;
-  if (!(target instanceof Element)) return false;
-  if (target.matches(tall))
-    return (
-      clientY < parseFloat(getComputedStyle(root).getPropertyValue('--bar'))
-    );
-  return (
-    target.matches(bare) || (!!target.closest(bars) && !target.closest(taken))
-  );
-};
+const isBar = ({ target }: MouseEvent): boolean =>
+  document.documentElement.classList.contains('window-buttons') &&
+  target instanceof Element &&
+  (target.matches(bare) || (!!target.closest(bars) && !target.closest(taken)));
 /** How far the mouse goes, in px, before a click is a drag. */
 const slack = 3;
 /** How long a click waits for a second one, in ms. */
