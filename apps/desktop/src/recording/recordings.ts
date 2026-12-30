@@ -1,5 +1,5 @@
 import { Listeners } from '../listeners.ts';
-import { lengthOf, ogg } from './ogg.ts';
+import { lengthOf, ogg, silence } from './ogg.ts';
 import type { Close, Open } from './microphone.ts';
 
 /** In seconds. What is recorded stays in memory. */
@@ -123,12 +123,16 @@ export class Recording {
     try {
       await this.ending;
       if (this.turn !== turn) return;
+      let joins = packets.length > 0;
       const close = await this.open(
         taste.clean,
         () => taste.volume,
         {
           packet: (packet) => {
-            if (turn.close) packets.push(packet);
+            if (!turn.close) return;
+            if (joins) packets.push(silence);
+            joins = false;
+            packets.push(packet);
           },
           // Also after a pause, until the last of the sound is here.
           level: (level) => {
