@@ -7,7 +7,7 @@ const most = 1 / 3;
 /**
  * How much the chats that are away push the toasts up. A few stay in sight, also the one that was
  * just put off. Above many, the toasts would be at the top of the window: they stay where they were
- * while those were folded, and so never come under the mouse that opened them.
+ * while those were folded.
  */
 function heightOfAway(list: Element | null | undefined): number {
   const away = list?.querySelector<HTMLElement>('.away');
