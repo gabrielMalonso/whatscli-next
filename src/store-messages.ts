@@ -487,15 +487,15 @@ export class StoredMessages {
     this.redactStored(key, source, at);
     const slot = this.historySlot(key);
     if (slot) this.redactStored(slot, source, at);
-    // A whole-chat deletion already reaches every envelope row itself.
-    if (entireChat) return;
     // An edit standing in for this original loses its searchable text too. Also
     // when the original is stored: an edit that could not be applied keeps its own.
     // It can be in the person's other chat: `localEditTarget` names the message in
     // the half that stores it, and a history copy by its slot, which has no author.
+    // The deletion of a whole chat reaches each row of that chat by itself.
     const [jid, id, fromMe, participant] = identity;
     const rows = this.store
       .halves(jid)
+      .filter((half) => !entireChat || half !== jid)
       .flatMap((half) => this.editRows(half, fromMe, participant));
     const inSlot = slot && encode(this.deletionKey(slot));
     for (const orphan of this.orphansOf(id, rows)) {
