@@ -53,13 +53,13 @@
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.2",
     "@types/qrcode": "1.5.6",
-    "eslint": "10.13.0",
+    "eslint": "10.17.0",
     "fast-check": "5.0.1",
     "js-tiktoken": "1.0.21",
     "knip": "6.53.0",
     "prettier": "3.9.10",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.72.0",
+    "typescript-eslint": "8.79.0",
     "yaml": "2.9.1"
   }
 }
