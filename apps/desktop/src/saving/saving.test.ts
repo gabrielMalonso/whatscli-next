@@ -34,15 +34,27 @@ function setup(
     /** Before an answer to a reading. */
     waits: Promise.resolve(),
     take: (): unknown => recorded,
+    /** What WhatsApp says of a number, or an error. */
+    resolved: null as unknown,
+    questions: [] as string[],
+    /** Who is saved under another address. */
+    others: {} as Record<string, ContactSeen>,
   };
   const doing = new Doings(async (_account, command) => {
     asked.push(command);
     return runtime.take();
   }).of(account);
-  let named = 0;
+  const named: string[] = [];
   const saving = new Saving(
     async (_account, command) => {
-      assert.deepEqual(command, { command: 'saved-contact', jid });
+      if (command.command === 'resolve') {
+        runtime.questions.push(command.phone);
+        if (runtime.resolved instanceof Error) throw runtime.resolved;
+        return runtime.resolved;
+      }
+      assert.equal(command.command, 'saved-contact');
+      const { jid: at } = command as { jid: string };
+      if (at !== jid) return { jid: at, ...runtime.others[at] };
       runtime.reads++;
       await runtime.waits;
       if (runtime.failsRead) throw runtime.failsRead;
@@ -54,7 +66,7 @@ function setup(
       jid,
       name: name ?? null,
       profile: profile ?? null,
-      onSaved: () => named++,
+      onSaved: (jid) => named.push(jid),
     },
   );
   return {
@@ -63,7 +75,8 @@ function setup(
     saving,
     doing,
     view: saving.snapshot,
-    named: () => named,
+    named: () => named.length,
+    namedAt: named,
   };
 }
 const written = (command: ActionCommand | undefined) => {
@@ -466,4 +479,104 @@ test('when the window is gone, what went wrong is said at the foot of the app', 
   assert.deepEqual(problemsOf(other.doing), [
     'Contato não salvo: O contato mudou em outro aparelho. Confira.',
   ]);
+});
+
+/** A runtime that takes a number only once WhatsApp confirmed it. */
+function stranger(resolved: unknown) {
+  const all = setup({ saved: false }, { profile: 'Violeta' });
+  const { runtime } = all;
+  runtime.resolved = resolved;
+  runtime.take = () => {
+    if (!runtime.questions.length) throw refused('recipient-not-observed');
+    return recorded;
+  };
+  return all;
+}
+
+test('a number that WhatsApp did not confirm yet is asked for once, as it is saved', async () => {
+  const { saving, view, asked, runtime, namedAt } = stranger({
+    status: 'confirmed',
+    jid,
+  });
+  await saving.read();
+  assert.deepEqual(runtime.questions, []);
+  await saving.save();
+  assert.deepEqual(runtime.questions, ['+12025550125']);
+  assert.equal(view().state, 'done');
+  assert.deepEqual(namedAt, [jid]);
+  const [first, second, ...more] = asked;
+  assert.deepEqual(more, []);
+  assert.deepEqual(written(first), written(second));
+  assert.notEqual(
+    (first as { key: string }).key,
+    (second as { key: string }).key,
+  );
+});
+
+test('nobody is saved without a confirmed number, and what was written stays', async () => {
+  const cases: [unknown, string][] = [
+    [{ status: 'unknown', jid: null }, 'O WhatsApp não confirmou este número.'],
+    [
+      { status: 'unknown', reason: 'sdk-query-failed', jid: null },
+      'Não deu para saber agora.',
+    ],
+    [new Error('strange'), 'O WhatsApp não confirmou este número.'],
+    [
+      Object.assign(new Error(), { code: 'PRECONDITION_FAILED' }),
+      'Sem conexão com o WhatsApp.',
+    ],
+    [
+      Object.assign(new Error(), { code: 'INVALID_ARGUMENT' }),
+      'Atualize o runtime desta conta.',
+    ],
+  ];
+  for (const [resolved, problem] of cases) {
+    const { saving, view, asked, named } = stranger(resolved);
+    await saving.read();
+    saving.write({ lastName: 'Lima' });
+    await saving.save();
+    assert.partialDeepStrictEqual(view(), {
+      state: 'open',
+      problem,
+      lastName: 'Lima',
+    });
+    assert.equal(asked.length, 1);
+    assert.equal(named(), 0);
+  }
+});
+
+test('the own account is not saved, however its number was written', async () => {
+  const { saving, view, asked, named } = stranger({
+    status: 'confirmed',
+    jid: `${account}@s.whatsapp.net`,
+  });
+  await saving.read();
+  await saving.save();
+  assert.equal(view().problem, 'Este é o número desta conta.');
+  assert.equal(asked.length, 1);
+  assert.equal(named(), 0);
+});
+
+test('the number is saved as WhatsApp writes it, and never over who is there already', async () => {
+  const other = '120255501250@s.whatsapp.net';
+  const free = stranger({ status: 'confirmed', jid: other });
+  free.runtime.others[other] = { saved: false };
+  await free.saving.read();
+  await free.saving.save();
+  assert.equal(free.view().state, 'done');
+  assert.equal(free.view().number, '+120255501250');
+  assert.equal(written(free.asked[1]).jid, other);
+  assert.deepEqual(free.namedAt, [other]);
+
+  const taken = stranger({ status: 'confirmed', jid: other });
+  taken.runtime.others[other] = bia;
+  await taken.saving.read();
+  await taken.saving.save();
+  assert.equal(taken.asked.length, 1);
+  assert.partialDeepStrictEqual(taken.view(), {
+    ...bia,
+    state: 'open',
+    number: '+120255501250',
+    problem: 'Este número já está nos contatos. Confira.',
+  });
 });

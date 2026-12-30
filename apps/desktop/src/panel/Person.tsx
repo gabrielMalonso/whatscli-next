@@ -3,8 +3,10 @@ import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import type { Doing } from '../actions/doing.ts';
 import type { People } from '../conversation/people.ts';
+import type { Savable } from '../saving/SavingContact.tsx';
 import { Contact } from './Contact.tsx';
 import { Frame } from './Frame.tsx';
+import { savingOf } from './someone.ts';
 import type { Someone } from './someone.ts';
 import { Said } from './Who.tsx';
 
@@ -15,6 +17,7 @@ export function Person({
   whose,
   people,
   doing,
+  onSave,
   onChat,
   onBack,
   onClose,
@@ -24,6 +27,7 @@ export function Person({
   whose: Named | null;
   people: People;
   doing: Doing;
+  onSave: (person: Savable) => void;
   onChat: (jid: string) => void;
   /** To the group it was opened from. */
   onBack?: (() => void) | undefined;
@@ -45,6 +49,7 @@ export function Person({
           someone={someone}
           account={account}
           doing={doing}
+          saving={savingOf(people, someone, onSave)}
           onChat={onChat}
         />
         {about && (

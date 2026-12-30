@@ -191,6 +191,7 @@ const member = (jid: string, name: string | null, change = {}): Member => ({
   addresses: [jid],
   admin: false,
   self: false,
+  saidAt: 0,
   ...change,
 });
 const group = (members: Member[] | null, announcements = false): Group => ({

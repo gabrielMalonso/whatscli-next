@@ -31,6 +31,8 @@ type Person = {
   /** Whether a number is proven to be one person with a LID. */
   paired: boolean;
   readAt: number;
+  /** When the runtime said this, or 0: `readAt` is also of a question on its way. */
+  knownAt: number;
   /** Whether the runtime answered, even if only to say that it does not know them. */
   answered: boolean;
 };
@@ -161,6 +163,11 @@ export class People extends Listeners {
 
   /** The name that this account saved for a person, not one they gave themselves. */
   readonly saved = (jid: string): string | null => this.said(jid, 'name');
+  /** The name that this account saved, if the runtime said it after this moment. */
+  savedSince(jid: string, moment: number): string | null {
+    const { knownAt = 0 } = this.people.get(jid) ?? {};
+    return knownAt > moment ? this.saved(jid) : null;
+  }
   /** What they call themselves, or null. */
   readonly profile = (jid: string): string | null =>
     this.said(jid, 'notify') ?? this.said(jid, 'verifiedName');
@@ -253,6 +260,23 @@ export class People extends Listeners {
     this.want([jid]);
   }
 
+  /**
+   * Someone was saved by this number: whoever is known to have it has another name by now, and so
+   * have the other addresses that somebody else, as a group, said are theirs.
+   */
+  renamed(jid: string, addresses: readonly string[]): void {
+    const number = jid.split('@')[0]!;
+    const theirs = [...this.people].filter(
+      ([, { phone }]) => phone?.replace(/\D/g, '') === number,
+    );
+    for (const one of new Set([
+      jid,
+      ...addresses,
+      ...theirs.map(([one]) => one),
+    ]))
+      this.reread(one);
+  }
+
   private async readContacts(): Promise<void> {
     this.reading++;
     for (let jid; (jid = this.wanted.shift());) {
@@ -264,6 +288,7 @@ export class People extends Listeners {
         about: null,
         conflict: false,
         paired: false,
+        knownAt: 0,
         answered: false,
       };
       this.people.set(jid, { ...(known ?? waiting), readAt: Date.now() });
@@ -370,6 +395,7 @@ function readPerson(answer: unknown): Person {
     conflict: fields(view?.mapping)?.status === 'conflict',
     paired: fields(view?.mapping)?.status === 'known',
     readAt: Date.now(),
+    knownAt: Date.now(),
     answered: true,
   };
 }

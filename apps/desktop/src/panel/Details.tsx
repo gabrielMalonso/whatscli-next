@@ -10,11 +10,12 @@ import { Acts } from './Acts.tsx';
 import { Cards } from './Cards.tsx';
 import { Frame } from './Frame.tsx';
 import { Description, Faces, GroupLine, Members, useGroup } from './Group.tsx';
+import type { Savable } from '../saving/SavingContact.tsx';
 import type { Member } from './group.ts';
 import { Person } from './Person.tsx';
 import type { SharedKind } from './shared.ts';
 import { Said, Who } from './Who.tsx';
-import type { SavingOf } from './Who.tsx';
+import { savedNow, savingOf, someoneOf } from './someone.ts';
 import './details.css';
 
 export const detailsName = (jid: string): string =>
@@ -40,7 +41,7 @@ export function Details({
   onClose,
   onOpen,
   onChat,
-  saving,
+  onSave,
 }: {
   part: Part;
   account: AccountView;
@@ -56,10 +57,11 @@ export function Details({
   onClose: () => void;
   onOpen: (messageId: string) => void;
   onChat: (jid: string) => void;
-  saving: SavingOf | null;
+  onSave: (person: Savable) => void;
 }) {
   const asked = useGroup(account, jid);
-  const { description, members } = asked.group ?? {};
+  const { description } = asked.group ?? {};
+  const members = asked.group?.members?.map((one) => savedNow(people, one));
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<Member | null>(null);
   /** What is open over it. */
@@ -83,11 +85,12 @@ export function Details({
   if (page === 'member')
     return (
       <Person
-        someone={chosen!}
+        someone={savedNow(people, chosen!)}
         account={account}
         whose={whose}
         people={people}
         doing={doing}
+        onSave={onSave}
         onChat={onChat}
         onBack={() => setOpen('members')}
         onClose={onClose}
@@ -137,7 +140,7 @@ export function Details({
           }}
           account={account.account}
           copying={doing}
-          saving={saving}
+          saving={savingOf(people, someoneOf(people, jid), onSave)}
         >
           {jid.endsWith('@g.us') && <GroupLine {...asked} />}
         </Who>

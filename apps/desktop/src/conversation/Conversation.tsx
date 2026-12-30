@@ -25,7 +25,7 @@ import { ContactCard } from '../panel/Contact.tsx';
 import { growSearch } from '../panel/moves.ts';
 import { Panel } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
-import { savableOf } from '../panel/someone.ts';
+import { savableOf, someoneOf } from '../panel/someone.ts';
 import { SavingContact } from '../saving/SavingContact.tsx';
 import type { Savable } from '../saving/SavingContact.tsx';
 import { useActing } from './acting.ts';
@@ -421,8 +421,7 @@ function Open({
     view.loaded && people.answered(jid)
       ? people.name(jid, view.chat?.name)
       : listed;
-  const savable = savableOf(people, jid);
-  const onSave = savable && (() => setSaving(savable));
+  const savable = savableOf(people, someoneOf(people, jid));
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
     flushSync(() => onPanel(null));
@@ -480,7 +479,7 @@ function Open({
           people={people}
           view={view}
           onDetails={() => onPanel('details')}
-          onSave={savable?.name === null ? onSave : null}
+          onSave={savable?.name === null ? () => setSaving(savable) : null}
           onSearch={() => {
             const button = section
               .current!.querySelector('.find')!
@@ -604,6 +603,11 @@ function Open({
               closeAuthor();
               openPanel({ person: author.jid }, 'header button');
             }}
+            onSave={(person) => {
+              // First, so that the window gives the keyboard back to the name.
+              flushSync(closeAuthor);
+              setSaving(person);
+            }}
             onClose={closeAuthor}
           />
         )}
@@ -632,7 +636,7 @@ function Open({
           shown={shown}
           onKind={onPanel}
           onChat={onChat}
-          saving={onSave && { saved: savable!.name !== null, open: onSave }}
+          onSave={setSaving}
           onClose={closePanel}
           onOpen={(messageId) => {
             // Over the conversation, it would hide the message.
@@ -645,7 +649,7 @@ function Open({
         <SavingContact
           person={saving}
           part={part}
-          onSaved={() => jids.forEach((one) => people.reread(one))}
+          onSaved={(confirmed) => people.renamed(confirmed, saving.addresses)}
           onClose={closeSaving}
         />
       )}

@@ -7,6 +7,7 @@ import { record } from '../json.ts';
 import { Listeners } from '../listeners.ts';
 import { text } from '../list/rows.ts';
 import { oneLine } from '../list/text.ts';
+import { confirmed } from '../panel/someone.ts';
 
 type Written = {
   firstName: string;
@@ -15,6 +16,8 @@ type Written = {
   onPhone: boolean | null;
 };
 export type SavingView = Written & {
+  /** With `+` and only digits. */
+  number: string;
   /** Whether they are in the contacts already. */
   saved: boolean;
   /** Whether WhatsApp said how it has them. */
@@ -27,26 +30,30 @@ export type SavingView = Written & {
 export const offline = 'Sem conexão com o WhatsApp.';
 const unconfirmed = 'O WhatsApp não confirmou.';
 const changed = 'O contato mudou em outro aparelho. Confira.';
+const there = 'Este número já está nos contatos. Confira.';
 const refused = 'O WhatsApp não aceitou. Nada mudou.';
 const reasons: Record<string, string> = {
   'connection-not-open': offline,
   'contacts-not-read': 'Não deu para ler os contatos do WhatsApp.',
   'unknown-contact-fields': 'Este contato só muda pelo celular.',
   'saved-without-number': 'Este contato só muda pelo celular.',
+  NO_ANSWER: 'Não deu para saber agora.',
+  'number-not-confirmed': 'O WhatsApp não confirmou este número.',
+  'own-number': 'Este é o número desta conta.',
   'mapping-conflict': 'O número deste contato está em conflito.',
 };
 
 /** Why it is not known how WhatsApp has the contact. The bridge has words for its own failures. */
-function whyNotRead(error: unknown): string {
+function whyNotRead(
+  error: unknown,
+  otherwise = reasons['contacts-not-read']!,
+): string {
   const failure = record(error);
   const code = text(failure?.code) ?? '';
   if (code === 'PRECONDITION_FAILED') return offline;
   // The request is right, so this runtime does not know it.
   if (code === 'INVALID_ARGUMENT') return 'Atualize o runtime desta conta.';
-  return (
-    reasons[code] ??
-    ((code && text(failure?.message)) || reasons['contacts-not-read']!)
-  );
+  return reasons[code] ?? ((code && text(failure?.message)) || otherwise);
 }
 
 function readSeen(answer: unknown): ContactSeen {
@@ -84,11 +91,11 @@ export class Saving extends Listeners {
   private readonly call: Call;
   private readonly doing: Doing;
   private readonly account: string;
-  private readonly jid: string;
+  private jid: string;
   /** The name they are saved with, as far as the app knew when it opened. */
   private readonly name: string | null;
   private readonly guess: Omit<Written, 'onPhone'>;
-  private readonly onSaved: () => void;
+  private readonly onSaved: (jid: string) => void;
   private seen: ContactSeen | null = null;
   private reading: Promise<ContactSeen> | null = null;
   /** What the person wrote, over what is there. */
@@ -116,10 +123,10 @@ export class Saving extends Listeners {
       jid: string;
       /** What they are saved as, or null. */
       name: string | null;
-      /** What they call themselves. */
+      /** What they call themselves, or somebody does. */
       profile: string | null;
-      /** Names must be read again. */
-      onSaved: () => void;
+      /** The names of who is at this address must be read again. */
+      onSaved: (jid: string) => void;
     },
   ) {
     super();
@@ -139,6 +146,7 @@ export class Saving extends Listeners {
     const { seen, written, state, problem } = this;
     const saved = seen ? seen.saved : this.name !== null;
     return {
+      number: `+${this.jid.split('@')[0]!}`,
       ...this.guess,
       // A new one goes to the phone too, unless the person says not to.
       onPhone: saved ? null : true,
@@ -218,10 +226,10 @@ export class Saving extends Listeners {
   }
 
   /** Shows them as they are now, in place of what was written, which is not saved over it. */
-  private renew(seen: ContactSeen): void {
+  private renew(seen: ContactSeen, why = changed): void {
     this.seen = seen;
     this.written = {};
-    this.end('open', changed);
+    this.end('open', why);
   }
 
   /** It did not end well: said in the window, or at the foot of the app when it is gone. */
@@ -263,17 +271,20 @@ export class Saving extends Listeners {
     // While one that says something else can still arrive, this goes after it.
     if (isSame(was, wanted) && this.tried.every((one) => isSame(one, was)))
       return this.finish(arrived);
-    this.doing.hold(true);
-    const { answer, refusal } = await this.doing.attempt({
-      command: 'save-contact',
-      key: newKey(),
-      jid: this.jid,
-      firstName: wanted.firstName,
-      lastName: wanted.lastName,
-      onPhone: wanted.onPhone,
-      was,
-    });
-    this.doing.hold(false);
+    let { answer, refusal } = await this.put(wanted, was);
+    // Nothing was written: WhatsApp has to confirm the number first.
+    if (refusal?.reason === 'recipient-not-observed') {
+      let now: ContactSeen;
+      try {
+        now = await this.confirm(was);
+      } catch (error) {
+        const why = whyNotRead(error, reasons['number-not-confirmed']);
+        return this.end(this.unended(), why);
+      }
+      if (!isSame(now, was))
+        return this.renew(now, now.saved ? there : changed);
+      ({ answer, refusal } = await this.put(wanted, was));
+    }
     if (answer && isRecorded(answer)) return this.finish(true);
     if (!refusal) {
       this.tried.push(wanted);
@@ -298,6 +309,39 @@ export class Saving extends Listeners {
     }
   }
 
+  /** Asks for it once, with a key of its own. */
+  private async put(
+    { firstName, lastName, onPhone }: Written,
+    was: ContactSeen,
+  ): ReturnType<Doing['attempt']> {
+    this.doing.hold(true);
+    const ended = await this.doing.attempt({
+      command: 'save-contact',
+      key: newKey(),
+      jid: this.jid,
+      firstName,
+      lastName,
+      onPhone,
+      was,
+    });
+    this.doing.hold(false);
+    return ended;
+  }
+
+  /**
+   * Asks WhatsApp whether the number is of somebody, only for a click on "Salvar" and once. It can
+   * write the number in another way: that one is saved, and how it is there comes back.
+   */
+  private async confirm(was: ContactSeen): Promise<ContactSeen> {
+    const phone = `+${this.jid.split('@')[0]!}`;
+    const jid = await confirmed(this.call, this.account, phone);
+    if (!jid) throw { code: 'number-not-confirmed' };
+    if (jid === `${this.account}@s.whatsapp.net`) throw { code: 'own-number' };
+    if (jid === this.jid) return was;
+    this.jid = jid;
+    return this.ask();
+  }
+
   /** Whether it is how one that nobody confirmed left them, and not another device. */
   private isOurs(seen: ContactSeen): boolean {
     return this.tried.some((one) => isSame(seen, one));
@@ -311,7 +355,7 @@ export class Saving extends Listeners {
   private finish(isNew: boolean): void {
     this.set('done');
     if (!isNew) return;
-    this.onSaved();
+    this.onSaved(this.jid);
     this.doing.confirm('Contato salvo');
   }
 }

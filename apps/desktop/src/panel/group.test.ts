@@ -129,3 +129,12 @@ test('a member is found by name or by number, however it is written', () => {
   // The digits of a LID are not a number.
   assert.deepEqual(found('900000000000001'), []);
 });
+
+test('a member says when the group answered', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 5000 });
+  const { members } = readGroup({
+    participantCount: 1,
+    members: [{ jid: lid, contact: null }],
+  });
+  assert.equal(members![0]!.saidAt, 5000);
+});
