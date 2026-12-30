@@ -97,7 +97,7 @@ On macOS the window has no title bar: drag it, or click twice to zoom it, by the
 
 ### The search window
 
-Ctrl+K, or Cmd+K on a Mac, `/` or the magnifying glass of the list opens a window over everything, from anywhere but another window or while a voice message is being recorded, which goes on. It is the only search over the chats of the app. It finds chats, messages and actions, and the list behind it keeps its filter and its place. Up and Down choose, Enter does it, and Esc, the same keys or a click outside close it with nothing done: the keyboard goes back to where it was, and a draft stays as it was.
+Ctrl+K, or Cmd+K on a Mac, `/` or the magnifying glass of the list opens a window over everything, from anywhere but another window or while a voice message is being recorded, which goes on. It is the only search over the chats of the app. It finds chats, messages and actions, begins a chat with a [number](#a-number-in-the-search), and the list behind it keeps its filter and its place. Up and Down choose, Enter does it, and Esc, the same keys or a click outside close it with nothing done: the keyboard goes back to where it was, and a draft stays as it was.
 
 - Empty, it shows the 8 chats with the newest activity, pinned or not, and then the actions.
 - It finds chats by name or number, without regard to accents, whatever the filter of the list, also the archived ones and those put off, and says so on them. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
@@ -106,7 +106,17 @@ Ctrl+K, or Cmd+K on a Mac, `/` or the magnifying glass of the list opens a windo
 - First it shows 8 chats and 20 messages. "Mais conversas" and "Mais mensagens", a row at their end, show 50 more, and from then on others come as they are scrolled. It is a row, and not the scroll alone, so that the actions below stay near.
 - While the message that was found is the one on screen, the window opens with the same search, at that message, to go on to the next one, until something else is typed there. Otherwise it opens empty.
 - "Ações em" has what the menu of the open chat has: archive, pin, mute, mark as read or unread, copy the number. "Ir para" leads to "Mensagens favoritas", to the page of the agents, to the settings and to the other accounts. It never sends or deletes a message.
-- Enter takes the first chat or message. It takes an action by itself only when no chat or message was found and none can still come.
+- Enter takes the first chat, number or message. It takes an action by itself only when none of these was found and none can still come.
+
+#### A number in the search
+
+A telephone number that is typed or pasted there stands below the chats, whole and as it was understood. Enter or a click on it opens the chat, or begins [a new one](docs/conversation.md#a-new-chat). `src/list/typed.ts` reads it:
+
+- With or without `+55`, spaces, dashes, brackets, the zero and the carrier of a call; a `wa.me` or `api.whatsapp.com` link; or in the middle of a text, up to three.
+- Without `+` or `00` it is of Brazil, with one of its area codes. A mobile without the ninth digit gets it. One without an area code, alone in the box, gets that of the account, in another color and with "DDD da conta".
+- What is no whole number, or looks like a document, a postal code or a date, gives nothing.
+- An account that has a chat with the number shows that chat, also when only the ninth digit differs. In Todas, each of the other accounts is a row, and only the chosen one asks.
+- WhatsApp is asked once, on that Enter or click, and never while something is typed or pasted. "O WhatsApp não confirmou este número." is its "no", and "Não deu para saber agora." that no answer came. The app does not say that a number has no WhatsApp: that this "no" means it was not checked with a real account yet. Anything else done meanwhile, as another text or closing the window, takes the choice back, and the answer opens nothing.
 
 Known limits:
 

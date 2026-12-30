@@ -1,7 +1,8 @@
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { Item } from '../list/items.ts';
 import { searchMinimum } from '../list/model.ts';
-import { graphemes, plainSearch } from '../list/text.ts';
+import { formatPhone, graphemes, plainSearch } from '../list/text.ts';
+import type { Dial } from './dialing.ts';
 
 /** What has a limit, and how many of it show before the person asks for more. */
 type Kind = 'chats' | 'found';
@@ -16,6 +17,8 @@ export type Row =
   | { key: string; hit: Hit }
   /** Shows more of its kind. `next` is the first one it would add. */
   | { key: string; hit?: never; more: Kind; next: string }
+  /** A number to talk to. Only choosing it asks WhatsApp. */
+  | { key: string; hit?: never; dial: Dial }
   /** `asked` when the text is of its own label: not empty, nor only the name of its chat. */
   | { key: string; hit?: never; action: Action; asked: boolean };
 /** Things to do. Those of a chat are found by its name too. */
@@ -48,6 +51,9 @@ export function findingOf(
   query: string,
   groups: readonly Group[],
   most: Most = fewest,
+  dials: readonly Dial[] = [],
+  /** More than one account is on screen, so each number asks which one talks. */
+  several = false,
 ): Finding {
   const wanted = plainSearch(query.trim());
   const only = <Type extends Hit['type']>(type: Type) =>
@@ -91,10 +97,31 @@ export function findingOf(
           ? 'Procurando…'
           : null,
   });
+  const row = (dial: Dial): Row => ({ key: dial.key, dial });
+  const phones = [...new Set(dials.map(({ phone }) => phone))];
+  /** Until the chats are read, one of them can be the one with the number. */
+  const numbers: Section[] = waiting.has('note:chats')
+    ? []
+    : several
+      ? phones.map((phone) => ({
+          key: `number:${phone}`,
+          name: `Conversar com ${formatPhone(phone)}`,
+          rows: dials.filter((dial) => dial.phone === phone).map(row),
+          note: null,
+        }))
+      : [
+          {
+            key: 'number',
+            name: phones.length > 1 ? 'Números' : 'Número',
+            rows: dials.map(row),
+            note: null,
+          },
+        ];
   const first = items.findIndex(({ type }) => type === 'found');
   return {
     sections: [
       section('chats', wanted ? 'Conversas' : 'Recentes', chats),
+      ...numbers,
       section('found', 'Mensagens', messages),
       ...groups.map(({ key, name, chat = '', actions, waiting = false }) => {
         const matches = (text: string) => plainSearch(text).includes(wanted);
@@ -129,7 +156,7 @@ export const withMore = (most: Most, kind: Kind): Most => ({
 });
 
 /**
- * What Enter chooses: where the arrows are, else the first chat or message. An action only once
+ * What Enter chooses: where the arrows are, else the first chat, number or message. An action only once
  * nothing better can still come, and only when its label was written: Enter
  * does nothing to a chat by surprise.
  */
@@ -140,7 +167,7 @@ export function chosenIn(
   const rows = sections.flatMap(({ rows }) => rows);
   return (
     rows.find(({ key }) => key === cursor) ??
-    rows.find(({ hit }) => hit) ??
+    rows.find((row) => row.hit ?? 'dial' in row) ??
     (waiting ? undefined : rows.find((row) => 'action' in row && row.asked))
   );
 }

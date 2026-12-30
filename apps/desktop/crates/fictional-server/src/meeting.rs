@@ -78,7 +78,7 @@ impl World {
         let data = json!({
             "phone": phone,
             "status": if confirmed { "confirmed" } else { "unknown" },
-            "reason": if confirmed { "whatsapp-confirmed" } else { "missing-or-partial-response" },
+            "reason": if confirmed { "whatsapp-confirmed" } else { "whatsapp-answered-out" },
             "jid": confirmed.then_some(&jid),
             "source": "whatsapp",
             "observedAt": now() * 1000,

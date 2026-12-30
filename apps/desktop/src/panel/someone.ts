@@ -90,9 +90,15 @@ export async function chatWith(
   return null;
 }
 
+const noAnswer = new Set<string | null>([
+  'missing-or-partial-response',
+  'sdk-query-failed',
+]);
+
 /**
  * Where a first message to this number goes, once WhatsApp confirms it, or null when it does not.
- * It asks WhatsApp, so it is only for a click of the person. Nothing is sent, and no chat is made.
+ * It fails when no answer came. It asks WhatsApp, so it is only for a click of the person. Nothing
+ * is sent, and no chat is made.
  */
 export async function newChat(
   call: Call,
@@ -101,6 +107,8 @@ export async function newChat(
 ): Promise<string | null> {
   const answer = record(await call(account, { command: 'resolve', phone }));
   const jid = text(answer?.jid);
+  // Not a "no" of WhatsApp. A runtime from before 2026-12-30 says it of a "no" too.
+  if (noAnswer.has(text(answer?.reason))) throw { code: 'NO_ANSWER' };
   if (answer?.status !== 'confirmed' || !jid || !isPn(jid)) return null;
   // WhatsApp can write the number in another way, under which there is a chat.
   return (await chatWith(call, account, [jid])) ?? jid;

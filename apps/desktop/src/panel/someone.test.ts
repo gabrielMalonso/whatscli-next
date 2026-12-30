@@ -115,6 +115,13 @@ test('a new chat goes only to the number that WhatsApp confirms, asked once', as
   const other = '12025550199@s.whatsapp.net';
   const confirmed = { status: 'confirmed', jid: other };
   assert.equal(await resolve(confirmed, { [other]: [message] }), other);
+  // A "no" of WhatsApp is one, and no answer is not.
+  const reason = 'whatsapp-answered-out';
+  assert.equal(await resolve({ status: 'unknown', reason, jid: null }), null);
+  for (const reason of ['missing-or-partial-response', 'sdk-query-failed'])
+    await assert.rejects(resolve({ status: 'unknown', reason, jid: null }), {
+      code: 'NO_ANSWER',
+    });
 });
 
 test('who is reached has a chat, or a number that is asked about only for a click still wanted', async () => {
