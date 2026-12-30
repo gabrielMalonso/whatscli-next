@@ -42,7 +42,7 @@ const listen = (page: Page) =>
           const names = over.map((one) => one.ariaLabel ?? one.className);
           const at = document.activeElement;
           heard.push(
-            `${Math.round(event.timeStamp)} ${what}, over: ${names.join() || 'nothing'}, in: ${at?.ariaLabel ?? at?.className ?? at?.tagName}`,
+            `${Math.round(event.timeStamp)} ${what}, over: ${names.join() || 'nothing'}, in: ${at?.ariaLabel || at?.className || at?.tagName}`,
           );
         },
         { capture: true },
