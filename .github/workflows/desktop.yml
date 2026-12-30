@@ -115,6 +115,7 @@ jobs:
       # cache does not do. The names go with the files, so that a package it lacks is not left out.
       - name: Install the system's web view and TLS libraries, the web view's WebDriver, its audio and a virtual screen
         if: runner.os == 'Linux'
+        timeout-minutes: 5 # The server can also stop answering, and `apt` waits.
         run: |
           sudo rm -f /var/lib/man-db/auto-update # Its index of manuals takes ten seconds.
           mkdir -p ~/debs/partial
