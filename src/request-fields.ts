@@ -24,6 +24,12 @@ export function string(value: unknown, label: string): string {
   return value;
 }
 
+export function boolean(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean')
+    throw new CommandError('INVALID_ARGUMENT', `${label} must be a boolean`);
+  return value;
+}
+
 export function integer(
   value: unknown,
   min: number,
@@ -47,11 +53,6 @@ export function exactMessage(value: unknown, label: string): MessageSelector {
       'INVALID_ARGUMENT',
       `${label} must be an exact message selector`,
     );
-  if (typeof ref.fromMe !== 'boolean')
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `${label}.fromMe must be a boolean`,
-    );
   if (
     Object.keys(ref).some(
       (key) => !['id', 'fromMe', 'participant'].includes(key),
@@ -63,7 +64,7 @@ export function exactMessage(value: unknown, label: string): MessageSelector {
     );
   return {
     id: string(ref.id, `${label}.id`),
-    fromMe: ref.fromMe,
+    fromMe: boolean(ref.fromMe, `${label}.fromMe`),
     ...(ref.participant === undefined
       ? {}
       : {

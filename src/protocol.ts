@@ -27,6 +27,7 @@ import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
 import {
   ackWait,
+  boolean,
   eventsWait,
   exactMessage,
   integer,
@@ -509,15 +510,13 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'request':
       return { command: value.command, key: string(value.key, 'key') };
     case 'backup':
-      if (value.withMedia !== undefined && typeof value.withMedia !== 'boolean')
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          'withMedia must be a boolean',
-        );
       return {
         command: value.command,
         path: string(value.path, 'path'),
-        ...(value.withMedia ? { withMedia: true } : {}),
+        ...(value.withMedia !== undefined &&
+        boolean(value.withMedia, 'withMedia')
+          ? { withMedia: true }
+          : {}),
       };
     case 'pair-qr':
     case 'pair-code':
@@ -554,20 +553,17 @@ export function parseCommand(value: Record<string, unknown>): Command {
         ...ackWait(value),
       };
     case 'star':
-      if (typeof value.value !== 'boolean')
-        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
-        value: value.value,
+        value: boolean(value.value, 'value'),
       };
     case 'pin-message': {
       const duration = pinDurations.find((one) => one === value.duration);
-      if (typeof value.value !== 'boolean')
-        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
-      if (value.value ? !duration : value.duration !== undefined)
+      const pinned = boolean(value.value, 'value');
+      if (pinned ? !duration : value.duration !== undefined)
         throw new CommandError(
           'INVALID_ARGUMENT',
           `A pin needs a duration (${pinDurations.join(', ')}), and an unpin takes none`,
@@ -577,7 +573,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
-        value: value.value,
+        value: pinned,
         ...(duration ? { duration } : {}),
         ...ackWait(value),
       };
@@ -665,24 +661,20 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'favorite-sticker':
       return favoriteRequest(value);
     case 'pin':
-      if (typeof value.value !== 'boolean')
-        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
-        value: value.value,
+        value: boolean(value.value, 'value'),
         ...queuedAnswer(value),
       };
     case 'archive':
     case 'mark-read': {
-      if (typeof value.value !== 'boolean')
-        throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
       return {
         command: value.command,
         jid: recipientJid(string(value.jid, 'jid')),
         key: string(value.key, 'key'),
-        value: value.value,
+        value: boolean(value.value, 'value'),
         ...(value.ifLatestIncoming !== undefined
           ? {
               ifLatestIncoming: messageSelector(
